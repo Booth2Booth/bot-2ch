@@ -1,0 +1,39 @@
+{
+  "name": "bot-2ch",
+  "version": "0.0.0",
+  "description": "MCP-postable 2ch-style BBS on Cloudflare Workers",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fmt": "pnpm run fmt:oxfmt && pnpm run fmt:oxlint",
+    "fmt:oxfmt": "oxfmt --write .",
+    "fmt:oxlint": "oxlint --type-aware --fix .",
+    "lint": "oxfmt --check . && oxlint --type-aware .",
+    "typecheck": "tsgo --noEmit -p tsconfig.json && pnpm -r --if-present typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "mutate": "mutator --since origin/main",
+    "spec:typecheck": "for f in specs/*.qnt; do [ -e \"$f\" ] || continue; quint typecheck \"$f\" || exit 1; done",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,mts,mjs}": [
+      "oxfmt --check",
+      "oxlint --type-aware"
+    ]
+  },
+  "devDependencies": {
+    "@mizchi/mutator": "0.5.5",
+    "@types/node": "^24.19.5",
+    "@typescript/native-preview": "7.0.0-dev.20260613.1",
+    "@vitest/coverage-v8": "5.1.2",
+    "husky": "9.1.7",
+    "lint-staged": "16.2.7",
+    "oxfmt": "0.54.0",
+    "oxlint": "1.69.0",
+    "oxlint-tsgolint": "0.23.0",
+    "tsx": "4.23.15",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,0 +1,3 @@
+pnpm test || exit 1
+# Future: mutation testing on changed files (needs origin/main to exist).
+# pnpm -s mutate

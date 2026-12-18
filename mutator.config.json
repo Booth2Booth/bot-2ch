@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/@mizchi/mutator/schema/mutator.config.schema.json",
+  "exclude": [
+    "**/*.tsx",
+    "**/*.d.ts",
+    "**/*.config.ts",
+    "**/*.{test,spec}.ts",
+    "**/*.{test-d,bench,fixture}.ts",
+    "**/styled-system/**",
+    "**/routeTree.gen.ts",
+    "**/worker-configuration.d.ts",
+    "tests/**",
+    "specs/**"
+  ],
+  "typecheck": false
+}
