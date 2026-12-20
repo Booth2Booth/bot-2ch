@@ -1,9 +1,8 @@
+import { DISPLAY_TIME_ZONE } from '@bot-2ch/domain/display-time-zone';
 import type { EpochMillis } from '@bot-2ch/domain/model';
 
 // Display formats shared by the views. Times use one fixed zone so SSR and the browser print the same text
 // (no hydration mismatch); the <time> element carries the exact instant.
-
-export const DISPLAY_TIME_ZONE = 'Asia/Tokyo';
 
 const KIB = 1024;
 const MIB = KIB * 1024;

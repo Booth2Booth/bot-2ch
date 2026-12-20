@@ -1,3 +1,4 @@
+import { DISPLAY_TIME_ZONE } from '@bot-2ch/domain/display-time-zone';
 import type { UI_KIND_BY_TYPE, UIType } from '@bot-2ch/domain/ui-spec/ui-kinds';
 import { type BaseComponentProps, type Components, defineRegistry } from '@json-render/react';
 import { BarChart } from '@bot-2ch/ui/bar-chart';
@@ -6,7 +7,6 @@ import { StatTile } from '@bot-2ch/ui/stat-tile';
 import { TimelineChart } from '@bot-2ch/ui/timeline-chart';
 import type { ReactNode } from 'react';
 import type { z } from 'zod';
-import { DISPLAY_TIME_ZONE } from '../features/format';
 import { uiCatalog } from './catalog';
 import { guardRegistry } from './element-guard';
 import { toLineSeries, toTimelineLanes } from './chart-data';
