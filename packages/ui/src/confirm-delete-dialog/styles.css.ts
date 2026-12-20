@@ -15,9 +15,13 @@ export const trigger = css({
   '&[data-hovered]': { bg: 'danger.subtle' },
 });
 
+/** RAC sets --visual-viewport-height on the overlay: the height left above a phone's software keyboard. */
 export const overlay = css({
   position: 'fixed',
-  inset: '0',
+  top: '0',
+  left: '0',
+  width: 'full',
+  height: '[var(--visual-viewport-height, 100dvh)]',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -27,8 +31,10 @@ export const overlay = css({
 });
 
 export const modal = css({
+  display: 'flex',
   width: 'full',
   maxWidth: '[28rem]',
+  maxHeight: 'full',
   outline: 'none',
 });
 
@@ -41,6 +47,10 @@ export const root = css({
   boxShadow: 'lg',
   padding: '4',
   outline: 'none',
+  flex: '1',
+  minHeight: '[0]',
+  overflowY: 'auto',
+  overscrollBehavior: 'contain',
 });
 
 export const form = css({

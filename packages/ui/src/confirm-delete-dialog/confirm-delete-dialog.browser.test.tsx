@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import { page, userEvent } from 'vitest/browser';
 import { ConfirmDeleteDialog } from './index';
@@ -168,5 +168,53 @@ describe('ConfirmDeleteDialog', () => {
     await render(<Harness initiallyOpen errorMessage="削除できませんでした。もう一度試してください。" />);
 
     await expect.element(page.getByRole('alert')).toHaveTextContent('削除できませんでした。もう一度試してください。');
+  });
+});
+
+// A phone with the software keyboard up: only this much height is left above the keyboard.
+const ABOVE_KEYBOARD_PX = 240;
+const PHONE_WIDTH_PX = 390;
+const PHONE_HEIGHT_PX = 844;
+
+const confirmField = () => page.getByRole('textbox', { name: /確認のため/ });
+const titleHeading = () => page.getByRole('heading', { name: '板「ニュース」を削除' });
+const isAboveKeyboard = (element: Element): boolean => {
+  const rect = element.getBoundingClientRect();
+  return rect.top >= 0 && rect.bottom <= ABOVE_KEYBOARD_PX;
+};
+/** RAC's ModalOverlay wraps the Modal, which wraps the Dialog. */
+const overlayOf = (dialogElement: Element): HTMLElement => {
+  const overlay = dialogElement.parentElement?.parentElement;
+  if (!(overlay instanceof HTMLElement)) throw new Error('no ModalOverlay around the dialog');
+  return overlay;
+};
+
+describe('ConfirmDeleteDialog with the software keyboard up', () => {
+  afterEach(async () => {
+    await page.viewport(1280, 800);
+  });
+
+  it('keeps the title and the confirm field reachable when the keyboard shrinks the viewport (Android)', async () => {
+    await page.viewport(PHONE_WIDTH_PX, ABOVE_KEYBOARD_PX);
+    await render(<Harness initiallyOpen />);
+    await expect.element(dialog()).toBeVisible();
+
+    await expect.poll(() => isAboveKeyboard(titleHeading().element())).toBe(true);
+    confirmField().element().focus();
+    await expect.poll(() => isAboveKeyboard(confirmField().element())).toBe(true);
+    await confirmField().fill('news');
+    await expect.element(submit()).not.toBeDisabled();
+  });
+
+  it('fits the dialog into the visual viewport left above the keyboard (iOS keeps the layout viewport tall)', async () => {
+    await page.viewport(PHONE_WIDTH_PX, PHONE_HEIGHT_PX);
+    await render(<Harness initiallyOpen />);
+    await expect.element(dialog()).toBeVisible();
+
+    overlayOf(dialog().element()).style.setProperty('--visual-viewport-height', `${ABOVE_KEYBOARD_PX}px`);
+
+    await expect.poll(() => isAboveKeyboard(dialog().element())).toBe(true);
+    confirmField().element().focus();
+    await expect.poll(() => isAboveKeyboard(confirmField().element())).toBe(true);
   });
 });
