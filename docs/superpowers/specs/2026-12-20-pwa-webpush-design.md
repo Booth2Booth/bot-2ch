@@ -70,7 +70,7 @@ push_notifications(
 
 - 同じ endpoint を**同じ principal** が登録し直したら、鍵を上書きする（鍵の更新）。**別の principal** がすでに持っている endpoint の登録は `PUSH_ENDPOINT_TAKEN`（409）で断り、元の行は変えない。持ち主は明かさない（security review の指摘。endpoint を知った人が購読を乗っ取れないように）
 - 通知ログは 7 日で消す（判断）。既存の毎時の sweep に足す
-- 1 つの principal が購読できる端末は **10 まで**（`MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL`）。11 台目の新しい endpoint は `PUSH_SUBSCRIPTION_LIMIT`（409）で断る。すでに持っている endpoint の登録し直し（鍵の更新、probe の再登録）は上限に数えない。数えるのは upsert の INSERT の中（`INSERT … SELECT … WHERE (SELECT COUNT(*) … WHERE principal = ?) < 10 OR EXISTS (この endpoint)`）で、通知の上限と同じく、同時の登録で上限を超えない（Workers のテストで 15 件を同時に入れて 10 件だけ入ることを確かめている）
+- 1 つの principal が購読できる端末は **10 まで**（`MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL`）。11 台目の新しい endpoint は `PUSH_SUBSCRIPTION_LIMIT`（409）で断る。すでに持っている endpoint の登録し直し（鍵の更新、probe の再登録）は上限に数えない。数えるのは upsert の INSERT の中（`INSERT … SELECT … WHERE (SELECT COUNT(*) … WHERE principal = ?) < 10 OR EXISTS (この endpoint)`）で、通知の上限と同じく、同時の登録で上限を超えない（Workers のテストで 15 件を同時に入れて 10 件だけ入ることを確かめている）。断った理由（他人の endpoint なら `PUSH_ENDPOINT_TAKEN`、上限なら `PUSH_SUBSCRIPTION_LIMIT`）は、INSERT と「この endpoint を他の principal が持っているか」の SELECT を 1 つの `batch`（D1 では 1 つのトランザクション）で流して決める。別々に読むと、その間の書き込みで理由を取り違えることがあった（#25）
   - 判断: いちばん古い端末を追い出すのではなく、断る。追い出すと、使っている端末の通知が、その人に知らされないまま止まる。断れば、ボタンの下に「使っていない端末で通知を止めてください」と出るので、人間が選べる。使わなくなった端末の購読は、push service が 404 / 410 を返すか 5 回続けて失敗した時点で消えるので、上限に張り付いたままにはなりにくい
 
 ## 6. 配信

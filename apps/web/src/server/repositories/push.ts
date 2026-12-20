@@ -11,24 +11,30 @@ type SubscriptionDBRow = { readonly endpoint: string; readonly principal: string
 const toSubscription = (row: SubscriptionDBRow): PushSubscriptionRow => ({ endpoint: row.endpoint, principal: row.principal as Principal, p256dh: row.p256dh, auth: row.auth });
 
 /** No row came back: the endpoint is another principal's, or the principal is at its cap. */
-const subscriptionRefusedAs = (d1: D1Database, endpoint: string): ResultAsync<'taken' | 'limited', StorageUnavailableError> =>
-  fromStorage(d1.prepare('SELECT 1 AS found FROM push_subscriptions WHERE endpoint = ?1').bind(endpoint).first()).map((row) => (row === null ? ('limited' as const) : ('taken' as const)));
+/** No row came back: another principal's endpoint is still there (taken), or the cap held (limited). */
+const upsertOutcome = (stored: readonly unknown[], owner: readonly unknown[]): 'stored' | 'taken' | 'limited' => {
+  if (stored.length === 1) return 'stored';
+  return owner.length === 0 ? 'limited' : 'taken';
+};
 
 export const createPushSubscriptionRepository = (db: DB): PushSubscriptionRepository => {
   const d1 = db.$client;
   return {
+    // One batch is one transaction: the owner read sees the same table the insert did, so the reason cannot be raced.
     upsert: (subscription, now, limit) =>
       fromStorage(
-        d1
-          .prepare(
-            `INSERT INTO push_subscriptions (endpoint, principal, p256dh, auth, created_at) SELECT ?1, ?2, ?3, ?4, ?5
+        d1.batch([
+          d1
+            .prepare(
+              `INSERT INTO push_subscriptions (endpoint, principal, p256dh, auth, created_at) SELECT ?1, ?2, ?3, ?4, ?5
              WHERE (SELECT COUNT(*) FROM push_subscriptions WHERE principal = ?2) < ?6 OR EXISTS (SELECT 1 FROM push_subscriptions WHERE endpoint = ?1)
              ON CONFLICT (endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, failure_count = 0
              WHERE push_subscriptions.principal = excluded.principal RETURNING endpoint`,
-          )
-          .bind(subscription.endpoint, subscription.principal, subscription.p256dh, subscription.auth, now, limit)
-          .all(),
-      ).andThen(({ results }) => (results.length === 1 ? okAsync('stored' as const) : subscriptionRefusedAs(d1, subscription.endpoint))),
+            )
+            .bind(subscription.endpoint, subscription.principal, subscription.p256dh, subscription.auth, now, limit),
+          d1.prepare('SELECT 1 AS found FROM push_subscriptions WHERE endpoint = ?1 AND principal <> ?2').bind(subscription.endpoint, subscription.principal),
+        ]),
+      ).map(([inserted, owner]) => upsertOutcome(inserted?.results ?? [], owner?.results ?? [])),
     remove: (principal, endpoint) =>
       fromStorage(d1.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?1 AND principal = ?2 RETURNING endpoint').bind(endpoint, principal).all()).map(({ results }) => results.length === 1),
     recipients: (limit) =>
