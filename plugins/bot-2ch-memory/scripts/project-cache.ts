@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import type { PlatformFS } from './platform.ts';
 import type { Project, ProjectError } from './project.ts';
 import { fromPromise, fromThrowable, type Result } from './result.ts';
 import { fieldOf } from './values.ts';
@@ -27,9 +27,9 @@ const toEntry = (value: unknown): Entry | null => {
   return typeof at === 'number' && typeof key === 'string' && typeof root === 'string' && typeof hasMarker === 'boolean' ? { at, key, root, hasMarker } : null;
 };
 
-const readEntries = async (dataDir: string): Promise<Entries> => {
-  const read = await fromPromise(readFile(cacheFile(dataDir), 'utf8'), String);
-  const parsed = read.ok ? fromThrowable(() => JSON.parse(read.value) as unknown, String) : null;
+const readEntries = async (fs: PlatformFS, dataDir: string): Promise<Entries> => {
+  const read = await fromPromise(fs.read(cacheFile(dataDir)), String);
+  const parsed = read.ok ? fromThrowable(() => JSON.parse(new TextDecoder().decode(read.value)) as unknown, String) : null;
   if (parsed?.ok !== true) return {};
   const valid = Object.entries(Object(parsed.value)).flatMap(([cwd, value]) => {
     const entry = toEntry(value);
@@ -39,25 +39,25 @@ const readEntries = async (dataDir: string): Promise<Entries> => {
 };
 
 // Renamed over the old file: hooks of parallel tool calls never read half of one.
-const persist = async (dataDir: string, entries: Entries): Promise<void> => {
+const persist = async (fs: PlatformFS, dataDir: string, entries: Entries): Promise<void> => {
   const temp = join(dataDir, `.projects-${randomUUID()}.tmp`);
-  await mkdir(dataDir, { recursive: true, mode: DIR_MODE });
-  await writeFile(temp, JSON.stringify(entries), { mode: FILE_MODE });
-  await rename(temp, cacheFile(dataDir));
+  await fs.mkdir(dataDir, { mode: DIR_MODE });
+  await fs.write(temp, JSON.stringify(entries), { mode: FILE_MODE });
+  await fs.rename(temp, cacheFile(dataDir));
 };
 
-const writeEntries = async (dataDir: string, entries: Entries): Promise<void> => {
-  await fromPromise(persist(dataDir, entries), String);
+const writeEntries = async (fs: PlatformFS, dataDir: string, entries: Entries): Promise<void> => {
+  await fromPromise(persist(fs, dataDir, entries), String);
 };
 
 const toProject = ({ key, root, hasMarker }: Entry): Project => ({ key, root, hasMarker });
 
 /** The cwd's project as git told it within maxAgeMS, else as git tells it now (kept for next time when it succeeds). */
-export const readProjectCached = async (dataDir: string, cwd: string, maxAgeMS: number, now: () => number, read: ReadProject): Promise<Result<Project, ProjectError>> => {
-  const entries = await readEntries(dataDir);
+export const readProjectCached = async (fs: PlatformFS, dataDir: string, cwd: string, maxAgeMS: number, now: () => number, read: ReadProject): Promise<Result<Project, ProjectError>> => {
+  const entries = await readEntries(fs, dataDir);
   const cached = entries[cwd];
   if (cached !== undefined && maxAgeMS > 0 && now() - cached.at <= maxAgeMS) return { ok: true, value: toProject(cached) };
   const project = await read(cwd);
-  if (project.ok) await writeEntries(dataDir, { ...entries, [cwd]: { ...project.value, at: now() } });
+  if (project.ok) await writeEntries(fs, dataDir, { ...entries, [cwd]: { ...project.value, at: now() } });
   return project;
 };

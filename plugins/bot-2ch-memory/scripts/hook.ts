@@ -5,6 +5,7 @@ import { saveSince } from './cursor.ts';
 import { parseHookInput, sessionMetaOf, toLastEvent, toPromptEvent, toToolEvents, type HookInput, type SpoolEvent } from './events.ts';
 import { spawnFlush } from './flush-spawn.ts';
 import { createMCPClient } from './mcp.ts';
+import { createNodeProcess, nodeFS } from './platform-node.ts';
 import { PROJECT_CACHE_MS } from './project-cache.ts';
 import { notRecordedNotice } from './recall.ts';
 import { isRecallSource, loadGate, type Gate } from './runtime.ts';
@@ -27,6 +28,7 @@ const SESSION_START_STOP_MS = 8000;
 const RECALL_TIMEOUT_MS = 3500;
 const LOGIN_SCRIPT = fileURLToPath(new URL('./login.ts', import.meta.url));
 const NOTHING: Output = { text: '', cursor: null };
+const io = { run: createNodeProcess().run, fs: nodeFS, now: Date.now };
 
 const exit = (): never => process.exit(0);
 
@@ -61,20 +63,21 @@ const readStdin = async (): Promise<string | null> => {
 const appendAll = async (gate: Recorded, sessionID: string, events: readonly SpoolEvent[]): Promise<void> => {
   const [first, ...rest] = events;
   if (first === undefined) return;
-  await appendEvent(gate.dataDir, sessionID, gate.key, first);
+  await appendEvent(nodeFS, gate.dataDir, sessionID, gate.key, first);
   await appendAll(gate, sessionID, rest);
 };
 
 const recall = async (gate: Recorded): Promise<Output> => {
-  const client = createMCPClient(gate.config, { home: homedir(), dataDir: gate.dataDir, fetchFn: fetch, timeoutMS: RECALL_TIMEOUT_MS, now: Date.now });
+  const client = createMCPClient(gate.config, { fs: nodeFS, home: homedir(), dataDir: gate.dataDir, fetchFn: fetch, timeoutMS: RECALL_TIMEOUT_MS, now: Date.now });
   const recalled = await recallFor({
+    fs: nodeFS,
     canPage: () => Date.now() + RECALL_TIMEOUT_MS < startedAt + SESSION_START_STOP_MS,
     config: gate.config,
     agent: gate.agent,
     key: gate.key,
     dataDir: gate.dataDir,
     client,
-    cache: createFileThreadCache(gate.dataDir),
+    cache: createFileThreadCache(nodeFS, gate.dataDir),
     home: homedir(),
     loginScript: LOGIN_SCRIPT,
   });
@@ -101,7 +104,7 @@ const transcriptOf = (gate: Recorded, input: HookInput): string | null => (gate.
 
 const turnTools = async (gate: Recorded, input: HookInput, place: Place): Promise<readonly SpoolEvent[]> => {
   const transcript = transcriptOf(gate, input);
-  return transcript === null ? [] : takeTurnTools(gate.dataDir, input.session_id, transcript, place);
+  return transcript === null ? [] : takeTurnTools(nodeFS, gate.dataDir, input.session_id, transcript, place);
 };
 
 const record = async (gate: Recorded, input: HookInput): Promise<void> => {
@@ -109,9 +112,9 @@ const record = async (gate: Recorded, input: HookInput): Promise<void> => {
   switch (input.hook_event_name) {
     case 'UserPromptSubmit': {
       const transcript = transcriptOf(gate, input);
-      if (transcript !== null) await markTurnStart(gate.dataDir, input.session_id, transcript);
+      if (transcript !== null) await markTurnStart(nodeFS, gate.dataDir, input.session_id, transcript);
       await appendAll(gate, input.session_id, [toPromptEvent(input, place) ?? []].flat());
-      await appendMeta(gate.dataDir, gate.key, sessionMetaOf(input, gate.agent));
+      await appendMeta(nodeFS, gate.dataDir, gate.key, sessionMetaOf(input, gate.agent));
       return undefined;
     }
     case 'PostToolUse':
@@ -119,7 +122,7 @@ const record = async (gate: Recorded, input: HookInput): Promise<void> => {
     case 'Stop': {
       // stop_hook_active is ignored: this hook never blocks a stop, so it cannot loop.
       await appendAll(gate, input.session_id, [...(await turnTools(gate, input, place)), toLastEvent(input, place) ?? []].flat());
-      await appendMeta(gate.dataDir, gate.key, sessionMetaOf(input, gate.agent));
+      await appendMeta(nodeFS, gate.dataDir, gate.key, sessionMetaOf(input, gate.agent));
       spawnFlush(input.session_id, input.cwd);
       return undefined;
     }
@@ -130,14 +133,14 @@ const record = async (gate: Recorded, input: HookInput): Promise<void> => {
 
 const handle = async (input: HookInput): Promise<Output> => {
   // SessionStart asks git and refreshes the cache that the session's other events read.
-  const gate = await loadGate(process.env, homedir(), input.cwd, input.hook_event_name === 'SessionStart' ? 0 : PROJECT_CACHE_MS);
+  const gate = await loadGate(io, process.env, homedir(), input.cwd, input.hook_event_name === 'SessionStart' ? 0 : PROJECT_CACHE_MS);
   if (input.hook_event_name === 'SessionStart') return sessionStart(gate, input);
   if (gate.kind === 'recorded') await record(gate, input);
   return NOTHING;
 };
 
 const saveCursor = async (cursor: Cursor | null): Promise<void> => {
-  if (cursor !== null) await saveSince(cursor.dataDir, cursor.trip, cursor.since);
+  if (cursor !== null) await saveSince(nodeFS, cursor.dataDir, cursor.trip, cursor.since);
   exit();
 };
 

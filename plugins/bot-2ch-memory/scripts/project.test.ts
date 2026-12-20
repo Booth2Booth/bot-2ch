@@ -5,13 +5,17 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { gitTimeoutOf, readProject } from './project.ts';
+import { createNodeProcess, nodeFS } from './platform-node.ts';
+import { gitTimeoutOf, readProject, type ProjectIO } from './project.ts';
+import { err } from './result.ts';
 
 // A spy that still runs the real execFile, so readProject keeps asking a real git.
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
   return { ...actual, execFile: vi.fn<typeof actual.execFile>(actual.execFile) };
 });
+
+const io: ProjectIO = { run: createNodeProcess().run, fs: nodeFS, now: Date.now };
 
 /** Generous deadline for cases that are not about the deadline: on a loaded machine one git start alone can exceed the 1.5 s default (issue #23). */
 const SLOW_GIT_MS = 15_000;
@@ -58,7 +62,7 @@ describe('readProject', () => {
     git(root, 'remote', 'add', 'origin', 'git@example.com:o/r.git');
     writeFileSync(join(root, '.bot2ch-memory'), '');
     vi.stubEnv(name, elsewhereFor(name, elsewhere));
-    expect(await readProject(root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: 'example.com/o/r', root, hasMarker: true } });
+    expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: 'example.com/o/r', root, hasMarker: true } });
   });
 
   it('reads the root, the key and the marker from a subdirectory', async () => {
@@ -68,7 +72,7 @@ describe('readProject', () => {
     writeFileSync(join(root, '.bot2ch-memory'), '');
     const sub = join(root, 'a', 'b');
     mkdirSync(sub, { recursive: true });
-    expect(await readProject(sub, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: 'example.com/o/r', root, hasMarker: true } });
+    expect(await readProject(io, sub, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: 'example.com/o/r', root, hasMarker: true } });
   });
 
   // The hook runs readProject on every event: on Windows each git must start without a console window.
@@ -78,7 +82,7 @@ describe('readProject', () => {
     git(root, 'remote', 'add', 'origin', 'git@example.com:o/r.git');
     writeFileSync(join(root, '.bot2ch-memory'), '');
     vi.mocked(execFile).mockClear();
-    await readProject(root, SLOW_GIT_MS);
+    await readProject(io, root, SLOW_GIT_MS);
     const hidden = vi.mocked(execFile).mock.calls.map(([, , options]) => (options as { readonly windowsHide?: boolean } | undefined)?.windowsHide);
     expect(hidden).toEqual([true, true, true]);
   });
@@ -89,7 +93,7 @@ describe('readProject', () => {
     writeFileSync(join(root, '.bot2ch-memory'), '');
     git(root, 'add', '.bot2ch-memory');
     git(root, '-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'marker');
-    expect(await readProject(root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
+    expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
   });
 
   it('ignores a marker that is only staged', async () => {
@@ -97,7 +101,7 @@ describe('readProject', () => {
     git(root, 'init', '-q');
     writeFileSync(join(root, '.bot2ch-memory'), '');
     git(root, 'add', '.bot2ch-memory');
-    expect(await readProject(root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
+    expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
   });
 
   it('fails closed when git cannot read the index', async () => {
@@ -105,33 +109,38 @@ describe('readProject', () => {
     git(root, 'init', '-q');
     writeFileSync(join(root, '.bot2ch-memory'), '');
     writeFileSync(join(root, '.git', 'index'), 'garbage');
-    expect(await readProject(root, SLOW_GIT_MS)).toMatchObject({ value: { hasMarker: false } });
+    expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ value: { hasMarker: false } });
   });
 
   it('returns an error once the shared deadline has passed', async () => {
     const root = tmp();
     git(root, 'init', '-q');
-    expect((await readProject(root, 0)).ok).toBe(false);
+    expect((await readProject(io, root, 0)).ok).toBe(false);
+  });
+
+  it('names the git command that ran out of time', async () => {
+    const timedOut: ProjectIO = { ...io, run: async () => err({ kind: 'timeout' }) };
+    expect(await readProject(timedOut, tmp(), SLOW_GIT_MS)).toEqual(err({ kind: 'git', message: 'git rev-parse --show-toplevel timed out' }));
   });
 
   it('has no marker when the file is absent', async () => {
     const root = tmp();
     git(root, 'init', '-q');
     git(root, 'remote', 'add', 'origin', 'https://example.com/o/r');
-    expect(await readProject(root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: 'example.com/o/r', root, hasMarker: false } });
+    expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: 'example.com/o/r', root, hasMarker: false } });
   });
 
   it('uses the directory name when there is no origin', async () => {
     const root = tmp();
     git(root, 'init', '-q');
-    const result = await readProject(root, SLOW_GIT_MS);
+    const result = await readProject(io, root, SLOW_GIT_MS);
     expect(result).toEqual({ ok: true, value: { key: root.split('/').pop(), root, hasMarker: false } });
   });
 
   it('uses cwd as the root outside a git repository, where a marker does not count', async () => {
     const dir = tmp();
     writeFileSync(join(dir, '.bot2ch-memory'), '');
-    expect(await readProject(dir, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: dir.split('/').pop(), root: dir, hasMarker: false } });
+    expect(await readProject(io, dir, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: dir.split('/').pop(), root: dir, hasMarker: false } });
   });
 
   it('ignores a committed marker when git refuses the repository as owned by someone else', async () => {
@@ -144,11 +153,11 @@ describe('readProject', () => {
     vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1');
     vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
     vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
-    expect(await readProject(root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: root.split('/').pop(), root, hasMarker: false } });
+    expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: root.split('/').pop(), root, hasMarker: false } });
   });
 
   it('returns an error when the cwd does not exist', async () => {
-    expect(await readProject(join(tmp(), 'missing'), SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('ENOENT') } });
+    expect(await readProject(io, join(tmp(), 'missing'), SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('ENOENT') } });
   });
 
   describe('with a git that misbehaves', () => {
@@ -172,50 +181,50 @@ describe('readProject', () => {
     it('keeps the 1.5 s default deadline: a git that takes 2 s fails by default and passes with a longer deadline', async () => {
       const root = repoWithMarker();
       fakeGit(`  rev-parse) /bin/sleep 2; exec ${REAL_GIT} "$@" ;;`);
-      expect((await readProject(root)).ok).toBe(false);
-      expect((await readProject(root, SLOW_GIT_MS)).ok).toBe(true);
+      expect((await readProject(io, root)).ok).toBe(false);
+      expect((await readProject(io, root, SLOW_GIT_MS)).ok).toBe(true);
     });
 
     it('fails when git dies while finding the root', async () => {
       const root = repoWithMarker();
       fakeGit('  rev-parse) kill -9 $$ ;;');
-      expect(await readProject(root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('rev-parse') } });
+      expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('rev-parse') } });
     });
 
     it('fails when git dies while reading the origin', async () => {
       const root = repoWithMarker();
       fakeGit('  remote) kill -9 $$ ;;');
-      expect(await readProject(root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('remote get-url origin') } });
+      expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('remote get-url origin') } });
     });
 
     it('fails when git dies while checking the marker', async () => {
       const root = repoWithMarker();
       fakeGit('  ls-files) kill -9 $$ ;;');
-      expect(await readProject(root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('ls-files') } });
+      expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('ls-files') } });
     });
 
     it('fails when the marker check overflows the output buffer', async () => {
       const root = repoWithMarker();
       fakeGit('  ls-files) /usr/bin/head -c 2000000 /dev/zero; exit 0 ;;');
-      expect(await readProject(root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('maxBuffer') } });
+      expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('maxBuffer') } });
     });
 
     it('reads no origin from a failing command that still prints', async () => {
       const root = repoWithMarker();
       fakeGit('  remote) echo git@example.com:x/y.git; exit 2 ;;');
-      expect(await readProject(root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: root.split('/').pop(), root, hasMarker: true } });
+      expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: root.split('/').pop(), root, hasMarker: true } });
     });
 
     it('ignores the marker outside git even when ls-files would call it untracked', async () => {
       const root = repoWithMarker();
       fakeGit('  rev-parse) exit 128 ;;\n  ls-files) exit 1 ;;');
-      expect(await readProject(root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { root, hasMarker: false } });
+      expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { root, hasMarker: false } });
     });
 
     it('reads an empty answer as none', async () => {
       const root = repoWithMarker();
       fakeGit('  rev-parse) exit 0 ;;');
-      expect(await readProject(root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { root } });
+      expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { root } });
     });
   });
 });

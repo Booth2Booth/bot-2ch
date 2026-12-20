@@ -17,15 +17,17 @@ import {
   type OAuthError,
 } from './oauth-flow.ts';
 import { authFileOf, isUsableFor, loadPortalAuth, removePortalAuth, savePortalAuth, type PortalAuth } from './oauth-store.ts';
+import type { HttpFetch, PlatformFS } from './platform.ts';
 import { fromThrowable } from './result.ts';
 import { configFileOf, readConfigFile } from './runtime.ts';
 
 /** print is for the user (stderr); output is the one result line (stdout). Neither ever gets a token, code or verifier. */
 export type LoginDeps = {
+  readonly fs: PlatformFS;
   readonly env: Env;
   readonly home: string;
   readonly argv: readonly string[];
-  readonly fetchFn: typeof fetch;
+  readonly fetchFn: HttpFetch;
   readonly now: () => number;
   readonly openBrowser: (url: URL) => void;
   readonly print: (line: string) => void;
@@ -99,7 +101,7 @@ const finish = async (flow: Flow, clientID: string, verifier: string, code: stri
   const { deps, portalURL, discovery: d, listener } = flow;
   const tokens = await exchangeCode(d, { clientID, redirectURI: listener.redirectURI, code, verifier, resource: portalURL }, deps.fetchFn);
   if (!tokens.ok) return fail(deps, oauthMessage(tokens.error));
-  const saved = await savePortalAuth(authFileOf(deps.home), toPortalAuth(d, clientID, portalURL, tokens.value, deps.now()));
+  const saved = await savePortalAuth(deps.fs, authFileOf(deps.home), toPortalAuth(d, clientID, portalURL, tokens.value, deps.now()));
   if (!saved.ok) return fail(deps, `ログインの結果を保存できませんでした（${saved.error.message}）`);
   deps.output(`ログインしました（${portalURL}）`);
   return 0;
@@ -141,7 +143,7 @@ export const statusOf = (portalURL: string, auth: PortalAuth | null): LoginStatu
 };
 
 const status = async (deps: LoginDeps, portalURL: string): Promise<number> => {
-  deps.output(JSON.stringify(statusOf(portalURL, await loadPortalAuth(authFileOf(deps.home)))));
+  deps.output(JSON.stringify(statusOf(portalURL, await loadPortalAuth(deps.fs, authFileOf(deps.home)))));
   return 0;
 };
 
@@ -153,16 +155,16 @@ const revokeRefreshToken = async (deps: LoginDeps, auth: PortalAuth | null): Pro
 
 const logout = async (deps: LoginDeps): Promise<number> => {
   const file = authFileOf(deps.home);
-  const auth = await loadPortalAuth(file);
+  const auth = await loadPortalAuth(deps.fs, file);
   await revokeRefreshToken(deps, auth);
-  const removed = await removePortalAuth(file);
+  const removed = await removePortalAuth(deps.fs, file);
   if (!removed.ok) return fail(deps, `ログインのファイルを消せませんでした（${removed.error.message}）`);
   deps.output(auth === null ? 'ログインしていませんでした' : 'ログアウトしました');
   return 0;
 };
 
 const withPortalURL = async (deps: LoginDeps, command: Command, run: (deps: LoginDeps, portalURL: string) => Promise<number>): Promise<number> => {
-  const portalURL = loginPortalURL(command.portalURLFlag, deps.env, await readConfigFile(configFileOf(deps.home)));
+  const portalURL = loginPortalURL(command.portalURLFlag, deps.env, await readConfigFile(deps.fs, configFileOf(deps.home)));
   return portalURL === null ? fail(deps, NOT_SET) : run(deps, portalURL);
 };
 

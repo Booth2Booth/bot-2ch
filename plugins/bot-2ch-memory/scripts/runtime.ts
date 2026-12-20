@@ -1,9 +1,9 @@
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { detectAgent, isRecorded, resolveConfig, type Agent, type MemoryConfig } from './config.ts';
+import type { PlatformFS } from './platform.ts';
 import { readProjectCached } from './project-cache.ts';
-import { gitTimeoutOf, readProject } from './project.ts';
+import { gitTimeoutOf, readProject, type ProjectIO } from './project.ts';
 import { fromPromise, fromThrowable } from './result.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -34,21 +34,21 @@ export const parseConfigFile = (text: string): unknown => {
 // An agent that sends no source is starting a session all the same.
 export const isRecallSource = (source: string | undefined): boolean => source === undefined || RECALL_SOURCES.has(source);
 
-export const readConfigFile = async (path: string): Promise<unknown> => {
-  const read = await fromPromise(readFile(path), String);
-  return read.ok ? parseConfigFile(read.value.toString()) : {};
+export const readConfigFile = async (fs: PlatformFS, path: string): Promise<unknown> => {
+  const read = await fromPromise(fs.read(path), String);
+  return read.ok ? parseConfigFile(new TextDecoder().decode(read.value)) : {};
 };
 
 /**
  * The same three gates for the hook and the flush child: a board URL, a git answer, and the project's opt-in.
  * With projectMaxAgeMS the git answer may come from the cache (0 asks git and caches); without it git always answers.
  */
-export const loadGate = async (env: Env, home: string, cwd: string, projectMaxAgeMS?: number): Promise<Gate> => {
+export const loadGate = async (io: ProjectIO, env: Env, home: string, cwd: string, projectMaxAgeMS?: number): Promise<Gate> => {
   const agent = detectAgent(env);
-  const config = resolveConfig(env, await readConfigFile(configFileOf(home)), agent);
+  const config = resolveConfig(env, await readConfigFile(io.fs, configFileOf(home)), agent);
   if (config === null) return OFF;
-  const read = async (dir: string) => readProject(dir, gitTimeoutOf(env));
-  const project = projectMaxAgeMS === undefined ? await read(cwd) : await readProjectCached(dataDirOf(env, home), cwd, projectMaxAgeMS, Date.now, read);
+  const read = async (dir: string) => readProject(io, dir, gitTimeoutOf(env));
+  const project = projectMaxAgeMS === undefined ? await read(cwd) : await readProjectCached(io.fs, dataDirOf(env, home), cwd, projectMaxAgeMS, io.now, read);
   if (!project.ok) return OFF;
   const { key, root, hasMarker } = project.value;
   if (!isRecorded(key, config.include, hasMarker)) return { kind: 'notRecorded', key };

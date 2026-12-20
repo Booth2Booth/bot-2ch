@@ -103,6 +103,12 @@ Codex        .codex-plugin/plugin.json → hooks/codex.json           今のま�
    - `platform-node.ts`: node:fs/promises・node:child_process（windowsHide 付き）・global fetch で実装
    - Red（`platform-node.test.ts`）: tmp dir で write → read、rename が元の無いときに失敗、run が exit code と stdout を返し windowsHide を付ける
    - spool・identity・cursor・transcript-cursor・project-cache・runtime・summarize を、`dataDir` と一緒に `Platform` を受ける形にする。今のテストは `platform-node` を渡して全部通ること（Refactor）
+   - **やったこと（Mac、2026-12-21）**: 上の 7 つに加えて、`runtime` が import する `project`、mod が Portal の token を読む経路の `oauth-store`・`access-token`・`portal-session`・`mcp`・`oauth-flow`・`login-command`、`spool` が持つ `ThreadCache`（`thread`・`session-start`・`flush`）も移した。関数は使う部分だけを受ける（`fs: PlatformFS`、`project` は `ProjectIO = { run, fs, now }`）
+   - **計画の一覧から変えたこと**: spool の形を変えずに 0.3.0 の pending をそのまま引き継ぐため、`PlatformFS` を `read`（bytes）・`write`・`append`・`rename`・`remove`・`removeTree`・`list`・`stat`（size と mtime）・`mkdir`・`makeTempDir`・`chmod`・`truncate`・`setMtime` にした（`write`・`append`・`mkdir` は mode を受ける）。spool は append（追記）・truncate（claim のあとに書かれた行を外す）・setMtime（claim の時刻。`STALE_FLUSH_MS` の基準）と byte の長さに頼っている
+   - **タスク 4（platform-mod）が負うこと**: `$.fs` に無いものを写す。append は path ごとに直列にした read → write、truncate は read → 先頭だけ write、setMtime は同じ中身の write（mtime が今になる。claim の直後に呼ぶので、時刻は claim の時刻と同じ）、mode と chmod は何もしない（data dir の 0700 で守る）、makeTempDir は mod では使わない（要約は `$.model`）。byte の長さは UTF-8 で数える。`$.fs.read` の 4 MiB の上限を超える spool は読めないので、そのときの扱いをタスク 4 で決める。`$.fs.read` の reject は `HooksError: …failed: ENOENT` の文面から `code: 'ENOENT'` に写す
+   - `ThreadCache` は非同期にした（`get`・`set`・`delete` が Promise）。mod には同期の fs が無い
+   - http は `HttpFetch = (url, HttpRequest) => Promise<HttpReply>`（`Response` の構造の部分集合: `status`・`ok`・`headers.get`・`text()`。`redirect` は常に `'manual'`）。global fetch はそのまま渡せる。process は `RunProcess = (argv, { cwd, timeoutMS, stdin?, env?, withoutEnv? }) => Result<{ exitCode, stdout }, RunError>`（どの exit code も答え。`timeout` は deadline で kill されたとき、`failed` は起動できない・signal で死んだ・出力の上限を超えたとき）。`createCommandRunner` は `platform-node.ts` の `createNodeProcess` になった
+   - summarize は親の env を `process.env` から読まず、引数で受ける（flush child が `process.env` を渡す）
 3. mod から読めるファイルに `node:*` が無いことを固定する
    - Red（`mod-imports.test.ts`）: mod.ts から import を辿り、`node:` を import するファイルが無い（最初は mod.ts が無いので、core の一覧で書く）
    - Green: events.ts の `node:fs`・`node:path` など、core に残っている Node 依存を外す（path は `/` と `\` を扱う小さな関数にする）

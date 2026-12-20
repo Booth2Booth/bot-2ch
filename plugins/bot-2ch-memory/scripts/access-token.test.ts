@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { nodeFS } from './platform-node.ts';
 import { createTokenSource } from './access-token.ts';
 import { createFakeOAuth, FAKE_ENDPOINTS, FAKE_ISSUER, FAKE_PORTAL_URL, stall, type IssuedTokens } from './oauth.fixture.ts';
 import { EXPIRY_MARGIN_MS, loadPortalAuth, removePortalAuth, savePortalAuth, type PortalAuth } from './oauth-store.ts';
@@ -41,8 +42,8 @@ const setup = async (expiresAtMS: number | null, change: (auth: PortalAuth) => P
   const seeded = fake.seed();
   const file = await freshFile();
   const stored = change(authOf(seeded, expiresAtMS));
-  await savePortalAuth(file, stored);
-  const source = createTokenSource({ file, portalURL: FAKE_PORTAL_URL, fetchFn: fake.fetchFn, now: () => NOW, timeoutMS: 1_000 });
+  await savePortalAuth(nodeFS, file, stored);
+  const source = createTokenSource({ fs: nodeFS, file, portalURL: FAKE_PORTAL_URL, fetchFn: fake.fetchFn, now: () => NOW, timeoutMS: 1_000 });
   return { fake, seeded, file, stored, source };
 };
 
@@ -64,7 +65,7 @@ describe('createTokenSource current', () => {
     const result = await source.current();
     const rotated = fake.issued()[1];
     expect(result).toEqual({ ok: true, value: { token: rotated?.accessToken, refreshed: true } });
-    expect(await loadPortalAuth(file)).toEqual({ ...stored, accessToken: rotated?.accessToken, refreshToken: rotated?.refreshToken, expiresAtMS: NOW + 900_000 });
+    expect(await loadPortalAuth(nodeFS, file)).toEqual({ ...stored, accessToken: rotated?.accessToken, refreshToken: rotated?.refreshToken, expiresAtMS: NOW + 900_000 });
     const [request] = fake.requestsTo('token');
     expect(Object.fromEntries(new URLSearchParams(request?.body))).toEqual({ grant_type: 'refresh_token', client_id: seeded.clientID, refresh_token: seeded.refreshToken, resource: FAKE_PORTAL_URL });
     expect(request?.signal).toBeInstanceOf(AbortSignal);
@@ -74,30 +75,30 @@ describe('createTokenSource current', () => {
     const { fake, file, stored, source } = await setup(NEAR);
     fake.intercept('token', async () => new Response(JSON.stringify({ access_token: 'access-unrotated', token_type: 'bearer', expires_in: 60 }), { status: 200 }));
     expect(await source.current()).toEqual({ ok: true, value: { token: 'access-unrotated', refreshed: true } });
-    expect(await loadPortalAuth(file)).toEqual({ ...stored, accessToken: 'access-unrotated', expiresAtMS: NOW + 60_000 });
+    expect(await loadPortalAuth(nodeFS, file)).toEqual({ ...stored, accessToken: 'access-unrotated', expiresAtMS: NOW + 60_000 });
   });
 
   it('reads a refresh answered 400 as not logged in and keeps the file', async () => {
     const { fake, file, stored, source } = await setup(NEAR);
     fake.intercept('token', async () => new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 }));
     expect(await source.current()).toEqual({ ok: false, error: 'notLoggedIn' });
-    expect(await loadPortalAuth(file)).toEqual(stored);
+    expect(await loadPortalAuth(nodeFS, file)).toEqual(stored);
   });
 
   it('fails as network when the refresh fails on the way, and keeps the file', async () => {
     const { fake, file, stored, source } = await setup(NEAR);
     fake.intercept('token', async () => new Response('busy', { status: 503 }));
     expect(await source.current()).toEqual({ ok: false, error: 'network' });
-    expect(await loadPortalAuth(file)).toEqual(stored);
+    expect(await loadPortalAuth(nodeFS, file)).toEqual(stored);
   });
 
   it('gives up a stalled refresh after timeoutMS as network', async () => {
     const fake = createFakeOAuth();
     const seeded = fake.seed();
     const file = await freshFile();
-    await savePortalAuth(file, authOf(seeded, NEAR));
+    await savePortalAuth(nodeFS, file, authOf(seeded, NEAR));
     fake.intercept('token', stall);
-    const source = createTokenSource({ file, portalURL: FAKE_PORTAL_URL, fetchFn: fake.fetchFn, now: () => NOW, timeoutMS: 20 });
+    const source = createTokenSource({ fs: nodeFS, file, portalURL: FAKE_PORTAL_URL, fetchFn: fake.fetchFn, now: () => NOW, timeoutMS: 20 });
     expect(await source.current()).toEqual({ ok: false, error: 'network' });
   });
 
@@ -141,7 +142,7 @@ describe('createTokenSource renew', () => {
 
   it('uses a token another process saved instead of refreshing again', async () => {
     const { fake, seeded, file, stored, source } = await setup(FRESH);
-    await savePortalAuth(file, { ...stored, accessToken: 'access-from-another-process' });
+    await savePortalAuth(nodeFS, file, { ...stored, accessToken: 'access-from-another-process' });
     expect(await source.renew(seeded.accessToken)).toEqual({ ok: true, value: 'access-from-another-process' });
     expect(fake.requests()).toEqual([]);
   });
@@ -150,7 +151,7 @@ describe('createTokenSource renew', () => {
     const { fake, seeded, file, stored, source } = await setup(NEAR);
     fake.intercept('token', async (_request, next) => {
       const response = await next();
-      await savePortalAuth(file, { ...stored, accessToken: 'access-from-another-process', expiresAtMS: NOW + 900_000 });
+      await savePortalAuth(nodeFS, file, { ...stored, accessToken: 'access-from-another-process', expiresAtMS: NOW + 900_000 });
       return response;
     });
     expect(await source.current()).toEqual({ ok: true, value: { token: 'access-from-another-process', refreshed: true } });
@@ -161,14 +162,14 @@ describe('createTokenSource renew', () => {
     const { file, stored, seeded, fake, source } = await setup(FRESH);
     fake.intercept('token', async () => new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 }));
     expect(await source.renew(seeded.accessToken)).toEqual({ ok: false, error: 'notLoggedIn' });
-    expect(await loadPortalAuth(file)).toEqual(stored);
+    expect(await loadPortalAuth(nodeFS, file)).toEqual(stored);
   });
 
   it.each([408, 429])('reads a refresh answered %i as network, not as a logout, and keeps the file', async (code) => {
     const { file, stored, seeded, fake, source } = await setup(FRESH);
     fake.intercept('token', async () => new Response(JSON.stringify({ error: 'slow_down' }), { status: code }));
     expect(await source.renew(seeded.accessToken)).toEqual({ ok: false, error: 'network' });
-    expect(await loadPortalAuth(file)).toEqual(stored);
+    expect(await loadPortalAuth(nodeFS, file)).toEqual(stored);
   });
 
   it('fails as network when the refresh cannot be sent', async () => {
@@ -185,11 +186,11 @@ describe('createTokenSource renew', () => {
     const other = authOf(relogin, NOW + 900_000);
     fake.intercept('token', async (_request, next) => {
       const response = await next();
-      await savePortalAuth(file, other);
+      await savePortalAuth(nodeFS, file, other);
       return response;
     });
     expect(await source.renew(seeded.accessToken)).toEqual({ ok: true, value: relogin.accessToken });
-    expect(await loadPortalAuth(file)).toEqual(other);
+    expect(await loadPortalAuth(nodeFS, file)).toEqual(other);
     expect(fake.requestsTo('token')).toHaveLength(1);
   });
 
@@ -197,7 +198,7 @@ describe('createTokenSource renew', () => {
     const { fake, seeded, file, source } = await setup(FRESH);
     fake.intercept('token', async (_request, next) => {
       const response = await next();
-      await removePortalAuth(file);
+      await removePortalAuth(nodeFS, file);
       return response;
     });
     expect(await source.renew(seeded.accessToken)).toEqual({ ok: false, error: 'notLoggedIn' });
@@ -214,7 +215,7 @@ describe('createTokenSource clientID', () => {
 
   it('is null without a login or for a login to another Portal', async () => {
     const fake = createFakeOAuth();
-    const missing = createTokenSource({ file: await freshFile(), portalURL: FAKE_PORTAL_URL, fetchFn: fake.fetchFn, now: () => NOW, timeoutMS: 1_000 });
+    const missing = createTokenSource({ fs: nodeFS, file: await freshFile(), portalURL: FAKE_PORTAL_URL, fetchFn: fake.fetchFn, now: () => NOW, timeoutMS: 1_000 });
     expect(await missing.clientID()).toBeNull();
     const { source } = await setup(FRESH, (auth) => ({ ...auth, resource: 'https://other.example.com/mcp' }));
     expect(await source.clientID()).toBeNull();
@@ -224,7 +225,7 @@ describe('createTokenSource clientID', () => {
 describe('createTokenSource without a usable login', () => {
   it('reads a missing file as not logged in without fetching', async () => {
     const fake = createFakeOAuth();
-    const source = createTokenSource({ file: await freshFile(), portalURL: FAKE_PORTAL_URL, fetchFn: fake.fetchFn, now: () => NOW, timeoutMS: 1_000 });
+    const source = createTokenSource({ fs: nodeFS, file: await freshFile(), portalURL: FAKE_PORTAL_URL, fetchFn: fake.fetchFn, now: () => NOW, timeoutMS: 1_000 });
     expect(await source.current()).toEqual({ ok: false, error: 'notLoggedIn' });
     expect(await source.renew('access-x')).toEqual({ ok: false, error: 'notLoggedIn' });
     expect(fake.requests()).toEqual([]);

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import type { PlatformFS } from './platform.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
 import { configDir } from './runtime.ts';
 import { fieldOf, toIOError } from './values.ts';
@@ -67,9 +67,9 @@ export const parsePortalAuth = (text: string): PortalAuth | null => {
   }
 };
 
-export const loadPortalAuth = async (file: string): Promise<PortalAuth | null> => {
-  const read = await fromPromise(readFile(file), toIOError);
-  return read.ok ? parsePortalAuth(read.value.toString()) : null;
+export const loadPortalAuth = async (fs: PlatformFS, file: string): Promise<PortalAuth | null> => {
+  const read = await fromPromise(fs.read(file), toIOError);
+  return read.ok ? parsePortalAuth(new TextDecoder().decode(read.value)) : null;
 };
 
 const storeError =
@@ -78,23 +78,23 @@ const storeError =
 
 // A new file renamed over the old one: a reader never sees half a file, and the mode is always the private one.
 // mkdir leaves an existing dir alone, so chmod; a failed write or rename must not leave a token copy behind.
-const persist = async (file: string, body: string): Promise<void> => {
+const persist = async (fs: PlatformFS, file: string, body: string): Promise<void> => {
   const temp = join(dirname(file), `.portal-${randomUUID()}.tmp`);
-  await mkdir(dirname(file), { recursive: true, mode: DIR_MODE });
-  await chmod(dirname(file), DIR_MODE);
+  await fs.mkdir(dirname(file), { mode: DIR_MODE });
+  await fs.chmod(dirname(file), DIR_MODE);
   try {
-    await writeFile(temp, body, { mode: FILE_MODE });
-    await rename(temp, file);
+    await fs.write(temp, body, { mode: FILE_MODE });
+    await fs.rename(temp, file);
   } catch (e) {
-    await fromPromise(unlink(temp), toIOError);
+    await fromPromise(fs.remove(temp), toIOError);
     throw e;
   }
 };
 
-export const savePortalAuth = (file: string, auth: PortalAuth): Promise<Result<void, StoreError>> => fromPromise(persist(file, JSON.stringify(auth)), storeError(file));
+export const savePortalAuth = (fs: PlatformFS, file: string, auth: PortalAuth): Promise<Result<void, StoreError>> => fromPromise(persist(fs, file, JSON.stringify(auth)), storeError(file));
 
-export const removePortalAuth = async (file: string): Promise<Result<void, StoreError>> => {
-  const removed = await fromPromise(unlink(file), (e) => e);
+export const removePortalAuth = async (fs: PlatformFS, file: string): Promise<Result<void, StoreError>> => {
+  const removed = await fromPromise(fs.remove(file), (e) => e);
   if (removed.ok || toIOError(removed.error).code === 'ENOENT') return ok(undefined);
   return err(storeError(file)(removed.error));
 };

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { Place, SpoolEvent } from './events.ts';
+import type { PlatformFS } from './platform.ts';
 import { fromPromise, fromThrowable } from './result.ts';
 import { readToolEventsSince, type TranscriptRead } from './transcript.ts';
 import { fieldOf, sha16 } from './values.ts';
@@ -15,33 +15,33 @@ const cursorDir = (dataDir: string): string => join(dataDir, 'transcripts');
 
 const cursorFile = (dataDir: string, sessionID: string): string => join(cursorDir(dataDir), `${sha16(sessionID)}.json`);
 
-const readOffset = async (dataDir: string, sessionID: string): Promise<number | null> => {
-  const read = await fromPromise(readFile(cursorFile(dataDir, sessionID), 'utf8'), String);
-  const parsed = read.ok ? fromThrowable(() => JSON.parse(read.value) as unknown, String) : null;
+const readOffset = async (fs: PlatformFS, dataDir: string, sessionID: string): Promise<number | null> => {
+  const read = await fromPromise(fs.read(cursorFile(dataDir, sessionID)), String);
+  const parsed = read.ok ? fromThrowable(() => JSON.parse(new TextDecoder().decode(read.value)) as unknown, String) : null;
   const offset = parsed?.ok === true ? fieldOf(parsed.value, 'offset') : undefined;
   return typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0 ? offset : null;
 };
 
-const persist = async (dataDir: string, sessionID: string, offset: number): Promise<void> => {
+const persist = async (fs: PlatformFS, dataDir: string, sessionID: string, offset: number): Promise<void> => {
   const temp = join(cursorDir(dataDir), `.${randomUUID()}.tmp`);
-  await mkdir(cursorDir(dataDir), { recursive: true, mode: DIR_MODE });
-  await writeFile(temp, JSON.stringify({ offset }), { mode: FILE_MODE });
-  await rename(temp, cursorFile(dataDir, sessionID));
+  await fs.mkdir(cursorDir(dataDir), { mode: DIR_MODE });
+  await fs.write(temp, JSON.stringify({ offset }), { mode: FILE_MODE });
+  await fs.rename(temp, cursorFile(dataDir, sessionID));
 };
 
-const saveOffset = async (dataDir: string, sessionID: string, offset: number): Promise<void> => {
-  await fromPromise(persist(dataDir, sessionID, offset), String);
+const saveOffset = async (fs: PlatformFS, dataDir: string, sessionID: string, offset: number): Promise<void> => {
+  await fromPromise(persist(fs, dataDir, sessionID, offset), String);
 };
 
-const sizeOf = async (path: string): Promise<number> => {
-  const stats = await fromPromise(stat(path), String);
+const sizeOf = async (fs: PlatformFS, path: string): Promise<number> => {
+  const stats = await fromPromise(fs.stat(path), String);
   return stats.ok ? stats.value.size : 0;
 };
 
 /** At a prompt: the turn's tool calls start at the transcript's end. A cursor a Stop has not read yet is kept. */
-export const markTurnStart = async (dataDir: string, sessionID: string, transcriptPath: string): Promise<void> => {
-  if ((await readOffset(dataDir, sessionID)) !== null) return;
-  await saveOffset(dataDir, sessionID, await sizeOf(transcriptPath));
+export const markTurnStart = async (fs: PlatformFS, dataDir: string, sessionID: string, transcriptPath: string): Promise<void> => {
+  if ((await readOffset(fs, dataDir, sessionID)) !== null) return;
+  await saveOffset(fs, dataDir, sessionID, await sizeOf(fs, transcriptPath));
 };
 
 /** Bounds one Stop's reading, and so its time; a turn past it goes on at the next Stop. Real turns reach 22 MiB. */
@@ -56,13 +56,13 @@ const readUpTo = async (path: string, offset: number, place: Place, budget: numb
 };
 
 /** At Stop: the tool calls written since the cursor, which then moves past them. Without a cursor, none. */
-export const takeTurnTools = async (dataDir: string, sessionID: string, transcriptPath: string, place: Place, maxBytes = MAX_TURN_BYTES): Promise<readonly SpoolEvent[]> => {
-  const offset = await readOffset(dataDir, sessionID);
+export const takeTurnTools = async (fs: PlatformFS, dataDir: string, sessionID: string, transcriptPath: string, place: Place, maxBytes = MAX_TURN_BYTES): Promise<readonly SpoolEvent[]> => {
+  const offset = await readOffset(fs, dataDir, sessionID);
   if (offset === null) {
-    await saveOffset(dataDir, sessionID, await sizeOf(transcriptPath));
+    await saveOffset(fs, dataDir, sessionID, await sizeOf(fs, transcriptPath));
     return [];
   }
   const read = await readUpTo(transcriptPath, offset, place, maxBytes);
-  await saveOffset(dataDir, sessionID, read.nextOffset);
+  await saveOffset(fs, dataDir, sessionID, read.nextOffset);
   return read.events;
 };

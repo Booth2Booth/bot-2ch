@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 import type { PortalAuth } from './oauth-store.ts';
+import type { HttpFetch, HttpReply, HttpRequest } from './platform.ts';
 import { err, fromPromise, fromThrowable, ok, type Result } from './result.ts';
 import { fieldOf } from './values.ts';
 
@@ -29,10 +30,10 @@ const discovery = (message: string): OAuthError => ({ kind: 'discovery', message
 const toNetworkError = (e: unknown): OAuthError => network(e instanceof Error ? e.message : String(e));
 
 // redirect 'manual': a 307 / 308 would resend the body (a code, verifier or refresh token) to its Location.
-const send = (fetchFn: typeof fetch, url: string, init: RequestInit, signal: AbortSignal): Promise<Result<Response, OAuthError>> =>
+const send = (fetchFn: HttpFetch, url: string, init: Omit<HttpRequest, 'redirect' | 'signal'>, signal: AbortSignal): Promise<Result<HttpReply, OAuthError>> =>
   fromPromise(fetchFn(url, { ...init, redirect: 'manual', signal }), toNetworkError);
 
-const readJSON = async (response: Response, onBadJSON: () => OAuthError): Promise<Result<unknown, OAuthError>> => {
+const readJSON = async (response: HttpReply, onBadJSON: () => OAuthError): Promise<Result<unknown, OAuthError>> => {
   const text = await fromPromise(response.text(), toNetworkError);
   if (!text.ok) return text;
   return fromThrowable(() => JSON.parse(text.value) as unknown, onBadJSON);
@@ -43,7 +44,7 @@ const stringOf = (value: unknown, key: string): string | null => {
   return typeof field === 'string' ? field : null;
 };
 
-const getMetadata = async (fetchFn: typeof fetch, url: string, signal: AbortSignal): Promise<Result<unknown, OAuthError>> => {
+const getMetadata = async (fetchFn: HttpFetch, url: string, signal: AbortSignal): Promise<Result<unknown, OAuthError>> => {
   const response = await send(fetchFn, url, { method: 'GET', headers: { accept: 'application/json' } }, signal);
   if (!response.ok) return response;
   if (response.value.status !== 200) return err(discovery(`${url} answered ${response.value.status}`));
@@ -70,7 +71,7 @@ const wellKnownResourceURL = (portalURL: string): string => {
   return `${url.origin}/.well-known/oauth-protected-resource${url.pathname === '/' ? '' : url.pathname}`;
 };
 
-const probeMetadataURL = async (portalURL: string, fetchFn: typeof fetch, signal: AbortSignal): Promise<Result<string, OAuthError>> => {
+const probeMetadataURL = async (portalURL: string, fetchFn: HttpFetch, signal: AbortSignal): Promise<Result<string, OAuthError>> => {
   const init = { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: '{}' };
   const probe = await send(fetchFn, portalURL, init, signal);
   if (!probe.ok) return probe;
@@ -111,7 +112,7 @@ const toDiscovery = (issuer: string, metadata: unknown): Result<Discovery, OAuth
 };
 
 /** The Portal's 401 names its metadata; that names the authorization server, whose metadata names the endpoints. */
-export const discover = async (portalURL: string, fetchFn: typeof fetch, signal: AbortSignal = defaultSignal()): Promise<Result<Discovery, OAuthError>> => {
+export const discover = async (portalURL: string, fetchFn: HttpFetch, signal: AbortSignal = defaultSignal()): Promise<Result<Discovery, OAuthError>> => {
   if (!isSecure(URL.parse(portalURL))) return err(discovery(`${portalURL} is not https`));
   const metadataURL = await probeMetadataURL(portalURL, fetchFn, signal);
   if (!metadataURL.ok) return metadataURL;
@@ -123,27 +124,27 @@ export const discover = async (portalURL: string, fetchFn: typeof fetch, signal:
   return server.ok ? toDiscovery(issuer.value, server.value) : server;
 };
 
-const errorCodeOf = async (url: string, response: Response): Promise<string | null> => {
+const errorCodeOf = async (url: string, response: HttpReply): Promise<string | null> => {
   const parsed = await readJSON(response, () => network(`${url} answered without JSON`));
   return parsed.ok ? stringOf(parsed.value, 'error') : null;
 };
 
 /** 400 / 401 is the server refusing the grant or client; anything else (408, 429, 5xx, 3xx) is a failure on the way, so callers keep what they have. */
-const failureOf = async (url: string, response: Response): Promise<OAuthError> => {
+const failureOf = async (url: string, response: HttpReply): Promise<OAuthError> => {
   if (response.status !== 400 && response.status !== 401) return network(`${url} answered ${response.status}`);
   return { kind: 'rejected', status: response.status, error: await errorCodeOf(url, response) };
 };
 
-const answerOf = async (url: string, response: Result<Response, OAuthError>): Promise<Result<unknown, OAuthError>> => {
+const answerOf = async (url: string, response: Result<HttpReply, OAuthError>): Promise<Result<unknown, OAuthError>> => {
   if (!response.ok) return response;
   if (!response.value.ok) return err(await failureOf(url, response.value));
   return readJSON(response.value, () => network(`${url} answered without JSON`));
 };
 
-const postForm = (fetchFn: typeof fetch, url: string, form: Readonly<Record<string, string>>, signal: AbortSignal): Promise<Result<Response, OAuthError>> =>
+const postForm = (fetchFn: HttpFetch, url: string, form: Readonly<Record<string, string>>, signal: AbortSignal): Promise<Result<HttpReply, OAuthError>> =>
   send(fetchFn, url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams(form).toString() }, signal);
 
-export const registerClient = async (registrationEndpoint: string, redirectURI: string, fetchFn: typeof fetch, signal: AbortSignal = defaultSignal()): Promise<Result<string, OAuthError>> => {
+export const registerClient = async (registrationEndpoint: string, redirectURI: string, fetchFn: HttpFetch, signal: AbortSignal = defaultSignal()): Promise<Result<string, OAuthError>> => {
   const body = { client_name: 'bot-2ch-memory', redirect_uris: [redirectURI], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' };
   const init = { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body) };
   const answer = await answerOf(registrationEndpoint, await send(fetchFn, registrationEndpoint, init, signal));
@@ -175,7 +176,7 @@ const toTokenSet = (url: string, value: unknown): Result<TokenSet, OAuthError> =
   return ok({ accessToken, refreshToken: stringOf(value, 'refresh_token'), expiresIn: expiresInOf(value) });
 };
 
-const requestTokens = async (tokenEndpoint: string, form: Readonly<Record<string, string>>, fetchFn: typeof fetch, signal: AbortSignal): Promise<Result<TokenSet, OAuthError>> => {
+const requestTokens = async (tokenEndpoint: string, form: Readonly<Record<string, string>>, fetchFn: HttpFetch, signal: AbortSignal): Promise<Result<TokenSet, OAuthError>> => {
   const answer = await answerOf(tokenEndpoint, await postForm(fetchFn, tokenEndpoint, form, signal));
   return answer.ok ? toTokenSet(tokenEndpoint, answer.value) : answer;
 };
@@ -183,7 +184,7 @@ const requestTokens = async (tokenEndpoint: string, form: Readonly<Record<string
 export const exchangeCode = (
   d: Discovery,
   p: { clientID: string; redirectURI: string; code: string; verifier: string; resource: string },
-  fetchFn: typeof fetch,
+  fetchFn: HttpFetch,
   signal: AbortSignal = defaultSignal(),
 ): Promise<Result<TokenSet, OAuthError>> =>
   requestTokens(
@@ -196,16 +197,11 @@ export const exchangeCode = (
 export const refreshTokens = (
   tokenEndpoint: string,
   p: { clientID: string; refreshToken: string; resource: string },
-  fetchFn: typeof fetch,
+  fetchFn: HttpFetch,
   signal: AbortSignal = defaultSignal(),
 ): Promise<Result<TokenSet, OAuthError>> => requestTokens(tokenEndpoint, { grant_type: 'refresh_token', refresh_token: p.refreshToken, client_id: p.clientID, resource: p.resource }, fetchFn, signal);
 
-export const revokeToken = async (
-  revocationEndpoint: string,
-  p: { clientID: string; token: string },
-  fetchFn: typeof fetch,
-  signal: AbortSignal = defaultSignal(),
-): Promise<Result<void, OAuthError>> => {
+export const revokeToken = async (revocationEndpoint: string, p: { clientID: string; token: string }, fetchFn: HttpFetch, signal: AbortSignal = defaultSignal()): Promise<Result<void, OAuthError>> => {
   const response = await postForm(fetchFn, revocationEndpoint, { token: p.token, client_id: p.clientID }, signal);
   if (!response.ok) return response;
   return response.value.ok ? ok(undefined) : err(await failureOf(revocationEndpoint, response.value));

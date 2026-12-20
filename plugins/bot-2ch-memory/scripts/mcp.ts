@@ -2,6 +2,7 @@ import { createTokenSource, type CurrentToken, type TokenError, type TokenSource
 import type { MemoryConfig } from './config.ts';
 import { authFileOf } from './oauth-store.ts';
 import { driveCall, type CallEvent, type PendingEffect } from './portal-call.ts';
+import type { HttpFetch, HttpReply, PlatformFS } from './platform.ts';
 import { createFileSessionStore, openSession, type SessionStore } from './portal-session.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
 import { isRecord, toIOError } from './values.ts';
@@ -60,13 +61,13 @@ export const toNetworkError = (e: unknown): ToolError => ({ kind: 'network', mes
 const toolCallBody = (name: string, args: object): string => JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
 
 // redirect 'manual': a 3xx is answered, never followed (a Portal redirect would carry the bearer token).
-const postToolCall = (fetchFn: typeof fetch, url: string, headers: Readonly<Record<string, string>>, body: string, signal: AbortSignal): Promise<Result<Response, ToolError>> =>
+const postToolCall = (fetchFn: HttpFetch, url: string, headers: Readonly<Record<string, string>>, body: string, signal: AbortSignal): Promise<Result<HttpReply, ToolError>> =>
   fromPromise(
     fetchFn(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, body, redirect: 'manual', signal }),
     toNetworkError,
   );
 
-const readToolAnswer = async (response: Response): Promise<Result<unknown, ToolError>> => {
+const readToolAnswer = async (response: HttpReply): Promise<Result<unknown, ToolError>> => {
   const text = await fromPromise(response.text(), toNetworkError);
   if (!text.ok) return text;
   const message = readMessage(response.headers.get('content-type') ?? '', text.value);
@@ -75,14 +76,14 @@ const readToolAnswer = async (response: Response): Promise<Result<unknown, ToolE
 
 const isAccessAnswer = (status: number): boolean => status === 401 || status === 403 || (status >= 300 && status < 400);
 
-const directAnswer = async (response: Response): Promise<Result<unknown, ToolError>> => {
+const directAnswer = async (response: HttpReply): Promise<Result<unknown, ToolError>> => {
   if (isAccessAnswer(response.status)) return err({ kind: 'unauthorized', reason: 'accessBlocked' });
   if (response.status !== 200) return err({ kind: 'http', status: response.status });
   return readToolAnswer(response);
 };
 
 /** bot-2ch's own /mcp, stateless and session-less. A 401 / 403 / 3xx there is Access in front of it. */
-export const createDirectClient = (boardURL: string, fetchFn: typeof fetch, timeoutMS: number): MCPClient => ({
+export const createDirectClient = (boardURL: string, fetchFn: HttpFetch, timeoutMS: number): MCPClient => ({
   call: async (name, args) => {
     const response = await postToolCall(fetchFn, `${boardURL}/mcp`, {}, toolCallBody(name, args), AbortSignal.timeout(timeoutMS));
     return response.ok ? directAnswer(response.value) : response;
@@ -94,7 +95,7 @@ type PortalDeps = {
   readonly toolPrefix: string;
   readonly tokens: TokenSource;
   readonly sessions: SessionStore;
-  readonly fetchFn: typeof fetch;
+  readonly fetchFn: HttpFetch;
   readonly timeoutMS: number;
 };
 
@@ -112,7 +113,7 @@ const sessionEvent = (opened: Result<string, ToolError>): CallEvent => {
   return opened.error.kind === 'unauthorized' ? { kind: 'unauthorizedAnswer' } : answered(opened);
 };
 
-const portalAnswer = async (response: Response): Promise<CallEvent> => {
+const portalAnswer = async (response: HttpReply): Promise<CallEvent> => {
   if (response.status === 401) return { kind: 'unauthorizedAnswer' };
   if (response.status === 404) return { kind: 'sessionMissing' };
   if (response.status !== 200) return answered(err({ kind: 'http', status: response.status }));
@@ -168,17 +169,17 @@ export const createPortalClient = (deps: PortalDeps): MCPClient => ({
   call: (name, args) => driveCall(performer(deps, toolCallBody(`${deps.toolPrefix}${name}`, args), AbortSignal.timeout(deps.timeoutMS))),
 });
 
-type ClientDeps = { readonly home: string; readonly dataDir: string; readonly fetchFn: typeof fetch; readonly timeoutMS: number; readonly now: () => number };
+type ClientDeps = { readonly fs: PlatformFS; readonly home: string; readonly dataDir: string; readonly fetchFn: HttpFetch; readonly timeoutMS: number; readonly now: () => number };
 
 export const createMCPClient = (config: MemoryConfig, deps: ClientDeps): MCPClient => {
   const { portalURL } = config;
   if (portalURL === null) return createDirectClient(config.url, deps.fetchFn, deps.timeoutMS);
-  const tokens = createTokenSource({ file: authFileOf(deps.home), portalURL, fetchFn: deps.fetchFn, now: deps.now, timeoutMS: deps.timeoutMS });
+  const tokens = createTokenSource({ fs: deps.fs, file: authFileOf(deps.home), portalURL, fetchFn: deps.fetchFn, now: deps.now, timeoutMS: deps.timeoutMS });
   return createPortalClient({
     portalURL,
     toolPrefix: config.toolPrefix,
     tokens,
-    sessions: createFileSessionStore(deps.dataDir, portalURL, tokens.clientID),
+    sessions: createFileSessionStore(deps.fs, deps.dataDir, portalURL, tokens.clientID),
     fetchFn: deps.fetchFn,
     timeoutMS: deps.timeoutMS,
   });

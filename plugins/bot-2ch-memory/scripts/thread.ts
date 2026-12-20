@@ -6,9 +6,9 @@ import { isRecord, sha16 } from './values.ts';
 export type ThreadRef = { readonly threadID: string; readonly part: number };
 
 export type ThreadCache = {
-  readonly get: (key: string) => ThreadRef | null;
-  readonly set: (key: string, ref: ThreadRef) => void;
-  readonly delete: (key: string) => void;
+  readonly get: (key: string) => Promise<ThreadRef | null>;
+  readonly set: (key: string, ref: ThreadRef) => Promise<void>;
+  readonly delete: (key: string) => Promise<void>;
 };
 
 type Listed = { readonly id: string; readonly title: string; readonly state: string };
@@ -113,10 +113,10 @@ const resolve = async (client: MCPClient, board: string, author: string, key: st
 
 /** The only place a memory thread is created. Past a full or gone thread the cache is dropped and the board listed again. */
 export const ensureThread = async (client: MCPClient, board: string, author: string, key: string, cache: ThreadCache, past: Past | null): Promise<Result<ThreadRef, ToolError>> => {
-  if (past !== null) cache.delete(key);
-  const cached = past === null ? cache.get(key) : null;
+  if (past !== null) await cache.delete(key);
+  const cached = past === null ? await cache.get(key) : null;
   if (cached !== null) return ok(cached);
   const resolved = await resolve(client, board, author, key, past);
-  if (resolved.ok) cache.set(key, resolved.value);
+  if (resolved.ok) await cache.set(key, resolved.value);
   return resolved;
 };

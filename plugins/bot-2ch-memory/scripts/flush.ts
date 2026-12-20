@@ -5,13 +5,15 @@ import { isKeyInUse, postedTrip, type MCPClient, type ToolError } from './mcp.ts
 import { tildeHome } from './events.ts';
 import { redact } from './redact.ts';
 import { claim, discard, restore, sessionOfBatch, type ClaimedBatch } from './spool.ts';
-import { summarize, type RunCommand } from './summarize.ts';
+import type { PlatformFS, RunProcess } from './platform.ts';
+import { summarize } from './summarize.ts';
 import { ensureThread, type ThreadCache } from './thread.ts';
 import { fieldOf } from './values.ts';
 
 export type FlushOutcome = { readonly kind: 'posted'; readonly trip: string | null } | { readonly kind: 'empty' } | { readonly kind: 'nothing' } | { readonly kind: 'failed' };
 
 export type FlushDeps = {
+  readonly fs: PlatformFS;
   readonly dataDir: string;
   readonly sessionID: string;
   readonly client: MCPClient;
@@ -23,7 +25,9 @@ export type FlushDeps = {
   readonly agent: Agent;
   readonly home: string;
   readonly summarizer: MemoryConfig['summarizer'];
-  readonly run: RunCommand;
+  readonly run: RunProcess;
+  /** The summarizer's environment is this one without the board's credentials. */
+  readonly parentEnv: Readonly<Record<string, string | undefined>>;
   readonly now: () => number;
 };
 
@@ -77,7 +81,7 @@ const eventOnly = (event: FlushEvent): Step => ({ event, outcome: null });
 /** A summary replaces only the prose; the folded work and the footer stay as the digest wrote them. */
 const proseOf = async (digest: Digest, deps: FlushDeps): Promise<string | null> => {
   if (digest.prose === null || deps.summarizer === 'none') return digest.prose;
-  const summary = await summarize(digest.material, deps.run);
+  const summary = await summarize(digest.material, deps.run, deps.parentEnv, deps.fs);
   return summary === null ? digest.prose : closeOpenFence(tildeHome(redact(summary), deps.home));
 };
 
@@ -85,12 +89,12 @@ const proseOf = async (digest: Digest, deps: FlushDeps): Promise<string | null> 
 const digestMetaOf = (batch: ClaimedBatch, deps: FlushDeps): DigestMeta => ({ ...(batch.meta ?? { sessionID: sessionOfBatch(batch.batchID), agent: deps.agent, model: null }), home: deps.home });
 
 const runClaim = async (deps: FlushDeps): Promise<Step> => {
-  const claimed = await claim(deps.dataDir, deps.sessionID, deps.key, deps.now);
+  const claimed = await claim(deps.fs, deps.dataDir, deps.sessionID, deps.key, deps.now);
   if (!claimed.ok || claimed.value === null) return { event: { kind: 'nothingToClaim' }, outcome: null };
   const { batchID, events, bytes } = claimed.value;
   const digest = digestOf(events, digestMetaOf(claimed.value, deps));
   if (digest === null) {
-    await discard(deps.dataDir, batchID, deps.key, { sessionID: deps.sessionID, bytes });
+    await discard(deps.fs, deps.dataDir, batchID, deps.key, { sessionID: deps.sessionID, bytes });
     return { event: { kind: 'nothingToClaim' }, outcome: { kind: 'empty' } };
   }
   return { event: { kind: 'claimed', batchID, body: bodyOf(digest, await proseOf(digest, deps)) }, outcome: null, bytes };
@@ -124,10 +128,10 @@ const runWorking = async (deps: FlushDeps, effect: Working): Promise<Step> => {
 const settle = async (deps: FlushDeps, effect: Terminal, carry: Carry): Promise<FlushOutcome> => {
   switch (effect.kind) {
     case 'discard':
-      await discard(deps.dataDir, effect.batchID, deps.key, { sessionID: deps.sessionID, bytes: carry.bytes });
+      await discard(deps.fs, deps.dataDir, effect.batchID, deps.key, { sessionID: deps.sessionID, bytes: carry.bytes });
       return carry.outcome ?? { kind: 'posted', trip: null };
     case 'restore':
-      await restore(deps.dataDir, effect.batchID, deps.key, { sessionID: deps.sessionID, bytes: carry.bytes });
+      await restore(deps.fs, deps.dataDir, effect.batchID, deps.key, { sessionID: deps.sessionID, bytes: carry.bytes });
       return { kind: 'failed' };
     case 'none':
       return carry.outcome ?? { kind: 'nothing' };

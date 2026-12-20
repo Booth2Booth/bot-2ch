@@ -19,6 +19,8 @@ const fakeClient = (handler: (call: Call) => Result<unknown, ToolError>) => {
   };
   return { calls, client };
 };
+// A cache whose writes land a tick later, as the file cache's do: an unawaited write is seen as missing.
+const nextTick = async (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 const memoryCache = (initial: Record<string, ThreadRef> = {}): ThreadCache & { sets: [string, ThreadRef][]; deletes: string[] } => {
   const store = new Map(Object.entries(initial));
   const sets: [string, ThreadRef][] = [];
@@ -26,12 +28,17 @@ const memoryCache = (initial: Record<string, ThreadRef> = {}): ThreadCache & { s
   return {
     sets,
     deletes,
-    get: (key) => store.get(key) ?? null,
-    set: (key, ref) => {
+    get: async (key) => {
+      await nextTick();
+      return store.get(key) ?? null;
+    },
+    set: async (key, ref) => {
+      await nextTick();
       store.set(key, ref);
       sets.push([key, ref]);
     },
-    delete: (key) => {
+    delete: async (key) => {
+      await nextTick();
       store.delete(key);
       deletes.push(key);
     },
@@ -224,6 +231,24 @@ describe('ensureThread', () => {
     expect(calls.map((c) => c.name)).toEqual(['list_threads']);
   });
 
+  it('has forgotten the thread it is past before it lists the board', async () => {
+    const order: string[] = [];
+    const slowCache: ThreadCache = {
+      get: async () => null,
+      set: async () => undefined,
+      delete: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        order.push('forgotten');
+      },
+    };
+    const { client } = fakeClient((call) => {
+      order.push(call.name);
+      return listing([thread('memory: o/r Part2', 'T2')]);
+    });
+    await ensureThread(client, 'b', 'a', KEY, slowCache, { reason: 'full', threadID: 'T1' });
+    expect(order).toEqual(['forgotten', 'list_threads']);
+  });
+
   it('says which answer was malformed', async () => {
     expect(await ensureThread(fakeClient(() => ok({ nope: 1 })).client, 'b', 'a', KEY, memoryCache(), null)).toEqual(err({ kind: 'protocol', message: 'list_threads: no threads array' }));
     for (const created of [null, undefined, { no: 1 }]) {
@@ -282,7 +307,7 @@ describe('ensureThread past a thread the post met', () => {
   });
 
   it('lists again past a thread even when the cache cannot forget it', async () => {
-    const stuck: ThreadCache = { get: () => ({ threadID: 'T1', part: 1 }), set: () => undefined, delete: () => undefined };
+    const stuck: ThreadCache = { get: async () => ({ threadID: 'T1', part: 1 }), set: async () => undefined, delete: async () => undefined };
     const { calls, client } = fakeClient(() => listing([thread('memory: o/r Part2', 'T2')]));
     expect(await ensureThread(client, 'b', 'a', KEY, stuck, { reason: 'full', threadID: 'T1' })).toEqual(ok({ threadID: 'T2', part: 2 }));
     expect(calls.map((c) => c.name)).toEqual(['list_threads']);

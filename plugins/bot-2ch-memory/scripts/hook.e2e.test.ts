@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { nodeFS } from './platform-node.ts';
 import { baseEnv, makeRepo, REPO_KEY, runHook, tempDir } from './hook.fixture.ts';
 import { authFileOf, savePortalAuth } from './oauth-store.ts';
 import { loginNotice } from './recall.ts';
@@ -236,7 +237,7 @@ describe('the hook end to end through a fake Portal', () => {
       .map((name) => readFileSync(join(dirs.data, 'spool', name), 'utf8'))
       .join('\n');
   const login = () =>
-    savePortalAuth(authFileOf(dirs.home), {
+    savePortalAuth(nodeFS, authFileOf(dirs.home), {
       resource: portalURL(),
       issuer: 'http://127.0.0.1',
       tokenEndpoint: 'http://127.0.0.1/token',

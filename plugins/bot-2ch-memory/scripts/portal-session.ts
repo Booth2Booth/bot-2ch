@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { readMessage, toNetworkError, type ToolError } from './mcp.ts';
+import type { HttpFetch, HttpReply, PlatformFS } from './platform.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
 import { fieldOf, toIOError } from './values.ts';
 
@@ -28,38 +28,38 @@ const parseSessionID = (text: string, portalURL: string, clientID: string): stri
 };
 
 // A unique temp renamed over the file: a reader never sees half of it.
-const persist = async (dataDir: string, file: string, body: string): Promise<void> => {
+const persist = async (fs: PlatformFS, dataDir: string, file: string, body: string): Promise<void> => {
   const temp = join(dataDir, `.portal-session-${randomUUID()}.tmp`);
-  await mkdir(dataDir, { recursive: true });
+  await fs.mkdir(dataDir);
   try {
-    await writeFile(temp, body);
-    await rename(temp, file);
+    await fs.write(temp, body);
+    await fs.rename(temp, file);
   } catch (e) {
-    await fromPromise(unlink(temp), toIOError);
+    await fromPromise(fs.remove(temp), toIOError);
     throw e;
   }
 };
 
 /** Each login registers a new client, so a session saved under another clientID (or while logged out) is not loaded. */
-export const createFileSessionStore = (dataDir: string, portalURL: string, clientIDOf: () => Promise<string | null>): SessionStore => {
+export const createFileSessionStore = (fs: PlatformFS, dataDir: string, portalURL: string, clientIDOf: () => Promise<string | null>): SessionStore => {
   const file = join(dataDir, SESSION_FILE);
   return {
     load: async () => {
       const clientID = await clientIDOf();
-      const read = await fromPromise(readFile(file, 'utf8'), toIOError);
-      return read.ok && clientID !== null ? parseSessionID(read.value, portalURL, clientID) : null;
+      const read = await fromPromise(fs.read(file), toIOError);
+      return read.ok && clientID !== null ? parseSessionID(new TextDecoder().decode(read.value), portalURL, clientID) : null;
     },
-    save: async (sessionID) => persist(dataDir, file, JSON.stringify({ portalURL, clientID: await clientIDOf(), sessionID })),
+    save: async (sessionID) => persist(fs, dataDir, file, JSON.stringify({ portalURL, clientID: await clientIDOf(), sessionID })),
     clear: async () => {
-      await fromPromise(unlink(file), toIOError);
+      await fromPromise(fs.remove(file), toIOError);
     },
   };
 };
 
 /** A signal replaces the timeoutMS deadline, so one call can share one deadline across its steps. */
-type OpenParams = { readonly portalURL: string; readonly token: string; readonly fetchFn: typeof fetch; readonly timeoutMS: number; readonly signal?: AbortSignal };
+type OpenParams = { readonly portalURL: string; readonly token: string; readonly fetchFn: HttpFetch; readonly timeoutMS: number; readonly signal?: AbortSignal };
 
-const post = async (p: OpenParams, sessionID: string | null, body: object): Promise<Result<Response, ToolError>> => {
+const post = async (p: OpenParams, sessionID: string | null, body: object): Promise<Result<HttpReply, ToolError>> => {
   const request = p.fetchFn(p.portalURL, {
     method: 'POST',
     headers: {
@@ -78,7 +78,7 @@ const post = async (p: OpenParams, sessionID: string | null, body: object): Prom
   return response;
 };
 
-const isSuccess = (response: Response): boolean => response.status >= 200 && response.status < 300;
+const isSuccess = (response: HttpReply): boolean => response.status >= 200 && response.status < 300;
 
 const initializeBody = {
   jsonrpc: '2.0',

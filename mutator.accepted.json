@@ -111,6 +111,10 @@
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
     "where": "plugins/bot-2ch-memory/scripts/oauth-callback.ts:54:88 { kind: 'listen', message: '127.0.0.1: no port' } -> {}"
   },
+  "15lbwm9x67d": {
+    "reason": "equivalent: execFile always pipes stdin (no stdio option is passed), so child.stdin is never null and ?. never short-circuits",
+    "where": "plugins/bot-2ch-memory/scripts/platform-node.ts:61:18 ?. -> ."
+  },
   "160bzc5jbz4": {
     "reason": "equivalent: only tool errors have a code; for http/network/protocol errors code is undefined and is never BOARD_EXISTS",
     "where": "plugins/bot-2ch-memory/scripts/thread.ts:85:33 created.error.kind === 'tool' -> true"
@@ -214,10 +218,6 @@
   "19sjutyinbd": {
     "reason": "equivalent: the \\\\\" branch content stops only at a quote, an escaped quote, a lone trailing backslash or the end, and the earlier terminators take the first two; \\\\?$ and \\\\? then match the same rest",
     "where": "plugins/bot-2ch-memory/scripts/redact.ts:18:3 /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-… -> /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-…"
-  },
-  "1a67vypvh9r": {
-    "reason": "equivalent: an un-awaited chmod / unlink still runs on the libuv pool in submission order; only a read racing it could tell, and no deterministic test can observe that",
-    "where": "plugins/bot-2ch-memory/scripts/oauth-store.ts:84:3 await chmod(dirname(file), DIR_MODE) -> chmod(dirname(file), DIR_MODE)"
   },
   "1aad9ne4rn4": {
     "reason": "equivalent: with an empty service aws4fetch infers s3 from the r2.cloudflarestorage.com host (the GET signature test checks the scope)",
@@ -403,10 +403,6 @@
     "reason": "equivalent: the regex group (\\d*) always participates in a match, so the destructuring default never applies",
     "where": "packages/domain/src/byte-range.ts:35:43 '' -> 'Stryker was here!'"
   },
-  "1izt2eoycnh": {
-    "reason": "equivalent: readFile with encoding '' returns a Buffer, and JSON.parse stringifies a Buffer as UTF-8, so the parsed cache is the same",
-    "where": "plugins/bot-2ch-memory/scripts/project-cache.ts:31:63 'utf8' -> ''"
-  },
   "1izwvv4tzmf": {
     "reason": "equivalent: every line the mutant keeps besides the original's is blank and fails JSON.parse, so lineEvents gives [] for it",
     "where": "plugins/bot-2ch-memory/scripts/transcript.ts:65:39 '' -> 'Stryker was here!'"
@@ -422,6 +418,10 @@
   "1jz02d872cc": {
     "reason": "equivalent: a token from renew always lands in renewing, whose transition sets renewed: true without reading the event's refreshed",
     "where": "plugins/bot-2ch-memory/scripts/mcp.ts:108:143 true -> false"
+  },
+  "1k2j7h5zhrf": {
+    "reason": "equivalent: a failed read carries no value, TextDecoder.decode(undefined) is '' and the parser reads '' as the empty value it returns for a missing file (cursor: {})",
+    "where": "plugins/bot-2ch-memory/scripts/cursor.ts:28:10 read.ok -> true"
   },
   "1k5c0v5cu00": {
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
@@ -651,10 +651,6 @@
     "reason": "equivalent: a missing Content-Type falls back to a string the JSON pattern cannot match whatever its value, so the fallback text does not matter",
     "where": "apps/web/src/server/middleware/csrf.ts:15:87 '' -> 'Stryker was here!'"
   },
-  "1vqwazbcufw": {
-    "reason": "equivalent: execFile pipes stdin by default, so child.stdin is never null here",
-    "where": "plugins/bot-2ch-memory/scripts/summarize.ts:84:18 ?. -> ."
-  },
   "1vxhjaki3ru": {
     "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames; the ?? [] fallback only satisfies its optional type",
     "where": "apps/web/src/features/markdown/sanitize-schema.ts:15:44 [] -> [\"Stryker was here!\"]"
@@ -723,10 +719,6 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "1znmunin9d0": {
-    "reason": "equivalent: an un-awaited chmod / unlink still runs on the libuv pool in submission order; only a read racing it could tell, and no deterministic test can observe that",
-    "where": "plugins/bot-2ch-memory/scripts/oauth-store.ts:89:5 await fromPromise(unlink(temp), toIOError) -> fromPromise(unlink(temp), toIOError)"
-  },
   "1zwf30u1qvg": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:57:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -750,6 +742,10 @@
   "20lhxmr7fwl": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:104:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"
+  },
+  "20momey3429": {
+    "reason": "equivalent: a failed read carries no value, TextDecoder.decode(undefined) is '' and the parser reads '' as the empty value it returns for a missing file (identity: EMPTY)",
+    "where": "plugins/bot-2ch-memory/scripts/identity.ts:60:10 file.ok -> true"
   },
   "20p1hlnuf8x": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
@@ -782,10 +778,6 @@
   "22txkjt2atg": {
     "reason": "equivalent: with an empty service aws4fetch infers s3 from the r2.cloudflarestorage.com host (the signature test checks the scope)",
     "where": "apps/web/src/server/services/attachment/presign.ts:30:127 's3' -> ''"
-  },
-  "22uxz5kus3d": {
-    "reason": "equivalent: an un-awaited chmod / unlink still runs on the libuv pool in submission order; only a read racing it could tell, and no deterministic test can observe that",
-    "where": "plugins/bot-2ch-memory/scripts/portal-session.ts:52:7 await fromPromise(unlink(file), toIOError) -> fromPromise(unlink(file), toIOError)"
   },
   "22x8dlvlygw": {
     "reason": "never-default: VideoMIME comes from detectKind (domain); not reachable from public input",
@@ -903,13 +895,13 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:156:16 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "26ozdknoity": {
-    "reason": "equivalent: readFileSync without an encoding returns a Buffer, and JSON.parse coerces it to the same UTF-8 string",
-    "where": "plugins/bot-2ch-memory/scripts/spool.ts:134:59 'utf8' -> ''"
-  },
   "26qcym2kadu": {
     "reason": "equivalent: with no storage, storage.getItem/setItem/removeItem throws a TypeError inside the same try, whose catch gives the same answer (not off / nothing written)",
     "where": "apps/web/src/features/push/browser.ts:53:21 ?. -> ."
+  },
+  "272j31821mg": {
+    "reason": "equivalent: execFile always pipes stdin (no stdio option is passed), so child.stdin is never null and ?. never short-circuits",
+    "where": "plugins/bot-2ch-memory/scripts/platform-node.ts:62:18 ?. -> ."
   },
   "276y34blnwg": {
     "reason": "equivalent: a blank line fails JSON.parse, so lineEvents gives [] for it; the filter only skips that parse",
@@ -922,10 +914,6 @@
   "27md0vzdqbu": {
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/once.ts:88:18 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
-  },
-  "27r1s0cgcbg": {
-    "reason": "equivalent: readFile with encoding '' returns a Buffer, and JSON.parse stringifies a Buffer as UTF-8, so the parsed offset is the same",
-    "where": "plugins/bot-2ch-memory/scripts/transcript-cursor.ts:19:75 'utf8' -> ''"
   },
   "27w6yq7myrr": {
     "reason": "equivalent: the fallback only has to fail /^[0-9]+$/, which both '' and the mutant do",
@@ -974,6 +962,10 @@
   "29d1evmw1am": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:175:14 { const _exhaustive: never = pull; return _exhaustive; } -> {}"
+  },
+  "29k4atkgwn5": {
+    "reason": "equivalent: persist chmods the dir to DIR_MODE right after mkdir (awaited, pinned by 'tightens the dir before it writes'), so the mode mkdir creates it with is replaced before anything is written",
+    "where": "plugins/bot-2ch-memory/scripts/oauth-store.ts:83:33 { mode: DIR_MODE } -> {}"
   },
   "2a12m9d5oa9": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
@@ -1287,6 +1279,10 @@
     "reason": "equivalent: a requested dial has no socket field, so reading phase.dial.socket yields undefined, the same as the else branch",
     "where": "packages/domain/src/thread-stream.ts:98:14 phase.dial.kind === 'dialing' -> true"
   },
+  "c39i8fione": {
+    "reason": "equivalent: with trip null, readSince(…, null) looks up the key 'null', but fetchRecall never sends since without a trip (readMentions returns early) and movedCursor returns null for a null trip, so since is never observed",
+    "where": "plugins/bot-2ch-memory/scripts/session-start.ts:44:17 trip === null -> false"
+  },
   "ccubzvfa76": {
     "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent); not reachable from public input",
     "where": "packages/domain/src/frame-sheet.ts:96:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -1435,10 +1431,6 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:57:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "j43oq3se3k": {
-    "reason": "equivalent: with no encoding readFile returns a Buffer, and JSON.parse stringifies it to the same text",
-    "where": "plugins/bot-2ch-memory/scripts/portal-session.ts:49:53 'utf8' -> ''"
-  },
   "jqct470xcg": {
     "reason": "equivalent: [^']* is greedy over everything but a quote, so an unterminated value already runs to the end without the $ alternative",
     "where": "plugins/bot-2ch-memory/scripts/redact.ts:15:21 /(--(?:token|password|passwd|secret|api-key|apikey|access-k… -> /(--(?:token|password|passwd|secret|api-key|apikey|access-k…"
@@ -1450,10 +1442,6 @@
   "jyussvty47": {
     "reason": "equivalent: unreachable, the guard before it returns [] when tool_name is undefined or empty",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:112:126 '' -> 'Stryker was here!'"
-  },
-  "k2pr6ojf72": {
-    "reason": "equivalent: message is read only on a failed run (gitOutput / isUntracked return it inside err), and a successful run's message is never read",
-    "where": "plugins/bot-2ch-memory/scripts/project.ts:33:118 '' -> 'Stryker was here!'"
   },
   "k4jxbxg0n4": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
@@ -1467,9 +1455,9 @@
     "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
     "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:102:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "kc9rs4wue5": {
-    "reason": "equivalent: execFile pipes stdin by default, so child.stdin is never null here",
-    "where": "plugins/bot-2ch-memory/scripts/summarize.ts:85:18 ?. -> ."
+  "kcdeybwrwo": {
+    "reason": "equivalent: a failed read carries no value, TextDecoder.decode(undefined) is '' and the parser reads '' as the empty value it returns for a missing file (portal auth: null)",
+    "where": "plugins/bot-2ch-memory/scripts/oauth-store.ts:72:10 read.ok -> true"
   },
   "khyrw575qc": {
     "reason": "equivalent: errorCodeOf only reads the error code of a refusal; when the body is not JSON it returns null whatever error readJSON was given, so onBadJSON's value is never observed",
@@ -1775,6 +1763,10 @@
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/files/headers.ts:13:14 { const _exhaustive: never = attachment; return _exhaustive… -> {}"
   },
+  "xqw300gxsd": {
+    "reason": "equivalent: a failed read carries no value, TextDecoder.decode(undefined) is '' and the parser reads '' as the empty value it returns for a missing file (config file: {})",
+    "where": "plugins/bot-2ch-memory/scripts/runtime.ts:39:10 read.ok -> true"
+  },
   "xrc1mqy5i7": {
     "reason": "equivalent: issuedJump returns the jump unchanged for 'idle' and 'started', and the never-default returns its value too, so dropping either case label gives the same jump",
     "where": "apps/web/src/features/thread/follow.ts:254:10 'started' -> ''"
@@ -1802,10 +1794,6 @@
   "zcjltm9jkp": {
     "reason": "equivalent: w is a Uint32Array of length 64, so the extra iteration's write to w[64] is dropped by the typed array and reads only defined indices; nothing reads past index 63",
     "where": "plugins/bot-2ch-memory/scripts/sha256.ts:31:20 t < 64 -> t <= 64"
-  },
-  "zd6qo8xzoq": {
-    "reason": "equivalent: an un-awaited chmod / unlink still runs on the libuv pool in submission order; only a read racing it could tell, and no deterministic test can observe that",
-    "where": "plugins/bot-2ch-memory/scripts/portal-session.ts:38:5 await fromPromise(unlink(temp), toIOError) -> fromPromise(unlink(temp), toIOError)"
   },
   "zdsqh9u985": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",

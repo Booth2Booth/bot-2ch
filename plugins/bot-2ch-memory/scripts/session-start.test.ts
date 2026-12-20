@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { nodeFS } from './platform-node.ts';
 import type { MemoryConfig } from './config.ts';
 import { saveSince } from './cursor.ts';
 import { tempDir } from './hook.fixture.ts';
@@ -30,7 +31,7 @@ const config = (secret: string | null, portalURL: string | null = null): MemoryC
   secret,
 });
 
-const cacheWith = (ref: ThreadRef | null): ThreadCache => ({ get: () => ref, set: () => undefined, delete: () => undefined });
+const cacheWith = (ref: ThreadRef | null): ThreadCache => ({ get: async () => ref, set: async () => undefined, delete: async () => undefined });
 
 const fakeClient = (answers: Readonly<Record<string, unknown>>) => {
   const call = vi.fn<MCPClient['call']>(async (name) => ok(answers[name] ?? {}));
@@ -55,9 +56,10 @@ const POSTS = { posts: [{ no: 2, author_display: 'claude-code', trip: TRIP, body
 describe('recallFor', () => {
   it('reads the cached thread and the mentions since the saved cursor', async () => {
     storeIdentity('s3cr3t', TRIP);
-    await saveSince(dirs.data, TRIP, 'c0');
+    await saveSince(nodeFS, dirs.data, TRIP, 'c0');
     const { client, call } = fakeClient({ read_thread: POSTS, get_mentions: { mentions: [], next_since: 'c1' } });
     const recalled = await recallFor({
+      fs: nodeFS,
       home: dirs.home,
       loginScript: LOGIN,
       canPage: () => true,
@@ -80,6 +82,7 @@ describe('recallFor', () => {
   it('never looks a thread up at session start and skips mentions without a trip', async () => {
     const { client, call } = fakeClient({});
     const recalled = await recallFor({
+      fs: nodeFS,
       home: dirs.home,
       loginScript: LOGIN,
       canPage: () => true,
@@ -97,6 +100,7 @@ describe('recallFor', () => {
   it('tells the user once that it made the secret', async () => {
     const { client } = fakeClient({});
     const first = await recallFor({
+      fs: nodeFS,
       home: dirs.home,
       loginScript: LOGIN,
       canPage: () => true,
@@ -109,6 +113,7 @@ describe('recallFor', () => {
     });
     expect(first.text).toBe(SECRET_NOTICE);
     const second = await recallFor({
+      fs: nodeFS,
       home: dirs.home,
       loginScript: LOGIN,
       canPage: () => true,
@@ -125,15 +130,16 @@ describe('recallFor', () => {
   it('reads only the trip of its own agent', async () => {
     storeIdentity('s3cr3t', TRIP);
     const { client, call } = fakeClient({ get_mentions: { mentions: [] } });
-    await recallFor({ home: dirs.home, loginScript: LOGIN, canPage: () => true, agent: 'codex', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
+    await recallFor({ fs: nodeFS, home: dirs.home, loginScript: LOGIN, canPage: () => true, agent: 'codex', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
     expect(call).not.toHaveBeenCalled();
   });
 
   it('keeps the cursor when the board does not move it', async () => {
     storeIdentity('s3cr3t', TRIP);
-    await saveSince(dirs.data, TRIP, 'c0');
+    await saveSince(nodeFS, dirs.data, TRIP, 'c0');
     const { client } = fakeClient({ get_mentions: { mentions: [], next_since: 'c0' } });
     const recalled = await recallFor({
+      fs: nodeFS,
       home: dirs.home,
       loginScript: LOGIN,
       canPage: () => true,
@@ -151,6 +157,7 @@ describe('recallFor', () => {
     storeIdentity('s3cr3t', TRIP);
     const { client, call } = fakeClient({ get_mentions: { mentions: [] } });
     const recalled = await recallFor({
+      fs: nodeFS,
       home: dirs.home,
       loginScript: LOGIN,
       canPage: () => true,
@@ -170,6 +177,7 @@ describe('recallFor', () => {
     writeFileSync(file, '');
     const { client } = fakeClient({ read_thread: POSTS });
     const recalled = await recallFor({
+      fs: nodeFS,
       home: dirs.home,
       loginScript: LOGIN,
       canPage: () => true,
@@ -199,7 +207,18 @@ const savedAuth = (resource: string) => ({
 
 describe('recallFor: Portal login', () => {
   const recall = (client: MCPClient, portalURL: string | null, ref: ThreadRef | null = { threadID: 'th_1', part: 1 }) =>
-    recallFor({ home: dirs.home, loginScript: LOGIN, canPage: () => true, agent: 'claude-code', config: config('given', portalURL), key: KEY, dataDir: dirs.data, client, cache: cacheWith(ref) });
+    recallFor({
+      fs: nodeFS,
+      home: dirs.home,
+      loginScript: LOGIN,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config('given', portalURL),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith(ref),
+    });
 
   it('tells the user to log in without a call when the Portal is set and portal.json is missing', async () => {
     const { client, call } = fakeClient({ read_thread: POSTS });
@@ -212,6 +231,7 @@ describe('recallFor: Portal login', () => {
   it('adds the secret notice to the login notice when it just made the secret, still without a call', async () => {
     const { client, call } = fakeClient({ read_thread: POSTS });
     const recalled = await recallFor({
+      fs: nodeFS,
       home: dirs.home,
       loginScript: LOGIN,
       canPage: () => true,
@@ -230,6 +250,7 @@ describe('recallFor: Portal login', () => {
     storeIdentity('s3cr3t', TRIP);
     const { client, call } = fakeClient({ read_thread: POSTS });
     const recalled = await recallFor({
+      fs: nodeFS,
       home: dirs.home,
       loginScript: LOGIN,
       canPage: () => true,
@@ -245,14 +266,14 @@ describe('recallFor: Portal login', () => {
   });
 
   it('tells the user to log in when portal.json was saved for another Portal', async () => {
-    await savePortalAuth(authFileOf(dirs.home), savedAuth('https://other.example.com/mcp'));
+    await savePortalAuth(nodeFS, authFileOf(dirs.home), savedAuth('https://other.example.com/mcp'));
     const { client, call } = fakeClient({ read_thread: POSTS });
     expect((await recall(client, PORTAL)).text).toBe(loginNotice('notLoggedIn', LOGIN, PORTAL));
     expect(call).not.toHaveBeenCalled();
   });
 
   it('calls the board when portal.json is for this Portal, or when there is no Portal', async () => {
-    await savePortalAuth(authFileOf(dirs.home), savedAuth(PORTAL));
+    await savePortalAuth(nodeFS, authFileOf(dirs.home), savedAuth(PORTAL));
     const viaPortal = fakeClient({ read_thread: POSTS });
     expect((await recall(viaPortal.client, PORTAL)).text).toContain('前回の作業');
     rmSync(authFileOf(dirs.home));
@@ -261,7 +282,7 @@ describe('recallFor: Portal login', () => {
   });
 
   it('names this Portal in the notice when the Portal turns the saved login down', async () => {
-    await savePortalAuth(authFileOf(dirs.home), savedAuth(PORTAL));
+    await savePortalAuth(nodeFS, authFileOf(dirs.home), savedAuth(PORTAL));
     const call = vi.fn<MCPClient['call']>(async () => err({ kind: 'unauthorized', reason: 'notLoggedIn' }));
     const recalled = await recall({ call }, PORTAL);
     expect(call).toHaveBeenCalledTimes(1);
@@ -270,12 +291,13 @@ describe('recallFor: Portal login', () => {
 
   it('adds the notice and saves no cursor when a call is unauthorized', async () => {
     storeIdentity('s3cr3t', TRIP);
-    await saveSince(dirs.data, TRIP, 'c0');
+    await saveSince(nodeFS, dirs.data, TRIP, 'c0');
     const call = vi.fn<MCPClient['call']>(async (name, args): Promise<Result<unknown, ToolError>> => {
       if (name === 'read_thread') return ok(POSTS);
       return 'cursor' in args ? err({ kind: 'unauthorized', reason: 'accessBlocked' }) : ok({ mentions: [], next_cursor: 'mc1_a', next_since: 'c1' });
     });
     const recalled = await recallFor({
+      fs: nodeFS,
       home: dirs.home,
       loginScript: LOGIN,
       canPage: () => true,

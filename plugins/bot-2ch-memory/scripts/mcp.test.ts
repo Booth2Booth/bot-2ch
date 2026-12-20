@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { nodeFS } from './platform-node.ts';
 import { createTokenSource, type TokenSource } from './access-token.ts';
 import type { MemoryConfig } from './config.ts';
 import { createDirectClient, createMCPClient, createPortalClient, isKeyInUse, isValidIdempotencyKey, postedTrip, type MCPClient, type ToolError } from './mcp.ts';
@@ -198,9 +199,9 @@ const setupPortal = async (expiresAtMS: number | null = FRESH) => {
   const home = await freshHome();
   const dataDir = join(home, 'data');
   const file = authFileOf(home);
-  await savePortalAuth(file, authOf(seeded, expiresAtMS));
-  const tokensOf = (timeoutMS: number): TokenSource => createTokenSource({ file, portalURL: FAKE_PORTAL_URL, fetchFn: portal.fetchFn, now: () => NOW, timeoutMS });
-  const sessions = createFileSessionStore(dataDir, FAKE_PORTAL_URL, tokensOf(1000).clientID);
+  await savePortalAuth(nodeFS, file, authOf(seeded, expiresAtMS));
+  const tokensOf = (timeoutMS: number): TokenSource => createTokenSource({ fs: nodeFS, file, portalURL: FAKE_PORTAL_URL, fetchFn: portal.fetchFn, now: () => NOW, timeoutMS });
+  const sessions = createFileSessionStore(nodeFS, dataDir, FAKE_PORTAL_URL, tokensOf(1000).clientID);
   type ClientOptions = { readonly timeoutMS?: number; readonly store?: SessionStore; readonly fetchFn?: typeof fetch };
   const clientOf = ({ timeoutMS = 1000, store = sessions, fetchFn = portal.fetchFn }: ClientOptions = {}): MCPClient =>
     createPortalClient({ portalURL: FAKE_PORTAL_URL, toolPrefix: 'bot2ch_', tokens: tokensOf(timeoutMS), sessions: store, fetchFn, timeoutMS });
@@ -243,7 +244,7 @@ describe('createPortalClient', () => {
     const { portal, file, clientOf } = await setupPortal();
     await clientOf().call('post', {});
     const relogin = portal.oauth.seed();
-    await savePortalAuth(file, authOf(relogin, FRESH));
+    await savePortalAuth(nodeFS, file, authOf(relogin, FRESH));
     expect(await clientOf().call('post', {})).toEqual({ ok: true, value: { called: 'bot2ch_post' } });
     expect(portal.requestsOf('initialize').map((request) => request.token)).toEqual([expect.any(String), relogin.accessToken]);
     const [first, second] = toolCalls(portal);
@@ -337,9 +338,9 @@ describe('createPortalClient', () => {
   it('counts the refresh of a near-expiry token, so a 401 to tools/call then ends the call', async () => {
     const { portal, home, clientOf } = await setupPortal(NOW);
     await clientOf().call('post', {});
-    const auth = await loadPortalAuth(authFileOf(home));
+    const auth = await loadPortalAuth(nodeFS, authFileOf(home));
     if (auth === null) throw new Error('the first call left no login');
-    await savePortalAuth(authFileOf(home), { ...auth, expiresAtMS: NOW });
+    await savePortalAuth(nodeFS, authFileOf(home), { ...auth, expiresAtMS: NOW });
     portal.answerNext('tools/call', status(401));
     expect(await clientOf().call('post', {})).toEqual(unauthorized);
     expect(refreshes(portal)).toBe(2);
@@ -381,12 +382,12 @@ describe('createPortalClient', () => {
   it('is unauthorized without a login, without calling the Portal', async () => {
     const portal = createFakePortal();
     const home = await freshHome();
-    const tokens = createTokenSource({ file: authFileOf(home), portalURL: FAKE_PORTAL_URL, fetchFn: portal.fetchFn, now: () => NOW, timeoutMS: 1000 });
+    const tokens = createTokenSource({ fs: nodeFS, file: authFileOf(home), portalURL: FAKE_PORTAL_URL, fetchFn: portal.fetchFn, now: () => NOW, timeoutMS: 1000 });
     const client = createPortalClient({
       portalURL: FAKE_PORTAL_URL,
       toolPrefix: 'bot2ch_',
       tokens,
-      sessions: createFileSessionStore(home, FAKE_PORTAL_URL, tokens.clientID),
+      sessions: createFileSessionStore(nodeFS, home, FAKE_PORTAL_URL, tokens.clientID),
       fetchFn: portal.fetchFn,
       timeoutMS: 1000,
     });
@@ -511,7 +512,7 @@ describe('createMCPClient', () => {
   it('calls the board directly without a portal_url', async () => {
     const { seen, fetchFn } = respondWith(jsonRPC(textResult({ no: 1 })));
     const home = await freshHome();
-    const client = createMCPClient(config, { home, dataDir: join(home, 'data'), fetchFn, timeoutMS: 1000, now: () => NOW });
+    const client = createMCPClient(config, { fs: nodeFS, home, dataDir: join(home, 'data'), fetchFn, timeoutMS: 1000, now: () => NOW });
     expect(await client.call('post', {})).toEqual({ ok: true, value: { no: 1 } });
     expect(seen.map((request) => request.url)).toEqual(['https://bbs.example.com/mcp']);
     expect(new Headers(seen[0]?.init.headers).has('authorization')).toBe(false);
@@ -522,8 +523,8 @@ describe('createMCPClient', () => {
     const seeded = portal.oauth.seed();
     const home = await freshHome();
     const dataDir = join(home, 'agent-data');
-    await savePortalAuth(authFileOf(home), authOf(seeded, NOW));
-    const client = createMCPClient({ ...config, portalURL: FAKE_PORTAL_URL, toolPrefix: 'x_' }, { home, dataDir, fetchFn: portal.fetchFn, timeoutMS: 1000, now: () => NOW });
+    await savePortalAuth(nodeFS, authFileOf(home), authOf(seeded, NOW));
+    const client = createMCPClient({ ...config, portalURL: FAKE_PORTAL_URL, toolPrefix: 'x_' }, { fs: nodeFS, home, dataDir, fetchFn: portal.fetchFn, timeoutMS: 1000, now: () => NOW });
     expect(await client.call('post', {})).toEqual({ ok: true, value: { called: 'x_post' } });
     expect(refreshes(portal)).toBe(1);
     const [call] = toolCalls(portal);
@@ -534,9 +535,9 @@ describe('createMCPClient', () => {
   it('gives the Portal call the timeoutMS deadline', async () => {
     const portal = createFakePortal();
     const home = await freshHome();
-    await savePortalAuth(authFileOf(home), authOf(portal.oauth.seed(), FRESH));
+    await savePortalAuth(nodeFS, authFileOf(home), authOf(portal.oauth.seed(), FRESH));
     portal.delayAnswers(200);
-    const client = createMCPClient({ ...config, portalURL: FAKE_PORTAL_URL }, { home, dataDir: join(home, 'data'), fetchFn: portal.fetchFn, timeoutMS: 50, now: () => NOW });
+    const client = createMCPClient({ ...config, portalURL: FAKE_PORTAL_URL }, { fs: nodeFS, home, dataDir: join(home, 'data'), fetchFn: portal.fetchFn, timeoutMS: 50, now: () => NOW });
     expect(await client.call('post', {})).toMatchObject({ ok: false, error: { kind: 'network' } });
   });
 });

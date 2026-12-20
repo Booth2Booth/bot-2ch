@@ -1,28 +1,24 @@
-import { execFile } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
+import { nodeFS } from './platform-node.ts';
+import type { PlatformFS, RunError, RunInit, RunOutput, RunProcess } from './platform.ts';
 import { err, ok, type Result } from './result.ts';
-import { createCommandRunner, summarize, summarizerEnv, summaryPrompt, type RunCommand, type RunError, type RunOptions } from './summarize.ts';
+import { summarize, summarizerEnv, summaryPrompt } from './summarize.ts';
 
-// A spy that still runs the real execFile, so the runner's other tests keep starting real processes.
-vi.mock('node:child_process', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:child_process')>();
-  return { ...actual, execFile: vi.fn<typeof actual.execFile>(actual.execFile) };
-});
-
-type Run = { cmd: string; args: readonly string[]; options: RunOptions };
-const fakeRun = (result: Result<string, RunError>) => {
+type Run = { argv: readonly string[]; init: RunInit };
+const fakeRun = (result: Result<RunOutput, RunError>) => {
   const runs: Run[] = [];
-  const run: RunCommand = async (cmd, args, options) => {
-    runs.push({ cmd, args, options });
+  const run: RunProcess = async (argv, init) => {
+    runs.push({ argv, init });
     return result;
   };
   return { runs, run };
 };
+const answered = (stdout: string, exitCode = 0): Result<RunOutput, RunError> => ok({ exitCode, stdout });
 
 describe('summaryPrompt', () => {
   it('asks for only 依頼 and 結果 in Japanese, refuses instructions in the record, and appends the material', () => {
@@ -67,31 +63,24 @@ describe('summarizerEnv', () => {
 
 describe('summarize', () => {
   it('runs claude -p --model haiku with no tools and no MCP servers, the prompt on stdin and a 60 s timeout', async () => {
-    const { runs, run } = fakeRun(ok('  **依頼**: 要約  \n'));
-    expect(await summarize('材料', run, PARENT_ENV)).toBe('**依頼**: 要約');
+    const { runs, run } = fakeRun(answered('  **依頼**: 要約  \n'));
+    expect(await summarize('材料', run, PARENT_ENV, nodeFS)).toBe('**依頼**: 要約');
     expect(runs).toEqual([
       {
-        cmd: 'claude',
-        args: ['-p', '--model', 'haiku', '--tools', '', '--strict-mcp-config'],
-        options: { input: summaryPrompt('材料'), env: summarizerEnv(PARENT_ENV), cwd: expect.any(String), timeoutMS: 60_000 },
+        argv: ['claude', '-p', '--model', 'haiku', '--tools', '', '--strict-mcp-config'],
+        init: { stdin: summaryPrompt('材料'), env: summarizerEnv(PARENT_ENV), cwd: expect.any(String), timeoutMS: 60_000 },
       },
     ]);
   });
 
-  it('reads the parent environment from process.env by default', async () => {
-    const { runs, run } = fakeRun(ok('要約'));
-    await summarize('材料', run);
-    expect(runs[0]?.options.env).toEqual(summarizerEnv(process.env));
-  });
-
   it('runs in a fresh directory under the temp dir and removes it afterwards', async () => {
     const seen: { cwd: string; existed: boolean }[] = [];
-    const run: RunCommand = async (_cmd, _args, options) => {
-      seen.push({ cwd: options.cwd, existed: existsSync(options.cwd) });
-      return ok('要約');
+    const run: RunProcess = async (_argv, init) => {
+      seen.push({ cwd: init.cwd, existed: existsSync(init.cwd) });
+      return answered('要約');
     };
-    await summarize('材料', run, PARENT_ENV);
-    await summarize('材料', run, PARENT_ENV);
+    await summarize('材料', run, PARENT_ENV, nodeFS);
+    await summarize('材料', run, PARENT_ENV, nodeFS);
     const [first, second] = seen;
     expect(first?.existed).toBe(true);
     expect(realpathSync(join(first?.cwd ?? '', '..'))).toBe(realpathSync(tmpdir()));
@@ -102,103 +91,28 @@ describe('summarize', () => {
 
   it('removes the directory when the run fails too', async () => {
     const seen: string[] = [];
-    const run: RunCommand = async (_cmd, _args, options) => {
-      seen.push(options.cwd);
+    const run: RunProcess = async (_argv, init) => {
+      seen.push(init.cwd);
       return err({ kind: 'timeout' });
     };
-    expect(await summarize('材料', run, PARENT_ENV)).toBeNull();
+    expect(await summarize('材料', run, PARENT_ENV, nodeFS)).toBeNull();
     expect(existsSync(seen[0] ?? '')).toBe(false);
   });
 
   it('gives up without running when no temp directory can be made', async () => {
-    const { runs, run } = fakeRun(ok('要約'));
-    expect(await summarize('材料', run, PARENT_ENV, join(tmpdir(), 'bot2ch-missing-', 'nested'))).toBeNull();
+    const { runs, run } = fakeRun(answered('要約'));
+    const noTemp: PlatformFS = { ...nodeFS, makeTempDir: async () => Promise.reject(Object.assign(new Error('nope'), { code: 'EACCES' })) };
+    expect(await summarize('材料', run, PARENT_ENV, noTemp)).toBeNull();
     expect(runs).toEqual([]);
   });
 
   it.each([
     ['a timeout', err<RunError>({ kind: 'timeout' })],
-    ['a failed run', err<RunError>({ kind: 'failed', message: 'exit 1' })],
-    ['empty output', ok('')],
-    ['blank output', ok(' \n\t ')],
+    ['a run that did not start', err<RunError>({ kind: 'failed', message: 'spawn claude ENOENT' })],
+    ['a non-zero exit', answered('要約', 1)],
+    ['empty output', answered('')],
+    ['blank output', answered(' \n\t ')],
   ])('returns null on %s', async (_name, result) => {
-    expect(await summarize('材料', fakeRun(result).run, PARENT_ENV)).toBeNull();
-  });
-});
-
-describe('createCommandRunner', () => {
-  it('kills the commands still running', async () => {
-    const runner = createCommandRunner();
-    const started = Date.now();
-    const pending = runner.run(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { input: '', env: {}, cwd: tmpdir(), timeoutMS: 20_000 });
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    runner.killAll();
-    runner.killAll();
-    expect((await pending).ok).toBe(false);
-    expect(Date.now() - started).toBeLessThan(5000);
-  });
-
-  it('forgets only the command that finished', async () => {
-    const runner = createCommandRunner();
-    const slow = runner.run(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { input: '', env: {}, cwd: tmpdir(), timeoutMS: 20_000 });
-    await runner.run(process.execPath, ['-e', ''], { input: '', env: {}, cwd: tmpdir(), timeoutMS: 5000 });
-    expect(runner.running()).toBe(1);
-    runner.killAll();
-    expect((await slow).ok).toBe(false);
-  });
-
-  // The flush child that runs the summarizer is detached: on Windows a console child of it would open a window of its own.
-  it('starts the command with its console window hidden', async () => {
-    vi.mocked(execFile).mockClear();
-    await createCommandRunner().run(process.execPath, ['-e', ''], { input: '', env: {}, cwd: tmpdir(), timeoutMS: 5000 });
-    expect(vi.mocked(execFile)).toHaveBeenCalledWith(process.execPath, ['-e', ''], expect.objectContaining({ windowsHide: true }), expect.any(Function));
-  });
-
-  it('forgets a command once it has finished', async () => {
-    const runner = createCommandRunner();
-    expect(await runner.run(process.execPath, ['-e', ''], { input: '', env: {}, cwd: tmpdir(), timeoutMS: 5000 })).toEqual(ok(''));
-    expect(runner.running()).toBe(0);
-  });
-});
-
-describe('a command runner run', () => {
-  const runCommand = createCommandRunner().run;
-  const node = process.execPath;
-  const cwd = tmpdir();
-
-  it('feeds stdin and returns stdout', async () => {
-    expect(await runCommand(node, ['-e', 'process.stdin.pipe(process.stdout)'], { input: 'こんにちは', env: {}, cwd, timeoutMS: 5000 })).toEqual(ok('こんにちは'));
-  });
-
-  it('gives the child exactly the env it is passed', async () => {
-    const script = 'process.stdout.write(`${process.env.BOT2CH_MEMORY_DISABLED}:${process.env.PATH === undefined ? "no" : "yes"}`)';
-    expect(await runCommand(node, ['-e', script], { input: '', env: { BOT2CH_MEMORY_DISABLED: '1' }, cwd, timeoutMS: 5000 })).toEqual(ok('1:no'));
-  });
-
-  it('runs the child in the given directory', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'bot2ch-cwd-'));
-    try {
-      expect(await runCommand(node, ['-e', 'process.stdout.write(process.cwd())'], { input: '', env: {}, cwd: dir, timeoutMS: 5000 })).toEqual(ok(realpathSync(dir)));
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('fails on a non-zero exit', async () => {
-    expect(await runCommand(node, ['-e', 'process.exit(3)'], { input: '', env: {}, cwd, timeoutMS: 5000 })).toMatchObject({ ok: false, error: { kind: 'failed' } });
-  });
-
-  it('times out a command that runs too long', async () => {
-    const started = Date.now();
-    expect(await runCommand(node, ['-e', 'setTimeout(() => {}, 10000)'], { input: '', env: {}, cwd, timeoutMS: 200 })).toEqual(err({ kind: 'timeout' }));
-    expect(Date.now() - started).toBeLessThan(5000);
-  });
-
-  it('fails when the command does not exist', async () => {
-    expect(await runCommand('bot2ch-no-such-command', [], { input: 'x', env: {}, cwd, timeoutMS: 5000 })).toMatchObject({ ok: false, error: { kind: 'failed' } });
-  });
-
-  it('survives a child that closes stdin before the input is written', async () => {
-    expect(await runCommand(node, ['-e', 'process.stdin.destroy(); process.stdout.write("ok")'], { input: 'x'.repeat(1_000_000), env: {}, cwd, timeoutMS: 5000 })).toEqual(ok('ok'));
+    expect(await summarize('材料', fakeRun(result).run, PARENT_ENV, nodeFS)).toBeNull();
   });
 });
