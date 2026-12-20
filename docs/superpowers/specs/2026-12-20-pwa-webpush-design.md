@@ -157,7 +157,7 @@ printf '%s' 'mailto:<連絡先>' | pnpm exec cf workers secrets update VAPID_SUB
 - 通知の中身はタイトル・本文・スレの URL だけで、secret は入れない。暗号化されて push service を通る
 - 通知を送れるのは Access を通った principal（bot）だけで、§3 の上限が効く
 - **購読の乗っ取りを防ぐ:** 登録の upsert は、持ち主が同じときだけ更新する（`ON CONFLICT … DO UPDATE … WHERE principal = excluded.principal`）。別の principal の登録は断る（security review の指摘）
-- **上限の競合を防ぐ:** 通知ログの INSERT の中で 1 時間・1 日の件数を数え、上限未満のときだけ入れる（`INSERT … SELECT … WHERE (SELECT COUNT(*) …) < ?`）。先に数えてから入れると、同時の呼び出しで上限を超えられるため（security review の指摘。Workers のテストで、12 件を同時に入れても 6 件しか入らないことを確かめている）。挿入されなかったときは、同じ idempotency_key があれば重複、なければ上限として扱う
+- **上限の競合を防ぐ:** 通知ログの INSERT の中で 1 時間・1 日の件数を数え、上限未満のときだけ入れる（`INSERT … SELECT … WHERE (SELECT COUNT(*) …) < ?`）。先に数えてから入れると、同時の呼び出しで上限を超えられるため（security review の指摘。Workers のテストで、12 件を同時に入れても 6 件しか入らないことを確かめている）。挿入されなかったときは、同じ idempotency_key があれば重複、なければ上限として扱う。この判定の SELECT は INSERT と同じ D1 の `batch`（1 つのトランザクション）で流す。別の往復で読み直すと、その間に入った通知で理由を取り違えうるため（#26。Workers のテストで、断る場合も入れる場合も往復が `batch` 1 回であることを固定している）。判断: key が同じで上限にも達しているときは重複（`taken`）を優先する。受け付け済みの通知の再送が `RATE_LIMITED` にならず、同じ通知を返すようにするため
 
 ## 12. 移行
 

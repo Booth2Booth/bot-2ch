@@ -5,6 +5,7 @@ import type { PushNotificationRecord, PushNotificationRepository, PushSubscripti
 import { createPushNotificationRepository, createPushSubscriptionRepository } from '../../src/server/repositories/push';
 import { toBase64URL } from '../../src/server/services/push/base64url';
 import { isP256Point } from '../../src/server/services/push/point';
+import { countingRoundTrips } from './round-trips';
 import { ALICE, BOB, NOW, resetDB, THREAD } from './seed';
 
 const sub = (endpoint: string, principal: Principal = ALICE) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${endpoint}`, principal, p256dh: `p-${endpoint}`, auth: `a-${endpoint}` });
@@ -13,11 +14,12 @@ const CAP = 10;
 
 let subscriptions: PushSubscriptionRepository;
 let notifications: PushNotificationRepository;
+let freshDB: Awaited<ReturnType<typeof resetDB>>;
 
 beforeEach(async () => {
-  const db = await resetDB();
-  subscriptions = createPushSubscriptionRepository(db);
-  notifications = createPushNotificationRepository(db);
+  freshDB = await resetDB();
+  subscriptions = createPushSubscriptionRepository(freshDB);
+  notifications = createPushNotificationRepository(freshDB);
 });
 
 describe('push subscription repository', () => {
@@ -122,6 +124,27 @@ describe('push notification repository', () => {
     expect(await notifications.insert(record({ id: 'c' }), hourly)).toEqual(ok('limited'));
     expect(await notifications.insert(record({ id: 'd', principal: BOB }), hourly)).toEqual(ok('inserted'));
     expect(await notifications.insert(record({ id: 'e' }), { hour: { since: NOW + 1, limit: 2 }, day: { since: 0, limit: 2 } })).toEqual(ok('limited'));
+  });
+
+  it('decides a refusal (taken or limited) in the same round trip as the insert, so no write can slip between them', async () => {
+    await notifications.insert(record({ id: 'a', idempotencyKey: 'k' }), OPEN);
+    const full = { hour: { since: 0, limit: 1 }, day: { since: 0, limit: 100 } };
+    for (const [fields, limits, reason] of [
+      [{ id: 'b', idempotencyKey: 'k' }, OPEN, 'taken'],
+      [{ id: 'c', idempotencyKey: 'k' }, full, 'taken'],
+      [{ id: 'd', idempotencyKey: 'other' }, full, 'limited'],
+      [{ id: 'e', idempotencyKey: null }, full, 'limited'],
+    ] as const) {
+      const counting = countingRoundTrips(freshDB);
+      expect(await createPushNotificationRepository(counting.db).insert(record(fields), limits)).toEqual(ok(reason));
+      expect(counting.trips()).toEqual(['batch']);
+    }
+  });
+
+  it('inserts in one round trip', async () => {
+    const counting = countingRoundTrips(freshDB);
+    expect(await createPushNotificationRepository(counting.db).insert(record({ idempotencyKey: 'k' }), OPEN)).toEqual(ok('inserted'));
+    expect(counting.trips()).toEqual(['batch']);
   });
 
   it('a duplicate key wins over a full window', async () => {

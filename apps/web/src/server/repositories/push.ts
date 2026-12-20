@@ -75,13 +75,11 @@ const toNotification = (row: NotificationDBRow): PushNotificationRecord => ({
   createdAt: row.created_at as EpochMillis,
 });
 
-/** No row came back: a duplicate key when one exists, otherwise a full window. */
-const refusedAs = (d1: D1Database, record: PushNotificationRecord): ResultAsync<'taken' | 'limited', StorageUnavailableError> =>
-  record.idempotencyKey === null
-    ? okAsync('limited' as const)
-    : fromStorage(d1.prepare('SELECT 1 AS found FROM push_notifications WHERE principal = ?1 AND idempotency_key = ?2').bind(record.principal, record.idempotencyKey).first()).map((row) =>
-        row === null ? ('limited' as const) : ('taken' as const),
-      );
+/** No row came back: the same key in the same batch means a duplicate, otherwise a window was full. */
+const notificationOutcome = (inserted: number, sameKey: number): 'inserted' | 'taken' | 'limited' => {
+  if (inserted === 1) return 'inserted';
+  return sameKey > 0 ? 'taken' : 'limited';
+};
 
 export const createPushNotificationRepository = (db: DB): PushNotificationRepository => {
   const d1 = db.$client;
@@ -97,33 +95,36 @@ export const createPushNotificationRepository = (db: DB): PushNotificationReposi
           .bind(principal, since)
           .first<{ count: number; oldest: number | null }>(),
       ).map((row) => ({ count: row?.count ?? 0, oldest: (row?.oldest ?? null) as EpochMillis | null })),
+    // One batch is one transaction: the key read sees the same table the insert did, so the reason cannot be raced.
     insert: (record, limits) =>
       fromStorage(
-        d1
-          .prepare(
-            `INSERT INTO push_notifications (id, principal, idempotency_key, thread_id, no, title, message, recipients, created_at)
+        d1.batch([
+          d1
+            .prepare(
+              `INSERT INTO push_notifications (id, principal, idempotency_key, thread_id, no, title, message, recipients, created_at)
              SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
              WHERE (SELECT COUNT(*) FROM push_notifications WHERE principal = ?2 AND created_at >= ?10) < ?11
                AND (SELECT COUNT(*) FROM push_notifications WHERE principal = ?2 AND created_at >= ?12) < ?13
              ON CONFLICT (principal, idempotency_key) DO NOTHING RETURNING id`,
-          )
-          .bind(
-            record.id,
-            record.principal,
-            record.idempotencyKey,
-            record.threadID,
-            record.no,
-            record.title,
-            record.message,
-            record.recipients,
-            record.createdAt,
-            limits.hour.since,
-            limits.hour.limit,
-            limits.day.since,
-            limits.day.limit,
-          )
-          .all(),
-      ).andThen(({ results }) => (results.length === 1 ? okAsync('inserted' as const) : refusedAs(d1, record))),
+            )
+            .bind(
+              record.id,
+              record.principal,
+              record.idempotencyKey,
+              record.threadID,
+              record.no,
+              record.title,
+              record.message,
+              record.recipients,
+              record.createdAt,
+              limits.hour.since,
+              limits.hour.limit,
+              limits.day.since,
+              limits.day.limit,
+            ),
+          d1.prepare('SELECT 1 AS found FROM push_notifications WHERE principal = ?1 AND idempotency_key = ?2').bind(record.principal, record.idempotencyKey),
+        ]),
+      ).map(([insert, sameKey]) => notificationOutcome(insert?.results.length ?? 0, sameKey?.results.length ?? 0)),
     purgeBefore: (time) => fromStorage(d1.prepare('DELETE FROM push_notifications WHERE created_at < ?1').bind(time).run()).map(() => undefined),
   };
 };
