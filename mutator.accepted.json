@@ -27,6 +27,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:72:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "11m6ixkmk36": {
+    "reason": "equivalent: the never-default of an exhaustive switch over a closed union (ProbeResult, PushEvent, the upsert outcome) is unreachable; the type checker proves every case is handled",
+    "where": "apps/web/src/server/services/push/index.ts:146:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
+  },
   "11yqp8lzwf8": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/moderation/purge.ts:74:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
@@ -74,6 +78,10 @@
   "143be0o5wtn": {
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of RESOURCE_UUID / CUSTOM_DOMAIN is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/deployment-values.ts:55:52 '' -> 'Stryker was here!'"
+  },
+  "14q4mjjues8": {
+    "reason": "equivalent: a dropped label of the grouped unsupported/needsInstall/denied case falls to the never-default, which returns the probe result itself, the same { kind } object the case builds",
+    "where": "apps/web/src/features/push/machine.ts:50:10 'needsInstall' -> ''"
   },
   "14rydlrtvot": {
     "reason": "equivalent: with the 'owned' label dropped, the never-default returns the event { kind: 'owned' }, structurally the same object as the owned state the case built",
@@ -156,7 +164,7 @@
     "where": "packages/domain/src/thread-stream.ts:173:10 'inflight' -> ''"
   },
   "18up7tkopy3": {
-    "reason": "equivalent: the initial Scan as {} leaves every field undefined: no fence (open), no HTML block (html), no list (undefined > 0 is false), no item fence, no paragraph (afterText) and no quote paragraph, the same state as the literal (re-checked against the Scan with html / listFence / quoted)",
+    "reason": "equivalent: {} leaves open and listOffset undefined; continuesList treats an undefined listOffset like 0 (undefined === 0 fails, indentOf >= undefined is false, afterText undefined is falsy) and stepOutsideFence/step read open === undefined, so the scan is the same as the outside-a-list state",
     "where": "packages/domain/src/ui-spec/fences.ts:95:20 { open: undefined, listOffset: 0, afterText: false } -> {}"
   },
   "19csgxv1nyb": {
@@ -198,6 +206,10 @@
   "1axv7e1y61l": {
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/once.ts:15:14 { const _exhaustive: never = event.kind; return _exhaustive… -> {}"
+  },
+  "1b11igzwyc8": {
+    "reason": "equivalent: the never-default of an exhaustive switch over a closed union (ProbeResult, PushEvent, the upsert outcome) is unreachable; the type checker proves every case is handled",
+    "where": "apps/web/src/features/push/machine.ts:78:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1bj3tdnp952": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
@@ -255,6 +267,10 @@
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-object.ts:57:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "1frci2n5o9r": {
+    "reason": "equivalent: dropped/browserDropped answer only through truthiness, so an emptied catch (undefined) reads as false, and a missing await returns the promise from the async function, which adopts it",
+    "where": "apps/web/src/features/push/run.ts:136:34 await dropped(existing) -> dropped(existing)"
+  },
   "1gcjlykoq21": {
     "reason": "equivalent: without the guard index -1 reads head[1], the EBML magic byte 0x45, whose top bit is clear, so the result is '' anyway",
     "where": "packages/domain/src/attachment-kind.ts:90:7 index < 0 -> false"
@@ -291,10 +307,6 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:79:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
-  "1hvy6pnqkis": {
-    "reason": "equivalent (performance only): without the limit findUIFences scans the whole body, still in linear time, and returns a superset whose length is also > fencesPerPost, so checkUIFences rejects with the same error; the limit itself is pinned by the findUIFences limit tests in fences.test.ts. (Reported once as detected by a RuntimeError under load, then survived again: timing, not a kill.)",
-    "where": "packages/domain/src/ui-spec/validate.ts:151:41 { limit: UI_LIMITS.fencesPerPost + 1 } -> {}"
-  },
   "1hqnp2w17tl": {
     "reason": "equivalent: the extractable flag of a WebCrypto key used only inside one function (HMAC, ECDH peer, AES-GCM, ES256 signing, ephemeral ECDH) never changes any output; the one key that leaves its function (importServerKeyPair) is pinned non-extractable by a test",
     "where": "apps/web/src/server/services/push/encrypt.ts:59:71 false -> true"
@@ -316,7 +328,7 @@
     "where": "packages/domain/src/thread-stream.ts:380:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1imzha6pfc": {
-    "reason": "equivalent: a fence closes outside any HTML block, so {} differs from the literal only in fields that are undefined or not read: html is already undefined, listOffset undefined reads as no list (undefined > 0 is false), listFence is read only with a list, afterText undefined is falsy and quoted is read only with afterText (re-checked against the Scan with html / listFence / quoted)",
+    "reason": "equivalent: {} leaves open and listOffset undefined; continuesList treats an undefined listOffset like 0 (undefined === 0 fails, indentOf >= undefined is false, afterText undefined is falsy) and stepOutsideFence/step read open === undefined, so the scan is the same as the outside-a-list state",
     "where": "packages/domain/src/ui-spec/fences.ts:70:18 { ...scan, open: undefined, listOffset: 0 } -> {}"
   },
   "1inowpc6nn8": {
@@ -354,6 +366,10 @@
   "1k9lv7pt29s": {
     "reason": "equivalent: snapOutOfFence only branches on side === 'before', so any other string means 'after'; the 'after' end is pinned by the straddling-fence test via the domain fences tests",
     "where": "apps/web/src/features/markdown/read-more.ts:47:58 'after' -> ''"
+  },
+  "1kdczjvqacq": {
+    "reason": "equivalent: a dropped label of the grouped unsupported/needsInstall/denied case falls to the never-default, which returns the probe result itself, the same { kind } object the case builds",
+    "where": "apps/web/src/features/push/machine.ts:49:10 'unsupported' -> ''"
   },
   "1kn737i3a90": {
     "reason": "equivalent: quoted is read only together with afterText (lazy = afterText && quoted), and the initial afterText is false; the first text line then sets quoted again",
@@ -534,6 +550,10 @@
   "1tr00j34bkp": {
     "reason": "never-default: decision is built only by decideAccess (pure, internal); not reachable from public input",
     "where": "apps/web/src/server/middleware/access-auth.ts:45:14 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
+  },
+  "1u7sv4fw4a1": {
+    "reason": "equivalent: dropped/browserDropped answer only through truthiness, so an emptied catch (undefined) reads as false, and a missing await returns the promise from the async function, which adopts it",
+    "where": "apps/web/src/features/push/run.ts:137:11 { return false; } -> {}"
   },
   "1ufiezd356j": {
     "reason": "equivalent: a match always sets both named groups (host and path), and no match leaves groups undefined so both are undefined; the checks only narrow the types",
@@ -739,6 +759,10 @@
     "reason": "equivalent: without the 'empty' label the terminal empty state falls to the never-default, which returns the state unchanged, the same as the terminal case",
     "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:129:10 'empty' -> ''"
   },
+  "26kw0k4vf5l": {
+    "reason": "equivalent: with no storage, storage.getItem/setItem/removeItem throws a TypeError inside the same try, whose catch gives the same answer (not off / nothing written)",
+    "where": "apps/web/src/features/push/browser.ts:60:23 ?. -> ."
+  },
   "26mam5ssqws": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:156:16 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -746,6 +770,10 @@
   "26ozdknoity": {
     "reason": "equivalent: readFileSync without an encoding returns a Buffer, and JSON.parse coerces it to the same UTF-8 string",
     "where": "plugins/bot-2ch-memory/scripts/spool.ts:134:59 'utf8' -> ''"
+  },
+  "26qcym2kadu": {
+    "reason": "equivalent: with no storage, storage.getItem/setItem/removeItem throws a TypeError inside the same try, whose catch gives the same answer (not off / nothing written)",
+    "where": "apps/web/src/features/push/browser.ts:53:21 ?. -> ."
   },
   "27asdzm8dm": {
     "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
@@ -854,6 +882,10 @@
   "2bpgcvhb0nd": {
     "reason": "never-default: UploadEffect comes from fx (domain); not reachable from public input",
     "where": "apps/web/src/server/services/attachment/presigned.ts:80:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
+  "2brqy5gy19v": {
+    "reason": "equivalent: the extractable flag of the ECDH key imported only to validate a p256dh never changes the answer; the key is dropped at once",
+    "where": "apps/web/src/server/services/push/point.ts:6:104 false -> true"
   },
   "2bugkblct1n": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
@@ -983,6 +1015,10 @@
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-sweep.ts:18:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
   },
+  "551a39ajri": {
+    "reason": "equivalent: afterText is read only while listOffset > 0, and the initial listOffset is 0; every list start sets afterText",
+    "where": "packages/domain/src/ui-spec/fences.ts:95:65 false -> true"
+  },
   "5c0xyydg6n": {
     "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
     "where": "packages/domain/src/ui-spec/fences.ts:39:21 '' -> 'Stryker was here!'"
@@ -1022,6 +1058,10 @@
   "6x12ffh6g4": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
     "where": "apps/web/src/server/repositories/sql.ts:24:14 { const _exhaustive: never = direction; return _exhaustive;… -> {}"
+  },
+  "7bazu2ylth": {
+    "reason": "equivalent: a dropped label of the grouped unsupported/needsInstall/denied case falls to the never-default, which returns the probe result itself, the same { kind } object the case builds",
+    "where": "apps/web/src/features/push/machine.ts:51:10 'denied' -> ''"
   },
   "7dqai94re4": {
     "reason": "never-default: GateStep comes only from GATE_STEPS via gateSteps in scripts/push-gate.ts; no public input reaches fixedCommand",
@@ -1119,9 +1159,17 @@
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
     "where": "packages/domain/src/attachment-upload.ts:92:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "d3b6gj2zqz": {
+    "reason": "equivalent: dropped/browserDropped answer only through truthiness, so an emptied catch (undefined) reads as false, and a missing await returns the promise from the async function, which adopts it",
+    "where": "apps/web/src/features/push/run.ts:93:11 { return false; } -> {}"
+  },
   "ddbffygf1w": {
     "reason": "equivalent: the error is swallowed by the driver's settle (pullFailed); its name is never read",
     "where": "apps/web/src/realtime/use-thread-stream.ts:28:17 'ThreadCacheMissingError' -> ''"
+  },
+  "dftfkbbmgp": {
+    "reason": "equivalent: the never-default of an exhaustive switch over a closed union (ProbeResult, PushEvent, the upsert outcome) is unreachable; the type checker proves every case is handled",
+    "where": "apps/web/src/features/push/machine.ts:101:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "dmisx7d3xs": {
     "reason": "equivalent: only tool errors have a code; for any other kind error.code is undefined, so neither the IDEMPOTENCY_KEY_IN_USE nor the VALIDATION_FAILED check matches and the result is false; the kind check only narrows the type",
@@ -1214,6 +1262,10 @@
   "ifknw2ktqr": {
     "reason": "equivalent: match.slice(1) holds exactly one capture group, so the join separator is never placed",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:91:110 '' -> 'Stryker was here!'"
+  },
+  "irluv2p6dt": {
+    "reason": "equivalent: with no storage, storage.getItem/setItem/removeItem throws a TypeError inside the same try, whose catch gives the same answer (not off / nothing written)",
+    "where": "apps/web/src/features/push/browser.ts:61:19 ?. -> ."
   },
   "j3zkq95gk3": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -1351,6 +1403,10 @@
     "reason": "never-default: the TextMatch is built only by textMatchOf in the same module; unreachable",
     "where": "apps/web/src/server/services/search/index.ts:58:14 { const _exhaustive: never = match; return _exhaustive; } -> {}"
   },
+  "p10uscd8bl": {
+    "reason": "equivalent: the never-default of an exhaustive switch over a closed union (ProbeResult, PushEvent, the upsert outcome) is unreachable; the type checker proves every case is handled",
+    "where": "apps/web/src/features/push/machine.ts:124:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "p4diyahcsc": {
     "reason": "equivalent: PLACEHOLDER_UUID only tests match[1] of RESOURCE_UUID, which is always exactly one 36-character UUID, and the pattern itself is 36 characters, so dropping ^ or $ cannot change the result",
     "where": "scripts/lib/deployment-values.ts:23:26 /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i -> /0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i"
@@ -1426,6 +1482,10 @@
   "sve8nnifzu": {
     "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
     "where": "apps/web/src/server/services/thread/index.ts:161:16 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
+  },
+  "t02z5ns2vy": {
+    "reason": "equivalent: the never-default of an exhaustive switch over a closed union (ProbeResult, PushEvent, the upsert outcome) is unreachable; the type checker proves every case is handled",
+    "where": "apps/web/src/features/push/machine.ts:57:14 { const _exhaustive: never = result; return _exhaustive; } -> {}"
   },
   "tj5wf009hq": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
@@ -1562,6 +1622,10 @@
   "zugdvylaga": {
     "reason": "equivalent: with a null trip, readSince(null) finds no own key and fetchRecall skips get_mentions, so since only feeds a call that is not made and the cursor stays null",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:25:17 trip === null -> false"
+  },
+  "zumq7m7bnv": {
+    "reason": "equivalent: the extractable flag of a WebCrypto key used only inside one function (HMAC, ECDH peer, AES-GCM, ES256 signing, ephemeral ECDH) never changes any output; the one key that leaves its function (importServerKeyPair) is pinned non-extractable by a test",
+    "where": "apps/web/src/server/services/push/vapid.ts:22:86 false -> true"
   },
   "zw79rr94ye": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
