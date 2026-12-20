@@ -33,7 +33,7 @@ export const parseConfigFile = (text: string): unknown => {
 // An agent that sends no source is starting a session all the same.
 export const isRecallSource = (source: string | undefined): boolean => source === undefined || RECALL_SOURCES.has(source);
 
-const readConfigFile = async (path: string): Promise<unknown> => {
+export const readConfigFile = async (path: string): Promise<unknown> => {
   const read = await fromPromise(readFile(path), String);
   return read.ok ? parseConfigFile(read.value.toString()) : {};
 };

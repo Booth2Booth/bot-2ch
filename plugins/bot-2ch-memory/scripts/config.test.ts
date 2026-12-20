@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { detectAgent, isRecorded, projectKey, resolveConfig } from './config.ts';
+import { detectAgent, isRecorded, loginPortalURL, projectKey, resolveConfig } from './config.ts';
 
 const base = { BOT2CH_URL: 'https://bbs.example.com' };
 
@@ -175,6 +175,25 @@ describe('resolveConfig', () => {
 
   it('ignores non-string file values', () => {
     expect(resolveConfig(base, { board: 5, secret: {} }, 'codex')).toMatchObject({ board: 'agent-memory', secret: null });
+  });
+});
+
+describe('loginPortalURL', () => {
+  const PORTAL = 'https://portal.example.com/mcp';
+  const cases: readonly (readonly [string, string | null, Readonly<Record<string, string>>, unknown, string | null])[] = [
+    ['the flag first', 'https://flag.example.com/mcp', { BOT2CH_PORTAL_URL: PORTAL }, { portalURL: 'https://file.example.com/mcp' }, 'https://flag.example.com/mcp'],
+    ['the environment next', null, { BOT2CH_PORTAL_URL: PORTAL }, { portalURL: 'https://file.example.com/mcp' }, PORTAL],
+    ['memory.json last, even with no board url', null, {}, { portalURL: PORTAL }, PORTAL],
+    ['an empty flag as absent', '', { BOT2CH_PORTAL_URL: PORTAL }, {}, PORTAL],
+    ['an empty variable as absent', null, { BOT2CH_PORTAL_URL: '' }, { portalURL: PORTAL }, PORTAL],
+    ['trailing slashes stripped, as the hook does', `${PORTAL}//`, {}, {}, PORTAL],
+    ['the plugin option ignored (only hooks see it)', null, { CLAUDE_PLUGIN_OPTION_PORTAL_URL: PORTAL }, {}, null],
+    ['a non-string file value as absent', null, {}, { portalURL: 1 }, null],
+    ['nothing anywhere', null, {}, {}, null],
+  ];
+
+  it.each(cases)('reads %s', (_name, flag, env, file, expected) => {
+    expect(loginPortalURL(flag, env, file)).toBe(expected);
   });
 });
 
