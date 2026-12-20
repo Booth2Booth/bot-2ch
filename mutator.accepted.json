@@ -152,7 +152,7 @@
     "where": "packages/domain/src/thread-stream.ts:173:10 'inflight' -> ''"
   },
   "18up7tkopy3": {
-    "reason": "equivalent: {} leaves open and listOffset undefined; continuesList treats an undefined listOffset like 0 (undefined === 0 fails, indentOf >= undefined is false, afterText undefined is falsy) and stepOutsideFence/step read open === undefined, so the scan is the same as the outside-a-list state",
+    "reason": "equivalent: the initial Scan as {} leaves every field undefined: no fence (open), no HTML block (html), no list (undefined > 0 is false), no item fence, no paragraph (afterText) and no quote paragraph, the same state as the literal (re-checked against the Scan with html / listFence / quoted)",
     "where": "packages/domain/src/ui-spec/fences.ts:95:20 { open: undefined, listOffset: 0, afterText: false } -> {}"
   },
   "19csgxv1nyb": {
@@ -288,7 +288,7 @@
     "where": "packages/domain/src/thread-stream.ts:380:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1imzha6pfc": {
-    "reason": "equivalent: {} leaves open and listOffset undefined; continuesList treats an undefined listOffset like 0 (undefined === 0 fails, indentOf >= undefined is false, afterText undefined is falsy) and stepOutsideFence/step read open === undefined, so the scan is the same as the outside-a-list state",
+    "reason": "equivalent: a fence closes outside any HTML block, so {} differs from the literal only in fields that are undefined or not read: html is already undefined, listOffset undefined reads as no list (undefined > 0 is false), listFence is read only with a list, afterText undefined is falsy and quoted is read only with afterText (re-checked against the Scan with html / listFence / quoted)",
     "where": "packages/domain/src/ui-spec/fences.ts:70:18 { ...scan, open: undefined, listOffset: 0 } -> {}"
   },
   "1inowpc6nn8": {
@@ -326,6 +326,10 @@
   "1k9lv7pt29s": {
     "reason": "equivalent: snapOutOfFence only branches on side === 'before', so any other string means 'after'; the 'after' end is pinned by the straddling-fence test via the domain fences tests",
     "where": "apps/web/src/features/markdown/read-more.ts:47:58 'after' -> ''"
+  },
+  "1kn737i3a90": {
+    "reason": "equivalent: quoted is read only together with afterText (lazy = afterText && quoted), and the initial afterText is false; the first text line then sets quoted again",
+    "where": "packages/domain/src/ui-spec/fences.ts:186:119 false -> true"
   },
   "1kz7970zlnc": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
@@ -434,6 +438,10 @@
   "1pfjxli28kp": {
     "reason": "never-default: ByteRange is built only by parseByteRange (domain); the Range header is parsed there",
     "where": "apps/web/src/server/services/attachment/index.ts:184:14 { const _exhaustive: never = range; return _exhaustive; } -> {}"
+  },
+  "1pxwn0kdayb": {
+    "reason": "equivalent: an indented-code line at the top level is outside a fence and an HTML block; {} leaves every Scan field undefined, read as no fence, no HTML block, no list (undefined > 0 is false), no item fence and no paragraph, the same state as the literal",
+    "where": "packages/domain/src/ui-spec/fences.ts:136:66 { ...scan, listOffset: 0, afterText: false } -> {}"
   },
   "1pz0uc4lp2u": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
