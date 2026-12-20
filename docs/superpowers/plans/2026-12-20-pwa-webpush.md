@@ -55,7 +55,7 @@
 
 ### Task 5: REST と MCP
 
-- `GET /api/push/key`、`POST /api/push/subscriptions`、`DELETE /api/push/subscriptions`（principal 必須）
+- `GET /api/web-push/key`、`POST /api/web-push/subscriptions`、`DELETE /api/web-push/subscriptions`（principal 必須）
 - MCP tool `notify_humans`（`adding-hono-service-routes`）。README（`pnpm docs:tools`）、tools-list の snapshot、tour skill
 - テスト: route（fake services）、MCP の入力検証とエラーの写像
 
@@ -74,5 +74,5 @@
 
 ### Task 8: 仕上げ
 
-- `scripts/generate-vapid-keys.ts`、毎時の sweep で通知ログを消す、smoke（`notify_humans` が VAPID 無しで `PUSH_UNAVAILABLE`、`GET /api/push/key` が 503、manifest と sw.js が配信される）
+- `scripts/generate-vapid-keys.ts`、毎時の sweep で通知ログを消す、smoke（`notify_humans` が VAPID 無しで `PUSH_UNAVAILABLE`、`GET /api/web-push/key` が 503、manifest と sw.js が配信される）
 - gates: lint / typecheck / test / test:workers / browser / smoke / mutate / check:deployment-values / docs:tools

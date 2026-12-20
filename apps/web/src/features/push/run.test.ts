@@ -1,0 +1,189 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api/client';
+import type { PushSubscriptionJSON } from '../api/client';
+import type { PushEvent } from './machine';
+import { createPushDriver, runPushEffect } from './run';
+import type { BrowserSubscription, PushDeps } from './run';
+
+const JSON_A: PushSubscriptionJSON = { endpoint: 'https://fcm.googleapis.com/fcm/send/a', keys: { p256dh: 'P', auth: 'A' } };
+
+const browserSubscription = (json: PushSubscriptionJSON = JSON_A): BrowserSubscription & { unsubscribe: ReturnType<typeof vi.fn<() => Promise<boolean>>> } => ({
+  endpoint: json.endpoint,
+  toJSON: () => json,
+  unsubscribe: vi.fn<() => Promise<boolean>>(async () => true),
+});
+
+const deps = (overrides: Partial<PushDeps> = {}): PushDeps => ({
+  support: () => 'ok',
+  permission: () => 'default',
+  requestPermission: async () => 'granted',
+  current: async () => null,
+  subscribe: async () => browserSubscription(),
+  fetchKey: async () => 'PUB',
+  register: async () => undefined,
+  unregister: async () => undefined,
+  ...overrides,
+});
+
+const run = async (effect: Parameters<typeof runPushEffect>[1], given: PushDeps): Promise<readonly PushEvent[]> => {
+  const seen: PushEvent[] = [];
+  await runPushEffect(given, effect, (event) => seen.push(event));
+  return seen;
+};
+
+describe('probe', () => {
+  it.each([
+    ['unsupported', deps({ support: () => 'unsupported' }), { kind: 'unsupported' }],
+    ['needsInstall', deps({ support: () => 'needsInstall' }), { kind: 'needsInstall' }],
+    ['denied', deps({ permission: () => 'denied' }), { kind: 'denied' }],
+    ['no browser subscription', deps(), { kind: 'ready', endpoint: null }],
+  ] as const)('%s', async (_name, given, result) => {
+    expect(await run({ kind: 'probe' }, given)).toEqual([{ kind: 'probed', result }]);
+  });
+
+  it('re-registers an existing browser subscription so the server knows it, and is on', async () => {
+    const register = vi.fn<PushDeps['register']>(async () => undefined);
+    expect(await run({ kind: 'probe' }, deps({ current: async () => browserSubscription(), register }))).toEqual([{ kind: 'probed', result: { kind: 'ready', endpoint: JSON_A.endpoint } }]);
+    expect(register).toHaveBeenCalledWith(JSON_A);
+  });
+
+  it('is off when the server will not take the existing subscription back', async () => {
+    expect(await run({ kind: 'probe' }, deps({ current: async () => browserSubscription(), register: async () => Promise.reject(new ApiError(409, 'PUSH_ENDPOINT_TAKEN')) }))).toEqual([
+      { kind: 'probed', result: { kind: 'ready', endpoint: null } },
+    ]);
+  });
+});
+
+describe('subscribe', () => {
+  it('asks permission, subscribes the browser with the server key, then registers it', async () => {
+    const subscribe = vi.fn<PushDeps['subscribe']>(async () => browserSubscription());
+    const register = vi.fn<PushDeps['register']>(async () => undefined);
+    expect(await run({ kind: 'subscribe' }, deps({ subscribe, register }))).toEqual([{ kind: 'subscribed', endpoint: JSON_A.endpoint }]);
+    expect(subscribe).toHaveBeenCalledWith('PUB');
+    expect(register).toHaveBeenCalledWith(JSON_A);
+  });
+
+  it.each([
+    ['refused permission', 'denied', 'denied'],
+    ['a dismissed prompt', 'default', 'failed'],
+  ] as const)('stops on %s', async (_name, answer, reason) => {
+    const subscribe = vi.fn<PushDeps['subscribe']>();
+    expect(await run({ kind: 'subscribe' }, deps({ requestPermission: async () => answer, subscribe }))).toEqual([{ kind: 'subscribeFailed', reason }]);
+    expect(subscribe).not.toHaveBeenCalled();
+  });
+
+  it('is unavailable when the server has no key', async () => {
+    expect(await run({ kind: 'subscribe' }, deps({ fetchKey: async () => Promise.reject(new ApiError(503, 'PUSH_UNAVAILABLE')) }))).toEqual([{ kind: 'subscribeFailed', reason: 'unavailable' }]);
+  });
+
+  it('fails when the browser refuses to subscribe', async () => {
+    expect(await run({ kind: 'subscribe' }, deps({ subscribe: async () => Promise.reject(new Error('AbortError')) }))).toEqual([{ kind: 'subscribeFailed', reason: 'failed' }]);
+  });
+
+  it.each([
+    ['taken', new ApiError(409, 'PUSH_ENDPOINT_TAKEN')],
+    ['failed', new ApiError(503, 'STORAGE_UNAVAILABLE')],
+    ['failed', new TypeError('network')],
+  ] as const)('rolls the browser subscription back when registering fails (%s)', async (reason, error) => {
+    const subscription = browserSubscription();
+    expect(await run({ kind: 'subscribe' }, deps({ subscribe: async () => subscription, register: async () => Promise.reject(error) }))).toEqual([{ kind: 'subscribeFailed', reason }]);
+    expect(subscription.unsubscribe).toHaveBeenCalledOnce();
+  });
+});
+
+describe('unsubscribe', () => {
+  it('removes the server row first, then the browser subscription', async () => {
+    const order: string[] = [];
+    const subscription = browserSubscription();
+    subscription.unsubscribe.mockImplementation(async () => {
+      order.push('browser');
+      return true;
+    });
+    const unregister = vi.fn<PushDeps['unregister']>(async () => {
+      order.push('server');
+    });
+    expect(await run({ kind: 'unsubscribe', endpoint: JSON_A.endpoint }, deps({ current: async () => subscription, unregister }))).toEqual([{ kind: 'unsubscribed' }]);
+    expect(unregister).toHaveBeenCalledWith(JSON_A.endpoint);
+    expect(order).toEqual(['server', 'browser']);
+  });
+
+  it('keeps the browser subscription when the server could not forget it', async () => {
+    const subscription = browserSubscription();
+    expect(await run({ kind: 'unsubscribe', endpoint: JSON_A.endpoint }, deps({ current: async () => subscription, unregister: async () => Promise.reject(new TypeError('network')) }))).toEqual([
+      { kind: 'unsubscribeFailed' },
+    ]);
+    expect(subscription.unsubscribe).not.toHaveBeenCalled();
+  });
+
+  it('is done even when the browser had already dropped it', async () => {
+    expect(await run({ kind: 'unsubscribe', endpoint: JSON_A.endpoint }, deps())).toEqual([{ kind: 'unsubscribed' }]);
+  });
+});
+
+describe('a browser API that throws', () => {
+  it('probes as off when the current subscription cannot be read', async () => {
+    expect(await run({ kind: 'probe' }, deps({ current: async () => Promise.reject(new Error('InvalidStateError')) }))).toEqual([{ kind: 'probed', result: { kind: 'ready', endpoint: null } }]);
+  });
+
+  it('still finishes unsubscribing when the browser side throws', async () => {
+    expect(await run({ kind: 'unsubscribe', endpoint: JSON_A.endpoint }, deps({ current: async () => Promise.reject(new Error('InvalidStateError')) }))).toEqual([{ kind: 'unsubscribed' }]);
+  });
+
+  it('reports a failure when the permission prompt throws', async () => {
+    expect(await run({ kind: 'subscribe' }, deps({ requestPermission: async () => Promise.reject(new TypeError('blocked')) }))).toEqual([{ kind: 'subscribeFailed', reason: 'failed' }]);
+  });
+});
+
+describe('createPushDriver', () => {
+  it('creates its browser deps only when the first effect runs, then probes', async () => {
+    const make = vi.fn<() => PushDeps>(() => deps());
+    const driver = createPushDriver(make);
+    expect(make).not.toHaveBeenCalled();
+    expect(driver.getState()).toEqual({ kind: 'idle' });
+
+    driver.dispatch({ kind: 'mounted' });
+    await vi.waitFor(() => expect(driver.getState()).toEqual({ kind: 'off' }));
+    expect(make).toHaveBeenCalledOnce();
+
+    driver.dispatch({ kind: 'pressed' });
+    await vi.waitFor(() => expect(driver.getState()).toEqual({ kind: 'on', endpoint: JSON_A.endpoint }));
+    expect(make).toHaveBeenCalledOnce();
+  });
+});
+
+describe('failure causes come only from the server', () => {
+  it('treats an error that merely carries a server code as a plain failure', async () => {
+    const lookalike = Object.assign(new Error('x'), { status: 409, code: 'PUSH_ENDPOINT_TAKEN' });
+    expect(await run({ kind: 'subscribe' }, deps({ register: async () => Promise.reject(lookalike) }))).toEqual([{ kind: 'subscribeFailed', reason: 'failed' }]);
+  });
+
+  it('is unavailable only for PUSH_UNAVAILABLE, not any 503', async () => {
+    expect(await run({ kind: 'subscribe' }, deps({ fetchKey: async () => Promise.reject(new ApiError(503, 'STORAGE_UNAVAILABLE')) }))).toEqual([{ kind: 'subscribeFailed', reason: 'failed' }]);
+  });
+});
+
+describe('ordering', () => {
+  const slowly = (done: { value: boolean }) => async () =>
+    new Promise<boolean>((resolve) => {
+      setTimeout(() => {
+        done.value = true;
+        resolve(true);
+      }, 10);
+    });
+
+  it('reports a failed subscribe only after the browser subscription is rolled back', async () => {
+    const rolledBack = { value: false };
+    const subscription = { ...browserSubscription(), unsubscribe: vi.fn<() => Promise<boolean>>(slowly(rolledBack)) };
+    const seen: boolean[] = [];
+    await runPushEffect(deps({ subscribe: async () => subscription, register: async () => Promise.reject(new TypeError('network')) }), { kind: 'subscribe' }, () => seen.push(rolledBack.value));
+    expect(seen).toEqual([true]);
+  });
+
+  it('reports unsubscribed only after the browser subscription is gone', async () => {
+    const gone = { value: false };
+    const subscription = { ...browserSubscription(), unsubscribe: vi.fn<() => Promise<boolean>>(slowly(gone)) };
+    const seen: boolean[] = [];
+    await runPushEffect(deps({ current: async () => subscription }), { kind: 'unsubscribe', endpoint: JSON_A.endpoint }, () => seen.push(gone.value));
+    expect(seen).toEqual([true]);
+  });
+});

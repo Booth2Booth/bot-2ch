@@ -1,7 +1,24 @@
 import type { PageCursor, PostNo } from '@bot-2ch/domain/model';
 import { describe, expect, it, vi } from 'vitest';
 import { CURSOR, SLUG, THREAD_ID, board, thread, visiblePost } from '../../server/domain.fixture';
-import { ApiError, type ApiFetch, createApiClient, deleteBoard, getBoard, getViewer, getPost, getThread, listBoards, listThreads, readChunk, readPosts, search } from './client';
+import {
+  ApiError,
+  type ApiFetch,
+  createApiClient,
+  deleteBoard,
+  fetchPushKey,
+  getBoard,
+  getViewer,
+  getPost,
+  getThread,
+  listBoards,
+  listThreads,
+  readChunk,
+  readPosts,
+  registerPush,
+  search,
+  unregisterPush,
+} from './client';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -135,5 +152,41 @@ describe('failures', () => {
     expect(error.name).toBe('ApiError');
     expect(error.message).toBe('API request failed: 404 X');
     expect([error.status, error.code]).toEqual([404, 'X']);
+  });
+});
+
+describe('push requests', () => {
+  const sentOf = (fetch: ReturnType<typeof vi.fn<ApiFetch>>) => {
+    const [input, init] = fetch.mock.calls[0] ?? [];
+    return new Request(new URL(urlText(input), 'https://bbs.example'), init);
+  };
+  const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/a', keys: { p256dh: 'P', auth: 'A' } };
+
+  it('reads the VAPID public key, and throws PUSH_UNAVAILABLE without one', async () => {
+    const { client, url } = setup(json({ publicKey: 'PUB' }));
+    expect(await fetchPushKey(client)).toBe('PUB');
+    expect(url()).toBe('/api/web-push/key');
+    await expect(fetchPushKey(setup(json({ error: 'PUSH_UNAVAILABLE' }, 503)).client)).rejects.toEqual(new ApiError(503, 'PUSH_UNAVAILABLE'));
+  });
+
+  it('registers a subscription with the CSRF header', async () => {
+    const fetch = vi.fn<ApiFetch>(async () => new Response(null, { status: 204 }));
+    await registerPush(createApiClient(fetch), subscription);
+    const sent = sentOf(fetch);
+    expect([sent.method, new URL(sent.url).pathname, sent.headers.get('x-bot2ch-csrf')]).toEqual(['POST', '/api/web-push/subscriptions', '1']);
+    expect(await sent.json()).toEqual(subscription);
+  });
+
+  it('throws the server’s code when registering fails', async () => {
+    await expect(registerPush(setup(json({ error: 'PUSH_ENDPOINT_TAKEN' }, 409)).client, subscription)).rejects.toEqual(new ApiError(409, 'PUSH_ENDPOINT_TAKEN'));
+  });
+
+  it('unregisters an endpoint with the CSRF header', async () => {
+    const fetch = vi.fn<ApiFetch>(async () => new Response(null, { status: 204 }));
+    await unregisterPush(createApiClient(fetch), subscription.endpoint);
+    const sent = sentOf(fetch);
+    expect([sent.method, new URL(sent.url).pathname, sent.headers.get('x-bot2ch-csrf')]).toEqual(['DELETE', '/api/web-push/subscriptions', '1']);
+    expect(await sent.json()).toEqual({ endpoint: subscription.endpoint });
+    await expect(unregisterPush(setup(json({ error: 'STORAGE_UNAVAILABLE' }, 503)).client, 'x')).rejects.toEqual(new ApiError(503, 'STORAGE_UNAVAILABLE'));
   });
 });

@@ -77,7 +77,7 @@ push_notifications(
 ## 7. VAPID の鍵（secret）
 
 - `VAPID_PUBLIC_KEY`（非圧縮の公開鍵、base64url）、`VAPID_PRIVATE_KEY`（秘密鍵 d、base64url）、`VAPID_SUBJECT`（`mailto:` か `https:`）。3 つとも **user が設定する secret**。設定ファイルには書かない
-- 3 つとも任意（R2 の presigned と同じ扱い）。無いと `GET /api/push/key` は 503、`notify_humans` は `PUSH_UNAVAILABLE` を返す。deploy は止まらない
+- 3 つとも任意（R2 の presigned と同じ扱い）。無いと `GET /api/web-push/key` は 503、`notify_humans` は `PUSH_UNAVAILABLE` を返す。deploy は止まらない
 - 作り方: `pnpm exec tsx scripts/generate-vapid-keys.ts` が鍵の組を標準出力に出す（判断: 依存なしの WebCrypto）。設定は値を画面に出さずに:
 
 ```sh
@@ -97,9 +97,9 @@ printf '%s' 'mailto:<連絡先>' | pnpm exec cf workers secrets update VAPID_SUB
 
 | メソッド | パス | 中身 |
 | --- | --- | --- |
-| GET | `/api/push/key` | `{ publicKey }`。未設定なら 503 `PUSH_UNAVAILABLE` |
-| POST | `/api/push/subscriptions` | `PushSubscription.toJSON()` の形 `{ endpoint, keys: { p256dh, auth } }` を登録（同じ endpoint は上書き） |
-| DELETE | `/api/push/subscriptions` | `{ endpoint }` を、自分の principal のものだけ消す |
+| GET | `/api/web-push/key` | `{ publicKey }`。未設定なら 503 `PUSH_UNAVAILABLE` |
+| POST | `/api/web-push/subscriptions` | `PushSubscription.toJSON()` の形 `{ endpoint, keys: { p256dh, auth } }` を登録（同じ endpoint は上書き） |
+| DELETE | `/api/web-push/subscriptions` | `{ endpoint }` を、自分の principal のものだけ消す |
 
 - すべて `accessAuth` の内側。principal が無い要求は 401
 - endpoint は https で、ホストが既知の push service のときだけ受け付ける（判断: SSRF を防ぐ）: `fcm.googleapis.com`、`updates.push.services.mozilla.com`、`push.services.mozilla.com`、`web.push.apple.com`、`*.push.apple.com`、`*.notify.windows.com`

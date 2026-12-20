@@ -180,3 +180,36 @@ export const search = async (client: ApiClient, query: string, board?: BoardSlug
       throw await failure(response);
   }
 };
+
+/** The VAPID public key; 503 PUSH_UNAVAILABLE when the server has none. */
+export const fetchPushKey = async (client: ApiClient): Promise<string> => {
+  const response = await client.api['web-push'].key.$get();
+  switch (response.status) {
+    case 200:
+      return (await response.json()).publicKey;
+    default:
+      throw await failure(response);
+  }
+};
+
+export type PushSubscriptionJSON = { readonly endpoint: string; readonly keys: { readonly p256dh: string; readonly auth: string } };
+
+export const registerPush = async (client: ApiClient, subscription: PushSubscriptionJSON): Promise<void> => {
+  const response = await client.api['web-push'].subscriptions.$post({ json: subscription }, { headers: { [CSRF_HEADER]: '1' } });
+  switch (response.status) {
+    case 204:
+      return;
+    default:
+      throw await failure(response);
+  }
+};
+
+export const unregisterPush = async (client: ApiClient, endpoint: string): Promise<void> => {
+  const response = await client.api['web-push'].subscriptions.$delete({ json: { endpoint } }, { headers: { [CSRF_HEADER]: '1' } });
+  switch (response.status) {
+    case 204:
+      return;
+    default:
+      throw await failure(response);
+  }
+};

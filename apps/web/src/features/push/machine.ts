@@ -1,0 +1,157 @@
+// The notification button (docs/superpowers/specs/2026-12-20-pwa-webpush-design.md §9; specs/push-subscription.qnt).
+// run.ts does the browser and server steps inside each effect and answers with an event.
+
+type Request = 'requested' | 'started';
+
+/** Why a subscribe or unsubscribe did not go through. `denied` (permission refused) has its own state. */
+export type PushFailure = 'denied' | 'taken' | 'unavailable' | 'failed';
+
+export type ProbeResult = { readonly kind: 'unsupported' } | { readonly kind: 'needsInstall' } | { readonly kind: 'denied' } | { readonly kind: 'ready'; readonly endpoint: string | null };
+
+export type PushState =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'checking'; readonly request: Request }
+  | { readonly kind: 'unsupported' }
+  | { readonly kind: 'needsInstall' }
+  | { readonly kind: 'denied' }
+  | { readonly kind: 'off' }
+  | { readonly kind: 'subscribing'; readonly request: Request }
+  | { readonly kind: 'on'; readonly endpoint: string }
+  | { readonly kind: 'unsubscribing'; readonly endpoint: string; readonly request: Request }
+  | { readonly kind: 'failed'; readonly from: { readonly kind: 'off' } | { readonly kind: 'on'; readonly endpoint: string }; readonly reason: Exclude<PushFailure, 'denied'> };
+
+export type PushEvent =
+  | { readonly kind: 'mounted' }
+  | { readonly kind: 'issued' }
+  | { readonly kind: 'pressed' }
+  | { readonly kind: 'probed'; readonly result: ProbeResult }
+  | { readonly kind: 'subscribed'; readonly endpoint: string }
+  | { readonly kind: 'subscribeFailed'; readonly reason: PushFailure }
+  | { readonly kind: 'unsubscribed' }
+  | { readonly kind: 'unsubscribeFailed' };
+
+export type PushEffect = { readonly kind: 'probe' } | { readonly kind: 'subscribe' } | { readonly kind: 'unsubscribe'; readonly endpoint: string };
+
+export const initialPush: PushState = { kind: 'idle' };
+
+const probed = (result: ProbeResult): PushState => {
+  if (result.kind !== 'ready') return { kind: result.kind };
+  return result.endpoint === null ? { kind: 'off' } : { kind: 'on', endpoint: result.endpoint };
+};
+
+const fromChecking = (state: Extract<PushState, { kind: 'checking' }>, event: PushEvent): PushState => {
+  switch (event.kind) {
+    case 'issued':
+      return { ...state, request: 'started' };
+    case 'probed':
+      return probed(event.result);
+    case 'mounted':
+    case 'pressed':
+    case 'subscribed':
+    case 'subscribeFailed':
+    case 'unsubscribed':
+    case 'unsubscribeFailed':
+      return state;
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
+  }
+};
+
+const fromSubscribing = (state: Extract<PushState, { kind: 'subscribing' }>, event: PushEvent): PushState => {
+  switch (event.kind) {
+    case 'issued':
+      return { ...state, request: 'started' };
+    case 'subscribed':
+      return { kind: 'on', endpoint: event.endpoint };
+    case 'subscribeFailed':
+      return event.reason === 'denied' ? { kind: 'denied' } : { kind: 'failed', from: { kind: 'off' }, reason: event.reason };
+    case 'mounted':
+    case 'pressed':
+    case 'probed':
+    case 'unsubscribed':
+    case 'unsubscribeFailed':
+      return state;
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
+  }
+};
+
+const fromUnsubscribing = (state: Extract<PushState, { kind: 'unsubscribing' }>, event: PushEvent): PushState => {
+  switch (event.kind) {
+    case 'issued':
+      return { ...state, request: 'started' };
+    case 'unsubscribed':
+      return { kind: 'off' };
+    case 'unsubscribeFailed':
+      return { kind: 'failed', from: { kind: 'on', endpoint: state.endpoint }, reason: 'failed' };
+    case 'mounted':
+    case 'pressed':
+    case 'probed':
+    case 'subscribed':
+    case 'subscribeFailed':
+      return state;
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
+  }
+};
+
+/** A press starts the opposite of the settled state; a failed state retries what failed. */
+const onPress = (state: PushState, next: PushState, event: PushEvent): PushState => (event.kind === 'pressed' ? next : state);
+
+// oxlint-disable-next-line complexity -- one case label per state kind, routed to per-state handlers
+export const transition = (state: PushState, event: PushEvent): PushState => {
+  switch (state.kind) {
+    case 'idle':
+      return event.kind === 'mounted' ? { kind: 'checking', request: 'requested' } : state;
+    case 'checking':
+      return fromChecking(state, event);
+    case 'unsupported':
+    case 'needsInstall':
+    case 'denied':
+      return state;
+    case 'off':
+      return onPress(state, { kind: 'subscribing', request: 'requested' }, event);
+    case 'subscribing':
+      return fromSubscribing(state, event);
+    case 'on':
+      return onPress(state, { kind: 'unsubscribing', endpoint: state.endpoint, request: 'requested' }, event);
+    case 'unsubscribing':
+      return fromUnsubscribing(state, event);
+    case 'failed':
+      return onPress(state, state.from.kind === 'off' ? { kind: 'subscribing', request: 'requested' } : { kind: 'unsubscribing', endpoint: state.from.endpoint, request: 'requested' }, event);
+    default: {
+      const _exhaustive: never = state;
+      return _exhaustive;
+    }
+  }
+};
+
+// oxlint-disable-next-line complexity -- one case label per state kind; only the three request states have effects
+export const fx = (state: PushState): readonly PushEffect[] => {
+  switch (state.kind) {
+    case 'checking':
+      return state.request === 'requested' ? [{ kind: 'probe' }] : [];
+    case 'subscribing':
+      return state.request === 'requested' ? [{ kind: 'subscribe' }] : [];
+    case 'unsubscribing':
+      return state.request === 'requested' ? [{ kind: 'unsubscribe', endpoint: state.endpoint }] : [];
+    case 'idle':
+    case 'unsupported':
+    case 'needsInstall':
+    case 'denied':
+    case 'off':
+    case 'on':
+    case 'failed':
+      return [];
+    default: {
+      const _exhaustive: never = state;
+      return _exhaustive;
+    }
+  }
+};

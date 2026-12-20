@@ -15,6 +15,10 @@
     "reason": "equivalent: checkOne's default also answers AttachmentNotFoundError (an unknown stored state is not attachable), so dropping the 'swept' label gives the same error",
     "where": "packages/domain/src/attachment-lifecycle.ts:135:10 'swept' -> ''"
   },
+  "113irofjahc": {
+    "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
+    "where": "apps/web/src/features/push/run.ts:125:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
   "113iul9rg7k": {
     "reason": "equivalent: runSheetFx only ever gets the state after a make outcome (stored/failed/absent), never 'making', so the 'make' case is not taken; fx(making) = [make] is pinned in packages/domain frame-sheet.test.ts",
     "where": "apps/web/src/server/services/attachment/delivery.ts:109:12 'make' -> ''"
@@ -187,6 +191,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:120:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "1aoy72kum07": {
+    "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
+    "where": "apps/web/src/features/push/machine.ts:152:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "1axv7e1y61l": {
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/once.ts:15:14 { const _exhaustive: never = event.kind; return _exhaustive… -> {}"
@@ -211,6 +219,10 @@
     "reason": "equivalent: PLACEHOLDER_UUID only tests match[1] of RESOURCE_UUID, which is always exactly one 36-character UUID, and the pattern itself is 36 characters, so dropping ^ or $ cannot change the result",
     "where": "scripts/lib/deployment-values.ts:23:26 /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i -> /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}/i"
   },
+  "1dapmq0qorh": {
+    "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
+    "where": "apps/web/src/features/push/machine.ts:55:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "1dtyeajw669": {
     "reason": "equivalent: < and <= differ only for the same thread ID listed twice, where either pick is the same thread",
     "where": "plugins/bot-2ch-memory/scripts/thread.ts:54:108 part.threadID < best.threadID -> part.threadID <= best.threadID"
@@ -226,6 +238,10 @@
   "1edfqo0d7er": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-sweep.ts:18:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
+  },
+  "1emb1w0ifb2": {
+    "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
+    "where": "apps/web/src/features/push/machine.ts:116:10 'denied' -> ''"
   },
   "1eoloxssdq9": {
     "reason": "equivalent: a dropped case label falls into the never-default branch, which returns the same value (the state / phase) that the case returns",
@@ -246,6 +262,10 @@
   "1gjcb9g5tv": {
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
     "where": "packages/domain/src/attachment-upload.ts:146:14 { const _exhaustive: never = rejection; return _exhaustive;… -> {}"
+  },
+  "1gksm98sw2k": {
+    "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
+    "where": "apps/web/src/features/push/machine.ts:114:10 'unsupported' -> ''"
   },
   "1gpxidxjs5t": {
     "reason": "equivalent: undefined > maxBytes is false, so an unknown length is never refused here either way",
@@ -471,6 +491,10 @@
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:100:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "1qdwmdu4d1c": {
+    "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
+    "where": "apps/web/src/features/push/run.ts:110:33 ?. -> ."
+  },
   "1qqku1rfh4": {
     "reason": "equivalent: window is a HotWindow (validated by hotWindowSchema in validateHotSearch) and HOT_WINDOW_LABELS lists every window (format-rate.test.ts), so find never misses; the ?. / '' fallback only satisfies the array type",
     "where": "apps/web/src/features/hot/hot-search.ts:38:131 '' -> 'Stryker was here!'"
@@ -554,6 +578,10 @@
   "1xjeaeglvge": {
     "reason": "never-default: segments come from splitMentions in the same module; not reachable from input",
     "where": "apps/web/src/features/markdown/mention-link.ts:32:16 { const _exhaustive: never = segment; return _exhaustive; } -> {}"
+  },
+  "1xk97xz593o": {
+    "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
+    "where": "apps/web/src/features/push/machine.ts:128:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "1xu305tmn5l": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -799,6 +827,10 @@
     "reason": "equivalent: any non-matching sentinel for a short head is neither ftyp, a brand nor a DocType",
     "where": "packages/domain/src/attachment-kind.ts:70:68 '' -> 'Stryker was here!'"
   },
+  "2bcxzyazf35": {
+    "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
+    "where": "apps/web/src/features/push/run.ts:57:12 existing === null -> false"
+  },
   "2bein4qd991": {
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of ACCESS_TEAM / ROUTE_HOST / EMAIL is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/deployment-values.ts:46:52 '' -> 'Stryker was here!'"
@@ -814,6 +846,10 @@
   "2bjmaf92c59": {
     "reason": "never-default: RateLimitSubject is built only by rateLimitSubject in the same module from (principal, environment); never taken from public input; unreachable",
     "where": "packages/domain/src/rate-limit-key.ts:29:14 { const _exhaustive: never = subject; return _exhaustive; } -> {}"
+  },
+  "2bopblvxpj3": {
+    "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
+    "where": "apps/web/src/features/push/machine.ts:76:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "2bpgcvhb0nd": {
     "reason": "never-default: UploadEffect comes from fx (domain); not reachable from public input",
@@ -1119,6 +1155,10 @@
     "reason": "equivalent: any sentinel other than webm / matroska is treated the same (not a video)",
     "where": "packages/domain/src/attachment-kind.ts:90:25 '' -> 'Stryker was here!'"
   },
+  "f33uslbmb7": {
+    "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
+    "where": "apps/web/src/features/push/machine.ts:115:10 'needsInstall' -> ''"
+  },
   "f9om6pqoz1": {
     "reason": "equivalent: only the tool variant of ToolError has a code field; for the others code is undefined, which never equals THREAD_NOT_FOUND or THREAD_ARCHIVED",
     "where": "plugins/bot-2ch-memory/scripts/flush.ts:58:53 error.kind === 'tool' -> true"
@@ -1134,6 +1174,10 @@
   "fqi7u0pufj": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:41:14 { const _exhaustive: never = response; return _exhaustive; } -> {}"
+  },
+  "g5efcib55v": {
+    "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
+    "where": "apps/web/src/features/push/machine.ts:97:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "g7lfwb7o5t": {
     "reason": "equivalent: a match always sets both named groups (host and path), and no match leaves groups undefined so both are undefined; the checks only narrow the types",
@@ -1438,6 +1482,10 @@
   "w4s1zaxff2": {
     "reason": "equivalent: parseLine's caller reads the value only through fieldOf (toEvent, toMeta), which treats undefined and null alike (no fields), so an unparsable line returning undefined instead of null is dropped the same way",
     "where": "plugins/bot-2ch-memory/scripts/spool.ts:99:11 { return null; } -> {}"
+  },
+  "w5776ibm1h": {
+    "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
+    "where": "apps/web/src/features/push/run.ts:57:39 await resync(deps, existing) -> resync(deps, existing)"
   },
   "waxtydvi17": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",

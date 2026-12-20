@@ -11,7 +11,7 @@ import { validate } from './validate';
 
 const unsubscribeBody = z.object({ endpoint: z.string().min(1).max(1024) });
 
-export const pushRoutes = new Hono<HonoEnv>()
+export const webPushRoutes = new Hono<HonoEnv>()
   .get('/key', (c) => {
     c.header('Cache-Control', 'private, no-store');
     return c.var.services.webPush.publicKey().match(
