@@ -120,3 +120,16 @@ describe('textCharsOf', () => {
     expect(textCharsOf('abc')).toBe(3);
   });
 });
+
+describe('Disclosure', () => {
+  it('Disclosure のフェンスは ▸ 見出しと中身の要約の 1 行になる', () => {
+    const spec = {
+      root: 'd',
+      elements: {
+        d: { type: 'Disclosure', props: { summary: '今日のログ' }, children: ['t'] },
+        t: { type: 'Text', props: { markdown: '- 9時 起床\n- 12時 昼食' } },
+      },
+    };
+    expect(toPlainText(`前\n\n\`\`\`ui\n${JSON.stringify(spec)}\n\`\`\`\n\n後`)).toBe('前\n\n[ui: ▸ 今日のログ: - 9時 起床 - 12時 昼食]\n\n後');
+  });
+});

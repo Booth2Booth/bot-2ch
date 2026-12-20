@@ -215,7 +215,7 @@ describe('parseUISpec', () => {
   });
 
   it('メッセージ: 知らない type', () => {
-    expect(failure(single({ type: 'Pie', props: {} }))).toEqual([{ path: 'elements.c.type', message: 'unknown type "Pie" (use Line, Bar, Timeline, Stat or Group)' }]);
+    expect(failure(single({ type: 'Pie', props: {} }))).toEqual([{ path: 'elements.c.type', message: 'unknown type "Pie" (use Line, Bar, Timeline, Stat, Group, Disclosure or Text)' }]);
   });
 
   it('メッセージ: root が elements に無い', () => {
@@ -277,7 +277,7 @@ describe('checkUIFences', () => {
 
   it('2 つ目のフェンスの誤りは ui[1]', () => {
     expect(checkUIFences(fences([valid, single({ type: 'Pie', props: {} })]))).toEqual(
-      err(new ValidationError([{ path: 'body.ui[1].elements.c.type', message: 'unknown type "Pie" (use Line, Bar, Timeline, Stat or Group)' }])),
+      err(new ValidationError([{ path: 'body.ui[1].elements.c.type', message: 'unknown type "Pie" (use Line, Bar, Timeline, Stat, Group, Disclosure or Text)' }])),
     );
   });
 
@@ -288,5 +288,36 @@ describe('checkUIFences', () => {
 
   it('spec の外のフェンス（info string が ui でない）は見ない', () => {
     expect(checkUIFences('```json\n{\n```')).toEqual(ok([]));
+  });
+});
+
+describe('Disclosure と Text', () => {
+  const disclosure = (children: readonly string[], extra: Record<string, unknown> = {}) =>
+    json({ root: 'd', elements: { d: { type: 'Disclosure', props: { summary: '今日のログ' }, children }, ...extra } });
+
+  it('Text と Line を持つ Disclosure は通り、root に置ける', () => {
+    const source = disclosure(['t', 'c'], { t: { type: 'Text', props: { markdown: '- 9時 起床' } }, c: { type: 'Line', props: lineProps } });
+    expect(parseUISpec(source).isOk()).toBe(true);
+  });
+
+  it('空の Disclosure は止める', () => {
+    expect(
+      parseUISpec(disclosure([]))
+        ._unsafeUnwrapErr()
+        .map((issue) => issue.path),
+    ).toEqual(['elements.d.children']);
+  });
+
+  it('Text に子は付けられない', () => {
+    const source = json({ root: 't', elements: { t: { type: 'Text', props: { markdown: 'a' }, children: ['s'] }, s: stat() } });
+    expect(
+      parseUISpec(source)
+        ._unsafeUnwrapErr()
+        .map((issue) => issue.path),
+    ).toEqual(['elements.t.children']);
+  });
+
+  it('checkUIFences も Disclosure のフェンスを通す', () => {
+    expect(checkUIFences(fence(disclosure(['t'], { t: { type: 'Text', props: { markdown: 'a' } } }))).isOk()).toBe(true);
   });
 });

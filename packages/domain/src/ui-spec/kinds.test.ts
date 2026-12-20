@@ -3,9 +3,11 @@ import type { z } from 'zod';
 
 import type { UIKind } from './define-ui-kind';
 import { barKind } from './kinds/bar';
+import { disclosureKind } from './kinds/disclosure';
 import { groupKind } from './kinds/group';
 import { lineKind } from './kinds/line';
 import { statKind } from './kinds/stat';
+import { textKind } from './kinds/text';
 import { timelineKind } from './kinds/timeline';
 import { UI_KIND_BY_TYPE, type UIType } from './ui-kinds';
 import { UI_LIMITS, uiSpecShapeSchema, type UISpec } from './ui-spec';
@@ -26,6 +28,8 @@ const EXAMPLE_SUMMARY: Readonly<Record<UIType, string>> = {
   Timeline: 'Timeline「在宅」1 レーン / 2 区間, 2026-12-20 09:00 +09:00–2026-12-20 18:00 +09:00',
   Stat: 'Stat 今日のレス: 312件 (+40)',
   Group: 'Stat 今日のレス: 312件; Stat 今週のレス: 1840件',
+  Disclosure: '▸ 今日のログ: 9時に起床。 12時に昼食。; Stat 今日のレス: 312件',
+  Text: '9時に起床。 12時に昼食。',
 };
 
 const time = (minutes: number): string => {
@@ -72,7 +76,7 @@ describe('UI_LIMITS', () => {
 
 describe('UI_KIND_BY_TYPE', () => {
   it('is keyed by the kind types and nothing else', () => {
-    expect(Object.keys(UI_KIND_BY_TYPE)).toEqual(['Line', 'Bar', 'Timeline', 'Stat', 'Group']);
+    expect(Object.keys(UI_KIND_BY_TYPE)).toEqual(['Line', 'Bar', 'Timeline', 'Stat', 'Group', 'Disclosure', 'Text']);
     for (const [key, kind] of Object.entries(UI_KIND_BY_TYPE)) expect(kind.type).toBe(key);
   });
 });
@@ -113,8 +117,8 @@ describe.each(Object.values(UI_KIND_BY_TYPE))('$type', (kind) => {
     expect(kind.description).toMatch(/^[A-Z].+\.$/);
   });
 
-  it('子を持てるのは Group だけ', () => {
-    expect(kind.acceptsChildren).toBe(kind.type === 'Group');
+  it('子を持てるのは Group と Disclosure だけ', () => {
+    expect(kind.acceptsChildren).toBe(['Group', 'Disclosure'].includes(kind.type));
   });
 });
 
@@ -211,6 +215,53 @@ describe('summaries', () => {
 
   it('Group の要約は子をつなぐ', () => {
     expect(groupKind.summarize({ direction: 'row' }, ['A', 'B'])).toBe('A; B');
+  });
+});
+
+describe('Disclosure と Text', () => {
+  it('Disclosure の要約は ▸ 見出し: 子の要約', () => {
+    expect(disclosureKind.summarize({ summary: '今日のログ' }, ['A', 'B'])).toBe('▸ 今日のログ: A; B');
+  });
+
+  it('Text の要約は空白をまとめる', () => {
+    expect(textKind.summarize({ markdown: '- 9時\n\n  - 12時\t昼' }, [])).toBe('- 9時 - 12時 昼');
+  });
+
+  it('Text の要約は 200 コードポイントちょうどなら切らない', () => {
+    const text = '😀'.repeat(200);
+    expect(textKind.summarize({ markdown: text }, [])).toBe(text);
+  });
+
+  it('Text の要約は 201 コードポイントから 200 で切って … を付ける', () => {
+    expect(textKind.summarize({ markdown: '😀'.repeat(201) }, [])).toBe(`${'😀'.repeat(200)}…`);
+  });
+
+  it('Text の要約は前後の空白を落としてから数える', () => {
+    expect(textKind.summarize({ markdown: `  ${'a'.repeat(200)}  ` }, [])).toBe('a'.repeat(200));
+  });
+
+  it.each([
+    ['summary が空', { summary: '' }],
+    ['summary が 81 文字', { summary: 'x'.repeat(81) }],
+    ['open が boolean でない', { summary: 's', open: 'yes' }],
+  ])('Disclosure: %s は落ちる', (_name, value) => {
+    expect(disclosureKind.props.safeParse(value).success).toBe(false);
+  });
+
+  it('Disclosure: summary 80 文字と open は通り、open は省略できる', () => {
+    expect(disclosureKind.props.safeParse({ summary: 'x'.repeat(80), open: true }).success).toBe(true);
+    expect(disclosureKind.props.safeParse({ summary: 's' }).success).toBe(true);
+  });
+
+  it.each([
+    ['markdown が空', { markdown: '' }],
+    ['markdown が 4001 文字', { markdown: 'x'.repeat(4001) }],
+  ])('Text: %s は落ちる', (_name, value) => {
+    expect(textKind.props.safeParse(value).success).toBe(false);
+  });
+
+  it('Text: markdown 4000 文字は通る', () => {
+    expect(textKind.props.safeParse({ markdown: 'x'.repeat(4000) }).success).toBe(true);
   });
 });
 
