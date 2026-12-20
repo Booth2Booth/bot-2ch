@@ -172,7 +172,11 @@ describe('numbering batch', () => {
 
 describe('posts_fts (trigram)', () => {
   const search = async (query: string) =>
-    (await env.DB.prepare('SELECT thread_id, no, board_slug FROM posts_fts WHERE posts_fts MATCH ?').bind(query).all<{ thread_id: string; no: number; board_slug: string }>()).results;
+    (
+      await env.DB.prepare('SELECT p.thread_id, p.no, t.board_slug FROM posts_fts f JOIN posts p ON p.seq = f.rowid JOIN threads t ON t.id = p.thread_id WHERE posts_fts MATCH ?')
+        .bind(query)
+        .all<{ thread_id: string; no: number; board_slug: string }>()
+    ).results;
 
   it('finds a post by a 3-character query, tagged with its board', async () => {
     await seedThread(THREAD);

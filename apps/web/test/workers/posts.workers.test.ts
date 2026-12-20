@@ -163,7 +163,8 @@ describe('append (numbering batch)', () => {
 });
 
 describe('full text index of ui fences', () => {
-  const match = async (query: string) => (await env.DB.prepare('SELECT no FROM posts_fts WHERE posts_fts MATCH ?').bind(query).all<{ no: number }>()).results.map((row) => row.no);
+  const match = async (query: string) =>
+    (await env.DB.prepare('SELECT p.no FROM posts_fts f JOIN posts p ON p.seq = f.rowid WHERE posts_fts MATCH ?').bind(query).all<{ no: number }>()).results.map((row) => row.no);
   const fenced = '```ui\n{"root":"t","elements":{"t":{"type":"Stat","props":{"label":"売上高","value":1}}}}\n```';
 
   it('indexes the summary of a post with a ui fence and not the JSON keys', async () => {
@@ -207,7 +208,8 @@ describe('createThread', () => {
   it('creates the thread with post 1, indexed under its board', async () => {
     expect(await posts.createThread(thread({ body: { kind: 'inline', text: '今日の雑談スレです' } }))).toEqual(ok({ kind: 'created' }));
     expect((await threads.require(THREAD)).map((record) => [record.thread.postCount, record.thread.title, record.purge])).toEqual(ok([1, 'スレ', 'requested']));
-    const hits = (await env.DB.prepare('SELECT board_slug FROM posts_fts WHERE posts_fts MATCH ?').bind('雑談ス').all()).results;
+    const hits = (await env.DB.prepare('SELECT t.board_slug FROM posts_fts f JOIN posts p ON p.seq = f.rowid JOIN threads t ON t.id = p.thread_id WHERE posts_fts MATCH ?').bind('雑談ス').all())
+      .results;
     expect(hits).toEqual([{ board_slug: SLUG }]);
   });
 

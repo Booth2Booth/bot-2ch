@@ -92,11 +92,14 @@ const JOINS = 'JOIN threads t ON t.id = p.thread_id JOIN boards b ON b.slug = t.
 /** The FTS rowid is the seq: walk it, or the trip index (author_trip, seq) when a trip narrows the posts first. */
 const fullTextSeqColumn = (filter: SearchFilter): string => (filter.trip === undefined ? 'f.rowid' : 'p.seq');
 
+/** The text posts_fts indexed for a post (its triggers use the same expression); the contentless index keeps no copy. */
+const INDEXED_TEXT = 'COALESCE(p.search_text, substr(p.body_inline, 1, 8192), p.excerpt)';
+
 export const fullTextSource = (match: { readonly phrase: string; readonly needle: string }, filter: SearchFilter): Source => ({
   select: `FROM posts_fts f JOIN posts p ON p.seq = f.rowid ${JOINS}`,
-  text: 'f.text',
+  text: INDEXED_TEXT,
   needle: match.needle,
-  where: [fragment('posts_fts MATCH ?', match.phrase), ...filterOf(filter, 'f.board_slug'), fragment(LIVE)],
+  where: [fragment('posts_fts MATCH ?', match.phrase), ...filterOf(filter, 't.board_slug'), fragment(LIVE)],
   seqColumn: fullTextSeqColumn(filter),
 });
 
