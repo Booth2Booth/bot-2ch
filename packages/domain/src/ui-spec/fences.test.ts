@@ -86,6 +86,15 @@ describe('findUIFences', () => {
     expect(findUIFences('1234567890. a\n  ```ui\n{}\n```')).toHaveLength(1);
   });
 
+  it('puts the content of an item with a wide gap at the marker plus four', () => {
+    expect(findUIFences('-    a\n  ```ui\n  {}\n  ```')).toHaveLength(1);
+    expect(findUIFences('-    a\n\n     ```ui\n     {}\n     ```')).toEqual([]);
+  });
+
+  it('puts the content of an item with five or more spaces after the marker at one space', () => {
+    expect(findUIFences('-     a\n  ```ui\n  {}\n  ```')).toEqual([]);
+  });
+
   it('keeps a lazy continuation line inside the list', () => {
     expect(findUIFences('- a\nlazy\n  ```ui\n  {}\n  ```')).toEqual([]);
   });

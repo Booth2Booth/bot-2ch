@@ -20,7 +20,7 @@
     "**/*.config.ts",
     "**/*.css.ts",
     "**/*.{test,spec}.ts",
-    "**/*.{test-d,bench,fixture}.ts",
+    "**/*.{test-d,bench,fixture,cases}.ts",
     "**/styled-system/**",
     "**/routeTree.gen.ts",
     "**/worker-configuration.d.ts",
