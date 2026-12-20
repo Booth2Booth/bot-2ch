@@ -41,7 +41,7 @@ export const notRecordedNotice = (key: string): string => `${key} は記録し�
 const LOGIN_TAIL = 'それまでの記録は手元に溜めておきます。';
 const PLACEHOLDER = "'<Portal の MCP URL>'";
 
-export const LEGACY_TOKEN_NOTICE = (loginScript: string): string =>
+export const legacyTokenNotice = (loginScript: string): string =>
   `bot-2ch-memory: 0.4.0 から service token（client_id / client_secret）は読みません。portal_url を設定して \`node "${loginScript}" login --portal-url ${PLACEHOLDER}\` を実行してください。`;
 
 // Single quotes keep a URL with ? or & one shell word; a quote inside closes, escapes and reopens.
