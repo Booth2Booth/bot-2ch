@@ -7,5 +7,5 @@ import { dayjs } from './dayjs';
  */
 export const toRFC3339 = (epochMillis: EpochMillis, timeZone: string): string => {
   const instant = dayjs(epochMillis);
-  return instant.startOf('second').tz(timeZone).add(instant.millisecond(), 'millisecond').format('YYYY-MM-DD[T]HH:mm:ss.SSSZ');
+  return instant.startOf('second').tz(timeZone).millisecond(instant.millisecond()).format('YYYY-MM-DD[T]HH:mm:ss.SSSZ');
 };

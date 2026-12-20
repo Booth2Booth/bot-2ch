@@ -326,6 +326,14 @@ describe('schema limits', () => {
     expect(schema.safeParse(value).success).toBe(true);
   });
 
+  it('RFC 3339 でない時刻は、書き方を例で示す', () => {
+    const { schema, value } = line({ t: '2026-12-20T00:00+09:00' });
+    const result = schema.safeParse(value);
+    const issue = result.success ? undefined : result.error.issues[0];
+    expect(issue?.path).toEqual(['series', 0, 'points', 0, 't']);
+    expect(issue?.message).toBe('must be an RFC 3339 date-time with seconds and an offset, e.g. 2026-12-20T09:00:00+09:00');
+  });
+
   it('Timeline の end が start より前なら、問題は end の path に出る', () => {
     const { schema, value } = timeline({ start: '2026-12-20T10:00:00+09:00', end: '2026-12-20T09:00:00+09:00' });
     const result = schema.safeParse(value);
