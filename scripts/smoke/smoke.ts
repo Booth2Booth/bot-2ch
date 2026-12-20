@@ -174,6 +174,12 @@ const checkReadTools = async (threadID: string): Promise<void> => {
   const posts = read['posts'] as readonly { no: number; attachments?: readonly unknown[] }[];
   check(posts.map((p) => p.no).join(',') === '1,2,3,4', 'read_thread returns posts 1-4');
   check(posts.find((p) => p.no === 3)?.attachments?.length === 2, 'read_thread shows both attachments on #3');
+  const rfc3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}\+09:00$/;
+  const createdAt = String((read['posts'] as readonly { created_at?: unknown }[])[0]?.created_at);
+  const lastPostedAt = String((read['thread'] as { last_posted_at?: unknown } | undefined)?.last_posted_at);
+  check(rfc3339.test(createdAt) && rfc3339.test(lastPostedAt), `read_thread gives times as RFC 3339 in +09:00 (${createdAt})`);
+  const rest = (await (await get(`/api/threads/${threadID}/posts`)).json()) as { posts?: readonly { createdAt?: unknown }[] };
+  check(typeof rest.posts?.[0]?.createdAt === 'number', 'GET /api/threads/:id/posts keeps epoch milliseconds');
 
   const hits = (await callTool('search', { query: '書き込み' }))['hits'] as readonly { thread_id: string; no: number }[];
   check(

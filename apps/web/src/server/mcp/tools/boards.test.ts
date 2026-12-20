@@ -5,7 +5,7 @@ import { board, CURSOR, SLUG } from '../../domain.fixture';
 import type { BoardService } from '../../services/types';
 import { callTool } from '../mcp.fixture';
 
-const wireBoard = { slug: 'news', title: 'ニュース', description: 'news board', created_at: 1_700_000_000_000, last_posted_at: 1_700_000_100_000 };
+const wireBoard = { slug: 'news', title: 'ニュース', description: 'news board', created_at: '2023-11-15T07:13:20.000+09:00', last_posted_at: '2023-11-15T07:15:00.000+09:00' };
 
 describe('list_boards', () => {
   it('passes the cursor and returns boards with next_cursor', async () => {

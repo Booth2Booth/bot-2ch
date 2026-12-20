@@ -12,7 +12,7 @@ import type { CallToolResult } from '@modelcontextprotocol/server';
 import { defineTool, respond } from '../define-tool';
 import type { ToolContext } from '../define-tool';
 import { toolError } from '../tool-result';
-import { toWireAttachment } from '../wire';
+import { toWireAttachment, toWireTime } from '../wire';
 
 /** Encoded length of a BASE64_UPLOAD_MAX_BYTES file (4 characters per 3 bytes). */
 export const MAX_BASE64_CHARS = Math.ceil(BASE64_UPLOAD_MAX_BYTES / 3) * 4;
@@ -44,7 +44,7 @@ const NEXT_STEP = 'PUT each part (exactly `bytes` bytes, in order) to its url, k
 const toWireIssued = (issued: IssuedUpload) => ({
   attachment_id: issued.attachmentID,
   status: 'awaiting_upload',
-  expires_at: issued.expiresAt,
+  expires_at: toWireTime(issued.expiresAt),
   part_bytes: issued.partBytes,
   parts: issued.parts.map((part) => ({ part_number: part.partNumber, bytes: part.bytes, url: part.url })),
   next: NEXT_STEP,
@@ -128,7 +128,7 @@ const PENDING_HINT = 'The frames are being made: call fetch_attachment again lat
 
 /** The link, and for a video the frame sheet (issue #6) as an image the client can look at. */
 const toLinkResult = (metadata: ReturnType<typeof toWireAttachment>, delivery: Linked): CallToolResult => {
-  const download = { url: delivery.url, expires_at: delivery.expiresAt };
+  const download = { url: delivery.url, expires_at: toWireTime(delivery.expiresAt) };
   switch (delivery.preview.kind) {
     case 'none':
       return { content: [{ type: 'text', text: JSON.stringify({ ...metadata, delivery: 'link', download }) }] };

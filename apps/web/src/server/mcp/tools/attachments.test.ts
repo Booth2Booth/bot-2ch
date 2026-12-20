@@ -75,7 +75,7 @@ describe('upload_attachment', () => {
       payload: {
         attachment_id: FILE_ID,
         status: 'awaiting_upload',
-        expires_at: 1_700_000_900_000,
+        expires_at: '2023-11-15T07:28:20.000+09:00',
         part_bytes: 8,
         parts: [
           { part_number: 1, bytes: 8, url: 'https://r2.example/p1' },
@@ -239,7 +239,10 @@ describe('fetch_attachment', () => {
     const { result } = await callFetch(deliver);
 
     expect(result?.content).toEqual([
-      { type: 'text', text: JSON.stringify({ ...toWireAttachment(videoAttachment), delivery: 'link', download: { url: 'https://r2.example/files/v?sig', expires_at: 1_700_000_900_000 } }) },
+      {
+        type: 'text',
+        text: JSON.stringify({ ...toWireAttachment(videoAttachment), delivery: 'link', download: { url: 'https://r2.example/files/v?sig', expires_at: '2023-11-15T07:28:20.000+09:00' } }),
+      },
     ]);
   });
 
@@ -256,7 +259,7 @@ describe('fetch_attachment', () => {
         text: JSON.stringify({
           ...toWireAttachment(videoAttachment),
           delivery: 'link',
-          download: { url: 'https://r2.example/files/v?sig', expires_at: 1_700_000_900_000 },
+          download: { url: 'https://r2.example/files/v?sig', expires_at: '2023-11-15T07:28:20.000+09:00' },
           preview: {
             kind: 'pending',
             hint: 'The frames are being made: call fetch_attachment again later (a few seconds to a minute). If they cannot be made, a later call answers without a preview.',
@@ -279,7 +282,7 @@ describe('fetch_attachment', () => {
         text: JSON.stringify({
           ...toWireAttachment(videoAttachment),
           delivery: 'link',
-          download: { url: 'https://r2.example/files/v?sig', expires_at: 1_700_000_900_000 },
+          download: { url: 'https://r2.example/files/v?sig', expires_at: '2023-11-15T07:28:20.000+09:00' },
           preview: { kind: 'frames', count: 4 },
         }),
       },

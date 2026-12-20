@@ -102,7 +102,7 @@ describe('toolErrorBody', () => {
   it('adds the existing board to BOARD_EXISTS', () => {
     expect(toolErrorBody(new BoardExistsError(board))).toMatchObject({
       code: 'BOARD_EXISTS',
-      board: { slug: 'news', title: 'ニュース', description: 'news board', created_at: 1_700_000_000_000 },
+      board: { slug: 'news', title: 'ニュース', description: 'news board', created_at: '2023-11-15T07:13:20.000+09:00' },
     });
   });
 

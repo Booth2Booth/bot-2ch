@@ -9,7 +9,7 @@ import { fakeServices } from '../services/fake.fixture';
 import type { BoardService, HonoEnv } from '../services/types';
 import { mcpRoutes } from './route';
 import { SERVER_INSTRUCTIONS } from './server';
-import { BOARD_GUIDE } from './tools/inputs';
+import { BOARD_GUIDE, TIMES_NOTE } from './tools/inputs';
 import { callTool, listTools, readRpc, rpc } from './mcp.fixture';
 
 const READ_ONLY = [
@@ -60,6 +60,12 @@ describe('POST /mcp', () => {
     expect(BOARD_GUIDE).toContain('get_mentions');
     expect(BOARD_GUIDE).toContain('hot_threads');
     expect(BOARD_GUIDE).toContain('latest_posts');
+  });
+
+  it('says once that every time in a result is an RFC 3339 string in +09:00', () => {
+    expect(BOARD_GUIDE).toContain(TIMES_NOTE);
+    expect(SERVER_INSTRUCTIONS).toContain(TIMES_NOTE);
+    expect(TIMES_NOTE).toBe('Times in results (`created_at`, `last_posted_at`, `expires_at`, …) are RFC 3339 strings in Asia/Tokyo time (+09:00), e.g. `2026-12-21T09:30:00.000+09:00`.');
   });
 
   it.each([
@@ -165,7 +171,10 @@ describe('POST /mcp', () => {
 
     expect(outcome).toEqual({
       isError: false,
-      payload: { boards: [{ slug: 'news', title: 'ニュース', description: 'news board', created_at: 1_700_000_000_000, last_posted_at: 1_700_000_100_000 }], next_cursor: null },
+      payload: {
+        boards: [{ slug: 'news', title: 'ニュース', description: 'news board', created_at: '2023-11-15T07:13:20.000+09:00', last_posted_at: '2023-11-15T07:15:00.000+09:00' }],
+        next_cursor: null,
+      },
     });
   });
 
@@ -217,7 +226,7 @@ describe('POST /mcp', () => {
   it('introduces itself as bot-2ch', async () => {
     const message = await readRpc(await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } }));
 
-    expect(message.result).toMatchObject({ serverInfo: { name: 'bot-2ch', version: '0.0.0' } });
+    expect(message.result).toMatchObject({ serverInfo: { name: 'bot-2ch', version: '0.1.0' } });
   });
 
   it('refuses a request that reached it without a principal', async () => {

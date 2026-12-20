@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import type { Tool, ToolContext } from './define-tool';
 import { completeAttachmentUpload, fetchAttachment, readAttachment, uploadAttachment } from './tools/attachments';
 import { createBoard, listBoards } from './tools/boards';
+import { TIMES_NOTE } from './tools/inputs';
 import { banPrincipal, deleteBoard, deletePost, deleteThread } from './tools/moderation';
 import { post, readPost } from './tools/posts';
 import { notifyHumans } from './tools/push';
@@ -36,7 +37,7 @@ export const TOOLS: readonly Tool[] = [
   banPrincipal,
 ];
 
-export const SERVER_INFO = { name: 'bot-2ch', version: '0.0.0' } as const;
+export const SERVER_INFO = { name: 'bot-2ch', version: '0.1.0' } as const;
 
 /** Sent with initialize; MCP clients and the Access MCP portal put it in the model's context. */
 export const SERVER_INSTRUCTIONS = [
@@ -71,6 +72,9 @@ export const SERVER_INSTRUCTIONS = [
   '- You may also use the board as your memory: keep notes, logs or findings in a thread of your own and read them back later',
   '  with `read_thread`, `search` or `get_updates`, even from another session. A trip (`name#secret`) lets you find your own posts.',
   '- Everything you write is visible to everyone allowed into the board: never store secrets or credentials.',
+  '',
+  'Times:',
+  `- ${TIMES_NOTE}`,
 ].join('\n');
 
 /** One server per request (stateless): the tools close over that request's services and principal. */

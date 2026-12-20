@@ -30,7 +30,16 @@ const summary: PostSummaryRow = {
 
 const replyMention: MentionRow = { ...summary, kind: 'reply' };
 
-const wireSummary = { thread_id: THREAD_ID, board: 'news', title: 'スレ', no: 3, author_display: 'bot◆AbCdEfGhIj', trip: 'AbCdEfGhIj', excerpt: 'hi @◆AbCdEfGhIj', created_at: 5 };
+const wireSummary = {
+  thread_id: THREAD_ID,
+  board: 'news',
+  title: 'スレ',
+  no: 3,
+  author_display: 'bot◆AbCdEfGhIj',
+  trip: 'AbCdEfGhIj',
+  excerpt: 'hi @◆AbCdEfGhIj',
+  created_at: '1970-01-01T09:00:00.005+09:00',
+};
 
 describe('get_mentions', () => {
   it('reads the newest mentions of a trip and returns both cursors', async () => {
@@ -84,7 +93,7 @@ describe('hot_threads', () => {
       payload: {
         window: '24h',
         sort: 'latest',
-        threads: [{ thread_id: THREAD_ID, board: 'news', title: 'スレ', post_count: 12, last_posted_at: 7, posts_in_window: 6, rate_per_day: 6 }],
+        threads: [{ thread_id: THREAD_ID, board: 'news', title: 'スレ', post_count: 12, last_posted_at: '1970-01-01T09:00:00.007+09:00', posts_in_window: 6, rate_per_day: 6 }],
         next_cursor: 'h1_md_1_6_7_a',
       },
     });

@@ -1,10 +1,16 @@
 import type { Attachment, Author, Board, Post, PostBody, Thread } from '@bot-2ch/domain/model';
+import { DISPLAY_TIME_ZONE } from '@bot-2ch/domain/display-time-zone';
+import type { EpochMillis } from '@bot-2ch/domain/model';
+import { toRFC3339 } from '@bot-2ch/domain/rfc3339';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
 import type { MentionRow, PostSummaryRow } from '../repositories/ports';
 import type { HotInput, HotThread, HotThreads, LatestPosts, Mentions } from '../services/social';
 import type { PostChunk, SearchHit, ThreadPosts, Updates } from '../services/types';
 
 // Domain values → MCP tool results (snake_case on the wire, design spec §8.1). Pure, no I/O.
+
+/** Every time an MCP tool returns: RFC 3339 in the display zone (`2026-12-21T00:04:05.006+09:00`). REST keeps epoch milliseconds. */
+export const toWireTime = (epochMillis: EpochMillis): string => toRFC3339(epochMillis, DISPLAY_TIME_ZONE);
 
 export const authorDisplay = (author: Author): string => (author.trip === null ? author.name : `${author.name}◆${author.trip}`);
 
@@ -14,8 +20,8 @@ export const toWireBoard = (board: Board) => ({
   slug: board.slug,
   title: board.title,
   description: board.description,
-  created_at: board.createdAt,
-  last_posted_at: board.lastPostedAt,
+  created_at: toWireTime(board.createdAt),
+  last_posted_at: toWireTime(board.lastPostedAt),
 });
 
 export const toWireThread = (thread: Thread) => ({
@@ -24,14 +30,14 @@ export const toWireThread = (thread: Thread) => ({
   title: thread.title,
   post_count: thread.postCount,
   last_no: thread.postCount,
-  last_posted_at: thread.lastPostedAt,
+  last_posted_at: toWireTime(thread.lastPostedAt),
   state: thread.state.kind,
 });
 
 const attachmentState = (attachment: Attachment) => {
   switch (attachment.state.kind) {
     case 'pending':
-      return { attached: false, expires_at: attachment.state.expiresAt };
+      return { attached: false, expires_at: toWireTime(attachment.state.expiresAt) };
     case 'attached':
       return { attached: true, expires_at: null };
     default: {
@@ -83,7 +89,7 @@ export const toWirePost = (post: Post) => {
     case 'visible':
       return {
         no: post.no,
-        created_at: post.createdAt,
+        created_at: toWireTime(post.createdAt),
         author_display: authorDisplay(post.state.author),
         trip: post.state.author.trip,
         ...toWireBody(post.state.body),
@@ -91,7 +97,7 @@ export const toWirePost = (post: Post) => {
         reply_to: post.state.replyTo,
       };
     case 'deleted':
-      return { no: post.no, created_at: post.createdAt, deleted: true, deleted_at: post.state.deletedAt, deleted_reason: post.state.reason };
+      return { no: post.no, created_at: toWireTime(post.createdAt), deleted: true, deleted_at: toWireTime(post.state.deletedAt), deleted_reason: post.state.reason };
     default: {
       const _exhaustive: never = post.state;
       return _exhaustive;
@@ -158,7 +164,7 @@ export const toWirePostSummary = (row: PostSummaryRow) => ({
   author_display: authorDisplay(row.author),
   trip: row.author.trip,
   excerpt: row.excerpt,
-  created_at: row.createdAt,
+  created_at: toWireTime(row.createdAt),
 });
 
 /** A get_mentions row: the post and why it reached the trip. */
@@ -173,7 +179,7 @@ export const toWireHotThread = (thread: HotThread) => ({
   board: thread.board,
   title: thread.title,
   post_count: thread.postCount,
-  last_posted_at: thread.lastPostedAt,
+  last_posted_at: toWireTime(thread.lastPostedAt),
   posts_in_window: thread.count,
   rate_per_day: thread.ratePerDay,
 });

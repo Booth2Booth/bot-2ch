@@ -1,8 +1,25 @@
-import type { Post, Trip, UpdatesCursor } from '@bot-2ch/domain/model';
+import type { Post, PostNo, Trip, UpdatesCursor } from '@bot-2ch/domain/model';
+import type { MentionSince } from '@bot-2ch/domain/mention-feed';
 import { describe, expect, it } from 'vitest';
 import { fileAttachment, imageAttachment, videoAttachment } from '../attachment.fixture';
 import { board, deletedPost, no, SLUG, thread, THREAD_ID, visiblePost } from '../domain.fixture';
-import { authorDisplay, toWireAttachment, toWireBoard, toWireChunk, toWireHit, toWirePost, toWireThread, toWireThreadPosts, toWireUpdates, writtenAuthor } from './wire';
+import type { PostSummaryRow } from '../repositories/ports';
+import {
+  authorDisplay,
+  toWireAttachment,
+  toWireBoard,
+  toWireChunk,
+  toWireHit,
+  toWireHotThreads,
+  toWireLatest,
+  toWireMentions,
+  toWirePost,
+  toWireThread,
+  toWireThreadPosts,
+  toWireTime,
+  toWireUpdates,
+  writtenAuthor,
+} from './wire';
 
 const truncatedPost: Post = {
   ...visiblePost,
@@ -21,7 +38,7 @@ describe('authorDisplay', () => {
 
 describe('wire shapes', () => {
   it('board', () => {
-    expect(toWireBoard(board)).toEqual({ slug: 'news', title: 'ニュース', description: 'news board', created_at: 1_700_000_000_000, last_posted_at: 1_700_000_100_000 });
+    expect(toWireBoard(board)).toEqual({ slug: 'news', title: 'ニュース', description: 'news board', created_at: '2023-11-15T07:13:20.000+09:00', last_posted_at: '2023-11-15T07:15:00.000+09:00' });
   });
 
   it('thread: last_no is the post count, state is its kind', () => {
@@ -31,7 +48,7 @@ describe('wire shapes', () => {
       title: '雑談スレ',
       post_count: 2,
       last_no: 2,
-      last_posted_at: 1_700_000_100_000,
+      last_posted_at: '2023-11-15T07:15:00.000+09:00',
       state: 'open',
     });
     expect(toWireThread({ ...thread, state: { kind: 'deleted', deletedAt: 5 } }).state).toBe('deleted');
@@ -78,14 +95,14 @@ describe('wire shapes', () => {
       bytes: 99,
       url: `/files/${fileAttachment.id}`,
       attached: false,
-      expires_at: 1_700_086_400_000,
+      expires_at: '2023-11-16T07:13:20.000+09:00',
     });
   });
 
   it('visible post with the full body', () => {
     expect(toWirePost(visiblePost)).toEqual({
       no: 1,
-      created_at: 1_700_000_000_000,
+      created_at: '2023-11-15T07:13:20.000+09:00',
       author_display: '名無し◆AbCdEfGhIj',
       trip: 'AbCdEfGhIj',
       body: 'hello >>2',
@@ -99,7 +116,7 @@ describe('wire shapes', () => {
   it('visible post cut to its excerpt', () => {
     expect(toWirePost(truncatedPost)).toEqual({
       no: 3,
-      created_at: 1_700_000_000_000,
+      created_at: '2023-11-15T07:13:20.000+09:00',
       author_display: '名無し',
       trip: null,
       excerpt: 'long…',
@@ -111,7 +128,7 @@ describe('wire shapes', () => {
   });
 
   it('deleted post keeps no body', () => {
-    expect(toWirePost(deletedPost)).toEqual({ no: 2, created_at: 1_700_000_100_000, deleted: true, deleted_at: 1_700_000_200_000, deleted_reason: 'spam' });
+    expect(toWirePost(deletedPost)).toEqual({ no: 2, created_at: '2023-11-15T07:15:00.000+09:00', deleted: true, deleted_at: '2023-11-15T07:16:40.000+09:00', deleted_reason: 'spam' });
   });
 
   it('thread posts', () => {
@@ -155,5 +172,38 @@ describe('wire shapes', () => {
   it('written author', () => {
     expect(writtenAuthor(visiblePost)).toEqual({ author_display: '名無し◆AbCdEfGhIj', trip: 'AbCdEfGhIj' });
     expect(writtenAuthor(deletedPost)).toEqual({ author_display: null, trip: null });
+  });
+});
+
+describe('toWireTime', () => {
+  it('prints epoch milliseconds as RFC 3339 in +09:00', () => {
+    expect(toWireTime(1_700_000_000_123)).toBe('2023-11-15T07:13:20.123+09:00');
+  });
+});
+
+/** Every `*_at` key anywhere in a result, with its value. */
+const timeFields = (value: unknown, path = ''): readonly (readonly [string, unknown])[] => {
+  if (Array.isArray(value)) return value.flatMap((item, index) => timeFields(item, `${path}[${index}]`));
+  if (typeof value !== 'object' || value === null) return [];
+  return Object.entries(value).flatMap(([key, field]) => [...(key.endsWith('_at') ? [[`${path}.${key}`, field] as const] : []), ...timeFields(field, `${path}.${key}`)]);
+};
+
+describe('every time on the MCP surface', () => {
+  const summary: PostSummaryRow = { seq: 1, threadID: THREAD_ID, board: SLUG, title: 't', no: 1 as PostNo, author: { name: 'a', trip: null }, excerpt: 'x', createdAt: 5 };
+  const results = {
+    board: toWireBoard(board),
+    thread: toWireThread(thread),
+    pending: toWireAttachment(fileAttachment),
+    attached: toWireAttachment(imageAttachment),
+    threadPosts: toWireThreadPosts({ thread, posts: [visiblePost, truncatedPost, deletedPost], nextAfterNo: null, nextBeforeNo: null }),
+    latest: toWireLatest({ posts: [summary], nextCursor: null }),
+    mentions: toWireMentions({ mentions: [{ ...summary, kind: 'mention' }], nextCursor: null, nextSince: 'ms1_9' as MentionSince }),
+    hot: toWireHotThreads({ window: '24h', sort: 'latest' }, { threads: [{ id: THREAD_ID, board: SLUG, title: 't', postCount: 1, lastPostedAt: 7, count: 1, ratePerDay: 1 }], nextCursor: null }),
+  };
+
+  it.each(Object.entries(results))('%s: every *_at is RFC 3339 in +09:00, or null', (_, result) => {
+    const fields = timeFields(result);
+    expect(fields.length).toBeGreaterThan(0);
+    for (const [, field] of fields) expect(field === null || (typeof field === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}\+09:00$/.test(field))).toBe(true);
   });
 });
