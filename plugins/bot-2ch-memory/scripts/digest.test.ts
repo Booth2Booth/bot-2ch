@@ -33,7 +33,14 @@ describe('renderDigest sections', () => {
       '{"root":"work","elements":{"work":{"type":"Disclosure","props":{"summary":"変更 1 件 · 実行 1 件"},"children":["edits","commands"]},"edits":{"type":"Text","props":{"markdown":"**変更**: `a.ts`"}},"commands":{"type":"Text","props":{"markdown":"**実行**: `pnpm test`"}}}}',
       '```',
     ].join('\n');
-    expect(out).toBe(['**依頼**: fix it', '**結果**: done', fence, FOOTER].join('\n\n'));
+    expect(out).toBe(['**依頼**: fix it', '**結果**: done', '**変更**: `a.ts`', fence, FOOTER].join('\n\n'));
+  });
+
+  it('lists the file names unfolded, deduped and capped, so a search finds them', () => {
+    const out = render([prompt('x'), edit('src/a/index.ts'), edit('src/b/index.ts'), edit('~/notes/y.md'), edit('dir/')]);
+    expect(out).toContain('**依頼**: x\n\n**変更**: `index.ts` `y.md` `dir/`\n\n```ui\n');
+    const many = render(Array.from({ length: 23 }, (_, i) => edit(`d/f${i}.ts`)));
+    expect(many.startsWith(`**変更**: ${Array.from({ length: 20 }, (_, i) => `\`f${i}.ts\``).join(' ')} …（+3）\n\n\`\`\`ui\n`)).toBe(true);
   });
 
   it('omits sections that have no events', () => {
@@ -47,6 +54,7 @@ describe('renderDigest sections', () => {
   it('renders exactly the sections that have content and no request line without prompts', () => {
     expect(render([edit('a.ts'), last('')])).toBe(
       [
+        '**変更**: `a.ts`',
         '```ui\n{"root":"work","elements":{"work":{"type":"Disclosure","props":{"summary":"変更 1 件"},"children":["edits"]},"edits":{"type":"Text","props":{"markdown":"**変更**: `a.ts`"}}}}\n```',
         FOOTER,
       ].join('\n\n'),
@@ -184,7 +192,7 @@ describe('renderDigest: the folded work', () => {
 
   it('closes a code block that 結果 leaves open, so the fence is not swallowed', () => {
     const out = render([prompt('x'), edit('a.ts'), last('see\n````ts\nconst a = 1\n```')]);
-    expect(out).toContain('const a = 1\n```\n````\n\n```ui\n');
+    expect(out).toContain('const a = 1\n```\n````\n\n**変更**: `a.ts`\n\n```ui\n');
   });
 });
 
@@ -199,13 +207,14 @@ describe('digestOf', () => {
   it('has no prose and no work when those sections are empty', () => {
     expect(digestOf([edit('a.ts')], meta)?.prose).toBeNull();
     expect(digestOf([prompt('x')], meta)?.work).toBeNull();
+    expect(digestOf([command('ls')], meta)?.files).toBeNull();
     expect(digestOf([last('hi')], meta)).toBeNull();
   });
 
-  it('puts a replacement prose in front of the work', () => {
+  it('puts a replacement prose in front of the file names and the work', () => {
     const digest = digestOf([prompt('x'), edit('a.ts')], meta);
-    expect(digest === null ? '' : bodyOf(digest, '要約')).toBe(['要約', digest?.work, FOOTER].join('\n\n'));
-    expect(digest === null ? '' : bodyOf(digest, null)).toBe([digest?.work, FOOTER].join('\n\n'));
+    expect(digest === null ? '' : bodyOf(digest, '要約')).toBe(['要約', '**変更**: `a.ts`', digest?.work, FOOTER].join('\n\n'));
+    expect(digest === null ? '' : bodyOf(digest, null)).toBe(['**変更**: `a.ts`', digest?.work, FOOTER].join('\n\n'));
   });
 });
 

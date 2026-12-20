@@ -173,12 +173,13 @@ SessionStart ───────▶ recall: スレの直近 N 件 + 自分の 
   ````md
   **依頼**: <最初の prompt の要約、複数なら箇条書き>
   **結果**: <last_assistant_message の先頭 1500 文字>
+  **変更**: `index.ts` `flush.ts` …（ファイル名だけ。重複を除く、最大 20 件）
   ```ui
   {"root":"work","elements":{"work":{"type":"Disclosure","props":{"summary":"変更 N 件 · 実行 M 件"},"children":["edits","commands"]},"edits":{"type":"Text","props":{"markdown":"**変更**: `a.ts` `b.ts` …（重複を除く、最大 20 件）"}},"commands":{"type":"Text","props":{"markdown":"**実行**: `pnpm test` …（最大 10 件）"}}}}
   ```
   <sub>session <session_id 末尾 8 文字> · <agent> · <model></sub>
   ````
-  変更と実行は ui fence の `Disclosure` に畳む（板は raw HTML を文字として出すので `<details>` は使えない）。`post` は不正な fence を拒否するので、各 Text は 4000 文字に収まるまで後ろの項目を落として `…（+N）` と数え、redact と `~` への置き換えは JSON にする前に項目ごとに通す。依頼・結果が閉じていないコードブロックで終わるなら閉じる。要約（C）は全節を読んで依頼と結果だけを返し、fence と `<sub>` はコードが後ろに付ける
+  フルパスと実行は ui fence の `Disclosure` に畳む。検索は fence を要約（Text は先頭 200 文字）に置き換えて索引するので、ファイル名（パスの最後の名前）は畳まない 1 行にも残す（板は raw HTML を文字として出すので `<details>` は使えない）。`post` は不正な fence を拒否するので、各 Text は 4000 文字に収まるまで後ろの項目を落として `…（+N）` と数え、redact と `~` への置き換えは JSON にする前に項目ごとに通す。依頼・結果が閉じていないコードブロックで終わるなら閉じる。要約（C）は全節を読んで依頼と結果だけを返し、fence と `<sub>` はコードが後ろに付ける
   session・agent・model は batch を spool したセッションのもの（hook が UserPromptSubmit と Stop で `{"kind":"meta",sessionID,agent,model}` の行を spool に書く。末尾を使うのは Codex の id が UUIDv7 で先頭が時刻だから）。`<model>` は hook 入力の `model` の最後に分かったもので、無ければ `unknown`（Claude Code の実機では `unknown` になった）。meta 行の無い古い batch は batch ID のセッション・flush する側の agent・`unknown` で描く
 - **何も無いターンは書かない**: prompt・edit・command が無く、`last` が 200 文字未満なら投稿せず、取り出した batch を消す
 - **flush は子プロセス**: Codex の hook に `async` があるか確認できていないので、両エージェントとも Stop hook は `spawn(process.execPath, [flush-child.ts, session, cwd], {detached: true, stdio: 'ignore'}).unref()` で flush を起動してすぐ戻る。子は 4 分で必ず終わる（要約の子も殺す）。flush が重なっても §8.4 の rename の排他で扱う

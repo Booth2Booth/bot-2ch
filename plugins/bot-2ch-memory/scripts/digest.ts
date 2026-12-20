@@ -18,6 +18,8 @@ export type Digest = {
   readonly prose: string | null;
   /** Every section as plain Markdown, for the summarizer. */
   readonly material: string;
+  /** The changed files' names, unfolded so a search finds them; null when nothing was edited. */
+  readonly files: string | null;
   /** 変更 and 実行 as a ui fence holding a Disclosure; null when the turn has neither. */
   readonly work: string | null;
   readonly footer: string;
@@ -68,6 +70,11 @@ const listSection = (heading: string, items: readonly string[], max: number): st
   const counts = Array.from({ length: Math.min(max, items.length) + 1 }, (_, shown) => shown);
   return section(counts.findLast((shown) => Array.from(section(shown)).length <= TEXT_LIMIT) ?? 0);
 };
+
+/** The last segment of a path, or the path itself when it ends in a slash. */
+const fileName = (path: string): string => path.slice(path.lastIndexOf('/') + 1) || path;
+
+const filesLine = (paths: readonly string[]): string | null => (paths.length === 0 ? null : listSection('変更', unique(paths.map(fileName)), MAX_PATHS));
 
 type WorkSection = { readonly id: string; readonly heading: string; readonly items: readonly string[]; readonly markdown: string };
 
@@ -124,20 +131,19 @@ export const digestOf = (events: readonly SpoolEvent[], meta: DigestMeta): Diges
   const last = lastText(events);
   const request = requestSection(pick(events, 'prompt').map((e) => clean(e.text)));
   const result = last === null || last === '' ? null : `**結果**: ${clean(last.slice(0, RESULT_LIMIT))}`;
-  const work = [
-    ...workSection('edits', '変更', unique(pick(events, 'edit').map((e) => clean(e.path))), MAX_PATHS),
-    ...workSection('commands', '実行', unique(pick(events, 'command').map((e) => clean(e.command))), MAX_COMMANDS),
-  ];
+  const paths = unique(pick(events, 'edit').map((e) => clean(e.path)));
+  const work = [...workSection('edits', '変更', paths, MAX_PATHS), ...workSection('commands', '実行', unique(pick(events, 'command').map((e) => clean(e.command))), MAX_COMMANDS)];
   const prose = present([request, result]);
   return {
     prose: prose.length === 0 ? null : closeOpenFence(prose.join('\n\n')),
     material: present([request, ...work.map((section) => section.markdown), result]).join('\n\n'),
+    files: filesLine(paths),
     work: workFence(work),
     footer: clean(footer(meta)),
   };
 };
 
-export const bodyOf = (digest: Digest, prose: string | null): string => present([prose, digest.work, digest.footer]).join('\n\n');
+export const bodyOf = (digest: Digest, prose: string | null): string => present([prose, digest.files, digest.work, digest.footer]).join('\n\n');
 
 export const renderDigest = (events: readonly SpoolEvent[], meta: DigestMeta): string | null => {
   const digest = digestOf(events, meta);
