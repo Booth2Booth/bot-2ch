@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { fieldOf } from './values.ts';
 
 export const FAKE_PORTAL_URL = 'https://portal.example.com/mcp';
-export const FAKE_ISSUER = 'https://team.cloudflareaccess.com';
+export const FAKE_ISSUER = 'https://example.cloudflareaccess.com';
 export const FAKE_WELL_KNOWN_RESOURCE_URL = 'https://portal.example.com/.well-known/oauth-protected-resource/mcp';
 export const FAKE_ENDPOINTS = {
   authorization: `${FAKE_ISSUER}/cdn-cgi/access/oauth/authorization`,

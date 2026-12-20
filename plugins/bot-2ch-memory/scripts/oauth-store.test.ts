@@ -10,9 +10,9 @@ import { authFileOf, EXPIRY_MARGIN_MS, isUsableFor, loadPortalAuth, needsRefresh
 const PORTAL = 'https://portal.example.com/mcp';
 const FULL: PortalAuth = {
   resource: PORTAL,
-  issuer: 'https://team.cloudflareaccess.com',
-  tokenEndpoint: 'https://team.cloudflareaccess.com/token',
-  revocationEndpoint: 'https://team.cloudflareaccess.com/revoke',
+  issuer: 'https://example.cloudflareaccess.com',
+  tokenEndpoint: 'https://example.cloudflareaccess.com/token',
+  revocationEndpoint: 'https://example.cloudflareaccess.com/revoke',
   clientID: 'client-1',
   accessToken: 'access-1',
   refreshToken: 'refresh-1',

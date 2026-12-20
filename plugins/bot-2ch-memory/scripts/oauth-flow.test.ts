@@ -191,10 +191,10 @@ describe('discover', () => {
   });
 
   const untrustedEndpoints: readonly (readonly [string, string, string])[] = [
-    ['token_endpoint', 'http://team.cloudflareaccess.com/token', 'is not https'],
+    ['token_endpoint', 'http://example.cloudflareaccess.com/token', 'is not https'],
     ['token_endpoint', 'https://other.example.com/token', 'is on another origin'],
     ['token_endpoint', 'not a url', 'is not https'],
-    ['revocation_endpoint', 'http://team.cloudflareaccess.com/revoke', 'is not https'],
+    ['revocation_endpoint', 'http://example.cloudflareaccess.com/revoke', 'is not https'],
     ['revocation_endpoint', 'https://other.example.com/revoke', 'is on another origin'],
   ];
   it.each(untrustedEndpoints)('rejects a %s at %s', async (key, endpoint, problem) => {
@@ -431,7 +431,7 @@ describe('refreshTokens', () => {
 
   it('maps a redirect to a network error, not a rejection', async () => {
     const fake = createFakeOAuth();
-    fake.intercept('token', async () => new Response(null, { status: 302, headers: { location: 'https://team.cloudflareaccess.com/login' } }));
+    fake.intercept('token', async () => new Response(null, { status: 302, headers: { location: 'https://example.cloudflareaccess.com/login' } }));
     const result = await refreshTokens(FAKE_ENDPOINTS.token, { clientID: 'c', refreshToken: 'r', resource: FAKE_PORTAL_URL }, fake.fetchFn);
     expect(result).toEqual({ ok: false, error: { kind: 'network', message: `${FAKE_ENDPOINTS.token} answered 302` } });
   });

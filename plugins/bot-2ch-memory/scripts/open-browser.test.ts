@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { openBrowser, openerFor, type Spawn } from './open-browser.ts';
 
-const URL_WITH_QUERY = new URL('https://team.cloudflareaccess.com/authorize?a=1&b=2');
+const URL_WITH_QUERY = new URL('https://example.cloudflareaccess.com/authorize?a=1&b=2');
 
 describe('openerFor', () => {
   it('uses open on macOS', () => {

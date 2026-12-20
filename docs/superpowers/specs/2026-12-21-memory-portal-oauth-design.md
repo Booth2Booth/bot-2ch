@@ -58,7 +58,7 @@
 - `plugins/*/scripts/` は依存なしの `.ts` を Node 24 がそのまま実行する。MCP SDK の `auth()` も `Client` も使えないので、discovery・登録・PKCE・交換・refresh・`initialize` は `fetch` と `node:crypto` / `node:http` で書く
 - `hook.ts`・`flush-child.ts` と同じく、新しいプロセスの入口（`login.ts`）は mutator から外し、e2e で確かめる。それ以外は vitest と mutator の対象
 - 状態を持つもの（token のライフサイクル、session の使い回し、未ログインのときの spool）は、実装の前に `specs/*.qnt` に書く
-- 公開 repo なので、本物の Portal の URL・チーム domain・client ID を tracked なファイルとテストに書かない（例は `portal.example.com` / `team.cloudflareaccess.com`）
+- 公開 repo なので、本物の Portal の URL・チーム domain・client ID を tracked なファイルとテストに書かない（例は `portal.example.com` / `example.cloudflareaccess.com`）
 - posts の冪等キーは `(principal, idempotency_key)` で一意。service token から user の email に principal が変わると、切り替えの瞬間に送りかけの batch は二重に投稿されうる
 
 ## 作り方の比較（user が A を選んだ）

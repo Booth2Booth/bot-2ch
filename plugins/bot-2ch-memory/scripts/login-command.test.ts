@@ -324,7 +324,7 @@ describe('runLoginCommand: login', () => {
       ['javascript:', 'javascript:alert(1)', 'https ではない'],
       ['file:', 'file:///etc/passwd', 'https ではない'],
       ['a custom scheme', 'myapp://authorize', 'https ではない'],
-      ['plain http off loopback', 'http://team.cloudflareaccess.com/authorize', 'https ではない'],
+      ['plain http off loopback', 'http://example.cloudflareaccess.com/authorize', 'https ではない'],
       ['not a URL', 'not a url', 'https ではない'],
       ['another origin', 'https://evil.example.com/authorize', 'issuer と別の origin'],
     ];
@@ -419,16 +419,16 @@ describe('runLoginCommand: status', () => {
 });
 
 describe('authorizationEndpointProblem', () => {
-  const ISSUER = 'https://team.cloudflareaccess.com';
+  const ISSUER = 'https://example.cloudflareaccess.com';
   const cases: readonly (readonly [string, string, string | null])[] = [
-    ['https://team.cloudflareaccess.com/cdn-cgi/access/oauth/authorization', ISSUER, null],
+    ['https://example.cloudflareaccess.com/cdn-cgi/access/oauth/authorization', ISSUER, null],
     ['http://127.0.0.1:8787/authorize', 'http://127.0.0.1:8787', null],
     ['http://localhost:8787/authorize', 'http://localhost:8787', null],
     ['http://[::1]:8787/authorize', 'http://[::1]:8787', null],
     ['http://portal.example.com/authorize', 'http://portal.example.com', 'https ではない'],
     ['ws://127.0.0.1:8787/authorize', 'ws://127.0.0.1:8787', 'https ではない'],
-    ['https://team.cloudflareaccess.com:8443/authorize', ISSUER, 'issuer と別の origin'],
-    ['https://team.cloudflareaccess.com/authorize', 'not a url', 'issuer と別の origin'],
+    ['https://example.cloudflareaccess.com:8443/authorize', ISSUER, 'issuer と別の origin'],
+    ['https://example.cloudflareaccess.com/authorize', 'not a url', 'issuer と別の origin'],
   ];
 
   it.each(cases)('%s under %s', (endpoint, issuer, expected) => {

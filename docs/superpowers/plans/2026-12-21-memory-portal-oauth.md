@@ -15,7 +15,7 @@
 - `plugins/*/scripts/` は npm パッケージを import しない（`node:` と同じ dir の `.ts` だけ）。Node 24 がそのまま実行できる構文だけを使う（enum・namespace・parameter property を使わない）
 - エラーは `scripts/result.ts` の `Result` で返す。throw する API（`fetch`・`JSON.parse`・fs）は境界で `fromPromise` / `fromThrowable` に包む
 - token・refresh token・code・code verifier・client の登録情報の値を、ログ・stdout・recall の文・エラーメッセージ・テストの期待値に出さない（テストは「store に入れた値と一致するか」「出力に含まれないか」だけを見る）
-- tracked なファイルとテストに本物の URL・domain・client ID を書かない。例は `https://portal.example.com/mcp`・`https://team.cloudflareaccess.com`・`https://bbs.example.com`
+- tracked なファイルとテストに本物の URL・domain・client ID を書かない。例は `https://portal.example.com/mcp`・`https://example.cloudflareaccess.com`・`https://bbs.example.com`
 - ファイル名は kebab-case、識別子は acronym を大文字（`portalURL`・`MCPClient`・`createPKCEPair`・`threadID`）。`OAuth` はこの綴りのまま
 - 保存先: `~/.config/bot-2ch/auth/portal.json`（dir `0o700`、file `0o600`、`<file>.tmp` に書いて rename）。session は `<dataDir>/portal-session.json`
 - 既定値: `tool_prefix` = `bot2ch_`、期限の余裕 `EXPIRY_MARGIN_MS = 60_000`、ログインの待ち時間 `LOGIN_TIMEOUT_MS = 5 * 60_000`、`SESSION_START_STOP_MS = 8000`（今は 5000）、`RECALL_TIMEOUT_MS = 3500`（今は 2000。1 回の call 全体の締め切り）、hook の timeout（`hooks.json`）は今のまま
