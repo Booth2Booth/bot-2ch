@@ -122,6 +122,24 @@ describe('prepareContent', () => {
       expect(content.mentions).toEqual(['KLMNOPQRST']);
     });
 
+    it('does not read >>N or @◆trip from a chart label, which never renders as a link', async () => {
+      const spec = { root: 't', elements: { t: { type: 'Stat', props: { label: '>>5 @◆KLMNOPQRST', value: 1 } } } };
+      const content = (await prepare(`\`\`\`ui\n${JSON.stringify(spec)}\n\`\`\`\n>>1`))._unsafeUnwrap();
+
+      expect(content.excerpt).toContain('>>5');
+      expect(content.replyTo).toEqual([1]);
+      expect(content.mentions).toEqual([]);
+    });
+
+    it('does not read a trip that the 200-character Text summary cut short', async () => {
+      const markdown = `${'x'.repeat(188)}@◆abcdefghijk`;
+      const spec = { root: 't', elements: { t: { type: 'Text', props: { markdown } } } };
+      const content = (await prepare(`\`\`\`ui\n${JSON.stringify(spec)}\n\`\`\``))._unsafeUnwrap();
+
+      expect(content.excerpt).toContain('@◆abcdefghij…');
+      expect(content.mentions).toEqual([]);
+    });
+
     it('cuts the search text at 8192 code points, not UTF-16 units', async () => {
       const content = (await prepare(`${FENCE}\n${'😀'.repeat(9000)}`))._unsafeUnwrap();
 

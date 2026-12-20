@@ -7,7 +7,7 @@ import { renderToString } from 'react-dom/server';
 import Markdown from 'react-markdown';
 import { describe, expect, it } from 'vitest';
 import { prepareMarkdown } from '../features/markdown/pre-parse';
-import { REMARK_PLUGINS_WITH_UI } from '../features/markdown/post-markdown';
+import { remarkPluginsWithUI } from '../features/markdown/post-markdown';
 import { remarkUIFence, uiFenceLines } from './remark-ui-fence';
 
 const code = (lang: string | null, meta: string | null, value = '{"root":"a"}', line = 1): Code => ({
@@ -21,6 +21,8 @@ const root = (...children: RootContent[]): Root => ({ type: 'root', children });
 const uiFence = (spec: string): RootContent => ({ type: 'uiFence', data: { hName: 'ui-fence', hProperties: { spec }, hChildren: [] } });
 /** The parsed text: a ui fence the scanner finds on line 1. */
 const FENCE_TEXT = { value: '```ui\n{"root":"a"}\n```' };
+/** The plugin on a body whose written text and parsed text are the same. */
+const run = (tree: Root, file: { readonly value: string }): Root => remarkUIFence({ writtenLines: uiFenceLines(file.value) })(tree, file);
 
 /** The mdast react-markdown builds for a post body (its pre-parse and remark plugins). */
 const parse = (markdown: string): Root => {
@@ -28,7 +30,7 @@ const parse = (markdown: string): Root => {
   const capture = () => (parsed: Root) => {
     tree = structuredClone(parsed);
   };
-  renderToString(createElement(Markdown, { remarkPlugins: [...REMARK_PLUGINS_WITH_UI, capture] }, prepareMarkdown(markdown)));
+  renderToString(createElement(Markdown, { remarkPlugins: [...remarkPluginsWithUI(markdown), capture] }, prepareMarkdown(markdown)));
   return tree;
 };
 
@@ -36,41 +38,48 @@ const countUIFences = (tree: Root): number => tree.children.filter((node) => nod
 
 describe('remarkUIFence', () => {
   it('turns a root `ui` code block into a ui-fence element carrying the source as spec', () => {
-    expect(remarkUIFence()(root(code('ui', null, '{"a":1}')), FENCE_TEXT)).toEqual(root(uiFence('{"a":1}')));
+    expect(run(root(code('ui', null, '{"a":1}')), FENCE_TEXT)).toEqual(root(uiFence('{"a":1}')));
   });
 
   it('accepts an empty meta as no meta', () => {
-    expect(remarkUIFence()(root(code('ui', '')), FENCE_TEXT)).toEqual(root(uiFence('{"root":"a"}')));
+    expect(run(root(code('ui', '')), FENCE_TEXT)).toEqual(root(uiFence('{"root":"a"}')));
   });
 
   it('leaves a `ui` code block with a meta as code', () => {
-    expect(remarkUIFence()(root(code('ui', 'foo')), FENCE_TEXT)).toEqual(root(code('ui', 'foo')));
+    expect(run(root(code('ui', 'foo')), FENCE_TEXT)).toEqual(root(code('ui', 'foo')));
   });
 
   it('leaves other languages and no language as code', () => {
-    expect(remarkUIFence()(root(code('json', null), code(null, null)), FENCE_TEXT)).toEqual(root(code('json', null), code(null, null)));
+    expect(run(root(code('json', null), code(null, null)), FENCE_TEXT)).toEqual(root(code('json', null), code(null, null)));
   });
 
   it('leaves a `ui` code block below the root (in a quote) as code', () => {
     const quoted = root({ type: 'blockquote', children: [code('ui', null)] });
-    expect(remarkUIFence()(quoted, FENCE_TEXT)).toEqual(quoted);
+    expect(run(quoted, FENCE_TEXT)).toEqual(quoted);
   });
 
   it('leaves a root `ui` code block the scanner did not find as code', () => {
-    expect(remarkUIFence()(root(code('ui', null, '{}', 2)), FENCE_TEXT)).toEqual(root(code('ui', null, '{}', 2)));
-    expect(remarkUIFence()(root(code('ui', null)), { value: '' })).toEqual(root(code('ui', null)));
+    expect(run(root(code('ui', null, '{}', 2)), FENCE_TEXT)).toEqual(root(code('ui', null, '{}', 2)));
+    expect(run(root(code('ui', null)), { value: '' })).toEqual(root(code('ui', null)));
+  });
+
+  it('draws only a fence found both in the written body and in the parsed text', () => {
+    const fence = root(code('ui', null));
+    expect(remarkUIFence({ writtenLines: new Set() })(fence, FENCE_TEXT)).toEqual(fence);
+    expect(remarkUIFence({ writtenLines: new Set([1]) })(fence, { value: '' })).toEqual(fence);
+    expect(remarkUIFence({ writtenLines: new Set([1]) })(fence, FENCE_TEXT)).toEqual(root(uiFence('{"root":"a"}')));
   });
 
   it('leaves a code block without a position as code', () => {
     const { position: _position, ...unplaced } = code('ui', null);
-    expect(remarkUIFence()(root(unplaced), FENCE_TEXT)).toEqual(root(unplaced));
+    expect(run(root(unplaced), FENCE_TEXT)).toEqual(root(unplaced));
   });
 
   it('keeps the other nodes and their order', () => {
     const before: RootContent = { type: 'paragraph', children: [{ type: 'text', value: 'before' }] };
     const after: RootContent = { type: 'thematicBreak' };
     const text = { value: 'before\n```ui\nx\n```\n***\n```ui\ny\n```' };
-    expect(remarkUIFence()(root(before, code('ui', null, 'x', 2), after, code('ui', null, 'y', 6)), text)).toEqual(root(before, uiFence('x'), after, uiFence('y')));
+    expect(run(root(before, code('ui', null, 'x', 2), after, code('ui', null, 'y', 6)), text)).toEqual(root(before, uiFence('x'), after, uiFence('y')));
   });
 });
 
@@ -108,6 +117,19 @@ describe('remarkUIFence in the post pipeline', () => {
     expect(findUIFences(markdown)).toHaveLength(0);
     expect(countUIFences(tree)).toBe(0);
     expect(tree.children.some((node) => node.type === 'code' && node.lang === 'ui')).toBe(true);
+  });
+
+  it('draws no fence that sits in a list in the written body, even when the pre-parse moves it to the top level', () => {
+    const markdown = `${'*a* '.repeat(128)}\n\n* item\n\n  \`\`\`ui\n  {"root":"a"}\n  \`\`\``;
+    expect(findUIFences(markdown)).toHaveLength(0);
+    expect(findUIFences(prepareMarkdown(markdown))).toHaveLength(1);
+    expect(countUIFences(parse(markdown))).toBe(0);
+  });
+
+  it('keeps line numbers after a leading BOM: a later fence is drawn, a fence glued to the BOM is not (the scanner does not see it)', () => {
+    expect(countUIFences(parse('\uFEFFtext\n\n```ui\n{"root":"a"}\n```'))).toBe(1);
+    expect(findUIFences('\uFEFF```ui\n{"root":"a"}\n```')).toHaveLength(0);
+    expect(countUIFences(parse('\uFEFF```ui\n{"root":"a"}\n```'))).toBe(0);
   });
 
   it('never draws more fences than the scanner finds, over a seeded sample', () => {

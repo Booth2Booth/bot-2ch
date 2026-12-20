@@ -18,7 +18,7 @@ import { remarkMentions, tripPagePath } from '../mention-link';
 import { remarkReplyAnchors } from '../reply-anchor';
 import { sanitizeSchema } from '../sanitize-schema';
 import { UIPostProvider } from '../../../ui-spec/post-context';
-import { remarkUIFence } from '../../../ui-spec/remark-ui-fence';
+import { remarkUIFence, uiFenceLines } from '../../../ui-spec/remark-ui-fence';
 import { UIFence } from '../../../ui-spec/ui-fence';
 import { attachmentIDOf, imageIDsOf, postURLTransform } from '../url-policy';
 import * as styles from './styles.css';
@@ -36,9 +36,19 @@ export type PostMarkdownProps = {
   readonly allowUIFences?: boolean;
 };
 
-const REMARK_PLUGINS = [remarkGfm, remarkFootnotesAsText, remarkRawHTMLAsText, remarkDepthCap, remarkReplyAnchors, remarkMentions];
-/** The remark plugins of a post body that draws ui fences (exported for the fence differential test). */
-export const REMARK_PLUGINS_WITH_UI = [remarkGfm, remarkUIFence, remarkFootnotesAsText, remarkRawHTMLAsText, remarkDepthCap, remarkReplyAnchors, remarkMentions];
+type PluggableList = NonNullable<ComponentProps<typeof Markdown>['remarkPlugins']>;
+
+const REMARK_PLUGINS: PluggableList = [remarkGfm, remarkFootnotesAsText, remarkRawHTMLAsText, remarkDepthCap, remarkReplyAnchors, remarkMentions];
+/** The remark plugins of a post body that draws its ui fences, for the body as written (exported for the fence differential test). */
+export const remarkPluginsWithUI = (markdown: string): PluggableList => [
+  remarkGfm,
+  [remarkUIFence, { writtenLines: uiFenceLines(markdown) }],
+  remarkFootnotesAsText,
+  remarkRawHTMLAsText,
+  remarkDepthCap,
+  remarkReplyAnchors,
+  remarkMentions,
+];
 type RehypePlugins = NonNullable<ComponentProps<typeof Markdown>['rehypePlugins']>;
 
 const REHYPE_PLUGINS: RehypePlugins = [[rehypeSanitize, sanitizeSchema]];
@@ -138,11 +148,12 @@ const RenderedMarkdown = ({ markdown, attachments, anchor, highlightChars = MAX_
   const urlTransform = useMemo(() => postURLTransform(imageIDsOf(attachments)), [attachments]);
   const components = useMemo((): PostComponents => ({ ...ELEMENTS, a: createLink(anchor), img: createImage(imagesByID(attachments)) }), [anchor, attachments]);
   const source = useMemo(() => prepareMarkdown(markdown), [markdown]);
+  const remarkPlugins = useMemo(() => (allowUIFences ? remarkPluginsWithUI(markdown) : REMARK_PLUGINS), [allowUIFences, markdown]);
   const highlighter = useCodeHighlighter();
   const rehypePlugins = useMemo(() => rehypePluginsFor(highlighter, highlightChars), [highlighter, highlightChars]);
   return (
     <UIPostProvider anchor={anchor}>
-      <Markdown remarkPlugins={allowUIFences ? REMARK_PLUGINS_WITH_UI : REMARK_PLUGINS} rehypePlugins={rehypePlugins} urlTransform={urlTransform} components={components}>
+      <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} urlTransform={urlTransform} components={components}>
         {source}
       </Markdown>
     </UIPostProvider>

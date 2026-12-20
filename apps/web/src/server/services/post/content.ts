@@ -5,7 +5,7 @@ import { parseMentions } from '@bot-2ch/domain/mention';
 import type { AttachmentID, Author, EpochMillis, IdempotencyKey, PostNo, Principal, Trip } from '@bot-2ch/domain/model';
 import { resolveAuthor } from '@bot-2ch/domain/trip';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
-import { toCheckedPlainText, uiMarkdownOf } from '@bot-2ch/domain/ui-spec/plain-text';
+import { linkedTextOf, toCheckedPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
 import { type CheckedUIFence, checkUIFences } from '@bot-2ch/domain/ui-spec/validate';
 import { okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
@@ -35,9 +35,6 @@ const SEARCH_TEXT_CHARS = 8192;
 /** Only a body with a ui fence needs its own search text; the others are indexed from the body as before. */
 const searchTextOf = (fences: readonly CheckedUIFence[], plain: string): string | null => (fences.length === 0 ? null : Array.from(plain).slice(0, SEARCH_TEXT_CHARS).join(''));
 
-/** The text `>>N` and `@◆trip` are read from: the plain text, then the whole markdown of each Text in the fences. */
-const linkedTextOf = (fences: readonly CheckedUIFence[], plain: string): string => `${plain}\n${uiMarkdownOf(fences.map(({ spec }) => spec))}`;
-
 export const charCount = (text: string): number => Array.from(text).length;
 
 /** Long bodies live under bodies/{ulid}; the key is independent of the post number (design spec §5). */
@@ -48,7 +45,7 @@ export const prepareContent = (input: NewPostInput, maxBodyBytes: number, hmac: 
     .andThen((placement) => checkUIFences(input.body).map((fences) => ({ placement, fences })))
     .asyncAndThen(({ placement, fences }) => {
       const plain = toCheckedPlainText(input.body, fences);
-      const linked = linkedTextOf(fences, plain);
+      const linked = linkedTextOf(input.body, fences);
       return resolveAuthor(input.author, hmac).map(
         (author): PreparedContent => ({
           author,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { findUIFences } from './fences';
-import { summarizeUISource, summarizeUISpec, textCharsOf, toCheckedPlainText, toPlainText, uiMarkdownOf } from './plain-text';
+import { linkedTextOf, summarizeUISource, summarizeUISpec, textCharsOf, toCheckedPlainText, toPlainText, uiMarkdownOf } from './plain-text';
 import { checkUIFences } from './validate';
 import type { UISpec } from './ui-spec';
 
@@ -190,5 +190,18 @@ describe('uiMarkdownOf', () => {
   it('is empty without a Text', () => {
     expect(uiMarkdownOf([statSpec])).toBe('');
     expect(uiMarkdownOf([])).toBe('');
+  });
+});
+
+describe('linkedTextOf', () => {
+  const linked = (body: string): string => checkUIFences(body).match((fences) => linkedTextOf(body, fences), String);
+
+  it('is the body outside its fences, then the whole markdown of each Text, without any summary', () => {
+    const text = { root: 't', elements: { t: { type: 'Text', props: { markdown: '>>3' } } } };
+    expect(linked(`a >>1\n${fence(text)}\nb\n${fence({ root: 't', elements: { t: stat('>>5', 1) } })}`)).toBe('a >>1\n\nb\n\n>>3');
+  });
+
+  it('is the body and an empty last line without fences', () => {
+    expect(linked('plain >>2')).toBe('plain >>2\n');
   });
 });

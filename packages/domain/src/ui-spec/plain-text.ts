@@ -70,3 +70,10 @@ export const uiMarkdownOf = (specs: readonly UISpec[]): string =>
     .flatMap((spec) => Object.values(spec.elements).map(markdownOfElement))
     .filter((markdown) => markdown !== '')
     .join('\n');
+
+/** The text whose `>>N` and `@◆trip` render as links: the body outside its ui fences, then every Text's whole markdown (never a summary). */
+export const linkedTextOf = (markdown: string, fences: readonly CheckedUIFence[]): string =>
+  `${replaceRanges(
+    markdown,
+    fences.map(({ block }) => ({ start: block.start, end: block.end, replacement: '' })),
+  )}\n${uiMarkdownOf(fences.map(({ spec }) => spec))}`;

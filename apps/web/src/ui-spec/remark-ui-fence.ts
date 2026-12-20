@@ -2,7 +2,8 @@ import { findUIFences } from '@bot-2ch/domain/ui-spec/fences';
 import type { Code, Data, Node, Root, RootContent } from 'mdast';
 
 // A `ui` fence becomes a childless node of its own: mdast-util-to-hast would wrap a renamed `code` in `<pre>`.
-// Only a fence the write-side scanner (findUIFences) also found is drawn: that one was validated when it was written.
+// Only a fence the write-side scanner (findUIFences) found in the written body, and also in the parsed text, is drawn:
+// that one was validated when it was written. The pre-parse keeps lines, so line numbers match across the two.
 
 type UIFenceData = Data & { readonly hName: 'ui-fence'; readonly hProperties: { readonly spec: string }; readonly hChildren: [] };
 
@@ -37,10 +38,17 @@ const isScannedUIFence = (node: RootContent, lines: ReadonlySet<number>): node i
 
 const toUIFence = (node: Code): UIFenceNode => ({ type: 'uiFence', data: { hName: 'ui-fence', hProperties: { spec: node.value }, hChildren: [] } });
 
-/** remark plugin: each top-level ```ui fence (no meta) that findUIFences finds in the parsed text renders as `<ui-fence spec="…">`. */
+export type RemarkUIFenceOptions = {
+  /** uiFenceLines of the body as it was written (and validated), before the pre-parse. */
+  readonly writtenLines: ReadonlySet<number>;
+};
+
+const bothOf = (a: ReadonlySet<number>, b: ReadonlySet<number>): ReadonlySet<number> => new Set([...a].filter((line) => b.has(line)));
+
+/** remark plugin: each top-level ```ui fence (no meta) that findUIFences finds in the written body and the parsed text renders as `<ui-fence spec="…">`. */
 export const remarkUIFence =
-  () =>
+  ({ writtenLines }: RemarkUIFenceOptions) =>
   (tree: Root, file: { readonly value: unknown }): Root => {
-    const lines = uiFenceLines(String(file.value));
+    const lines = bothOf(writtenLines, uiFenceLines(String(file.value)));
     return { ...tree, children: tree.children.map((node) => (isScannedUIFence(node, lines) ? toUIFence(node) : node)) };
   };
