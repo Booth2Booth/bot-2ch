@@ -1,12 +1,14 @@
 // Fails when a tracked file holds a deployment-specific value (design spec §14). Run: pnpm check:deployment-values
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { envFileValue, privateHostsOf, scanText } from './lib/deployment-values';
 
 const tracked = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' })
   .split('\0')
-  .filter((file) => file !== '');
+  .filter((file) => file !== '')
+  // A symlink's target is tracked and scanned on its own; reading the link fails on a directory.
+  .filter((file) => !lstatSync(file).isSymbolicLink());
 
 const mainCheckout = join(execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim(), '..');
 const deployEnv = join(mainCheckout, 'apps/web/.env.deploy.local');
