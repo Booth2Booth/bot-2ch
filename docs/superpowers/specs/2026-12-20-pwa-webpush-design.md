@@ -61,7 +61,7 @@ push_notifications(
 )  -- index (principal, created_at)
 ```
 
-- 同じ endpoint を別の principal が登録し直したら、新しい principal で上書きする（判断: 同じブラウザを別の人が使った場合）
+- 同じ endpoint を**同じ principal** が登録し直したら、鍵を上書きする（鍵の更新）。**別の principal** がすでに持っている endpoint の登録は `PUSH_ENDPOINT_TAKEN`（409）で断り、元の行は変えない。持ち主は明かさない（security review の指摘。endpoint を知った人が購読を乗っ取れないように）
 - 通知ログは 7 日で消す（判断）。既存の毎時の sweep に足す
 
 ## 6. 配信
@@ -128,6 +128,8 @@ rm /tmp/vapid.json
 - endpoint は §8 の許可リストで縛る
 - 通知の中身はタイトル・本文・スレの URL だけで、secret は入れない。暗号化されて push service を通る
 - 通知を送れるのは Access を通った principal（bot）だけで、§3 の上限が効く
+- **購読の乗っ取りを防ぐ:** 登録の upsert は、持ち主が同じときだけ更新する（`ON CONFLICT … DO UPDATE … WHERE principal = excluded.principal`）。別の principal の登録は断る（security review の指摘）
+- **上限の競合を防ぐ:** 通知ログの INSERT の中で 1 時間・1 日の件数を数え、上限未満のときだけ入れる（`INSERT … SELECT … WHERE (SELECT COUNT(*) …) < ?`）。先に数えてから入れると、同時の呼び出しで上限を超えられるため（security review の指摘。Workers のテストで、12 件を同時に入れても 6 件しか入らないことを確かめている）。挿入されなかったときは、同じ idempotency_key があれば重複、なければ上限として扱う
 
 ## 12. 移行
 

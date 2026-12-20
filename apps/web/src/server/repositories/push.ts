@@ -1,5 +1,8 @@
 import type { EpochMillis, Principal, ThreadID } from '@bot-2ch/domain/model';
 import type { DB } from './d1';
+import { okAsync } from 'neverthrow';
+import type { ResultAsync } from 'neverthrow';
+import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { fromStorage } from './d1';
 import type { PushNotificationRecord, PushNotificationRepository, PushSubscriptionRepository, PushSubscriptionRow } from './ports';
 
@@ -15,11 +18,12 @@ export const createPushSubscriptionRepository = (db: DB): PushSubscriptionReposi
         d1
           .prepare(
             `INSERT INTO push_subscriptions (endpoint, principal, p256dh, auth, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT (endpoint) DO UPDATE SET principal = excluded.principal, p256dh = excluded.p256dh, auth = excluded.auth, failure_count = 0`,
+             ON CONFLICT (endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, failure_count = 0
+             WHERE push_subscriptions.principal = excluded.principal RETURNING endpoint`,
           )
           .bind(subscription.endpoint, subscription.principal, subscription.p256dh, subscription.auth, now)
-          .run(),
-      ).map(() => undefined),
+          .all(),
+      ).map(({ results }) => (results.length === 1 ? 'stored' : 'taken')),
     remove: (principal, endpoint) =>
       fromStorage(d1.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?1 AND principal = ?2 RETURNING endpoint').bind(endpoint, principal).all()).map(({ results }) => results.length === 1),
     recipients: (exclude, limit) =>
@@ -63,6 +67,14 @@ const toNotification = (row: NotificationDBRow): PushNotificationRecord => ({
   createdAt: row.created_at as EpochMillis,
 });
 
+/** No row came back: a duplicate key when one exists, otherwise a full window. */
+const refusedAs = (d1: D1Database, record: PushNotificationRecord): ResultAsync<'taken' | 'limited', StorageUnavailableError> =>
+  record.idempotencyKey === null
+    ? okAsync('limited' as const)
+    : fromStorage(d1.prepare('SELECT 1 AS found FROM push_notifications WHERE principal = ?1 AND idempotency_key = ?2').bind(record.principal, record.idempotencyKey).first()).map((row) =>
+        row === null ? ('limited' as const) : ('taken' as const),
+      );
+
 export const createPushNotificationRepository = (db: DB): PushNotificationRepository => {
   const d1 = db.$client;
   return {
@@ -77,16 +89,33 @@ export const createPushNotificationRepository = (db: DB): PushNotificationReposi
           .bind(principal, since)
           .first<{ count: number; oldest: number | null }>(),
       ).map((row) => ({ count: row?.count ?? 0, oldest: (row?.oldest ?? null) as EpochMillis | null })),
-    insert: (record) =>
+    insert: (record, limits) =>
       fromStorage(
         d1
           .prepare(
             `INSERT INTO push_notifications (id, principal, idempotency_key, thread_id, no, title, message, recipients, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT (principal, idempotency_key) DO NOTHING RETURNING id`,
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+             WHERE (SELECT COUNT(*) FROM push_notifications WHERE principal = ?2 AND created_at >= ?10) < ?11
+               AND (SELECT COUNT(*) FROM push_notifications WHERE principal = ?2 AND created_at >= ?12) < ?13
+             ON CONFLICT (principal, idempotency_key) DO NOTHING RETURNING id`,
           )
-          .bind(record.id, record.principal, record.idempotencyKey, record.threadID, record.no, record.title, record.message, record.recipients, record.createdAt)
+          .bind(
+            record.id,
+            record.principal,
+            record.idempotencyKey,
+            record.threadID,
+            record.no,
+            record.title,
+            record.message,
+            record.recipients,
+            record.createdAt,
+            limits.hour.since,
+            limits.hour.limit,
+            limits.day.since,
+            limits.day.limit,
+          )
           .all(),
-      ).map(({ results }) => (results.length === 1 ? 'inserted' : 'taken')),
+      ).andThen(({ results }) => (results.length === 1 ? okAsync('inserted' as const) : refusedAs(d1, record))),
     purgeBefore: (time) => fromStorage(d1.prepare('DELETE FROM push_notifications WHERE created_at < ?1').bind(time).run()).map(() => undefined),
   };
 };

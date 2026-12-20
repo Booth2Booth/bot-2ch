@@ -17,10 +17,16 @@ beforeEach(async () => {
 });
 
 describe('push subscription repository', () => {
-  it('stores a subscription and overwrites the owner and keys of the same endpoint', async () => {
+  it('stores a subscription, and lets its owner rotate the keys', async () => {
+    expect(await subscriptions.upsert(sub('a'), NOW)).toEqual(ok('stored'));
+    expect(await subscriptions.upsert({ ...sub('a'), p256dh: 'p2', auth: 'a2' }, NOW + 1)).toEqual(ok('stored'));
+    expect(await subscriptions.recipients('nobody' as Principal, 10)).toEqual(ok([{ ...sub('a'), p256dh: 'p2', auth: 'a2' }]));
+  });
+
+  it('refuses another principal taking over an endpoint, leaving the owner’s row unchanged', async () => {
     await subscriptions.upsert(sub('a'), NOW);
-    await subscriptions.upsert({ ...sub('a', BOB), p256dh: 'p2', auth: 'a2' }, NOW + 1);
-    expect(await subscriptions.recipients('nobody' as Principal, 10)).toEqual(ok([{ ...sub('a', BOB), p256dh: 'p2', auth: 'a2' }]));
+    expect(await subscriptions.upsert({ ...sub('a', BOB), p256dh: 'evil', auth: 'evil' }, NOW + 1)).toEqual(ok('taken'));
+    expect(await subscriptions.recipients('nobody' as Principal, 10)).toEqual(ok([sub('a')]));
   });
 
   it('lists recipients oldest first, leaving the sender out, up to the limit', async () => {
@@ -70,32 +76,55 @@ const record = (fields: Partial<PushNotificationRecord> = {}): PushNotificationR
   ...fields,
 });
 
+const OPEN = { hour: { since: 0, limit: 100 }, day: { since: 0, limit: 100 } };
+
 describe('push notification repository', () => {
   it('inserts, and refuses a second row with the same principal and key', async () => {
-    expect(await notifications.insert(record({ idempotencyKey: 'k' }))).toEqual(ok('inserted'));
-    expect(await notifications.insert(record({ id: 'N2', idempotencyKey: 'k' }))).toEqual(ok('taken'));
-    expect(await notifications.insert(record({ id: 'N3', idempotencyKey: null }))).toEqual(ok('inserted'));
-    expect(await notifications.insert(record({ id: 'N4', idempotencyKey: null }))).toEqual(ok('inserted'));
+    expect(await notifications.insert(record({ idempotencyKey: 'k' }), OPEN)).toEqual(ok('inserted'));
+    expect(await notifications.insert(record({ id: 'N2', idempotencyKey: 'k' }), OPEN)).toEqual(ok('taken'));
+    expect(await notifications.insert(record({ id: 'N3', idempotencyKey: null }), OPEN)).toEqual(ok('inserted'));
+    expect(await notifications.insert(record({ id: 'N4', idempotencyKey: null }), OPEN)).toEqual(ok('inserted'));
+  });
+
+  it('refuses a row once either window is full, in the same statement', async () => {
+    const hourly = { hour: { since: NOW - 100, limit: 2 }, day: { since: 0, limit: 100 } };
+    expect(await notifications.insert(record({ id: 'a' }), hourly)).toEqual(ok('inserted'));
+    expect(await notifications.insert(record({ id: 'b' }), hourly)).toEqual(ok('inserted'));
+    expect(await notifications.insert(record({ id: 'c' }), hourly)).toEqual(ok('limited'));
+    expect(await notifications.insert(record({ id: 'd', principal: BOB }), hourly)).toEqual(ok('inserted'));
+    expect(await notifications.insert(record({ id: 'e' }), { hour: { since: NOW + 1, limit: 2 }, day: { since: 0, limit: 2 } })).toEqual(ok('limited'));
+  });
+
+  it('a duplicate key wins over a full window', async () => {
+    await notifications.insert(record({ id: 'a', idempotencyKey: 'k' }), OPEN);
+    expect(await notifications.insert(record({ id: 'b', idempotencyKey: 'k' }), { hour: { since: 0, limit: 1 }, day: { since: 0, limit: 1 } })).toEqual(ok('taken'));
+  });
+
+  it('never lets concurrent inserts exceed the limit', async () => {
+    const limits = { hour: { since: 0, limit: 6 }, day: { since: 0, limit: 30 } };
+    const outcomes = await Promise.all(Array.from({ length: 12 }, async (_, index) => notifications.insert(record({ id: `r${index}` }), limits)));
+    expect(outcomes.filter((outcome) => outcome.isOk() && outcome.value === 'inserted')).toHaveLength(6);
+    expect(await notifications.window(ALICE, 0)).toEqual(ok({ count: 6, oldest: NOW }));
   });
 
   it('finds a notification by its key', async () => {
-    await notifications.insert(record({ idempotencyKey: 'k', no: 3 }));
+    await notifications.insert(record({ idempotencyKey: 'k', no: 3 }), OPEN);
     expect(await notifications.findByKey(ALICE, 'k')).toEqual(ok(record({ idempotencyKey: 'k', no: 3 })));
     expect(await notifications.findByKey(BOB, 'k')).toEqual(ok(null));
   });
 
   it('counts one principal’s notifications since a time, with the oldest', async () => {
-    await notifications.insert(record({ id: 'a', createdAt: NOW - 10 }));
-    await notifications.insert(record({ id: 'b', createdAt: NOW - 5 }));
-    await notifications.insert(record({ id: 'c', createdAt: NOW - 1 }));
-    await notifications.insert(record({ id: 'd', principal: BOB, createdAt: NOW - 1 }));
+    await notifications.insert(record({ id: 'a', createdAt: NOW - 10 }), OPEN);
+    await notifications.insert(record({ id: 'b', createdAt: NOW - 5 }), OPEN);
+    await notifications.insert(record({ id: 'c', createdAt: NOW - 1 }), OPEN);
+    await notifications.insert(record({ id: 'd', principal: BOB, createdAt: NOW - 1 }), OPEN);
     expect(await notifications.window(ALICE, NOW - 5)).toEqual(ok({ count: 2, oldest: NOW - 5 }));
     expect(await notifications.window(ALICE, NOW)).toEqual(ok({ count: 0, oldest: null }));
   });
 
   it('purges rows older than a time', async () => {
-    await notifications.insert(record({ id: 'a', createdAt: NOW - 10 }));
-    await notifications.insert(record({ id: 'b', createdAt: NOW }));
+    await notifications.insert(record({ id: 'a', createdAt: NOW - 10 }), OPEN);
+    await notifications.insert(record({ id: 'b', createdAt: NOW }), OPEN);
     await notifications.purgeBefore(NOW);
     expect(await notifications.window(ALICE, 0)).toEqual(ok({ count: 1, oldest: NOW }));
   });

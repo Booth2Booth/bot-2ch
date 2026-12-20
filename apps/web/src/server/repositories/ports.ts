@@ -406,8 +406,8 @@ export interface BoardActivityRepository {
 export type PushSubscriptionRow = { readonly endpoint: string; readonly principal: Principal; readonly p256dh: string; readonly auth: string };
 
 export interface PushSubscriptionRepository {
-  /** The same endpoint subscribed again (possibly by someone else on that browser) replaces the row. */
-  upsert(subscription: PushSubscriptionRow, now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
+  /** The owner may re-subscribe (rotated keys); an endpoint owned by another principal is 'taken' and left unchanged. */
+  upsert(subscription: PushSubscriptionRow, now: EpochMillis): ResultAsync<'stored' | 'taken', StorageUnavailableError>;
   /** Only the owner's row; `true` when one was removed. */
   remove(principal: Principal, endpoint: string): ResultAsync<boolean, StorageUnavailableError>;
   /** Oldest subscriptions first, the sender's own left out. */
@@ -430,11 +430,16 @@ export type PushNotificationRecord = {
   readonly createdAt: EpochMillis;
 };
 
+export type NotifyWindowLimits = {
+  readonly hour: { readonly since: EpochMillis; readonly limit: number };
+  readonly day: { readonly since: EpochMillis; readonly limit: number };
+};
+
 export interface PushNotificationRepository {
   findByKey(principal: Principal, idempotencyKey: string): ResultAsync<PushNotificationRecord | null, StorageUnavailableError>;
   /** One principal's notifications at or after `since`: how many, and the oldest. */
   window(principal: Principal, since: EpochMillis): ResultAsync<{ readonly count: number; readonly oldest: EpochMillis | null }, StorageUnavailableError>;
-  /** 'taken' when (principal, idempotency_key) already exists (a concurrent retry). */
-  insert(record: PushNotificationRecord): ResultAsync<'inserted' | 'taken', StorageUnavailableError>;
+  /** Inserts only while both windows are under their limit, in one statement (no count-then-insert race); 'taken' when (principal, idempotency_key) already exists. */
+  insert(record: PushNotificationRecord, limits: NotifyWindowLimits): ResultAsync<'inserted' | 'taken' | 'limited', StorageUnavailableError>;
   purgeBefore(time: EpochMillis): ResultAsync<void, StorageUnavailableError>;
 }
