@@ -241,6 +241,26 @@ describe('claim', () => {
     );
   });
 
+  it('reads checkout lines back, on a branch or detached, and skips malformed ones', async () => {
+    writeSpool(`${SESSION}s1.jsonl`, [
+      JSON.stringify({ kind: 'checkout', branch: 'main', sha: '197a41e' }),
+      JSON.stringify({ kind: 'checkout', branch: null, sha: 'abcdef0' }),
+      JSON.stringify({ kind: 'checkout', sha: 'abcdef0' }),
+      JSON.stringify({ kind: 'checkout', branch: 3, sha: 'abcdef0' }),
+      JSON.stringify({ kind: 'checkout', branch: 'main' }),
+      JSON.stringify({ kind: 'checkout', branch: 'main', sha: 7 }),
+      JSON.stringify({ kind: 'checkout', branch: 'main', sha: 'not a sha' }),
+    ]);
+    expect(await claim(dataDir, 's1', KEY, at(1))).toMatchObject(
+      ok({
+        events: [
+          { kind: 'checkout', branch: 'main', sha: '197a41e' },
+          { kind: 'checkout', branch: null, sha: 'abcdef0' },
+        ],
+      }),
+    );
+  });
+
   it('takes the session spool before a restored batch, which keeps its batch ID', async () => {
     await appendEvent(dataDir, 's1', KEY, prompt);
     await claim(dataDir, 's1', KEY, at(1000));
