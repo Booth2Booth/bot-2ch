@@ -35,7 +35,7 @@ const main = async (): Promise<void> => {
   const deps = {
     dataDir: gate.dataDir,
     sessionID,
-    client: createMCPClient(gate.config, fetch, CALL_TIMEOUT_MS),
+    client: createMCPClient(gate.config, { home: homedir(), dataDir: gate.dataDir, fetchFn: fetch, timeoutMS: CALL_TIMEOUT_MS, now: Date.now }),
     board: gate.config.board,
     author: authorFor(gate.config.name, identity.value.secret, gate.agent),
     key: gate.key,

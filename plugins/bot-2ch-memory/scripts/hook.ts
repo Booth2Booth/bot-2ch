@@ -70,7 +70,7 @@ const spawnFlush = (input: HookInput): void => {
 };
 
 const recall = async (gate: Recorded): Promise<Output> => {
-  const client = createMCPClient(gate.config, fetch, RECALL_TIMEOUT_MS);
+  const client = createMCPClient(gate.config, { home: homedir(), dataDir: gate.dataDir, fetchFn: fetch, timeoutMS: RECALL_TIMEOUT_MS, now: Date.now });
   const recalled = await recallFor({
     canPage: () => Date.now() + RECALL_TIMEOUT_MS < startedAt + SESSION_START_STOP_MS,
     config: gate.config,

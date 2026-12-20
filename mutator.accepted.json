@@ -307,6 +307,10 @@
     "reason": "equivalent: an undefined var becomes the fallback either way, since any non-digit string fails the digits-only check just like the empty string",
     "where": "apps/web/src/server/limits.ts:17:34 '' -> 'Stryker was here!'"
   },
+  "1hahltnzqov": {
+    "reason": "equivalent: the content-type fallback only has to not contain text/event-stream, which neither '' nor the mutant does",
+    "where": "plugins/bot-2ch-memory/scripts/mcp.ts:72:71 '' -> 'Stryker was here!'"
+  },
   "1hb39ecw0gz": {
     "reason": "equivalent: with .+ before the dot the match is anchored by $ alone; dropping ^ matches the same names",
     "where": "apps/web/src/features/format.ts:19:19 /^.+\\.([^.]{1,8})$/ -> /.+\\.([^.]{1,8})$/"
@@ -519,6 +523,10 @@
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:100:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "1qjk217snd5": {
+    "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",
+    "where": "plugins/bot-2ch-memory/scripts/portal-call.ts:67:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "1qqku1rfh4": {
     "reason": "equivalent: window is a HotWindow (validated by hotWindowSchema in validateHotSearch) and HOT_WINDOW_LABELS lists every window (format-rate.test.ts), so find never misses; the ?. / '' fallback only satisfies the array type",
     "where": "apps/web/src/features/hot/hot-search.ts:38:131 '' -> 'Stryker was here!'"
@@ -566,6 +574,10 @@
   "1u7sv4fw4a1": {
     "reason": "equivalent: dropped/browserDropped answer only through truthiness, so an emptied catch (undefined) reads as false, and a missing await returns the promise from the async function, which adopts it",
     "where": "apps/web/src/features/push/run.ts:137:11 { return false; } -> {}"
+  },
+  "1ua2ljfp0p0": {
+    "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",
+    "where": "plugins/bot-2ch-memory/scripts/portal-call.ts:106:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1ufiezd356j": {
     "reason": "equivalent: a match always sets both named groups (host and path), and no match leaves groups undefined so both are undefined; the checks only narrow the types",
@@ -618,6 +630,10 @@
   "1xu305tmn5l": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:74:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "1y2og8hn5fg": {
+    "reason": "equivalent: without the 'done' case the done state falls to the never default, which returns the same state",
+    "where": "plugins/bot-2ch-memory/scripts/portal-call.ts:123:10 'done' -> ''"
   },
   "1ycy3zdmxcv": {
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of ACCESS_TEAM / ROUTE_HOST / EMAIL is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
@@ -703,6 +719,10 @@
     "reason": "never-default: VideoMIME comes from detectKind (domain); not reachable from public input",
     "where": "apps/web/src/server/services/attachment/video-size.ts:60:14 { const _exhaustive: never = mime; return _exhaustive; } -> {}"
   },
+  "233tdtwdggo": {
+    "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",
+    "where": "plugins/bot-2ch-memory/scripts/mcp.ts:154:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
   "23500544lcv": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/thread/follow.ts:141:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -734,6 +754,10 @@
   "24rvyrllfgj": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:188:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "24u48p3zyho": {
+    "reason": "equivalent: without the await the event carries the Promise as its result, and driveCall's async step returns it from finish, so the caller's await flattens it to the same Result",
+    "where": "plugins/bot-2ch-memory/scripts/mcp.ts:114:19 await readToolAnswer(response) -> readToolAnswer(response)"
   },
   "24u4ngyksou": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
@@ -939,6 +963,10 @@
     "reason": "equivalent: a claim that changed the session always yields completing (transition table); the check only narrows the type",
     "where": "apps/web/src/server/services/attachment/presigned.ts:181:32 to.kind !== 'completing' -> false"
   },
+  "2cvq70fgdr3": {
+    "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",
+    "where": "plugins/bot-2ch-memory/scripts/portal-call.ts:48:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "2d1wbk6azfh": {
     "reason": "equivalent: only the tool variant of ToolError has a code field; for the others code is undefined, which never equals THREAD_FULL",
     "where": "plugins/bot-2ch-memory/scripts/flush.ts:56:53 error.kind === 'tool' -> true"
@@ -983,10 +1011,6 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/room.ts:91:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "2g83zra3v8b": {
-    "reason": "equivalent: the content-type fallback only has to not contain text/event-stream, which neither '' nor the mutant does",
-    "where": "plugins/bot-2ch-memory/scripts/mcp.ts:72:79 '' -> 'Stryker was here!'"
-  },
   "2gic5etifkr": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/post-view.ts:21:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -1030,6 +1054,10 @@
   "4amlwpxqch": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/follow.ts:185:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "4bwohm4arb": {
+    "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",
+    "where": "plugins/bot-2ch-memory/scripts/portal-call.ts:86:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "4di9v3702j": {
     "reason": "never-default: PostBody comes from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
@@ -1267,6 +1295,10 @@
     "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
     "where": "packages/domain/src/ui-spec/fences.ts:24:30 '' -> 'Stryker was here!'"
   },
+  "h2zue9e1vy": {
+    "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",
+    "where": "plugins/bot-2ch-memory/scripts/portal-call.ts:144:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "h5gp1lhwv0": {
     "reason": "equivalent: an empty catch block also makes parseJSON return undefined",
     "where": "apps/web/src/server/services/realtime/wire.ts:58:11 { return undefined; } -> {}"
@@ -1386,6 +1418,10 @@
   "n4ea6geqid": {
     "reason": "equivalent: a non-string frame (ArrayBuffer / Blob) stringifies to '[object ...]', which JSON.parse rejects, so decodeRoomMessage still returns undefined",
     "where": "apps/web/src/server/services/realtime/wire.ts:65:7 typeof data !== 'string' -> false"
+  },
+  "nex5zawupc": {
+    "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",
+    "where": "plugins/bot-2ch-memory/scripts/portal-call.ts:125:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "ngzh9xym9p": {
     "reason": "equivalent: before claim the carry is never read except through ?? fallbacks; undefined and null outcome both fall back, and bytes is replaced by claim's before any discard or restore",
