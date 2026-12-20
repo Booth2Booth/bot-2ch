@@ -39,13 +39,17 @@ const MAX_NAME_CHARS = 64;
 export const notRecordedNotice = (key: string): string => `${key} は記録していません。有効にするには git の root に .bot2ch-memory を置いて git に追跡させないか、設定 include に入れてください`;
 
 const LOGIN_TAIL = 'それまでの記録は手元に溜めておきます。';
+const PLACEHOLDER = "'<Portal の MCP URL>'";
+
+// Single quotes keep a URL with ? or & one shell word; a quote inside closes, escapes and reopens.
+const shellQuoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
 export const loginNotice = (reason: UnauthorizedReason, loginScript: string, portalURL: string | null): string => {
   switch (reason) {
     case 'notLoggedIn':
-      return `bot-2ch-memory: Portal にログインしていません。\`node "${loginScript}" login --portal-url ${portalURL ?? '<Portal の MCP URL>'}\` を実行してください（Claude Code では /bot-2ch-memory:login）。${LOGIN_TAIL}`;
+      return `bot-2ch-memory: Portal にログインしていません。\`node "${loginScript}" login --portal-url ${portalURL === null ? PLACEHOLDER : shellQuoted(portalURL)}\` を実行してください（Claude Code では /bot-2ch-memory:login）。${LOGIN_TAIL}`;
     case 'accessBlocked':
-      return `bot-2ch-memory: 板が Access で守られていて直接つなげません。portal_url を設定して \`node "${loginScript}" login --portal-url <Portal の MCP URL>\` を実行してください。${LOGIN_TAIL}`;
+      return `bot-2ch-memory: 板が Access で守られていて直接つなげません。portal_url を設定して \`node "${loginScript}" login --portal-url ${PLACEHOLDER}\` を実行してください。${LOGIN_TAIL}`;
     default: {
       const _exhaustive: never = reason;
       return _exhaustive;

@@ -206,7 +206,7 @@ describe('recallFor: Portal login', () => {
     const recalled = await recall(client, PORTAL);
     expect(call).not.toHaveBeenCalled();
     expect(recalled).toEqual({ text: loginNotice('notLoggedIn', LOGIN, PORTAL), cursor: null });
-    expect(recalled.text).toContain(`--portal-url ${PORTAL}`);
+    expect(recalled.text).toContain(`--portal-url '${PORTAL}'`);
   });
 
   it('adds the secret notice to the login notice when it just made the secret, still without a call', async () => {

@@ -23,17 +23,21 @@ const unquotedLines = (out: string): string[] => out.split('\n').filter((line) =
 describe('loginNotice', () => {
   it('gives the login command with the Portal URL when not logged in', () => {
     expect(loginNotice('notLoggedIn', '/p/login.ts', 'https://portal.example.com/mcp')).toBe(
-      'bot-2ch-memory: Portal にログインしていません。`node "/p/login.ts" login --portal-url https://portal.example.com/mcp` を実行してください（Claude Code では /bot-2ch-memory:login）。それまでの記録は手元に溜めておきます。',
+      'bot-2ch-memory: Portal にログインしていません。`node "/p/login.ts" login --portal-url \'https://portal.example.com/mcp\'` を実行してください（Claude Code では /bot-2ch-memory:login）。それまでの記録は手元に溜めておきます。',
     );
   });
 
   it('leaves a placeholder for the Portal URL when it has none', () => {
-    expect(loginNotice('notLoggedIn', '/p/login.ts', null)).toContain('`node "/p/login.ts" login --portal-url <Portal の MCP URL>`');
+    expect(loginNotice('notLoggedIn', '/p/login.ts', null)).toContain('`node "/p/login.ts" login --portal-url \'<Portal の MCP URL>\'`');
+  });
+
+  it('quotes a Portal URL that has a quote in it, so the shell reads it as one word', () => {
+    expect(loginNotice('notLoggedIn', '/p/login.ts', "https://portal.example.com/it's/mcp")).toContain("--portal-url 'https://portal.example.com/it'\\''s/mcp'`");
   });
 
   it('asks for portal_url when Access blocks the board, whatever URL it is given', () => {
     const blocked =
-      'bot-2ch-memory: 板が Access で守られていて直接つなげません。portal_url を設定して `node "/p/login.ts" login --portal-url <Portal の MCP URL>` を実行してください。それまでの記録は手元に溜めておきます。';
+      'bot-2ch-memory: 板が Access で守られていて直接つなげません。portal_url を設定して `node "/p/login.ts" login --portal-url \'<Portal の MCP URL>\'` を実行してください。それまでの記録は手元に溜めておきます。';
     expect(loginNotice('accessBlocked', '/p/login.ts', null)).toBe(blocked);
     expect(loginNotice('accessBlocked', '/p/login.ts', 'https://portal.example.com/mcp')).toBe(blocked);
   });
