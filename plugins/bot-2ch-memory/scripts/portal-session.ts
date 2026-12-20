@@ -54,7 +54,8 @@ export const createFileSessionStore = (dataDir: string, portalURL: string): Sess
   };
 };
 
-type OpenParams = { readonly portalURL: string; readonly token: string; readonly fetchFn: typeof fetch; readonly timeoutMS: number };
+/** A signal replaces the timeoutMS deadline, so one call can share one deadline across its steps. */
+type OpenParams = { readonly portalURL: string; readonly token: string; readonly fetchFn: typeof fetch; readonly timeoutMS: number; readonly signal?: AbortSignal };
 
 const post = async (p: OpenParams, sessionID: string | null, body: object): Promise<Result<Response, ToolError>> => {
   const request = p.fetchFn(p.portalURL, {
@@ -66,7 +67,8 @@ const post = async (p: OpenParams, sessionID: string | null, body: object): Prom
       ...(sessionID === null ? {} : { 'mcp-session-id': sessionID }),
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(p.timeoutMS),
+    redirect: 'manual',
+    signal: p.signal ?? AbortSignal.timeout(p.timeoutMS),
   });
   const response = await fromPromise(request, toNetworkError);
   if (!response.ok) return response;

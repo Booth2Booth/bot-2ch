@@ -108,6 +108,30 @@ describe('createTokenSource current', () => {
   });
 });
 
+describe('createTokenSource with a caller signal', () => {
+  it('refreshes under the signal current is given, in place of its own timeout', async () => {
+    const { fake, source } = await setup(NEAR);
+    const { signal } = new AbortController();
+    await source.current(signal);
+    expect(fake.requestsTo('token')[0]?.signal).toBe(signal);
+  });
+
+  it('refreshes under the signal renew is given', async () => {
+    const { fake, seeded, source } = await setup(FRESH);
+    const { signal } = new AbortController();
+    await source.renew(seeded.accessToken, signal);
+    expect(fake.requestsTo('token')[0]?.signal).toBe(signal);
+  });
+
+  it('keeps its own timeout without a signal', async () => {
+    const { fake, source } = await setup(NEAR);
+    await source.current();
+    const sent = fake.requestsTo('token')[0]?.signal;
+    expect(sent).toBeInstanceOf(AbortSignal);
+    expect(sent?.aborted).toBe(false);
+  });
+});
+
 describe('createTokenSource renew', () => {
   it('refreshes the rejected token even with time left', async () => {
     const { fake, seeded, source } = await setup(FRESH);

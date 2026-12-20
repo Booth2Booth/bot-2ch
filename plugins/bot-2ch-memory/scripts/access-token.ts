@@ -3,10 +3,10 @@ import { isUsableFor, loadPortalAuth, needsRefresh, savePortalAuth, type PortalA
 import { err, ok, type Result } from './result.ts';
 
 export type TokenSource = {
-  /** The stored token, refreshed first when it is close to its expiry. */
-  readonly current: () => Promise<Result<string, 'notLoggedIn'>>;
+  /** The stored token, refreshed first when it is close to its expiry. A signal replaces the timeoutMS deadline. */
+  readonly current: (signal?: AbortSignal) => Promise<Result<string, 'notLoggedIn'>>;
   /** Call with the token the Portal answered 401 to. */
-  readonly renew: (rejected: string) => Promise<Result<string, 'notLoggedIn'>>;
+  readonly renew: (rejected: string, signal?: AbortSignal) => Promise<Result<string, 'notLoggedIn'>>;
 };
 
 type TokenSourceDeps = { readonly file: string; readonly portalURL: string; readonly fetchFn: typeof fetch; readonly now: () => number; readonly timeoutMS: number };
@@ -33,24 +33,24 @@ const keepUnlessChanged = async (deps: TokenSourceDeps, sentFrom: PortalAuth, ne
   return ok(next.accessToken);
 };
 
-const refreshFrom = async (deps: TokenSourceDeps, auth: PortalAuth): Promise<Result<string, 'notLoggedIn'>> => {
+const refreshFrom = async (deps: TokenSourceDeps, auth: PortalAuth, signal: AbortSignal | undefined): Promise<Result<string, 'notLoggedIn'>> => {
   if (auth.refreshToken === null) return notLoggedIn;
   const params = { clientID: auth.clientID, refreshToken: auth.refreshToken, resource: auth.resource };
-  const refreshed = await refreshTokens(auth.tokenEndpoint, params, deps.fetchFn, AbortSignal.timeout(deps.timeoutMS));
+  const refreshed = await refreshTokens(auth.tokenEndpoint, params, deps.fetchFn, signal ?? AbortSignal.timeout(deps.timeoutMS));
   if (!refreshed.ok) return refreshed.error.kind === 'rejected' ? notLoggedIn : ok(auth.accessToken);
   return keepUnlessChanged(deps, auth, withTokens(auth, refreshed.value, deps.now()));
 };
 
 /** Reads the file right before each refresh, so a token another process already saved is used instead. */
 export const createTokenSource = (deps: TokenSourceDeps): TokenSource => ({
-  current: async () => {
+  current: async (signal) => {
     const auth = await loadUsable(deps);
     if (auth === null) return notLoggedIn;
-    return needsRefresh(auth, deps.now()) ? refreshFrom(deps, auth) : ok(auth.accessToken);
+    return needsRefresh(auth, deps.now()) ? refreshFrom(deps, auth, signal) : ok(auth.accessToken);
   },
-  renew: async (rejected) => {
+  renew: async (rejected, signal) => {
     const auth = await loadUsable(deps);
     if (auth === null) return notLoggedIn;
-    return auth.accessToken === rejected ? refreshFrom(deps, auth) : ok(auth.accessToken);
+    return auth.accessToken === rejected ? refreshFrom(deps, auth, signal) : ok(auth.accessToken);
   },
 });

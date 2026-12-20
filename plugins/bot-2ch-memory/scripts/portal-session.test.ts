@@ -63,7 +63,7 @@ describe('createFileSessionStore', () => {
   });
 });
 
-type Seen = { readonly body: Record<string, unknown>; readonly headers: Record<string, string> };
+type Seen = { readonly body: Record<string, unknown>; readonly headers: Record<string, string>; readonly redirect: string | undefined; readonly signal: AbortSignal | null | undefined };
 
 const sseBody = (message: unknown): string => `event: message\nid: 1\ndata: ${JSON.stringify(message)}\n\n`;
 const initResult = { jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-06-18' } };
@@ -72,7 +72,7 @@ const fakeFetch = (responses: readonly Response[]): { fetchFn: typeof fetch; see
   const seen: Seen[] = [];
   const fetchFn: typeof fetch = (input, init) => {
     const headers = Object.fromEntries(new Headers(init?.headers).entries());
-    seen.push({ body: JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as Record<string, unknown>, headers });
+    seen.push({ body: JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as Record<string, unknown>, headers, redirect: init?.redirect, signal: init?.signal });
     const next = responses[seen.length - 1];
     return Promise.resolve(next ?? new Response(null, { status: 500 }));
   };
@@ -102,6 +102,24 @@ describe('openSession', () => {
     expect(seen[1]?.headers['authorization']).toBe(`Bearer ${TOKEN}`);
     expect(seen[1]?.headers['mcp-session-id']).toBe('sess-9');
     expect(seen[1]?.headers['accept']).toBe('application/json, text/event-stream');
+  });
+
+  it('never follows a redirect and sends both requests under the signal it is given', async () => {
+    const { fetchFn, seen } = fakeFetch([initResponse('s'), new Response(null, { status: 202 })]);
+    const { signal } = new AbortController();
+    await openSession({ portalURL: PORTAL, token: TOKEN, fetchFn, timeoutMS: 1000, signal });
+    expect(seen.map((s) => s.redirect)).toEqual(['manual', 'manual']);
+    expect(seen.map((s) => s.signal)).toEqual([signal, signal]);
+  });
+
+  it('keeps its own timeout without a signal', async () => {
+    const { fetchFn, seen } = fakeFetch([initResponse('s'), new Response(null, { status: 202 })]);
+    await open(fetchFn);
+    expect(seen[0]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('reads a 3xx as an http error', async () => {
+    expect(await open(fakeFetch([new Response(null, { status: 302, headers: { location: 'https://elsewhere.example.com/' } })]).fetchFn)).toEqual(err({ kind: 'http', status: 302 }));
   });
 
   it('reads a plain JSON initialize response too', async () => {
