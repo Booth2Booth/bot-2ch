@@ -20,6 +20,7 @@ export type RecordedRequest = {
   readonly method: string;
   readonly headers: Headers;
   readonly body: string;
+  readonly redirect: Request['redirect'];
   readonly signal: AbortSignal | null;
 };
 
@@ -89,7 +90,15 @@ const endpointOf = (settings: Settings, method: string, url: string): FakeEndpoi
 const record = async (settings: Settings, input: string | URL | Request, init: RequestInit | undefined): Promise<RecordedRequest> => {
   const request = new Request(input, { ...init, signal: null });
   const body = await request.text();
-  return { endpoint: endpointOf(settings, request.method, request.url), url: request.url, method: request.method, headers: request.headers, body, signal: init?.signal ?? null };
+  return {
+    endpoint: endpointOf(settings, request.method, request.url),
+    url: request.url,
+    method: request.method,
+    headers: request.headers,
+    body,
+    redirect: request.redirect,
+    signal: init?.signal ?? null,
+  };
 };
 
 const portalAnswer = (settings: Settings): Response => {

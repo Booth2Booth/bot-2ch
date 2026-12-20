@@ -3,7 +3,19 @@ import { parseArgs } from 'node:util';
 
 import { loginPortalURL, type Env } from './config.ts';
 import type { CallbackError, CallbackListener, listenForCallback } from './oauth-callback.ts';
-import { authorizationURL, createPKCEPair, discover, exchangeCode, registerClient, revokeToken, toPortalAuth, type Discovery, type OAuthError } from './oauth-flow.ts';
+import {
+  authorizationURL,
+  createPKCEPair,
+  discover,
+  endpointProblem,
+  exchangeCode,
+  registerClient,
+  revokeToken,
+  toPortalAuth,
+  type Discovery,
+  type EndpointProblem,
+  type OAuthError,
+} from './oauth-flow.ts';
 import { authFileOf, isUsableFor, loadPortalAuth, removePortalAuth, savePortalAuth, type PortalAuth } from './oauth-store.ts';
 import { fromThrowable } from './result.ts';
 import { configFileOf, readConfigFile } from './runtime.ts';
@@ -72,15 +84,12 @@ const callbackMessage = (error: CallbackError): string => {
   }
 };
 
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', 'localhost', '[::1]']);
+const PROBLEM_TEXT: Readonly<Record<EndpointProblem, string>> = { insecure: 'https ではない', otherOrigin: 'issuer と別の origin' };
 
-const isOpenable = (url: URL): boolean => url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname));
-
-/** The endpoint comes from remote metadata and goes to the OS opener: https (http on loopback only) on the issuer's origin. */
+/** The endpoint comes from remote metadata and goes to the OS opener. */
 export const authorizationEndpointProblem = (endpoint: string, issuer: string): string | null => {
-  const url = URL.parse(endpoint);
-  if (url === null || !isOpenable(url)) return 'https ではない';
-  return url.origin === URL.parse(issuer)?.origin ? null : 'issuer と別の origin';
+  const problem = endpointProblem(endpoint, issuer);
+  return problem === null ? null : PROBLEM_TEXT[problem];
 };
 
 type Flow = { readonly deps: LoginDeps; readonly portalURL: string; readonly discovery: Discovery; readonly listener: CallbackListener; readonly state: string };

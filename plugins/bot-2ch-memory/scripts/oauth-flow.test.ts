@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
-import { createFakeOAuth, FAKE_ENDPOINTS, FAKE_ISSUER, FAKE_PORTAL_URL, FAKE_WELL_KNOWN_RESOURCE_URL, stall } from './oauth.fixture.ts';
+import { createFakeOAuth, FAKE_ENDPOINTS, FAKE_ISSUER, FAKE_PORTAL_URL, FAKE_WELL_KNOWN_RESOURCE_URL, stall, type FakeOAuth } from './oauth.fixture.ts';
 import { authorizationURL, createPKCEPair, discover, exchangeCode, refreshTokens, registerClient, revokeToken, toPortalAuth, type Discovery, type TokenSet } from './oauth-flow.ts';
 
 const REDIRECT_URI = 'http://127.0.0.1:43123/callback';
@@ -169,6 +169,75 @@ describe('discover', () => {
     expect(await discover(FAKE_PORTAL_URL, failing)).toEqual({ ok: false, error: { kind: 'network', message: 'connect refused' } });
   });
 
+  const withServerMetadata = (fake: FakeOAuth, change: Readonly<Record<string, unknown>>): void => {
+    fake.intercept('authorizationServerMetadata', async (_request, next) => json(200, { ...((await (await next()).json()) as object), ...change }));
+  };
+
+  it('accepts metadata whose issuer has one trailing slash', async () => {
+    const fake = createFakeOAuth();
+    withServerMetadata(fake, { issuer: `${FAKE_ISSUER}/` });
+    expect(await discover(FAKE_PORTAL_URL, fake.fetchFn)).toEqual({ ok: true, value: DISCOVERY });
+  });
+
+  const otherIssuers: readonly (readonly [string, unknown])[] = [
+    ['another issuer', 'https://other.example.com'],
+    ['two trailing slashes', `${FAKE_ISSUER}//`],
+    ['no issuer', undefined],
+  ];
+  it.each(otherIssuers)('rejects authorization server metadata with %s', async (_name, issuer) => {
+    const fake = createFakeOAuth();
+    withServerMetadata(fake, { issuer });
+    expect(await discover(FAKE_PORTAL_URL, fake.fetchFn)).toEqual({ ok: false, error: { kind: 'discovery', message: `the authorization server metadata is not for ${FAKE_ISSUER}` } });
+  });
+
+  const untrustedEndpoints: readonly (readonly [string, string, string])[] = [
+    ['token_endpoint', 'http://team.cloudflareaccess.com/token', 'is not https'],
+    ['token_endpoint', 'https://other.example.com/token', 'is on another origin'],
+    ['token_endpoint', 'not a url', 'is not https'],
+    ['revocation_endpoint', 'http://team.cloudflareaccess.com/revoke', 'is not https'],
+    ['revocation_endpoint', 'https://other.example.com/revoke', 'is on another origin'],
+  ];
+  it.each(untrustedEndpoints)('rejects a %s at %s', async (key, endpoint, problem) => {
+    const fake = createFakeOAuth();
+    withServerMetadata(fake, { [key]: endpoint });
+    expect(await discover(FAKE_PORTAL_URL, fake.fetchFn)).toEqual({ ok: false, error: { kind: 'discovery', message: `the ${key} of ${FAKE_ISSUER} ${problem}` } });
+  });
+
+  it('accepts http endpoints on a loopback issuer', async () => {
+    const issuer = 'http://127.0.0.1:8787';
+    const loopback = { authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, registration_endpoint: `${issuer}/register`, revocation_endpoint: `${issuer}/revoke` };
+    const fetchFn: typeof fetch = async (input) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      if (url === FAKE_PORTAL_URL) return new Response(null, { status: 401 });
+      if (url === FAKE_WELL_KNOWN_RESOURCE_URL) return json(200, { resource: FAKE_PORTAL_URL, authorization_servers: [issuer] });
+      return json(200, { issuer, ...loopback, code_challenge_methods_supported: ['S256'] });
+    };
+    const value = {
+      issuer,
+      authorizationEndpoint: loopback.authorization_endpoint,
+      tokenEndpoint: loopback.token_endpoint,
+      registrationEndpoint: loopback.registration_endpoint,
+      revocationEndpoint: loopback.revocation_endpoint,
+    };
+    expect(await discover(FAKE_PORTAL_URL, fetchFn)).toEqual({ ok: true, value });
+  });
+
+  it.each(['http://portal.example.com/mcp', 'not a url'])('refuses the portal URL %s before sending anything', async (portalURL) => {
+    const fake = createFakeOAuth();
+    expect(await discover(portalURL, fake.fetchFn)).toEqual({ ok: false, error: { kind: 'discovery', message: `${portalURL} is not https` } });
+    expect(fake.requests()).toEqual([]);
+  });
+
+  it.each(['http://127.0.0.1:8787/mcp', 'http://localhost:8787/mcp', 'http://[::1]:8787/mcp'])('probes a loopback portal URL %s over http', async (portalURL) => {
+    let urls: readonly string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      urls = [...urls, input instanceof Request ? input.url : input.toString()];
+      return new Response(null, { status: 401 });
+    };
+    await discover(portalURL, fetchFn);
+    expect(urls[0]).toBe(portalURL);
+  });
+
   it('times out through the signal', async () => {
     const fake = createFakeOAuth();
     fake.intercept('authorizationServerMetadata', stall);
@@ -280,6 +349,17 @@ describe('exchangeCode', () => {
     const result = await exchangeCode(DISCOVERY, { clientID: 'c', redirectURI: REDIRECT_URI, code: 'x', verifier: 'v', resource: FAKE_PORTAL_URL }, fake.fetchFn);
     expect(result).toEqual({ ok: false, error: { kind: 'rejected', status: 401, error: null } });
   });
+  it('maps a 4xx whose body breaks off to rejected with a null error', async () => {
+    const fake = createFakeOAuth();
+    const broken = new ReadableStream({
+      start: (controller) => {
+        controller.error(new TypeError('connection reset'));
+      },
+    });
+    fake.intercept('token', async () => new Response(broken, { status: 400 }));
+    const result = await exchangeCode(DISCOVERY, { clientID: 'c', redirectURI: REDIRECT_URI, code: 'x', verifier: 'v', resource: FAKE_PORTAL_URL }, fake.fetchFn);
+    expect(result).toEqual({ ok: false, error: { kind: 'rejected', status: 400, error: null } });
+  });
 });
 
 describe('refreshTokens', () => {
@@ -380,6 +460,18 @@ describe('revokeToken', () => {
       error: { kind: 'network', message: `${FAKE_ENDPOINTS.revocation} answered 500` },
     });
     expect(await revokeToken(FAKE_ENDPOINTS.revocation, { clientID: 'c', token: 't' }, fake.fetchFn)).toEqual({ ok: false, error: { kind: 'rejected', status: 400, error: 'invalid_request' } });
+  });
+});
+
+describe('every OAuth request', () => {
+  it('never follows a redirect, so a 307 cannot resend a code, verifier or token to another origin', async () => {
+    const fake = createFakeOAuth();
+    await discover(FAKE_PORTAL_URL, fake.fetchFn);
+    const { clientID, tokens } = await loginTokens(fake);
+    await refreshTokens(FAKE_ENDPOINTS.token, { clientID, refreshToken: tokens.refreshToken ?? '', resource: FAKE_PORTAL_URL }, fake.fetchFn);
+    await revokeToken(FAKE_ENDPOINTS.revocation, { clientID, token: tokens.refreshToken ?? '' }, fake.fetchFn);
+    const endpoints = ['portal', 'resourceMetadata', 'authorizationServerMetadata', 'registration', 'token', 'token', 'revocation'];
+    expect(fake.requests().map((request) => [request.endpoint, request.redirect])).toEqual(endpoints.map((endpoint) => [endpoint, 'manual']));
   });
 });
 

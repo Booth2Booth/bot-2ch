@@ -28,7 +28,9 @@ const network = (message: string): OAuthError => ({ kind: 'network', message });
 const discovery = (message: string): OAuthError => ({ kind: 'discovery', message });
 const toNetworkError = (e: unknown): OAuthError => network(e instanceof Error ? e.message : String(e));
 
-const send = (fetchFn: typeof fetch, url: string, init: RequestInit, signal: AbortSignal): Promise<Result<Response, OAuthError>> => fromPromise(fetchFn(url, { ...init, signal }), toNetworkError);
+// redirect 'manual': a 307 / 308 would resend the body (a code, verifier or refresh token) to its Location.
+const send = (fetchFn: typeof fetch, url: string, init: RequestInit, signal: AbortSignal): Promise<Result<Response, OAuthError>> =>
+  fromPromise(fetchFn(url, { ...init, redirect: 'manual', signal }), toNetworkError);
 
 const readJSON = async (response: Response, onBadJSON: () => OAuthError): Promise<Result<unknown, OAuthError>> => {
   const text = await fromPromise(response.text(), toNetworkError);
@@ -46,6 +48,19 @@ const getMetadata = async (fetchFn: typeof fetch, url: string, signal: AbortSign
   if (!response.ok) return response;
   if (response.value.status !== 200) return err(discovery(`${url} answered ${response.value.status}`));
   return readJSON(response.value, () => discovery(`${url} answered without JSON`));
+};
+
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+const isSecure = (url: URL | null): url is URL => url !== null && (url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname)));
+
+export type EndpointProblem = 'insecure' | 'otherOrigin';
+
+/** An endpoint from remote metadata: https (http on loopback only) on the issuer's origin. */
+export const endpointProblem = (endpoint: string, issuer: string): EndpointProblem | null => {
+  const url = URL.parse(endpoint);
+  if (!isSecure(url)) return 'insecure';
+  return url.origin === URL.parse(issuer)?.origin ? null : 'otherOrigin';
 };
 
 const resourceMetadataOf = (header: string | null): string | null => header?.match(/resource_metadata="([^"]+)"/)?.[1] ?? null;
@@ -74,18 +89,30 @@ const supportsS256 = (metadata: unknown): boolean => {
   return Array.isArray(methods) && methods.includes('S256');
 };
 
+// RFC 8414 §3.3: the metadata names the issuer it was asked for.
+const isForIssuer = (metadata: unknown, issuer: string): boolean => stringOf(metadata, 'issuer')?.replace(/\/$/, '') === issuer;
+
+const untrustedEndpoint = (issuer: string, key: string, endpoint: string | null): OAuthError | null => {
+  const problem = endpoint === null ? null : endpointProblem(endpoint, issuer);
+  return problem === null ? null : discovery(`the ${key} of ${issuer} ${problem === 'insecure' ? 'is not https' : 'is on another origin'}`);
+};
+
 const toDiscovery = (issuer: string, metadata: unknown): Result<Discovery, OAuthError> => {
+  if (!isForIssuer(metadata, issuer)) return err(discovery(`the authorization server metadata is not for ${issuer}`));
   const authorizationEndpoint = stringOf(metadata, 'authorization_endpoint');
   const tokenEndpoint = stringOf(metadata, 'token_endpoint');
   const registrationEndpoint = stringOf(metadata, 'registration_endpoint');
+  const revocationEndpoint = stringOf(metadata, 'revocation_endpoint');
   if (authorizationEndpoint === null || tokenEndpoint === null) return err(discovery(`${issuer} names no authorization or token endpoint`));
   if (registrationEndpoint === null) return err(discovery(`${issuer} has no registration endpoint`));
   if (!supportsS256(metadata)) return err(discovery(`${issuer} does not support S256`));
-  return ok({ issuer, authorizationEndpoint, tokenEndpoint, registrationEndpoint, revocationEndpoint: stringOf(metadata, 'revocation_endpoint') });
+  const untrusted = untrustedEndpoint(issuer, 'token_endpoint', tokenEndpoint) ?? untrustedEndpoint(issuer, 'revocation_endpoint', revocationEndpoint);
+  return untrusted === null ? ok({ issuer, authorizationEndpoint, tokenEndpoint, registrationEndpoint, revocationEndpoint }) : err(untrusted);
 };
 
 /** The Portal's 401 names its metadata; that names the authorization server, whose metadata names the endpoints. */
 export const discover = async (portalURL: string, fetchFn: typeof fetch, signal: AbortSignal = defaultSignal()): Promise<Result<Discovery, OAuthError>> => {
+  if (!isSecure(URL.parse(portalURL))) return err(discovery(`${portalURL} is not https`));
   const metadataURL = await probeMetadataURL(portalURL, fetchFn, signal);
   if (!metadataURL.ok) return metadataURL;
   const resource = await getMetadata(fetchFn, metadataURL.value, signal);
@@ -97,11 +124,14 @@ export const discover = async (portalURL: string, fetchFn: typeof fetch, signal:
 };
 
 const errorCodeOf = async (response: Response): Promise<string | null> => {
-  try {
-    return stringOf(JSON.parse(await response.text()) as unknown, 'error');
-  } catch {
-    return null;
-  }
+  const text = await fromPromise(response.text(), toNetworkError);
+  const parsed = text.ok
+    ? fromThrowable(
+        () => JSON.parse(text.value) as unknown,
+        () => null,
+      )
+    : text;
+  return parsed.ok ? stringOf(parsed.value, 'error') : null;
 };
 
 /** 4xx is the server refusing; anything else is a failure on the way, so callers keep what they have. */
