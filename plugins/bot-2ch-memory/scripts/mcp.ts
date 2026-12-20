@@ -1,4 +1,4 @@
-import { createTokenSource, type TokenSource } from './access-token.ts';
+import { createTokenSource, type CurrentToken, type TokenError, type TokenSource } from './access-token.ts';
 import type { MemoryConfig } from './config.ts';
 import { authFileOf } from './oauth-store.ts';
 import { driveCall, type CallEvent, type PendingEffect } from './portal-call.ts';
@@ -100,7 +100,12 @@ type PortalDeps = {
 
 const answered = (result: Result<unknown, ToolError>): CallEvent => ({ kind: 'answered', result });
 
-const tokenEvent = (token: Result<string, 'notLoggedIn'>): CallEvent => (token.ok ? { kind: 'token', token: token.value } : { kind: 'notLoggedIn' });
+const failedTokenEvent = (error: TokenError): CallEvent => (error === 'network' ? { kind: 'refreshFailed' } : { kind: 'notLoggedIn' });
+
+const currentTokenEvent = (current: Result<CurrentToken, TokenError>): CallEvent =>
+  current.ok ? { kind: 'token', token: current.value.token, refreshed: current.value.refreshed } : failedTokenEvent(current.error);
+
+const renewedTokenEvent = (renewed: Result<string, TokenError>): CallEvent => (renewed.ok ? { kind: 'token', token: renewed.value, refreshed: true } : failedTokenEvent(renewed.error));
 
 const sessionEvent = (opened: Result<string, ToolError>): CallEvent => {
   if (opened.ok) return { kind: 'session', sessionID: opened.value };
@@ -142,9 +147,9 @@ const performer =
   async (effect: PendingEffect): Promise<CallEvent> => {
     switch (effect.kind) {
       case 'getToken':
-        return tokenEvent(await deps.tokens.current(signal));
+        return currentTokenEvent(await deps.tokens.current(signal));
       case 'renew':
-        return tokenEvent(await deps.tokens.renew(effect.rejected, signal));
+        return renewedTokenEvent(await deps.tokens.renew(effect.rejected, signal));
       case 'loadOrOpenSession':
         return loadOrOpen(deps, effect.token, signal);
       case 'reopenSession':

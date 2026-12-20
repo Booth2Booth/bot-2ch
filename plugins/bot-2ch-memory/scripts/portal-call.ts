@@ -10,8 +10,10 @@ export type CallState =
   | { readonly kind: 'done'; readonly result: Result<unknown, ToolError> };
 
 export type CallEvent =
-  | { readonly kind: 'token'; readonly token: string }
+  /** refreshed: getting this token already spent the call's one refresh (quint counts the refresh at start). */
+  | { readonly kind: 'token'; readonly token: string; readonly refreshed: boolean }
   | { readonly kind: 'notLoggedIn' }
+  | { readonly kind: 'refreshFailed' }
   | { readonly kind: 'session'; readonly sessionID: string }
   | { readonly kind: 'answered'; readonly result: Result<unknown, ToolError> }
   | { readonly kind: 'unauthorizedAnswer' }
@@ -29,6 +31,10 @@ export type PendingEffect = Exclude<CallEffect, { readonly kind: 'finish' }>;
 
 const NOT_LOGGED_IN: CallState = { kind: 'done', result: err({ kind: 'unauthorized', reason: 'notLoggedIn' }) };
 const SESSION_GONE: CallState = { kind: 'done', result: err({ kind: 'http', status: 404 }) };
+const REFRESH_UNFINISHED: CallState = { kind: 'done', result: err({ kind: 'network', message: 'the token refresh did not finish' }) };
+
+// An event the state cannot take ends the call, so the driver always terminates.
+const unexpected = (event: CallEvent, state: CallState): CallState => ({ kind: 'done', result: err({ kind: 'protocol', message: `unexpected ${event.kind} while ${state.kind}` }) });
 
 type Rejected = { readonly token: string; readonly sessionID: string | null; readonly renewed: boolean; readonly reopened: boolean };
 
@@ -37,14 +43,16 @@ const afterUnauthorized = (from: Rejected): CallState => (from.renewed ? NOT_LOG
 const fromNeedToken = (state: CallState & { readonly kind: 'needToken' }, event: CallEvent): CallState => {
   switch (event.kind) {
     case 'token':
-      return { kind: 'needSession', token: event.token, renewed: false, reopened: false };
+      return { kind: 'needSession', token: event.token, renewed: event.refreshed, reopened: false };
     case 'notLoggedIn':
       return NOT_LOGGED_IN;
+    case 'refreshFailed':
+      return REFRESH_UNFINISHED;
     case 'session':
     case 'answered':
     case 'unauthorizedAnswer':
     case 'sessionMissing':
-      return state;
+      return unexpected(event, state);
     default: {
       const _exhaustive: never = event;
       return _exhaustive;
@@ -62,8 +70,9 @@ const fromNeedSession = (state: CallState & { readonly kind: 'needSession' }, ev
       return afterUnauthorized({ ...state, sessionID: null });
     case 'token':
     case 'notLoggedIn':
+    case 'refreshFailed':
     case 'sessionMissing':
-      return state;
+      return unexpected(event, state);
     default: {
       const _exhaustive: never = event;
       return _exhaustive;
@@ -81,8 +90,9 @@ const fromCalling = (state: CallState & { readonly kind: 'calling' }, event: Cal
       return state.reopened ? SESSION_GONE : { kind: 'needSession', token: state.token, renewed: state.renewed, reopened: true };
     case 'token':
     case 'notLoggedIn':
+    case 'refreshFailed':
     case 'session':
-      return state;
+      return unexpected(event, state);
     default: {
       const _exhaustive: never = event;
       return _exhaustive;
@@ -98,11 +108,13 @@ const fromRenewing = (state: CallState & { readonly kind: 'renewing' }, event: C
         : { kind: 'calling', token: event.token, sessionID: state.sessionID, renewed: true, reopened: state.reopened };
     case 'notLoggedIn':
       return NOT_LOGGED_IN;
+    case 'refreshFailed':
+      return REFRESH_UNFINISHED;
     case 'session':
     case 'answered':
     case 'unauthorizedAnswer':
     case 'sessionMissing':
-      return state;
+      return unexpected(event, state);
     default: {
       const _exhaustive: never = event;
       return _exhaustive;

@@ -8,7 +8,7 @@ import { createTokenSource, type TokenSource } from './access-token.ts';
 import type { MemoryConfig } from './config.ts';
 import { createDirectClient, createMCPClient, createPortalClient, isKeyInUse, isValidIdempotencyKey, postedTrip, type MCPClient, type ToolError } from './mcp.ts';
 import { FAKE_ENDPOINTS, FAKE_ISSUER, FAKE_PORTAL_URL, type IssuedTokens } from './oauth.fixture.ts';
-import { authFileOf, EXPIRY_MARGIN_MS, savePortalAuth, type PortalAuth } from './oauth-store.ts';
+import { authFileOf, EXPIRY_MARGIN_MS, loadPortalAuth, savePortalAuth, type PortalAuth } from './oauth-store.ts';
 import { createFakePortal, delay, type FakePortal } from './portal-mcp.fixture.ts';
 import { createFileSessionStore, type SessionStore } from './portal-session.ts';
 import { isRecord } from './values.ts';
@@ -320,6 +320,44 @@ describe('createPortalClient', () => {
     expect(toolCalls(portal)).toHaveLength(3);
     expect(dropped?.sessionID).toBe(first?.sessionID);
     expect(retried?.sessionID).not.toBe(first?.sessionID);
+  });
+
+  it('counts the refresh of a near-expiry token, so a 401 to tools/call then ends the call', async () => {
+    const { portal, home, clientOf } = await setupPortal(NOW);
+    await clientOf().call('post', {});
+    const auth = await loadPortalAuth(authFileOf(home));
+    if (auth === null) throw new Error('the first call left no login');
+    await savePortalAuth(authFileOf(home), { ...auth, expiresAtMS: NOW });
+    portal.answerNext('tools/call', status(401));
+    expect(await clientOf().call('post', {})).toEqual(unauthorized);
+    expect(refreshes(portal)).toBe(2);
+    expect(toolCalls(portal)).toHaveLength(2);
+  });
+
+  it('counts the refresh of a near-expiry token, so a 401 to initialize then ends the call', async () => {
+    const { portal, clientOf } = await setupPortal(NOW);
+    portal.rejectEveryToken();
+    expect(await clientOf().call('post', {})).toEqual(unauthorized);
+    expect(refreshes(portal)).toBe(1);
+    expect(portal.requestsOf('initialize')).toHaveLength(1);
+  });
+
+  it('ends as network, not as logged out, when the refresh of a near-expiry token fails on the way', async () => {
+    const { portal, clientOf } = await setupPortal(NOW);
+    portal.oauth.intercept('token', async () => status(503));
+    expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'network', message: 'the token refresh did not finish' } });
+    expect(portal.requests()).toEqual([]);
+  });
+
+  it('ends as network, not as logged out, when the refresh after a 401 fails on the way', async () => {
+    const { portal, seeded, clientOf } = await setupPortal();
+    await clientOf().call('post', {});
+    portal.rejectToken(seeded.accessToken);
+    portal.oauth.intercept('token', async () => {
+      throw new TypeError('connect refused');
+    });
+    expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'network', message: 'the token refresh did not finish' } });
+    expect(toolCalls(portal)).toHaveLength(2);
   });
 
   it('reads a tool error through the Portal', async () => {

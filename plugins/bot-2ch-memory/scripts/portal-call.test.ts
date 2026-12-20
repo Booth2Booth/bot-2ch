@@ -25,8 +25,10 @@ const s = {
 } as const satisfies Record<string, CallState>;
 
 const e = {
-  token: { kind: 'token', token: 't2' },
+  token: { kind: 'token', token: 't2', refreshed: false },
+  tokenRefreshed: { kind: 'token', token: 't2', refreshed: true },
   notLoggedIn: { kind: 'notLoggedIn' },
+  refreshFailed: { kind: 'refreshFailed' },
   session: { kind: 'session', sessionID: 's2' },
   answered: { kind: 'answered', result: answered },
   failed: { kind: 'answered', result: failed },
@@ -34,18 +36,24 @@ const e = {
   sessionMissing: { kind: 'sessionMissing' },
 } as const satisfies Record<string, CallEvent>;
 
+const refreshUnfinished: CallState = { kind: 'done', result: err({ kind: 'network', message: 'the token refresh did not finish' }) };
+const unexpected = (event: CallEvent['kind'], state: CallState['kind']): CallState => ({ kind: 'done', result: err({ kind: 'protocol', message: `unexpected ${event} while ${state}` }) });
+
 type Row = readonly [state: keyof typeof s, event: keyof typeof e, next: CallState];
 
 const rows: readonly Row[] = [
   ['needToken', 'token', { kind: 'needSession', token: 't2', renewed: false, reopened: false }],
+  ['needToken', 'tokenRefreshed', { kind: 'needSession', token: 't2', renewed: true, reopened: false }],
   ['needToken', 'notLoggedIn', notLoggedIn],
-  ['needToken', 'session', s.needToken],
-  ['needToken', 'answered', s.needToken],
-  ['needToken', 'unauthorizedAnswer', s.needToken],
-  ['needToken', 'sessionMissing', s.needToken],
+  ['needToken', 'refreshFailed', refreshUnfinished],
+  ['needToken', 'session', unexpected('session', 'needToken')],
+  ['needToken', 'answered', unexpected('answered', 'needToken')],
+  ['needToken', 'unauthorizedAnswer', unexpected('unauthorizedAnswer', 'needToken')],
+  ['needToken', 'sessionMissing', unexpected('sessionMissing', 'needToken')],
 
-  ['needSession', 'token', s.needSession],
-  ['needSession', 'notLoggedIn', s.needSession],
+  ['needSession', 'token', unexpected('token', 'needSession')],
+  ['needSession', 'notLoggedIn', unexpected('notLoggedIn', 'needSession')],
+  ['needSession', 'refreshFailed', unexpected('refreshFailed', 'needSession')],
   ['needSession', 'session', { kind: 'calling', token: 't1', sessionID: 's2', renewed: false, reopened: false }],
   ['needSessionRenewed', 'session', { kind: 'calling', token: 't1', sessionID: 's2', renewed: true, reopened: false }],
   ['needSessionReopened', 'session', { kind: 'calling', token: 't1', sessionID: 's2', renewed: false, reopened: true }],
@@ -53,11 +61,12 @@ const rows: readonly Row[] = [
   ['needSession', 'unauthorizedAnswer', s.renewingNoSession],
   ['needSessionReopened', 'unauthorizedAnswer', s.renewingNoSessionReopened],
   ['needSessionRenewed', 'unauthorizedAnswer', notLoggedIn],
-  ['needSession', 'sessionMissing', s.needSession],
+  ['needSession', 'sessionMissing', unexpected('sessionMissing', 'needSession')],
 
-  ['calling', 'token', s.calling],
-  ['calling', 'notLoggedIn', s.calling],
-  ['calling', 'session', s.calling],
+  ['calling', 'token', unexpected('token', 'calling')],
+  ['calling', 'notLoggedIn', unexpected('notLoggedIn', 'calling')],
+  ['calling', 'refreshFailed', unexpected('refreshFailed', 'calling')],
+  ['calling', 'session', unexpected('session', 'calling')],
   ['calling', 'answered', { kind: 'done', result: answered }],
   ['calling', 'failed', { kind: 'done', result: failed }],
   ['calling', 'unauthorizedAnswer', s.renewingWithSession],
@@ -68,17 +77,20 @@ const rows: readonly Row[] = [
   ['callingReopened', 'sessionMissing', missing404],
 
   ['renewingNoSession', 'token', { kind: 'needSession', token: 't2', renewed: true, reopened: false }],
+  ['renewingNoSession', 'tokenRefreshed', { kind: 'needSession', token: 't2', renewed: true, reopened: false }],
   ['renewingNoSessionReopened', 'token', { kind: 'needSession', token: 't2', renewed: true, reopened: true }],
   ['renewingWithSession', 'token', { kind: 'calling', token: 't2', sessionID: 's1', renewed: true, reopened: false }],
   ['renewingWithSessionReopened', 'token', { kind: 'calling', token: 't2', sessionID: 's1', renewed: true, reopened: true }],
   ['renewingWithSession', 'notLoggedIn', notLoggedIn],
-  ['renewingWithSession', 'session', s.renewingWithSession],
-  ['renewingWithSession', 'answered', s.renewingWithSession],
-  ['renewingWithSession', 'unauthorizedAnswer', s.renewingWithSession],
-  ['renewingWithSession', 'sessionMissing', s.renewingWithSession],
+  ['renewingWithSession', 'refreshFailed', refreshUnfinished],
+  ['renewingWithSession', 'session', unexpected('session', 'renewing')],
+  ['renewingWithSession', 'answered', unexpected('answered', 'renewing')],
+  ['renewingWithSession', 'unauthorizedAnswer', unexpected('unauthorizedAnswer', 'renewing')],
+  ['renewingWithSession', 'sessionMissing', unexpected('sessionMissing', 'renewing')],
 
   ['done', 'token', s.done],
   ['done', 'notLoggedIn', s.done],
+  ['done', 'refreshFailed', s.done],
   ['done', 'session', s.done],
   ['done', 'answered', s.done],
   ['done', 'unauthorizedAnswer', s.done],
@@ -132,5 +144,10 @@ describe('driveCall', () => {
       { kind: 'renew', rejected: 't2' },
       { kind: 'call', token: 't2', sessionID: 's2' },
     ]);
+  });
+
+  it('ends with a protocol error when an effect answers an event its state cannot take', async () => {
+    const result = await driveCall(async () => e.session);
+    expect(result).toEqual(err({ kind: 'protocol', message: 'unexpected session while needToken' }));
   });
 });
