@@ -4,7 +4,7 @@ import { Button, Dialog, DialogTrigger, Heading, Popover, ToggleButton, Tooltip,
 import { useApiClient } from '../../api/api-context';
 import { fetchPushKey, registerPush, unregisterPush } from '../../api/client';
 import { browserPushDeps } from '../browser';
-import type { PushPlatform } from '../browser';
+import { readPlatform } from '../platform';
 import type { FailedReason, PushState } from '../machine';
 import { AddToHomeIcon, AppIcon, BellIcon, type BellLook, NextIcon, ShareIcon, WarningIcon } from '../notify-icons';
 import { createPushDriver } from '../run';
@@ -172,27 +172,6 @@ export const NotifyToggle = ({ makeDeps }: { readonly makeDeps: () => PushDeps }
   const [press] = useState(() => () => driver.dispatch({ kind: 'pressed' }));
   return <View state={state} onPress={press} />;
 };
-
-/** Reading window.localStorage itself throws where site data is blocked. */
-const localStorageOrUndefined = (): Storage | undefined => {
-  try {
-    return window.localStorage;
-  } catch {
-    return undefined;
-  }
-};
-
-/** navigator / window as the push adapter sees them; read only in the browser, on the first effect. */
-const readPlatform = (): PushPlatform => ({
-  userAgent: navigator.userAgent,
-  platform: navigator.platform,
-  maxTouchPoints: navigator.maxTouchPoints,
-  standalone: window.matchMedia('(display-mode: standalone)').matches || ('standalone' in navigator && navigator.standalone === true),
-  serviceWorker: 'serviceWorker' in navigator ? navigator.serviceWorker : undefined,
-  hasPushManager: 'PushManager' in window,
-  notification: 'Notification' in window ? { permission: Notification.permission, requestPermission: async () => Notification.requestPermission() } : undefined,
-  storage: localStorageOrUndefined(),
-});
 
 /** The header's button, wired to this site's API. */
 export const SiteNotifyToggle = () => {
