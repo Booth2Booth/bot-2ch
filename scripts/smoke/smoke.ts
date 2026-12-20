@@ -39,7 +39,7 @@ const readMessage = async (response: Response): Promise<{ result?: { isError?: b
   return JSON.parse(data);
 };
 
-const callTool = async (name: string, args: object): Promise<ToolPayload> => {
+const callToolRaw = async (name: string, args: object): Promise<{ readonly isError: boolean; readonly payload: ToolPayload }> => {
   rpcID = rpcID + 1;
   const response = await fetch(`${BASE}/mcp`, {
     method: 'POST',
@@ -50,8 +50,12 @@ const callTool = async (name: string, args: object): Promise<ToolPayload> => {
   const message = await readMessage(response);
   const text = message.result?.content?.[0]?.text;
   if (message.result === undefined || text === undefined) throw new SmokeError(`${name}: ${JSON.stringify(message)}`);
-  const payload: ToolPayload = JSON.parse(text);
-  if (message.result.isError === true) throw new SmokeError(`${name} failed: ${text}`);
+  return { isError: message.result.isError === true, payload: JSON.parse(text) };
+};
+
+const callTool = async (name: string, args: object): Promise<ToolPayload> => {
+  const { isError, payload } = await callToolRaw(name, args);
+  if (isError) throw new SmokeError(`${name} failed: ${JSON.stringify(payload)}`);
   return payload;
 };
 
@@ -266,6 +270,54 @@ const checkSocial = async (slug: string, threadID: string): Promise<void> => {
   await checkSocialPages(slug, threadID, trip);
 };
 
+const LINE_SPEC = {
+  root: 'chart',
+  elements: {
+    chart: {
+      type: 'Line',
+      props: {
+        title: '室温',
+        series: [
+          {
+            name: '居間',
+            points: [
+              { t: '2026-12-20T00:00:00+09:00', v: 21.5 },
+              { t: '2026-12-20T00:05:00+09:00', v: 21.4 },
+            ],
+          },
+        ],
+      },
+    },
+  },
+};
+const DISCLOSURE_SPEC = {
+  root: 'log',
+  elements: {
+    log: { type: 'Disclosure', props: { summary: '今日のログ' }, children: ['notes'] },
+    notes: { type: 'Text', props: { markdown: '9時に起床。' } },
+  },
+};
+const fence = (spec: object): string => `\`\`\`ui\n${JSON.stringify(spec)}\n\`\`\``;
+const UI_TYPES = ['Line', 'Bar', 'Stat', 'Timeline', 'Group', 'Disclosure', 'Text'] as const;
+
+/** ui fences: the catalog, a write-time rejection, the MCP summary and the SSR draw. */
+const checkUI = async (slug: string, threadID: string): Promise<void> => {
+  const catalog = JSON.stringify(await callTool('get_ui_catalog', {}));
+  check(
+    UI_TYPES.every((type) => catalog.includes(`"${type}"`)),
+    'get_ui_catalog lists the 7 component types',
+  );
+  const broken = await callToolRaw('post', { thread_id: threadID, author: '名無し', body: fence({ root: 'x', elements: { x: { type: 'Nope', props: {} } } }) });
+  check(broken.isError && JSON.stringify(broken.payload).includes('VALIDATION_FAILED'), 'a broken ui fence is rejected with VALIDATION_FAILED');
+  await callTool('post', { thread_id: threadID, author: '名無し', body: `グラフ\n\n${fence(LINE_SPEC)}` });
+  await callTool('post', { thread_id: threadID, author: '名無し', body: fence(DISCLOSURE_SPEC) });
+  const read = JSON.stringify(await callTool('read_thread', { thread_id: threadID }));
+  check(read.includes('[ui: ') && !read.includes('"elements"'), 'read_thread answers a ui fence as a [ui: …] summary, not the spec');
+  const html = await (await get(`/${slug}/${threadID}`)).text();
+  check(html.includes('<svg'), 'thread page draws the Line chart as <svg> in SSR');
+  check(html.includes('今日のログ') && html.includes('aria-expanded'), 'thread page renders the Disclosure trigger in SSR');
+};
+
 const main = async () => {
   const slug = `smoke-${Date.now().toString(36)}`;
   const threadID = await createBoardAndThread(slug);
@@ -276,6 +328,7 @@ const main = async () => {
   await checkMissingPages(slug);
   await checkFiles(uploaded);
   await checkSocial(slug, threadID);
+  await checkUI(slug, threadID);
   console.warn('smoke passed');
 };
 
