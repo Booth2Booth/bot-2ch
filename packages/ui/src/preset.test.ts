@@ -115,3 +115,10 @@ describe('StatTile delta colours', () => {
     expect(contrast(token(), value(colors.bg, 'surface'))).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+// apps/web's notification bell: the warning icon in its popover (bg.elevated) and the bell's dot in the header (bg.canvas).
+describe('notification icon colours', () => {
+  it.each(['elevated', 'canvas'])('danger.base is 3:1 (WCAG non-text) on bg.%s', (bg) => {
+    expect(contrast(value(colors.danger, 'base'), value(colors.bg, bg))).toBeGreaterThanOrEqual(3);
+  });
+});

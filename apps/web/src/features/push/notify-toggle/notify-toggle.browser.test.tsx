@@ -54,12 +54,20 @@ const tap = (element: Element): void => {
   element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
 };
 
-/** Icons speak through their names; a tap shows the same words in a tooltip, for a phone with no hover. */
-const expectHint = async (name: string) => {
-  const hint = page.getByRole('button', { name });
+/** Icons speak through their names; a tap shows the words in a tooltip (the same ones, unless given), for a phone with no hover. */
+const expectHint = async (name: string, words: string = name) => {
+  const hint = page.getByRole('button', { name, exact: true });
   await expect.element(hint).toBeVisible();
   tap(hint.element());
-  await expect.element(page.getByRole('tooltip')).toHaveTextContent(name);
+  await expect.element(page.getByRole('tooltip')).toHaveTextContent(words);
+};
+
+/** The failure is said once, by the status next to the bell: the warning icon is only named "要確認". */
+const expectFailureSaidOnce = async (text: string) => {
+  await expect.element(page.getByRole('status')).toHaveTextContent(text);
+  expect(page.getByText(text).elements()).toHaveLength(1);
+  await expectHint('要確認', text);
+  expect(page.getByRole('button', { name: text }).elements()).toHaveLength(0);
 };
 
 describe('NotifyToggle', () => {
@@ -162,7 +170,7 @@ describe('NotifyToggle', () => {
     await userEvent.click(page.getByRole('button', { name: '通知を受け取る' }));
     await expect.element(page.getByRole('status')).toHaveTextContent('このブラウザは別のアカウントで登録されています');
     await expect.element(page.getByRole('button', { name: '通知を受け取る' })).toHaveAttribute('aria-pressed', 'false');
-    await expectHint('このブラウザは別のアカウントで登録されています');
+    await expectFailureSaidOnce('このブラウザは別のアカウントで登録されています');
     await closePanel();
     await expect.element(page.getByRole('button', { name: '通知: オフ（要確認）', exact: true })).toBeVisible();
   });
@@ -185,10 +193,12 @@ describe('NotifyToggle', () => {
 
   it('says the server could not be checked, and that a press turns this device off', async () => {
     await render(<NotifyToggle makeDeps={() => deps({ current: async () => subscription, register: async () => Promise.reject(new TypeError('network')) })} />);
-    await openPanel('通知: オン（要確認）');
+    // Present on mount, so the status next to the bell says it before the popover is opened.
+    await expect.element(page.getByRole('button', { name: '通知: オン（要確認）', exact: true })).toBeVisible();
     await expect.element(page.getByRole('status')).toHaveTextContent('サーバーの登録を確かめられませんでした。押すとこの端末の通知を止めます（再読み込みで確かめ直します）');
+    await openPanel('通知: オン（要確認）');
     await expect.element(page.getByRole('button', { name: '通知を受け取る' })).toHaveAttribute('aria-pressed', 'true');
-    await expectHint('サーバーの登録を確かめられませんでした。押すとこの端末の通知を止めます（再読み込みで確かめ直します）');
+    await expectFailureSaidOnce('サーバーの登録を確かめられませんでした。押すとこの端末の通知を止めます（再読み込みで確かめ直します）');
   });
 
   it('turns into the blocked bell when the prompt is refused, with the popover still open', async () => {

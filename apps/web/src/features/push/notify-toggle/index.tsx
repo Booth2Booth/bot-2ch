@@ -22,6 +22,8 @@ const FAILURE_TEXT: Record<FailedReason, string> = {
 
 const LABEL = '通知を受け取る';
 
+const ATTENTION = '要確認';
+
 /** Pressed means notifications are on; the name stays the same (WAI-ARIA toggle button). */
 const pressedOf = (state: PushState): boolean => state.kind === 'on' || state.kind === 'unsubscribing' || (state.kind === 'failed' && state.from.kind === 'on');
 
@@ -38,7 +40,7 @@ const bellLook = (state: PushState): BellLook => {
 
 const BELL_STATE: Record<BellLook, string> = { on: 'オン', off: 'オフ', blocked: 'ブロック中' };
 
-const bellLabel = (state: PushState): string => `通知: ${BELL_STATE[bellLook(state)]}${needsAttention(state) ? '（要確認）' : ''}`;
+const bellLabel = (state: PushState): string => `通知: ${BELL_STATE[bellLook(state)]}${needsAttention(state) ? `（${ATTENTION}）` : ''}`;
 
 type OpenHint = { readonly label: string | null; readonly choose: (label: string | null) => void };
 
@@ -51,13 +53,20 @@ const OneHintAtATime = ({ children }: { readonly children: ReactNode }) => {
   return <OpenHintContext value={value}>{children}</OpenHintContext>;
 };
 
-type IconHintProps = { readonly label: string; readonly isWarning?: boolean; readonly takesLostFocus?: boolean; readonly children: ReactNode };
+type IconHintProps = {
+  readonly label: string;
+  /** The tooltip's words, when the name is a short one for words said elsewhere. */
+  readonly tip?: string;
+  readonly isWarning?: boolean;
+  readonly takesLostFocus?: boolean;
+  readonly children: ReactNode;
+};
 
 /**
  * An icon that says what it means by its name and a tooltip. A press opens the tooltip too, since a phone
  * has no hover and a tap does not count as the keyboard focus that opens one.
  */
-const IconHint = ({ label, isWarning = false, takesLostFocus = false, children }: IconHintProps) => {
+const IconHint = ({ label, tip = label, isWarning = false, takesLostFocus = false, children }: IconHintProps) => {
   const openHint = use(OpenHintContext);
   const isOpen = openHint.label === label;
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -80,7 +89,7 @@ const IconHint = ({ label, isWarning = false, takesLostFocus = false, children }
         {children}
       </Button>
       <Tooltip className={styles.tooltip} placement="bottom" offset={6}>
-        {label}
+        {tip}
       </Tooltip>
     </TooltipTrigger>
   );
@@ -93,11 +102,10 @@ const ToggleView = ({ state, onPress }: { readonly state: PushState; readonly on
       <span className={styles.srOnly}>{LABEL}</span>
     </ToggleButton>
     {state.kind === 'failed' ? (
-      <IconHint label={FAILURE_TEXT[state.reason]} isWarning>
+      <IconHint label={ATTENTION} tip={FAILURE_TEXT[state.reason]} isWarning>
         <WarningIcon />
       </IconHint>
     ) : null}
-    <output className={styles.srOnly}>{state.kind === 'failed' ? FAILURE_TEXT[state.reason] : ''}</output>
   </div>
 );
 
@@ -141,23 +149,27 @@ const HIDDEN: ReadonlySet<PushState['kind']> = new Set(['idle', 'checking', 'uns
 /** One trigger for every visible state, so the popover stays open while the state moves (off, subscribing, on). */
 const View = ({ state, onPress }: { readonly state: PushState; readonly onPress: () => void }) => {
   if (HIDDEN.has(state.kind)) return null;
+  // The status sits beside the bell, outside the popover: a failure found on mount is said without opening it.
   return (
-    <DialogTrigger>
-      <Button className={styles.bell} aria-label={bellLabel(state)} data-look={bellLook(state)}>
-        <BellIcon look={bellLook(state)} />
-        <span className={styles.dot} data-attention={needsAttention(state) ? '' : undefined} />
-      </Button>
-      <Popover className={styles.popover} placement="bottom end" offset={6}>
-        <Dialog className={styles.dialog}>
-          <Heading className={styles.heading} slot="title">
-            通知
-          </Heading>
-          <OneHintAtATime>
-            <Panel state={state} onPress={onPress} />
-          </OneHintAtATime>
-        </Dialog>
-      </Popover>
-    </DialogTrigger>
+    <>
+      <output className={styles.srOnly}>{state.kind === 'failed' ? FAILURE_TEXT[state.reason] : ''}</output>
+      <DialogTrigger>
+        <Button className={styles.bell} aria-label={bellLabel(state)} data-look={bellLook(state)}>
+          <BellIcon look={bellLook(state)} />
+          <span className={styles.dot} data-attention={needsAttention(state) ? '' : undefined} />
+        </Button>
+        <Popover className={styles.popover} placement="bottom end" offset={6}>
+          <Dialog className={styles.dialog}>
+            <Heading className={styles.heading} slot="title">
+              通知
+            </Heading>
+            <OneHintAtATime>
+              <Panel state={state} onPress={onPress} />
+            </OneHintAtATime>
+          </Dialog>
+        </Popover>
+      </DialogTrigger>
+    </>
   );
 };
 

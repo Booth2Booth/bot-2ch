@@ -72,20 +72,16 @@ describe('SiteHeader on a 390 px phone', () => {
   ])('keeps its width and height for %s', async (_name, pushDeps, bellName) => {
     const bare = await bareHeaderHeight();
     await renderHeader(<NotifyToggle makeDeps={() => pushDeps} />);
-    const nav = page.getByRole('navigation', { name: 'Site' }).element();
-    // Hot, Search, then whatever the notification state renders once the effect has run.
-    await expect.poll(() => nav.childElementCount).toBe(3);
+    const bell = page.getByRole('button', { name: bellName, exact: true });
+    await expect.element(bell).toBeVisible();
     const header = headerBox();
     expect(header.scrollWidth).toBeLessThanOrEqual(header.clientWidth);
     expect(header.getBoundingClientRect().height).toBe(bare);
-    const control = nav.lastElementChild;
-    if (!(control instanceof HTMLElement)) throw new Error('no notification control');
-    // Opening it (the popover, or before it the inline <details>) must leave the header as it was.
-    await userEvent.click(control);
+    // Opening the popover must leave the header as it was.
+    await userEvent.click(bell);
+    await expect.element(page.getByRole('dialog', { name: '通知' })).toBeVisible();
     expect(header.scrollWidth).toBeLessThanOrEqual(header.clientWidth);
     expect(header.getBoundingClientRect().height).toBe(bare);
-    await userEvent.keyboard('{Escape}');
-    await expect.element(page.getByRole('button', { name: bellName, exact: true })).toBeVisible();
   });
 
   it.each([
