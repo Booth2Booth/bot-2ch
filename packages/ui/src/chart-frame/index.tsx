@@ -11,15 +11,72 @@ const seriesSlot = (index: number): SeriesIndex => ((((index % SERIES_COUNT) + S
 /** The CSS colour of series `index`, for SVG attributes (`stroke`, `fill`). */
 export const chartSeriesColor = (index: number): string => `var(--colors-chart-series-${seriesSlot(index)})`;
 
-/** Pairs each item with its position: the table and legend are static and ordered, and repeated labels are legitimate. */
-const positioned = <T,>(items: readonly T[]): readonly { readonly position: number; readonly item: T }[] => items.map((item, position) => ({ position, item }));
-
 export type ChartFrameProps = {
   readonly title: string;
   readonly legend: readonly { readonly name: string; readonly colorIndex: number }[];
   readonly table: { readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] };
   readonly children: ReactNode;
 };
+
+type Legend = ChartFrameProps['legend'];
+type ValueTable = ChartFrameProps['table'];
+
+const LegendList = ({ legend }: { readonly legend: Legend }): React.JSX.Element => (
+  <ul className={styles.legendRoot}>
+    {legend.map((entry, position) => (
+      <li
+        // oxlint-disable-next-line react/no-array-index-key -- static table/legend rendered in order; entries have no identity of their own
+        key={position}
+        className={styles.legendItem}
+      >
+        <span aria-hidden="true" data-series={seriesSlot(entry.colorIndex)} className={styles.swatch({ series: seriesSlot(entry.colorIndex) })} />
+        {entry.name}
+      </li>
+    ))}
+  </ul>
+);
+
+const ValueRows = ({ rows }: { readonly rows: ValueTable['rows'] }): React.JSX.Element => (
+  <tbody>
+    {rows.map((row, rowPosition) => (
+      <tr
+        // oxlint-disable-next-line react/no-array-index-key -- static table/legend rendered in order; entries have no identity of their own
+        key={rowPosition}
+      >
+        {row.map((value, position) => (
+          <td
+            // oxlint-disable-next-line react/no-array-index-key -- static table/legend rendered in order; entries have no identity of their own
+            key={position}
+            className={styles.cell}
+          >
+            {value}
+          </td>
+        ))}
+      </tr>
+    ))}
+  </tbody>
+);
+
+const ValueTableView = ({ title, table }: { readonly title: string; readonly table: ValueTable }): React.JSX.Element => (
+  <table className={styles.table}>
+    <caption className={styles.tableCaption}>{title}</caption>
+    <thead>
+      <tr>
+        {table.columns.map((column, position) => (
+          <th
+            // oxlint-disable-next-line react/no-array-index-key -- static table/legend rendered in order; entries have no identity of their own
+            key={position}
+            scope="col"
+            className={styles.headCell}
+          >
+            {column}
+          </th>
+        ))}
+      </tr>
+    </thead>
+    <ValueRows rows={table.rows} />
+  </table>
+);
 
 export const ChartFrame = ({ title, legend, table, children }: ChartFrameProps): React.JSX.Element => {
   const titleID = useId();
@@ -29,40 +86,11 @@ export const ChartFrame = ({ title, legend, table, children }: ChartFrameProps):
         {title}
       </figcaption>
       <div className={styles.plotRoot}>{children}</div>
-      <ul className={styles.legendRoot}>
-        {positioned(legend).map(({ position, item: entry }) => (
-          <li key={position} className={styles.legendItem}>
-            <span aria-hidden="true" data-series={seriesSlot(entry.colorIndex)} className={styles.swatch({ series: seriesSlot(entry.colorIndex) })} />
-            {entry.name}
-          </li>
-        ))}
-      </ul>
+      <LegendList legend={legend} />
       <details className={styles.details}>
         <summary className={styles.summary}>値を表で見る</summary>
         <div className={styles.tableRoot}>
-          <table className={styles.table}>
-            <caption className={styles.tableCaption}>{title}</caption>
-            <thead>
-              <tr>
-                {positioned(table.columns).map(({ position, item: column }) => (
-                  <th key={position} scope="col" className={styles.headCell}>
-                    {column}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {positioned(table.rows).map(({ position: rowPosition, item: row }) => (
-                <tr key={rowPosition}>
-                  {positioned(row).map(({ position, item: value }) => (
-                    <td key={position} className={styles.cell}>
-                      {value}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ValueTableView title={title} table={table} />
         </div>
       </details>
     </figure>
