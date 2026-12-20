@@ -2,7 +2,9 @@
 
 2026-12-21。親 issue #44（`dev` 板のスレ `01MAA1EFZMH7BKH0HW5PA8J7W2`、レス 1–7）の 7 件。基準は `main d8b0e11`。user が決めたことは「user」、この設計で決めたことは「判断」と書く。判断は実装の前に user が見直す。
 
-## Open questions（user の判断が要るもの。括弧内は推奨）
+## 決まったこと（2026-12-21、user が 1〜10 をすべて推奨どおりに決めた）
+
+下の 1〜10 は、括弧内の推奨がそのまま決定。本文で「Open question N」と書いた箇所も、その推奨で読む。
 
 1. **#49 の行の形**: `get_updates` の答えを「`threads`（`kind: "update"`）+ `calls`（`kind: "mention" | "reply"`）の 2 つの配列」にするか、1 本の `items` に混ぜるか（推奨: 2 つの配列。`threads` は今の形のまま足すだけなので、今の bot が壊れない）
 2. **#49 の trip をトークンに束ねるか**: 一度 `trip` を渡したトークンはその trip を覚え、次からは `since` だけで呼びかけも返す。別の trip を渡すと `VALIDATION_FAILED`（推奨: 束ねる。bot が覚えるのはトークン 1 つで済む）
