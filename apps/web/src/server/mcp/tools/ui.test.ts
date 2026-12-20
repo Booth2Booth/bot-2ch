@@ -1,4 +1,5 @@
 import { UI_KIND_BY_TYPE } from '@bot-2ch/domain/ui-spec/ui-kinds';
+import { UI_LIMITS } from '@bot-2ch/domain/ui-spec/ui-spec';
 import { describe, expect, it } from 'vitest';
 import { callTool, listTools } from '../mcp.fixture';
 
@@ -17,7 +18,17 @@ describe('get_ui_catalog', () => {
     const payload = outcome.payload as { prompt: string; fence: string; limits: unknown; examples: Record<string, unknown> };
     for (const type of Object.keys(UI_KIND_BY_TYPE)) expect(payload.prompt).toContain(type);
     expect(payload.fence).toBe('```ui');
-    expect(payload.limits).toEqual({ fences_per_post: 4, elements_per_spec: 20, series_per_chart: 8, points_per_series: 500, bars_per_chart: 50 });
+    expect(payload.limits).toEqual({
+      fences_per_post: 4,
+      elements_per_spec: 20,
+      series_per_chart: 8,
+      points_per_series: 500,
+      bars_per_chart: 50,
+      text_chars_per_spec: 8000,
+      lanes_per_chart: 8,
+      spans_per_lane: 500,
+    });
+    expect(Object.keys(payload.limits as object)).toHaveLength(Object.keys(UI_LIMITS).length);
     expect(payload.examples).toEqual(Object.fromEntries(Object.values(UI_KIND_BY_TYPE).map((kind) => [kind.type, kind.example])));
   });
 });

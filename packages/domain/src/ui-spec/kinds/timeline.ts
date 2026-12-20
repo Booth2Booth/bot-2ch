@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { defineUIKind } from '../define-ui-kind';
 import { formatRange } from '../instant';
-import { instantSchema } from '../ui-spec';
+import { instantSchema, UI_LIMITS } from '../ui-spec';
 
 const span = z
   .object({ start: instantSchema, end: instantSchema, label: z.string().min(1).max(40).optional() })
@@ -10,7 +10,10 @@ const span = z
 
 const props = z.object({
   title: z.string().min(1).max(80),
-  lanes: z.array(z.object({ name: z.string().min(1).max(40), spans: z.array(span).min(1) })).min(1),
+  lanes: z
+    .array(z.object({ name: z.string().min(1).max(40), spans: z.array(span).min(1).max(UI_LIMITS.spansPerLane) }))
+    .min(1)
+    .max(UI_LIMITS.lanesPerChart),
 });
 
 export const timelineKind = defineUIKind({

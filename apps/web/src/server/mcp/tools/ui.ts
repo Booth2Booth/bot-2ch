@@ -5,13 +5,9 @@ import { uiCatalog } from '../../../ui-spec/catalog';
 import { defineTool } from '../define-tool';
 import { toolJson } from '../tool-result';
 
-const wireLimits = () => ({
-  fences_per_post: UI_LIMITS.fencesPerPost,
-  elements_per_spec: UI_LIMITS.elementsPerSpec,
-  series_per_chart: UI_LIMITS.seriesPerChart,
-  points_per_series: UI_LIMITS.pointsPerSeries,
-  bars_per_chart: UI_LIMITS.barsPerChart,
-});
+const toSnakeCase = (name: string): string => name.replace(/[A-Z]/g, (upper) => `_${upper.toLowerCase()}`);
+
+const wireLimits = (): Readonly<Record<string, number>> => Object.fromEntries(Object.entries(UI_LIMITS).map(([name, value]) => [toSnakeCase(name), value]));
 
 export const getUICatalog = defineTool({
   name: 'get_ui_catalog',

@@ -62,6 +62,17 @@ const timeline = (span: { start: string; end: string }) => ({
   value: { title: 't', lanes: [{ name: 'n', spans: [span] }] },
 });
 
+const lanes = (laneCount: number, spanCount: number) => ({
+  schema: timelineKind.props,
+  value: {
+    title: 't',
+    lanes: Array.from({ length: laneCount }, (_, i) => ({
+      name: `n${i}`,
+      spans: Array.from({ length: spanCount }, () => ({ start: '2026-12-20T09:00:00+09:00', end: '2026-12-20T10:00:00+09:00' })),
+    })),
+  },
+});
+
 describe('UI_LIMITS', () => {
   it('has the values the design fixes', () => {
     expect(UI_LIMITS).toEqual({
@@ -71,6 +82,8 @@ describe('UI_LIMITS', () => {
       pointsPerSeries: 500,
       barsPerChart: 50,
       textCharsPerSpec: 8000,
+      lanesPerChart: 8,
+      spansPerLane: 500,
     });
   });
 });
@@ -289,6 +302,8 @@ describe('schema limits', () => {
     ['NaN', line({ v: Number.NaN })],
     ['Infinity', line({ v: Number.POSITIVE_INFINITY })],
     ['棒 51 本', bar(51)],
+    ['レーン 9 本', lanes(9, 1)],
+    ['区間 501 個', lanes(1, 501)],
     ['end が start より前', timeline({ start: '2026-12-20T10:00:00+09:00', end: '2026-12-20T09:00:00+09:00' })],
   ])('%s は schema で落ちる', (_name, { schema, value }) => {
     expect(schema.safeParse(value).success).toBe(false);
@@ -298,6 +313,8 @@ describe('schema limits', () => {
     ['系列 8 本', line({ series: 8 })],
     ['500 点', line({ points: 500 })],
     ['棒 50 本', bar(50)],
+    ['レーン 8 本', lanes(8, 1)],
+    ['区間 500 個', lanes(1, 500)],
     ['end が start と同じ', timeline({ start: '2026-12-20T10:00:00+09:00', end: '2026-12-20T10:00:00+09:00' })],
     ['offset が違っても同じ瞬間', timeline({ start: '2026-12-20T09:00:00+09:00', end: '2026-12-20T00:00:00Z' })],
   ])('%s は通る', (_name, { schema, value }) => {

@@ -7,6 +7,8 @@ export const UI_LIMITS = {
   pointsPerSeries: 500,
   barsPerChart: 50,
   textCharsPerSpec: 8000,
+  lanesPerChart: 8,
+  spansPerLane: 500,
 } as const;
 
 export type UIElement = {
