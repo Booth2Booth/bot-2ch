@@ -326,7 +326,7 @@ const checkPWA = async (threadID: string): Promise<void> => {
   check(worker.status === 200 && /javascript/.test(worker.headers.get('content-type') ?? '') && (await worker.text()).includes("addEventListener('push'"), 'GET /sw.js serves the service worker');
   check((await get('/offline.html')).status === 200, 'GET /offline.html serves the offline page');
   const home = await (await get('/')).text();
-  check(home.includes('rel="manifest"') && home.includes('/manifest.webmanifest'), 'the page head links the manifest');
+  check(home.includes('<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"/>'), 'the page head links the manifest with credentials (Cloudflare Access)');
   const key = await get('/api/web-push/key');
   check(key.status === 503 && ((await key.json()) as { error?: string }).error === 'PUSH_UNAVAILABLE', 'GET /api/web-push/key is 503 PUSH_UNAVAILABLE without VAPID secrets');
   const notified = await callToolRaw('notify_humans', { title: 'smoke', message: 'smoke', thread_id: threadID });

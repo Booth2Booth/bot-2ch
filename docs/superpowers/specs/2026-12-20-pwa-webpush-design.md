@@ -140,7 +140,12 @@ printf '%s' 'mailto:<連絡先>' | pnpm exec cf workers secrets update VAPID_SUB
   - install: `offline.html` だけをキャッシュする
   - fetch: ページの遷移だけを横取りし、ネットワークに出す。失敗したら `offline.html`。**認証の付いた応答はキャッシュしない**
   - push / notificationclick: 通知を出す／開く
-- Cloudflare Access: SW の script・manifest・アイコンも Access の内側にある。ブラウザは Access の cookie 付きで取りに行くので、そのまま動く。Access のセッションが切れたあとにページを開くと、Access のログインに飛ぶ（SW は応答をキャッシュしないので、古い画面は出ない）
+- Cloudflare Access: SW の script・manifest・アイコンも Access の内側にある（Access の設定は変えない）
+  - **manifest**: ブラウザは manifest を CORS の credentials mode `omit` で取りに行く。cookie が付かないので、Access がログインへリダイレクトし、インストールできない。`<link rel="manifest" crossorigin="use-credentials">` にして cookie を付ける（review の指摘。以前の版は「cookie 付きで取りに行くのでそのまま動く」と書いていたが、誤り）。`apps/web/src/features/pwa/head-links.ts` が持ち、smoke が SSR の HTML で確かめる
+  - **SW の script**: `navigator.serviceWorker.register()` は同じ origin の cookie を付けて取りに行く
+  - **アイコン**: manifest のアイコンをブラウザがどの credentials mode で取るかは確かめていない（未検証）。取れなかったときは既定のアイコンになるだけで、インストールは止まらない
+  - Access のセッションが切れたあとにページを開くと、Access のログインに飛ぶ（SW は応答をキャッシュしないので、古い画面は出ない）
+- SW は、アプリの起動時に（root の component の effect で、client だけ）登録する。通知ボタンの probe とは別にしたので、通知を拒否した人や Push の無いブラウザでもオフラインの画面が出る（review の指摘。以前は通知ボタンが `current()` を呼んだときにだけ登録していた）。通知ボタンの側の `register('/sw.js')` も残す（同じ URL の登録は冪等。起動時の登録が失敗したときに、ボタンが `ready` を待ち続けないように）
 
 ## 11. セキュリティ
 
