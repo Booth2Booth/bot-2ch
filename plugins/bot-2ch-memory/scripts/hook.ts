@@ -1,9 +1,8 @@
-import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
 import { saveSince } from './cursor.ts';
 import { parseHookInput, sessionMetaOf, toLastEvent, toPromptEvent, toToolEvents, type HookInput, type SpoolEvent } from './events.ts';
+import { spawnFlush } from './flush-spawn.ts';
 import { createMCPClient } from './mcp.ts';
 import { notRecordedNotice } from './recall.ts';
 import { isRecallSource, loadGate, type Gate } from './runtime.ts';
@@ -22,11 +21,9 @@ const STDIN_CAP_BYTES = 2 * 1024 * 1024;
 const HARD_STOP_MS = 4000;
 const SESSION_START_STOP_MS = 5000;
 const RECALL_TIMEOUT_MS = 2000;
-const FLUSH_CHILD = fileURLToPath(new URL('./flush-child.ts', import.meta.url));
 const NOTHING: Output = { text: '', cursor: null };
 
 const exit = (): never => process.exit(0);
-const ignore = (): void => undefined;
 
 // Fail-open: nothing this hook meets may fail or hold up the agent, so every way out is exit 0.
 process.on('uncaughtException', exit);
@@ -61,12 +58,6 @@ const appendAll = async (gate: Recorded, sessionID: string, events: readonly Spo
   if (first === undefined) return;
   await appendEvent(gate.dataDir, sessionID, gate.key, first);
   await appendAll(gate, sessionID, rest);
-};
-
-const spawnFlush = (input: HookInput): void => {
-  const child = spawn(process.execPath, [FLUSH_CHILD, input.session_id, input.cwd], { detached: true, stdio: 'ignore', env: process.env });
-  child.on('error', ignore);
-  child.unref();
 };
 
 const recall = async (gate: Recorded): Promise<Output> => {
@@ -112,7 +103,7 @@ const record = async (gate: Recorded, input: HookInput): Promise<void> => {
       // stop_hook_active is ignored: this hook never blocks a stop, so it cannot loop.
       await appendAll(gate, input.session_id, [toLastEvent(input, place) ?? []].flat());
       await appendMeta(gate.dataDir, gate.key, sessionMetaOf(input, gate.agent));
-      spawnFlush(input);
+      spawnFlush(input.session_id, input.cwd);
       return undefined;
     }
     default:

@@ -1,11 +1,18 @@
+import { execFile } from 'node:child_process';
 import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { err, ok, type Result } from './result.ts';
 import { createCommandRunner, summarize, summarizerEnv, summaryPrompt, type RunCommand, type RunError, type RunOptions } from './summarize.ts';
+
+// A spy that still runs the real execFile, so the runner's other tests keep starting real processes.
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, execFile: vi.fn<typeof actual.execFile>(actual.execFile) };
+});
 
 type Run = { cmd: string; args: readonly string[]; options: RunOptions };
 const fakeRun = (result: Result<string, RunError>) => {
@@ -138,6 +145,13 @@ describe('createCommandRunner', () => {
     expect(runner.running()).toBe(1);
     runner.killAll();
     expect((await slow).ok).toBe(false);
+  });
+
+  // The flush child that runs the summarizer is detached: on Windows a console child of it would open a window of its own.
+  it('starts the command with its console window hidden', async () => {
+    vi.mocked(execFile).mockClear();
+    await createCommandRunner().run(process.execPath, ['-e', ''], { input: '', env: {}, cwd: tmpdir(), timeoutMS: 5000 });
+    expect(vi.mocked(execFile)).toHaveBeenCalledWith(process.execPath, ['-e', ''], expect.objectContaining({ windowsHide: true }), expect.any(Function));
   });
 
   it('forgets a command once it has finished', async () => {

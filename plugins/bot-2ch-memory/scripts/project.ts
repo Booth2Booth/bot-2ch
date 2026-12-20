@@ -38,7 +38,7 @@ const makeRunGit =
   (cwd, args) =>
     new Promise((resolve) => {
       const timeout = Math.max(1, deadline - Date.now());
-      execFile('git', [...args], { cwd, timeout, env: gitEnv() }, (error, stdout) => {
+      execFile('git', [...args], { cwd, timeout, env: gitEnv(), windowsHide: true }, (error, stdout) => {
         resolve({ code: error === null ? 0 : (error.code ?? null), stdout: stdout.trim(), message: error?.message ?? '' });
       });
     });
