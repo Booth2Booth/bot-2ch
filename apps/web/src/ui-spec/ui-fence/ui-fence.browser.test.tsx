@@ -69,8 +69,18 @@ describe('ui fences in a post', () => {
     const broken = '{"root":"a","elements":{"a":{"type":"Pie","props":{}}}}';
     const screen = await renderPost(fenced(broken));
 
-    expect(screen.container.querySelector('pre code')?.textContent).toBe(broken);
+    await expect.element(page.getByText('この図は表示できませんでした')).toBeVisible();
+    await expect.element(page.getByText('表示できない spec')).toBeVisible();
+    expect(screen.container.querySelector('details:not([open]) pre code')?.textContent).toBe(broken);
     expect(screen.container.querySelector('svg')).toBeNull();
+  });
+
+  it('opens the JSON of a spec it cannot draw from its summary', async () => {
+    const broken = '{"root":"a","elements":{"a":{"type":"Pie","props":{}}}}';
+    await renderPost(fenced(broken));
+
+    await userEvent.click(page.getByText('元の spec を見る'));
+    await expect.element(page.getByText(broken)).toBeVisible();
   });
 
   it('shows a ui fence inside a quote as code', async () => {

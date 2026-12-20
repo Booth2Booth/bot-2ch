@@ -249,11 +249,12 @@ describe('PostMarkdown code highlighting', () => {
 
   const MIXED = '```tsx\nconst A = () => <div className="a">{1}</div>;\n```\n\n```py\nprint("x")  # c\n```\n\n```cobol\nx\n```';
 
-  /** The markup with each style attribute re-serialized by the CSSOM (React writes it with spaces in the DOM). */
+  /** The markup with each style attribute re-serialized by the CSSOM (React writes it with spaces in the DOM), without
+   * the server's Suspense markers (`<!--$-->`, `<!--/$-->`), which a client render does not write. */
   const canonical = (root: HTMLElement): string => {
     const copy = root.cloneNode(true) as HTMLElement;
     for (const element of copy.querySelectorAll<HTMLElement>('[style]')) element.setAttribute('style', element.style.cssText);
-    return copy.innerHTML;
+    return copy.innerHTML.replaceAll(/<!--\/?\$-->/g, '');
   };
 
   it('renders the same markup on the client as in SSR', () => {

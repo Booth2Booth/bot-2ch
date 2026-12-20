@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { findUIFences } from './fences';
-import { summarizeUISpec, textCharsOf, toPlainText } from './plain-text';
+import { summarizeUISource, summarizeUISpec, textCharsOf, toPlainText } from './plain-text';
 import type { UISpec } from './ui-spec';
 
 const stat = (label: string, value: number) => ({ type: 'Stat', props: { label, value } });
@@ -12,6 +12,18 @@ const groupSpec = {
   elements: { g: { type: 'Group', props: { direction: 'row' }, children: ['a', 'b'] }, a: stat('A', 1), b: stat('B', 2) },
 };
 const BROKEN = '[ui: 表示できない spec]';
+
+describe('summarizeUISource', () => {
+  it('summarizes the JSON of a valid spec on one line', () => {
+    expect(summarizeUISource(JSON.stringify(groupSpec))).toBe('Stat A: 1; Stat B: 2');
+    expect(summarizeUISource(JSON.stringify({ root: 't', elements: { t: stat('A\n\n B', 1) } }))).toBe('Stat A B: 1');
+  });
+
+  it('names a source that does not pass the checks', () => {
+    expect(summarizeUISource('{not json')).toBe('表示できない spec');
+    expect(summarizeUISource('{"root":"a","elements":{"a":{"type":"Pie","props":{}}}}')).toBe('表示できない spec');
+  });
+});
 
 describe('summarizeUISpec', () => {
   it('summarizes a single element with its kind', () => {

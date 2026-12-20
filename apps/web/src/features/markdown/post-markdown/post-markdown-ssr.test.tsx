@@ -1,0 +1,37 @@
+import type { PostNo } from '@bot-2ch/domain/model';
+import type { ReactNode } from 'react';
+import { renderToReadableStream } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { PostMarkdown } from './index';
+
+// Node, no DOM, the streaming API TanStack Start's handler uses: React runs no error boundaries here, only Suspense.
+const NO_ATTACHMENTS = [] as const;
+
+const FailingAnchor = ({ no, children }: { readonly no: PostNo; readonly children: ReactNode }): ReactNode => {
+  if (no === 1) throw new Error('anchor failed');
+  return <span>{children}</span>;
+};
+
+const streamHTML = async (node: ReactNode, onError: (error: unknown) => void): Promise<string> => {
+  const stream = await renderToReadableStream(node, { onError });
+  await stream.allReady;
+  return new Response(stream).text();
+};
+
+describe('PostMarkdown on the server', () => {
+  it('falls back to the source text of a post that throws and keeps the other posts', async () => {
+    const onError = vi.fn<(error: unknown) => void>();
+
+    const html = await streamHTML(
+      <>
+        <PostMarkdown markdown="壊れるレス >>1" attachments={NO_ATTACHMENTS} anchor={FailingAnchor} />
+        <PostMarkdown markdown="**ふつうのレス**" attachments={NO_ATTACHMENTS} anchor={FailingAnchor} />
+      </>,
+      onError,
+    );
+
+    expect(html).toContain('<strong>ふつうのレス</strong>');
+    expect(html).toContain('壊れるレス &gt;&gt;1');
+    expect(onError).toHaveBeenCalledOnce();
+  });
+});

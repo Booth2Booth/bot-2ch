@@ -25,7 +25,10 @@ export const summarizeUISpec = (spec: UISpec): string => summarizeElement(spec, 
 
 const oneLine = (summary: string): string => summary.replace(/\s+/g, ' ').trim();
 
-const replacementOf = ({ source }: UIFenceBlock): string => `[ui: ${oneLine(parseUISpec(source).match(summarizeUISpec, () => BROKEN_SUMMARY))}]`;
+/** The one-line summary of a fence's JSON, or a fixed phrase when it does not pass the checks. */
+export const summarizeUISource = (source: string): string => oneLine(parseUISpec(source).match(summarizeUISpec, () => BROKEN_SUMMARY));
+
+const replacementOf = ({ source }: UIFenceBlock): string => `[ui: ${summarizeUISource(source)}]`;
 
 export const toPlainText = (markdown: string): string => {
   const codePoints = Array.from(markdown);

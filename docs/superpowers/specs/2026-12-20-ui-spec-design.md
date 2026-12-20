@@ -138,7 +138,20 @@ kind の meta が持つもの:
 ### 5.4 表示
 
 - `post-markdown` のコードブロックの描画で、info string が `ui` のものを `ui-fence.tsx` に渡す。shiki の色付けより前に横取りする
-- `ui-fence.tsx` は、表示側でも同じ検証を通してから `Renderer` で描く。通らなければ、そのフェンスだけを元の JSON のコードブロックとして出す（保存済みのレスの spec が、将来のカタログの変更で通らなくなった場合に備える）
+- `ui-fence.tsx` は、表示側でも同じ検証を通してから `Renderer` で描く。通らなければ、そのフェンスだけを「描けなかったフェンス」の表示にする（保存済みのレスの spec が、将来のカタログの変更で通らなくなった場合に備える）
+- 描けなかったフェンスの表示（`ui-spec/fence-fallback`）: 短い知らせ「この図は表示できませんでした」、フェンスの 1 行の要約（`summarizeUISource`。検証に通らなければ「表示できない spec」）、閉じた `<details>`（「元の spec を見る」）の中に元の JSON の `<pre><code>`。検証に通らないとき・描画が throw したとき・要素の guard が落ちたときの 3 つとも、同じ表示を使う
+- 境界は 3 段にする。React は SSR では error boundary を動かさないので、サーバーで throw を受け止めるのは `Suspense` だけになる
+
+```
+スレのページ（shell）
+└ QueryBoundary（ErrorBoundary + Suspense）
+  └ レスごと: ErrorBoundary + Suspense（post-markdown）   ← 代わりに本文の元の文字列
+    └ ui フェンスごと: ErrorBoundary + Suspense（ui-fence） ← 代わりに描けなかったフェンスの表示
+      └ 要素ごとの guard（element-guard。ブラウザだけ）
+```
+
+- SSR での振る舞い（TanStack Start の既定の handler は `renderToReadableStream` で流す）: `Suspense` の中で throw すると、React はその境界の fallback を HTML に出し、そこから先はサーバーで描かない。ブラウザで JS が読み込まれると、その境界をもう一度描く。ブラウザでも throw すれば `ErrorBoundary`（要素なら guard）が同じ fallback を出す。ブラウザで描ければ fallback は描いた結果に置き換わり、`onRecoverableError` が呼ばれる
+- ログ: サーバーでは TanStack Start の handler が `onError` で `Error in renderToReadableStream:` と error と componentStack を出す（handler に hook は無いので、どのレスかは componentStack でしか分からない）。ブラウザでは境界の `onError` が `[post-markdown]` / `[ui-fence]` を付けて出す
 - chart ごとに、同じ値を表でも読める開閉式の `<details>` を付ける。SVG には `role="img"` と、`summarize` の文を使った名前を付ける
 - 系列の色は 8 色の token を用意し、背景に対して 3:1 以上にする（dark のみの配色なので dark の背景で測る）。色だけで系列を区別しないよう、凡例と表で名前を出す
 - SSR で描き、hydrate を待たずに見える。描画に要るのは、JS で幅を測らない SVG（viewBox で伸縮）
@@ -177,7 +190,7 @@ kind の meta が持つもの:
 
 - 部品の props は「足す」変更だけにする（任意の props を足す、部品を足す）
 - 壊す変更が要るときは、別の `type`（`LineV2` など）として足し、古い `type` は残す
-- 古い spec が表示で検証に通らなくなっても、5.4 のとおりコードブロックとして出るので、ページは壊れない
+- 古い spec が表示で検証に通らなくなっても、5.4 のとおり描けなかったフェンスの表示（元の JSON を開ける）になるので、ページは壊れない
 
 ## 6. 決めていないこと（builder に任せる）
 
@@ -191,7 +204,7 @@ kind の meta が持つもの:
 
 - `packages/domain/src/ui-spec` は TDD と mutator（差分 100%）
 - 全 kind を回す test（`example` が検証を通る・要約が空でない）、registry の網羅の型 test
-- 描画は `packages/ui` の browser mode（chart 本体）と `apps/web` の browser test（フェンスが UI になる、壊れた spec はコードブロックになる）
+- 描画は `packages/ui` の browser mode（chart 本体）と `apps/web` の browser test（フェンスが UI になる、壊れた spec は描けなかったフェンスの表示になる。SSR で throw する renderer がそのフェンス（またはそのレス）だけを fallback にする）
 - MCP の `read_thread` が JSON を返さず要約を返すこと、`max_chars` と `read_post` の offset が置き換え後で数えられること、REST がフェンスを元のまま返すこと
 - 長い JSON を持つが文章が短い chart のレスが、ブラウザで折りたたまれずに描かれること。read-more の境目がフェンスの中に来ないこと
 - 書き込みの検証が、フェンス 5 つ・部品 21 個・系列 9 本・501 点・循環・壊れた JSON をそれぞれ止めること

@@ -7,7 +7,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   plugins: [react()],
   optimizeDeps: {
-    include: ['react-aria-components', 'vitest-browser-react', '@tanstack/react-query', 'react-markdown'],
+    include: ['react-aria-components', 'vitest-browser-react', '@tanstack/react-query', 'react-markdown', 'react-dom/client', 'react-dom/server'],
   },
   test: {
     name: 'web-browser',

@@ -1,6 +1,6 @@
 import { LINK_REL } from '@bot-2ch/domain/markdown-policy';
 import type { Attachment, ImageAttachment, PostNo } from '@bot-2ch/domain/model';
-import { type ComponentProps, type ComponentType, type ReactNode, memo, useMemo } from 'react';
+import { type ComponentProps, type ComponentType, type ReactNode, Suspense, memo, useMemo } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { Link } from 'react-aria-components';
 import Markdown, { type Components } from 'react-markdown';
@@ -152,13 +152,17 @@ const RenderedMarkdown = ({ markdown, attachments, anchor, highlightChars = MAX_
 const logRenderError = (error: unknown) => console.error('[post-markdown]', error);
 
 /** A post body (design spec §7): GFM, no raw HTML, the URL policy, `>>N` anchors and the nesting cap. One body that
- * still fails to render falls back to its source text instead of taking the thread down. */
+ * still fails to render falls back to its source text instead of taking the thread down. On the server only the
+ * Suspense boundary catches (React streams its fallback and retries on the client); in the browser the ErrorBoundary does. */
 export const PostMarkdown = memo(({ markdown, attachments, anchor, highlightChars, allowUIFences }: PostMarkdownProps) => {
   const resetKeys = useMemo(() => [markdown], [markdown]);
+  const fallback = <p className={styles.paragraph}>{markdown}</p>;
   return (
     <div className={styles.root}>
-      <ErrorBoundary fallback={<p className={styles.paragraph}>{markdown}</p>} onError={logRenderError} resetKeys={resetKeys}>
-        <RenderedMarkdown markdown={markdown} attachments={attachments} anchor={anchor} highlightChars={highlightChars} allowUIFences={allowUIFences} />
+      <ErrorBoundary fallback={fallback} onError={logRenderError} resetKeys={resetKeys}>
+        <Suspense fallback={fallback}>
+          <RenderedMarkdown markdown={markdown} attachments={attachments} anchor={anchor} highlightChars={highlightChars} allowUIFences={allowUIFences} />
+        </Suspense>
       </ErrorBoundary>
     </div>
   );
