@@ -5,24 +5,24 @@
 ## 決めたこと（AskUserQuestion）
 
 - 測る単位はレス番号。分子は画面の下端より上に頭が出ている最後のレスの番号、分母はスレのレス数（`end`、ライブで増える）
-- 上端に固定した細いバーと `412 / 1000` の表示
+- 上端に固定した細いバーと `412 / 1000` の表示。表示は右下に置く（右上だと狭い画面でヘッダのリンクに重なる）
 - 飛び飛びに読み込む（gap がある）スレでも正しい。gap の目印が最後に見えているなら、その手前のレスまで読んだことにする
 
 ```
 ┌──────────────────────────────┐
 │████████████░░░░░░░░░░░░░░░░░░│ ← 上端に固定した 3px のバー
-│                   412 / 1000 │ ← 右上の小さなラベル
 ├──────────────────────────────┤
 │ スレタイ                      │
 │ 412: 名無し ◆abc...          │
+│                  [412 / 1000]│ ← 右下に固定した小さなラベル
 └──────────────────────────────┘
 ```
 
 ## 構成
 
 - `apps/web/src/features/thread/reading-progress/`
-  - `position.ts`: 純粋関数。`lastVisibleIndex`（頭が下端より上にある最後の要素を二分探索）、`postNoAt`（その位置から手前へたどって最初のレス番号。gap は飛ばす）、`readingValue`（0..total に丸める）
-  - `store.ts`: `createReadingPosition(list)`。window の scroll / resize と list の ResizeObserver を購読し、今のレス番号を snapshot として返す。`useSyncExternalStore` で読むので、スクロールで描き直すのはバーだけ
+  - `position.ts`: 純粋関数。`lastVisibleIndex`（頭の位置の配列から、下端より上にある最後の要素）、`postNoAt`（レス番号の配列で、その位置から手前へたどって最初のレス番号。gap は飛ばす）、`readingValue`（0..total に丸める）
+  - `store.ts`: `createReadingPosition(host)`。host（リスト・画面の高さ・測り直す合図）から今のレス番号を測り、変わったときだけ知らせる。node のテストで fake の host を渡して mutant を全部殺す。window の scroll / resize と ResizeObserver をつなぐ host は `index.tsx` に置く（DOM に触るので mutator の対象外）。`useSyncExternalStore` で読むので、スクロールで描き直すのはバーだけ
   - `index.tsx`: `ReadingProgress`。react-aria-components の `ProgressBar`（`role="progressbar"`、`aria-label`、`valueLabel` に `412 / 1000`）。幅は CSS 変数で渡す
   - `styles.css.ts`: 固定配置。塗りは `accent.base`（暗い背景に対して 3:1 以上）。幅の transition は `prefers-reduced-motion: reduce` で止める
 - `ThreadView` に `<ReadingProgress list={view.list} total={end} />` を置く

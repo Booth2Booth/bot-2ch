@@ -1,52 +1,61 @@
-import type { RefObject } from 'react';
 import { lastVisibleIndex, postNoAt } from './position';
 
-// The post number at the viewport's bottom edge as an external store: window scroll and resize and the list's own
-// resizes (posts and gap pages coming in) measure it again, and subscribers hear only when it changes.
+// The post number at the viewport's bottom edge as an external store. The host says when to measure again (scroll,
+// resize, the list's own resizes) and gives the list and the viewport; subscribers hear only when the number changes.
+
+/** What the store reads of a list item (an <li>: a post carries its number in `aria-posinset`, a gap marker none). */
+export type ReadingItem = {
+  readonly getBoundingClientRect: () => { readonly top: number };
+  readonly getAttribute: (name: string) => string | null;
+};
+
+export type ReadingHost = {
+  readonly list: () => { readonly children: ArrayLike<ReadingItem> } | null;
+  readonly viewportHeight: () => number;
+  /** Calls `update` whenever the place may have moved; returns the stop. */
+  readonly watch: (update: () => void) => () => void;
+};
 
 export type ReadingPosition = {
   readonly subscribe: (onChange: () => void) => () => void;
   readonly getSnapshot: () => number;
 };
 
-/** A post's number from its `aria-posinset` (ThreadView sets it on each post's <li>); none for a gap marker. */
-const postNoOf = (element: Element | undefined): number | undefined => {
-  const value = element?.getAttribute('aria-posinset');
-  return value === null || value === undefined ? undefined : Number(value);
+const postNoOf = (item: ReadingItem): number | undefined => {
+  const value = item.getAttribute('aria-posinset');
+  return value === null ? undefined : Number(value);
 };
 
-const measure = (list: HTMLOListElement | null): number => {
+const measure = (host: ReadingHost): number => {
+  const list = host.list();
   if (list === null) return 0;
-  const items = list.children;
-  const index = lastVisibleIndex(items.length, (at) => items[at]?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY, window.innerHeight);
-  return postNoAt(index, (at) => postNoOf(items[at]));
+  const items = Array.from(list.children);
+  const index = lastVisibleIndex(
+    items.map((item) => item.getBoundingClientRect().top),
+    host.viewportHeight(),
+  );
+  return postNoAt(
+    index,
+    items.map((item) => postNoOf(item)),
+  );
 };
 
-const observeResize = (element: Element | null, callback: () => void): (() => void) => {
-  if (element === null || typeof ResizeObserver === 'undefined') return () => undefined;
-  const observer = new ResizeObserver(callback);
-  observer.observe(element);
-  return () => observer.disconnect();
-};
-
-export const createReadingPosition = (list: RefObject<HTMLOListElement | null>): ReadingPosition => {
+export const createReadingPosition = (host: ReadingHost): ReadingPosition => {
   let no = 0;
 
   const subscribe = (onChange: () => void): (() => void) => {
     const update = () => {
-      const next = measure(list.current);
+      const next = measure(host);
       if (next === no) return;
       no = next;
       onChange();
     };
-    window.addEventListener('scroll', update, { passive: true });
-    window.addEventListener('resize', update, { passive: true });
-    let removers: readonly (() => void)[] = [() => window.removeEventListener('scroll', update), () => window.removeEventListener('resize', update), observeResize(list.current, update)];
+    let stops: readonly (() => void)[] = [host.watch(update)];
     update();
     return () => {
-      const closing = removers;
-      removers = [];
-      for (const remove of closing) remove();
+      const closing = stops;
+      stops = [];
+      for (const stop of closing) stop();
     };
   };
 
