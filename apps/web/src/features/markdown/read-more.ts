@@ -1,5 +1,6 @@
 import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
 import type { PostBody } from '@bot-2ch/domain/model';
+import { snapOutOfFence } from '@bot-2ch/domain/ui-spec/fences';
 
 // "Read more" for a post body over the render cap (design spec §7). Mirrors specs/read-more.qnt.
 // A `full` body over the cap is revealed locally; a `truncated` one is pulled with read_post chunks from offset 0
@@ -31,7 +32,7 @@ export type ReadMoreEffect = { readonly kind: 'fetchChunk'; readonly offset: num
 export const initialReadMore = (body: PostBody): ReadMoreState => {
   switch (body.kind) {
     case 'full':
-      return body.markdown.length > MAX_RENDER_CHARS ? { kind: 'collapsed', rest: { kind: 'local', markdown: body.markdown } } : { kind: 'complete', text: body.markdown, focus: 'none' };
+      return body.textChars > MAX_RENDER_CHARS ? { kind: 'collapsed', rest: { kind: 'local', markdown: body.markdown } } : { kind: 'complete', text: body.markdown, focus: 'none' };
     case 'truncated':
       return { kind: 'collapsed', rest: { kind: 'remote' } };
     default: {
@@ -41,11 +42,17 @@ export const initialReadMore = (body: PostBody): ReadMoreState => {
   }
 };
 
+/** The first MAX_RENDER_CHARS code points, with the cut moved past a ui fence it would split. */
+const previewOfFull = (markdown: string): string => {
+  const cut = snapOutOfFence(markdown, MAX_RENDER_CHARS, 'after');
+  return Array.from(markdown).slice(0, cut).join('');
+};
+
 /** What is shown before the reader expands the body. */
 export const previewOf = (body: PostBody): string => {
   switch (body.kind) {
     case 'full':
-      return body.markdown.slice(0, MAX_RENDER_CHARS);
+      return previewOfFull(body.markdown);
     case 'truncated':
       return body.excerpt;
     default: {

@@ -33,6 +33,15 @@ describe('initialReadMore', () => {
     expect(initialReadMore({ kind: 'full', markdown: long, chars: long.length, textChars: long.length })).toEqual({ kind: 'collapsed', rest: { kind: 'local', markdown: long } });
   });
 
+  it('decides by the text length: a long ui fence over a short text stays complete', () => {
+    const markdown = `short\n\n\`\`\`ui\n${'x'.repeat(MAX_RENDER_CHARS * 2)}\n\`\`\`\n`;
+    expect(initialReadMore({ kind: 'full', markdown, chars: markdown.length, textChars: 40 })).toEqual({ kind: 'complete', text: markdown, focus: 'none' });
+  });
+
+  it('collapses a full body whose text is over the cap even if the markdown is not', () => {
+    expect(initialReadMore({ kind: 'full', markdown: 'hi', chars: 2, textChars: MAX_RENDER_CHARS + 1 })).toEqual({ kind: 'collapsed', rest: { kind: 'local', markdown: 'hi' } });
+  });
+
   it('pulls a truncated body from the server', () => {
     expect(initialReadMore({ kind: 'truncated', excerpt: 'ex', chars: 50_000, textChars: 50_000 })).toEqual({ kind: 'collapsed', rest: { kind: 'remote' } });
   });
@@ -43,6 +52,23 @@ describe('previewOf', () => {
     expect(previewOf({ kind: 'full', markdown: 'hi', chars: 2, textChars: 2 })).toBe('hi');
     expect(previewOf({ kind: 'full', markdown: long, chars: long.length, textChars: long.length })).toBe(long.slice(0, MAX_RENDER_CHARS));
     expect(previewOf({ kind: 'truncated', excerpt: 'ex', chars: 50_000, textChars: 50_000 })).toBe('ex');
+  });
+});
+
+describe('previewOf with ui fences', () => {
+  const fence = (size: number): string => `\`\`\`ui\n${'x'.repeat(size)}\n\`\`\`\n`;
+
+  it('keeps a fence that straddles the cap whole', () => {
+    const head = 'a'.repeat(MAX_RENDER_CHARS - 10);
+    const markdown = `${head}\n${fence(500)}tail`;
+    const preview = previewOf({ kind: 'full', markdown, chars: markdown.length, textChars: MAX_RENDER_CHARS + 1 });
+    expect(preview).toBe(`${head}\n${fence(500).trimEnd()}`);
+  });
+
+  it('counts code points, not UTF-16 units', () => {
+    const markdown = '😀'.repeat(MAX_RENDER_CHARS + 5);
+    const preview = previewOf({ kind: 'full', markdown, chars: MAX_RENDER_CHARS + 5, textChars: MAX_RENDER_CHARS + 5 });
+    expect(Array.from(preview)).toHaveLength(MAX_RENDER_CHARS);
   });
 });
 
