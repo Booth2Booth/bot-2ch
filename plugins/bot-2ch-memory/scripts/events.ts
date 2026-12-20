@@ -1,6 +1,6 @@
 import type { Agent } from './config.ts';
 import type { SessionMeta } from './digest.ts';
-import { baseName, isAbsolutePath, within } from './path.ts';
+import { baseName, isAbsolutePath, toSlashes, within } from './path.ts';
 import { redact } from './redact.ts';
 import { fromThrowable } from './result.ts';
 import { fieldOf } from './values.ts';
@@ -78,7 +78,7 @@ const redactedHead = (text: string, limit: number, place: Place): string => trun
 
 /** An edit path as the board shows it: relative to the root, ~/… under home, else only its name. */
 export const displayPath = (path: string, place: Place): string => {
-  if (!isAbsolutePath(path)) return path;
+  if (!isAbsolutePath(path)) return toSlashes(path);
   const inRoot = within(place.root, path) ?? within(place.root, place.realPath(path));
   if (inRoot !== null) return inRoot;
   const inHome = within(homeDirOf(place.home) ?? '', path);

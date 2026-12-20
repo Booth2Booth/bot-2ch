@@ -328,6 +328,11 @@ describe('paths on the board', () => {
     expect(toToolEvents(post('Write', { file_path: 'D:\\other\\y.md' }), place)).toEqual([{ kind: 'edit', path: '…/y.md' }]);
   });
 
+  it('writes a relative Windows path with /', () => {
+    expect(toToolEvents(post('Write', { file_path: 'src\\wired.ts' }))).toEqual([{ kind: 'edit', path: 'src/wired.ts' }]);
+    expect(toToolEvents(post('apply_patch', { input: '*** Update File: src\\a\\b.ts' }))).toEqual([{ kind: 'edit', path: 'src/a/b.ts' }]);
+  });
+
   it('asks the place for the real path only of a path outside the root', () => {
     const asked: string[] = [];
     const realPath = (path: string): string => {

@@ -17,6 +17,9 @@ export const dirName = (path: string): string => {
   return cut === 0 ? path.slice(0, 1) : trimmed.slice(0, cut);
 };
 
+/** The same path written with `/`, as records show it on every platform. */
+export const toSlashes = (path: string): string => path.replaceAll('\\', '/');
+
 export const isAbsolutePath = (path: string): boolean => ABSOLUTE.test(path);
 
 const step = (segments: readonly string[], segment: string): readonly string[] => {

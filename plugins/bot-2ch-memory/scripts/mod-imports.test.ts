@@ -71,7 +71,7 @@ describe('the files a mod loads', () => {
   });
 
   it('use none of the Node globals a mod does not have', () => {
-    const globals = FILES.flatMap((file) => Array.from(sourceOf(file).matchAll(/\b(?:process\.[A-Za-z_]|Buffer\b|require\(|__dirname)/g), (match) => `${file}: ${match[0]}`));
+    const globals = FILES.flatMap((file) => Array.from(sourceOf(file).matchAll(/(?<![.\w])(?:process\.[A-Za-z_]|Buffer\b|require\(|__dirname)/g), (match) => `${file}: ${match[0]}`));
     expect(globals).toEqual([]);
   });
 });

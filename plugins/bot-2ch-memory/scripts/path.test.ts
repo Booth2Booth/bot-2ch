@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { baseName, dirName, isAbsolutePath, joinPath, within } from './path.ts';
+import { baseName, dirName, isAbsolutePath, joinPath, toSlashes, within } from './path.ts';
 
 describe('joinPath', () => {
   it.each([
@@ -46,6 +46,13 @@ describe('dirName', () => {
     ['a', '.'],
   ])('%s → %s', (path, dir) => {
     expect(dirName(path)).toBe(dir);
+  });
+});
+
+describe('toSlashes', () => {
+  it('writes every backslash as /', () => {
+    expect(toSlashes('src\\a\\b.ts')).toBe('src/a/b.ts');
+    expect(toSlashes('src/a.ts')).toBe('src/a.ts');
   });
 });
 
