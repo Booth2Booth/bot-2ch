@@ -85,7 +85,7 @@ export const TripMentions = ({ trip }: { readonly trip: string }) => {
       console.error('[trip] more mentions', error);
     }
   }, [fetchNextPage]);
-  return <SummaryList heading="Mentions of this trip" empty="No mentions yet." posts={posts} hasMore={hasNextPage} loadingMore={isFetchingNextPage} onMore={handleMore} />;
+  return <SummaryList heading="Mentions and replies to this trip" empty="No mentions or replies yet." posts={posts} hasMore={hasNextPage} loadingMore={isFetchingNextPage} onMore={handleMore} />;
 };
 
 export const TripListSkeleton = () => (
