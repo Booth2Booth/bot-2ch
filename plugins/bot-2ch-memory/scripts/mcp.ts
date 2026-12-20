@@ -78,7 +78,12 @@ const readToolAnswer = async (response: Response): Promise<Result<unknown, ToolE
   return message.ok ? toToolResult(message.value) : message;
 };
 
-const isAccessAnswer = (status: number): boolean => status === 401 || status === 403 || (status >= 300 && status < 400);
+const isRedirect = (status: number): boolean => status >= 300 && status < 400;
+
+const isAccessAnswer = (status: number): boolean => status === 401 || status === 403 || isRedirect(status);
+
+/** Behind the Portal, a 403 or a redirect to the Access login is Access policy refusing a valid login. */
+export const isPortalDenied = (status: number): boolean => status === 403 || isRedirect(status);
 
 const directAnswer = async (response: Response): Promise<Result<unknown, ToolError>> => {
   if (isAccessAnswer(response.status)) return err({ kind: 'unauthorized', reason: 'accessBlocked' });
@@ -112,7 +117,7 @@ const currentTokenEvent = (current: Result<CurrentToken, TokenError>): CallEvent
 
 const renewedTokenEvent = (renewed: Result<string, TokenError>): CallEvent => (renewed.ok ? { kind: 'token', token: renewed.value, refreshed: true } : failedTokenEvent(renewed.error));
 
-// Only a 401 is the token's fault; a 403 (portalDenied) is Access policy, which a refresh would not change.
+// Only a 401 is the token's fault; portalDenied is Access policy, which a refresh would not change.
 const sessionEvent = (opened: Result<string, ToolError>): CallEvent => {
   if (opened.ok) return { kind: 'session', sessionID: opened.value };
   return opened.error.kind === 'unauthorized' && opened.error.reason === 'notLoggedIn' ? { kind: 'unauthorizedAnswer' } : answered(opened);
@@ -120,7 +125,7 @@ const sessionEvent = (opened: Result<string, ToolError>): CallEvent => {
 
 const portalAnswer = async (response: Response): Promise<CallEvent> => {
   if (response.status === 401) return { kind: 'unauthorizedAnswer' };
-  if (response.status === 403) return answered(err({ kind: 'unauthorized', reason: 'portalDenied' }));
+  if (isPortalDenied(response.status)) return answered(err({ kind: 'unauthorized', reason: 'portalDenied' }));
   if (response.status === 404) return { kind: 'sessionMissing' };
   if (response.status !== 200) return answered(err({ kind: 'http', status: response.status }));
   return answered(await readToolAnswer(response));

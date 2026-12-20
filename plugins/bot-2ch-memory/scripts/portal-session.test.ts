@@ -158,14 +158,21 @@ describe('openSession', () => {
     expect(seen[0]?.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it('reads a 3xx as an http error', async () => {
-    expect(await open(fakeFetch([new Response(null, { status: 302, headers: { location: 'https://elsewhere.example.com/' } })]).fetchFn)).toEqual(err({ kind: 'http', status: 302 }));
+  it.each([300, 302, 399])('reads a %i to initialize as portalDenied (Access sends a refused user to its login)', async (code) => {
+    expect(await open(fakeFetch([new Response(null, { status: code, headers: { location: 'https://example.cloudflareaccess.com/' } })]).fetchFn)).toEqual(
+      err({ kind: 'unauthorized', reason: 'portalDenied' }),
+    );
   });
 
-  it('accepts any 2xx on the initialized notification and refuses 300', async () => {
+  it('reads a 400 to initialize as an http error', async () => {
+    expect(await open(fakeFetch([new Response(null, { status: 400 })]).fetchFn)).toEqual(err({ kind: 'http', status: 400 }));
+  });
+
+  it('accepts any 2xx on the initialized notification and reads a 3xx there as portalDenied', async () => {
     expect(await open(fakeFetch([initResponse('s'), new Response(null, { status: 200 })]).fetchFn)).toEqual(ok('s'));
     expect(await open(fakeFetch([initResponse('s'), new Response(null, { status: 299 })]).fetchFn)).toEqual(ok('s'));
-    expect(await open(fakeFetch([initResponse('s'), new Response(null, { status: 300 })]).fetchFn)).toEqual(err({ kind: 'http', status: 300 }));
+    expect(await open(fakeFetch([initResponse('s'), new Response(null, { status: 300 })]).fetchFn)).toEqual(err({ kind: 'unauthorized', reason: 'portalDenied' }));
+    expect(await open(fakeFetch([initResponse('s'), new Response(null, { status: 399 })]).fetchFn)).toEqual(err({ kind: 'unauthorized', reason: 'portalDenied' }));
   });
 
   it('is a network error when the initialize body cannot be read', async () => {

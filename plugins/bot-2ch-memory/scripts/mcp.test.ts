@@ -421,9 +421,25 @@ describe('createPortalClient', () => {
     expect(toolCalls(portal)).toHaveLength(0);
   });
 
-  it.each([302, 500])('reads a Portal %i as an http error, without following it', async (code) => {
+  it.each([300, 302, 399])('reads a Portal %i to tools/call as portalDenied, without following it or a refresh', async (code) => {
     const { portal, clientOf } = await setupPortal();
-    portal.answerNext('tools/call', status(code, { location: 'https://elsewhere.example.com/' }));
+    portal.answerNext('tools/call', status(code, { location: 'https://example.cloudflareaccess.com/cdn-cgi/access/login' }));
+    expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'unauthorized', reason: 'portalDenied' } });
+    expect(refreshes(portal)).toBe(0);
+    expect(toolCalls(portal)).toHaveLength(1);
+  });
+
+  it.each(['initialize', 'notifications/initialized'] as const)('reads a Portal 302 to %s as portalDenied, without a refresh', async (method) => {
+    const { portal, clientOf } = await setupPortal();
+    portal.answerNext(method, status(302, { location: 'https://example.cloudflareaccess.com/cdn-cgi/access/login' }));
+    expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'unauthorized', reason: 'portalDenied' } });
+    expect(refreshes(portal)).toBe(0);
+    expect(toolCalls(portal)).toHaveLength(0);
+  });
+
+  it.each([299, 400, 500])('reads a Portal %i to tools/call as an http error', async (code) => {
+    const { portal, clientOf } = await setupPortal();
+    portal.answerNext('tools/call', status(code));
     expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'http', status: code } });
     expect(toolCalls(portal)).toHaveLength(1);
   });
@@ -524,6 +540,7 @@ describe('createPortalClient', () => {
       ...(await run((portal) => portal.answerTool(() => ({ isError: true, value: { code: 'X' } })))),
       ...(await run((portal) => portal.answerNext('tools/call', status(500)))),
       ...(await run((portal) => portal.answerNext('tools/call', status(403)))),
+      ...(await run((portal) => portal.answerNext('tools/call', status(302, { location: 'https://example.cloudflareaccess.com/' })))),
       ...(await run((portal) => portal.answerNext('initialize', new Response('{', { status: 200, headers: { 'mcp-session-id': 's' } })))),
       ...(await run((portal) => portal.rejectToken(portal.oauth.issued()[0]?.accessToken ?? ''))),
       ...(await run((portal) => portal.delayAnswers(100), 30)),

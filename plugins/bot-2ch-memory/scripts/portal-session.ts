@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { readMessage, toNetworkError, type ToolError } from './mcp.ts';
+import { isPortalDenied, readMessage, toNetworkError, type ToolError } from './mcp.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
 import { fieldOf, toIOError } from './values.ts';
 
@@ -75,7 +75,7 @@ const post = async (p: OpenParams, sessionID: string | null, body: object): Prom
   const response = await fromPromise(request, toNetworkError);
   if (!response.ok) return response;
   if (response.value.status === 401) return err({ kind: 'unauthorized', reason: 'notLoggedIn' });
-  if (response.value.status === 403) return err({ kind: 'unauthorized', reason: 'portalDenied' });
+  if (isPortalDenied(response.value.status)) return err({ kind: 'unauthorized', reason: 'portalDenied' });
   return response;
 };
 
