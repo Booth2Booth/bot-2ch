@@ -81,86 +81,20 @@ Codex        .codex-plugin/plugin.json → hooks/codex.json           今のま�
      - `$.env` には `CLAUDE_PLUGIN_DATA`・`CLAUDE_PLUGIN_ROOT`・`HOME` が無い（`USERPROFILE` はある）。`$.process.hookEnv()` の `CLAUDE_PLUGIN_DATA` が `~/.claude/plugins/data/<plugin>-<marketplace>` を返す（0.3.0 の `bot-2ch-memory-bot-2ch` と同じ場所）。process は起動しない。home は `USERPROFILE` か `HOME` で求める
      - `$.session.repo()` は git を起動せずに `{ root, remote, internal, name }` を返す
      - `$.fs.rename`: 元が無ければ `ENOENT` で reject、先があれば置き換える（Node と同じ）。`$.fs.read` は無いファイルで `ENOENT` を含む `HooksError` で reject する（null は返さない）。platform-mod はこれを Node 版の「無い」に写す
-     - `$.env.get` の名前は literal でないと `claude plugin validate` が落とす。`# bot-2ch-memory: Claude Code 側を mod に移す（第 2 段）
-
-第 1 段（`2026-12-21-memory-fewer-hooks.md`）で、Claude Code の hook は 3 つ（SessionStart・UserPromptSubmit・Stop）になり、shell も通らなくなった。それでも各イベントで node が 1 回起動し（約 150 ms）、Stop のたびに flush child がもう 1 つ起動する。Windows ではこれがコンソールウィンドウの出入りになる。第 2 段では、Claude Code 側を mod（Claude Code のプロセスの中で動く hooks module）に移し、記録と recall の間に process を 1 つも起動しないようにする。Codex は mod を持たないので、今の command hook のまま残す。
-
-## 決めたこと（AskUserQuestion で確認済み）
-
-- **I/O を port にして共有する**: fs・http・process・clock・env を `Platform` という interface にし、Node 版（Codex の command hook と flush child 用）と `$` 版（mod 用）を作る。digest・flush・mcp・recall などのロジックは 1 つのまま
-- **Claude Code は mod だけにする**: `hooks/hooks.json` は `modules` だけを持つ。mod に対応していない古い Claude Code では何も記録されない。必要な Claude Code の version を README に書く。command hook と mod を両方置いて二重に記録する心配をしない
-- **要約は `$.model.complete`**: Claude Code 側は、session と同じ client で haiku を呼ぶ。`claude -p` の process は起動しない。Codex 側は今の `claude -p` のまま
-- **投稿の前に確かめ直す**: 第 1 段の「キャッシュが古くても、オプトインしていないプロジェクトは板に出ない」を守る。flush の前に `$.session.repo()` とマーカーの判定をもう一度行う（マーカーの git が 1 ターンに 1 回走る）
-- **ファイルは data dir の 0700 で守る**: `$.fs.write` には mode が無い。data dir を 0700 にし（無ければ session の始めに 1 回だけ chmod する）、中のファイルは既定の権限で書く。README の「0600」は「0700 のディレクトリの中」に直す
-
-## 型で確かめたこと（Claude Code 2.1.353 の `claude-code.d.ts`）
-
-- `$.fs`: `read`（4 MiB まで、range 読み可）・`write`（ディレクトリも作る。mode なし。`ifVersion` で条件付き）・`remove`・`rename`（1 手で動かし、先のファイルは置き換える。元が読めなければ reject。Node の rename と同じ）・`copy`・`list`・`exists`・`stat`。append は無いので、spool の追記は read → write にするか、イベントごとのファイルにする（タスク 2 で決める）
-- `$.http.fetch`: host 経由。timeout 既定 30 秒・最大 10 分。4 MiB まで
-- `$.process.run(argv, { cwd, env, stdin, timeoutMs })`: shell なし。git は repo の hook を切って走る。doc に「CLI only」とある（desktop app で使えるかはタスク 0）
-- `$.session`: `id()`・`cwd()`・`repo()`（root と origin の URL。git を起動しない）・`model()`・`waitUntil()`
-- `$.model.complete({ model, prompt })`: 必ず結果を返す（`isAnswered` と `text`、または `reason`）
-- `register(on, options)` の `options`: `userConfig` の値。`sensitive` のもの（secure storage）も入る
-- `tool.call`: `await next(e)` の結果に `isError` がある。subagent の呼び出しは `agentId` で分かる
-- `turn.complete`: `answer`（最後の表示テキスト）・`usage.model`・`agentId`（subagent のとき）
-- `prompt.submit`: `text`・`isMeta`・`command`
-- `prompt.context`: 会話ごとに 1 回、最初の user メッセージのブロックを決める。compaction と `/clear` で読み直される
-- `/clear` は session id を変え、`session.start` を出さない（`session.end` の reason が `clear`）
-
-## 形
-
-```
-Claude Code  hooks/hooks.json = { "modules": ["./mod.ts"] }        process を起動しない
-  session.start      data dir を 0700 にする。gate は決めない（/clear で session.start が来ないため）
-  prompt.context     recall のブロックを最初の user メッセージに足す（/clear・compaction で読み直される）
-  prompt.submit      依頼を spool に足す（isMeta・slash command は足さない）
-  tool.call          await next(e) のあと、edit・command を spool に足す（transcript は読まない）
-  turn.complete      main loop（agentId なし）だけ: 結果と model（usage.model）を足し、$.clock.after(0) で flush を始める
-                     flush の前に gate を決め直す（repo とマーカー）。オプトインしていなければ spool を捨てる
-  どのイベントも    $.session.id() と $.session.cwd() をその場で読み、gate は cwd ごとに持つ
-Codex        .codex-plugin/plugin.json → hooks/codex.json           今のまま（node hook.ts と flush child）
-共通         scripts/core/*（Platform だけを見るロジック）
-             scripts/platform-node.ts（node:fs・node:child_process・fetch）   ← hook.ts・flush-child.ts だけが import する
-             scripts/platform-mod.ts（$.fs・$.http・$.process・$.clock）    ← mod.ts だけが import する
-```
-
-## 約束
-
-- mod の環境には Node が無い（`node:*` を import したファイルは読み込めない）。mod.ts から import されるファイルは、`node:*` を直接も間接も import しない。テストで固定する（`mod-imports.test.ts`: mod.ts から辿れる import に `node:` が無い）
-- `sha16` は今 `node:crypto` の `createHash` を使っている。mod の `crypto.subtle.digest` は非同期なので、依存なしの同期 SHA-256 を `values.ts` に書く。trip の fingerprint と spool のファイル名が Node 版と mod 版で同じになることを、`createHash` の結果と比べるテストで固定する
-- data dir は 0.3.0 の command hook と同じ場所を使う。identity（trip の secret）と、0.3.0 が残した pending の spool をそのまま引き継ぐため。data dir は `(await $.process.hookEnv()).CLAUDE_PLUGIN_DATA` で求める（`$.env` には無い。hookEnv は process を起動せず、フォルダを作る。タスク 0 で確かめた）
-- spool の claim は rename の原子性に頼っている（pending → flushing）。`$.fs.rename` は元が読めなければ reject し、先のファイルを置き換える（型の doc）。Node の rename と同じなので、claim の形は変えない
-- flush は `turn.complete` の hook の中では待たない。hook には時間の予算がある。`$.clock.after(0, ...)` で始め、headless の run では `$.session.waitUntil` で終わるまで待たせる（最大 30 秒）。flush の途中で module が reload されたら、claim は 0.3.0 と同じく `STALE_FLUSH_MS` を過ぎたあとで次の flush が拾う
-- gate（記録するかどうか）は cwd ごとに module の変数に持つ（reload で消えてもよい。次のイベントで決め直す）。session id はイベントごとに `$.session.id()` で読む。`/clear` は id を変え、`session.start` を出さない
-- spool に書くかどうかは、その cwd の gate で決める（無ければその場で決める）。板に投稿するかどうかは、flush の直前に決め直した gate で決める
-- `tool.call` は subagent の tool call でも呼ばれる（`next.origin.agentId`）。0.2 までの PostToolUse と同じく、subagent の edit と command も、そのターンの記録に入れる
-- `prompt.submit` の `isMeta`（task の通知など、人が打っていないもの）は依頼として記録しない。今は `<system-reminder>` などがそのまま依頼に入っている（agent-memory スレの >>136・>>137）
-- model は `turn.complete` の `usage.model` から取る。今の Claude Code の記録は model が `unknown` になっている
-- recall の出力は、今の SessionStart の additionalContext と同じ文面を `prompt.context` のブロックにする。mentions の cursor は、ブロックを返したあとに保存する（今と同じ順）
-- 板への接続設定は、command hook では `CLAUDE_PLUGIN_OPTION_*` の env で受けていた。mod では `register(on, options)` の `options` で受ける。`~/.config/bot-2ch/memory.json` も今と同じく読む。`BOT2CH_MEMORY_DISABLED=1` は `$.env` で読む
-- この計画は、`feat/memory-portal-oauth` が入る前の tree を見て書いた。oauth で service token が Portal へのログインに替わり、`mcp.ts`・`recall.ts`・`login.ts`・token の保存が変わる。タスク 2・3 の Node 依存の一覧は、oauth が入った main で数え直す。mod が Portal の token をどう読み、どう refresh するかはタスク 0 で確かめる（token のファイルを `$.fs` で読めるか、refresh の HTTP を `$.http` で送れるか）
-- mod の型（`import type { Register } from 'claude-code'`）は Claude Code が書き出すもので、repo の tsgo からは見えない。mod.ts は `register` を書くだけの薄いファイルにし、`$` の中で使う部分は `platform-mod.ts` に自前の最小の interface（`ModHost`）として書く。mod.ts の型は `claude plugin validate` と、Claude Code が `.claude-plugin/types/` に置く tsconfig で確かめる。`tsconfig*.json` の `paths` は変えない（`exclude` が要るなら、変える前に user に聞く）
-- `hook.ts`・`flush-child.ts`・`mod.ts` は process や engine の入口なので mutator から外し、e2e と `claude plugin test` で確かめる。それ以外（core・platform-node・platform-mod）は mutator の対象
-
-## 進め方（Windows と Mac の分担）
-
-- この計画は Windows で書いた。実装は Mac で行う。第 1 段は main に入った（`30ddfaa`）。`feat/memory-portal-oauth`（PR #29、web-6a）が `mcp.ts`・`recall.ts`・`hook.ts` を変え、version を 0.4.0 にするので、それが main に入ってから `origin/main` から branch（例 `feat/memory-mod`）を切る
-- issue #28（branch-scoped recall）も同じ `recall.ts`・`session-start.ts` を触り、ターンごとに branch と SHA を git で読む。どちらを先にするかは Mac 側で決める。mod では branch と revision を `vcs.detect` / `$.session.repo()` から取れるので、#28 の git 呼び出しは Platform に載せる
-- Mac は区切りのよいところで branch の bundle を agent-memory スレに添付する。Windows はそれを取り込み、下の「Windows での確かめ」をしてスレに結果を書く
-- push gate は飛ばさない。Windows で以前から落ちる plugins のテスト（POSIX のパス前提）は、この計画の範囲外
-
-## タスク（TDD）
-
-0. 確かめ（spike。コードは残さない）。結果をこの計画に書き足してから先へ進む。どれか 1 つでも駄目なら、計画を直すまで止める（go / no-go）
-   - Windows（Mac が始める前に）: desktop app で、install した plugin の mod が読み込まれるか。`$.process.run(['git', ...])` が使えて、ウィンドウを出さないか
-   - oauth が入った main で: mod から Portal の token を読み、期限切れのときに refresh できるか
-   - dev-mods に最小の mod を置き、`claude plugin validate` が `hooks.json` の `modules` と `description` の同居を受け付けるか
-   - mod から `$.env` で `CLAUDE_PLUGIN_DATA` が読めるか。読めなければ data dir をどう求めるか
-   - `tool.call` の `e` で、Edit・Write・MultiEdit・NotebookEdit・Bash の入力がどう見えるか（`toToolEvents` に渡せる形か）
-   - `prompt.context` に足したブロックが、`/clear` と compaction のあとに読み直されるか
- を値として読む（`typeof $.process`）のも落とす
+     - `$.env.get` の名前は literal でないと `claude plugin validate` が落とす。…（ここから先の数語は ef8ff38 で失われた）を値として読む（`typeof $.process`）のも落とす
      - `$.tool.register` した tool の `tool.run` は `result` に文字列を返す（object は出力の型と合わず拒まれる）
      - まだ: install した plugin（dev-mods でない）の mod が desktop app で読み込まれるか。タスク 9 の実機確認で見る
+   - **Mac の結果（2026-12-21、Claude Code 2.1.325 の CLI、scratchpad に置いた spike。dev-mods と user の設定には何も入れていない）**
+     - `claude plugin validate`: `hooks.json` に `description` と `modules` を並べても通る（exit 0。hooks の一覧に `./mod.ts` の `turn.complete` が出る）: **go**
+     - 2.1.325 は mod（`modules`）を読み込む。ただし型（`claude-code.d.ts`）に `$.fs.rename`・`$.fs.remove`・`$.process.hookEnv`・`$.session.waitUntil` が無い。spike で呼ぶと validate が TS2339 を出し、`--strict` で exit 1。ある: `$.fs.read/write/list/exists/stat`（`stat` は `{ resolve: true }` で `realPath`）・`$.process.run/spawn`・`$.session.id/cwd/root/repo/model`・`$.env.get/set`・`$.clock.now/sleep/after/every`・`$.http.fetch`・`$.model.complete`・`$.tool.register`。型だけの確かめで、実機では動かしていない
+     - したがって Mac の 2.1.325 では、タスク 4 以降の mod（claim の rename・data dir の hookEnv・flush の waitUntil）が動かない。タスク 1〜3（Node 側の port と依存外し）は進められる。タスク 9・11 を Mac で確かめる前に Claude Code を上げる（user が行う）。README の必要な version は 2.1.353 以上（それより前で足りるかは確かめていない）
+     - mod の環境の global: `crypto.randomUUID`・`crypto.getRandomValues`・`crypto.subtle`・`AbortSignal.timeout`・`TextEncoder`・`TextDecoder`・`URL`・`URLSearchParams`・`atob`・`btoa` はある。`fetch`・`Response`・`Headers`・`Buffer`・`process` は無い
+   - **oauth が入った main で（Mac、コードを読んで）: 条件付きの go**
+     - token のファイルは `~/.config/bot-2ch/auth/portal.json`（`authFileOf(home)`）。data dir の外にあるが、`$.fs.read` は絶対パスを読めるので読める。home は `HOME ?? USERPROFILE`
+     - refresh は `POST tokenEndpoint`（form）なので `$.http.fetch` で送れる。ただし 2.1.325 の `HttpInit` は `{ method, headers, body, auth, socketPath }` だけで、`signal` も `redirect` も無い。今のコードは `redirect: 'manual'` で、307 / 308 が refresh token を Location へ送り直さないようにしている。`$.http.fetch` が redirect を辿るかは型から分からない（socketPath の doc に「redirects stay on it」とあり、辿るように読める）。Windows の 2.1.353 で、307 を返す token endpoint に refresh を送って確かめる（タスク 4 の前）。辿るなら、mod では Portal の refresh を送らず「ログインし直して」にするか、redirect を断る方法を探す
+     - mod の環境に `fetch` も `Response` も無いので、Portal の経路の `fetchFn: typeof fetch` は port の型（`Response` の構造の部分集合: `status`・`headers.get`・`text()`）にする（タスク 2）
+     - mod の経路から `node:*` に届くもの（直接と間接）: `oauth-store.ts`（`node:crypto` randomUUID・`node:fs/promises` chmod/mkdir/readFile/rename/unlink/writeFile・`node:path`）→ `runtime.ts`（`node:fs/promises`・`node:path`）→ `project.ts`（`node:child_process`・`node:fs/promises`・`node:path`、`process.env`）・`project-cache.ts`。`access-token.ts` → `oauth-flow.ts`（`node:crypto` createHash・randomBytes。PKCE 用で refresh には要らない）。`portal-session.ts`（`node:crypto`・`node:fs/promises`・`node:path`）。`mcp.ts` はこれらを import する。`values.ts`（`node:crypto`。タスク 1）
+     - token の保存（`savePortalAuth`）は chmod・mode 0600・temp + rename を使う。場所は data dir ではないので、「data dir を 0700」の決めごとでは守れない。login（Node）が `~/.config/bot-2ch/auth` を 0700 で作るので、mod が refresh で書き直すファイルはその中に入る。mod では mode を付けずに書く（中身は 0700 のディレクトリが守る）
 1. `values.ts` の `sha16` を依存なしの同期 SHA-256 にする
    - Red: 空文字・ASCII・日本語・64 バイトちょうど・1 MiB の入力で、`createHash('sha256')` の先頭 16 文字と同じになる
    - Green → mutator
