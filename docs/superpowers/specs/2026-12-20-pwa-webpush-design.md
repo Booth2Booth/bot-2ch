@@ -114,7 +114,8 @@ printf '%s' 'mailto:<連絡先>' | pnpm exec cf workers secrets update VAPID_SUB
 
 - すべて `accessAuth` の内側。principal が無い要求は 401
 - endpoint は https で、ホストが既知の push service のときだけ受け付ける（判断: SSRF を防ぐ）: `fcm.googleapis.com`、`updates.push.services.mozilla.com`、`push.services.mozilla.com`、`web.push.apple.com`、`*.push.apple.com`、`*.notify.windows.com`
-- `p256dh` は 65 バイト（0x04 で始まる）、`auth` は 16 バイトであることを確かめる
+- `p256dh` は 65 バイトで、先頭の 1 バイトが 0x04 であること（packages/domain の schema。base64url の 1 文字目だけを見ると 0x04〜0x07 を区別できないので、先頭のバイトを復号して比べる）、`auth` は 16 バイトであることを確かめる
+- そのうえで、保存の前に WebCrypto で `p256dh` を ECDH P-256 の公開鍵として import する。曲線の上に無い点は import が失敗するので、`VALIDATION_FAILED`（400、`keys.p256dh`）で断る（review の指摘。暗号化のたびに失敗する購読を残さないため。node と workerd の両方で、曲線の外の点が拒まれることをテストで確かめている）
 
 ## 9. ブラウザ
 

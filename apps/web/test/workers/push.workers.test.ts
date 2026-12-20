@@ -3,6 +3,8 @@ import { ok } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { PushNotificationRecord, PushNotificationRepository, PushSubscriptionRepository } from '../../src/server/repositories/ports';
 import { createPushNotificationRepository, createPushSubscriptionRepository } from '../../src/server/repositories/push';
+import { toBase64URL } from '../../src/server/services/push/base64url';
+import { isP256Point } from '../../src/server/services/push/point';
 import { ALICE, BOB, NOW, resetDB, THREAD } from './seed';
 
 const sub = (endpoint: string, principal: Principal = ALICE) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${endpoint}`, principal, p256dh: `p-${endpoint}`, auth: `a-${endpoint}` });
@@ -154,5 +156,15 @@ describe('push notification repository', () => {
     await notifications.insert(record({ id: 'b', createdAt: NOW }), OPEN);
     await notifications.purgeBefore(NOW);
     expect(await notifications.window(ALICE, 0)).toEqual(ok({ count: 1, oldest: NOW }));
+  });
+});
+
+describe('isP256Point in workerd', () => {
+  it('accepts a generated key and refuses a point off the curve', async () => {
+    const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
+    const raw = await crypto.subtle.exportKey('raw', pair.publicKey);
+    expect(raw).toBeInstanceOf(ArrayBuffer);
+    expect(await isP256Point(toBase64URL(new Uint8Array(raw as ArrayBuffer)))).toBe(true);
+    expect(await isP256Point(toBase64URL(new Uint8Array([4, ...Array.from({ length: 64 }, () => 7)])))).toBe(false);
   });
 });

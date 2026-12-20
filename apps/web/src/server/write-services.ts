@@ -34,6 +34,7 @@ import { createPushService } from './services/push';
 import type { PushServiceDeps } from './services/push';
 import { deliverNotification } from './services/push/deliver';
 import { pushKeysOf, pushSecretsOf } from './services/push/keys';
+import { isP256Point } from './services/push/point';
 import { createTripHMAC } from './services/post/content';
 import { createSearchService } from './services/search';
 import { createSocialService } from './services/social';
@@ -81,6 +82,7 @@ const makePushService = (env: Env, db: ReturnType<typeof makeRepositories>['db']
     deliver: deliverNotification,
     // oxlint-disable-next-line no-console -- the delivery summary is an info line for Workers Logs, not a warning
     log: (entry) => console.log(JSON.stringify(entry)),
+    isCurvePoint: isP256Point,
   });
 
 /**

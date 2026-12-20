@@ -11,8 +11,13 @@ const base64urlBytes = (bytes: number) =>
     .regex(BASE64URL, 'must be unpadded base64url')
     .refine((text) => decodedLength(text) === bytes, `must encode ${bytes} bytes`);
 
-/** An uncompressed P-256 point starts with 0x04, which base64url spells as "B" in its first character. */
-const p256dhSchema = base64urlBytes(65).refine((text) => text.startsWith('B'), 'must be an uncompressed P-256 point');
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+/** The first decoded byte: 6 bits from the first character and the top 2 bits of the second. */
+const firstByte = (text: string): number => (ALPHABET.indexOf(text.charAt(0)) << 2) | (ALPHABET.indexOf(text.charAt(1)) >> 4);
+
+/** An uncompressed P-256 point: 65 bytes starting with 0x04. Whether it lies on the curve is checked with WebCrypto at subscribe time. */
+const p256dhSchema = base64urlBytes(65).refine((text) => firstByte(text) === 0x04, 'must be an uncompressed P-256 point');
 
 /** PushSubscription.toJSON() (expirationTime is ignored). */
 export const pushSubscriptionSchema = z.object({

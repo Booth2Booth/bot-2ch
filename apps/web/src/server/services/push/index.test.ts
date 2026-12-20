@@ -1,4 +1,13 @@
-import { NotificationKeyInUseError, PostNotFoundError, PushEndpointTakenError, PushSubscriptionLimitError, PushUnavailableError, RateLimitedError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
+import {
+  NotificationKeyInUseError,
+  PostNotFoundError,
+  ValidationError,
+  PushEndpointTakenError,
+  PushSubscriptionLimitError,
+  PushUnavailableError,
+  RateLimitedError,
+  ThreadNotFoundError,
+} from '@bot-2ch/domain/errors';
 import type { EpochMillis, ThreadID } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
@@ -49,6 +58,7 @@ const setup = ({ keys }: { readonly keys?: typeof KEYS } = { keys: KEYS }) => {
     send: vi.fn<(request: Request) => Promise<Response>>(),
     deliver,
     log,
+    isCurvePoint: vi.fn<(p256dh: string) => Promise<boolean>>(async () => true),
   };
   return { deps, service: createPushService(deps), settle: async () => Promise.allSettled(deferred) };
 };
@@ -74,6 +84,16 @@ describe('subscribe / unsubscribe', () => {
     const { deps, service } = setup();
     deps.subscriptions.upsert.mockReturnValue(okAsync('taken'));
     expect(await service.subscribe(ALICE, { endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: { p256dh: 'P', auth: 'A' } })).toEqual(err(new PushEndpointTakenError()));
+  });
+
+  it('refuses a p256dh that is not a point on P-256 before storing anything', async () => {
+    const { deps, service } = setup();
+    deps.isCurvePoint.mockResolvedValue(false);
+    expect(await service.subscribe(ALICE, { endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: { p256dh: 'P', auth: 'A' } })).toEqual(
+      err(new ValidationError([{ path: 'keys.p256dh', message: 'must be a point on the P-256 curve' }])),
+    );
+    expect(deps.isCurvePoint).toHaveBeenCalledWith('P');
+    expect(deps.subscriptions.upsert).not.toHaveBeenCalled();
   });
 
   it('refuses a new browser once the principal holds the cap', async () => {

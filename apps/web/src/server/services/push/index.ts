@@ -1,11 +1,11 @@
 import { MAX_PUSH_RECIPIENTS, MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
-import { NotificationKeyInUseError, PostNotFoundError, PushEndpointTakenError, PushSubscriptionLimitError, PushUnavailableError, RateLimitedError } from '@bot-2ch/domain/errors';
+import { NotificationKeyInUseError, PostNotFoundError, ValidationError, PushEndpointTakenError, PushSubscriptionLimitError, PushUnavailableError, RateLimitedError } from '@bot-2ch/domain/errors';
 import type { PostNo, Principal, ThreadID, EpochMillis } from '@bot-2ch/domain/model';
 import { notificationPayload, notificationURL } from '@bot-2ch/domain/push/delivery';
 import { NOTIFY_LIMITS, notifyAllowance } from '@bot-2ch/domain/push/notify';
 import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
-import { err, errAsync, ok, okAsync } from 'neverthrow';
-import type { Result, ResultAsync } from 'neverthrow';
+import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
+import type { Result } from 'neverthrow';
 import type { PostRepository, PushNotificationRecord, PushNotificationRepository, PushSubscriptionRepository, ThreadRepository } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
 import type { NotifyError, NotifyOutcome, PushService } from '../types';
@@ -41,6 +41,8 @@ export type PushServiceDeps = {
   readonly send: PushSender;
   readonly deliver: (deps: DeliveryDeps, delivery: Delivery) => Promise<DeliverySummary>;
   readonly log: (entry: PushLogEntry) => void;
+  /** Never rejects: false for a p256dh that is not a P-256 public key. */
+  readonly isCurvePoint: (p256dh: string) => Promise<boolean>;
 };
 
 export type NotifyHumansInput = {
@@ -127,6 +129,12 @@ const send = (deps: PushServiceDeps, keys: PushKeys, principal: Principal, input
     }),
   );
 
+/** The schema checks the shape; a point off the curve would fail every encryption, so it is refused before it is stored. */
+const onCurve = (deps: PushServiceDeps, p256dh: string): ResultAsync<void, ValidationError> =>
+  ResultAsync.fromSafePromise(deps.isCurvePoint(p256dh)).andThen((valid) =>
+    valid ? okAsync(undefined) : errAsync(new ValidationError([{ path: 'keys.p256dh', message: 'must be a point on the P-256 curve' }])),
+  );
+
 const subscribed = (outcome: 'stored' | 'taken' | 'limited'): ResultAsync<void, PushEndpointTakenError | PushSubscriptionLimitError> => {
   switch (outcome) {
     case 'stored':
@@ -145,9 +153,11 @@ const subscribed = (outcome: 'stored' | 'taken' | 'limited'): ResultAsync<void, 
 export const createPushService = (deps: PushServiceDeps): PushService => ({
   publicKey: () => requireKeys(deps.keys).map((keys) => keys.publicKey),
   subscribe: (principal, subscription: PushSubscriptionInput) =>
-    deps.subscriptions
-      .upsert({ endpoint: subscription.endpoint, principal, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth }, deps.now(), MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL)
-      .andThen(subscribed),
+    onCurve(deps, subscription.keys.p256dh).andThen(() =>
+      deps.subscriptions
+        .upsert({ endpoint: subscription.endpoint, principal, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth }, deps.now(), MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL)
+        .andThen(subscribed),
+    ),
   unsubscribe: (principal, endpoint) => deps.subscriptions.remove(principal, endpoint).map(() => undefined),
   notify: (principal, input) => notify(deps, principal, input),
   purgeLog: (now) => deps.notifications.purgeBefore(now - LOG_RETENTION_MS),
