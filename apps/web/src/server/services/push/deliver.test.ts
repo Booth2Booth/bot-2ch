@@ -232,6 +232,18 @@ describe('deliverNotification signing and redirects', () => {
     expect(subscriptions.markFailed).toHaveBeenCalledWith(target.endpoint, 5);
   });
 
+  it('counts only the row with an unparseable endpoint as failed, and still delivers to the rest', async () => {
+    const keys = await vapidKeys();
+    const good = await recipient('ok');
+    const bad = { ...(await recipient('bad')), endpoint: 'not a url' };
+    const send = vi.fn<(request: Request) => Promise<Response>>(async () => new Response(null, { status: 201 }));
+    const subscriptions = fakeSubscriptions();
+
+    expect(await deliverNotification({ keys, subscriptions, send, now: () => NOW }, { payload: '{}', topic: 'N1', recipients: [bad, good] })).toEqual({ delivered: 1, gone: 0, failed: 1 });
+    expect(send).toHaveBeenCalledOnce();
+    expect(subscriptions.markFailed).toHaveBeenCalledWith('not a url', 5);
+  });
+
   it('counts every recipient of a push service as failed when its token cannot be signed', async () => {
     const keys = { ...(await vapidKeys()), privateKey: 'AAAA' };
     const target = await recipient('a');

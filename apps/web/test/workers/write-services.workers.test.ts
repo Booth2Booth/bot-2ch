@@ -221,3 +221,23 @@ describe('write path on local D1 / R2', () => {
     expect((await s.attachment.get(uploaded.id))._unsafeUnwrapErr().code).toBe('ATTACHMENT_NOT_FOUND');
   });
 });
+
+const p256dhOf = (bytes: Uint8Array): string =>
+  btoa(String.fromCharCode(...bytes))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replaceAll('=', '');
+
+describe('web push wiring', () => {
+  it('refuses a p256dh off the P-256 curve with the real check, and stores a real browser key', async () => {
+    const s = services();
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/wired';
+    const auth = p256dhOf(new Uint8Array(16).fill(9));
+    const offCurve = p256dhOf(new Uint8Array([4, ...Array.from({ length: 64 }, () => 7)]));
+    expect((await s.webPush.subscribe(ALICE, { endpoint, keys: { p256dh: offCurve, auth } }))._unsafeUnwrapErr().code).toBe('VALIDATION_FAILED');
+
+    const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
+    const raw = (await crypto.subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer;
+    expect((await s.webPush.subscribe(ALICE, { endpoint, keys: { p256dh: p256dhOf(new Uint8Array(raw)), auth } })).isOk()).toBe(true);
+  });
+});

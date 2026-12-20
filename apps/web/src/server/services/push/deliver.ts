@@ -31,20 +31,24 @@ const TTL_SECONDS = 86_400;
 /** The VAPID Authorization of each push service origin (the JWT's `aud`), signed once per delivery run. */
 type Authorizations = ReadonlyMap<string, ResultAsync<string, null>>;
 
-const originOf = (endpoint: string): string => new URL(endpoint).origin;
+/** null for a stored endpoint that does not parse: only that row fails, the run goes on. */
+const originOf = (endpoint: string): string | null => (URL.canParse(endpoint) ? new URL(endpoint).origin : null);
 
 /** Why a push failed does not matter here: every failure counts the same. */
 const noReason = (): null => null;
 
 const signOrigins = (deps: DeliveryDeps, recipients: readonly PushSubscriptionRow[]): Authorizations => {
   const now = deps.now();
-  const origins = [...new Set(recipients.map((target) => originOf(target.endpoint)))];
+  const origins = [...new Set(recipients.flatMap((target) => originOf(target.endpoint) ?? []))];
   const sign = (origin: string) =>
     ResultAsync.fromPromise(vapidAuthorization({ endpoint: origin, subject: deps.keys.subject, publicKey: deps.keys.publicKey, privateKey: deps.keys.privateKey, now }), noReason);
   return new Map(origins.map((origin) => [origin, sign(origin)] as const));
 };
 
-const authorizationFor = (authorizations: Authorizations, endpoint: string): ResultAsync<string, null> => authorizations.get(originOf(endpoint)) ?? errAsync(null);
+const authorizationFor = (authorizations: Authorizations, endpoint: string): ResultAsync<string, null> => {
+  const origin = originOf(endpoint);
+  return (origin === null ? undefined : authorizations.get(origin)) ?? errAsync(null);
+};
 
 /** `redirect: 'manual'`: a push service never redirects (RFC 8030), so a 3xx is a failure and its Location is not followed. */
 const pushRequest = async (delivery: Delivery, authorization: string, target: PushSubscriptionRow): Promise<Request> => {
