@@ -288,6 +288,20 @@ export const botUiPreset: Preset = definePreset({
             value: 'oklch(0.22 0.04 25)',
           },
         },
+        // Chart series. Each is 3:1 (WCAG non-text) on bg.canvas / surface / elevated and at least 0.1 ΔEok from every other (preset.test.ts).
+        // Colour never carries a series alone: the legend names it and the table lists its values.
+        chart: {
+          series: {
+            1: { value: 'oklch(0.72 0.14 255)' },
+            2: { value: 'oklch(0.76 0.15 55)' },
+            3: { value: 'oklch(0.78 0.15 150)' },
+            4: { value: 'oklch(0.84 0.14 100)' },
+            5: { value: 'oklch(0.70 0.16 320)' },
+            6: { value: 'oklch(0.80 0.11 200)' },
+            7: { value: 'oklch(0.70 0.17 20)' },
+            8: { value: 'oklch(0.68 0.04 265)' },
+          },
+        },
         // BBS colours. Each one is AA (4.5:1) as text on bg.canvas, bg.surface and bg.elevated (preset.test.ts).
         bbs: {
           name: { value: 'oklch(0.780 0.150 150)' },

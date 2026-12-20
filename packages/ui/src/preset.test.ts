@@ -40,7 +40,12 @@ const contrast = (fg: string, bg: string): number => {
 };
 
 type ColorGroup = { readonly [key: string]: { readonly value: string } | undefined };
-const colors = botUiPreset.theme?.semanticTokens?.colors as unknown as { readonly bg: ColorGroup; readonly bbs: ColorGroup; readonly text: ColorGroup };
+const colors = botUiPreset.theme?.semanticTokens?.colors as unknown as {
+  readonly bg: ColorGroup;
+  readonly bbs: ColorGroup;
+  readonly text: ColorGroup;
+  readonly chart: { readonly series: ColorGroup };
+};
 const value = (group: ColorGroup, key: string): string => group[key]?.value ?? '';
 
 describe('BBS colour tokens', () => {
@@ -58,5 +63,36 @@ describe('BBS colour tokens', () => {
 
   it('keeps text.primary AA on the anchor target background', () => {
     expect(contrast(value(colors.text, 'primary'), value(colors.bbs, 'targetBg'))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+// OKLab distance between two oklch() tokens (the ΔEok that CSS Color 4 uses for "how different two colours look").
+const distance = (x: string, y: string): number => {
+  const lab = (oklch: string): readonly [number, number, number] => {
+    const match = /^oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)$/.exec(oklch);
+    if (match === null) throw new Error(`not an oklch() token: ${oklch}`);
+    const hue = (Number(match[3]) * Math.PI) / 180;
+    return [Number(match[1]), Number(match[2]) * Math.cos(hue), Number(match[2]) * Math.sin(hue)];
+  };
+  const [a, b] = [lab(x), lab(y)];
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+};
+
+describe('chart series colours', () => {
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8'];
+  const series = (key: string): string => value(colors.chart.series, key);
+  const pairs = keys.flatMap((a, i) => keys.slice(i + 1).map((b) => [a, b] as const));
+
+  it('defines exactly eight series', () => {
+    expect(Object.keys(colors.chart.series)).toEqual(keys);
+  });
+
+  it.each(keys.flatMap((key) => ['canvas', 'surface', 'elevated'].map((bg) => [key, bg] as const)))('chart.series.%s is 3:1 (WCAG non-text) on bg.%s', (key, bg) => {
+    expect(contrast(series(key), value(colors.bg, bg))).toBeGreaterThanOrEqual(3);
+  });
+
+  // 0.1 ΔEok keeps the closest pair of hues apart by more than the width of a thin line on a dark ground.
+  it.each(pairs)('chart.series.%s and chart.series.%s differ by at least 0.1 ΔEok', (a, b) => {
+    expect(distance(series(a), series(b))).toBeGreaterThanOrEqual(0.1);
   });
 });

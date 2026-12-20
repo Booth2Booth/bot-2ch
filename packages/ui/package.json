@@ -48,6 +48,7 @@
   },
   "exports": {
     "./button-group": "./dist/button-group/index.js",
+    "./chart-frame": "./dist/chart-frame/index.js",
     "./confirm-delete-dialog": "./dist/confirm-delete-dialog/index.js",
     "./context-menu": "./dist/context-menu/index.js",
     "./dialog": "./dist/dialog/index.js",
@@ -58,6 +59,7 @@
     "./preset": "./dist/preset.js",
     "./select-field": "./dist/select-field/index.js",
     "./splash": "./dist/splash/index.js",
+    "./stat-tile": "./dist/stat-tile/index.js",
     "./toggle-field": "./dist/toggle-field/index.js",
     "./package.json": "./package.json",
     "./panda.buildinfo.json": "./dist/panda.buildinfo.json"

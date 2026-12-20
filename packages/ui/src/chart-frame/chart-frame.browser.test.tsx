@@ -1,0 +1,69 @@
+import { describe, it, expect } from 'vitest';
+import { render } from 'vitest-browser-react';
+import { page } from 'vitest/browser';
+import { ChartFrame, chartSeriesColor } from './index';
+import { tokenColor } from '../_test/token-color';
+import '../_test/styles.css';
+
+const table = {
+  columns: ['時刻', '件数', '返信'],
+  rows: [
+    ['10:00', '12', '3'],
+    ['11:00', '40', '7'],
+  ],
+} as const;
+const legend = [
+  { name: 'レス', colorIndex: 0 },
+  { name: '返信', colorIndex: 1 },
+] as const;
+
+const renderFrame = () =>
+  render(
+    <ChartFrame title="スレの勢い" legend={legend} table={table}>
+      <canvas aria-label="plot" width="100" height="40" />
+    </ChartFrame>,
+  );
+
+describe('ChartFrame', () => {
+  it('names the figure by its title', async () => {
+    await renderFrame();
+    await expect.element(page.getByRole('figure', { name: 'スレの勢い' })).toBeVisible();
+  });
+
+  it('renders the chart it wraps', async () => {
+    await renderFrame();
+    await expect.element(page.getByLabelText('plot')).toBeVisible();
+  });
+
+  it('shows each legend entry as a name and a swatch in its series colour', async () => {
+    await renderFrame();
+    const item = page.getByRole('listitem').filter({ hasText: 'レス' }).element();
+    const swatch = item.querySelector('[data-series]');
+    expect(swatch?.getAttribute('data-series')).toBe('1');
+    expect(getComputedStyle(swatch ?? item).backgroundColor).toBe(tokenColor('--colors-chart-series-1'));
+    await expect.element(page.getByRole('listitem').filter({ hasText: '返信' })).toBeVisible();
+  });
+
+  it('keeps the values in a closed details until it is opened, then reads them as a table', async () => {
+    await renderFrame();
+    const summary = page.getByText('値を表で見る', { exact: true });
+    await expect.element(summary).toBeVisible();
+    const details = summary.element().closest('details');
+    expect(details?.open).toBe(false);
+    await summary.click();
+    expect(details?.open).toBe(true);
+    await expect.element(page.getByRole('table')).toBeVisible();
+    await expect.element(page.getByRole('columnheader', { name: '件数' })).toBeVisible();
+    await expect.element(page.getByRole('row').filter({ hasText: '11:00' })).toHaveTextContent('11:00407');
+    expect(page.getByRole('row').elements()).toHaveLength(3);
+  });
+});
+
+describe('chartSeriesColor', () => {
+  it('maps an index to the series token and wraps after eight', () => {
+    expect(chartSeriesColor(0)).toBe('var(--colors-chart-series-1)');
+    expect(chartSeriesColor(7)).toBe('var(--colors-chart-series-8)');
+    expect(chartSeriesColor(8)).toBe(chartSeriesColor(0));
+    expect(chartSeriesColor(11)).toBe('var(--colors-chart-series-4)');
+  });
+});
