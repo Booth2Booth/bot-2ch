@@ -8,7 +8,7 @@ import type { Result } from './result.ts';
 
 export type ProjectError = { readonly kind: 'git'; readonly message: string };
 
-type Project = { readonly key: string; readonly root: string; readonly hasMarker: boolean };
+export type Project = { readonly key: string; readonly root: string; readonly hasMarker: boolean };
 
 type GitOutcome = { readonly code: number | string | null; readonly stdout: string; readonly message: string };
 

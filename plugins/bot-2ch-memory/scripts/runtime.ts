@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { detectAgent, isRecorded, resolveConfig, type Agent, type MemoryConfig } from './config.ts';
+import { readProjectCached } from './project-cache.ts';
 import { gitTimeoutOf, readProject } from './project.ts';
 import { fromPromise, fromThrowable } from './result.ts';
 
@@ -38,12 +39,16 @@ const readConfigFile = async (path: string): Promise<unknown> => {
   return read.ok ? parseConfigFile(read.value.toString()) : {};
 };
 
-/** The same three gates for the hook and the flush child: a board URL, a git answer, and the project's opt-in. */
-export const loadGate = async (env: Env, home: string, cwd: string): Promise<Gate> => {
+/**
+ * The same three gates for the hook and the flush child: a board URL, a git answer, and the project's opt-in.
+ * With projectMaxAgeMS the git answer may come from the cache (0 asks git and caches); without it git always answers.
+ */
+export const loadGate = async (env: Env, home: string, cwd: string, projectMaxAgeMS?: number): Promise<Gate> => {
   const agent = detectAgent(env);
   const config = resolveConfig(env, await readConfigFile(configFileOf(home)), agent);
   if (config === null) return OFF;
-  const project = await readProject(cwd, gitTimeoutOf(env));
+  const read = async (dir: string) => readProject(dir, gitTimeoutOf(env));
+  const project = projectMaxAgeMS === undefined ? await read(cwd) : await readProjectCached(dataDirOf(env, home), cwd, projectMaxAgeMS, Date.now, read);
   if (!project.ok) return OFF;
   const { key, root, hasMarker } = project.value;
   if (!isRecorded(key, config.include, hasMarker)) return { kind: 'notRecorded', key };

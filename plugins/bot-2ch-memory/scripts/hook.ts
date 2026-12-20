@@ -4,6 +4,7 @@ import { saveSince } from './cursor.ts';
 import { parseHookInput, sessionMetaOf, toLastEvent, toPromptEvent, toToolEvents, type HookInput, type SpoolEvent } from './events.ts';
 import { spawnFlush } from './flush-spawn.ts';
 import { createMCPClient } from './mcp.ts';
+import { PROJECT_CACHE_MS } from './project-cache.ts';
 import { notRecordedNotice } from './recall.ts';
 import { isRecallSource, loadGate, type Gate } from './runtime.ts';
 import { recallFor, type RecallOutput } from './session-start.ts';
@@ -123,7 +124,8 @@ const record = async (gate: Recorded, input: HookInput): Promise<void> => {
 };
 
 const handle = async (input: HookInput): Promise<Output> => {
-  const gate = await loadGate(process.env, homedir(), input.cwd);
+  // SessionStart asks git and refreshes the cache that the session's other events read.
+  const gate = await loadGate(process.env, homedir(), input.cwd, input.hook_event_name === 'SessionStart' ? 0 : PROJECT_CACHE_MS);
   if (input.hook_event_name === 'SessionStart') return sessionStart(gate, input);
   if (gate.kind === 'recorded') await record(gate, input);
   return NOTHING;

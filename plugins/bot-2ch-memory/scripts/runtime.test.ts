@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeRepo, REPO_KEY, tempDir } from './hook.fixture.ts';
+import { PROJECT_CACHE_MS } from './project-cache.ts';
 import { configFileOf, dataDirOf, isRecallSource, loadGate, parseConfigFile } from './runtime.ts';
 
 describe('dataDirOf', () => {
@@ -95,6 +96,17 @@ describe('loadGate', () => {
       dataDir: '/data',
       config: expect.objectContaining({ url: 'https://bbs.example.com', name: 'claude-code' }),
     });
+  });
+
+  // The hook passes maxAgeMS so that git runs once per cwd and not on every event; the flush child passes none.
+  it('answers from the project cache within maxAgeMS, and asks git without it', async () => {
+    dirs.repo = makeRepo(true);
+    const cached = { ...env, CLAUDE_PLUGIN_DATA: tempDir('bot2ch-data-') };
+    expect((await loadGate(cached, dirs.home, dirs.repo, 0)).kind).toBe('recorded');
+    rmSync(join(dirs.repo, '.bot2ch-memory'));
+    expect((await loadGate(cached, dirs.home, dirs.repo, PROJECT_CACHE_MS)).kind).toBe('recorded');
+    expect((await loadGate(cached, dirs.home, dirs.repo)).kind).toBe('notRecorded');
+    rmSync(cached.CLAUDE_PLUGIN_DATA, { recursive: true, force: true });
   });
 
   it('reads the config file under the home directory', async () => {
