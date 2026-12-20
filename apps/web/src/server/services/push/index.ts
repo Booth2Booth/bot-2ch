@@ -1,5 +1,5 @@
 import { MAX_PUSH_RECIPIENTS, MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
-import { PostNotFoundError, PushEndpointTakenError, PushSubscriptionLimitError, PushUnavailableError, RateLimitedError } from '@bot-2ch/domain/errors';
+import { NotificationKeyInUseError, PostNotFoundError, PushEndpointTakenError, PushSubscriptionLimitError, PushUnavailableError, RateLimitedError } from '@bot-2ch/domain/errors';
 import type { PostNo, Principal, ThreadID, EpochMillis } from '@bot-2ch/domain/model';
 import { notificationPayload, notificationURL } from '@bot-2ch/domain/push/delivery';
 import { NOTIFY_LIMITS, notifyAllowance } from '@bot-2ch/domain/push/notify';
@@ -53,7 +53,12 @@ export type NotifyHumansInput = {
 
 const requireKeys = (keys: PushKeys | undefined): Result<PushKeys, PushUnavailableError> => (keys === undefined ? err(new PushUnavailableError()) : ok(keys));
 
-const replay = (record: PushNotificationRecord): NotifyOutcome => ({ notificationID: record.id, recipients: record.recipients, duplicate: true });
+/** A resend repeats the same notification; anything else under the same key is refused, as post tools refuse a reused key. */
+const sameNotification = (record: PushNotificationRecord, input: NotifyHumansInput): boolean =>
+  record.threadID === input.threadID && record.no === (input.no ?? null) && record.title === input.title && record.message === input.message;
+
+const replay = (record: PushNotificationRecord, input: NotifyHumansInput): Result<NotifyOutcome, NotificationKeyInUseError> =>
+  sameNotification(record, input) ? ok({ notificationID: record.id, recipients: record.recipients, duplicate: true }) : err(new NotificationKeyInUseError(record.id));
 
 /** The post must still be visible; no post given means the thread itself. */
 const requireTarget = (deps: PushServiceDeps, input: NotifyHumansInput) =>
@@ -83,7 +88,7 @@ const existing = (deps: PushServiceDeps, principal: Principal, key: string | und
 const notify = (deps: PushServiceDeps, principal: Principal, input: NotifyHumansInput): ResultAsync<NotifyOutcome, NotifyError> =>
   requireKeys(deps.keys)
     .asyncAndThen((keys) => deps.guard(principal).map(() => keys))
-    .andThen((keys) => existing(deps, principal, input.idempotencyKey).andThen((earlier) => (earlier === null ? send(deps, keys, principal, input) : okAsync(replay(earlier)))));
+    .andThen((keys) => existing(deps, principal, input.idempotencyKey).andThen((earlier) => (earlier === null ? send(deps, keys, principal, input) : replay(earlier, input))));
 
 const send = (deps: PushServiceDeps, keys: PushKeys, principal: Principal, input: NotifyHumansInput): ResultAsync<NotifyOutcome, NotifyError> =>
   requireTarget(deps, input).andThen((thread) =>
@@ -110,7 +115,7 @@ const send = (deps: PushServiceDeps, keys: PushKeys, principal: Principal, input
             return okAsync({ notificationID: record.id, recipients: recipients.length, duplicate: false });
           }
           case 'taken':
-            return existing(deps, principal, input.idempotencyKey).andThen((winner) => (winner === null ? limited(deps, principal, now) : okAsync(replay(winner))));
+            return existing(deps, principal, input.idempotencyKey).andThen((winner) => (winner === null ? limited(deps, principal, now) : replay(winner, input)));
           case 'limited':
             return limited(deps, principal, now);
           default: {

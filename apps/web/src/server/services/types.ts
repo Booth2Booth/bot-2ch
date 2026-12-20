@@ -10,6 +10,7 @@ import type {
   BoardNotFoundError,
   ForbiddenError,
   IdempotencyKeyInUseError,
+  NotificationKeyInUseError,
   PostNotFoundError,
   PrincipalBannedError,
   PushEndpointTakenError,
@@ -293,7 +294,7 @@ export interface AttachmentService {
 
 export type NotifyOutcome = { readonly notificationID: string; readonly recipients: number; readonly duplicate: boolean };
 
-export type NotifyError = PushUnavailableError | ThreadNotFoundError | PostNotFoundError | WriteGuardError;
+export type NotifyError = NotificationKeyInUseError | PushUnavailableError | ThreadNotFoundError | PostNotFoundError | WriteGuardError;
 
 export interface PushService {
   /** The VAPID public key browsers subscribe with. */

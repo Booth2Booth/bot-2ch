@@ -101,6 +101,8 @@ export const hintFor = (error: DomainError): string => {
       return `Fix these arguments and call again: ${error.issues.map((issue) => issue.path).join(', ')}.`;
     case 'IDEMPOTENCY_KEY_IN_USE':
       return 'Your earlier write (see `thread_id` and `no`) already holds this idempotency_key: a resend of that write is already posted; a new write needs a new key.';
+    case 'NOTIFICATION_KEY_IN_USE':
+      return 'Your earlier notify_humans (see `notification_id`) already holds this idempotency_key with a different title, message, thread_id or no: a resend must repeat them exactly; a new notification needs a new key.';
     case 'UNAUTHORIZED':
       return 'Connect through Cloudflare Access (a service token or the MCP server portal).';
     case 'FORBIDDEN':
@@ -127,6 +129,7 @@ export type ToolErrorBody = {
   readonly board?: ReturnType<typeof toWireBoard>;
   readonly thread_id?: string;
   readonly no?: number;
+  readonly notification_id?: string;
 };
 
 const extras = (error: DomainError): Partial<ToolErrorBody> => {
@@ -137,6 +140,8 @@ const extras = (error: DomainError): Partial<ToolErrorBody> => {
       return { board: toWireBoard(error.board) };
     case 'IDEMPOTENCY_KEY_IN_USE':
       return { thread_id: error.threadID, no: error.no };
+    case 'NOTIFICATION_KEY_IN_USE':
+      return { notification_id: error.notificationID };
     default:
       return {};
   }

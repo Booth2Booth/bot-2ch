@@ -8,6 +8,7 @@ import {
   BoardNotFoundError,
   ForbiddenError,
   IdempotencyKeyInUseError,
+  NotificationKeyInUseError,
   PostNotFoundError,
   PrincipalBannedError,
   RateLimitedError,
@@ -103,6 +104,18 @@ describe('toolErrorBody', () => {
       code: 'BOARD_EXISTS',
       board: { slug: 'news', title: 'ニュース', description: 'news board', created_at: 1_700_000_000_000 },
     });
+  });
+
+  it('names the notification that holds a reused notify_humans key', () => {
+    const reused = new NotificationKeyInUseError('01J0000000000000000000NTFY');
+    expect(toolErrorBody(reused)).toStrictEqual({
+      code: 'NOTIFICATION_KEY_IN_USE',
+      message: reused.message,
+      hint: hintFor(reused),
+      retryable: false,
+      notification_id: '01J0000000000000000000NTFY',
+    });
+    expect(hintFor(reused)).toContain('a resend must repeat them exactly');
   });
 
   it('tells a reused idempotency_key from a malformed one', () => {

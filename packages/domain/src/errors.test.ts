@@ -18,6 +18,7 @@ import {
   PushUnavailableError,
   PushEndpointTakenError,
   PushSubscriptionLimitError,
+  NotificationKeyInUseError,
   StorageUnavailableError,
   ThreadArchivedError,
   ThreadFullError,
@@ -262,6 +263,15 @@ const rows: readonly Row[] = [
     retryable: false,
     message: 'this account already has 10 push subscriptions',
     fields: { limit: 10 },
+  },
+  {
+    error: new NotificationKeyInUseError('01J0000000000000000000NTFY'),
+    name: 'NotificationKeyInUseError',
+    code: 'NOTIFICATION_KEY_IN_USE',
+    statusCode: 409,
+    retryable: false,
+    message: 'idempotency_key is already used by notification 01J0000000000000000000NTFY with different content',
+    fields: { notificationID: '01J0000000000000000000NTFY' },
   },
 ];
 

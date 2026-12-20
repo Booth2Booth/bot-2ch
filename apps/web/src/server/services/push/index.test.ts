@@ -1,4 +1,4 @@
-import { PostNotFoundError, PushEndpointTakenError, PushSubscriptionLimitError, PushUnavailableError, RateLimitedError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
+import { NotificationKeyInUseError, PostNotFoundError, PushEndpointTakenError, PushSubscriptionLimitError, PushUnavailableError, RateLimitedError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import type { EpochMillis, ThreadID } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
@@ -169,16 +169,99 @@ describe('notify', () => {
 
   it('replays an earlier notification for the same idempotency_key without delivering again', async () => {
     const { deps, service, settle } = setup();
-    const earlier: PushNotificationRecord = { id: 'OLD', principal: ALICE, idempotencyKey: 'k', threadID: THREAD_ID, no: null, title: 't', message: 'm', recipients: 4, createdAt: 1 as EpochMillis };
+    const earlier: PushNotificationRecord = {
+      id: 'OLD',
+      principal: ALICE,
+      idempotencyKey: 'k',
+      threadID: THREAD_ID,
+      no: null,
+      title: INPUT.title,
+      message: INPUT.message,
+      recipients: 4,
+      createdAt: 1 as EpochMillis,
+    };
     deps.notifications.findByKey.mockReturnValue(okAsync(earlier));
     expect(await service.notify(ALICE, { ...INPUT, idempotencyKey: 'k' })).toEqual(ok({ notificationID: 'OLD', recipients: 4, duplicate: true }));
     await settle();
     expect(deps.deliver).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['title', { title: '別の件' }],
+    ['message', { message: '別の本文' }],
+    ['thread', { threadID: '01JFZ8Y3X5K7M9N0P1Q2R3S4TZ' as ThreadID }],
+    ['post', { no: no(3) }],
+  ] as const)('refuses an idempotency_key already used for a different %s, without delivering', async (_name, change) => {
+    const { deps, service, settle } = setup();
+    const earlier: PushNotificationRecord = {
+      id: 'OLD',
+      principal: ALICE,
+      idempotencyKey: 'k',
+      threadID: THREAD_ID,
+      no: null,
+      title: INPUT.title,
+      message: INPUT.message,
+      recipients: 4,
+      createdAt: 1 as EpochMillis,
+    };
+    deps.notifications.findByKey.mockReturnValue(okAsync(earlier));
+    expect(await service.notify(ALICE, { ...INPUT, ...change, idempotencyKey: 'k' })).toEqual(err(new NotificationKeyInUseError('OLD')));
+    await settle();
+    expect(deps.deliver).not.toHaveBeenCalled();
+    expect(deps.notifications.insert).not.toHaveBeenCalled();
+  });
+
+  it('replays a resend that names the same post', async () => {
+    const { deps, service } = setup();
+    const earlier: PushNotificationRecord = {
+      id: 'OLD',
+      principal: ALICE,
+      idempotencyKey: 'k',
+      threadID: THREAD_ID,
+      no: 3,
+      title: INPUT.title,
+      message: INPUT.message,
+      recipients: 4,
+      createdAt: 1 as EpochMillis,
+    };
+    deps.notifications.findByKey.mockReturnValue(okAsync(earlier));
+    expect(await service.notify(ALICE, { ...INPUT, no: no(3), idempotencyKey: 'k' })).toEqual(ok({ notificationID: 'OLD', recipients: 4, duplicate: true }));
+    expect(await service.notify(ALICE, { ...INPUT, idempotencyKey: 'k' })).toEqual(err(new NotificationKeyInUseError('OLD')));
+  });
+
+  it('refuses the key when a concurrent call with different content inserted it first', async () => {
+    const { deps, service, settle } = setup();
+    const winner: PushNotificationRecord = {
+      id: 'WIN',
+      principal: ALICE,
+      idempotencyKey: 'k',
+      threadID: THREAD_ID,
+      no: null,
+      title: 'other',
+      message: INPUT.message,
+      recipients: 2,
+      createdAt: NOW as EpochMillis,
+    };
+    deps.notifications.insert.mockReturnValue(okAsync('taken'));
+    deps.notifications.findByKey.mockReturnValueOnce(okAsync(null)).mockReturnValueOnce(okAsync(winner));
+    expect(await service.notify(ALICE, { ...INPUT, idempotencyKey: 'k' })).toEqual(err(new NotificationKeyInUseError('WIN')));
+    await settle();
+    expect(deps.deliver).not.toHaveBeenCalled();
+  });
+
   it('replays the winner when a concurrent retry inserted the same key first', async () => {
     const { deps, service, settle } = setup();
-    const winner: PushNotificationRecord = { id: 'WIN', principal: ALICE, idempotencyKey: 'k', threadID: THREAD_ID, no: null, title: 't', message: 'm', recipients: 2, createdAt: NOW as EpochMillis };
+    const winner: PushNotificationRecord = {
+      id: 'WIN',
+      principal: ALICE,
+      idempotencyKey: 'k',
+      threadID: THREAD_ID,
+      no: null,
+      title: INPUT.title,
+      message: INPUT.message,
+      recipients: 2,
+      createdAt: NOW as EpochMillis,
+    };
     deps.notifications.insert.mockReturnValue(okAsync('taken'));
     deps.notifications.findByKey.mockReturnValueOnce(okAsync(null)).mockReturnValueOnce(okAsync(winner));
     expect(await service.notify(ALICE, { ...INPUT, idempotencyKey: 'k' })).toEqual(ok({ notificationID: 'WIN', recipients: 2, duplicate: true }));

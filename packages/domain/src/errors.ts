@@ -263,6 +263,17 @@ export class PushSubscriptionLimitError extends Error {
   }
 }
 
+/** notify_humans' (principal, idempotency_key) already sent another notification: a resend must repeat its content. */
+export class NotificationKeyInUseError extends Error {
+  override readonly name = 'NotificationKeyInUseError';
+  readonly code = 'NOTIFICATION_KEY_IN_USE';
+  readonly statusCode = 409;
+  readonly retryable = false;
+  constructor(readonly notificationID: string) {
+    super(`idempotency_key is already used by notification ${notificationID} with different content`);
+  }
+}
+
 export type DomainError =
   | ValidationError
   | IdempotencyKeyInUseError
@@ -287,6 +298,7 @@ export type DomainError =
   | UploadsUnavailableError
   | PushUnavailableError
   | PushEndpointTakenError
-  | PushSubscriptionLimitError;
+  | PushSubscriptionLimitError
+  | NotificationKeyInUseError;
 
 export type DomainErrorCode = DomainError['code'];
