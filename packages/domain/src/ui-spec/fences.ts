@@ -1,34 +1,33 @@
 export type UIFenceBlock = { readonly start: number; readonly end: number; readonly source: string };
 
 type Line = { readonly text: string; readonly start: number; readonly end: number; readonly next: number };
-type OpenFence = { readonly char: string; readonly size: number; readonly isUI: boolean; readonly line: number };
+type OpenFence = { readonly marker: string; readonly isUI: boolean; readonly line: number };
 
-const LINE_BREAK = /\r\n|\n|\r/g;
-const OPENING = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const LINE = /([^\r\n]*)(\r\n|\n|\r|$)/g;
+const OPENING = /^ {0,3}(`{3,}|~{3,})(.*)/;
 const CLOSING = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
-const LIST_ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])(?:([ \t]+)(?=\S)|[ \t]*$)/;
+// A list whose content starts at column 4 or later cannot hold a fence indented 0-3, so only these markers matter.
+const LIST_ITEM = /^( {0,3})([-*+]|\d[.)])(?:([ \t]+)(?=\S)|[ \t]*$)/;
 
-const splitLines = (markdown: string): readonly Line[] => {
-  const breaks = [...markdown.matchAll(LINE_BREAK)];
-  const ends = [...breaks.map((found) => ({ end: found.index, next: found.index + found[0].length })), { end: markdown.length, next: markdown.length }];
-  return ends.map(({ end, next }, i) => {
-    const start = i === 0 ? 0 : (ends[i - 1]?.next ?? 0);
-    return { text: markdown.slice(start, end), start, end, next };
-  });
+const toLine = (found: RegExpExecArray): Line => {
+  const text = found[1] ?? '';
+  return { text, start: found.index, end: found.index + text.length, next: found.index + found[0].length };
 };
+
+const splitLines = (markdown: string): readonly Line[] => [...markdown.matchAll(LINE)].map(toLine);
 
 const toOpenFence = (text: string, line: number): OpenFence | undefined => {
   const found = OPENING.exec(text);
   if (found === null) return undefined;
-  const run = found[1] ?? '';
+  const marker = found[1] ?? '';
   const info = (found[2] ?? '').trim();
-  if (run.startsWith('`') && info.includes('`')) return undefined;
-  return { char: run.charAt(0), size: run.length, isUI: info === 'ui', line };
+  if (marker[0] === '`' && info.includes('`')) return undefined;
+  return { marker, isUI: info === 'ui', line };
 };
 
 const closesFence = (text: string, open: OpenFence): boolean => {
   const run = CLOSING.exec(text)?.[1];
-  return run !== undefined && run.startsWith(open.char) && run.length >= open.size;
+  return run !== undefined && run[0] === open.marker[0] && run.length >= open.marker.length;
 };
 
 /** Column where the content of a list item starting on this line begins. */

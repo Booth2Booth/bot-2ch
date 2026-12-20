@@ -95,12 +95,66 @@ describe('findUIFences', () => {
     expect(findUIFences('-     a\n  ```ui\n  {}\n  ```')).toEqual([]);
   });
 
+  it('puts the content of an indented marker at its own column', () => {
+    expect(findUIFences(' - a\n\n   ```ui\n   {}\n   ```')).toEqual([]);
+  });
+
+  it('does not take a marker in the middle of a line as a list', () => {
+    expect(findUIFences('x - a\n  ```ui\n  {}\n  ```')).toHaveLength(1);
+  });
+
+  it('puts the content of an empty item at the marker plus one', () => {
+    expect(findUIFences('-\n  ```ui\n  {}\n  ```')).toEqual([]);
+    expect(findUIFences('-\n ```ui\n {}\n ```')).toHaveLength(1);
+  });
+
   it('keeps a lazy continuation line inside the list', () => {
     expect(findUIFences('- a\nlazy\n  ```ui\n  {}\n  ```')).toEqual([]);
   });
 
   it('ends a quote-less list on a fence line that is not indented enough', () => {
     expect(findUIFences('- a\n ```ui\n {}\n ```')).toHaveLength(1);
+  });
+});
+
+describe('findUIFences closing fences', () => {
+  it.each([
+    ['four backticks close a three backtick fence', '```ui\n{}\n````\nx', 13],
+    ['four tildes close a three tilde fence', '~~~ui\n{}\n~~~~\nx', 13],
+    ['an indent of two closes', '```ui\n{}\n  ```\nx', 14],
+    ['an indent of one closes', '```ui\n{}\n ```\nx', 13],
+    ['an indent of three closes', '```ui\n{}\n   ```\nx', 15],
+    ['trailing spaces are part of the closing line', '```ui\n{}\n```  \nx', 14],
+  ])('%s', (_name, markdown, end) => {
+    expect(findUIFences(markdown)).toEqual([{ start: 0, end, source: '{}' }]);
+  });
+
+  it.each([
+    ['an indent of four does not close', '```ui\n{}\n    ```\nx'],
+    ['an info string does not close', '```ui\n{}\n```json\nx'],
+    ['a shorter fence does not close', '````ui\n{}\n```\nx'],
+    ['another character does not close', '```ui\n{}\n~~~\nx'],
+    ['text before the fence does not close', '```ui\n{}\nx ```\nx'],
+  ])('%s', (_name, markdown) => {
+    expect(findUIFences(markdown)).toEqual([{ start: 0, end: Array.from(markdown).length, source: markdown.slice(markdown.indexOf('\n') + 1) }]);
+  });
+});
+
+describe('findUIFences openings', () => {
+  it('opens with four tildes', () => {
+    expect(findUIFences('~~~~ui\n{}\n~~~~')).toEqual([{ start: 0, end: 14, source: '{}' }]);
+  });
+
+  it('is not opened by a backtick in the info string', () => {
+    expect(findUIFences('```ui`\n{}\n```\n```ui\n{}\n```')).toEqual([]);
+  });
+
+  it('takes a tilde info string with a backtick as a fence', () => {
+    expect(findUIFences('~~~ui`\n{}\n~~~\n```ui\n{}\n```')).toHaveLength(1);
+  });
+
+  it('is not opened by text before the marker', () => {
+    expect(findUIFences('x ```ui\n{}\n```\n```ui\n{}\n```')).toEqual([]);
   });
 });
 
