@@ -39,7 +39,7 @@ export const followedBoard = (search: HotSearch): BoardSlug | undefined => (sear
 
 export const hotWindowLabel = (window: HotWindow): string => HOT_WINDOW_LABELS.find((entry) => entry.window === window)?.label ?? '';
 
-/** The URL value of a sort: momentum, the default, stays out of it. */
+/** The URL value of a sort: latest, the default, stays out of it. */
 export const sortSearch = (sort: HotSort): HotSort | undefined => (sort === DEFAULT_HOT_SORT ? undefined : sort);
 
 /** The sort a Hot | Latest selection names, if any. */

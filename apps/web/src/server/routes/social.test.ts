@@ -51,14 +51,14 @@ describe('GET /api/latest', () => {
 describe('GET /api/hot', () => {
   const row: HotRow = { id: THREAD_ID, board: SLUG, title: 't', postCount: 3, lastPostedAt: 1, count: 2 };
 
-  it('ranks the threads of the 24h window by default', async () => {
+  it('orders the threads of the 24h window by latest post by default', async () => {
     const hot = vi.fn<SocialService['hot']>(() => okAsync({ threads: [{ ...row, ratePerDay: 2 }], nextCursor: 'h1_md_1_1_1_a' as HotCursor }));
 
     const res = await requestApp('/api/hot', { social: { hot } });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ window: '24h', sort: 'momentum', threads: [{ ...row, ratePerDay: 2 }], nextCursor: 'h1_md_1_1_1_a' });
-    expect(hot).toHaveBeenCalledWith({ window: '24h', sort: 'momentum' });
+    expect(await res.json()).toEqual({ window: '24h', sort: 'latest', threads: [{ ...row, ratePerDay: 2 }], nextCursor: 'h1_md_1_1_1_a' });
+    expect(hot).toHaveBeenCalledWith({ window: '24h', sort: 'latest' });
   });
 
   it('passes window, sort, query, board, limit and cursor', async () => {

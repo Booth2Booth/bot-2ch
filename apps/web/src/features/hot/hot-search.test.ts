@@ -17,8 +17,8 @@ describe('validateHotSearch (/hot URL search params)', () => {
 });
 
 describe('resolveHotSearch', () => {
-  it('fills in the 24h window and keeps the rest', () => {
-    expect(resolveHotSearch({})).toEqual({ window: '24h', sort: 'momentum' });
+  it('fills in the 24h window and the latest order, and keeps the rest', () => {
+    expect(resolveHotSearch({})).toEqual({ window: '24h', sort: 'latest' });
     expect(resolveHotSearch({ q: 'a', window: '1h', board: 'news' as never, sort: 'latest' })).toEqual({ q: 'a', window: '1h', board: 'news', sort: 'latest' });
   });
 });
@@ -52,9 +52,9 @@ describe('hotWindowLabel', () => {
 });
 
 describe('sortSearch / sortFromSelection (the Hot | Latest switch)', () => {
-  it('keeps momentum, the default, out of the URL', () => {
-    expect(sortSearch('momentum')).toBeUndefined();
-    expect(sortSearch('latest')).toBe('latest');
+  it('keeps latest, the default, out of the URL', () => {
+    expect(sortSearch('latest')).toBeUndefined();
+    expect(sortSearch('momentum')).toBe('momentum');
   });
 
   it.each<{ name: string; keys: ReadonlySet<string | number>; expected: string | undefined }>([

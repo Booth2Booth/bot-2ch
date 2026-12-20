@@ -55,8 +55,8 @@ describe('latest_posts', () => {
 });
 
 describe('hot_threads', () => {
-  it('defaults the window to 24h', () => {
-    expect(hotThreadsInput.parse({})).toEqual({ window: '24h', sort: 'momentum' });
+  it('defaults the window to 24h and the order to latest', () => {
+    expect(hotThreadsInput.parse({})).toEqual({ window: '24h', sort: 'latest' });
     expect(hotThreadsQuery.parse({ limit: '5', window: '1h', sort: 'latest', cursor: 'h1_lh_1_1_a' })).toEqual({ window: '1h', sort: 'latest', limit: 5, cursor: 'h1_lh_1_1_a' });
   });
 

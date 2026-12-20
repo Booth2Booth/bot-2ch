@@ -64,8 +64,8 @@ exports[`the JSON Schema the tools advertise > hot_threads > hot_threads 1`] = `
       "type": "string",
     },
     "sort": {
-      "default": "momentum",
-      "description": "\`momentum\` (default): the most posts in the window first; \`latest\`: the most recent post in the window first",
+      "default": "latest",
+      "description": "\`latest\` (default): the most recent post in the window first; \`momentum\`: the most posts in the window first",
       "enum": [
         "momentum",
         "latest",

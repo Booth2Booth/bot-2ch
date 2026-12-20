@@ -10,7 +10,7 @@ export const DEFAULT_HOT_WINDOW: HotWindow = '24h';
 
 export const hotSortSchema = z.enum(['momentum', 'latest']);
 export type HotSort = z.output<typeof hotSortSchema>;
-export const DEFAULT_HOT_SORT: HotSort = 'momentum';
+export const DEFAULT_HOT_SORT: HotSort = 'latest';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;

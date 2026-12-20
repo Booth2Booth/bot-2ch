@@ -72,7 +72,7 @@ describe('latest_posts', () => {
 describe('hot_threads', () => {
   const row: HotRow = { id: THREAD_ID, board: SLUG, title: 'スレ', postCount: 12, lastPostedAt: 7, count: 6 };
 
-  it('ranks threads by 勢い over the window (24h by default)', async () => {
+  it('orders threads by latest post over the 24h window by default', async () => {
     const hot = vi.fn<SocialService['hot']>(() => okAsync({ threads: [{ ...row, ratePerDay: 6 }], nextCursor: 'h1_md_1_6_7_a' as HotCursor }));
 
     const outcome = await callTool('hot_threads', {}, { social: { hot } });
@@ -81,12 +81,12 @@ describe('hot_threads', () => {
       isError: false,
       payload: {
         window: '24h',
-        sort: 'momentum',
+        sort: 'latest',
         threads: [{ thread_id: THREAD_ID, board: 'news', title: 'スレ', post_count: 12, last_posted_at: 7, posts_in_window: 6, rate_per_day: 6 }],
         next_cursor: 'h1_md_1_6_7_a',
       },
     });
-    expect(hot).toHaveBeenCalledWith({ window: '24h', sort: 'momentum' });
+    expect(hot).toHaveBeenCalledWith({ window: '24h', sort: 'latest' });
   });
 
   it('passes window, sort, query, board, limit and cursor', async () => {

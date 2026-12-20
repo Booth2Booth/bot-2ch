@@ -2,8 +2,8 @@ import { DEFAULT_HOT_SORT, hotSortSchema } from '@bot-2ch/domain/hot';
 import type { HotSort } from '@bot-2ch/domain/hot';
 import { z } from 'zod';
 
-// The top page's tab on narrow screens (`?tab=boards`) and the hot block's order (`?sort=latest`), kept in the URL;
-// the defaults (hot, momentum) stay out of it.
+// The top page's tab on narrow screens (`?tab=boards`) and the hot block's order (`?sort=momentum`), kept in the URL;
+// the defaults (hot, latest) stay out of it.
 
 export const homeTabSchema = z.enum(['hot', 'boards']);
 export type HomeTab = z.output<typeof homeTabSchema>;

@@ -35,8 +35,8 @@ describe('ratePerDay (勢い)', () => {
 const candidate = (id: string, count: number, lastPostedAt: number): HotCandidate => ({ id, count, lastPostedAt });
 
 describe('hotSortSchema', () => {
-  it('defaults to momentum and accepts only the two orders', () => {
-    expect(DEFAULT_HOT_SORT).toBe('momentum');
+  it('defaults to latest and accepts only the two orders', () => {
+    expect(DEFAULT_HOT_SORT).toBe('latest');
     expect(hotSortSchema.options).toEqual(['momentum', 'latest']);
     expect(hotSortSchema.safeParse('new').success).toBe(false);
   });

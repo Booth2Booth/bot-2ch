@@ -24,8 +24,8 @@ describe('the top page tab in the URL', () => {
     expect(tabSearch('boards')).toStrictEqual({ tab: 'boards' });
   });
 
-  it('orders the hot block by momentum unless latest is asked for', () => {
-    expect(homeHotSortOf({})).toBe('momentum');
+  it('orders the hot block by latest unless momentum is asked for', () => {
+    expect(homeHotSortOf({})).toBe('latest');
     expect(homeHotSortOf({ sort: 'latest' })).toBe('latest');
     expect(homeHotSortOf({ sort: 'momentum' })).toBe('momentum');
   });
