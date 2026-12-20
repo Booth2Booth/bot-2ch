@@ -11,10 +11,12 @@
  * and the hook initializes again once per call. One call sends at most one refresh and one re-initialize.
  * Access can revoke every grant, and the user can log out (revoke + delete the file) or log in again at any time.
  *
+ *   LOST_REPLY       <-> true: a refresh reply can be lost after the server rotated (refresh timeout, hook killed)
  *   GRACE            <-> true: a rotated-out refresh token is still accepted while a process that read it before the
  *                        rotation has not written its reply (the spike saw the old one work right after); false: never
  *   Auth             <-> the token file (portal.json): NotLoggedIn | Valid | Expired
- *   Sess             <-> the session file in the agent's data dir; Stale(id) is one the Portal dropped (lapse)
+ *   Sess             <-> the session file in the agent's data dir; Stale(id) is one the Portal dropped (lapse);
+ *                        re-initialize always opens a new session and never re-reads the session file
  *   Proc             <-> one MCPClient.call: Calling / Initializing / Refreshing (sent) / Writing (reply in hand)
  *   start / callPortal / initialize / refreshReply / writeBack <-> read the files, tools/call, initialize, the token
  *                        endpoint's answer, the atomic write of portal.json
@@ -23,12 +25,19 @@
  * Without GRACE, two processes that read the same refresh token both send it and the second is rejected while the
  * user is still logged in (noSpuriousLogout fails on authNoGrace): if the grace turns out shorter than a refresh
  * round trip, refresh needs a lock around re-read, send and write.
+ * A reply lost after the server rotated leaves a spent refresh token in the file; once the grace ends the user
+ * reads as logged out and must log in again, lock or not (authLostReply). The design accepts this as rare.
+ * A refresh in flight across logout + login can write the old grant over the new one (neverLoginOverwritten; the
+ * implementation re-reads the file right before writing and drops its own result if it changed), and a write
+ * after logout can recreate portal.json with a revoked token.
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
  *   mise exec -- quint typecheck specs/memory-auth.qnt
- *   mise exec -- quint run specs/memory-auth.qnt --main=authCorrect --invariant=safety --max-samples=20000 --max-steps=30          # holds
+ *   mise exec -- quint run specs/memory-auth.qnt --main=authCorrect --invariant=safety --max-samples=50000 --max-steps=30          # holds
  *   mise exec -- quint run specs/memory-auth.qnt --main=authNoGrace --invariant=lockFree --max-samples=20000 --max-steps=30        # holds
  *   mise exec -- quint run specs/memory-auth.qnt --main=authNoGrace --invariant=noSpuriousLogout --max-samples=20000 --max-steps=30 # violated (bug instance: no lock without a grace)
+ *   mise exec -- quint run specs/memory-auth.qnt --main=authLostReply --invariant=lockFree --max-samples=50000 --max-steps=30      # holds
+ *   mise exec -- quint run specs/memory-auth.qnt --main=authLostReply --invariant=noSpuriousLogout --max-samples=50000 --max-steps=30 # violated (accepted risk: a lost reply ends in a re-login)
  *   mise exec -- quint run specs/memory-auth.qnt --main=authCorrect --invariant=neverGraceUsed --max-samples=20000 --max-steps=30   # violated by design (witness)
  *   mise exec -- quint run specs/memory-auth.qnt --main=authCorrect --invariant=neverAdopted --max-samples=20000 --max-steps=30     # violated by design (witness)
  *   mise exec -- quint run specs/memory-auth.qnt --main=authCorrect --invariant=neverReinit --max-samples=20000 --max-steps=30      # violated by design (witness)
@@ -38,6 +47,8 @@
 module memoryAuth {
   /** true: a rotated-out refresh token stays accepted while a concurrent refresh still holds it. */
   const GRACE: bool
+  /** true: the hook can lose a refresh reply after the server rotated (it fails without writing). */
+  const LOST_REPLY: bool
 
   pure val PIDS = Set("A", "B")
   pure val MAX_CALLS = 4
@@ -50,7 +61,7 @@ module memoryAuth {
   /** sess is the session id the call uses (-1: none yet); sent is the refresh token sent (-1: none); counters are per call. */
   type Ctx = { tok: Token, sess: int, sent: int, refreshes: int, reinits: int }
   type Proc = Idle | Calling(Ctx) | Initializing(Ctx) | Refreshing(Ctx) | Writing(Ctx) | Done | Unauthorized | Failed
-  type Net = Ok | Transient
+  type Net = Ok | Transient | Lost
 
   type World = {
     auth: Auth,
@@ -194,10 +205,20 @@ module memoryAuth {
     }
   }
 
+  /** The server side of an accepted refresh: r is rotated out (kept in grace under GRACE) and reply is issued. */
+  pure def rotate(st: World, r: int, reply: Token): World = {
+    ...st,
+    tokens: st.tokens + 1,
+    issued: st.issued.union(Set(reply)),
+    fresh: st.fresh.exclude(Set(r)).union(Set(reply.refresh)),
+    grace: if (GRACE and st.fresh.contains(r)) st.grace.union(Set(r)) else st.grace,
+    graceUses: if (st.fresh.contains(r)) st.graceUses else st.graceUses + 1,
+  }
+
   /** The token endpoint's answer to the refresh token sent: rotate and hand back a new pair, or reject it. */
   action refreshReply = {
     nondet pid = PIDS.oneOf()
-    nondet net = Set(Ok, Transient).oneOf()
+    nondet net = (if (LOST_REPLY) Set(Ok, Transient, Lost) else Set(Ok, Transient)).oneOf()
     val c = ctxOf(w.procs.get(pid))
     val r = c.tok.refresh
     val n = w.tokens
@@ -209,14 +230,8 @@ module memoryAuth {
         if (net == Transient) settle(w, pid, Failed)
         else if (not(refreshOK(w, c.tok)))
           settle({ ...w, spurious: if (current) w.spurious + 1 else w.spurious, revokedOuts: if (current) w.revokedOuts else w.revokedOuts + 1 }, pid, Unauthorized)
-        else settle({
-          ...w,
-          tokens: n + 1,
-          issued: w.issued.union(Set(reply)),
-          fresh: w.fresh.exclude(Set(r)).union(Set(n)),
-          grace: if (GRACE and w.fresh.contains(r)) w.grace.union(Set(r)) else w.grace,
-          graceUses: if (w.fresh.contains(r)) w.graceUses else w.graceUses + 1,
-        }, pid, Writing({ ...c, tok: reply })),
+        else if (net == Lost) settle(rotate(w, r, reply), pid, Failed)
+        else settle(rotate(w, r, reply), pid, Writing({ ...c, tok: reply })),
     }
   }
 
@@ -313,7 +328,7 @@ module memoryAuth {
   val storedIsIssued = match w.auth { | NotLoggedIn => true | Valid(t) => w.issued.contains(t) | Expired(t) => w.issued.contains(t) }
   /** One call sends at most one refresh (or takes one re-read token) and initializes again at most once. */
   val boundedRetries = PIDS.forall(p => ctxOf(w.procs.get(p)).refreshes <= 1 and ctxOf(w.procs.get(p)).reinits <= 1)
-  /** A concurrent refresh never makes a hook read as logged out while the current login is unrevoked. */
+  /** No refresh is rejected for a token of the current, unrevoked login. */
   val noSpuriousLogout = w.spurious == 0
   val lockFree = hookNeverLogsIn and storedIsIssued and boundedRetries
   val safety = lockFree and noSpuriousLogout
@@ -331,9 +346,13 @@ module memoryAuth {
 }
 
 module authCorrect {
-  import memoryAuth(GRACE = true).*
+  import memoryAuth(GRACE = true, LOST_REPLY = false).*
 }
 
 module authNoGrace {
-  import memoryAuth(GRACE = false).*
+  import memoryAuth(GRACE = false, LOST_REPLY = false).*
+}
+
+module authLostReply {
+  import memoryAuth(GRACE = true, LOST_REPLY = true).*
 }
