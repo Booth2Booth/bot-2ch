@@ -24,7 +24,7 @@ export type RecallDeps = {
 /** cursor is saved only after the text is printed, so a cut-off session start does not skip mentions. */
 export type RecallOutput = { readonly text: string; readonly cursor: { readonly trip: string; readonly since: string } | null };
 
-// Checked before any call: a new setup without a thread or a trip would otherwise call nothing and say nothing.
+// Checked before any call (after the identity, so a secret made now is still announced): a new setup without a thread or a trip would otherwise call nothing and say nothing.
 const isLoggedOut = async (portalURL: string | null, home: string): Promise<boolean> => portalURL !== null && !isUsableFor(await loadPortalAuth(authFileOf(home)), portalURL);
 
 const movedCursor = (trip: string | null, since: string | null, next: string | null): RecallOutput['cursor'] => (trip !== null && next !== null && next !== since ? { trip, since: next } : null);
@@ -34,9 +34,10 @@ const loginNoticesOf = (deps: RecallDeps, recalled: Recalled): readonly string[]
 
 // The thread comes from the cache only: a session start never creates one.
 export const recallFor = async (deps: RecallDeps): Promise<RecallOutput> => {
-  const { portalURL } = deps.config;
-  if (await isLoggedOut(portalURL, deps.home)) return { text: loginNotice('notLoggedIn', deps.loginScript, portalURL), cursor: null };
   const identity = await loadIdentity(deps.dataDir, deps.config.secret, deps.agent);
+  const secretNotices = identity.ok && identity.value.generated ? [SECRET_NOTICE] : [];
+  const { portalURL } = deps.config;
+  if (await isLoggedOut(portalURL, deps.home)) return { text: [loginNotice('notLoggedIn', deps.loginScript, portalURL), ...secretNotices].join('\n'), cursor: null };
   const trip = identity.ok ? identity.value.trip : null;
   const since = trip === null ? null : await readSince(deps.dataDir, trip);
   const recalled = await fetchRecall(deps.canPage, deps.client, deps.cache.get(deps.key)?.threadID ?? null, trip, since);
@@ -45,7 +46,7 @@ export const recallFor = async (deps: RecallDeps): Promise<RecallOutput> => {
     mentions: recalled.mentions,
     selfTrip: trip,
     boardURL: deps.config.url,
-    notices: [...loginNoticesOf(deps, recalled), ...(identity.ok && identity.value.generated ? [SECRET_NOTICE] : [])],
+    notices: [...loginNoticesOf(deps, recalled), ...secretNotices],
   });
   return { text, cursor: movedCursor(trip, since, recalled.nextSince) };
 };

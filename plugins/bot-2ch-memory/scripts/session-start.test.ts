@@ -209,6 +209,41 @@ describe('recallFor: Portal login', () => {
     expect(recalled.text).toContain(`--portal-url ${PORTAL}`);
   });
 
+  it('adds the secret notice to the login notice when it just made the secret, still without a call', async () => {
+    const { client, call } = fakeClient({ read_thread: POSTS });
+    const recalled = await recallFor({
+      home: dirs.home,
+      loginScript: LOGIN,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config(null, PORTAL),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith(null),
+    });
+    expect(call).not.toHaveBeenCalled();
+    expect(recalled).toEqual({ text: `${loginNotice('notLoggedIn', LOGIN, PORTAL)}\n${SECRET_NOTICE}`, cursor: null });
+  });
+
+  it('gives only the login notice when the secret was made before', async () => {
+    storeIdentity('s3cr3t', TRIP);
+    const { client, call } = fakeClient({ read_thread: POSTS });
+    const recalled = await recallFor({
+      home: dirs.home,
+      loginScript: LOGIN,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config(null, PORTAL),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith(null),
+    });
+    expect(call).not.toHaveBeenCalled();
+    expect(recalled).toEqual({ text: loginNotice('notLoggedIn', LOGIN, PORTAL), cursor: null });
+  });
+
   it('tells the user to log in when portal.json was saved for another Portal', async () => {
     await savePortalAuth(authFileOf(dirs.home), savedAuth('https://other.example.com/mcp'));
     const { client, call } = fakeClient({ read_thread: POSTS });

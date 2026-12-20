@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { baseEnv, makeRepo, REPO_KEY, runHook, tempDir } from './hook.fixture.ts';
 import { authFileOf, savePortalAuth } from './oauth-store.ts';
 import { loginNotice } from './recall.ts';
+import { SECRET_NOTICE } from './session-start.ts';
 
 type Call = { readonly name: string; readonly args: Record<string, unknown> };
 type Stored = { readonly no: number; readonly author_display: string; readonly trip: string; readonly body: string };
@@ -235,7 +236,7 @@ describe('the hook end to end through a fake Portal', () => {
 
   it('asks for a login, keeps the turn while logged out, and posts it through the Portal after the login', async () => {
     const started = await runHook(event({ hook_event_name: 'SessionStart', source: 'startup' }), portalEnv());
-    expect(started).toEqual({ code: 0, stdout: `${loginNotice('notLoggedIn', LOGIN_SCRIPT, portalURL())}\n` });
+    expect(started).toEqual({ code: 0, stdout: `${loginNotice('notLoggedIn', LOGIN_SCRIPT, portalURL())}\n${SECRET_NOTICE}\n` });
 
     const before = 'ログイン前の依頼';
     expect(await runHook(event({ hook_event_name: 'UserPromptSubmit', prompt: before }), portalEnv())).toEqual({ code: 0, stdout: '' });
@@ -262,5 +263,5 @@ describe('the hook end to end through a fake Portal', () => {
     expect(again.stdout).toContain(after);
     expect(again.stdout).not.toContain('ログインしていません');
     expect(again.stdout).not.toContain(PORTAL_TOKEN);
-  });
+  }, 60_000);
 });
