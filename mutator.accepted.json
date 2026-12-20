@@ -475,6 +475,10 @@
     "reason": "never-default: PostBody and PostState come from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
     "where": "apps/web/src/features/thread/cache.ts:27:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
   },
+  "1lzqi1mess7": {
+    "reason": "equivalent below 512 MiB: for a message under 2^29 bytes bits < 2^32, so bits / 2^32 floors to 0 and bits * 2^32 is a multiple of 2^32, which setUint32 also writes as 0; inputs are capped far below that (spool lines, 4 MiB mod reads) and a test would have to hash 512 MiB",
+    "where": "plugins/bot-2ch-memory/scripts/sha256.ts:23:41 bits / 0x1_0000_0000 -> bits * 0x1_0000_0000"
+  },
   "1m46pmkt75e": {
     "reason": "equivalent: only the terminating life has a timer; for running life.timer is undefined, so no scheduleTeardown is produced either way",
     "where": "packages/domain/src/thread-stream.ts:575:7 state.life.kind === 'terminating' -> true"
@@ -1794,6 +1798,10 @@
   "ywmj1om3tc": {
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
     "where": "packages/domain/src/attachment-upload.ts:52:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "zcjltm9jkp": {
+    "reason": "equivalent: w is a Uint32Array of length 64, so the extra iteration's write to w[64] is dropped by the typed array and reads only defined indices; nothing reads past index 63",
+    "where": "plugins/bot-2ch-memory/scripts/sha256.ts:31:20 t < 64 -> t <= 64"
   },
   "zd6qo8xzoq": {
     "reason": "equivalent: an un-awaited chmod / unlink still runs on the libuv pool in submission order; only a read racing it could tell, and no deterministic test can observe that",

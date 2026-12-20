@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256, toHex } from './sha256.ts';
 
 /** A file system failure, with the system error code when there is one. */
 export type IOError = { readonly kind: 'io'; readonly code: string | null };
@@ -14,4 +14,4 @@ export const toIOError = (e: unknown): IOError => {
 };
 
 /** The first 16 hex digits of the text's sha256: short names for files and idempotency keys. */
-export const sha16 = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16);
+export const sha16 = (text: string): string => toHex(sha256(text)).slice(0, 16);
