@@ -69,4 +69,28 @@ describe('TimelineChart', () => {
     const scale = svg.getBoundingClientRect().width / viewBoxWidth(svg);
     expect(Number.parseFloat(getComputedStyle(text ?? svg).fontSize) * scale).toBeGreaterThanOrEqual(11);
   });
+
+  it.each([
+    ['six hours', 6 * HOUR],
+    ['three days', 3 * 24 * HOUR],
+  ])('keeps every tick label inside the svg over %s at phone width', async (_name, span) => {
+    await page.viewport(390, 800);
+    await render(
+      <div
+        // oxlint-disable-next-line react/forbid-dom-props -- the test fixes the content width it measures against
+        style={{ width: 358 }}
+      >
+        <TimelineChart title="稼働" timeZone="Asia/Tokyo" lanes={[{ name: 'とても長いレーンの名前', spans: [{ start: T0, end: T0 + span }] }]} />
+      </div>,
+    );
+    const svg = page.getByRole('img', { name: '稼働' }).element();
+    const box = svg.getBoundingClientRect();
+    const texts = [...svg.querySelectorAll('text')];
+    expect(texts.filter((text) => /\d\d:\d\d$/.test(text.textContent ?? '')).length).toBeGreaterThan(1);
+    for (const text of texts) {
+      const rect = text.getBoundingClientRect();
+      expect(rect.left).toBeGreaterThanOrEqual(box.left - 0.5);
+      expect(rect.right).toBeLessThanOrEqual(box.right + 0.5);
+    }
+  });
 });

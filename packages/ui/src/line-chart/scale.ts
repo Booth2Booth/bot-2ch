@@ -1,5 +1,6 @@
 import { line } from 'd3-shape';
 import { scaleLinear } from 'd3-scale';
+import { spanFactor } from '../_chart-svg/span-factor';
 import { timeAxis, type TimeAxis } from '../_chart-svg/time-axis';
 import { formatZoned } from '../_chart-svg/zone';
 
@@ -32,18 +33,21 @@ export const lineModel = ({ series, timeZone }: { readonly series: readonly Line
     range: [left, width - right],
     bounds: [0, width],
   });
-  const y = scaleLinear()
-    .domain([...widen(extent(points.map((point) => point.v)))])
+  const [low, high] = widen(extent(points.map((point) => point.v)));
+  const factor = spanFactor(low, high);
+  const scale = scaleLinear()
+    .domain([low * factor, high * factor])
     .range([height - bottom, top])
     .nice(4);
-  const format = y.tickFormat(4);
+  const y = (value: number): number => scale(value * factor);
+  const format = scale.tickFormat(4);
   const path = line<{ readonly x: number; readonly y: number }>()
     .x((dot) => dot.x)
     .y((dot) => dot.y);
   return {
     layout: LINE_LAYOUT,
     xTicks: axis.ticks,
-    yTicks: y.ticks(4).map((tick) => ({ y: y(tick), label: format(tick) })),
+    yTicks: scale.ticks(4).map((tick) => ({ y: scale(tick), label: format(tick / factor) })),
     lines: series.map((one) => {
       const dots = one.points.map((point) => ({ x: axis.x(point.t), y: y(point.v) }));
       return { path: path(dots) ?? '', dots };

@@ -97,11 +97,43 @@ describe('ChartFrame with repeated labels', () => {
   });
 });
 
+describe('ChartFrame legend', () => {
+  it('names the legend list', async () => {
+    await renderFrame();
+    await expect.element(page.getByRole('list', { name: '凡例' })).toBeVisible();
+  });
+
+  it('draws no list for an empty legend', async () => {
+    await render(
+      <ChartFrame title="棒" legend={[]} table={table}>
+        <canvas aria-label="plot" width="10" height="10" />
+      </ChartFrame>,
+    );
+    expect(page.getByRole('list').elements()).toHaveLength(0);
+  });
+
+  it('colours every swatch slot by its data-series attribute alone', async () => {
+    const all = Array.from({ length: 9 }, (_, index) => ({ name: `s${index}`, colorIndex: index }));
+    await render(
+      <ChartFrame title="色" legend={all} table={table}>
+        <canvas aria-label="plot" width="10" height="10" />
+      </ChartFrame>,
+    );
+    const swatches = [...document.querySelectorAll('[data-series]')];
+    expect(swatches.map((swatch) => swatch.getAttribute('data-series'))).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '1']);
+    for (const swatch of swatches) {
+      expect(getComputedStyle(swatch).backgroundColor).toBe(tokenColor(`--colors-chart-series-${swatch.getAttribute('data-series') ?? ''}`));
+    }
+    expect(new Set(swatches.map((swatch) => swatch.className)).size).toBe(1);
+  });
+});
+
 describe('chartSeriesColor', () => {
   it('maps an index to the series token and wraps after eight', () => {
     expect(chartSeriesColor(0)).toBe('var(--colors-chart-series-1)');
     expect(chartSeriesColor(7)).toBe('var(--colors-chart-series-8)');
     expect(chartSeriesColor(8)).toBe(chartSeriesColor(0));
     expect(chartSeriesColor(11)).toBe('var(--colors-chart-series-4)');
+    expect(chartSeriesColor(-1)).toBe('var(--colors-chart-series-8)');
   });
 });

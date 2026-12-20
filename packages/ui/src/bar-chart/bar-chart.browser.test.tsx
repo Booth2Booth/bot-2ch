@@ -46,6 +46,25 @@ describe('BarChart', () => {
     await expect.element(page.getByRole('cell', { name: 'a' }).first()).toBeVisible();
   });
 
+  it('keeps 7-character values inside the viewBox and clear of the labels', async () => {
+    await renderChart([
+      { label: 'あいうえおかきくけこさしすせそ', value: 999_999 },
+      { label: 'あいうえおかきくけこさしすせそ', value: -999_400 },
+      { label: 'b', value: -1.2e100 },
+    ]);
+    const svg = page.getByRole('img', { name: '板別' }).element();
+    const width = viewBoxWidth(svg);
+    for (const row of svg.querySelectorAll('g')) {
+      const [label, value] = [...row.querySelectorAll('text')];
+      if (!(label instanceof SVGTextElement) || !(value instanceof SVGTextElement)) throw new Error('a bar row has no label and value text');
+      const box = value.getBBox();
+      const labelRight = label.getBBox().x + label.getBBox().width;
+      expect(value.textContent?.length).toBeLessThanOrEqual(7);
+      expect(box.x).toBeGreaterThanOrEqual(labelRight + 2);
+      expect(box.x + box.width).toBeLessThanOrEqual(width - 1);
+    }
+  });
+
   it('renders text at least 11px at phone width', async () => {
     await page.viewport(390, 800);
     await render(

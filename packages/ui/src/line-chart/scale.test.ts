@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { lineModel, lineTable } from './scale';
+import { LINE_LAYOUT, lineModel, lineTable } from './scale';
 
 const T0 = Date.UTC(2026, 11, 20, 0, 0, 0);
 const HOUR = 3_600_000;
@@ -37,6 +37,42 @@ describe('lineModel', () => {
     const model = lineModel({ timeZone: 'Asia/Tokyo', series: [{ name: 'a', points: [{ t: T0, v: 7 }] }] });
     expect(model.lines[0]?.dots).toHaveLength(1);
     expect(JSON.stringify(model)).not.toMatch(BROKEN);
+  });
+
+  it('draws values whose range is wider than the largest double without NaN', () => {
+    const model = lineModel({
+      timeZone: 'Asia/Tokyo',
+      series: [
+        {
+          name: 'a',
+          points: [
+            { t: T0, v: -1.7e308 },
+            { t: T0 + HOUR, v: 1.7e308 },
+          ],
+        },
+      ],
+    });
+    expect(JSON.stringify(model)).not.toMatch(BROKEN);
+    expect(model.yTicks.map((tick) => tick.label)).toEqual(['−1e+308', '0', '1e+308']);
+    const [low, high] = model.lines[0]?.dots ?? [];
+    expect(low?.y).toBeCloseTo(LINE_LAYOUT.height - LINE_LAYOUT.bottom);
+    expect(high?.y).toBeCloseTo(LINE_LAYOUT.top);
+  });
+
+  it('keeps a range near the largest double that still fits as it is', () => {
+    const model = lineModel({
+      timeZone: 'Asia/Tokyo',
+      series: [
+        {
+          name: 'a',
+          points: [
+            { t: T0, v: 1e308 },
+            { t: T0 + HOUR, v: 1.7e308 },
+          ],
+        },
+      ],
+    });
+    expect(model.yTicks.map((tick) => tick.label)).toEqual(['1e+308', '1.2e+308', '1.4e+308', '1.6e+308']);
   });
 
   it('renders all-equal values without NaN', () => {

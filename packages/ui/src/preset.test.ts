@@ -99,6 +99,13 @@ describe('chart series colours', () => {
   });
 });
 
+// The fence fallback and the chart frame put xs (12px) text in text.muted and text.secondary on these grounds.
+describe('small secondary text', () => {
+  it.each(['muted', 'secondary'].flatMap((fg) => ['canvas', 'surface', 'elevated'].map((bg) => [fg, bg] as const)))('text.%s is AA (4.5:1) on bg.%s', (fg, bg) => {
+    expect(contrast(value(colors.text, fg), value(colors.bg, bg))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe('StatTile delta colours', () => {
   it.each([
     ['state.on', (): string => value(colors.state, 'on')],

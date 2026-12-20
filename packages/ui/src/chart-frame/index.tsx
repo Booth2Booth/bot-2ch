@@ -1,12 +1,12 @@
 import { useId, type ReactNode } from 'react';
 import * as styles from './styles.css';
 
-const SERIES_COUNT = 8;
+const SERIES_SLOTS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 
-type SeriesIndex = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+type SeriesSlot = (typeof SERIES_SLOTS)[number];
 
 /** 0-based series index to the 1-based chart.series.N slot; wraps after eight. */
-const seriesSlot = (index: number): SeriesIndex => ((((index % SERIES_COUNT) + SERIES_COUNT) % SERIES_COUNT) + 1) as SeriesIndex;
+const seriesSlot = (index: number): SeriesSlot => SERIES_SLOTS[((index % SERIES_SLOTS.length) + SERIES_SLOTS.length) % SERIES_SLOTS.length] ?? 1;
 
 /** The CSS colour of series `index`, for SVG attributes (`stroke`, `fill`). */
 export const chartSeriesColor = (index: number): string => `var(--colors-chart-series-${seriesSlot(index)})`;
@@ -21,20 +21,21 @@ export type ChartFrameProps = {
 type Legend = ChartFrameProps['legend'];
 type ValueTable = ChartFrameProps['table'];
 
-const LegendList = ({ legend }: { readonly legend: Legend }): React.JSX.Element => (
-  <ul className={styles.legendRoot}>
-    {legend.map((entry, position) => (
-      <li
-        // oxlint-disable-next-line react/no-array-index-key -- static table/legend rendered in order; entries have no identity of their own
-        key={position}
-        className={styles.legendItem}
-      >
-        <span aria-hidden="true" data-series={seriesSlot(entry.colorIndex)} className={styles.swatch({ series: seriesSlot(entry.colorIndex) })} />
-        {entry.name}
-      </li>
-    ))}
-  </ul>
-);
+const LegendList = ({ legend }: { readonly legend: Legend }): React.JSX.Element | null =>
+  legend.length === 0 ? null : (
+    <ul aria-label="凡例" className={styles.legendRoot}>
+      {legend.map((entry, position) => (
+        <li
+          // oxlint-disable-next-line react/no-array-index-key -- static table/legend rendered in order; entries have no identity of their own
+          key={position}
+          className={styles.legendItem}
+        >
+          <span aria-hidden="true" data-series={seriesSlot(entry.colorIndex)} className={styles.swatch} />
+          {entry.name}
+        </li>
+      ))}
+    </ul>
+  );
 
 const ValueRows = ({ rows }: { readonly rows: ValueTable['rows'] }): React.JSX.Element => (
   <tbody>

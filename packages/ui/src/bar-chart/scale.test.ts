@@ -88,6 +88,43 @@ describe('value labels', () => {
     }
   });
 
+  it.each([
+    [-99_999.99, '-100K'],
+    [99_999.99, '100,000'],
+    [1234.5678, '1,234.6'],
+    [-1234.5678, '-1,235'],
+    [999_999, '999,999'],
+    [-999_999, '-1000K'],
+    [-123_456, '-123.5K'],
+    [-0.001, '0'],
+    [-0.5, '-0.5'],
+    [-9_999_999, '-10M'],
+    [-123_456_789, '-123.5M'],
+    [-999_400_000_000, '-999.4B'],
+    [1e21, '1.0e21'],
+    [-1.2e100, '-1e100'],
+    [1.7e308, '1.7e308'],
+    [-1.7e308, '-2e308'],
+  ])('labels %d as %s, in at most 7 characters', (value, label) => {
+    const [bar] = barModel({ bars: [{ label: 'a', value }] }).bars;
+    expect(bar?.valueLabel).toBe(label);
+    expect(label.length).toBeLessThanOrEqual(7);
+  });
+
+  it('draws values whose range is wider than the largest double without NaN', () => {
+    const model = barModel({
+      bars: [
+        { label: 'a', value: 1.7e308 },
+        { label: 'b', value: -1.7e308 },
+      ],
+    });
+    expect(JSON.stringify(model)).not.toMatch(BROKEN);
+    const [high, low] = model.bars;
+    expect(high?.x).toBeCloseTo(model.zeroX);
+    expect((low?.x ?? 0) + (low?.width ?? 0)).toBeCloseTo(model.zeroX);
+    expect(high?.width).toBeCloseTo(low?.width ?? 0);
+  });
+
   it('groups digits and compacts millions', () => {
     const labels = barModel({
       bars: [

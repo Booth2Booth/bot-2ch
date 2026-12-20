@@ -1,4 +1,4 @@
-import { css, cva } from '#styled/css';
+import { css } from '#styled/css';
 
 export const root = css({
   display: 'flex',
@@ -42,25 +42,19 @@ export const legendItem = css({
   gap: '1',
 });
 
-export const swatch = cva({
-  base: {
-    display: 'inline-block',
-    width: '[0.75rem]',
-    height: '[0.75rem]',
-    flexShrink: '0',
-  },
-  variants: {
-    series: {
-      1: { bg: 'chart.series.1' },
-      2: { bg: 'chart.series.2' },
-      3: { bg: 'chart.series.3' },
-      4: { bg: 'chart.series.4' },
-      5: { bg: 'chart.series.5' },
-      6: { bg: 'chart.series.6' },
-      7: { bg: 'chart.series.7' },
-      8: { bg: 'chart.series.8' },
-    },
-  },
+export const swatch = css({
+  display: 'inline-block',
+  width: '[0.75rem]',
+  height: '[0.75rem]',
+  flexShrink: '0',
+  bg: 'chart.series.1',
+  '&[data-series="2"]': { bg: 'chart.series.2' },
+  '&[data-series="3"]': { bg: 'chart.series.3' },
+  '&[data-series="4"]': { bg: 'chart.series.4' },
+  '&[data-series="5"]': { bg: 'chart.series.5' },
+  '&[data-series="6"]': { bg: 'chart.series.6' },
+  '&[data-series="7"]': { bg: 'chart.series.7' },
+  '&[data-series="8"]': { bg: 'chart.series.8' },
 });
 
 export const details = css({
