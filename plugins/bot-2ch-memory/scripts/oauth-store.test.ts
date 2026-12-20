@@ -122,7 +122,9 @@ describe('savePortalAuth / loadPortalAuth / removePortalAuth', () => {
   it('keeps one whole record when two saves race', async () => {
     const file = join(await freshDir(), 'auth', 'portal.json');
     const other = { ...FULL, accessToken: 'access-2', refreshToken: 'refresh-2' };
-    await Promise.all([savePortalAuth(file, FULL), savePortalAuth(file, other)]);
+    const saved = await Promise.all([savePortalAuth(file, FULL), savePortalAuth(file, other)]);
+    expect(saved.map((result) => result.ok)).toEqual([true, true]);
+    expect(await readdir(join(file, '..'))).toEqual(['portal.json']);
     const loaded = await loadPortalAuth(file);
     expect([FULL, other]).toContainEqual(loaded);
   });
