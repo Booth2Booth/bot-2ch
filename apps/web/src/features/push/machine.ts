@@ -6,7 +6,16 @@ type Request = 'requested' | 'started';
 /** Why a subscribe or unsubscribe did not go through. `denied` (permission refused) has its own state. */
 export type PushFailure = 'denied' | 'taken' | 'limit' | 'unavailable' | 'failed';
 
-export type ProbeResult = { readonly kind: 'unsupported' } | { readonly kind: 'needsInstall' } | { readonly kind: 'denied' } | { readonly kind: 'ready'; readonly endpoint: string | null };
+/** `unsynced`: the browser is subscribed but re-registering it failed, so whether the server still pushes is unknown. */
+export type ProbeResult =
+  | { readonly kind: 'unsupported' }
+  | { readonly kind: 'needsInstall' }
+  | { readonly kind: 'denied' }
+  | { readonly kind: 'ready'; readonly endpoint: string | null }
+  | { readonly kind: 'unsynced'; readonly endpoint: string };
+
+/** `kept`: notifications are off on the server, but the browser could not drop its own subscription. */
+export type FailedReason = Exclude<PushFailure, 'denied'> | 'kept';
 
 export type PushState =
   | { readonly kind: 'idle' }
@@ -18,7 +27,7 @@ export type PushState =
   | { readonly kind: 'subscribing'; readonly request: Request }
   | { readonly kind: 'on'; readonly endpoint: string }
   | { readonly kind: 'unsubscribing'; readonly endpoint: string; readonly request: Request }
-  | { readonly kind: 'failed'; readonly from: { readonly kind: 'off' } | { readonly kind: 'on'; readonly endpoint: string }; readonly reason: Exclude<PushFailure, 'denied'> };
+  | { readonly kind: 'failed'; readonly from: { readonly kind: 'off' } | { readonly kind: 'on'; readonly endpoint: string }; readonly reason: FailedReason };
 
 export type PushEvent =
   | { readonly kind: 'mounted' }
@@ -28,15 +37,28 @@ export type PushEvent =
   | { readonly kind: 'subscribed'; readonly endpoint: string }
   | { readonly kind: 'subscribeFailed'; readonly reason: PushFailure }
   | { readonly kind: 'unsubscribed' }
-  | { readonly kind: 'unsubscribeFailed' };
+  | { readonly kind: 'unsubscribeFailed' }
+  | { readonly kind: 'unsubscribeKept' };
 
 export type PushEffect = { readonly kind: 'probe' } | { readonly kind: 'subscribe' } | { readonly kind: 'unsubscribe'; readonly endpoint: string };
 
 export const initialPush: PushState = { kind: 'idle' };
 
 const probed = (result: ProbeResult): PushState => {
-  if (result.kind !== 'ready') return { kind: result.kind };
-  return result.endpoint === null ? { kind: 'off' } : { kind: 'on', endpoint: result.endpoint };
+  switch (result.kind) {
+    case 'unsupported':
+    case 'needsInstall':
+    case 'denied':
+      return { kind: result.kind };
+    case 'ready':
+      return result.endpoint === null ? { kind: 'off' } : { kind: 'on', endpoint: result.endpoint };
+    case 'unsynced':
+      return { kind: 'failed', from: { kind: 'on', endpoint: result.endpoint }, reason: 'failed' };
+    default: {
+      const _exhaustive: never = result;
+      return _exhaustive;
+    }
+  }
 };
 
 const fromChecking = (state: Extract<PushState, { kind: 'checking' }>, event: PushEvent): PushState => {
@@ -51,6 +73,7 @@ const fromChecking = (state: Extract<PushState, { kind: 'checking' }>, event: Pu
     case 'subscribeFailed':
     case 'unsubscribed':
     case 'unsubscribeFailed':
+    case 'unsubscribeKept':
       return state;
     default: {
       const _exhaustive: never = event;
@@ -59,6 +82,7 @@ const fromChecking = (state: Extract<PushState, { kind: 'checking' }>, event: Pu
   }
 };
 
+// oxlint-disable-next-line complexity -- one case label per event kind; three of them change the state
 const fromSubscribing = (state: Extract<PushState, { kind: 'subscribing' }>, event: PushEvent): PushState => {
   switch (event.kind) {
     case 'issued':
@@ -72,6 +96,7 @@ const fromSubscribing = (state: Extract<PushState, { kind: 'subscribing' }>, eve
     case 'probed':
     case 'unsubscribed':
     case 'unsubscribeFailed':
+    case 'unsubscribeKept':
       return state;
     default: {
       const _exhaustive: never = event;
@@ -88,6 +113,8 @@ const fromUnsubscribing = (state: Extract<PushState, { kind: 'unsubscribing' }>,
       return { kind: 'off' };
     case 'unsubscribeFailed':
       return { kind: 'failed', from: { kind: 'on', endpoint: state.endpoint }, reason: 'failed' };
+    case 'unsubscribeKept':
+      return { kind: 'failed', from: { kind: 'off' }, reason: 'kept' };
     case 'mounted':
     case 'pressed':
     case 'probed':

@@ -16,6 +16,20 @@ const subscriptionLike = (endpoint = 'https://fcm.googleapis.com/fcm/send/a') =>
   unsubscribe: vi.fn<() => Promise<boolean>>(async () => true),
 });
 
+const memoryStorage = () => {
+  let items: Readonly<Record<string, string>> = {};
+  return {
+    getItem: (key: string): string | null => items[key] ?? null,
+    setItem: (key: string, value: string): void => {
+      items = { ...items, [key]: value };
+    },
+    removeItem: (key: string): void => {
+      items = Object.fromEntries(Object.entries(items).filter(([name]) => name !== key));
+    },
+    keys: () => Object.keys(items),
+  };
+};
+
 const platform = (
   fields: {
     readonly userAgent?: string;
@@ -25,6 +39,7 @@ const platform = (
     readonly push?: boolean;
     readonly permission?: NotificationPermission;
     readonly without?: 'serviceWorker' | 'pushManager' | 'notification';
+    readonly storage?: PushPlatform['storage'];
   } = {},
 ) => {
   const existing = subscriptionLike();
@@ -44,6 +59,7 @@ const platform = (
       fields.push === false || fields.without === 'notification'
         ? undefined
         : { permission: fields.permission ?? 'default', requestPermission: vi.fn<() => Promise<NotificationPermission>>(async () => 'granted') },
+    storage: 'storage' in fields ? fields.storage : memoryStorage(),
   };
   return { value, pushManager, register, existing };
 };
@@ -133,5 +149,46 @@ describe('subscriptions', () => {
       unsubscribe: async () => true,
     });
     expect((await browserPushDeps(value, api).current())?.toJSON()).toEqual({ endpoint: 'https://fcm.googleapis.com/fcm/send/b', keys: { p256dh: '', auth: '' } });
+  });
+});
+
+describe('offIntent', () => {
+  it('remembers that this device turned notifications off, and forgets it when turned on', () => {
+    const storage = memoryStorage();
+    const deps = browserPushDeps(platform({ storage }).value, api);
+    expect(deps.offIntent.read()).toBe(false);
+    deps.offIntent.write(true);
+    expect(deps.offIntent.read()).toBe(true);
+    expect(storage.getItem('bot-2ch:push-off')).toBe('1');
+    expect(browserPushDeps(platform({ storage }).value, api).offIntent.read()).toBe(true);
+    deps.offIntent.write(false);
+    expect(deps.offIntent.read()).toBe(false);
+    expect(storage.keys()).toEqual([]);
+  });
+
+  it('reads only its own marker', () => {
+    const storage = memoryStorage();
+    storage.setItem('bot-2ch:push-off', 'yes');
+    expect(browserPushDeps(platform({ storage }).value, api).offIntent.read()).toBe(false);
+  });
+
+  it('is not off, and never throws, when storage is missing or refuses', () => {
+    const throwing = {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+      removeItem: () => {
+        throw new Error('SecurityError');
+      },
+    };
+    for (const storage of [undefined, throwing]) {
+      const deps = browserPushDeps(platform({ storage }).value, api);
+      expect(deps.offIntent.read()).toBe(false);
+      expect(() => deps.offIntent.write(true)).not.toThrow();
+      expect(() => deps.offIntent.write(false)).not.toThrow();
+    }
   });
 });

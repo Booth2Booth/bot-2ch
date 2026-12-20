@@ -5,16 +5,17 @@ import { useApiClient } from '../../api/api-context';
 import { fetchPushKey, registerPush, unregisterPush } from '../../api/client';
 import { browserPushDeps } from '../browser';
 import type { PushPlatform } from '../browser';
-import type { PushFailure, PushState } from '../machine';
+import type { FailedReason, PushState } from '../machine';
 import { createPushDriver } from '../run';
 import type { PushDeps } from '../run';
 import * as styles from './styles.css';
 
-const FAILURE_TEXT: Record<Exclude<PushFailure, 'denied'>, string> = {
+const FAILURE_TEXT: Record<FailedReason, string> = {
   taken: 'このブラウザは別のアカウントで登録されています',
   limit: `このアカウントで通知を受け取れる端末は ${MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL} 台までです。使っていない端末で通知を止めてください`,
   unavailable: 'このサーバーは通知に対応していません',
   failed: '通知の設定に失敗しました。もう一度押してください',
+  kept: 'この端末への通知は止めました（ブラウザに残った登録からは、通知は届きません）',
 };
 
 const LABEL = '通知を受け取る';
@@ -61,6 +62,15 @@ export const NotifyToggle = ({ makeDeps }: { readonly makeDeps: () => PushDeps }
   return <View state={state} onPress={press} />;
 };
 
+/** Reading window.localStorage itself throws where site data is blocked. */
+const localStorageOrUndefined = (): Storage | undefined => {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+};
+
 /** navigator / window as the push adapter sees them; read only in the browser, on the first effect. */
 const readPlatform = (): PushPlatform => ({
   userAgent: navigator.userAgent,
@@ -70,6 +80,7 @@ const readPlatform = (): PushPlatform => ({
   serviceWorker: 'serviceWorker' in navigator ? navigator.serviceWorker : undefined,
   hasPushManager: 'PushManager' in window,
   notification: 'Notification' in window ? { permission: Notification.permission, requestPermission: async () => Notification.requestPermission() } : undefined,
+  storage: localStorageOrUndefined(),
 });
 
 /** The header's button, wired to this site's API. */

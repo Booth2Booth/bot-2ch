@@ -13,7 +13,18 @@ const browserSubscription = (json: PushSubscriptionJSON = JSON_A): BrowserSubscr
   unsubscribe: vi.fn<() => Promise<boolean>>(async () => true),
 });
 
+const intent = (off = false) => {
+  let value = off;
+  return {
+    read: vi.fn<() => boolean>(() => value),
+    write: vi.fn<(next: boolean) => void>((next) => {
+      value = next;
+    }),
+  };
+};
+
 const deps = (overrides: Partial<PushDeps> = {}): PushDeps => ({
+  offIntent: intent(),
   support: () => 'ok',
   permission: () => 'default',
   requestPermission: async () => 'granted',
@@ -47,18 +58,37 @@ describe('probe', () => {
     expect(register).toHaveBeenCalledWith(JSON_A);
   });
 
-  it('is off when the server will not take the existing subscription back', async () => {
-    expect(await run({ kind: 'probe' }, deps({ current: async () => browserSubscription(), register: async () => Promise.reject(new ApiError(409, 'PUSH_ENDPOINT_TAKEN')) }))).toEqual([
+  it.each([['PUSH_ENDPOINT_TAKEN'], ['PUSH_SUBSCRIPTION_LIMIT']])('is off when the server refuses the existing subscription (%s)', async (code) => {
+    expect(await run({ kind: 'probe' }, deps({ current: async () => browserSubscription(), register: async () => Promise.reject(new ApiError(409, code)) }))).toEqual([
       { kind: 'probed', result: { kind: 'ready', endpoint: null } },
     ]);
+  });
+
+  it.each([
+    ['a network error', new TypeError('network')],
+    ['a storage failure', new ApiError(503, 'STORAGE_UNAVAILABLE')],
+  ])('is unsynced when re-registering fails with %s: the server may still push', async (_name, error) => {
+    expect(await run({ kind: 'probe' }, deps({ current: async () => browserSubscription(), register: async () => Promise.reject(error) }))).toEqual([
+      { kind: 'probed', result: { kind: 'unsynced', endpoint: JSON_A.endpoint } },
+    ]);
+  });
+
+  it('does not re-register a browser subscription this device turned off', async () => {
+    const register = vi.fn<PushDeps['register']>(async () => undefined);
+    expect(await run({ kind: 'probe' }, deps({ current: async () => browserSubscription(), register, offIntent: intent(true) }))).toEqual([
+      { kind: 'probed', result: { kind: 'ready', endpoint: null } },
+    ]);
+    expect(register).not.toHaveBeenCalled();
   });
 });
 
 describe('subscribe', () => {
-  it('asks permission, subscribes the browser with the server key, then registers it', async () => {
+  it('asks permission, subscribes the browser with the server key, then registers it and clears the off intent', async () => {
     const subscribe = vi.fn<PushDeps['subscribe']>(async () => browserSubscription());
     const register = vi.fn<PushDeps['register']>(async () => undefined);
-    expect(await run({ kind: 'subscribe' }, deps({ subscribe, register }))).toEqual([{ kind: 'subscribed', endpoint: JSON_A.endpoint }]);
+    const offIntent = intent(true);
+    expect(await run({ kind: 'subscribe' }, deps({ subscribe, register, offIntent }))).toEqual([{ kind: 'subscribed', endpoint: JSON_A.endpoint }]);
+    expect(offIntent.write.mock.calls).toEqual([[false]]);
     expect(subscribe).toHaveBeenCalledWith('PUB');
     expect(register).toHaveBeenCalledWith(JSON_A);
   });
@@ -87,8 +117,22 @@ describe('subscribe', () => {
     ['failed', new TypeError('network')],
   ] as const)('rolls the browser subscription back when registering fails (%s)', async (reason, error) => {
     const subscription = browserSubscription();
-    expect(await run({ kind: 'subscribe' }, deps({ subscribe: async () => subscription, register: async () => Promise.reject(error) }))).toEqual([{ kind: 'subscribeFailed', reason }]);
+    const offIntent = intent();
+    expect(await run({ kind: 'subscribe' }, deps({ subscribe: async () => subscription, register: async () => Promise.reject(error), offIntent }))).toEqual([{ kind: 'subscribeFailed', reason }]);
     expect(subscription.unsubscribe).toHaveBeenCalledOnce();
+    expect(offIntent.write).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['throws', async (): Promise<boolean> => Promise.reject(new Error('InvalidStateError'))],
+    ['answers false', async (): Promise<boolean> => false],
+  ] as const)('keeps the original reason and fences the leftover when the rollback %s', async (_name, unsubscribe) => {
+    const subscription = { ...browserSubscription(), unsubscribe: vi.fn<() => Promise<boolean>>(unsubscribe) };
+    const offIntent = intent();
+    expect(await run({ kind: 'subscribe' }, deps({ subscribe: async () => subscription, register: async () => Promise.reject(new ApiError(409, 'PUSH_ENDPOINT_TAKEN')), offIntent }))).toEqual([
+      { kind: 'subscribeFailed', reason: 'taken' },
+    ]);
+    expect(offIntent.write.mock.calls).toEqual([[true]]);
   });
 });
 
@@ -103,17 +147,20 @@ describe('unsubscribe', () => {
     const unregister = vi.fn<PushDeps['unregister']>(async () => {
       order.push('server');
     });
-    expect(await run({ kind: 'unsubscribe', endpoint: JSON_A.endpoint }, deps({ current: async () => subscription, unregister }))).toEqual([{ kind: 'unsubscribed' }]);
+    const offIntent = { read: () => false, write: vi.fn<(off: boolean) => void>((off) => order.push(`intent ${off}`)) };
+    expect(await run({ kind: 'unsubscribe', endpoint: JSON_A.endpoint }, deps({ current: async () => subscription, unregister, offIntent }))).toEqual([{ kind: 'unsubscribed' }]);
     expect(unregister).toHaveBeenCalledWith(JSON_A.endpoint);
-    expect(order).toEqual(['server', 'browser']);
+    expect(order).toEqual(['server', 'intent true', 'browser']);
   });
 
   it('keeps the browser subscription when the server could not forget it', async () => {
     const subscription = browserSubscription();
-    expect(await run({ kind: 'unsubscribe', endpoint: JSON_A.endpoint }, deps({ current: async () => subscription, unregister: async () => Promise.reject(new TypeError('network')) }))).toEqual([
-      { kind: 'unsubscribeFailed' },
-    ]);
+    const offIntent = intent();
+    expect(
+      await run({ kind: 'unsubscribe', endpoint: JSON_A.endpoint }, deps({ current: async () => subscription, unregister: async () => Promise.reject(new TypeError('network')), offIntent })),
+    ).toEqual([{ kind: 'unsubscribeFailed' }]);
     expect(subscription.unsubscribe).not.toHaveBeenCalled();
+    expect(offIntent.write).not.toHaveBeenCalled();
   });
 
   it('is done even when the browser had already dropped it', async () => {
@@ -126,8 +173,18 @@ describe('a browser API that throws', () => {
     expect(await run({ kind: 'probe' }, deps({ current: async () => Promise.reject(new Error('InvalidStateError')) }))).toEqual([{ kind: 'probed', result: { kind: 'ready', endpoint: null } }]);
   });
 
-  it('still finishes unsubscribing when the browser side throws', async () => {
-    expect(await run({ kind: 'unsubscribe', endpoint: JSON_A.endpoint }, deps({ current: async () => Promise.reject(new Error('InvalidStateError')) }))).toEqual([{ kind: 'unsubscribed' }]);
+  it('says the browser kept its subscription when it cannot be read', async () => {
+    expect(await run({ kind: 'unsubscribe', endpoint: JSON_A.endpoint }, deps({ current: async () => Promise.reject(new Error('InvalidStateError')) }))).toEqual([{ kind: 'unsubscribeKept' }]);
+  });
+
+  it.each([
+    ['throws', async (): Promise<boolean> => Promise.reject(new Error('InvalidStateError'))],
+    ['answers false', async (): Promise<boolean> => false],
+  ] as const)('says the browser kept its subscription when its unsubscribe %s, with the off intent written', async (_name, unsubscribe) => {
+    const offIntent = intent();
+    const subscription = { ...browserSubscription(), unsubscribe: vi.fn<() => Promise<boolean>>(unsubscribe) };
+    expect(await run({ kind: 'unsubscribe', endpoint: JSON_A.endpoint }, deps({ current: async () => subscription, offIntent }))).toEqual([{ kind: 'unsubscribeKept' }]);
+    expect(offIntent.write.mock.calls).toEqual([[true]]);
   });
 
   it('reports a failure when the permission prompt throws', async () => {

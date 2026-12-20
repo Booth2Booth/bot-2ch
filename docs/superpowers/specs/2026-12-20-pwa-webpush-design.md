@@ -121,11 +121,16 @@ printf '%s' 'mailto:<連絡先>' | pnpm exec cf workers secrets update VAPID_SUB
 
 - **通知ボタン**（ヘッダー）: 閲覧専用の UI の例外。投稿の書き込みではなく、この端末の設定なので許す（管理者の板削除と同じ扱い）。react-aria-components の `ToggleButton`
 - 状態は有限オートマトン（rule state-machines.md）:
-  `checking → unsupported | needsInstall | denied | off | on`、`off → subscribing → on | failed`、`on → unsubscribing → off | failed`
+  `checking → unsupported | needsInstall | denied | off | on | failed`、`off → subscribing → on | failed`、`on → unsubscribing → off | failed`
   - `unsupported`: Service Worker か Push API が無い
   - `needsInstall`: iOS / iPadOS の Safari で、ホーム画面から開いていない（Web Push は、インストールした PWA でしか使えない）
   - `denied`: 通知の許可が拒否されている。ブラウザの設定から変えるよう案内する
 - 購読の手順: ボタンを押す（user gesture）→ `Notification.requestPermission()` → `pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })` → サーバーに登録。**サーバーへの登録に失敗したら、ブラウザ側の購読も取り消す**（片方だけ購読が残らないように。specs/push-subscription.qnt）
+- 取り消しにも失敗したとき（`unsubscribe()` が throw するか `false` を返す）は、最初の失敗の理由をそのまま出し、この端末の「止めた」印を残す（下）
+- 止める手順: サーバーの行を消す → 「止めた」印を書く → ブラウザの購読を消す。ブラウザの購読を消せなかったら（throw か `false`、購読が読めないときも）、`failed`（理由 `kept`）にして「この端末への通知は止めました」と出す。サーバーの行はもう無いので、通知は届かない（review の指摘。以前は黙って `off` にしていた）
+- **「止めた」印**（`localStorage` の `bot-2ch:push-off`。読み書きは try/catch で包み、使えないときは印が無いものとして動く）: ページを開くたびの probe は、ブラウザに購読が残っていても、この印があればサーバーに登録し直さず `off` にする。印は購読に成功したときに消す。ブラウザの購読がサーバーの行より長く残るのは、取り消しか止める手順のブラウザ側が失敗したときだけで、どちらも印を先に書く（review の指摘。以前は probe が、人間が止めた端末を黙って登録し直せた）
+- probe の登録し直しが失敗したとき: サーバーが endpoint を断った（`PUSH_ENDPOINT_TAKEN` / `PUSH_SUBSCRIPTION_LIMIT`）なら、サーバーに自分の行は無いので `off`。それ以外（ネットワークなど）は、サーバーにまだ行があるか分からないので、押された状態の `failed` にする。押すと止める手順が走る（quint で、ここを `off` にすると「off なのにサーバーが送る」反例が出た）
+- specs/push-subscription.qnt は、印（`intentOff`）と probe（`reload` → `probeNothing` / `probeFenced` / `probeResync` → `resyncOk` / `resyncRefused` / `resyncError`）、取り消しの失敗（`rollbackFail`）、ブラウザ側の削除の失敗（`browserDeleteFail`）を持つ。不変条件 `noSilentResubscribe`（止めた端末には、押し直すまで送らない）を足し、印を見ない probe の bug instance `bugIgnoresIntent` で反例が出ることを確かめている
 - 通知を押すと、そのスレを開く（開いているタブがあれば、そこへ移る）
 
 ## 10. PWA

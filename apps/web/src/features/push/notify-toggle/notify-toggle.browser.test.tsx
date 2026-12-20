@@ -13,6 +13,7 @@ const subscription: BrowserSubscription = {
 };
 
 const deps = (overrides: Partial<PushDeps> = {}): PushDeps => ({
+  offIntent: { read: () => false, write: () => undefined },
   support: () => 'ok',
   permission: () => 'default',
   requestPermission: async () => 'granted',

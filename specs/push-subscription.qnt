@@ -7,6 +7,11 @@
  * refuses or fails, the browser subscription is rolled back so no half-subscribed browser is left behind.
  * Unsubscribing removes the server row first (so nothing more is pushed), then the browser subscription.
  *
+ * A browser subscription can outlive its server row: the rollback or the browser step of unsubscribing may fail.
+ * Such a leftover is fenced by a per-device "off" intent (localStorage) written before it can be left behind, and
+ * the probe (each page load) re-registers a browser subscription only when the intent is not "off". Without the fence,
+ * the probe would silently turn back on a device the user turned off.
+ *
  * Mirrors apps/web/src/features/push/machine.ts (states) and run.ts (the steps inside the subscribe / unsubscribe effects):
  *   ui "off" / "subscribing" / "on" / "unsubscribing" / "failedOff" / "failedOn" <-> PushState off / subscribing / on /
  *       unsubscribing / failed{from: 'off' | 'on'}
@@ -16,97 +21,193 @@
  *   mise exec -- quint typecheck specs/push-subscription.qnt
  *   mise exec -- quint run specs/push-subscription.qnt --main=correct --invariant=safety --max-samples 50000 --max-steps 30        # holds
  *   mise exec -- quint run specs/push-subscription.qnt --main=bugNoRollback --invariant=noHalfSubscription --max-samples 50000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/push-subscription.qnt --main=bugIgnoresIntent --invariant=noSilentResubscribe --max-samples 50000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/push-subscription.qnt --main=correct --invariant=neverOn --max-samples 10000 --max-steps 20      # violated by design (witness)
+ *   mise exec -- quint run specs/push-subscription.qnt --main=correct --invariant=neverLeftover --max-samples 50000 --max-steps 30 # violated by design (a leftover is reachable)
  */
 module pushSubscription {
   /** false models a subscribe that leaves the browser subscribed when the server step fails. */
   const ROLLBACK: bool
+  /** false models a probe that re-registers every browser subscription, ignoring the "off" intent. */
+  const HONOR_INTENT: bool
 
   var ui: str
   var phase: str
   var browserSub: bool
   var serverSub: bool
+  /** The device's persisted "off" intent. */
+  var intentOff: bool
+  /** Ghost: the user turned this device off and has not pressed it on since. */
+  var turnedOff: bool
 
   action init = all {
     ui' = "off",
     phase' = "none",
     browserSub' = false,
     serverSub' = false,
+    intentOff' = false,
+    turnedOff' = false,
   }
+
+  val SETTLED = Set("off", "on", "failedOff", "failedOn")
 
   action press = all {
     ui == "off" or ui == "failedOff",
     ui' = "subscribing", phase' = "browser", browserSub' = browserSub, serverSub' = serverSub,
+    intentOff' = intentOff, turnedOff' = false,
   }
 
   action browserOk = all {
     ui == "subscribing", phase == "browser",
     ui' = ui, phase' = "server", browserSub' = true, serverSub' = serverSub,
+    intentOff' = intentOff, turnedOff' = turnedOff,
   }
 
   action browserFail = all {
     ui == "subscribing", phase == "browser",
     ui' = "failedOff", phase' = "none", browserSub' = browserSub, serverSub' = serverSub,
+    intentOff' = intentOff, turnedOff' = turnedOff,
   }
 
   action serverOk = all {
     ui == "subscribing", phase == "server",
     ui' = "on", phase' = "none", browserSub' = browserSub, serverSub' = true,
+    intentOff' = false, turnedOff' = turnedOff,
   }
 
   action serverFail = all {
     ui == "subscribing", phase == "server",
     if (ROLLBACK) all { ui' = ui, phase' = "rollback" } else all { ui' = "failedOff", phase' = "none" },
     browserSub' = browserSub, serverSub' = serverSub,
+    intentOff' = intentOff, turnedOff' = turnedOff,
   }
 
   action rollback = all {
     ui == "subscribing", phase == "rollback",
     ui' = "failedOff", phase' = "none", browserSub' = false, serverSub' = serverSub,
+    intentOff' = intentOff, turnedOff' = turnedOff,
   }
 
   action pressOff = all {
     ui == "on" or ui == "failedOn",
     ui' = "unsubscribing", phase' = "serverDelete", browserSub' = browserSub, serverSub' = serverSub,
+    intentOff' = intentOff, turnedOff' = turnedOff,
   }
 
   action serverDeleteOk = all {
     ui == "unsubscribing", phase == "serverDelete",
     ui' = ui, phase' = "browserDelete", browserSub' = browserSub, serverSub' = false,
+    intentOff' = true, turnedOff' = true,
   }
 
   action serverDeleteFail = all {
     ui == "unsubscribing", phase == "serverDelete",
     ui' = "failedOn", phase' = "none", browserSub' = browserSub, serverSub' = serverSub,
+    intentOff' = intentOff, turnedOff' = turnedOff,
   }
 
   /** The browser step cannot leave the server subscribed: the row is already gone. */
   action browserDelete = all {
     ui == "unsubscribing", phase == "browserDelete",
     ui' = "off", phase' = "none", browserSub' = false, serverSub' = serverSub,
+    intentOff' = intentOff, turnedOff' = turnedOff,
   }
 
-  action step = any { press, browserOk, browserFail, serverOk, serverFail, rollback, pressOff, serverDeleteOk, serverDeleteFail, browserDelete }
+  /** The rollback unsubscribe threw: the browser keeps a subscription the server does not have, fenced by the intent. */
+  action rollbackFail = all {
+    ui == "subscribing", phase == "rollback",
+    ui' = "failedOff", phase' = "none", browserSub' = browserSub, serverSub' = serverSub,
+    intentOff' = true, turnedOff' = turnedOff,
+  }
+
+  /** The browser kept its subscription after the server row went: surfaced as a failed state, and fenced by the intent. */
+  action browserDeleteFail = all {
+    ui == "unsubscribing", phase == "browserDelete",
+    ui' = "failedOff", phase' = "none", browserSub' = browserSub, serverSub' = serverSub,
+    intentOff' = intentOff, turnedOff' = turnedOff,
+  }
+
+  /** A page load: the button starts over from the probe. */
+  action reload = all {
+    phase == "none", SETTLED.contains(ui),
+    ui' = "checking", phase' = "probe", browserSub' = browserSub, serverSub' = serverSub,
+    intentOff' = intentOff, turnedOff' = turnedOff,
+  }
+
+  action probeNothing = all {
+    ui == "checking", phase == "probe", not(browserSub),
+    ui' = "off", phase' = "none", browserSub' = browserSub, serverSub' = serverSub,
+    intentOff' = intentOff, turnedOff' = turnedOff,
+  }
+
+  action probeFenced = all {
+    ui == "checking", phase == "probe", browserSub, HONOR_INTENT, intentOff,
+    ui' = "off", phase' = "none", browserSub' = browserSub, serverSub' = serverSub,
+    intentOff' = intentOff, turnedOff' = turnedOff,
+  }
+
+  action probeResync = all {
+    ui == "checking", phase == "probe", browserSub, not(HONOR_INTENT and intentOff),
+    ui' = ui, phase' = "resync", browserSub' = browserSub, serverSub' = serverSub,
+    intentOff' = intentOff, turnedOff' = turnedOff,
+  }
+
+  action resyncOk = all {
+    ui == "checking", phase == "resync",
+    ui' = "on", phase' = "none", browserSub' = browserSub, serverSub' = true,
+    intentOff' = intentOff, turnedOff' = turnedOff,
+  }
+
+  /** The server refused the endpoint (another account's, or the cap): it holds no row of ours for it. */
+  action resyncRefused = all {
+    ui == "checking", phase == "resync", not(serverSub),
+    ui' = "off", phase' = "none", browserSub' = browserSub, serverSub' = serverSub,
+    intentOff' = intentOff, turnedOff' = turnedOff,
+  }
+
+  /**
+   * The re-registration failed for another reason (network): whether the server still has the row is unknown, so the
+   * button stays pressed and failed; pressing it removes the row and the browser subscription.
+   */
+  action resyncError = all {
+    ui == "checking", phase == "resync",
+    ui' = "failedOn", phase' = "none", browserSub' = browserSub, serverSub' = serverSub,
+    intentOff' = intentOff, turnedOff' = turnedOff,
+  }
+
+  action step = any {
+    press, browserOk, browserFail, serverOk, serverFail, rollback, rollbackFail, pressOff, serverDeleteOk, serverDeleteFail, browserDelete, browserDeleteFail,
+    reload, probeNothing, probeFenced, probeResync, resyncOk, resyncRefused, resyncError,
+  }
 
 
   /** "On" only when both places hold the subscription. */
   val onMeansBoth = ui == "on" implies (browserSub and serverSub)
 
-  /** A failed subscribe leaves no browser subscription the server does not know. */
-  val noHalfSubscription = (ui == "failedOff") implies not(browserSub and not(serverSub))
+  /** A failed subscribe leaves no browser subscription the server does not know, unless the "off" intent fences it. */
+  val noHalfSubscription = (ui == "failedOff") implies not(browserSub and not(serverSub) and not(intentOff))
+
+  /** A device the user turned off is not pushed to again until the user presses it on. */
+  val noSilentResubscribe = turnedOff implies not(serverSub)
 
   /** "Off" means nothing is pushed to this browser. */
   val offMeansNotOnServer = ui == "off" implies not(serverSub)
 
-  val safety = onMeansBoth and noHalfSubscription and offMeansNotOnServer
+  val safety = onMeansBoth and noHalfSubscription and offMeansNotOnServer and noSilentResubscribe
+
+  val neverLeftover = not(browserSub and not(serverSub) and intentOff and phase == "none" and ui == "off")
 
   val neverOn = ui != "on"
 }
 
 module correct {
-  import pushSubscription(ROLLBACK = true).*
+  import pushSubscription(ROLLBACK = true, HONOR_INTENT = true).*
 }
 
 module bugNoRollback {
-  import pushSubscription(ROLLBACK = false).*
+  import pushSubscription(ROLLBACK = false, HONOR_INTENT = true).*
+}
+
+module bugIgnoresIntent {
+  import pushSubscription(ROLLBACK = true, HONOR_INTENT = false).*
 }

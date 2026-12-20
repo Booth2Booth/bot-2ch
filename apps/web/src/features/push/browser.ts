@@ -11,6 +11,8 @@ export type PushPlatform = {
   readonly serviceWorker: { readonly register: (url: string) => Promise<unknown>; readonly ready: Promise<{ readonly pushManager: PushManagerLike }> } | undefined;
   readonly hasPushManager: boolean;
   readonly notification: { readonly permission: NotificationPermission; readonly requestPermission: () => Promise<NotificationPermission> } | undefined;
+  /** localStorage, or undefined where reading it throws (blocked site data). Its methods may still throw. */
+  readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | undefined;
 };
 
 type SubscriptionLike = {
@@ -42,6 +44,28 @@ const wrap = (subscription: SubscriptionLike): BrowserSubscription => ({
   unsubscribe: async () => subscription.unsubscribe(),
 });
 
+const OFF_KEY = 'bot-2ch:push-off';
+
+/** A storage that refuses only loses the intent: the probe then re-registers, as before the intent existed. */
+const offIntentOf = (storage: PushPlatform['storage']): PushDeps['offIntent'] => ({
+  read: () => {
+    try {
+      return storage?.getItem(OFF_KEY) === '1';
+    } catch {
+      return false;
+    }
+  },
+  write: (off) => {
+    try {
+      if (off) storage?.setItem(OFF_KEY, '1');
+      else storage?.removeItem(OFF_KEY);
+    } catch {
+      // Private windows and blocked site data refuse storage; the button still works for this page.
+    }
+  },
+});
+
+/** register() is idempotent: the app registers /sw.js at start too, and this path still rejects when it cannot. */
 const pushManagerOf = async (platform: PushPlatform): Promise<PushManagerLike> => {
   const worker = platform.serviceWorker;
   if (worker === undefined) throw new Error('service workers are not available');
@@ -65,4 +89,5 @@ export const browserPushDeps = (platform: PushPlatform, api: PushAPI): PushDeps 
   fetchKey: api.fetchKey,
   register: api.register,
   unregister: api.unregister,
+  offIntent: offIntentOf(platform.storage),
 });

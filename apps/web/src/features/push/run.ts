@@ -3,7 +3,7 @@ import type { PushSubscriptionJSON } from '../api/client';
 import { createDriver } from '../automaton/driver';
 import type { Driver } from '../automaton/driver';
 import { fx, initialPush, transition } from './machine';
-import type { PushEffect, PushEvent, PushFailure, PushState } from './machine';
+import type { ProbeResult, PushEffect, PushEvent, PushFailure, PushState } from './machine';
 
 // The steps inside each effect of machine.ts (specs/push-subscription.qnt). Browser and API calls are injected;
 // every outcome goes back as one event, so these never reject.
@@ -24,6 +24,11 @@ export type PushDeps = {
   readonly fetchKey: () => Promise<string>;
   readonly register: (subscription: PushSubscriptionJSON) => Promise<void>;
   readonly unregister: (endpoint: string) => Promise<void>;
+  /**
+   * This device's persisted "off" intent (specs/push-subscription.qnt): written before a browser subscription can be
+   * left without its server row, so the probe never re-registers a device the user turned off. Never throws.
+   */
+  readonly offIntent: { readonly read: () => boolean; readonly write: (off: boolean) => void };
 };
 
 type Dispatch = (event: PushEvent) => void;
@@ -43,41 +48,63 @@ const failureOf = (error: unknown): Exclude<PushFailure, 'denied'> => {
   }
 };
 
+/** The server refused the endpoint itself (another account's, or the cap), so it holds no row of ours for it. */
+const refusedByServer = (error: unknown): boolean => {
+  const failure = failureOf(error);
+  return failure === 'taken' || failure === 'limit';
+};
+
 /** The server re-learns an existing browser subscription (it may have dropped it after failures). */
-const resync = async (deps: PushDeps, subscription: BrowserSubscription): Promise<string | null> => {
+const resync = async (deps: PushDeps, subscription: BrowserSubscription): Promise<ProbeResult> => {
   try {
     await deps.register(subscription.toJSON());
-    return subscription.endpoint;
+    return { kind: 'ready', endpoint: subscription.endpoint };
+  } catch (error) {
+    return refusedByServer(error) ? { kind: 'ready', endpoint: null } : { kind: 'unsynced', endpoint: subscription.endpoint };
+  }
+};
+
+const currentSubscription = async (deps: PushDeps): Promise<BrowserSubscription | null> => {
+  try {
+    return await deps.current();
   } catch {
     return null;
   }
 };
 
-const currentEndpoint = async (deps: PushDeps): Promise<string | null> => {
-  try {
-    const existing = await deps.current();
-    return existing === null ? null : await resync(deps, existing);
-  } catch {
-    return null;
-  }
+/** A subscription this device turned off is left alone: only a press turns it back on. */
+const readyResult = async (deps: PushDeps): Promise<ProbeResult> => {
+  const existing = await currentSubscription(deps);
+  if (existing === null || deps.offIntent.read()) return { kind: 'ready', endpoint: null };
+  return resync(deps, existing);
 };
 
 const probe = async (deps: PushDeps, dispatch: Dispatch): Promise<void> => {
   const support = deps.support();
   if (support !== 'ok') return dispatch({ kind: 'probed', result: { kind: support } });
   if (deps.permission() === 'denied') return dispatch({ kind: 'probed', result: { kind: 'denied' } });
-  return dispatch({ kind: 'probed', result: { kind: 'ready', endpoint: await currentEndpoint(deps) } });
+  return dispatch({ kind: 'probed', result: await readyResult(deps) });
 };
 
-/** Registering failed: drop the browser subscription too, so no half-subscribed browser is left. */
+/** Whether the browser dropped its subscription; a throw or `false` means it kept it. */
+const dropped = async (subscription: BrowserSubscription): Promise<boolean> => {
+  try {
+    return await subscription.unsubscribe();
+  } catch {
+    return false;
+  }
+};
+
+/** Registering failed: drop the browser subscription too; if that fails as well, fence the leftover and keep the first reason. */
 const register = async (deps: PushDeps, subscription: BrowserSubscription, dispatch: Dispatch): Promise<void> => {
   try {
     await deps.register(subscription.toJSON());
-    return dispatch({ kind: 'subscribed', endpoint: subscription.endpoint });
   } catch (error) {
-    await subscription.unsubscribe();
+    if (!(await dropped(subscription))) deps.offIntent.write(true);
     return dispatch({ kind: 'subscribeFailed', reason: failureOf(error) });
   }
+  deps.offIntent.write(false);
+  return dispatch({ kind: 'subscribed', endpoint: subscription.endpoint });
 };
 
 /** null once granted; otherwise why not (a dismissed or broken prompt is a plain failure). */
@@ -102,18 +129,25 @@ const subscribe = async (deps: PushDeps, dispatch: Dispatch): Promise<void> => {
   }
 };
 
+/** Whether the browser holds no subscription afterwards; one it cannot even read counts as kept. */
+const browserDropped = async (deps: PushDeps): Promise<boolean> => {
+  try {
+    const existing = await deps.current();
+    return existing === null || (await dropped(existing));
+  } catch {
+    return false;
+  }
+};
+
+/** The server row goes first, then the intent, then the browser subscription (specs/push-subscription.qnt). */
 const unsubscribe = async (deps: PushDeps, endpoint: string, dispatch: Dispatch): Promise<void> => {
   try {
     await deps.unregister(endpoint);
   } catch {
     return dispatch({ kind: 'unsubscribeFailed' });
   }
-  try {
-    await (await deps.current())?.unsubscribe();
-  } catch {
-    // The server row is gone, so nothing is pushed even if the browser keeps its subscription.
-  }
-  return dispatch({ kind: 'unsubscribed' });
+  deps.offIntent.write(true);
+  return dispatch((await browserDropped(deps)) ? { kind: 'unsubscribed' } : { kind: 'unsubscribeKept' });
 };
 
 export const runPushEffect = async (deps: PushDeps, effect: PushEffect, dispatch: Dispatch): Promise<void> => {
