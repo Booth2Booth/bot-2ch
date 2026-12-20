@@ -15,6 +15,20 @@ export class ValidationError extends Error {
   }
 }
 
+/** The (principal, idempotency_key) pair already belongs to another write: post `no` of `threadID`. */
+export class IdempotencyKeyInUseError extends Error {
+  override readonly name = 'IdempotencyKeyInUseError';
+  readonly code = 'IDEMPOTENCY_KEY_IN_USE';
+  readonly statusCode = 409;
+  readonly retryable = false;
+  constructor(
+    readonly threadID: ThreadID,
+    readonly no: PostNo,
+  ) {
+    super(`idempotency_key is already used by post ${threadID}/${no}`);
+  }
+}
+
 export class UnauthorizedError extends Error {
   override readonly name = 'UnauthorizedError';
   readonly code = 'UNAUTHORIZED';
@@ -218,6 +232,7 @@ export class UploadsUnavailableError extends Error {
 
 export type DomainError =
   | ValidationError
+  | IdempotencyKeyInUseError
   | UnauthorizedError
   | ForbiddenError
   | PrincipalBannedError

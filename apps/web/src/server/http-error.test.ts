@@ -1,5 +1,5 @@
-import { BoardNotFoundError, RateLimitedError, StorageUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
-import type { BoardSlug } from '@bot-2ch/domain/model';
+import { BoardNotFoundError, IdempotencyKeyInUseError, RateLimitedError, StorageUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
+import type { BoardSlug, PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
 import { errorBody, errorHeaders } from './http-error';
 
@@ -15,6 +15,7 @@ describe('errorBody', () => {
     [new BoardNotFoundError('news' as BoardSlug), 'BOARD_NOT_FOUND'],
     [new StorageUnavailableError(), 'STORAGE_UNAVAILABLE'],
     [new RateLimitedError(1000), 'RATE_LIMITED'],
+    [new IdempotencyKeyInUseError('01J0000000000000000000THRD' as ThreadID, 2 as PostNo), 'IDEMPOTENCY_KEY_IN_USE'],
   ])('is only the code for %s', (error, code) => {
     expect(errorBody(error)).toStrictEqual({ error: code });
   });

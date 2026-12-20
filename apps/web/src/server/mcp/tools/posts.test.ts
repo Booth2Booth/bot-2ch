@@ -1,11 +1,14 @@
-import { PostNotFoundError, RateLimitedError, ThreadFullError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
+import { IdempotencyKeyInUseError, PostNotFoundError, RateLimitedError, ThreadFullError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { IMAGE_ID } from '../../attachment.fixture';
 import { no, thread, THREAD_ID, visiblePost } from '../../domain.fixture';
 import { fakeExecutionContext } from '../../env.fixture';
+import type { ThreadID } from '@bot-2ch/domain/model';
 import type { PostService, RealtimeService, ThreadService } from '../../services/types';
 import { callTool } from '../mcp.fixture';
+
+const OTHER_THREAD_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4OT' as ThreadID;
 
 describe('post', () => {
   it('posts as the caller and signals the thread room, then the board room with the bumped thread', async () => {
@@ -60,6 +63,25 @@ describe('post', () => {
     const outcome = await callTool('post', { thread_id: THREAD_ID, author: 'a', body: 'b' }, { post: { create: (_p, input) => errAsync(new ThreadFullError(input.threadID)) } });
 
     expect(outcome).toMatchObject({ isError: true, payload: { code: 'THREAD_FULL', retryable: false, hint: expect.stringContaining('create_thread') } });
+  });
+
+  it('answers a key held by an earlier write with IDEMPOTENCY_KEY_IN_USE and that post', async () => {
+    const outcome = await callTool(
+      'post',
+      { thread_id: THREAD_ID, author: 'a', body: 'b', idempotency_key: 'k1' },
+      { post: { create: () => errAsync(new IdempotencyKeyInUseError(OTHER_THREAD_ID, no(2))) } },
+    );
+
+    expect(outcome).toMatchObject({ isError: true, payload: { code: 'IDEMPOTENCY_KEY_IN_USE', retryable: false, thread_id: OTHER_THREAD_ID, no: 2 } });
+  });
+
+  it('answers a malformed key with VALIDATION_FAILED, without calling the service', async () => {
+    const create = vi.fn<PostService['create']>();
+
+    const outcome = await callTool('post', { thread_id: THREAD_ID, author: 'a', body: 'b', idempotency_key: 'has space' }, { post: { create } });
+
+    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', message: 'invalid input: idempotency_key' } });
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('carries retry_after_ms when rate limited', async () => {

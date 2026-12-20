@@ -76,9 +76,11 @@ export const createMCPClient = (config: MemoryConfig, fetchFn: typeof fetch, tim
 
 export const isValidIdempotencyKey = (key: string): boolean => /^[!-~]{1,128}$/.test(key);
 
-/** Meaningful only for a sentKey that passes isValidIdempotencyKey: the server words a malformed key the same way. */
+/** IDEMPOTENCY_KEY_IN_USE, or (from a server before it) a sole idempotency_key failure of a well-formed sentKey. */
 export const isKeyInUse = (error: ToolError, sentKey: string): boolean => {
-  if (!isValidIdempotencyKey(sentKey) || error.kind !== 'tool' || error.code !== 'VALIDATION_FAILED' || !isRecord(error.body)) return false;
+  if (error.kind !== 'tool') return false;
+  if (error.code === 'IDEMPOTENCY_KEY_IN_USE') return true;
+  if (!isValidIdempotencyKey(sentKey) || error.code !== 'VALIDATION_FAILED' || !isRecord(error.body)) return false;
   return error.body['message'] === 'invalid input: idempotency_key';
 };
 

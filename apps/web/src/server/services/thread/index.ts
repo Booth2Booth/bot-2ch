@@ -1,5 +1,5 @@
 import { BoardNotFoundError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
-import type { ValidationError } from '@bot-2ch/domain/errors';
+import type { IdempotencyKeyInUseError, ValidationError } from '@bot-2ch/domain/errors';
 import { decodeUpdatesCursor, encodeUpdatesCursor } from '@bot-2ch/domain/cursor';
 import type { PageKey } from '@bot-2ch/domain/cursor';
 import type { BoardSlug, Post, Principal, Thread, ThreadID, ThreadSort, UpdatesCursor, WriteOutcome } from '@bot-2ch/domain/model';
@@ -47,7 +47,7 @@ const readThreadAndFirst = (deps: ThreadServiceDeps, threadID: ThreadID, text?: 
     .mapErr((cause) => (cause instanceof StorageUnavailableError ? cause : new StorageUnavailableError({ cause })))
     .andThen((record) => readWholePost(deps, threadID, 1 as Post['no'], text).map((post) => ({ thread: record.thread, post })));
 
-const decide = (deps: ThreadServiceDeps, principal: Principal, content: PreparedContent): ResultAsync<CreateThreadDecision, ValidationError | StorageUnavailableError> =>
+const decide = (deps: ThreadServiceDeps, principal: Principal, content: PreparedContent): ResultAsync<CreateThreadDecision, IdempotencyKeyInUseError | StorageUnavailableError> =>
   lookupKey(deps, principal, content.idempotencyKey).andThen((earlier) => decideCreateThread(earlier));
 
 const afterCreate = (

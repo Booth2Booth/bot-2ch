@@ -1,4 +1,5 @@
 import {
+  IdempotencyKeyInUseError,
   AttachmentDeniedError,
   AttachmentExpiredError,
   AttachmentNotFoundError,
@@ -119,7 +120,9 @@ describe('post.create', () => {
     const { service, deps } = setup();
     deps.posts.findByKey.mockReturnValue(okAsync({ kind: 'hit', post: { threadID: OTHER_ID, no: no(1) } }));
 
-    expect((await service.create(ALICE, input({ idempotencyKey: KEY })))._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
+    const error = (await service.create(ALICE, input({ idempotencyKey: KEY })))._unsafeUnwrapErr();
+    expect(error).toBeInstanceOf(IdempotencyKeyInUseError);
+    expect(error).toMatchObject({ threadID: OTHER_ID, no: no(1) });
   });
 
   it.each([

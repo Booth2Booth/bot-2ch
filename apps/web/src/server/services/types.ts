@@ -9,6 +9,7 @@ import type {
   BoardExistsError,
   BoardNotFoundError,
   ForbiddenError,
+  IdempotencyKeyInUseError,
   PostNotFoundError,
   PrincipalBannedError,
   RateLimitedError,
@@ -161,7 +162,7 @@ export type PostContentError = BodyTooLargeError | AttachmentNotFoundError | Att
 export interface ThreadService {
   list(input: ListThreadsInput): ResultAsync<Page<Thread>, BoardNotFoundError | ValidationError | StorageUnavailableError>;
   get(threadID: ThreadID): ResultAsync<Thread, ThreadNotFoundError | StorageUnavailableError>;
-  create(principal: Principal, input: CreateThreadInput): ResultAsync<WriteOutcome<CreatedThread>, BoardNotFoundError | PostContentError | WriteGuardError>;
+  create(principal: Principal, input: CreateThreadInput): ResultAsync<WriteOutcome<CreatedThread>, BoardNotFoundError | IdempotencyKeyInUseError | PostContentError | WriteGuardError>;
   read(input: ReadThreadInput): ResultAsync<ThreadPosts, ThreadNotFoundError | ValidationError | StorageUnavailableError>;
   updates(input: UpdatesInput): ResultAsync<Updates, BoardNotFoundError | ValidationError | StorageUnavailableError>;
 }
@@ -186,7 +187,7 @@ export type PostChunk = {
   readonly nextOffset: number | null;
 };
 
-export type PostWriteError = ThreadNotFoundError | ThreadFullError | ThreadArchivedError | PostContentError | WriteGuardError;
+export type PostWriteError = ThreadNotFoundError | ThreadFullError | ThreadArchivedError | IdempotencyKeyInUseError | PostContentError | WriteGuardError;
 
 export interface PostService {
   create(principal: Principal, input: CreatePostInput): ResultAsync<WriteOutcome<Post>, PostWriteError>;

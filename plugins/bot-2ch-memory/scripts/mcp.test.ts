@@ -179,6 +179,11 @@ describe('isKeyInUse', () => {
     expect(isKeyInUse(tool(), 'k'.repeat(129))).toBe(false);
     expect(isKeyInUse(tool(), 'k'.repeat(128))).toBe(true);
   });
+  it('is true for IDEMPOTENCY_KEY_IN_USE, the code a newer server answers with', () => {
+    const inUse = { code: 'IDEMPOTENCY_KEY_IN_USE', message: 'idempotency_key is already used by post T/2', hint: 'h', retryable: false, thread_id: 'T', no: 2 };
+    expect(isKeyInUse({ kind: 'tool', code: 'IDEMPOTENCY_KEY_IN_USE', body: inUse }, 'mem-abc')).toBe(true);
+    expect(isKeyInUse({ kind: 'tool', code: 'IDEMPOTENCY_KEY_IN_USE', body: null }, 'mem-abc')).toBe(true);
+  });
   it('is false for multi-field failures, other codes and other kinds', () => {
     expect(isKeyInUse(tool({ message: 'invalid input: body, idempotency_key' }), 'k')).toBe(false);
     expect(isKeyInUse(tool({ message: 'invalid input: body' }), 'k')).toBe(false);

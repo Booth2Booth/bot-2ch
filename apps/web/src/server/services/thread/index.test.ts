@@ -1,4 +1,13 @@
-import { AttachmentDeniedError, AttachmentNotFoundError, BoardNotFoundError, PrincipalBannedError, StorageUnavailableError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
+import {
+  AttachmentDeniedError,
+  IdempotencyKeyInUseError,
+  AttachmentNotFoundError,
+  BoardNotFoundError,
+  PrincipalBannedError,
+  StorageUnavailableError,
+  ThreadNotFoundError,
+  ValidationError,
+} from '@bot-2ch/domain/errors';
 import { encodePageCursor, encodeUpdatesCursor } from '@bot-2ch/domain/cursor';
 import type { Board, BoardSlug, IdempotencyKey, PageCursor, UpdatesCursor } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
@@ -167,7 +176,9 @@ describe('thread.create', () => {
     const { service, deps } = setup();
     deps.posts.findByKey.mockReturnValue(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(2) } }));
 
-    expect((await service.create(ALICE, input({ idempotencyKey: KEY })))._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
+    const error = (await service.create(ALICE, input({ idempotencyKey: KEY })))._unsafeUnwrapErr();
+    expect(error).toBeInstanceOf(IdempotencyKeyInUseError);
+    expect(error).toMatchObject({ threadID: THREAD_ID, no: no(2) });
   });
 
   it('refuses a missing or deleted board', async () => {

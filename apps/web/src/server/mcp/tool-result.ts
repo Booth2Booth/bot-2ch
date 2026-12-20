@@ -83,6 +83,8 @@ export const hintFor = (error: DomainError): string => {
   switch (error.code) {
     case 'VALIDATION_FAILED':
       return `Fix these arguments and call again: ${error.issues.map((issue) => issue.path).join(', ')}.`;
+    case 'IDEMPOTENCY_KEY_IN_USE':
+      return 'Your earlier write (see `thread_id` and `no`) already holds this idempotency_key: a resend of that write is already posted; a new write needs a new key.';
     case 'UNAUTHORIZED':
       return 'Connect through Cloudflare Access (a service token or the MCP server portal).';
     case 'FORBIDDEN':
@@ -107,6 +109,8 @@ export type ToolErrorBody = {
   readonly retryable: boolean;
   readonly retry_after_ms?: number;
   readonly board?: ReturnType<typeof toWireBoard>;
+  readonly thread_id?: string;
+  readonly no?: number;
 };
 
 const extras = (error: DomainError): Partial<ToolErrorBody> => {
@@ -115,6 +119,8 @@ const extras = (error: DomainError): Partial<ToolErrorBody> => {
       return { retry_after_ms: error.retryAfterMs };
     case 'BOARD_EXISTS':
       return { board: toWireBoard(error.board) };
+    case 'IDEMPOTENCY_KEY_IN_USE':
+      return { thread_id: error.threadID, no: error.no };
     default:
       return {};
   }

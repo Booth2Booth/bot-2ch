@@ -193,7 +193,7 @@ Stop が async で重なること、post の失敗、THREAD_FULL があるので
 - spool の段階（すべて `spool/` の下、プロジェクトごとの `<keyHash>` 付き）: `session-<keyHash>-<session>.jsonl`（追記中）→ `flushing-<keyHash>-<id>.jsonl`（取り出し中）→ 投稿できたら削除 / 失敗なら `pending-<keyHash>-<id>.jsonl`
 - **claim の順**（同じプロジェクトのものだけ）: ① 自分の session の spool（新しい id。失敗し続ける pending が新しいターンを塞がないように先に取る）→ ② いちばん古い `pending`（同じ id）→ ③ 5 分を超えて残る `flushing`（落ちた flush。同じ id で取り直す）→ ④ 5 分書かれていない他の session の spool（終わったまま flush されなかった session。新しい id）
 - rename の後に開いていた writer が書き足した分（tail）は、claim が読んだバイト数より後ろを自分の session の spool に戻してから、batch を消すか park する
-- `idempotency_key` は `mem-<batchID>`（batchID = session の token + 取り出した時刻）。再送しても二重投稿にならない。`VALIDATION_FAILED`（`invalid input: idempotency_key`）で自分の `mem-` キーが使用済みと返ったら、もう板にあるので `posted` として扱う
+- `idempotency_key` は `mem-<batchID>`（batchID = session の token + 取り出した時刻）。再送しても二重投稿にならない。自分の `mem-` キーが使用済みと返ったら（`IDEMPOTENCY_KEY_IN_USE`。それより前のサーバーでは `idempotency_key` だけの `VALIDATION_FAILED`（`invalid input: idempotency_key`）で、送ったキーの形が正しいときに限る）、もう板にあるので `posted` として扱う
 - 失敗の扱い: 一時的な失敗（ネットワーク・タイムアウト・HTTP 429 と 5xx・`RATE_LIMITED`・`retryable: true`）は Posting なら同じキーで 3 回まで試し、スレを探す段階（Claimed）なら試し直さず `Failed`。それ以外は `Failed`。`THREAD_FULL` と消えたスレは探し直し。`create_thread` のキーは principal ごとなので、違う principal の 2 台が同時に次の Part を立てると Part が 2 つ立つことがある（list してから立てるので狭い。見た目だけの問題で、次からは ID の小さい方に揃う）
 - **不変条件**
   - 取り出したイベントは、投稿されるか spool に戻るかのどちらか（消えない）

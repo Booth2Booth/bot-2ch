@@ -8,6 +8,7 @@ import {
   BoardExistsError,
   BoardNotFoundError,
   ForbiddenError,
+  IdempotencyKeyInUseError,
   PostNotFoundError,
   PrincipalBannedError,
   RateLimitedError,
@@ -51,6 +52,15 @@ const rows: readonly Row[] = [
     retryable: false,
     message: 'invalid input: body',
     fields: { issues: [{ path: 'body', message: 'required' }] },
+  },
+  {
+    error: new IdempotencyKeyInUseError(threadID, no),
+    name: 'IdempotencyKeyInUseError',
+    code: 'IDEMPOTENCY_KEY_IN_USE',
+    statusCode: 409,
+    retryable: false,
+    message: `idempotency_key is already used by post ${threadID}/12`,
+    fields: { threadID, no },
   },
   {
     error: new UnauthorizedError(),

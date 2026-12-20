@@ -1,6 +1,6 @@
 import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
-import { ThreadArchivedError, ThreadFullError, ThreadNotFoundError, ValidationError } from './errors';
+import { IdempotencyKeyInUseError, ThreadArchivedError, ThreadFullError, ThreadNotFoundError } from './errors';
 import { MAX_POSTS_PER_THREAD } from './limits';
 import type { EpochMillis, PostNo, Thread, ThreadID, ThreadState } from './model';
 
@@ -174,14 +174,14 @@ export const toThreadState = (state: ThreadLifecycle): ThreadState => {
   }
 };
 
-type DecideError = ThreadFullError | ThreadArchivedError | ThreadNotFoundError | ValidationError;
+type DecideError = ThreadFullError | ThreadArchivedError | ThreadNotFoundError | IdempotencyKeyInUseError;
 
-const keyInUse = (): ValidationError => new ValidationError([{ path: 'idempotency_key', message: 'idempotency_key is already used by another write' }]);
+const keyInUse = (holder: EarlierPost): IdempotencyKeyInUseError => new IdempotencyKeyInUseError(holder.threadID, holder.no);
 
 /** The idempotency-key lookup wins over the cap, so a retry after the thread filled still answers `duplicate`. */
 export const decidePost = (threadID: ThreadID, state: ThreadLifecycle, duplicateOf?: EarlierPost): Result<PostDecision, DecideError> => {
   if (state.kind === 'deleted') return err(new ThreadNotFoundError(threadID));
-  if (duplicateOf !== undefined) return duplicateOf.threadID === threadID ? ok({ kind: 'duplicate', no: duplicateOf.no }) : err(keyInUse());
+  if (duplicateOf !== undefined) return duplicateOf.threadID === threadID ? ok({ kind: 'duplicate', no: duplicateOf.no }) : err(keyInUse(duplicateOf));
   switch (state.kind) {
     case 'open':
       return ok({ kind: 'number', no: (state.lastNo + 1) as PostNo });
@@ -197,7 +197,7 @@ export const decidePost = (threadID: ThreadID, state: ThreadLifecycle, duplicate
 };
 
 /** create_thread writes post 1 with the key, so a key held by post 1 is a resend; by any other post it is in use. */
-export const decideCreateThread = (duplicateOf?: EarlierPost): Result<CreateThreadDecision, ValidationError> => {
+export const decideCreateThread = (duplicateOf?: EarlierPost): Result<CreateThreadDecision, IdempotencyKeyInUseError> => {
   if (duplicateOf === undefined) return ok({ kind: 'create' });
-  return duplicateOf.no === 1 ? ok({ kind: 'duplicate', threadID: duplicateOf.threadID }) : err(keyInUse());
+  return duplicateOf.no === 1 ? ok({ kind: 'duplicate', threadID: duplicateOf.threadID }) : err(keyInUse(duplicateOf));
 };

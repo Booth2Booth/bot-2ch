@@ -535,10 +535,6 @@
     "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped) or no next_since, so next !== since alone decides the cursor; the null checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:36:26 trip !== null && next !== null -> true"
   },
-  "1zvgcwuzxrr": {
-    "reason": "equivalent: only tool errors have a code; for any other kind error.code is undefined and the VALIDATION_FAILED check returns false",
-    "where": "plugins/bot-2ch-memory/scripts/mcp.ts:82:42 error.kind !== 'tool' -> false"
-  },
   "1zwf30u1qvg": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:57:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -1006,6 +1002,10 @@
   "ddbffygf1w": {
     "reason": "equivalent: the error is swallowed by the driver's settle (pullFailed); its name is never read",
     "where": "apps/web/src/realtime/use-thread-stream.ts:28:17 'ThreadCacheMissingError' -> ''"
+  },
+  "dmisx7d3xs": {
+    "reason": "equivalent: only tool errors have a code; for any other kind error.code is undefined, so neither the IDEMPOTENCY_KEY_IN_USE nor the VALIDATION_FAILED check matches and the result is false; the kind check only narrows the type",
+    "where": "plugins/bot-2ch-memory/scripts/mcp.ts:81:7 error.kind !== 'tool' -> false"
   },
   "doceb9cpgm": {
     "reason": "never-default: Inspection is built only by inspect in this file",

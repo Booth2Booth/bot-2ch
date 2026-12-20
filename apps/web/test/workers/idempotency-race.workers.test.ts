@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { ValidationError } from '@bot-2ch/domain/errors';
+import { IdempotencyKeyInUseError } from '@bot-2ch/domain/errors';
 import type { BoardSlug, IdempotencyKey, Principal, ThreadID } from '@bot-2ch/domain/model';
 import { okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -91,8 +91,9 @@ describe('a keyed write raced by its own retry', () => {
     const results = [posted, started];
     expect(results.filter((result) => result.isOk()).map((result) => result._unsafeUnwrap().kind)).toEqual(['created']);
     const [refused] = results.filter((result) => result.isErr()).map((result) => result._unsafeUnwrapErr());
-    expect(refused).toBeInstanceOf(ValidationError);
-    expect(refused instanceof ValidationError ? refused.issues.map((issue) => issue.path) : []).toEqual(['idempotency_key']);
+    const holder = await env.DB.prepare('SELECT thread_id AS threadID, no FROM posts WHERE idempotency_key = ?').bind(KEY).first<{ threadID: string; no: number }>();
+    expect(refused).toBeInstanceOf(IdempotencyKeyInUseError);
+    expect(refused instanceof IdempotencyKeyInUseError ? { threadID: refused.threadID, no: refused.no } : undefined).toEqual(holder);
     expect(await count('SELECT COUNT(*) AS n FROM posts WHERE idempotency_key = ?', KEY)).toBe(1);
     // The losing create_thread batch rolled back its thread row with its post; the losing post bumped nothing.
     expect(await count('SELECT COUNT(*) AS n FROM threads t WHERE NOT EXISTS (SELECT 1 FROM posts p WHERE p.thread_id = t.id)')).toBe(0);

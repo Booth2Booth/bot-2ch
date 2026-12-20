@@ -1,6 +1,6 @@
 import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
-import { ThreadArchivedError, ThreadFullError, ThreadNotFoundError, ValidationError } from './errors';
+import { IdempotencyKeyInUseError, ThreadArchivedError, ThreadFullError, ThreadNotFoundError } from './errors';
 import { MAX_POSTS_PER_THREAD } from './limits';
 import type { PostNo, ThreadID } from './model';
 import { decideCreateThread, decidePost, fromThread, fx, lastNoOf, toThreadState, transition } from './thread-lifecycle';
@@ -23,7 +23,7 @@ const posted: ThreadEvent = { kind: 'posted' };
 const archive: ThreadEvent = { kind: 'archive' };
 const del: ThreadEvent = { kind: 'delete', at: at + 1 };
 const purged: ThreadEvent = { kind: 'purged' };
-const keyInUse = new ValidationError([{ path: 'idempotency_key', message: 'idempotency_key is already used by another write' }]);
+const keyInUse = (held: EarlierPost) => new IdempotencyKeyInUseError(held.threadID, held.no);
 
 describe('transition', () => {
   it.each<{ name: string; state: ThreadLifecycle; event: ThreadEvent; expected: ThreadLifecycle }>([
@@ -111,13 +111,13 @@ describe('decidePost', () => {
     { name: 'open numbers the next post', state: open(0), duplicateOf: undefined, expected: ok({ kind: 'number', no: no(1) }) },
     { name: 'open at MAX-1 numbers the last post', state: open(MAX - 1), duplicateOf: undefined, expected: ok({ kind: 'number', no: no(MAX) }) },
     { name: 'open with a known key is a duplicate', state: open(9), duplicateOf: earlier(4), expected: ok({ kind: 'duplicate', no: no(4) }) },
-    { name: 'open with a key used on another thread', state: open(9), duplicateOf: earlier(4, otherThreadID), expected: err(keyInUse) },
+    { name: 'open with a key used on another thread', state: open(9), duplicateOf: earlier(4, otherThreadID), expected: err(keyInUse(earlier(4, otherThreadID))) },
     { name: 'full rejects a new post', state: full, duplicateOf: undefined, expected: err(new ThreadFullError(threadID)) },
     { name: 'full still answers a retry as duplicate', state: full, duplicateOf: earlier(MAX), expected: ok({ kind: 'duplicate', no: no(MAX) }) },
-    { name: 'full with a key used on another thread', state: full, duplicateOf: earlier(1, otherThreadID), expected: err(keyInUse) },
+    { name: 'full with a key used on another thread', state: full, duplicateOf: earlier(1, otherThreadID), expected: err(keyInUse(earlier(1, otherThreadID))) },
     { name: 'archived rejects a new post', state: archived(2), duplicateOf: undefined, expected: err(new ThreadArchivedError(threadID)) },
     { name: 'archived still answers a retry as duplicate', state: archived(2), duplicateOf: earlier(2), expected: ok({ kind: 'duplicate', no: no(2) }) },
-    { name: 'archived with a key used on another thread', state: archived(2), duplicateOf: earlier(2, otherThreadID), expected: err(keyInUse) },
+    { name: 'archived with a key used on another thread', state: archived(2), duplicateOf: earlier(2, otherThreadID), expected: err(keyInUse(earlier(2, otherThreadID))) },
     { name: 'deleted is not found', state: deleted(2), duplicateOf: undefined, expected: err(new ThreadNotFoundError(threadID)) },
     { name: 'deleted is not found even for a retry', state: deleted(2), duplicateOf: earlier(1), expected: err(new ThreadNotFoundError(threadID)) },
     { name: 'deleted (purge done) is not found', state: purgedDeleted(2), duplicateOf: earlier(1, otherThreadID), expected: err(new ThreadNotFoundError(threadID)) },
@@ -128,14 +128,22 @@ describe('decidePost', () => {
   it('carries the thread id on the error', () => {
     expect(decidePost(threadID, full)._unsafeUnwrapErr()).toMatchObject({ threadID });
   });
+
+  it('names the post that holds a key used on another thread', () => {
+    expect(decidePost(threadID, open(9), earlier(4, otherThreadID))._unsafeUnwrapErr()).toMatchObject({ code: 'IDEMPOTENCY_KEY_IN_USE', threadID: otherThreadID, no: no(4) });
+  });
 });
 
 describe('decideCreateThread', () => {
   it.each<{ name: string; duplicateOf: EarlierPost | undefined; expected: ReturnType<typeof decideCreateThread> }>([
     { name: 'a new key creates a thread', duplicateOf: undefined, expected: ok({ kind: 'create' }) },
     { name: 'a key that opened a thread is a duplicate of it', duplicateOf: earlier(1, otherThreadID), expected: ok({ kind: 'duplicate', threadID: otherThreadID }) },
-    { name: 'a key used by a reply is in use', duplicateOf: earlier(2, otherThreadID), expected: err(keyInUse) },
+    { name: 'a key used by a reply is in use', duplicateOf: earlier(2, otherThreadID), expected: err(keyInUse(earlier(2, otherThreadID))) },
   ])('$name', ({ duplicateOf, expected }) => {
     expect(decideCreateThread(duplicateOf)).toStrictEqual(expected);
+  });
+
+  it('names the reply that holds the key', () => {
+    expect(decideCreateThread(earlier(3, otherThreadID))._unsafeUnwrapErr()).toMatchObject({ code: 'IDEMPOTENCY_KEY_IN_USE', threadID: otherThreadID, no: no(3) });
   });
 });

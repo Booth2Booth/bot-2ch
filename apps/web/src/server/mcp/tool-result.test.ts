@@ -7,6 +7,7 @@ import {
   BoardExistsError,
   BoardNotFoundError,
   ForbiddenError,
+  IdempotencyKeyInUseError,
   PostNotFoundError,
   PrincipalBannedError,
   RateLimitedError,
@@ -21,11 +22,13 @@ import {
   ValidationError,
   type DomainError,
 } from '@bot-2ch/domain/errors';
-import type { Principal } from '@bot-2ch/domain/model';
+import type { Principal, ThreadID } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
 import { FILE_ID } from '../attachment.fixture';
 import { board, no, SLUG, THREAD_ID } from '../domain.fixture';
 import { hintFor, toolError, toolErrorBody, toolJson } from './tool-result';
+
+const OTHER_THREAD_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4OT' as ThreadID;
 
 const hints: readonly (readonly [DomainError, string])[] = [
   [
@@ -34,6 +37,10 @@ const hints: readonly (readonly [DomainError, string])[] = [
       { path: 'body', message: 'required' },
     ]),
     'Fix these arguments and call again: thread_id, body.',
+  ],
+  [
+    new IdempotencyKeyInUseError(THREAD_ID, no(4)),
+    'Your earlier write (see `thread_id` and `no`) already holds this idempotency_key: a resend of that write is already posted; a new write needs a new key.',
   ],
   [new UnauthorizedError(), 'Connect through Cloudflare Access (a service token or the MCP server portal).'],
   [new ForbiddenError('delete_post'), 'Only principals listed in ADMIN_PRINCIPALS can use this tool.'],
@@ -91,6 +98,26 @@ describe('toolErrorBody', () => {
     expect(toolErrorBody(new BoardExistsError(board))).toMatchObject({
       code: 'BOARD_EXISTS',
       board: { slug: 'news', title: 'ニュース', description: 'news board', created_at: 1_700_000_000_000 },
+    });
+  });
+
+  it('tells a reused idempotency_key from a malformed one', () => {
+    const reused = new IdempotencyKeyInUseError(OTHER_THREAD_ID, no(4));
+    const malformed = new ValidationError([{ path: 'idempotency_key', message: 'printable ASCII, 1 to 128 characters' }]);
+
+    expect(toolErrorBody(reused)).toStrictEqual({
+      code: 'IDEMPOTENCY_KEY_IN_USE',
+      message: `idempotency_key is already used by post ${OTHER_THREAD_ID}/4`,
+      hint: hintFor(reused),
+      retryable: false,
+      thread_id: OTHER_THREAD_ID,
+      no: 4,
+    });
+    expect(toolErrorBody(malformed)).toStrictEqual({
+      code: 'VALIDATION_FAILED',
+      message: 'invalid input: idempotency_key',
+      hint: 'Fix these arguments and call again: idempotency_key.',
+      retryable: false,
     });
   });
 
