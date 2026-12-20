@@ -194,16 +194,39 @@ describe('offIntent', () => {
 });
 
 describe('pendingDelete', () => {
-  it('keeps the endpoint whose server row is still to be deleted, across page loads, and forgets it', () => {
+  const A = 'https://fcm.googleapis.com/fcm/send/a';
+  const B = 'https://fcm.googleapis.com/fcm/send/b';
+
+  it('keeps the endpoints whose server rows are still to be deleted, across page loads, each once', () => {
     const storage = memoryStorage();
     const deps = browserPushDeps(platform({ storage }).value, api);
-    expect(deps.pendingDelete.read()).toBeNull();
-    deps.pendingDelete.write('https://fcm.googleapis.com/fcm/send/a');
-    expect(storage.getItem('bot-2ch:push-pending-delete')).toBe('https://fcm.googleapis.com/fcm/send/a');
-    expect(browserPushDeps(platform({ storage }).value, api).pendingDelete.read()).toBe('https://fcm.googleapis.com/fcm/send/a');
-    deps.pendingDelete.write(null);
-    expect(deps.pendingDelete.read()).toBeNull();
+    expect(deps.pendingDelete.read()).toEqual([]);
+    deps.pendingDelete.add(A);
+    deps.pendingDelete.add(B);
+    deps.pendingDelete.add(A);
+    expect(storage.getItem('bot-2ch:push-pending-delete')).toBe(JSON.stringify([B, A]));
+    expect(browserPushDeps(platform({ storage }).value, api).pendingDelete.read()).toEqual([B, A]);
+    deps.pendingDelete.remove(B);
+    expect(deps.pendingDelete.read()).toEqual([A]);
+    deps.pendingDelete.remove(A);
     expect(storage.keys()).toEqual([]);
+  });
+
+  it('keeps the newest 8 endpoints', () => {
+    const storage = memoryStorage();
+    const deps = browserPushDeps(platform({ storage }).value, api);
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9]) deps.pendingDelete.add(`${A}${n}`);
+    expect(deps.pendingDelete.read()).toEqual([2, 3, 4, 5, 6, 7, 8, 9].map((n) => `${A}${n}`));
+  });
+
+  it.each([
+    ['not JSON', '{'],
+    ['not an array', '"x"'],
+    ['non-string items', JSON.stringify([1, A, null])],
+  ])('reads a damaged value (%s) as only its string endpoints', (_name, stored) => {
+    const storage = memoryStorage();
+    storage.setItem('bot-2ch:push-pending-delete', stored);
+    expect(browserPushDeps(platform({ storage }).value, api).pendingDelete.read()).toEqual(stored.includes(A) ? [A] : []);
   });
 
   it('is nothing pending, and never throws, when storage is missing or refuses', () => {
@@ -220,9 +243,9 @@ describe('pendingDelete', () => {
     };
     for (const storage of [undefined, throwing]) {
       const deps = browserPushDeps(platform({ storage }).value, api);
-      expect(deps.pendingDelete.read()).toBeNull();
-      expect(() => deps.pendingDelete.write('https://fcm.googleapis.com/fcm/send/a')).not.toThrow();
-      expect(() => deps.pendingDelete.write(null)).not.toThrow();
+      expect(deps.pendingDelete.read()).toEqual([]);
+      expect(() => deps.pendingDelete.add(A)).not.toThrow();
+      expect(() => deps.pendingDelete.remove(A)).not.toThrow();
     }
   });
 });

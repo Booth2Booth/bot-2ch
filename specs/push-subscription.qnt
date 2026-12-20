@@ -16,6 +16,11 @@
  * then also deletes the server row first; if that delete fails too, a per-device "pending delete" marker (localStorage)
  * makes the next probe delete it before anything else, and a probe that still cannot shows the button failed and
  * pressed ("unsynced"), so a press removes the row. Without the reconcile, the device shows "off" while pushed to.
+ * Only a 4xx answer is a definite refusal (no row); a 5xx may follow a committed row, so it counts as lost.
+ *
+ * Simplifications (not modelled): the client keeps a set of pending endpoints (one here); a storage that refuses to keep
+ * the pending marker (the row then waits for push failures to drop it); a DELETE overtaking an in-flight INSERT of the
+ * same endpoint; several tabs driving the same device at once.
  *
  * Mirrors apps/web/src/features/push/machine.ts (states) and run.ts (the steps inside the subscribe / unsubscribe effects):
  *   ui "off" / "subscribing" / "on" / "unsubscribing" / "failedOff" / "failedOn" <-> PushState off / subscribing / on /
@@ -30,6 +35,7 @@
  *   mise exec -- quint run specs/push-subscription.qnt --main=bugNoReconcile --invariant=offMeansNotOnServer --max-samples 50000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/push-subscription.qnt --main=correct --invariant=neverOn --max-samples 10000 --max-steps 20      # violated by design (witness)
  *   mise exec -- quint run specs/push-subscription.qnt --main=correct --invariant=neverLeftover --max-samples 50000 --max-steps 30 # violated by design (a leftover is reachable)
+ *   mise exec -- quint run specs/push-subscription.qnt --main=correct --invariant=neverPendingShown --max-samples 50000 --max-steps 30 # violated by design (the unresolved reconcile is reachable)
  */
 module pushSubscription {
   /** false models a subscribe that leaves the browser subscribed when the server step fails. */
@@ -86,7 +92,7 @@ module pushSubscription {
     intentOff' = false, turnedOff' = turnedOff, pending' = false,
   }
 
-  /** The server refused the endpoint (another account's, the cap, bad keys): it holds no row for it. */
+  /** A 4xx: the server refused the endpoint (another account's, the cap, bad keys) and holds no row for it. */
   action serverFail = all {
     ui == "subscribing", phase == "server",
     if (ROLLBACK) all { ui' = ui, phase' = "rollback" } else all { ui' = "failedOff", phase' = "none" },
@@ -94,7 +100,7 @@ module pushSubscription {
     intentOff' = intentOff, turnedOff' = turnedOff, pending' = pending,
   }
 
-  /** The register answer was lost: the server may or may not have stored the row. */
+  /** No answer, or a 5xx: the server may or may not have committed the row. */
   action serverLost = all {
     ui == "subscribing", phase == "server",
     nondet stored = oneOf(Set(true, false))
@@ -250,6 +256,8 @@ module pushSubscription {
   val neverLeftover = not(browserSub and not(serverSub) and intentOff and phase == "none" and ui == "off")
 
   val neverOn = ui != "on"
+
+  val neverPendingShown = not(ui == "failedOn" and pending and phase == "none")
 }
 
 module correct {

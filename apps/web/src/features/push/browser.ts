@@ -66,24 +66,41 @@ const offIntentOf = (storage: PushPlatform['storage']): PushDeps['offIntent'] =>
   },
 });
 
-/** Like the off intent: a storage that refuses only loses the marker (the probe then cannot reconcile that row). */
-const pendingDeleteOf = (storage: PushPlatform['storage']): PushDeps['pendingDelete'] => ({
-  read: () => {
+/** At most this many endpoints wait for deletion; older ones fall off (their rows fail on push and are dropped). */
+const MAX_PENDING = 8;
+
+const pendingList = (text: string | null | undefined): readonly string[] => {
+  try {
+    const value: unknown = JSON.parse(text ?? '[]');
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
+/** Like the off intent: a storage that refuses only loses the set (the probe then cannot reconcile those rows). */
+const pendingDeleteOf = (storage: PushPlatform['storage']): PushDeps['pendingDelete'] => {
+  const read = (): readonly string[] => {
     try {
-      return storage?.getItem(PENDING_KEY) ?? null;
+      return pendingList(storage?.getItem(PENDING_KEY));
     } catch {
-      return null;
+      return [];
     }
-  },
-  write: (endpoint) => {
+  };
+  const save = (endpoints: readonly string[]): void => {
     try {
-      if (endpoint === null) storage?.removeItem(PENDING_KEY);
-      else storage?.setItem(PENDING_KEY, endpoint);
+      if (endpoints.length === 0) storage?.removeItem(PENDING_KEY);
+      else storage?.setItem(PENDING_KEY, JSON.stringify(endpoints.slice(-MAX_PENDING)));
     } catch {
       // Private windows and blocked site data refuse storage.
     }
-  },
-});
+  };
+  return {
+    read,
+    add: (endpoint) => save([...read().filter((one) => one !== endpoint), endpoint]),
+    remove: (endpoint) => save(read().filter((one) => one !== endpoint)),
+  };
+};
 
 /** register() is idempotent: the app registers /sw.js at start too, and this path still rejects when it cannot. */
 const pushManagerOf = async (platform: PushPlatform): Promise<PushManagerLike> => {

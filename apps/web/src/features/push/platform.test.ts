@@ -4,7 +4,11 @@ import { readPlatform } from './platform';
 
 const noStandalone = () => ({ matches: false }) as MediaQueryList;
 
+const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+
 afterEach(() => {
+  if (originalMatchMedia === undefined) Reflect.deleteProperty(window, 'matchMedia');
+  else Object.defineProperty(window, 'matchMedia', originalMatchMedia);
   vi.restoreAllMocks();
 });
 

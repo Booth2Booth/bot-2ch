@@ -23,12 +23,15 @@ const intent = (off = false) => {
   };
 };
 
-const pendingMarker = (initial: string | null = null) => {
-  let value = initial;
+const pendingMarker = (initial: readonly string[] = []) => {
+  let value = [...initial];
   return {
-    read: vi.fn<() => string | null>(() => value),
-    write: vi.fn<(next: string | null) => void>((next) => {
-      value = next;
+    read: vi.fn<() => readonly string[]>(() => value),
+    add: vi.fn<(endpoint: string) => void>((endpoint) => {
+      value = value.includes(endpoint) ? value : [...value, endpoint];
+    }),
+    remove: vi.fn<(endpoint: string) => void>((endpoint) => {
+      value = value.filter((one) => one !== endpoint);
     }),
   };
 };
@@ -266,14 +269,14 @@ describe('a register whose answer was lost (specs/push-subscription.qnt serverLo
     expect(await run({ kind: 'subscribe' }, given)).toEqual([{ kind: 'subscribeFailed', reason: 'failed' }]);
     expect(unregister).toHaveBeenCalledExactlyOnceWith(JSON_A.endpoint);
     expect(subscription.unsubscribe).toHaveBeenCalledOnce();
-    expect(pendingDelete.read()).toBeNull();
+    expect(pendingDelete.read()).toEqual([]);
   });
 
   it('marks the row pending when that delete fails too', async () => {
     const pendingDelete = pendingMarker();
     const given = deps({ register: async () => Promise.reject(new TypeError('network')), unregister: async () => Promise.reject(new TypeError('network')), pendingDelete });
     await run({ kind: 'subscribe' }, given);
-    expect(pendingDelete.read()).toBe(JSON_A.endpoint);
+    expect(pendingDelete.read()).toEqual([JSON_A.endpoint]);
   });
 
   it('leaves the server alone when the server answered (it stored nothing)', async () => {
@@ -283,33 +286,58 @@ describe('a register whose answer was lost (specs/push-subscription.qnt serverLo
     expect(unregister).not.toHaveBeenCalled();
   });
 
-  it('clears a pending marker once a register succeeds', async () => {
-    const pendingDelete = pendingMarker('https://fcm.googleapis.com/fcm/send/old');
+  it('clears only the registered endpoint from the pending set once a register succeeds', async () => {
+    const pendingDelete = pendingMarker(['https://fcm.googleapis.com/fcm/send/old', JSON_A.endpoint]);
     await run({ kind: 'subscribe' }, deps({ pendingDelete }));
-    expect(pendingDelete.read()).toBeNull();
+    expect(pendingDelete.read()).toEqual(['https://fcm.googleapis.com/fcm/send/old']);
   });
 
-  it('clears a pending marker once the device turns off', async () => {
-    const pendingDelete = pendingMarker(JSON_A.endpoint);
+  it('clears only the stopped endpoint from the pending set once the device turns off', async () => {
+    const pendingDelete = pendingMarker([JSON_A.endpoint, 'https://fcm.googleapis.com/fcm/send/old']);
     await run({ kind: 'unsubscribe', endpoint: JSON_A.endpoint }, deps({ pendingDelete }));
-    expect(pendingDelete.read()).toBeNull();
+    expect(pendingDelete.read()).toEqual(['https://fcm.googleapis.com/fcm/send/old']);
+  });
+
+  it.each([
+    ['503 STORAGE_UNAVAILABLE', new ApiError(503, 'STORAGE_UNAVAILABLE')],
+    ['502 from the edge', new ApiError(502, 'BAD_GATEWAY')],
+    ['524 timeout', new ApiError(524, 'TIMEOUT')],
+  ])('treats a server error (%s) as unanswered: the row may have been committed, so it is deleted', async (_name, error) => {
+    const unregister = vi.fn<PushDeps['unregister']>(async () => undefined);
+    await run({ kind: 'subscribe' }, deps({ register: async () => Promise.reject(error), unregister }));
+    expect(unregister).toHaveBeenCalledExactlyOnceWith(JSON_A.endpoint);
+  });
+
+  it('treats a 499 as a definite refusal (the 4xx edge)', async () => {
+    const unregister = vi.fn<PushDeps['unregister']>(async () => undefined);
+    await run({ kind: 'subscribe' }, deps({ register: async () => Promise.reject(new ApiError(499, 'X')), unregister }));
+    expect(unregister).not.toHaveBeenCalled();
   });
 });
 
 describe('probe with a pending delete (specs/push-subscription.qnt reconcile)', () => {
   it('deletes the pending row first, clears the marker, and goes on probing', async () => {
     const unregister = vi.fn<PushDeps['unregister']>(async () => undefined);
-    const pendingDelete = pendingMarker('https://fcm.googleapis.com/fcm/send/old');
+    const pendingDelete = pendingMarker(['https://fcm.googleapis.com/fcm/send/old', 'https://fcm.googleapis.com/fcm/send/older']);
     expect(await run({ kind: 'probe' }, deps({ unregister, pendingDelete }))).toEqual([{ kind: 'probed', result: { kind: 'ready', endpoint: null } }]);
-    expect(unregister).toHaveBeenCalledExactlyOnceWith('https://fcm.googleapis.com/fcm/send/old');
-    expect(pendingDelete.read()).toBeNull();
+    expect(unregister.mock.calls).toEqual([['https://fcm.googleapis.com/fcm/send/old'], ['https://fcm.googleapis.com/fcm/send/older']]);
+    expect(pendingDelete.read()).toEqual([]);
   });
 
   it('shows the button failed and pressed when the row still cannot be deleted, so a press removes it', async () => {
-    const pendingDelete = pendingMarker('https://fcm.googleapis.com/fcm/send/old');
-    const given = deps({ unregister: async () => Promise.reject(new TypeError('network')), pendingDelete });
+    const pendingDelete = pendingMarker(['https://fcm.googleapis.com/fcm/send/ok', 'https://fcm.googleapis.com/fcm/send/old']);
+    const unregister = vi.fn<PushDeps['unregister']>(async (endpoint) => (endpoint.endsWith('/old') ? Promise.reject(new TypeError('network')) : undefined));
+    const given = deps({ unregister, pendingDelete });
     expect(await run({ kind: 'probe' }, given)).toEqual([{ kind: 'probed', result: { kind: 'unsynced', endpoint: 'https://fcm.googleapis.com/fcm/send/old' } }]);
-    expect(pendingDelete.read()).toBe('https://fcm.googleapis.com/fcm/send/old');
+    expect(pendingDelete.read()).toEqual(['https://fcm.googleapis.com/fcm/send/old']);
+  });
+
+  it('reconciles before the support check, so a device that lost Push support still deletes its pending row', async () => {
+    const unregister = vi.fn<PushDeps['unregister']>(async () => undefined);
+    const pendingDelete = pendingMarker([JSON_A.endpoint]);
+    expect(await run({ kind: 'probe' }, deps({ support: () => 'unsupported', unregister, pendingDelete }))).toEqual([{ kind: 'probed', result: { kind: 'unsupported' } }]);
+    expect(unregister).toHaveBeenCalledExactlyOnceWith(JSON_A.endpoint);
+    expect(pendingDelete.read()).toEqual([]);
   });
 });
 

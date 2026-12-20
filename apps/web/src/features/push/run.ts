@@ -29,8 +29,8 @@ export type PushDeps = {
    * left without its server row, so the probe never re-registers a device the user turned off. Never throws.
    */
   readonly offIntent: { readonly read: () => boolean; readonly write: (off: boolean) => void };
-  /** A server row a lost register answer may have left, deleted by the next probe (specs/push-subscription.qnt). Never throws. */
-  readonly pendingDelete: { readonly read: () => string | null; readonly write: (endpoint: string | null) => void };
+  /** Server rows unanswered registers may have left, deleted by the next probe (specs/push-subscription.qnt). Never throws. */
+  readonly pendingDelete: { readonly read: () => readonly string[]; readonly add: (endpoint: string) => void; readonly remove: (endpoint: string) => void };
 };
 
 type Dispatch = (event: PushEvent) => void;
@@ -91,19 +91,20 @@ const succeeded = async (call: () => Promise<void>): Promise<boolean> => {
   }
 };
 
-/** The row a lost register answer may have left goes first; if it cannot, the button shows it is still there. */
-const reconciled = async (deps: PushDeps): Promise<ProbeResult | null> => {
-  const pending = deps.pendingDelete.read();
-  if (pending === null) return null;
-  if (!(await succeeded(async () => deps.unregister(pending)))) return { kind: 'unsynced', endpoint: pending };
-  deps.pendingDelete.write(null);
-  return null;
+/** Rows unanswered registers may have left go first, one by one; the first that cannot shows the button it is still there. */
+const reconciled = async (deps: PushDeps, pending: readonly string[]): Promise<ProbeResult | null> => {
+  const [endpoint, ...rest] = pending;
+  if (endpoint === undefined) return null;
+  if (!(await succeeded(async () => deps.unregister(endpoint)))) return { kind: 'unsynced', endpoint };
+  deps.pendingDelete.remove(endpoint);
+  return reconciled(deps, rest);
 };
 
+/** The API needs no service worker, so a device that lost Push support still deletes what it left. */
 const probe = async (deps: PushDeps, dispatch: Dispatch): Promise<void> => {
+  const unresolved = await reconciled(deps, deps.pendingDelete.read());
   const support = deps.support();
   if (support !== 'ok') return dispatch({ kind: 'probed', result: { kind: support } });
-  const unresolved = await reconciled(deps);
   if (unresolved !== null) return dispatch({ kind: 'probed', result: unresolved });
   if (deps.permission() === 'denied') return dispatch({ kind: 'probed', result: { kind: 'denied' } });
   return dispatch({ kind: 'probed', result: await readyResult(deps) });
@@ -118,10 +119,10 @@ const dropped = async (subscription: BrowserSubscription): Promise<boolean> => {
   }
 };
 
-/** No answer from the server (network): it may have stored the row, so the row is deleted too, or marked pending. */
+/** Only a 4xx is a definite refusal; a 5xx or no answer may follow a committed row, so the row is deleted too, or kept pending. */
 const dropServerRowIfUnanswered = async (deps: PushDeps, error: unknown, endpoint: string): Promise<void> => {
-  if (error instanceof ApiError) return;
-  if (!(await succeeded(async () => deps.unregister(endpoint)))) deps.pendingDelete.write(endpoint);
+  if (error instanceof ApiError && error.status < 500) return;
+  if (!(await succeeded(async () => deps.unregister(endpoint)))) deps.pendingDelete.add(endpoint);
 };
 
 /** Registering failed: drop the browser subscription too; if that fails as well, fence the leftover and keep the first reason. */
@@ -134,7 +135,7 @@ const register = async (deps: PushDeps, subscription: BrowserSubscription, dispa
     return dispatch({ kind: 'subscribeFailed', reason: failureOf(error) });
   }
   deps.offIntent.write(false);
-  deps.pendingDelete.write(null);
+  deps.pendingDelete.remove(subscription.endpoint);
   return dispatch({ kind: 'subscribed', endpoint: subscription.endpoint });
 };
 
@@ -178,7 +179,7 @@ const unsubscribe = async (deps: PushDeps, endpoint: string, dispatch: Dispatch)
     return dispatch({ kind: 'unsubscribeFailed' });
   }
   deps.offIntent.write(true);
-  deps.pendingDelete.write(null);
+  deps.pendingDelete.remove(endpoint);
   return dispatch((await browserDropped(deps)) ? { kind: 'unsubscribed' } : { kind: 'unsubscribeKept' });
 };
 
