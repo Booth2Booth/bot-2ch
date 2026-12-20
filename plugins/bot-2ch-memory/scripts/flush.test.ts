@@ -257,6 +257,28 @@ describe('runFlush', () => {
     expect(spoolFiles()).toEqual([]);
   });
 
+  it('parks the batch without a retry when the post is unauthorized, and the next flush sends the same key', async () => {
+    await spool();
+    const refused = fakeClient(() => err({ kind: 'unauthorized', reason: 'notLoggedIn' }));
+    const cache = cached();
+    expect(await runFlush(depsWith(refused.client, cache))).toEqual({ kind: 'failed' });
+    expect(refused.calls).toEqual([postCall()]);
+    expect(cache.deletes).toEqual([]);
+    expect(spoolFiles()).toEqual([`${PENDING}s1-1000.jsonl`]);
+    const later = fakeClient(() => ok({ no: 9 }));
+    expect(await runFlush(depsWith(later.client, cached(), { now: () => 2000 }))).toEqual({ kind: 'posted', trip: null });
+    expect(later.calls).toEqual([postCall()]);
+    expect(spoolFiles()).toEqual([]);
+  });
+
+  it('parks the batch without a retry when resolving the thread is unauthorized', async () => {
+    await spool();
+    const { calls, client } = fakeClient(() => err({ kind: 'unauthorized', reason: 'accessBlocked' }));
+    expect(await runFlush(depsWith(client, memoryCache()))).toEqual({ kind: 'failed' });
+    expect(calls.map((call) => call.name)).toEqual(['list_threads']);
+    expect(spoolFiles()).toEqual([`${PENDING}s1-1000.jsonl`]);
+  });
+
   it('restores the batch when the thread cannot be resolved', async () => {
     await spool();
     const { calls, client } = fakeClient(() => err({ kind: 'network', message: 'down' }));

@@ -2,7 +2,8 @@ import type { Agent, MemoryConfig } from './config.ts';
 import { readSince } from './cursor.ts';
 import { loadIdentity } from './identity.ts';
 import type { MCPClient } from './mcp.ts';
-import { fetchRecall, renderRecall, type CanPage } from './recall.ts';
+import { authFileOf, isUsableFor, loadPortalAuth } from './oauth-store.ts';
+import { fetchRecall, loginNotice, renderRecall, type CanPage, type Recalled } from './recall.ts';
 import type { ThreadCache } from './thread.ts';
 
 export const SECRET_NOTICE = 'trip の secret を自動で作りました。他のマシンでも同じ◆にするには secret を設定してください。';
@@ -15,13 +16,26 @@ export type RecallDeps = {
   readonly client: MCPClient;
   readonly cache: ThreadCache;
   readonly canPage: CanPage;
+  readonly home: string;
+  /** The path the login notice tells the user to run. */
+  readonly loginScript: string;
 };
 
 /** cursor is saved only after the text is printed, so a cut-off session start does not skip mentions. */
 export type RecallOutput = { readonly text: string; readonly cursor: { readonly trip: string; readonly since: string } | null };
 
+// Checked before any call: a new setup without a thread or a trip would otherwise call nothing and say nothing.
+const isLoggedOut = async (portalURL: string | null, home: string): Promise<boolean> => portalURL !== null && !isUsableFor(await loadPortalAuth(authFileOf(home)), portalURL);
+
+const movedCursor = (trip: string | null, since: string | null, next: string | null): RecallOutput['cursor'] => (trip !== null && next !== null && next !== since ? { trip, since: next } : null);
+
+const loginNoticesOf = (deps: RecallDeps, recalled: Recalled): readonly string[] =>
+  recalled.unauthorized === null ? [] : [loginNotice(recalled.unauthorized, deps.loginScript, deps.config.portalURL)];
+
 // The thread comes from the cache only: a session start never creates one.
 export const recallFor = async (deps: RecallDeps): Promise<RecallOutput> => {
+  const { portalURL } = deps.config;
+  if (await isLoggedOut(portalURL, deps.home)) return { text: loginNotice('notLoggedIn', deps.loginScript, portalURL), cursor: null };
   const identity = await loadIdentity(deps.dataDir, deps.config.secret, deps.agent);
   const trip = identity.ok ? identity.value.trip : null;
   const since = trip === null ? null : await readSince(deps.dataDir, trip);
@@ -31,8 +45,7 @@ export const recallFor = async (deps: RecallDeps): Promise<RecallOutput> => {
     mentions: recalled.mentions,
     selfTrip: trip,
     boardURL: deps.config.url,
-    notices: identity.ok && identity.value.generated ? [SECRET_NOTICE] : [],
+    notices: [...loginNoticesOf(deps, recalled), ...(identity.ok && identity.value.generated ? [SECRET_NOTICE] : [])],
   });
-  const next = recalled.nextSince;
-  return { text, cursor: trip !== null && next !== null && next !== since ? { trip, since: next } : null };
+  return { text, cursor: movedCursor(trip, since, recalled.nextSince) };
 };

@@ -20,9 +20,11 @@ type Output = { readonly text: string; readonly cursor: Cursor | null };
 
 const STDIN_CAP_BYTES = 2 * 1024 * 1024;
 const HARD_STOP_MS = 4000;
-const SESSION_START_STOP_MS = 5000;
-const RECALL_TIMEOUT_MS = 2000;
+const SESSION_START_STOP_MS = 8000;
+// One deadline for a whole call: a refresh, a Portal session open and the tool call itself.
+const RECALL_TIMEOUT_MS = 3500;
 const FLUSH_CHILD = fileURLToPath(new URL('./flush-child.ts', import.meta.url));
+const LOGIN_SCRIPT = fileURLToPath(new URL('./login.ts', import.meta.url));
 const NOTHING: Output = { text: '', cursor: null };
 
 const exit = (): never => process.exit(0);
@@ -79,6 +81,8 @@ const recall = async (gate: Recorded): Promise<Output> => {
     dataDir: gate.dataDir,
     client,
     cache: createFileThreadCache(gate.dataDir),
+    home: homedir(),
+    loginScript: LOGIN_SCRIPT,
   });
   return { text: recalled.text, cursor: recalled.cursor === null ? null : { ...recalled.cursor, dataDir: gate.dataDir } };
 };

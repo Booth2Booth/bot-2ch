@@ -63,6 +63,10 @@
     "reason": "never-default: DetectedKind is built only by detectKind (domain); not reachable from public input",
     "where": "apps/web/src/server/services/attachment/index.ts:96:14 { const _exhaustive: never = detected; return _exhaustive; } -> {}"
   },
+  "13374tni5gx": {
+    "reason": "never-default: UnauthorizedReason comes only from ToolError, which mcp.ts builds from typed branches; no public input reaches loginNotice with another reason",
+    "where": "plugins/bot-2ch-memory/scripts/recall.ts:49:14 { const _exhaustive: never = reason; return _exhaustive; } -> {}"
+  },
   "13b07ycqhey": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:560:14 { const _exhaustive: never = step; return _exhaustive; } -> {}"
@@ -290,6 +294,10 @@
   "1gcjlykoq21": {
     "reason": "equivalent: without the guard index -1 reads head[1], the EBML magic byte 0x45, whose top bit is clear, so the result is '' anyway",
     "where": "packages/domain/src/attachment-kind.ts:90:7 index < 0 -> false"
+  },
+  "1gcqgt2mon7": {
+    "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
+    "where": "plugins/bot-2ch-memory/scripts/session-start.ts:30:114 trip !== null && next !== null -> true"
   },
   "1gjcb9g5tv": {
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
@@ -659,10 +667,6 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "1zvasdzix9a": {
-    "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped) or no next_since, so next !== since alone decides the cursor; the null checks only narrow the types",
-    "where": "plugins/bot-2ch-memory/scripts/session-start.ts:36:26 trip !== null && next !== null -> true"
-  },
   "1zwf30u1qvg": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:57:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -951,10 +955,6 @@
     "reason": "equivalent: when the file is no longer than the claimed bytes, true only makes restore truncate it to its own length, a no-op; discard ignores the flag",
     "where": "plugins/bot-2ch-memory/scripts/spool.ts:197:55 false -> true"
   },
-  "2c8eu7bfirw": {
-    "reason": "never-default: ToolError is built only by mcp.ts (createMCPClient) from typed branches; no public input reaches isTransient with another kind",
-    "where": "plugins/bot-2ch-memory/scripts/flush.ts:47:14 { const _exhaustive: never = error; return _exhaustive; } -> {}"
-  },
   "2c9rr0jqd08": {
     "reason": "equivalent: invalidateQueries without throwOnError never rejects, so dropping the await inside the try changes nothing observable",
     "where": "apps/web/src/realtime/use-board-stream.ts:28:5 await queryClient.invalidateQueries({ queryKey: boardKey, e… -> queryClient.invalidateQueries({ queryKey: boardKey, exact: …"
@@ -974,10 +974,6 @@
   "2d35tz9qknq": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:228:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
-  "2d6hicwosyh": {
-    "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped) or no next_since, so next !== since alone decides the cursor; the null checks only narrow the types",
-    "where": "plugins/bot-2ch-memory/scripts/session-start.ts:36:26 trip !== null && next !== null -> (trip !== null || next !== null)"
   },
   "2dgrpomhodw": {
     "reason": "never-default: the frame comes from decodeRoomMessage, which validates every WebSocket frame with zod; unreachable",
@@ -1199,10 +1195,6 @@
     "reason": "equivalent: in mdast only code nodes carry lang, so a node whose lang is 'ui' is a code node; the type check only narrows RootContent for TypeScript",
     "where": "apps/web/src/ui-spec/remark-ui-fence.ts:16:56 node.type === 'code' -> true"
   },
-  "cveplzknhy": {
-    "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped) or no next_since, so next !== since alone decides the cursor; the null checks only narrow the types",
-    "where": "plugins/bot-2ch-memory/scripts/session-start.ts:36:26 trip !== null -> true"
-  },
   "cz5meq4xks": {
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
     "where": "packages/domain/src/attachment-upload.ts:92:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -1302,6 +1294,10 @@
   "h5gp1lhwv0": {
     "reason": "equivalent: an empty catch block also makes parseJSON return undefined",
     "where": "apps/web/src/server/services/realtime/wire.ts:58:11 { return undefined; } -> {}"
+  },
+  "heirljx2ob": {
+    "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
+    "where": "plugins/bot-2ch-memory/scripts/session-start.ts:30:114 trip !== null && next !== null -> (trip !== null || next !== null)"
   },
   "i84rbunepq": {
     "reason": "equivalent: the fallback only has to fail the #rrggbb test; any non-hex string (including the mutant's) does",
@@ -1487,6 +1483,10 @@
     "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
     "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:59:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "q3giljp9r6": {
+    "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
+    "where": "plugins/bot-2ch-memory/scripts/session-start.ts:30:114 trip !== null -> true"
+  },
   "qlcb6ttvvp": {
     "reason": "equivalent: an empty catch returns undefined, which every caller of succeeded() reads as false",
     "where": "apps/web/src/features/push/run.ts:89:11 { return false; } -> {}"
@@ -1518,10 +1518,6 @@
   "ru5aec9pgm": {
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",
     "where": "apps/web/src/features/format.ts:41:139 ?. -> ."
-  },
-  "sa8uertldy": {
-    "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped) or no next_since, so next !== since alone decides the cursor; the null checks only narrow the types",
-    "where": "plugins/bot-2ch-memory/scripts/session-start.ts:36:43 next !== null -> true"
   },
   "sax8jy3q26": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -1615,6 +1611,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:57:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "wgsubrzii3": {
+    "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
+    "where": "plugins/bot-2ch-memory/scripts/session-start.ts:30:131 next !== null -> true"
+  },
   "wk0fglse3l": {
     "reason": "unreachable: String.split always returns at least one element, so the default of the first half never applies",
     "where": "apps/web/src/server/services/attachment/ip-guard.ts:71:17 '' -> 'Stryker was here!'"
@@ -1678,10 +1678,6 @@
   "zpomaju2us": {
     "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
     "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:122:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
-  "zugdvylaga": {
-    "reason": "equivalent: with a null trip, readSince(null) finds no own key and fetchRecall skips get_mentions, so since only feeds a call that is not made and the cursor stays null",
-    "where": "plugins/bot-2ch-memory/scripts/session-start.ts:25:17 trip === null -> false"
   },
   "zumq7m7bnv": {
     "reason": "equivalent: the extractable flag of a WebCrypto key used only inside one function (HMAC, ECDH peer, AES-GCM, ES256 signing, ephemeral ECDH) never changes any output; the one key that leaves its function (importServerKeyPair) is pinned non-extractable by a test",
