@@ -351,6 +351,10 @@
     "reason": "equivalent: compareThreads returns 0 only for the same id, and a thread already in the page is replaced before belongs() runs",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:32:44 compareThreads(sort)(item, last) < 0 -> compareThreads(sort)(item, last) <= 0"
   },
+  "1k36xpl1tmu": {
+    "reason": "equivalent: inside pendingDeleteOf's try/catch, a missing storage throws on '.' and the catch returns the same null / no-op as '?.' does",
+    "where": "apps/web/src/features/push/browser.ts:73:21 ?. -> ."
+  },
   "1k5c0v5cu00": {
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/once.ts:39:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -619,6 +623,10 @@
     "reason": "equivalent: createMcpHandler treats every legacy value except reject as the stateless fallback (server dist index.mjs)",
     "where": "apps/web/src/server/mcp/route.ts:15:15 'stateless' -> ''"
   },
+  "1zbzt01rv10": {
+    "reason": "equivalent: where 'serviceWorker' is not in navigator, navigator.serviceWorker reads undefined, the same as the else branch",
+    "where": "apps/web/src/features/push/platform.ts:18:18 'serviceWorker' in navigator -> true"
+  },
   "1zkzl0k9xvs": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/thread/window.ts:22:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
@@ -642,6 +650,10 @@
   "1zxvpwlzhfi": {
     "reason": "never-default: GateStep comes only from GATE_STEPS via gateSteps in scripts/push-gate.ts; no public input reaches fixedCommand",
     "where": "scripts/lib/push-gate.ts:61:14 { const unknownStep: never = step; throw new Error(`unknown… -> {}"
+  },
+  "207rb6unfo2": {
+    "reason": "equivalent: inside pendingDeleteOf's try/catch, a missing storage throws on '.' and the catch returns the same null / no-op as '?.' does",
+    "where": "apps/web/src/features/push/browser.ts:81:19 ?. -> ."
   },
   "20d75og6vzo": {
     "reason": "equivalent on V8: Date.parse in node, workerd and Chromium reads an RFC 3339 date-time in either case (t/z or T/Z), so upper- and lower-casing give the same instant; the upper-casing in parseInstant is for engines whose Date.parse may refuse a lowercase t/z",
@@ -706,6 +718,10 @@
   "245tm1k0rxm": {
     "reason": "capture group 4 ([^#]*) always participates in a match, so rest is never undefined; the ?? '' only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/spec-commands.ts:36:26 '' -> 'Stryker was here!'"
+  },
+  "24knppwlep6": {
+    "reason": "equivalent: an empty catch block also returns undefined, the same value as 'return undefined'",
+    "where": "apps/web/src/features/push/platform.ts:7:11 { return undefined; } -> {}"
   },
   "24rvyrllfgj": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
@@ -1191,6 +1207,10 @@
     "reason": "equivalent: for a null trip TRIP_PATTERN.test(null) tests the string 'null', which is not 10 characters, so the result is the same",
     "where": "plugins/bot-2ch-memory/scripts/recall.ts:52:10 trip === null -> false"
   },
+  "eu5qfbj9dv": {
+    "reason": "equivalent: inside pendingDeleteOf's try/catch, a missing storage throws on '.' and the catch returns the same null / no-op as '?.' does",
+    "where": "apps/web/src/features/push/browser.ts:80:37 ?. -> ."
+  },
   "ezvmgq6wqb": {
     "reason": "equivalent: any sentinel other than webm / matroska is treated the same (not a video)",
     "where": "packages/domain/src/attachment-kind.ts:90:25 '' -> 'Stryker was here!'"
@@ -1418,6 +1438,10 @@
   "q2pum3ner1": {
     "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
     "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:59:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "qlcb6ttvvp": {
+    "reason": "equivalent: an empty catch returns undefined, which every caller of succeeded() reads as false",
+    "where": "apps/web/src/features/push/run.ts:89:11 { return false; } -> {}"
   },
   "qokaswlso7": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
