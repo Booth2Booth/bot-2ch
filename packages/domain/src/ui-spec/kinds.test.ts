@@ -1,0 +1,280 @@
+import { describe, expect, it } from 'vitest';
+import type { z } from 'zod';
+
+import type { UIKind } from './define-ui-kind';
+import { barKind } from './kinds/bar';
+import { groupKind } from './kinds/group';
+import { lineKind } from './kinds/line';
+import { statKind } from './kinds/stat';
+import { timelineKind } from './kinds/timeline';
+import { UI_KIND_BY_TYPE } from './ui-kinds';
+import { UI_LIMITS, uiSpecShapeSchema, type UISpec } from './ui-spec';
+
+const KINDS: Readonly<Record<string, UIKind<string, z.ZodType>>> = UI_KIND_BY_TYPE;
+
+const summarizeElement = (spec: UISpec, id: string): string => {
+  const element = spec.elements[id];
+  const kind = element === undefined ? undefined : KINDS[element.type];
+  if (element === undefined || kind === undefined) return '';
+  const children = (element.children ?? []).map((child) => summarizeElement(spec, child));
+  return kind.summarize(kind.props.parse(element.props), children);
+};
+
+const time = (minutes: number): string => {
+  const h = String(Math.floor(minutes / 60)).padStart(2, '0');
+  const m = String(minutes % 60).padStart(2, '0');
+  return `2026-12-20T${h}:${m}:00+09:00`;
+};
+const points = (count: number) => Array.from({ length: count }, (_, i) => ({ t: time((i * 5) % 1440), v: i }));
+const series = (name: string, count: number) => ({ name, points: points(count) });
+const line = (over: { series?: number; points?: number; t?: string; v?: number }) => {
+  const base = Array.from({ length: over.series ?? 1 }, (_, i) => series(`s${i}`, over.points ?? 2));
+  const first = base[0];
+  const edited = first
+    ? [
+        {
+          ...first,
+          points: first.points.map((p, i) => (i === 0 ? { t: over.t ?? p.t, v: over.v ?? p.v } : p)),
+        },
+        ...base.slice(1),
+      ]
+    : base;
+  return { schema: lineKind.props, value: { title: 't', series: edited } };
+};
+const bar = (count: number) => ({
+  schema: barKind.props,
+  value: { title: 't', bars: Array.from({ length: count }, (_, i) => ({ label: `l${i}`, value: i })) },
+});
+const timeline = (span: { start: string; end: string }) => ({
+  schema: timelineKind.props,
+  value: { title: 't', lanes: [{ name: 'n', spans: [span] }] },
+});
+
+describe('UI_LIMITS', () => {
+  it('has the values the design fixes', () => {
+    expect(UI_LIMITS).toEqual({
+      fencesPerPost: 4,
+      elementsPerSpec: 20,
+      seriesPerChart: 8,
+      pointsPerSeries: 500,
+      barsPerChart: 50,
+    });
+  });
+});
+
+describe('UI_KIND_BY_TYPE', () => {
+  it('is keyed by the kind types and nothing else', () => {
+    expect(Object.keys(UI_KIND_BY_TYPE)).toEqual(['Line', 'Bar', 'Timeline', 'Stat', 'Group']);
+    for (const [key, kind] of Object.entries(UI_KIND_BY_TYPE)) expect(kind.type).toBe(key);
+  });
+});
+
+describe.each(Object.values(UI_KIND_BY_TYPE))('$type', (kind) => {
+  it('example の root がこの kind で、props が schema を通る', () => {
+    const root = kind.example.elements[kind.example.root];
+    expect(root?.type).toBe(kind.type);
+    expect(kind.props.safeParse(root?.props).success).toBe(true);
+  });
+
+  it('example の要約は空でない', () => {
+    expect(summarizeElement(kind.example, kind.example.root)).not.toBe('');
+  });
+
+  it('example は spec の形を通る', () => {
+    expect(uiSpecShapeSchema.safeParse(kind.example).success).toBe(true);
+  });
+
+  it('example は elementsPerSpec 以内で、子は存在する要素を指す', () => {
+    const ids = Object.keys(kind.example.elements);
+    expect(ids.length).toBeLessThanOrEqual(UI_LIMITS.elementsPerSpec);
+    for (const element of Object.values(kind.example.elements)) for (const child of element.children ?? []) expect(ids).toContain(child);
+  });
+
+  it('description は英語の説明で、空でない', () => {
+    expect(kind.description).toMatch(/^[A-Z].+\.$/);
+  });
+
+  it('子を持てるのは Group だけ', () => {
+    expect(kind.acceptsChildren).toBe(kind.type === 'Group');
+  });
+});
+
+describe('summaries', () => {
+  it('Line の要約', () => {
+    expect(lineKind.summarize({ title: '室温', unit: '℃', series: [series('居間', 288), series('寝室', 288)] }, [])).toBe(
+      'Line「室温」2 系列 / 576 点, 2026-12-20 00:00 +09:00–2026-12-20 23:55 +09:00',
+    );
+  });
+
+  it('Bar の要約', () => {
+    expect(
+      barKind.summarize(
+        {
+          title: '勢い',
+          bars: [
+            { label: '雑談', value: 312 },
+            { label: 'ニュース', value: 140 },
+          ],
+        },
+        [],
+      ),
+    ).toBe('Bar「勢い」2 本, 最大 雑談 312');
+  });
+
+  it('Bar の最大は同値なら先の棒', () => {
+    expect(
+      barKind.summarize(
+        {
+          title: 't',
+          bars: [
+            { label: 'a', value: 1 },
+            { label: 'b', value: 5 },
+            { label: 'c', value: 5 },
+          ],
+        },
+        [],
+      ),
+    ).toBe('Bar「t」3 本, 最大 b 5');
+  });
+
+  it('Bar の最大は負の値だけでも決まる', () => {
+    expect(
+      barKind.summarize(
+        {
+          title: 't',
+          bars: [
+            { label: 'a', value: -5 },
+            { label: 'b', value: -1 },
+          ],
+        },
+        [],
+      ),
+    ).toBe('Bar「t」2 本, 最大 b -1');
+  });
+
+  it('Timeline の要約', () => {
+    expect(
+      timelineKind.summarize(
+        {
+          title: '在宅',
+          lanes: [
+            {
+              name: '父',
+              spans: [
+                { start: '2026-12-20T09:00:00+09:00', end: '2026-12-20T12:00:00+09:00', label: '仕事' },
+                { start: '2026-12-20T13:00:00+09:00', end: '2026-12-20T18:00:00+09:00' },
+              ],
+            },
+          ],
+        },
+        [],
+      ),
+    ).toBe('Timeline「在宅」1 レーン / 2 区間, 2026-12-20 09:00 +09:00–2026-12-20 18:00 +09:00');
+  });
+
+  it('Stat の要約', () => {
+    expect(statKind.summarize({ label: '今日のレス', value: 312, unit: '件', delta: 40 }, [])).toBe('Stat 今日のレス: 312件 (+40)');
+  });
+
+  it('Stat は delta と unit が無ければ付けない', () => {
+    expect(statKind.summarize({ label: '状態', value: '良好' }, [])).toBe('Stat 状態: 良好');
+  });
+
+  it('Stat の delta が負なら符号はそのまま、0 は +0', () => {
+    expect(statKind.summarize({ label: 'a', value: 1, delta: -3 }, [])).toBe('Stat a: 1 (-3)');
+    expect(statKind.summarize({ label: 'a', value: 1, delta: 0 }, [])).toBe('Stat a: 1 (+0)');
+  });
+
+  it('Group の要約は子をつなぐ', () => {
+    expect(groupKind.summarize({ direction: 'row' }, ['A', 'B'])).toBe('A; B');
+  });
+});
+
+describe('schema limits', () => {
+  it.each([
+    ['系列 9 本', line({ series: 9 })],
+    ['501 点', line({ points: 501 })],
+    ['offset の無い時刻', line({ t: '2026-12-20T00:00:00' })],
+    ['NaN', line({ v: Number.NaN })],
+    ['Infinity', line({ v: Number.POSITIVE_INFINITY })],
+    ['棒 51 本', bar(51)],
+    ['end が start より前', timeline({ start: '2026-12-20T10:00:00+09:00', end: '2026-12-20T09:00:00+09:00' })],
+  ])('%s は schema で落ちる', (_name, { schema, value }) => {
+    expect(schema.safeParse(value).success).toBe(false);
+  });
+
+  it.each([
+    ['系列 8 本', line({ series: 8 })],
+    ['500 点', line({ points: 500 })],
+    ['棒 50 本', bar(50)],
+    ['end が start と同じ', timeline({ start: '2026-12-20T10:00:00+09:00', end: '2026-12-20T10:00:00+09:00' })],
+    ['offset が違っても同じ瞬間', timeline({ start: '2026-12-20T09:00:00+09:00', end: '2026-12-20T00:00:00Z' })],
+  ])('%s は通る', (_name, { schema, value }) => {
+    expect(schema.safeParse(value).success).toBe(true);
+  });
+
+  it('空の系列・点・棒・レーン・区間は落ちる', () => {
+    expect(lineKind.props.safeParse({ title: 't', series: [] }).success).toBe(false);
+    expect(lineKind.props.safeParse({ title: 't', series: [{ name: 'a', points: [] }] }).success).toBe(false);
+    expect(barKind.props.safeParse({ title: 't', bars: [] }).success).toBe(false);
+    expect(timelineKind.props.safeParse({ title: 't', lanes: [] }).success).toBe(false);
+    expect(timelineKind.props.safeParse({ title: 't', lanes: [{ name: 'a', spans: [] }] }).success).toBe(false);
+  });
+
+  it.each([
+    ['title 0 文字', lineKind.props, { title: '', series: [series('a', 1)] }],
+    ['title 81 文字', lineKind.props, { title: 'あ'.repeat(81), series: [series('a', 1)] }],
+    ['unit 17 文字', lineKind.props, { title: 't', unit: 'u'.repeat(17), series: [series('a', 1)] }],
+    ['系列名 0 文字', lineKind.props, { title: 't', series: [series('', 1)] }],
+    ['系列名 41 文字', lineKind.props, { title: 't', series: [series('a'.repeat(41), 1)] }],
+    ['棒の label 0 文字', barKind.props, { title: 't', bars: [{ label: '', value: 1 }] }],
+    ['棒の label 41 文字', barKind.props, { title: 't', bars: [{ label: 'a'.repeat(41), value: 1 }] }],
+    ['Bar の unit 17 文字', barKind.props, { title: 't', unit: 'u'.repeat(17), bars: [{ label: 'a', value: 1 }] }],
+    ['Stat の label 0 文字', statKind.props, { label: '', value: 1 }],
+    ['Stat の label 41 文字', statKind.props, { label: 'a'.repeat(41), value: 1 }],
+    ['Stat の unit 17 文字', statKind.props, { label: 'a', value: 1, unit: 'u'.repeat(17) }],
+    ['Stat の value が NaN', statKind.props, { label: 'a', value: Number.NaN }],
+    ['Stat の delta が NaN', statKind.props, { label: 'a', value: 1, delta: Number.NaN }],
+    ['Stat の value 文字列 41 文字', statKind.props, { label: 'a', value: 'a'.repeat(41) }],
+    ['Stat の value 空文字', statKind.props, { label: 'a', value: '' }],
+    ['Timeline の title 81 文字', timelineKind.props, { title: 'a'.repeat(81), lanes: [{ name: 'a', spans: [{ start: time(0), end: time(1) }] }] }],
+    ['レーン名 41 文字', timelineKind.props, { title: 't', lanes: [{ name: 'a'.repeat(41), spans: [{ start: time(0), end: time(1) }] }] }],
+    ['区間の label 41 文字', timelineKind.props, { title: 't', lanes: [{ name: 'a', spans: [{ start: time(0), end: time(1), label: 'a'.repeat(41) }] }] }],
+    ['Group の direction が不正', groupKind.props, { direction: 'diagonal' }],
+  ])('%s は落ちる', (_name, schema, value) => {
+    expect(schema.safeParse(value).success).toBe(false);
+  });
+
+  it.each([
+    ['title 80 文字', lineKind.props, { title: 'あ'.repeat(80), unit: 'u'.repeat(16), series: [series('a'.repeat(40), 1)] }],
+    ['Stat の label 40 文字', statKind.props, { label: 'a'.repeat(40), value: 'a'.repeat(40), unit: 'u'.repeat(16) }],
+    ['Bar の label 40 文字', barKind.props, { title: 't', bars: [{ label: 'a'.repeat(40), value: -1 }] }],
+    ['Timeline の名前 40 文字', timelineKind.props, { title: 't', lanes: [{ name: 'a'.repeat(40), spans: [{ start: time(0), end: time(1), label: 'a'.repeat(40) }] }] }],
+    ['Group row', groupKind.props, { direction: 'row' }],
+    ['Group column', groupKind.props, { direction: 'column' }],
+  ])('%s は通る', (_name, schema, value) => {
+    expect(schema.safeParse(value).success).toBe(true);
+  });
+});
+
+describe('uiSpecShapeSchema', () => {
+  const spec = { root: 'a', elements: { a: { type: 'Stat', props: { x: 1 }, children: ['b'] }, b: { type: 'Stat', props: {} } } };
+
+  it('通る', () => {
+    expect(uiSpecShapeSchema.safeParse(spec).success).toBe(true);
+  });
+
+  it('children は省略できる', () => {
+    expect(uiSpecShapeSchema.safeParse({ root: 'a', elements: { a: { type: 'Stat', props: {} } } }).success).toBe(true);
+  });
+
+  it.each([
+    ['root が無い', { elements: spec.elements }],
+    ['elements が無い', { root: 'a' }],
+    ['type が無い', { root: 'a', elements: { a: { props: {} } } }],
+    ['children が文字列でない', { root: 'a', elements: { a: { type: 'X', props: {}, children: [1] } } }],
+    ['配列でない', []],
+  ])('%s は落ちる', (_name, value) => {
+    expect(uiSpecShapeSchema.safeParse(value).success).toBe(false);
+  });
+});
