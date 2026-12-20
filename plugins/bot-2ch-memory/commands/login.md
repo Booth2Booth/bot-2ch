@@ -14,6 +14,8 @@ bot-2ch-memory の hook は、MCP Server Portal に OAuth でログインした 
 
 1. コマンドを組み立てる。引数が空でなければ、それを Portal の URL として `--portal-url` に渡す。URL は必ず single quote（`'…'`）で囲む。`?` や `&` を含む URL を shell が別の語や glob として読まないようにするため。URL に `'` が含まれるときは、その `'` を `'\''` に置き換える。
 
+   Windows の cmd.exe では `'` がそのまま値に入るので、`"…"` で囲む（`'…'` のままでも、`login.ts` が両端の `'` 1 組を外す）。
+
    ```sh
    node "${CLAUDE_PLUGIN_ROOT}/scripts/login.ts" login --portal-url '<引数の URL>'
    ```
