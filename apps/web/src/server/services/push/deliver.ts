@@ -1,7 +1,7 @@
 import { MAX_PUSH_FAILURES, pushOutcomeOf } from '@bot-2ch/domain/push/delivery';
 import type { PushOutcome } from '@bot-2ch/domain/push/delivery';
 import type { EpochMillis } from '@bot-2ch/domain/model';
-import { ResultAsync } from 'neverthrow';
+import { errAsync, ResultAsync } from 'neverthrow';
 import type { PushSubscriptionRepository, PushSubscriptionRow } from '../../repositories/ports';
 import { fromBase64URL } from './base64url';
 import { encryptPayload } from './encrypt';
@@ -28,11 +28,30 @@ export const PUSH_CONCURRENCY = 6;
 /** One day: a phone that is off longer than that does not get a stale "come and look". */
 const TTL_SECONDS = 86_400;
 
-const pushRequest = async (deps: DeliveryDeps, delivery: Delivery, target: PushSubscriptionRow): Promise<Request> => {
+/** The VAPID Authorization of each push service origin (the JWT's `aud`), signed once per delivery run. */
+type Authorizations = ReadonlyMap<string, ResultAsync<string, null>>;
+
+const originOf = (endpoint: string): string => new URL(endpoint).origin;
+
+/** Why a push failed does not matter here: every failure counts the same. */
+const noReason = (): null => null;
+
+const signOrigins = (deps: DeliveryDeps, recipients: readonly PushSubscriptionRow[]): Authorizations => {
+  const now = deps.now();
+  const origins = [...new Set(recipients.map((target) => originOf(target.endpoint)))];
+  const sign = (origin: string) =>
+    ResultAsync.fromPromise(vapidAuthorization({ endpoint: origin, subject: deps.keys.subject, publicKey: deps.keys.publicKey, privateKey: deps.keys.privateKey, now }), noReason);
+  return new Map(origins.map((origin) => [origin, sign(origin)] as const));
+};
+
+const authorizationFor = (authorizations: Authorizations, endpoint: string): ResultAsync<string, null> => authorizations.get(originOf(endpoint)) ?? errAsync(null);
+
+/** `redirect: 'manual'`: a push service never redirects (RFC 8030), so a 3xx is a failure and its Location is not followed. */
+const pushRequest = async (delivery: Delivery, authorization: string, target: PushSubscriptionRow): Promise<Request> => {
   const body = await encryptPayload({ plaintext: new TextEncoder().encode(delivery.payload), uaPublic: fromBase64URL(target.p256dh), authSecret: fromBase64URL(target.auth) });
-  const authorization = await vapidAuthorization({ endpoint: target.endpoint, subject: deps.keys.subject, publicKey: deps.keys.publicKey, privateKey: deps.keys.privateKey, now: deps.now() });
   return new Request(target.endpoint, {
     method: 'POST',
+    redirect: 'manual',
     headers: { TTL: String(TTL_SECONDS), Urgency: 'normal', Topic: delivery.topic, 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', Authorization: authorization },
     body,
   });
@@ -56,12 +75,10 @@ const record = async (deps: DeliveryDeps, target: PushSubscriptionRow, outcome: 
   }
 };
 
-/** Why a push failed does not matter here: every failure counts the same. */
-const noReason = (): null => null;
-
 /** Bad stored keys or a network error count as a failure: delivery runs under waitUntil and must never reject. */
-const deliverOne = async (deps: DeliveryDeps, delivery: Delivery, target: PushSubscriptionRow): Promise<PushOutcome> => {
-  const outcome = await ResultAsync.fromPromise(pushRequest(deps, delivery, target), noReason)
+const deliverOne = async (deps: DeliveryDeps, delivery: Delivery, authorizations: Authorizations, target: PushSubscriptionRow): Promise<PushOutcome> => {
+  const outcome = await authorizationFor(authorizations, target.endpoint)
+    .andThen((authorization) => ResultAsync.fromPromise(pushRequest(delivery, authorization, target), noReason))
     .andThen((request) => ResultAsync.fromPromise(deps.send(request), noReason))
     .map((response) => pushOutcomeOf(response.status))
     .unwrapOr<PushOutcome>('failed');
@@ -75,13 +92,15 @@ const NOTHING: DeliverySummary = { delivered: 0, gone: 0, failed: 0 };
 const add = (summary: DeliverySummary, outcome: PushOutcome): DeliverySummary => ({ ...summary, [outcome]: summary[outcome] + 1 });
 
 /** One batch of at most PUSH_CONCURRENCY pushes in flight together. */
-const deliverBatch = async (deps: DeliveryDeps, delivery: Delivery, batch: readonly PushSubscriptionRow[]): Promise<readonly PushOutcome[]> =>
+const deliverBatch = async (deps: DeliveryDeps, delivery: Delivery, authorizations: Authorizations, batch: readonly PushSubscriptionRow[]): Promise<readonly PushOutcome[]> =>
   // oxlint-disable-next-line no-restricted-properties -- the batch is the concurrency bound itself
-  Promise.all(batch.map(async (target) => deliverOne(deps, delivery, target)));
+  Promise.all(batch.map(async (target) => deliverOne(deps, delivery, authorizations, target)));
 
 /** RFC 8030 push to every recipient, PUSH_CONCURRENCY at a time. */
-export const deliverNotification = async (deps: DeliveryDeps, delivery: Delivery): Promise<DeliverySummary> =>
-  chunks(delivery.recipients, PUSH_CONCURRENCY).reduce<Promise<DeliverySummary>>(async (done, batch) => {
+export const deliverNotification = async (deps: DeliveryDeps, delivery: Delivery): Promise<DeliverySummary> => {
+  const authorizations = signOrigins(deps, delivery.recipients);
+  return chunks(delivery.recipients, PUSH_CONCURRENCY).reduce<Promise<DeliverySummary>>(async (done, batch) => {
     const summary = await done;
-    return (await deliverBatch(deps, delivery, batch)).reduce(add, summary);
+    return (await deliverBatch(deps, delivery, authorizations, batch)).reduce(add, summary);
   }, Promise.resolve(NOTHING));
+};

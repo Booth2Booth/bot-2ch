@@ -13,10 +13,10 @@ const vapidKeys = async () => {
   return { publicKey: toBase64URL(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))), privateKey: jwk.d ?? '', subject: 'mailto:ops@example.com' };
 };
 
-const recipient = async (name: string): Promise<PushSubscriptionRow> => {
+const recipient = async (name: string, origin = 'https://fcm.googleapis.com/fcm/send'): Promise<PushSubscriptionRow> => {
   const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
   return {
-    endpoint: `https://fcm.googleapis.com/fcm/send/${name}`,
+    endpoint: `${origin}/${name}`,
     principal: 'alice' as Principal,
     p256dh: toBase64URL(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))),
     auth: toBase64URL(crypto.getRandomValues(new Uint8Array(16))),
@@ -42,6 +42,7 @@ describe('deliverNotification', () => {
     const request = send.mock.calls[0]?.[0];
     expect(request?.url).toBe(target.endpoint);
     expect(request?.method).toBe('POST');
+    expect(request?.redirect).toBe('manual');
     expect(Object.fromEntries(['TTL', 'Urgency', 'Topic', 'Content-Encoding', 'Content-Type'].map((name) => [name, request?.headers.get(name)]))).toEqual({
       TTL: '86400',
       Urgency: 'normal',
@@ -56,7 +57,7 @@ describe('deliverNotification', () => {
 
   it('drops gone subscriptions and counts failures, a thrown send included', async () => {
     const keys = await vapidKeys();
-    const targets = await Promise.all(['gone', 'busy', 'boom', 'ok'].map(recipient));
+    const targets = await Promise.all(['gone', 'busy', 'boom', 'ok'].map(async (name) => recipient(name)));
     const statusOf: Record<string, number> = { gone: 410, busy: 429, ok: 201 };
     const send = vi.fn<(request: Request) => Promise<Response>>(async (request) => {
       const name = request.url.split('/').at(-1) ?? '';
@@ -90,7 +91,7 @@ describe('deliverNotification', () => {
 
   it('finishes only after every subscription row is updated', async () => {
     const keys = await vapidKeys();
-    const targets = await Promise.all(['ok', 'gone', 'busy'].map(recipient));
+    const targets = await Promise.all(['ok', 'gone', 'busy'].map(async (name) => recipient(name)));
     const statusOf: Record<string, number> = { ok: 201, gone: 404, busy: 500 };
     const send = vi.fn<(request: Request) => Promise<Response>>(async (request) => new Response(null, { status: statusOf[request.url.split('/').at(-1) ?? ''] ?? 500 }));
     const settled: string[] = [];
@@ -189,5 +190,58 @@ describe('deliverNotification bookkeeping', () => {
     await deliverNotification({ keys, subscriptions, send, now: () => NOW }, { payload: '{}', topic: 'N1', recipients: [target] });
 
     expect(done).toBe(true);
+  });
+});
+
+const jwtOf = (request: Request | undefined): { readonly token: string; readonly aud: unknown } => {
+  const token = /^vapid t=([^,]+),/.exec(request?.headers.get('Authorization') ?? '')?.[1] ?? '';
+  const claims: unknown = JSON.parse(atob((token.split('.')[1] ?? '').replaceAll('-', '+').replaceAll('_', '/')));
+  return { token, aud: typeof claims === 'object' && claims !== null ? Reflect.get(claims, 'aud') : undefined };
+};
+
+describe('deliverNotification signing and redirects', () => {
+  it('signs one VAPID token per push service origin for the whole run', async () => {
+    const keys = await vapidKeys();
+    const targets = await Promise.all([
+      recipient('a'),
+      recipient('b'),
+      recipient('c', 'https://updates.push.services.mozilla.com/wpush/v2'),
+      ...Array.from({ length: 6 }, async (_, index) => recipient(`late${index}`)),
+    ]);
+    const send = vi.fn<(request: Request) => Promise<Response>>(async () => new Response(null, { status: 201 }));
+
+    await deliverNotification({ keys, subscriptions: fakeSubscriptions(), send, now: () => NOW }, { payload: '{}', topic: 'N1', recipients: targets });
+
+    const tokens = new Map(send.mock.calls.map(([request]) => [request.url, jwtOf(request)]));
+    const google = targets.filter((target) => target.endpoint.startsWith('https://fcm.googleapis.com/')).map((target) => tokens.get(target.endpoint));
+    expect(new Set(google.map((jwt) => jwt?.token)).size).toBe(1);
+    expect(google[0]?.aud).toBe('https://fcm.googleapis.com');
+    const mozilla = tokens.get(targets[2]?.endpoint ?? '');
+    expect(mozilla?.aud).toBe('https://updates.push.services.mozilla.com');
+    expect(mozilla?.token).not.toBe(google[0]?.token);
+  });
+
+  it.each([301, 302, 307, 308])('counts a %i redirect as a failure instead of following it', async (status) => {
+    const keys = await vapidKeys();
+    const target = await recipient('moved');
+    const send = vi.fn<(request: Request) => Promise<Response>>(async () => new Response(null, { status, headers: { Location: 'https://evil.example/' } }));
+    const subscriptions = fakeSubscriptions();
+
+    expect(await deliverNotification({ keys, subscriptions, send, now: () => NOW }, { payload: '{}', topic: 'N1', recipients: [target] })).toEqual({ delivered: 0, gone: 0, failed: 1 });
+    expect(send).toHaveBeenCalledOnce();
+    expect(subscriptions.markFailed).toHaveBeenCalledWith(target.endpoint, 5);
+  });
+
+  it('counts every recipient of a push service as failed when its token cannot be signed', async () => {
+    const keys = { ...(await vapidKeys()), privateKey: 'AAAA' };
+    const target = await recipient('a');
+    const send = vi.fn<(request: Request) => Promise<Response>>(async () => new Response(null, { status: 201 }));
+
+    expect(await deliverNotification({ keys, subscriptions: fakeSubscriptions(), send, now: () => NOW }, { payload: '{}', topic: 'N1', recipients: [target] })).toEqual({
+      delivered: 0,
+      gone: 0,
+      failed: 1,
+    });
+    expect(send).not.toHaveBeenCalled();
   });
 });

@@ -76,6 +76,8 @@ push_notifications(
 
 - 判断: **`ctx.waitUntil` で配る**。tool の応答は通知ログを書いた時点で返し、配信は裏で進める。Queues は M2 の予定なので、今は使わない。端末数が数百を超えたら Queues に移す
 - 同時に送るのは 6 件まで。各リクエストは `TTL: 86400`、`Urgency: normal`、`Topic: <通知 id の先頭 32 文字>`
+- 各リクエストは `redirect: 'manual'` で送る。push service はリダイレクトしない（RFC 8030）ので、3xx は失敗として数え、`Location` には行かない（review の指摘。暗号文と VAPID の token を別のホストに渡さないため）
+- VAPID の JWT は、1 回の配信の中で push service の origin（JWT の `aud`）ごとに 1 回だけ署名し、同じ origin の端末で使い回す（review の指摘。ECDSA の署名を端末の数だけしない）。署名に失敗した origin の端末は、送らずに失敗として数える
 - push service の応答（RFC 8030）:
   - 201 / 202: `last_success_at` を更新し、`failure_count` を 0 に戻す
   - 404 / 410: その購読を消す（端末が購読をやめた）
