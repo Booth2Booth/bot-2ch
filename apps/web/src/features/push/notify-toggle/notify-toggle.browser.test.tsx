@@ -26,7 +26,10 @@ const deps = (overrides: Partial<PushDeps> = {}): PushDeps => ({
   ...overrides,
 });
 
-/** The header shows only the bell; the control and the notes are in its popover. */
+/** Off and on, the bell itself is the toggle: one press, no popover. */
+const BELL = '通知を受け取る';
+
+/** A bell with something to see (install steps, a failure, the browser's block) opens its notes in a popover. */
 const openPanel = async (bellName: string) => {
   await userEvent.click(page.getByRole('button', { name: bellName, exact: true }));
   await expect.element(page.getByRole('dialog', { name: '通知' })).toBeVisible();
@@ -71,7 +74,7 @@ const expectFailureSaidOnce = async (text: string) => {
 };
 
 describe('NotifyToggle', () => {
-  it('turns notifications on and off for this browser', async () => {
+  it('turns notifications on and off with one press on the bell', async () => {
     let subscribed = false;
     await render(
       <NotifyToggle
@@ -89,25 +92,20 @@ describe('NotifyToggle', () => {
       />,
     );
 
-    await openPanel('通知: オフ');
-    const off = page.getByRole('button', { name: '通知を受け取る' });
-    await expect.element(off).toHaveAttribute('aria-pressed', 'false');
-    await userEvent.click(off);
-    const on = page.getByRole('button', { name: '通知を受け取る' });
-    await expect.element(on).toHaveAttribute('aria-pressed', 'true');
-    await closePanel();
-    await expect.element(page.getByRole('button', { name: '通知: オン', exact: true })).toHaveFocus();
-    await openPanel('通知: オン');
-    await userEvent.click(page.getByRole('button', { name: '通知を受け取る' }));
-    await expect.element(page.getByRole('button', { name: '通知を受け取る' })).toHaveAttribute('aria-pressed', 'false');
-    await closePanel();
-    await expect.element(page.getByRole('button', { name: '通知: オフ', exact: true })).toBeVisible();
+    const bell = page.getByRole('button', { name: BELL, exact: true });
+    await expect.element(bell).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(bell);
+    await expect.element(bell).toHaveAttribute('aria-pressed', 'true');
+    expect(page.getByRole('dialog').elements()).toHaveLength(0);
+    await expect.element(bell).toHaveFocus();
+    await userEvent.click(bell);
+    await expect.element(bell).toHaveAttribute('aria-pressed', 'false');
+    expect(page.getByRole('dialog').elements()).toHaveLength(0);
   });
 
   it('starts on when this browser is already subscribed', async () => {
     await render(<NotifyToggle makeDeps={() => deps({ current: async () => subscription })} />);
-    await openPanel('通知: オン');
-    await expect.element(page.getByRole('button', { name: '通知を受け取る' })).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(page.getByRole('button', { name: BELL, exact: true })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('shows nothing where Web Push is not available', async () => {
@@ -142,8 +140,7 @@ describe('NotifyToggle', () => {
         }),
     );
     await render(<NotifyToggle makeDeps={() => deps({ register })} />);
-    await openPanel('通知: オフ');
-    const button = page.getByRole('button', { name: '通知を受け取る' });
+    const button = page.getByRole('button', { name: BELL, exact: true });
     await userEvent.click(button);
     await expect.element(button).toHaveAttribute('aria-disabled', 'true');
     await expect.element(button).toHaveFocus();
@@ -166,10 +163,12 @@ describe('NotifyToggle', () => {
 
   it('says why subscribing failed and lets the reader try again', async () => {
     await render(<NotifyToggle makeDeps={() => deps({ register: async () => Promise.reject(new ApiError(409, 'PUSH_ENDPOINT_TAKEN')) })} />);
-    await openPanel('通知: オフ');
-    await userEvent.click(page.getByRole('button', { name: '通知を受け取る' }));
+    await userEvent.click(page.getByRole('button', { name: BELL, exact: true }));
     await expect.element(page.getByRole('status')).toHaveTextContent('このブラウザは別のアカウントで登録されています');
-    await expect.element(page.getByRole('button', { name: '通知を受け取る' })).toHaveAttribute('aria-pressed', 'false');
+    // The bell turns into the one with a dot and keeps the focus; its popover says why and offers the toggle again.
+    await expect.element(page.getByRole('button', { name: '通知: オフ（要確認）', exact: true })).toHaveFocus();
+    await openPanel('通知: オフ（要確認）');
+    await expect.element(page.getByRole('button', { name: BELL })).toHaveAttribute('aria-pressed', 'false');
     await expectFailureSaidOnce('このブラウザは別のアカウントで登録されています');
     await closePanel();
     await expect.element(page.getByRole('button', { name: '通知: オフ（要確認）', exact: true })).toBeVisible();
@@ -177,18 +176,17 @@ describe('NotifyToggle', () => {
 
   it('says when this account already has too many browsers', async () => {
     await render(<NotifyToggle makeDeps={() => deps({ register: async () => Promise.reject(new ApiError(409, 'PUSH_SUBSCRIPTION_LIMIT')) })} />);
-    await openPanel('通知: オフ');
-    await userEvent.click(page.getByRole('button', { name: '通知を受け取る' }));
+    await userEvent.click(page.getByRole('button', { name: BELL, exact: true }));
     await expect.element(page.getByRole('status')).toHaveTextContent('このアカウントで通知を受け取れる端末は 10 台までです。使っていない端末で通知を止めてください');
   });
 
   it('says the browser kept its subscription after turning notifications off', async () => {
     const kept = { ...subscription, unsubscribe: async () => false };
     await render(<NotifyToggle makeDeps={() => deps({ current: async () => kept })} />);
-    await openPanel('通知: オン');
-    await userEvent.click(page.getByRole('button', { name: '通知を受け取る' }));
+    await userEvent.click(page.getByRole('button', { name: BELL, exact: true }));
     await expect.element(page.getByRole('status')).toHaveTextContent('この端末への通知は止めました（ブラウザに残った登録からは、通知は届きません）');
-    await expect.element(page.getByRole('button', { name: '通知を受け取る' })).toHaveAttribute('aria-pressed', 'false');
+    await openPanel('通知: オフ（要確認）');
+    await expect.element(page.getByRole('button', { name: BELL })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('says the server could not be checked, and that a press turns this device off', async () => {
@@ -201,12 +199,18 @@ describe('NotifyToggle', () => {
     await expectFailureSaidOnce('サーバーの登録を確かめられませんでした。押すとこの端末の通知を止めます（再読み込みで確かめ直します）');
   });
 
-  it('turns into the blocked bell when the prompt is refused, with the popover still open', async () => {
+  it('turns into the blocked bell, keeping the focus, when the prompt is refused', async () => {
     await render(<NotifyToggle makeDeps={() => deps({ requestPermission: async () => 'denied' })} />);
-    await openPanel('通知: オフ');
-    await userEvent.click(page.getByRole('button', { name: '通知を受け取る' }));
-    await expect.element(page.getByRole('button', { name: '通知はブラウザの設定で止められています' })).toHaveFocus();
+    await userEvent.click(page.getByRole('button', { name: BELL, exact: true }));
+    await expect.element(page.getByRole('button', { name: '通知: ブロック中', exact: true })).toHaveFocus();
+    await openPanel('通知: ブロック中');
+    await expectHint('通知はブラウザの設定で止められています');
     await closePanel();
-    await expect.element(page.getByRole('button', { name: '通知: ブロック中', exact: true })).toBeVisible();
+  });
+
+  it('leaves the focus where it was when the bell first shows with something to see', async () => {
+    await render(<NotifyToggle makeDeps={() => deps({ support: () => 'needsInstall' })} />);
+    await expect.element(page.getByRole('button', { name: '通知: オフ（要確認）', exact: true })).toBeVisible();
+    expect(document.activeElement).toBe(document.body);
   });
 });

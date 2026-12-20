@@ -1,5 +1,5 @@
 import { MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
-import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, type ReactNode, type RefObject, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, Dialog, DialogTrigger, Heading, Popover, ToggleButton, Tooltip, TooltipTrigger } from 'react-aria-components';
 import { useApiClient } from '../../api/api-context';
 import { fetchPushKey, registerPush, unregisterPush } from '../../api/client';
@@ -144,31 +144,73 @@ const Panel = ({ state, onPress }: { readonly state: PushState; readonly onPress
   return <ToggleView state={state} onPress={onPress} />;
 };
 
+type BellMode = 'hidden' | 'toggle' | 'panel';
+
 const HIDDEN: ReadonlySet<PushState['kind']> = new Set(['idle', 'checking', 'unsupported']);
 
-/** One trigger for every visible state, so the popover stays open while the state moves (off, subscribing, on). */
+/** Install steps, the browser's block and a failure are things to read: those open in a popover. */
+const TO_READ: ReadonlySet<PushState['kind']> = new Set(['needsInstall', 'denied', 'failed']);
+
+/** Off and on, the bell is the toggle itself; a state with something to read opens it in a popover. */
+const bellMode = (state: PushState): BellMode => {
+  if (HIDDEN.has(state.kind)) return 'hidden';
+  return TO_READ.has(state.kind) ? 'panel' : 'toggle';
+};
+
+/** Only a bell replacing a shown one takes the focus: the first one, after the mount check, must not steal it. */
+const replacesShownBell = (previous: BellMode, mode: BellMode): boolean => previous !== 'hidden' && mode !== 'hidden' && previous !== mode;
+
+/** The bell is a different element in each mode: when the one that had focus goes, the new one takes it. */
+const useFocusAcrossModes = (mode: BellMode): RefObject<HTMLButtonElement | null> => {
+  const bell = useRef<HTMLButtonElement>(null);
+  const previous = useRef(mode);
+  useEffect(() => {
+    // USEEFFECT_JUSTIFICATION: imperative DOM focus, for when the bell that had it was replaced by the other mode's
+    if (replacesShownBell(previous.current, mode) && document.activeElement === document.body) bell.current?.focus();
+    previous.current = mode;
+  }, [mode]);
+  return bell;
+};
+
+type BellProps = { readonly state: PushState; readonly onPress: () => void; readonly bell: RefObject<HTMLButtonElement | null> };
+
+const ToggleBell = ({ state, onPress, bell }: BellProps) => (
+  <span className={styles.root} aria-busy={busy(state)}>
+    <ToggleButton ref={bell} className={styles.bell} data-look={bellLook(state)} isSelected={pressedOf(state)} aria-disabled={busy(state) || undefined} onChange={onPress}>
+      <BellIcon look={bellLook(state)} />
+      <span className={styles.srOnly}>{LABEL}</span>
+    </ToggleButton>
+  </span>
+);
+
+const PanelBell = ({ state, onPress, bell }: BellProps) => (
+  <DialogTrigger>
+    <Button ref={bell} className={styles.bell} aria-label={bellLabel(state)} data-look={bellLook(state)}>
+      <BellIcon look={bellLook(state)} />
+      <span className={styles.dot} data-attention={needsAttention(state) ? '' : undefined} />
+    </Button>
+    <Popover className={styles.popover} placement="bottom end" offset={6}>
+      <Dialog className={styles.dialog}>
+        <Heading className={styles.heading} slot="title">
+          通知
+        </Heading>
+        <OneHintAtATime>
+          <Panel state={state} onPress={onPress} />
+        </OneHintAtATime>
+      </Dialog>
+    </Popover>
+  </DialogTrigger>
+);
+
 const View = ({ state, onPress }: { readonly state: PushState; readonly onPress: () => void }) => {
-  if (HIDDEN.has(state.kind)) return null;
+  const mode = bellMode(state);
+  const bell = useFocusAcrossModes(mode);
+  if (mode === 'hidden') return null;
   // The status sits beside the bell, outside the popover: a failure found on mount is said without opening it.
   return (
     <>
       <output className={styles.srOnly}>{state.kind === 'failed' ? FAILURE_TEXT[state.reason] : ''}</output>
-      <DialogTrigger>
-        <Button className={styles.bell} aria-label={bellLabel(state)} data-look={bellLook(state)}>
-          <BellIcon look={bellLook(state)} />
-          <span className={styles.dot} data-attention={needsAttention(state) ? '' : undefined} />
-        </Button>
-        <Popover className={styles.popover} placement="bottom end" offset={6}>
-          <Dialog className={styles.dialog}>
-            <Heading className={styles.heading} slot="title">
-              通知
-            </Heading>
-            <OneHintAtATime>
-              <Panel state={state} onPress={onPress} />
-            </OneHintAtATime>
-          </Dialog>
-        </Popover>
-      </DialogTrigger>
+      {mode === 'toggle' ? <ToggleBell state={state} onPress={onPress} bell={bell} /> : <PanelBell state={state} onPress={onPress} bell={bell} />}
     </>
   );
 };

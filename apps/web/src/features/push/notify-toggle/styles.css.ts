@@ -17,12 +17,8 @@ const iconButton = css.raw({
   '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[1px]' },
 });
 
+/** The same 28 px as the header's other icons (WCAG 2.5.8 asks for 24). */
 export const bell = css(iconButton, {
-  // 24px keeps the header's 27px line box (WCAG 2.5.8 asks for 24); the ring below widens the press target to
-  // 28px, growing inward from the header's end so it never sticks out of it.
-  width: '[1.5rem]',
-  height: '[1.5rem]',
-  '&::before': { content: '""', position: 'absolute', insetBlock: '[-2px]', insetInlineStart: '[-4px]', insetInlineEnd: '0' },
   '&[data-look="on"]': { color: 'bbs.link' },
 });
 
