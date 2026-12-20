@@ -42,21 +42,19 @@ const SPEC_ISSUE_PATH: Readonly<Record<SpecIssue['code'], (key: string | undefin
   watch_in_props: atElement,
 };
 
-// validateSpec only warns about orphans; a spec with an unreachable element is still rejected here.
-const isRejected = ({ severity, code }: SpecIssue): boolean => severity === 'error' || code === 'orphaned_element';
-
 const objectProps = (element: UIElement): UIElement => ({
   ...element,
-  props: typeof element.props === 'object' && element.props !== null ? element.props : {},
+  props: typeof element.props === 'object' ? element.props : {},
 });
 
-// validateSpec throws on a props that is not an object; the kind's schema reports that one.
+// validateSpec throws on a primitive props; the kind's schema reports that one.
+// Every issue it returns rejects the spec: its only warning is an unreachable (orphaned) element.
 const structureIssues = (spec: UISpec): readonly ValidationIssue[] =>
   // The elements have no prototype, so a root or child named `constructor` is not found by validateSpec's lookups.
   // The cast is safe: UISpec has the same shape as json-render's Spec, whose element type is wider.
-  validateSpec({ ...spec, elements: Object.setPrototypeOf(mapValues(spec.elements, objectProps), null) } as Spec, { checkOrphans: true })
-    .issues.filter(isRejected)
-    .map(({ code, elementKey, message }) => issue(SPEC_ISSUE_PATH[code](elementKey), message));
+  validateSpec({ ...spec, elements: Object.setPrototypeOf(mapValues(spec.elements, objectProps), null) } as Spec, { checkOrphans: true }).issues.map(({ code, elementKey, message }) =>
+    issue(SPEC_ISSUE_PATH[code](elementKey), message),
+  );
 
 const childIDs = (element: UIElement): readonly string[] => element.children ?? [];
 const ELEMENT_ID = /^[A-Za-z0-9_-]{1,64}$/;

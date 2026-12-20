@@ -128,6 +128,10 @@ describe('parseUISpec', () => {
     expect(failure(source)).toEqual([{ path: 'elements', message: 'the root element must not be a child of another element' }]);
   });
 
+  it('elements が空なら root と elements の両方を指摘する', () => {
+    expect(failure(json({ root: 'x', elements: {} })).map((x) => x.path)).toEqual(['root', 'elements']);
+  });
+
   it('props が null なら props の指摘になる', () => {
     expect(failure(single({ type: 'Stat', props: null }))[0]?.path).toBe('elements.c.props');
   });
