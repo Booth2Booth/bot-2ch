@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import { page } from 'vitest/browser';
 import { ChartFrame, chartSeriesColor } from './index';
@@ -39,8 +39,9 @@ describe('ChartFrame', () => {
     await renderFrame();
     const item = page.getByRole('listitem').filter({ hasText: 'レス' }).element();
     const swatch = item.querySelector('[data-series]');
-    expect(swatch?.getAttribute('data-series')).toBe('1');
-    expect(getComputedStyle(swatch ?? item).backgroundColor).toBe(tokenColor('--colors-chart-series-1'));
+    if (swatch === null) throw new Error('legend entry has no swatch');
+    expect(swatch.getAttribute('data-series')).toBe('1');
+    expect(getComputedStyle(swatch).backgroundColor).toBe(tokenColor('--colors-chart-series-1'));
     await expect.element(page.getByRole('listitem').filter({ hasText: '返信' })).toBeVisible();
   });
 
@@ -56,6 +57,43 @@ describe('ChartFrame', () => {
     await expect.element(page.getByRole('columnheader', { name: '件数' })).toBeVisible();
     await expect.element(page.getByRole('row').filter({ hasText: '11:00' })).toHaveTextContent('11:00407');
     expect(page.getByRole('row').elements()).toHaveLength(3);
+  });
+});
+
+describe('ChartFrame with repeated labels', () => {
+  it('keeps every identical row and repeated column name without a React key warning', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await render(
+      <ChartFrame
+        title="同じ値"
+        legend={[
+          { name: 'レス', colorIndex: 0 },
+          { name: 'レス', colorIndex: 0 },
+        ]}
+        table={{
+          columns: ['値', '値'],
+          rows: [
+            ['a', '1'],
+            ['a', '1'],
+            ['a', '1'],
+          ],
+        }}
+      >
+        <canvas aria-label="plot" width="10" height="10" />
+      </ChartFrame>,
+    );
+    await page.getByText('値を表で見る', { exact: true }).click();
+    expect(page.getByRole('row').elements()).toHaveLength(4);
+    expect(page.getByRole('columnheader').elements()).toHaveLength(2);
+    expect(page.getByRole('listitem').elements()).toHaveLength(2);
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it('names the table after the chart', async () => {
+    await renderFrame();
+    await page.getByText('値を表で見る', { exact: true }).click();
+    await expect.element(page.getByRole('table', { name: 'スレの勢い' })).toBeVisible();
   });
 });
 

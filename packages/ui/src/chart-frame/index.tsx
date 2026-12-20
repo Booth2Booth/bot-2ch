@@ -11,6 +11,9 @@ const seriesSlot = (index: number): SeriesIndex => ((((index % SERIES_COUNT) + S
 /** The CSS colour of series `index`, for SVG attributes (`stroke`, `fill`). */
 export const chartSeriesColor = (index: number): string => `var(--colors-chart-series-${seriesSlot(index)})`;
 
+/** Pairs each item with its position: the table and legend are static and ordered, and repeated labels are legitimate. */
+const positioned = <T,>(items: readonly T[]): readonly { readonly position: number; readonly item: T }[] => items.map((item, position) => ({ position, item }));
+
 export type ChartFrameProps = {
   readonly title: string;
   readonly legend: readonly { readonly name: string; readonly colorIndex: number }[];
@@ -27,8 +30,8 @@ export const ChartFrame = ({ title, legend, table, children }: ChartFrameProps):
       </figcaption>
       <div className={styles.plotRoot}>{children}</div>
       <ul className={styles.legendRoot}>
-        {legend.map((entry) => (
-          <li key={`${entry.colorIndex}:${entry.name}`} className={styles.legendItem}>
+        {positioned(legend).map(({ position, item: entry }) => (
+          <li key={position} className={styles.legendItem}>
             <span aria-hidden="true" data-series={seriesSlot(entry.colorIndex)} className={styles.swatch({ series: seriesSlot(entry.colorIndex) })} />
             {entry.name}
           </li>
@@ -38,20 +41,21 @@ export const ChartFrame = ({ title, legend, table, children }: ChartFrameProps):
         <summary className={styles.summary}>値を表で見る</summary>
         <div className={styles.tableRoot}>
           <table className={styles.table}>
+            <caption className={styles.tableCaption}>{title}</caption>
             <thead>
               <tr>
-                {table.columns.map((column) => (
-                  <th key={column} scope="col" className={styles.headCell}>
+                {positioned(table.columns).map(({ position, item: column }) => (
+                  <th key={position} scope="col" className={styles.headCell}>
                     {column}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {table.rows.map((row) => (
-                <tr key={row.join('\u0000')}>
-                  {row.map((value, column) => (
-                    <td key={`${table.columns[column] ?? column}`} className={styles.cell}>
+              {positioned(table.rows).map(({ position: rowPosition, item: row }) => (
+                <tr key={rowPosition}>
+                  {positioned(row).map(({ position, item: value }) => (
+                    <td key={position} className={styles.cell}>
                       {value}
                     </td>
                   ))}

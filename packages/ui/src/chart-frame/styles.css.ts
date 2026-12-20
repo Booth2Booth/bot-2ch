@@ -104,3 +104,5 @@ export const cell = css({
   borderBottomStyle: 'solid',
   borderBottomColor: 'border.subtle',
 });
+
+export const tableCaption = css({ srOnly: true });

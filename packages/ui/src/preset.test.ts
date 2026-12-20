@@ -45,6 +45,8 @@ const colors = botUiPreset.theme?.semanticTokens?.colors as unknown as {
   readonly bbs: ColorGroup;
   readonly text: ColorGroup;
   readonly chart: { readonly series: ColorGroup };
+  readonly state: ColorGroup;
+  readonly danger: ColorGroup;
 };
 const value = (group: ColorGroup, key: string): string => group[key]?.value ?? '';
 
@@ -94,5 +96,15 @@ describe('chart series colours', () => {
   // 0.1 ΔEok keeps the closest pair of hues apart by more than the width of a thin line on a dark ground.
   it.each(pairs)('chart.series.%s and chart.series.%s differ by at least 0.1 ΔEok', (a, b) => {
     expect(distance(series(a), series(b))).toBeGreaterThanOrEqual(0.1);
+  });
+});
+
+describe('StatTile delta colours', () => {
+  it.each([
+    ['state.on', (): string => value(colors.state, 'on')],
+    ['danger.base', (): string => value(colors.danger, 'base')],
+    ['text.secondary', (): string => value(colors.text, 'secondary')],
+  ])('%s is AA text on bg.surface', (_name, token) => {
+    expect(contrast(token(), value(colors.bg, 'surface'))).toBeGreaterThanOrEqual(4.5);
   });
 });
