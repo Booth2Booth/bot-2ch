@@ -288,7 +288,7 @@ export interface AttachmentService {
   sweepExpired(now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
 }
 
-// --- push: notify_humans, GET /api/push/key, POST|DELETE /api/push/subscriptions (docs/superpowers/specs/2026-12-20-pwa-webpush-design.md) ---
+// --- push: notify_humans, GET /api/web-push/key, POST|DELETE /api/web-push/subscriptions (docs/superpowers/specs/2026-12-20-pwa-webpush-design.md) ---
 
 export type NotifyOutcome = { readonly notificationID: string; readonly recipients: number; readonly duplicate: boolean };
 
