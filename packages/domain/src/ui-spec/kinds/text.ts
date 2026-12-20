@@ -16,6 +16,7 @@ export const textKind = defineUIKind({
   props,
   description: 'Markdown prose. Use inside a Disclosure (or a Group) to put text next to charts.',
   acceptsChildren: false,
+  textChars: ({ markdown }) => Array.from(markdown).length,
   summarize: ({ markdown }) => shorten(markdown.replace(/\s+/g, ' ').trim()),
   example: {
     root: 'notes',

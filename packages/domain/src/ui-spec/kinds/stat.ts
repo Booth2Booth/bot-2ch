@@ -16,6 +16,7 @@ export const statKind = defineUIKind({
   type: 'Stat',
   props,
   description: 'Tile showing one headline value with an optional unit and change. Use for a single number.',
+  textChars: () => 0,
   acceptsChildren: false,
   summarize: ({ label, value, unit, delta }) => `Stat ${label}: ${value}${unit ?? ''}${delta === undefined ? '' : ` (${formatDelta(delta)})`}`,
   example: {

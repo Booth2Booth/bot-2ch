@@ -11,6 +11,7 @@ export const disclosureKind = defineUIKind({
   type: 'Disclosure',
   props,
   description: 'Collapsible section: the summary line is always shown and its children appear when the reader opens it. Use to fold long text or extra charts.',
+  textChars: () => 0,
   acceptsChildren: true,
   summarize: ({ summary }, children) => `▸ ${summary}: ${children.join('; ')}`,
   example: {

@@ -6,6 +6,7 @@ export const UI_LIMITS = {
   seriesPerChart: 8,
   pointsPerSeries: 500,
   barsPerChart: 50,
+  textCharsPerSpec: 8000,
 } as const;
 
 export type UIElement = {

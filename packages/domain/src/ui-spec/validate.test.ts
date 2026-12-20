@@ -324,6 +324,25 @@ describe('Disclosure と Text', () => {
     ).toEqual(['elements.t.children']);
   });
 
+  const texts = (...markdowns: readonly string[]) => {
+    const ids = markdowns.map((_, i) => `t${i}`);
+    return disclosure(ids, Object.fromEntries(markdowns.map((markdown, i) => [`t${i}`, { type: 'Text', props: { markdown } }])));
+  };
+
+  it('Text の markdown は spec 全体で 8000 コードポイントまで', () => {
+    expect(UI_LIMITS.textCharsPerSpec).toBe(8000);
+    expect(parseUISpec(texts('a'.repeat(4000), 'b'.repeat(4000))).isOk()).toBe(true);
+  });
+
+  it('Text の markdown が spec 全体で 8001 コードポイントなら止める', () => {
+    expect(failure(texts('a'.repeat(4000), 'b'.repeat(4000), 'c'))).toEqual([{ path: 'elements', message: 'at most 8000 characters of Text markdown per spec' }]);
+  });
+
+  it('Text の markdown はコードポイントで数える（絵文字 1 つは 1 文字）', () => {
+    expect(parseUISpec(texts('😀'.repeat(2000), 'a'.repeat(4000), 'b'.repeat(2000))).isOk()).toBe(true);
+    expect(failure(texts('😀'.repeat(2000), 'a'.repeat(4000), 'b'.repeat(2001)))).toEqual([{ path: 'elements', message: 'at most 8000 characters of Text markdown per spec' }]);
+  });
+
   it('checkUIFences も Disclosure のフェンスを通す', () => {
     expect(checkUIFences(fence(disclosure(['t'], { t: { type: 'Text', props: { markdown: 'a' } } }))).isOk()).toBe(true);
   });

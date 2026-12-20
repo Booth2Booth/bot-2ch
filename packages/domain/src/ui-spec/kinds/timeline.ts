@@ -17,6 +17,7 @@ export const timelineKind = defineUIKind({
   type: 'Timeline',
   props,
   description: 'Timeline with one lane per subject and a span for each period. Use for schedules and presence.',
+  textChars: () => 0,
   acceptsChildren: false,
   summarize: ({ title, lanes }) => {
     const spans = lanes.flatMap((lane) => lane.spans);

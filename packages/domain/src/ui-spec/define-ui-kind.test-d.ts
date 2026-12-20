@@ -11,6 +11,7 @@ defineUIKind({
   description: 'x',
   acceptsChildren: false,
   summarize: (p) => p.label,
+  textChars: () => 0,
   example,
 });
 
@@ -21,6 +22,7 @@ defineUIKind(
     props,
     description: 'x',
     acceptsChildren: false,
+    textChars: () => 0,
     example,
   },
 );
@@ -33,5 +35,18 @@ defineUIKind(
     description: 'x',
     acceptsChildren: false,
     summarize: (p) => p.label,
+    textChars: () => 0,
+  },
+);
+
+defineUIKind(
+  // @ts-expect-error textChars is required
+  {
+    type: 'X',
+    props,
+    description: 'x',
+    acceptsChildren: false,
+    summarize: (p) => p.label,
+    example,
   },
 );

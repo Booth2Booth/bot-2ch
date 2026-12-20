@@ -25,6 +25,7 @@ export const lineKind = defineUIKind({
   type: 'Line',
   props,
   description: 'Line chart of one or more time series. Use for counts or metrics over time.',
+  textChars: () => 0,
   acceptsChildren: false,
   summarize: ({ title, series }) => {
     const times = series.flatMap(({ points }) => points.map(({ t }) => t));

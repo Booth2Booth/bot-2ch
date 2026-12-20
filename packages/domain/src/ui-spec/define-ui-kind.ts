@@ -8,6 +8,8 @@ export type UIKind<T extends string, P extends z.ZodType> = {
   readonly description: string;
   readonly acceptsChildren: boolean;
   summarize(props: z.output<P>, children: readonly string[]): string;
+  /** Code points of markdown this element adds toward UI_LIMITS.textCharsPerSpec. */
+  textChars(props: z.output<P>): number;
   readonly example: UISpec;
 };
 

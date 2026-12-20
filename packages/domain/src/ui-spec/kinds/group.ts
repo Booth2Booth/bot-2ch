@@ -8,6 +8,7 @@ export const groupKind = defineUIKind({
   type: 'Group',
   props,
   description: 'Lays out its children in a row or a column. Use to put several charts or tiles together.',
+  textChars: () => 0,
   acceptsChildren: true,
   summarize: (_props, children) => children.join('; '),
   example: {

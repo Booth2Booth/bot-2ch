@@ -16,6 +16,7 @@ export const barKind = defineUIKind({
   type: 'Bar',
   props,
   description: 'Horizontal bar chart comparing values across labelled categories. Use for rankings and totals.',
+  textChars: () => 0,
   acceptsChildren: false,
   summarize: ({ title, bars }) => {
     const top = bars.reduce((best, bar) => (bar.value > best.value ? bar : best));

@@ -70,6 +70,7 @@ describe('UI_LIMITS', () => {
       seriesPerChart: 8,
       pointsPerSeries: 500,
       barsPerChart: 50,
+      textCharsPerSpec: 8000,
     });
   });
 });
@@ -215,6 +216,21 @@ describe('summaries', () => {
 
   it('Group の要約は子をつなぐ', () => {
     expect(groupKind.summarize({ direction: 'row' }, ['A', 'B'])).toBe('A; B');
+  });
+});
+
+describe('textChars', () => {
+  it('counts the markdown of a Text in code points and nothing for the other kinds', () => {
+    const counted = Object.fromEntries(
+      Object.values(KINDS).map((kind) => [
+        kind.type,
+        Object.values(kind.example.elements)
+          .filter((element) => element.type === kind.type)
+          .map((element) => kind.textChars(element.props)),
+      ]),
+    );
+    expect(counted).toEqual({ Line: [0], Bar: [0], Timeline: [0], Stat: [0], Group: [0], Disclosure: [0], Text: [14] });
+    expect(textKind.textChars({ markdown: '😀a' })).toBe(2);
   });
 });
 

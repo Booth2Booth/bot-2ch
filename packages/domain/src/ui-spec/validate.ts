@@ -98,23 +98,33 @@ const knownTypes = (): string =>
     .join(', ')
     .replace(/, (\w+)$/, ' or $1');
 
-// Returns the element with its props as the kind's schema parsed them.
-const parseElement = (key: string, element: UIElement): Result<UIElement, readonly ValidationIssue[]> => {
+type ParsedElement = { readonly key: string; readonly element: UIElement; readonly textChars: number };
+
+// Returns the element with its props as the kind's schema parsed them, and the Text markdown it adds.
+const parseElement = (key: string, element: UIElement): Result<ParsedElement, readonly ValidationIssue[]> => {
   const kind = kindOf(element.type);
   if (kind === undefined) return err([issue(`${atElement(key)}.type`, `unknown type "${element.type}" (use ${knownTypes()})`)]);
   const parsed = kind.props.safeParse(element.props);
   const children = childrenIssues(key, element, kind);
   if (!parsed.success) return err([...zodIssues(key, parsed.error), ...children]);
-  return children.length > 0 ? err(children) : ok({ ...element, props: parsed.data });
+  return children.length > 0 ? err(children) : ok({ key, element: { ...element, props: parsed.data }, textChars: kind.textChars(parsed.data) });
+};
+
+const textIssues = (elements: readonly ParsedElement[]): readonly ValidationIssue[] => {
+  const total = elements.reduce((sum, { textChars }) => sum + textChars, 0);
+  return total > UI_LIMITS.textCharsPerSpec ? [issue('elements', `at most ${UI_LIMITS.textCharsPerSpec} characters of Text markdown per spec`)] : [];
 };
 
 const checkSpec = (spec: UISpec): Result<UISpec, readonly ValidationIssue[]> => {
   const oversized = sizeIssues(spec);
   if (oversized.length > 0) return err(oversized);
-  const elements = Result.combineWithAllErrors(Object.entries(spec.elements).map(([key, element]) => parseElement(key, element).map((parsed) => [key, parsed] as const)));
+  const elements = Result.combineWithAllErrors(Object.entries(spec.elements).map(([key, element]) => parseElement(key, element)));
   const issues = [...structureIssues(spec), ...treeIssues(spec), ...(elements.isErr() ? elements.error.flat() : [])];
   return elements.match(
-    (entries) => (issues.length > 0 ? err(issues) : ok({ root: spec.root, elements: Object.fromEntries(entries) })),
+    (parsed) => {
+      const all = [...issues, ...textIssues(parsed)];
+      return all.length > 0 ? err(all) : ok({ root: spec.root, elements: Object.fromEntries(parsed.map(({ key, element }) => [key, element])) });
+    },
     () => err(issues),
   );
 };
