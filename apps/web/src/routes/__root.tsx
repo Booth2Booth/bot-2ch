@@ -48,8 +48,18 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   notFoundComponent: NotFound,
   errorComponent: RouteError,
   head: () => ({
-    meta: [{ charSet: 'utf-8' }, { name: 'viewport', content: 'width=device-width, initial-scale=1' }, { name: 'color-scheme', content: 'dark' }, { title: SITE_NAME }],
-    links: [{ rel: 'stylesheet', href: stylesURL }],
+    meta: [
+      { charSet: 'utf-8' },
+      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+      { name: 'color-scheme', content: 'dark' },
+      { name: 'theme-color', content: '#131313' },
+      { title: SITE_NAME },
+    ],
+    links: [
+      { rel: 'stylesheet', href: stylesURL },
+      { rel: 'manifest', href: '/manifest.webmanifest' },
+      { rel: 'apple-touch-icon', href: '/icons/icon-192.png' },
+    ],
   }),
   component: RootComponent,
 });
