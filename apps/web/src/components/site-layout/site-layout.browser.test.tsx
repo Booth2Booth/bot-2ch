@@ -107,3 +107,31 @@ describe('SiteHeader on a 390 px phone', () => {
     await expect.element(bell).toHaveFocus();
   });
 });
+
+describe('SiteHeader', () => {
+  it.each(['Hot', 'Search'])('shows %s as an icon, named for screen readers, with no visible words', async (name) => {
+    await renderHeader(null);
+    const link = page.getByRole('link', { name, exact: true });
+    await expect.element(link).toBeVisible();
+    const element = link.element();
+    expect(element.querySelector('svg')).not.toBeNull();
+    // The name is there for assistive tech only: the visible box is the icon's size, not a word's.
+    expect(element.getBoundingClientRect().width).toBeLessThanOrEqual(44);
+  });
+
+  it('stays at the top of the viewport while the page scrolls', async () => {
+    await renderHeader(null);
+    // The page below the header, in the same column, so the header has somewhere to stay within.
+    const filler = document.createElement('div');
+    headerBox().parentElement?.appendChild(filler);
+    filler.style.height = '3000px';
+    try {
+      window.scrollTo(0, 1200);
+      await expect.poll(() => window.scrollY).toBeGreaterThan(0);
+      expect(headerBox().getBoundingClientRect().top).toBe(0);
+    } finally {
+      filler.remove();
+      window.scrollTo(0, 0);
+    }
+  });
+});

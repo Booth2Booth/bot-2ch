@@ -13,7 +13,12 @@ export const root = css({
   md: { paddingInline: '5' },
 });
 
+/** Sticky in the page column: it stays at the top while the page scrolls, over the posts it passes. */
 export const header = css({
+  position: 'sticky',
+  insetBlockStart: '0',
+  zIndex: 'sticky',
+  bg: 'bg.canvas',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
@@ -31,12 +36,23 @@ export const brand = css({
   textDecoration: 'none',
 });
 
+/** An icon the size of the bell beside it; the route that is open shows in the link color, the others muted. */
 export const navLink = css({
-  color: 'bbs.link',
-  fontSize: 'sm',
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  width: '[1.75rem]',
+  height: '[1.75rem]',
+  borderRadius: 'md',
+  color: 'text.secondary',
+  outline: 'none',
+  '&:hover': { bg: 'bg.hover' },
+  '&:focus-visible': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[1px]' },
+  '&[data-status="active"]': { color: 'bbs.link' },
 });
 
 export const nav = css({
   display: 'flex',
-  gap: '4',
+  alignItems: 'center',
+  gap: '2',
 });
