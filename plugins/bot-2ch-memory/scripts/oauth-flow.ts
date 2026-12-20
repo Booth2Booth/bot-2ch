@@ -123,21 +123,15 @@ export const discover = async (portalURL: string, fetchFn: typeof fetch, signal:
   return server.ok ? toDiscovery(issuer.value, server.value) : server;
 };
 
-const errorCodeOf = async (response: Response): Promise<string | null> => {
-  const text = await fromPromise(response.text(), toNetworkError);
-  const parsed = text.ok
-    ? fromThrowable(
-        () => JSON.parse(text.value) as unknown,
-        () => null,
-      )
-    : text;
+const errorCodeOf = async (url: string, response: Response): Promise<string | null> => {
+  const parsed = await readJSON(response, () => network(`${url} answered without JSON`));
   return parsed.ok ? stringOf(parsed.value, 'error') : null;
 };
 
 /** 400 / 401 is the server refusing the grant or client; anything else (408, 429, 5xx, 3xx) is a failure on the way, so callers keep what they have. */
 const failureOf = async (url: string, response: Response): Promise<OAuthError> => {
   if (response.status !== 400 && response.status !== 401) return network(`${url} answered ${response.status}`);
-  return { kind: 'rejected', status: response.status, error: await errorCodeOf(response) };
+  return { kind: 'rejected', status: response.status, error: await errorCodeOf(url, response) };
 };
 
 const answerOf = async (url: string, response: Result<Response, OAuthError>): Promise<Result<unknown, OAuthError>> => {

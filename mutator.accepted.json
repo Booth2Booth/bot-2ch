@@ -191,6 +191,10 @@
     "reason": "equivalent: the 'failed' case returns its input unchanged; without the label the never-default returns the same state",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:82:10 'failed' -> ''"
   },
+  "19pmnl19r3r": {
+    "reason": "equivalent: the message of the onBadJSON error in errorCodeOf is discarded (the refusal gets error: null), so its text is never observed",
+    "where": "plugins/bot-2ch-memory/scripts/oauth-flow.ts:127:57 `${url} answered without JSON` -> ``"
+  },
   "19ra2g7nckm": {
     "reason": "not reachable under node, not equivalent: the .client() branch (the browser fetch) exists only in the browser bundle the Start compiler builds; vitest runs createIsomorphicFn's .server() branch. Covered only by a browser/E2E run",
     "where": "apps/web/src/features/api/api-fetch.ts:10:27 browserFetch -> undefined"
@@ -322,10 +326,6 @@
   "1gpxidxjs5t": {
     "reason": "equivalent: undefined > maxBytes is false, so an unknown length is never refused here either way",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:31:14 response.length !== undefined -> true"
-  },
-  "1gulv38diam": {
-    "reason": "equivalent: on a failed read read.value is undefined, and parseSessionID(undefined) throws inside its try and returns null, as the guard does",
-    "where": "plugins/bot-2ch-memory/scripts/portal-session.ts:48:14 read.ok -> true"
   },
   "1gxtq4mxdgu": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
@@ -1163,10 +1163,6 @@
     "reason": "never-default: GateStep comes only from GATE_STEPS via gateSteps in scripts/push-gate.ts; no public input reaches fixedCommand",
     "where": "scripts/lib/push-gate.ts:63:23 `unknown gate step ${String(unknownStep)}` -> ``"
   },
-  "80pobkune9": {
-    "reason": "equivalent: with no encoding readFile returns a Buffer, and JSON.parse stringifies it to the same text",
-    "where": "plugins/bot-2ch-memory/scripts/portal-session.ts:47:53 'utf8' -> ''"
-  },
   "87lph8s0as": {
     "reason": "equivalent: an empty catch block also returns undefined",
     "where": "apps/web/src/features/api/client.ts:41:11 { return undefined; } -> {}"
@@ -1383,6 +1379,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:57:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "j43oq3se3k": {
+    "reason": "equivalent: with no encoding readFile returns a Buffer, and JSON.parse stringifies it to the same text",
+    "where": "plugins/bot-2ch-memory/scripts/portal-session.ts:49:53 'utf8' -> ''"
+  },
   "jqct470xcg": {
     "reason": "equivalent: [^']* is greedy over everything but a quote, so an unterminated value already runs to the end without the $ alternative",
     "where": "plugins/bot-2ch-memory/scripts/redact.ts:15:21 /(--(?:token|password|passwd|secret|api-key|apikey|access-k… -> /(--(?:token|password|passwd|secret|api-key|apikey|access-k…"
@@ -1414,6 +1414,10 @@
   "kc9rs4wue5": {
     "reason": "equivalent: execFile pipes stdin by default, so child.stdin is never null here",
     "where": "plugins/bot-2ch-memory/scripts/summarize.ts:85:18 ?. -> ."
+  },
+  "khyrw575qc": {
+    "reason": "equivalent: errorCodeOf only reads the error code of a refusal; when the body is not JSON it returns null whatever error readJSON was given, so onBadJSON's value is never observed",
+    "where": "plugins/bot-2ch-memory/scripts/oauth-flow.ts:127:49 network(`${url} answered without JSON`) -> undefined"
   },
   "kp3l3elp68": {
     "reason": "never-default: ThreadState reaches compareThreadVersion from Thread rows parsed with zod (rows.ts) via the notify RPC, and in the browser from board frames that wire.ts decodes with zod (threadStateSchema); unreachable",
@@ -1686,6 +1690,10 @@
   "wk0fglse3l": {
     "reason": "unreachable: String.split always returns at least one element, so the default of the first half never applies",
     "where": "apps/web/src/server/services/attachment/ip-guard.ts:71:17 '' -> 'Stryker was here!'"
+  },
+  "wvthrdl2mf": {
+    "reason": "equivalent: on a failed read or parse parsed.error is a network OAuthError, which has no 'error' field, so stringOf(parsed.error, 'error') is null as the guard returns",
+    "where": "plugins/bot-2ch-memory/scripts/oauth-flow.ts:128:10 parsed.ok -> true"
   },
   "x5x8vyi61u": {
     "reason": "equivalent: the sheet bytes are read only by the saveSheet effect, which fx emits only for stored{pending}, reached only from a 'made' outcome; for other outcomes the bytes are unused",
