@@ -16,6 +16,7 @@ const FAILURE_TEXT: Record<FailedReason, string> = {
   unavailable: 'このサーバーは通知に対応していません',
   failed: '通知の設定に失敗しました。もう一度押してください',
   kept: 'この端末への通知は止めました（ブラウザに残った登録からは、通知は届きません）',
+  unsynced: 'サーバーの登録を確かめられませんでした。押すとこの端末の通知を止めます（再読み込みで確かめ直します）',
 };
 
 const LABEL = '通知を受け取る';

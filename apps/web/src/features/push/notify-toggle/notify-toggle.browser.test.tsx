@@ -129,6 +129,12 @@ describe('NotifyToggle', () => {
     await expect.element(page.getByRole('button', { name: '通知を受け取る' })).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('says the server could not be checked, and that a press turns this device off', async () => {
+    await render(<NotifyToggle makeDeps={() => deps({ current: async () => subscription, register: async () => Promise.reject(new TypeError('network')) })} />);
+    await expect.element(page.getByRole('status')).toHaveTextContent('サーバーの登録を確かめられませんでした。押すとこの端末の通知を止めます（再読み込みで確かめ直します）');
+    await expect.element(page.getByRole('button', { name: '通知を受け取る' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('turns into a plain "denied" note when the prompt is refused', async () => {
     await render(<NotifyToggle makeDeps={() => deps({ requestPermission: async () => 'denied' })} />);
     await userEvent.click(page.getByRole('button', { name: '通知を受け取る' }));

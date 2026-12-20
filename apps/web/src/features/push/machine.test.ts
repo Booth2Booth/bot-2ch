@@ -22,6 +22,7 @@ const states: Record<string, PushState> = {
   failedOff: { kind: 'failed', from: { kind: 'off' }, reason: 'taken' },
   failedOn: { kind: 'failed', from: { kind: 'on', endpoint: 'E' }, reason: 'failed' },
   failedKept: { kind: 'failed', from: { kind: 'off' }, reason: 'kept' },
+  failedUnsynced: { kind: 'failed', from: { kind: 'on', endpoint: 'E' }, reason: 'unsynced' },
 };
 
 const events: Record<string, PushEvent> = {
@@ -52,7 +53,7 @@ const changes: Record<string, Record<string, PushState>> = {
     probedDenied: states.denied as PushState,
     probedOff: states.off as PushState,
     probedOn: states.on as PushState,
-    probedUnsynced: states.failedOn as PushState,
+    probedUnsynced: states.failedUnsynced as PushState,
   },
   checkingStarted: {
     probedUnsupported: states.unsupported as PushState,
@@ -60,7 +61,7 @@ const changes: Record<string, Record<string, PushState>> = {
     probedDenied: states.denied as PushState,
     probedOff: states.off as PushState,
     probedOn: states.on as PushState,
-    probedUnsynced: states.failedOn as PushState,
+    probedUnsynced: states.failedUnsynced as PushState,
   },
   off: { pressed: states.subscribingRequested as PushState },
   subscribingRequested: {
@@ -80,6 +81,7 @@ const changes: Record<string, Record<string, PushState>> = {
   unsubscribingStarted: { unsubscribed: states.off as PushState, unsubscribeFailed: states.failedOn as PushState, unsubscribeKept: states.failedKept as PushState },
   failedOff: { pressed: states.subscribingRequested as PushState },
   failedKept: { pressed: states.subscribingRequested as PushState },
+  failedUnsynced: { pressed: states.unsubscribingRequested as PushState },
   failedOn: { pressed: states.unsubscribingRequested as PushState },
 };
 
@@ -114,6 +116,7 @@ describe('fx', () => {
     ['failedOff', []],
     ['failedOn', []],
     ['failedKept', []],
+    ['failedUnsynced', []],
   ] as const)('%s', (name, effects) => {
     expect(fx(states[name] as PushState)).toEqual(effects);
   });

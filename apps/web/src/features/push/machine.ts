@@ -14,8 +14,11 @@ export type ProbeResult =
   | { readonly kind: 'ready'; readonly endpoint: string | null }
   | { readonly kind: 'unsynced'; readonly endpoint: string };
 
-/** `kept`: notifications are off on the server, but the browser could not drop its own subscription. */
-export type FailedReason = Exclude<PushFailure, 'denied'> | 'kept';
+/**
+ * `kept`: notifications are off on the server, but the browser could not drop its own subscription.
+ * `unsynced`: the probe could not re-register this browser; the server may still push, and a press turns it off.
+ */
+export type FailedReason = Exclude<PushFailure, 'denied'> | 'kept' | 'unsynced';
 
 export type PushState =
   | { readonly kind: 'idle' }
@@ -53,7 +56,7 @@ const probed = (result: ProbeResult): PushState => {
     case 'ready':
       return result.endpoint === null ? { kind: 'off' } : { kind: 'on', endpoint: result.endpoint };
     case 'unsynced':
-      return { kind: 'failed', from: { kind: 'on', endpoint: result.endpoint }, reason: 'failed' };
+      return { kind: 'failed', from: { kind: 'on', endpoint: result.endpoint }, reason: 'unsynced' };
     default: {
       const _exhaustive: never = result;
       return _exhaustive;

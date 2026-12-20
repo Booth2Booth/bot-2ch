@@ -79,6 +79,7 @@ push_notifications(
 - 同時に送るのは 6 件まで。各リクエストは `TTL: 86400`、`Urgency: normal`、`Topic: <通知 id の先頭 32 文字>`
 - 各リクエストは `redirect: 'manual'` で送る。push service はリダイレクトしない（RFC 8030）ので、3xx は失敗として数え、`Location` には行かない（review の指摘。暗号文と VAPID の token を別のホストに渡さないため）
 - VAPID の JWT は、1 回の配信の中で push service の origin（JWT の `aud`）ごとに 1 回だけ署名し、同じ origin の端末で使い回す（review の指摘。ECDSA の署名を端末の数だけしない）。署名に失敗した origin の端末は、送らずに失敗として数える
+- 保存された endpoint が URL として読めない行は、その行だけを失敗として数え、配信の残りは続ける（schema が入口で止めるので、本来は無い）
 - push service の応答（RFC 8030）:
   - 201 / 202: `last_success_at` を更新し、`failure_count` を 0 に戻す
   - 404 / 410: その購読を消す（端末が購読をやめた）
@@ -130,7 +131,7 @@ printf '%s' 'mailto:<連絡先>' | pnpm exec cf workers secrets update VAPID_SUB
 - 取り消しにも失敗したとき（`unsubscribe()` が throw するか `false` を返す）は、最初の失敗の理由をそのまま出し、この端末の「止めた」印を残す（下）
 - 止める手順: サーバーの行を消す → 「止めた」印を書く → ブラウザの購読を消す。ブラウザの購読を消せなかったら（throw か `false`、購読が読めないときも）、`failed`（理由 `kept`）にして「この端末への通知は止めました」と出す。サーバーの行はもう無いので、通知は届かない（review の指摘。以前は黙って `off` にしていた）
 - **「止めた」印**（`localStorage` の `bot-2ch:push-off`。読み書きは try/catch で包み、使えないときは印が無いものとして動く）: ページを開くたびの probe は、ブラウザに購読が残っていても、この印があればサーバーに登録し直さず `off` にする。印は購読に成功したときに消す。ブラウザの購読がサーバーの行より長く残るのは、取り消しか止める手順のブラウザ側が失敗したときだけで、どちらも印を先に書く（review の指摘。以前は probe が、人間が止めた端末を黙って登録し直せた）
-- probe の登録し直しが失敗したとき: サーバーが endpoint を断った（`PUSH_ENDPOINT_TAKEN` / `PUSH_SUBSCRIPTION_LIMIT`）なら、サーバーに自分の行は無いので `off`。それ以外（ネットワークなど）は、サーバーにまだ行があるか分からないので、押された状態の `failed` にする。押すと止める手順が走る（quint で、ここを `off` にすると「off なのにサーバーが送る」反例が出た）
+- probe の登録し直しが失敗したとき: サーバーが endpoint を断った（`PUSH_ENDPOINT_TAKEN` / `PUSH_SUBSCRIPTION_LIMIT`）なら、サーバーに自分の行は無いので `off`。それ以外（ネットワークなど）は、サーバーにまだ行があるか分からないので、押された状態の `failed`（理由 `unsynced`）にし、「サーバーの登録を確かめられませんでした。押すとこの端末の通知を止めます（再読み込みで確かめ直します）」と出す。押すと止める手順が走る（quint で、ここを `off` にすると「off なのにサーバーが送る」反例が出た）
 - specs/push-subscription.qnt は、印（`intentOff`）と probe（`reload` → `probeNothing` / `probeFenced` / `probeResync` → `resyncOk` / `resyncRefused` / `resyncError`）、取り消しの失敗（`rollbackFail`）、ブラウザ側の削除の失敗（`browserDeleteFail`）を持つ。不変条件 `noSilentResubscribe`（止めた端末には、押し直すまで送らない）を足し、印を見ない probe の bug instance `bugIgnoresIntent` で反例が出ることを確かめている
 - 通知を押すと、そのスレを開く（開いているタブがあれば、そこへ移る）
 
