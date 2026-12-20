@@ -312,3 +312,31 @@ describe('probe with a pending delete (specs/push-subscription.qnt reconcile)', 
     expect(pendingDelete.read()).toBe('https://fcm.googleapis.com/fcm/send/old');
   });
 });
+
+describe('reconcile order', () => {
+  it('waits for the server delete before dropping the browser subscription', async () => {
+    let finishDelete: () => void = () => undefined;
+    const unregister = vi.fn<PushDeps['unregister']>(
+      async () =>
+        new Promise<void>((resolve) => {
+          finishDelete = resolve;
+        }),
+    );
+    const subscription = browserSubscription();
+    const given = deps({ subscribe: async () => subscription, register: async () => Promise.reject(new TypeError('network')), unregister });
+    const seen: PushEvent[] = [];
+    const done = runPushEffect(given, { kind: 'subscribe' }, (event) => seen.push(event));
+    await vi.waitFor(() => expect(unregister).toHaveBeenCalledOnce());
+    await Promise.resolve();
+    expect(subscription.unsubscribe).not.toHaveBeenCalled();
+    finishDelete();
+    await done;
+    expect(subscription.unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it('calls no delete on a probe with nothing pending', async () => {
+    const unregister = vi.fn<PushDeps['unregister']>(async () => undefined);
+    await run({ kind: 'probe' }, deps({ unregister }));
+    expect(unregister).not.toHaveBeenCalled();
+  });
+});
