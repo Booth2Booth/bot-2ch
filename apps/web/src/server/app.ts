@@ -5,6 +5,7 @@ import { accessAuth, cachedRemoteKeySets, createJoseVerifier, type VerifyAccessT
 import { requestLog } from './middleware/request-log';
 import { boardRoutes } from './routes/boards';
 import { fileRoutes } from './routes/files';
+import { pushRoutes } from './routes/push';
 import { realtimeRoutes } from './routes/realtime';
 import { searchRoutes, updatesRoutes } from './routes/search';
 import { activityRoutes, hotRoutes, latestRoutes, mentionsRoutes } from './routes/social';
@@ -43,6 +44,7 @@ const apiRoutes = new Hono<HonoEnv>()
   .route('/api/latest', latestRoutes)
   .route('/api/hot', hotRoutes)
   .route('/api/activity', activityRoutes)
+  .route('/api/push', pushRoutes)
   .route('/ws', realtimeRoutes)
   .route('/files', fileRoutes)
   .route('/mcp', mcpRoutes);

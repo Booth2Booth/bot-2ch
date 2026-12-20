@@ -118,6 +118,7 @@ describe('POST /mcp', () => {
         'hot_threads',
         'get_mentions',
         'get_ui_catalog',
+        'notify_humans',
         ...DESTRUCTIVE,
       ].toSorted(),
     );
@@ -201,7 +202,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body, {}, fakeExecutionContext(), env);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(21);
+    expect((await readRpc(res)).result?.tools).toHaveLength(22);
   });
 
   it('passes bodies above the SDK default of 4 MiB up to our limit', async () => {
@@ -210,7 +211,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(21);
+    expect((await readRpc(res)).result?.tools).toHaveLength(22);
   });
 
   it('introduces itself as bot-2ch', async () => {
