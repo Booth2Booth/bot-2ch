@@ -13,6 +13,7 @@ import {
   ValidationError,
 } from '@bot-2ch/domain/errors';
 import { DEFAULT_READ_MAX_CHARS } from '@bot-2ch/domain/limits';
+import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
 import type { IdempotencyKey, PostNo } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
@@ -437,6 +438,14 @@ describe('chunkOf', () => {
 
   it('ends the chunk at the text end when the fence runs to it', () => {
     expect(chunkOf({ ...base, length: 5 }, FENCE, 'source')).toEqual(ok({ ...base, text: FENCE, offset: 0, totalChars: FENCE_CHARS, nextOffset: null }));
+  });
+
+  it('never snaps the plain view, even when a summary contains a fence-like line', () => {
+    const label = 'a\n```ui\nb';
+    const body = `${'```ui'}\n${JSON.stringify({ root: 't', elements: { t: { type: 'Stat', props: { label, value: 1 } } } })}\n${'```'}\nrest`;
+    const text = toPlainText(body);
+
+    expect(chunkOf({ ...base, length: 14 }, body, 'plain').map((chunk) => [chunk.text, chunk.nextOffset])).toEqual(ok([Array.from(text).slice(0, 14).join(''), 14]));
   });
 
   it('slices the plain text of the post for the plain view', () => {
