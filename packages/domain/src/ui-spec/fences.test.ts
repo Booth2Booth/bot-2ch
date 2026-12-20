@@ -124,6 +124,10 @@ describe('findUIFences', () => {
     expect(findUIFences('* a\n***\n  ```ui\n  {}\n  ```')).toHaveLength(1);
   });
 
+  it('takes a thematic break of more than three markers as one', () => {
+    expect(findUIFences('* * * *\n  ```ui\n  {}\n  ```')).toHaveLength(1);
+  });
+
   it('still takes two repeated markers as a list', () => {
     expect(findUIFences('- -\n  ```ui\n  {}\n  ```')).toEqual([]);
   });
