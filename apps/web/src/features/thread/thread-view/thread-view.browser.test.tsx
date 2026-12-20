@@ -166,6 +166,16 @@ const withRef = (loaded: ThreadPosts, no: number, ref: number): ThreadPosts => (
 });
 
 describe('ThreadView in a browser', () => {
+  it('shows the reading progress by post number, out of the thread end, across a gap', async () => {
+    // Posts 1-40 and 61-80 of 80: the gap 41-60 sits between them.
+    await setup([page(range(1, 40), 80), page(range(61, 80), 80)]);
+    const progress = browser.getByRole('progressbar', { name: 'Reading progress' });
+    await expect.element(progress).toHaveAttribute('aria-valuemax', '80');
+    await scrollToBottom();
+    await expect.element(progress).toHaveAttribute('aria-valuenow', '80');
+    await expect.element(browser.getByText('80 / 80')).toBeVisible();
+  });
+
   it('turns native scroll anchoring off, so the view alone holds the place', async () => {
     await setup([page(range(1, 40))]);
     expect(getComputedStyle(document.documentElement).overflowAnchor).toBe('none');

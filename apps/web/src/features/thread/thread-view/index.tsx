@@ -28,6 +28,7 @@ import {
 import { type FollowEffect, type FollowEvent, type FollowGap, type FollowState, fx, initialFollow, readerInputOf, seenNoOf, transition, unreadCount } from '../follow';
 import * as paging from '../paging';
 import { PostItem } from '../post-item';
+import { ReadingProgress } from '../reading-progress';
 import { ReplyAnchor } from '../reply-anchor';
 import { ThreadProvider } from '../thread-context';
 import { type Place, createPlace } from './place';
@@ -459,6 +460,7 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
   return (
     <ThreadProvider threadID={threadID} jumpToPost={view.jumpToPost}>
       <article className={styles.root} aria-labelledby="thread-title" data-scroll-anchoring="manual">
+        <ReadingProgress list={view.list} total={end} />
         <header className={styles.header}>
           <div className={styles.headerRow}>
             <h1 className={styles.title} id="thread-title">
