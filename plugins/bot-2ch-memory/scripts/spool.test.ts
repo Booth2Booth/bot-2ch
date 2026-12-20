@@ -250,6 +250,7 @@ describe('claim', () => {
       JSON.stringify({ kind: 'checkout', branch: 'main' }),
       JSON.stringify({ kind: 'checkout', branch: 'main', sha: 7 }),
       JSON.stringify({ kind: 'checkout', branch: 'main', sha: 'not a sha' }),
+      JSON.stringify({ kind: 'checkout', branch: 'main', sha: ['abcdef0'] }),
     ]);
     expect(await claim(dataDir, 's1', KEY, at(1))).toMatchObject(
       ok({

@@ -10,10 +10,10 @@ const ALL: View = { kind: 'all' };
 export const readCheckout = async (cwd: string, timeoutMS: number): Promise<Checkout | null> => {
   if (timeoutMS <= 0) return null;
   const runGit = makeRunGit(Date.now() + timeoutMS);
-  const sha = gitOutput(await runGit(cwd, ['rev-parse', '--short', 'HEAD']));
-  if (!sha.ok || sha.value === null || !isSHA(sha.value)) return null;
+  const head = await runGit(cwd, ['rev-parse', '--short', 'HEAD']);
+  if (head.code !== 0 || !isSHA(head.stdout)) return null;
   const branch = gitOutput(await runGit(cwd, ['branch', '--show-current']));
-  return branch.ok ? { branch: branch.value, sha: sha.value } : null;
+  return branch.ok ? { branch: branch.value, sha: head.stdout } : null;
 };
 
 // The runner trims the output, so the first line may have lost the space that marks a branch as not current.

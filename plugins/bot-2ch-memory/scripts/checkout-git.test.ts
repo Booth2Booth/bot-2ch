@@ -37,6 +37,21 @@ const repo = (): { readonly root: string; readonly first: string } => {
   return { root, first: commit(root, 'first') };
 };
 
+const REAL_GIT = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+
+/** Puts a real git that logs its arguments first on PATH; returns the lines it logged so far. */
+const loggingGit = (): (() => readonly string[]) => {
+  const log = join(tmp(), 'calls');
+  writeFileSync(log, '');
+  const bin = tmp();
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\necho "$*" >> ${log}\nexec ${REAL_GIT} "$@"\n`, { mode: 0o755 });
+  vi.stubEnv('PATH', bin);
+  return () =>
+    readFileSync(log, 'utf8')
+      .split('\n')
+      .filter((line) => line !== '');
+};
+
 afterEach(() => {
   vi.unstubAllEnvs();
   dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
@@ -72,9 +87,10 @@ describe('readCheckout', () => {
 
   it('has no checkout when no time is left, and runs no git', async () => {
     const { root } = repo();
-    vi.stubEnv('PATH', '');
+    const calls = loggingGit();
     expect(await readCheckout(root, 0)).toBeNull();
     expect(await readCheckout(root, -5)).toBeNull();
+    expect(calls()).toEqual([]);
   });
 
   it('has no checkout once the shared deadline has passed', async () => {
@@ -83,12 +99,23 @@ describe('readCheckout', () => {
   });
 
   describe('with a git that misbehaves', () => {
-    const REAL_GIT = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
     const fakeGit = (cases: string): void => {
       const bin = tmp();
       writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$1" in\n${cases}\nesac\nexec ${REAL_GIT} "$@"\n`, { mode: 0o755 });
       vi.stubEnv('PATH', bin);
     };
+
+    it('has no checkout when rev-parse prints a sha but fails', async () => {
+      const { root } = repo();
+      fakeGit('  rev-parse) echo abcdef0; exit 1 ;;');
+      expect(await readCheckout(root, SLOW_GIT_MS)).toBeNull();
+    });
+
+    it('has no checkout when git dies while reading HEAD', async () => {
+      const { root } = repo();
+      fakeGit('  rev-parse) kill -9 $$ ;;');
+      expect(await readCheckout(root, SLOW_GIT_MS)).toBeNull();
+    });
 
     it('has no checkout when HEAD is not a sha', async () => {
       const { root } = repo();
@@ -138,13 +165,9 @@ describe('readView', () => {
     git(root, 'switch', '-q', '-c', 'feat/open');
     const open = commit(root, 'open');
     git(root, 'switch', '-q', 'main');
-    const log = join(tmp(), 'calls');
-    const REAL_GIT = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-    const bin = tmp();
-    writeFileSync(join(bin, 'git'), `#!/bin/sh\necho "$*" >> ${log}\nexec ${REAL_GIT} "$@"\n`, { mode: 0o755 });
-    vi.stubEnv('PATH', bin);
+    const calls = loggingGit();
     await readView(root, [on('feat/open', open), on('feat/open', open), on('main', first), on('feat/gone', first), on(null, first)], SLOW_GIT_MS);
-    expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['for-each-ref --format=%(HEAD)%(refname:short) refs/heads', `merge-base --is-ancestor ${open} HEAD`]);
+    expect(calls()).toEqual(['for-each-ref --format=%(HEAD)%(refname:short) refs/heads', `merge-base --is-ancestor ${open} HEAD`]);
   });
 
   it('shows everything on a detached HEAD', async () => {
@@ -165,14 +188,25 @@ describe('readView', () => {
 
   it('shows everything without asking git when no post names a branch', async () => {
     const { root, first } = repo();
-    vi.stubEnv('PATH', '');
+    const calls = loggingGit();
     expect(await readView(root, [], SLOW_GIT_MS)).toEqual({ kind: 'all' });
     expect(await readView(root, [on(null, first)], SLOW_GIT_MS)).toEqual({ kind: 'all' });
+    expect(calls()).toEqual([]);
   });
 
-  it('shows everything when no time is left', async () => {
+  it('asks git once one post names a branch', async () => {
     const { root, first } = repo();
+    const calls = loggingGit();
+    expect(await readView(root, [on(null, first), on('main', first)], SLOW_GIT_MS)).toMatchObject({ kind: 'scoped' });
+    expect(calls()).toHaveLength(1);
+  });
+
+  it('shows everything without asking git when no time is left', async () => {
+    const { root, first } = repo();
+    const calls = loggingGit();
     expect(await readView(root, [on('main', first)], 0)).toEqual({ kind: 'all' });
+    expect(await readView(root, [on('main', first)], -5)).toEqual({ kind: 'all' });
+    expect(calls()).toEqual([]);
   });
 
   it('shows everything when git is not there', async () => {
@@ -182,7 +216,6 @@ describe('readView', () => {
   });
 
   describe('with a git that misbehaves', () => {
-    const REAL_GIT = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
     const fakeGit = (cases: string): void => {
       const bin = tmp();
       writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$1" in\n${cases}\nesac\nexec ${REAL_GIT} "$@"\n`, { mode: 0o755 });
@@ -213,6 +246,16 @@ describe('readView', () => {
       const { root, open } = branched();
       fakeGit('  for-each-ref) echo "*main"; exit 128 ;;');
       expect(await readView(root, [on('feat/open', open)], SLOW_GIT_MS)).toEqual({ kind: 'all' });
+    });
+
+    it('shows everything when a later ancestor check dies after an earlier one found an ancestor', async () => {
+      const { root, open } = branched();
+      git(root, 'branch', 'feat/merged-in');
+      const first = git(root, 'rev-parse', '--short', 'HEAD');
+      const bin = tmp();
+      writeFileSync(join(bin, 'git'), `#!/bin/sh\n[ "$1" = merge-base ] && [ "$3" = ${open} ] && kill -9 $$\nexec ${REAL_GIT} "$@"\n`, { mode: 0o755 });
+      vi.stubEnv('PATH', bin);
+      expect(await readView(root, [on('feat/merged-in', first), on('feat/open', open)], SLOW_GIT_MS)).toEqual({ kind: 'all' });
     });
 
     it('reads an ancestor check that exits 1 as not merged', async () => {
