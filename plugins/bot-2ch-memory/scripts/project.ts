@@ -8,7 +8,7 @@ import type { Result } from './result.ts';
 
 export type ProjectError = { readonly kind: 'git'; readonly message: string };
 
-type Project = { readonly key: string; readonly root: string; readonly hasMarker: boolean };
+export type Project = { readonly key: string; readonly root: string; readonly hasMarker: boolean };
 
 type GitOutcome = { readonly code: number | string | null; readonly stdout: string; readonly message: string };
 
@@ -38,7 +38,7 @@ const makeRunGit =
   (cwd, args) =>
     new Promise((resolve) => {
       const timeout = Math.max(1, deadline - Date.now());
-      execFile('git', [...args], { cwd, timeout, env: gitEnv() }, (error, stdout) => {
+      execFile('git', [...args], { cwd, timeout, env: gitEnv(), windowsHide: true }, (error, stdout) => {
         resolve({ code: error === null ? 0 : (error.code ?? null), stdout: stdout.trim(), message: error?.message ?? '' });
       });
     });

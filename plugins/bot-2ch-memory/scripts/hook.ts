@@ -1,14 +1,16 @@
-import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 import { saveSince } from './cursor.ts';
 import { parseHookInput, sessionMetaOf, toLastEvent, toPromptEvent, toToolEvents, type HookInput, type SpoolEvent } from './events.ts';
+import { spawnFlush } from './flush-spawn.ts';
 import { createMCPClient } from './mcp.ts';
+import { PROJECT_CACHE_MS } from './project-cache.ts';
 import { notRecordedNotice } from './recall.ts';
 import { isRecallSource, loadGate, type Gate } from './runtime.ts';
 import { recallFor, type RecallOutput } from './session-start.ts';
 import { appendEvent, appendMeta, createFileThreadCache } from './spool.ts';
+import { markTurnStart, takeTurnTools } from './transcript-cursor.ts';
 import type { Place } from './events.ts';
 
 type Recorded = Extract<Gate, { readonly kind: 'recorded' }>;
@@ -23,12 +25,10 @@ const HARD_STOP_MS = 4000;
 const SESSION_START_STOP_MS = 8000;
 // One deadline for a whole call: a refresh, a Portal session open and the tool call itself.
 const RECALL_TIMEOUT_MS = 3500;
-const FLUSH_CHILD = fileURLToPath(new URL('./flush-child.ts', import.meta.url));
 const LOGIN_SCRIPT = fileURLToPath(new URL('./login.ts', import.meta.url));
 const NOTHING: Output = { text: '', cursor: null };
 
 const exit = (): never => process.exit(0);
-const ignore = (): void => undefined;
 
 // Fail-open: nothing this hook meets may fail or hold up the agent, so every way out is exit 0.
 process.on('uncaughtException', exit);
@@ -65,12 +65,6 @@ const appendAll = async (gate: Recorded, sessionID: string, events: readonly Spo
   await appendAll(gate, sessionID, rest);
 };
 
-const spawnFlush = (input: HookInput): void => {
-  const child = spawn(process.execPath, [FLUSH_CHILD, input.session_id, input.cwd], { detached: true, stdio: 'ignore', env: process.env });
-  child.on('error', ignore);
-  child.unref();
-};
-
 const recall = async (gate: Recorded): Promise<Output> => {
   const client = createMCPClient(gate.config, { home: homedir(), dataDir: gate.dataDir, fetchFn: fetch, timeoutMS: RECALL_TIMEOUT_MS, now: Date.now });
   const recalled = await recallFor({
@@ -102,10 +96,20 @@ const sessionStart = async (gate: Gate, input: HookInput): Promise<Output> => {
   }
 };
 
+// Claude Code has no PostToolUse hook from this plugin; Codex keeps it, as its transcript holds tool calls as code.
+const transcriptOf = (gate: Recorded, input: HookInput): string | null => (gate.agent === 'claude-code' ? (input.transcript_path ?? null) : null);
+
+const turnTools = async (gate: Recorded, input: HookInput, place: Place): Promise<readonly SpoolEvent[]> => {
+  const transcript = transcriptOf(gate, input);
+  return transcript === null ? [] : takeTurnTools(gate.dataDir, input.session_id, transcript, place);
+};
+
 const record = async (gate: Recorded, input: HookInput): Promise<void> => {
   const place: Place = { root: gate.root, home: homedir() };
   switch (input.hook_event_name) {
     case 'UserPromptSubmit': {
+      const transcript = transcriptOf(gate, input);
+      if (transcript !== null) await markTurnStart(gate.dataDir, input.session_id, transcript);
       await appendAll(gate, input.session_id, [toPromptEvent(input, place) ?? []].flat());
       await appendMeta(gate.dataDir, gate.key, sessionMetaOf(input, gate.agent));
       return undefined;
@@ -114,9 +118,9 @@ const record = async (gate: Recorded, input: HookInput): Promise<void> => {
       return appendAll(gate, input.session_id, toToolEvents(input, place));
     case 'Stop': {
       // stop_hook_active is ignored: this hook never blocks a stop, so it cannot loop.
-      await appendAll(gate, input.session_id, [toLastEvent(input, place) ?? []].flat());
+      await appendAll(gate, input.session_id, [...(await turnTools(gate, input, place)), toLastEvent(input, place) ?? []].flat());
       await appendMeta(gate.dataDir, gate.key, sessionMetaOf(input, gate.agent));
-      spawnFlush(input);
+      spawnFlush(input.session_id, input.cwd);
       return undefined;
     }
     default:
@@ -125,7 +129,8 @@ const record = async (gate: Recorded, input: HookInput): Promise<void> => {
 };
 
 const handle = async (input: HookInput): Promise<Output> => {
-  const gate = await loadGate(process.env, homedir(), input.cwd);
+  // SessionStart asks git and refreshes the cache that the session's other events read.
+  const gate = await loadGate(process.env, homedir(), input.cwd, input.hook_event_name === 'SessionStart' ? 0 : PROJECT_CACHE_MS);
   if (input.hook_event_name === 'SessionStart') return sessionStart(gate, input);
   if (gate.kind === 'recorded') await record(gate, input);
   return NOTHING;

@@ -40,7 +40,17 @@ describe('parseHookInput', () => {
   });
 
   it('reads every optional string and leaves absent ones out', () => {
-    const full = { ...base, hook_event_name: 'PostToolUse', prompt: 'p', tool_name: 'Bash', tool_input: { command: 'ls' }, last_assistant_message: 'l', source: 's', model: 'm' };
+    const full = {
+      ...base,
+      hook_event_name: 'PostToolUse',
+      prompt: 'p',
+      tool_name: 'Bash',
+      tool_input: { command: 'ls' },
+      last_assistant_message: 'l',
+      source: 's',
+      model: 'm',
+      transcript_path: '/t/s.jsonl',
+    };
     expect(parseHookInput(JSON.stringify(full))).toStrictEqual(full);
     expect(parseHookInput(JSON.stringify({ ...base, hook_event_name: 'Stop' }))).toStrictEqual({ ...base, hook_event_name: 'Stop' });
   });

@@ -20,6 +20,7 @@ export type HookInput = {
   readonly last_assistant_message?: string;
   readonly source?: string;
   readonly model?: string;
+  readonly transcript_path?: string;
 };
 
 export type SpoolEvent =
@@ -118,6 +119,7 @@ export const parseHookInput = (raw: string): HookInput | null => {
     ...optional('last_assistant_message', str(fieldOf(value, 'last_assistant_message'))),
     ...optional('source', str(fieldOf(value, 'source'))),
     ...optional('model', str(fieldOf(value, 'model'))),
+    ...optional('transcript_path', str(fieldOf(value, 'transcript_path'))),
   };
 };
 

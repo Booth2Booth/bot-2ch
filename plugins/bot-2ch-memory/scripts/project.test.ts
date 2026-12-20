@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +6,12 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { gitTimeoutOf, readProject } from './project.ts';
+
+// A spy that still runs the real execFile, so readProject keeps asking a real git.
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, execFile: vi.fn<typeof actual.execFile>(actual.execFile) };
+});
 
 /** Generous deadline for cases that are not about the deadline: on a loaded machine one git start alone can exceed the 1.5 s default (issue #23). */
 const SLOW_GIT_MS = 15_000;
@@ -63,6 +69,18 @@ describe('readProject', () => {
     const sub = join(root, 'a', 'b');
     mkdirSync(sub, { recursive: true });
     expect(await readProject(sub, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: 'example.com/o/r', root, hasMarker: true } });
+  });
+
+  // The hook runs readProject on every event: on Windows each git must start without a console window.
+  it('starts every git with its console window hidden', async () => {
+    const root = tmp();
+    git(root, 'init', '-q');
+    git(root, 'remote', 'add', 'origin', 'git@example.com:o/r.git');
+    writeFileSync(join(root, '.bot2ch-memory'), '');
+    vi.mocked(execFile).mockClear();
+    await readProject(root, SLOW_GIT_MS);
+    const hidden = vi.mocked(execFile).mock.calls.map(([, , options]) => (options as { readonly windowsHide?: boolean } | undefined)?.windowsHide);
+    expect(hidden).toEqual([true, true, true]);
   });
 
   it('ignores a marker committed to the repository', async () => {

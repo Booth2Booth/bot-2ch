@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -192,6 +192,19 @@ describe('the hook end to end against a fake board', () => {
     expect(JSON.parse(readFileSync(join(dirs.data, 'mentions.json'), 'utf8'))).toEqual({ [TRIP]: 'cursor-1' });
   });
 
+  // Claude Code sends no PostToolUse: the Stop hook reads the turn's tool calls from the transcript.
+  it('takes the edits of a Claude Code turn from the transcript', async () => {
+    const transcript = join(dirs.data, 'transcript.jsonl');
+    writeFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'an earlier turn' } }] } })}\n`);
+    await runHook(event({ hook_event_name: 'UserPromptSubmit', prompt: 'transcript から読む依頼', transcript_path: transcript }), env());
+    appendFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: join(dirs.repo, 'src', 'read.ts') } }] } })}\n`);
+    await runHook(event({ hook_event_name: 'Stop', last_assistant_message: '読みました', transcript_path: transcript }), env());
+    expect(await waitFor(() => tripSaved() && noFlushInFlight(), Date.now() + SETTLE_MS)).toBe(true);
+    const body = String(board.fake.calls.find((call) => call.name === 'post')?.args['body']);
+    expect(body).toContain('`src/read.ts`');
+    expect(body).not.toContain('an earlier turn');
+  });
+
   it('labels the digest with the model an earlier event of the turn carried', async () => {
     const session = (body: object): string => JSON.stringify({ session_id: '9f3c2b1e-4d5a-4c7b-8e2f-1a2b3c4d5e6f', cwd: dirs.repo, ...body });
     await runHook(session({ hook_event_name: 'UserPromptSubmit', prompt: 'model を覚える依頼', model: 'model-a' }), env());
@@ -247,16 +260,21 @@ describe('the hook end to end through a fake Portal', () => {
 
     expect(await login()).toEqual({ ok: true, value: undefined });
     const after = 'ログイン後の依頼';
-    expect(await runHook(event({ hook_event_name: 'UserPromptSubmit', prompt: after }), portalEnv())).toEqual({ code: 0, stdout: '' });
+    const transcript = join(dirs.data, 'transcript.jsonl');
+    writeFileSync(transcript, '');
+    expect(await runHook(event({ hook_event_name: 'UserPromptSubmit', prompt: after, transcript_path: transcript }), portalEnv())).toEqual({ code: 0, stdout: '' });
     expect(spoolText()).toContain(after);
     expect(spoolText()).not.toContain(PORTAL_TOKEN);
-    expect(await runHook(event({ hook_event_name: 'Stop', last_assistant_message: 'はい' }), portalEnv())).toEqual({ code: 0, stdout: '' });
+    appendFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: join(dirs.repo, 'src', 'portal.ts') } }] } })}\n`);
+    expect(await runHook(event({ hook_event_name: 'Stop', last_assistant_message: 'はい', transcript_path: transcript }), portalEnv())).toEqual({ code: 0, stdout: '' });
     expect(await waitFor(() => tripSaved() && noFlushInFlight() && spoolNames().length === 0, Date.now() + SETTLE_MS)).toBe(true);
 
     expect(portal.fake.hits.filter((hit) => hit.method === 'tools/call').map((hit) => hit.name)).toContain('bot2ch_post');
     const bodies = board.fake.calls.filter((call) => ['post', 'create_thread'].includes(call.name)).map((call) => String(call.args['body']));
     expect(bodies.join('\n')).toContain(before);
     expect(bodies.join('\n')).toContain(after);
+    expect(bodies.join('\n')).toContain('`src/portal.ts`');
+    expect(bodies.join('\n')).not.toContain(PORTAL_TOKEN);
 
     const again = await runHook(event({ hook_event_name: 'SessionStart', source: 'startup' }), portalEnv());
     expect(again.code).toBe(0);

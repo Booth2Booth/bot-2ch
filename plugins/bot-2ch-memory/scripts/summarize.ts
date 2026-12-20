@@ -74,7 +74,7 @@ export const createCommandRunner = (): CommandRunner => {
   let children: readonly ChildProcess[] = [];
   const run: RunCommand = (cmd, args, { input, env, cwd, timeoutMS }) =>
     new Promise((resolve) => {
-      const child = execFile(cmd, [...args], { env, cwd, timeout: timeoutMS, maxBuffer: MAX_OUTPUT_BYTES, encoding: 'utf8' }, (error, stdout) => {
+      const child = execFile(cmd, [...args], { env, cwd, timeout: timeoutMS, maxBuffer: MAX_OUTPUT_BYTES, encoding: 'utf8', windowsHide: true }, (error, stdout) => {
         children = children.filter((running) => running !== child);
         resolve(error === null ? ok(stdout) : err(toRunError(error)));
       });
