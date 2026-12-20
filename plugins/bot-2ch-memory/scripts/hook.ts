@@ -5,7 +5,7 @@ import { saveSince } from './cursor.ts';
 import { parseHookInput, sessionMetaOf, toLastEvent, toPromptEvent, toToolEvents, type HookInput, type SpoolEvent } from './events.ts';
 import { spawnFlush } from './flush-spawn.ts';
 import { createMCPClient } from './mcp.ts';
-import { createNodeProcess, nodeFS } from './platform-node.ts';
+import { createNodeProcess, nodeFS, nodeRealPath } from './platform-node.ts';
 import { PROJECT_CACHE_MS } from './project-cache.ts';
 import { notRecordedNotice } from './recall.ts';
 import { isRecallSource, loadGate, type Gate } from './runtime.ts';
@@ -108,7 +108,7 @@ const turnTools = async (gate: Recorded, input: HookInput, place: Place): Promis
 };
 
 const record = async (gate: Recorded, input: HookInput): Promise<void> => {
-  const place: Place = { root: gate.root, home: homedir() };
+  const place: Place = { root: gate.root, home: homedir(), realPath: nodeRealPath };
   switch (input.hook_event_name) {
     case 'UserPromptSubmit': {
       const transcript = transcriptOf(gate, input);

@@ -5,7 +5,7 @@ import { detectAgent } from './config.ts';
 import { parseHookInput, sessionMetaOf, toLastEvent, toPromptEvent, toToolEvents, type HookInput, type Place } from './events.ts';
 import { dataDirOf, isRecallSource } from './runtime.ts';
 
-const PLACE: Place = { root: '/repo', home: '/home/u' };
+const PLACE: Place = { root: '/repo', home: '/home/u', realPath: (path) => path };
 
 const parsed = (payload: object): HookInput => {
   const input = parseHookInput(JSON.stringify(payload));

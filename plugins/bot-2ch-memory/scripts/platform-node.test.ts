@@ -1,11 +1,11 @@
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createNodePlatform, createNodeProcess, nodeFS } from './platform-node.ts';
+import { createNodePlatform, createNodeProcess, nodeFS, nodeRealPath } from './platform-node.ts';
 import { err, ok } from './result.ts';
 
 // A spy that still runs the real execFile, so the runner keeps starting real processes.
@@ -116,6 +116,17 @@ describe('nodeFS', () => {
     } finally {
       rmSync(made, { recursive: true, force: true });
     }
+  });
+});
+
+describe('nodeRealPath', () => {
+  it('follows a symlink, keeps a new file under its real parent, and keeps a path with no real parent as written', () => {
+    const real = realpathSync(dir);
+    writeFileSync(join(real, 'a.ts'), '');
+    symlinkSync(join(real, 'a.ts'), join(real, 'link.ts'));
+    expect(nodeRealPath(join(real, 'link.ts'))).toBe(join(real, 'a.ts'));
+    expect(nodeRealPath(join(dir, 'new.ts'))).toBe(join(real, 'new.ts'));
+    expect(nodeRealPath(join(dir, 'missing', 'new.ts'))).toBe(join(dir, 'missing', 'new.ts'));
   });
 });
 

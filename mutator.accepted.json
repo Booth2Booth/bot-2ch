@@ -95,6 +95,10 @@
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of RESOURCE_UUID / CUSTOM_DOMAIN is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/deployment-values.ts:55:52 '' -> 'Stryker was here!'"
   },
+  "14m6hxfz1s2": {
+    "reason": "equivalent: the replacement holds no separator, so it only lengthens the last segment, which dirName cuts off at the last separator anyway ('/a/b/' and '/a/bStryker was here!' both give '/a'; a bare name stays '.')",
+    "where": "plugins/bot-2ch-memory/scripts/path.ts:14:42 '' -> 'Stryker was here!'"
+  },
   "14q4mjjues8": {
     "reason": "equivalent: a dropped label of the grouped unsupported/needsInstall/denied case falls to the never-default, which returns the probe result itself, the same { kind } object the case builds",
     "where": "apps/web/src/features/push/machine.ts:50:10 'needsInstall' -> ''"
@@ -110,10 +114,6 @@
   "154nuqerl0h": {
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
     "where": "plugins/bot-2ch-memory/scripts/oauth-callback.ts:54:88 { kind: 'listen', message: '127.0.0.1: no port' } -> {}"
-  },
-  "15lbwm9x67d": {
-    "reason": "equivalent: execFile always pipes stdin (no stdio option is passed), so child.stdin is never null and ?. never short-circuits",
-    "where": "plugins/bot-2ch-memory/scripts/platform-node.ts:61:18 ?. -> ."
   },
   "160bzc5jbz4": {
     "reason": "equivalent: only tool errors have a code; for http/network/protocol errors code is undefined and is never BOARD_EXISTS",
@@ -475,10 +475,6 @@
     "reason": "never-default: PostBody and PostState come from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
     "where": "apps/web/src/features/thread/cache.ts:27:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
   },
-  "1lzqi1mess7": {
-    "reason": "equivalent below 512 MiB: for a message under 2^29 bytes bits < 2^32, so bits / 2^32 floors to 0 and bits * 2^32 is a multiple of 2^32, which setUint32 also writes as 0; inputs are capped far below that (spool lines, 4 MiB mod reads) and a test would have to hash 512 MiB",
-    "where": "plugins/bot-2ch-memory/scripts/sha256.ts:23:41 bits / 0x1_0000_0000 -> bits * 0x1_0000_0000"
-  },
   "1m46pmkt75e": {
     "reason": "equivalent: only the terminating life has a timer; for running life.timer is undefined, so no scheduleTeardown is produced either way",
     "where": "packages/domain/src/thread-stream.ts:575:7 state.life.kind === 'terminating' -> true"
@@ -634,6 +630,10 @@
   "1tr00j34bkp": {
     "reason": "never-default: decision is built only by decideAccess (pure, internal); not reachable from public input",
     "where": "apps/web/src/server/middleware/access-auth.ts:45:14 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
+  },
+  "1u3ug3kv16r": {
+    "reason": "equivalent: the fallback only has to be a non-absolute string; within returns null for any base that is not absolute, so '' and 'Stryker was here!' both leave inHome null",
+    "where": "plugins/bot-2ch-memory/scripts/events.ts:84:50 '' -> 'Stryker was here!'"
   },
   "1u7sv4fw4a1": {
     "reason": "equivalent: dropped/browserDropped answer only through truthiness, so an emptied catch (undefined) reads as false, and a missing await returns the promise from the async function, which adopts it",
@@ -899,10 +899,6 @@
     "reason": "equivalent: with no storage, storage.getItem/setItem/removeItem throws a TypeError inside the same try, whose catch gives the same answer (not off / nothing written)",
     "where": "apps/web/src/features/push/browser.ts:53:21 ?. -> ."
   },
-  "272j31821mg": {
-    "reason": "equivalent: execFile always pipes stdin (no stdio option is passed), so child.stdin is never null and ?. never short-circuits",
-    "where": "plugins/bot-2ch-memory/scripts/platform-node.ts:62:18 ?. -> ."
-  },
   "276y34blnwg": {
     "reason": "equivalent: a blank line fails JSON.parse, so lineEvents gives [] for it; the filter only skips that parse",
     "where": "plugins/bot-2ch-memory/scripts/transcript.ts:61:18 chunk .subarray(0, length) .toString('utf8') .split('\\n') .… -> chunk .subarray(0, length) .toString('utf8') .split('\\n')"
@@ -1098,6 +1094,10 @@
   "2kdv5f9s6t": {
     "reason": "equivalent: window is a HotWindow (validated by hotWindowSchema in validateHotSearch) and HOT_WINDOW_LABELS lists every window (format-rate.test.ts), so find never misses; the ?. / '' fallback only satisfies the array type",
     "where": "apps/web/src/features/hot/hot-search.ts:38:120 ?. -> ."
+  },
+  "2my19opp48": {
+    "reason": "equivalent: sameSegment is only called for i < outer.length after inner.length > outer.length is checked, so inner[i] is never undefined and ?. never short-circuits",
+    "where": "plugins/bot-2ch-memory/scripts/path.ts:31:148 ?. -> ."
   },
   "2q35rqgs68": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -1762,10 +1762,6 @@
   "xof3p1ycn7": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/files/headers.ts:13:14 { const _exhaustive: never = attachment; return _exhaustive… -> {}"
-  },
-  "xqw300gxsd": {
-    "reason": "equivalent: a failed read carries no value, TextDecoder.decode(undefined) is '' and the parser reads '' as the empty value it returns for a missing file (config file: {})",
-    "where": "plugins/bot-2ch-memory/scripts/runtime.ts:39:10 read.ok -> true"
   },
   "xrc1mqy5i7": {
     "reason": "equivalent: issuedJump returns the jump unchanged for 'idle' and 'started', and the never-default returns its value too, so dropping either case label gives the same jump",

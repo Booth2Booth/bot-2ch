@@ -1,6 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { dirname, join } from 'node:path';
-
+import { dirName, joinPath } from './path.ts';
 import type { PlatformFS } from './platform.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
 import { configDir } from './runtime.ts';
@@ -25,7 +23,7 @@ export const EXPIRY_MARGIN_MS = 60_000;
 const FILE_MODE = 0o600;
 const DIR_MODE = 0o700;
 
-export const authFileOf = (home: string): string => join(configDir(home), 'auth', 'portal.json');
+export const authFileOf = (home: string): string => joinPath(configDir(home), 'auth', 'portal.json');
 
 const stringField = (value: unknown, key: string): string | null => {
   const field = fieldOf(value, key);
@@ -79,9 +77,9 @@ const storeError =
 // A new file renamed over the old one: a reader never sees half a file, and the mode is always the private one.
 // mkdir leaves an existing dir alone, so chmod; a failed write or rename must not leave a token copy behind.
 const persist = async (fs: PlatformFS, file: string, body: string): Promise<void> => {
-  const temp = join(dirname(file), `.portal-${randomUUID()}.tmp`);
-  await fs.mkdir(dirname(file), { mode: DIR_MODE });
-  await fs.chmod(dirname(file), DIR_MODE);
+  const temp = joinPath(dirName(file), `.portal-${crypto.randomUUID()}.tmp`);
+  await fs.mkdir(dirName(file), { mode: DIR_MODE });
+  await fs.chmod(dirName(file), DIR_MODE);
   try {
     await fs.write(temp, body, { mode: FILE_MODE });
     await fs.rename(temp, file);

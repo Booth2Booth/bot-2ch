@@ -1,10 +1,11 @@
 import { execFile, type ChildProcess, type ExecFileException } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { appendFile, chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, truncate, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import type { Platform, PlatformFS, RunError, RunInit, RunOutput, RunProcess } from './platform.ts';
-import { err, ok, type Result } from './result.ts';
+import { err, fromThrowable, ok, type Result } from './result.ts';
 
 export const nodeFS: PlatformFS = {
   read: async (path) => new Uint8Array(await readFile(path)),
@@ -28,6 +29,14 @@ export const nodeFS: PlatformFS = {
     const seconds = mtimeMs / 1000;
     await utimes(path, seconds, seconds);
   },
+};
+
+/** The file a path names with every symlink followed; a new file has only a real parent; else the path as written. */
+export const nodeRealPath = (path: string): string => {
+  const real = fromThrowable(() => realpathSync(path), String);
+  if (real.ok) return real.value;
+  const parent = fromThrowable(() => realpathSync(dirname(path)), String);
+  return parent.ok ? join(parent.value, basename(path)) : path;
 };
 
 const MAX_OUTPUT_BYTES = 1024 * 1024;

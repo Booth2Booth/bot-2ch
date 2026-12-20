@@ -15,3 +15,13 @@ export const toIOError = (e: unknown): IOError => {
 
 /** The first 16 hex digits of the text's sha256: short names for files and idempotency keys. */
 export const sha16 = (text: string): string => toHex(sha256(text)).slice(0, 16);
+
+/** RFC 4648 §5 without padding, through btoa, which Node and a mod both have. */
+export const base64url = (bytes: Uint8Array): string =>
+  btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replaceAll('=', '');
+
+/** base64url of byteLength bytes from the Web Crypto CSPRNG, which Node and a mod both have. */
+export const randomToken = (byteLength: number): string => base64url(crypto.getRandomValues(new Uint8Array(byteLength)));

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Place } from './events.ts';
 import { MAX_READ_BYTES, readToolEventsSince } from './transcript.ts';
 
-const PLACE: Place = { root: '/repo', home: '/home/u' };
+const PLACE: Place = { root: '/repo', home: '/home/u', realPath: (path) => path };
 
 const dirs: string[] = [];
 afterEach(() => {

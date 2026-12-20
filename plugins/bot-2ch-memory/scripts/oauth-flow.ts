@@ -1,9 +1,8 @@
-import { createHash, randomBytes } from 'node:crypto';
-
 import type { PortalAuth } from './oauth-store.ts';
 import type { HttpFetch, HttpReply, HttpRequest } from './platform.ts';
 import { err, fromPromise, fromThrowable, ok, type Result } from './result.ts';
-import { fieldOf } from './values.ts';
+import { sha256 } from './sha256.ts';
+import { base64url, fieldOf, randomToken } from './values.ts';
 
 /** Messages hold URLs, statuses and fetch's own error text only: never a request or response body. */
 export type OAuthError =
@@ -154,8 +153,8 @@ export const registerClient = async (registrationEndpoint: string, redirectURI: 
 };
 
 export const createPKCEPair = (): { readonly verifier: string; readonly challenge: string } => {
-  const verifier = randomBytes(32).toString('base64url');
-  return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') };
+  const verifier = randomToken(32);
+  return { verifier, challenge: base64url(sha256(verifier)) };
 };
 
 export const authorizationURL = (d: Discovery, p: { clientID: string; redirectURI: string; state: string; challenge: string; resource: string }): URL => {

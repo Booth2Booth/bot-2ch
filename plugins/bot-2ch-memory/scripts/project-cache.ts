@@ -1,6 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
-
+import { joinPath } from './path.ts';
 import type { PlatformFS } from './platform.ts';
 import type { Project, ProjectError } from './project.ts';
 import { fromPromise, fromThrowable, type Result } from './result.ts';
@@ -17,7 +15,7 @@ type Entries = Readonly<Record<string, Entry>>;
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 
-const cacheFile = (dataDir: string): string => join(dataDir, 'projects.json');
+const cacheFile = (dataDir: string): string => joinPath(dataDir, 'projects.json');
 
 const toEntry = (value: unknown): Entry | null => {
   const at = fieldOf(value, 'at');
@@ -40,7 +38,7 @@ const readEntries = async (fs: PlatformFS, dataDir: string): Promise<Entries> =>
 
 // Renamed over the old file: hooks of parallel tool calls never read half of one.
 const persist = async (fs: PlatformFS, dataDir: string, entries: Entries): Promise<void> => {
-  const temp = join(dataDir, `.projects-${randomUUID()}.tmp`);
+  const temp = joinPath(dataDir, `.projects-${crypto.randomUUID()}.tmp`);
   await fs.mkdir(dataDir, { mode: DIR_MODE });
   await fs.write(temp, JSON.stringify(entries), { mode: FILE_MODE });
   await fs.rename(temp, cacheFile(dataDir));

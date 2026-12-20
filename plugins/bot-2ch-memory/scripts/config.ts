@@ -1,4 +1,4 @@
-import { basename } from 'node:path';
+import { baseName } from './path.ts';
 
 export type Agent = 'claude-code' | 'codex';
 
@@ -71,7 +71,7 @@ const parseRemote = (remoteURL: string): string | null => {
   return host === undefined || path === undefined || path === '' ? null : `${host.toLowerCase()}/${path}`;
 };
 
-export const projectKey = (remoteURL: string | null, rootDir: string): string => (remoteURL === null ? null : parseRemote(remoteURL)) ?? basename(rootDir);
+export const projectKey = (remoteURL: string | null, rootDir: string): string => (remoteURL === null ? null : parseRemote(remoteURL)) ?? baseName(rootDir);
 
 const escapeRegExp = (text: string): string => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
 

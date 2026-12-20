@@ -88,6 +88,8 @@ Codex        .codex-plugin/plugin.json → hooks/codex.json           今のま�
      - `claude plugin validate`: `hooks.json` に `description` と `modules` を並べても通る（exit 0。hooks の一覧に `./mod.ts` の `turn.complete` が出る）: **go**
      - 2.1.325 は mod（`modules`）を読み込む。ただし型（`claude-code.d.ts`）に `$.fs.rename`・`$.fs.remove`・`$.process.hookEnv`・`$.session.waitUntil` が無い。spike で呼ぶと validate が TS2339 を出し、`--strict` で exit 1。ある: `$.fs.read/write/list/exists/stat`（`stat` は `{ resolve: true }` で `realPath`）・`$.process.run/spawn`・`$.session.id/cwd/root/repo/model`・`$.env.get/set`・`$.clock.now/sleep/after/every`・`$.http.fetch`・`$.model.complete`・`$.tool.register`。型だけの確かめで、実機では動かしていない
      - したがって Mac の 2.1.325 では、タスク 4 以降の mod（claim の rename・data dir の hookEnv・flush の waitUntil）が動かない。タスク 1〜3（Node 側の port と依存外し）は進められる。タスク 9・11 を Mac で確かめる前に Claude Code を上げる（user が行う）。README の必要な version は 2.1.353 以上（それより前で足りるかは確かめていない）
+     - **追記（同じ日、Mac の Claude Code を 2.1.353 に上げたあと）**: 同じ spike で `$.fs.rename`・`$.fs.remove`・`$.process.hookEnv`・`$.session.waitUntil` は validate を通る（TS2339 が出ない）。`description` と `modules` の同居も通る（exit 0）。上の 2.1.325 の結果は履歴として残す。Mac でもタスク 9・11 を確かめられる。README の必要な version は 2.1.353 以上のまま
+     - 2.1.353 の `HttpInit` は `redirect` と `timeoutMs` を受ける（validate が excess property を出さない）。`signal` は無い（TS2353）。`redirect: 'manual'` が実際に守られるかは、307 を返す token endpoint で確かめる（タスク 4 の前、Mac でも Windows でもよい）
      - mod の環境の global: `crypto.randomUUID`・`crypto.getRandomValues`・`crypto.subtle`・`AbortSignal.timeout`・`TextEncoder`・`TextDecoder`・`URL`・`URLSearchParams`・`atob`・`btoa` はある。`fetch`・`Response`・`Headers`・`Buffer`・`process` は無い
    - **oauth が入った main で（Mac、コードを読んで）: 条件付きの go**
      - token のファイルは `~/.config/bot-2ch/auth/portal.json`（`authFileOf(home)`）。data dir の外にあるが、`$.fs.read` は絶対パスを読めるので読める。home は `HOME ?? USERPROFILE`
@@ -112,6 +114,10 @@ Codex        .codex-plugin/plugin.json → hooks/codex.json           今のま�
 3. mod から読めるファイルに `node:*` が無いことを固定する
    - Red（`mod-imports.test.ts`）: mod.ts から import を辿り、`node:` を import するファイルが無い（最初は mod.ts が無いので、core の一覧で書く）
    - Green: events.ts の `node:fs`・`node:path` など、core に残っている Node 依存を外す（path は `/` と `\` を扱う小さな関数にする）
+   - **やったこと（Mac、2026-12-21）**: core は `mod-imports.test.ts` の `CORE` に並べた 28 ファイル（transcript・transcript-cursor・hook・flush-child・flush-spawn・login 系・oauth-callback・open-browser・platform-node は外）。テストは import を辿り、(1) core の外に届かない、(2) `node:*` も package も import しない、(3) `process.`・`Buffer`・`require(`・`__dirname` を使わない、を確かめる。`import type` だけの宣言は辿らない
+   - path は `path.ts`（`joinPath`・`baseName`・`dirName`・`isAbsolutePath`・`within`）。`/` と `\` を読み、`/` で書く。`within` は `.`・`..` を畳み、drive letter の大小を揃える。板に出す edit の相対パスは、Windows でも `src/wired.ts` のように `/` になる（Windows で落ちていた events・hook.e2e のテストもこれで通るはず）
+   - `randomUUID` は global の `crypto.randomUUID()`、`randomBytes` は `values.ts` の `randomToken`（`crypto.getRandomValues` + `base64url`。`btoa` を使う）、PKCE の challenge は `base64url(sha256(verifier))`。これで `oauth-flow` を login と refresh に分けなくても core に入る
+   - `displayPath` の symlink の解決（`realpathSync`）は `Place.realPath` で受ける。Node 版は `platform-node.ts` の `nodeRealPath`。mod には同期の realpath が無いので、タスク 6 で `$.fs.stat(path, { resolve: true })` の `realPath` を先に引いてから渡す
 4. `platform-mod.ts`: `$` から `Platform` を作る
    - `ModHost` 型（`$.fs`・`$.http`・`$.process`・`$.clock`・`$.env`・`$.session` の使う部分だけ）を自前で書く
    - Red: 偽の `ModHost` を渡し、read・write・rename・fetch・run がそれぞれの `$` の呼び出しに写る。`$.fs.read` が無いファイルで reject したら、Node 版と同じエラーの形になる

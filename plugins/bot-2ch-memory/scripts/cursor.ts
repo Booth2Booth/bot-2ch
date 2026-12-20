@@ -1,6 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
-
+import { joinPath } from './path.ts';
 import type { PlatformFS } from './platform.ts';
 import { fromPromise, type Result } from './result.ts';
 
@@ -10,7 +8,7 @@ type Cursors = Readonly<Record<string, string>>;
 
 const DIR_MODE = 0o700;
 
-const cursorFile = (dataDir: string): string => join(dataDir, 'mentions.json');
+const cursorFile = (dataDir: string): string => joinPath(dataDir, 'mentions.json');
 
 const toIOError = (e: unknown): CursorError => ({ kind: 'io', message: String(e) });
 
@@ -35,7 +33,7 @@ export const readSince = async (fs: PlatformFS, dataDir: string, trip: string): 
 };
 
 const write = async (fs: PlatformFS, dataDir: string, cursors: Cursors): Promise<void> => {
-  const temp = join(dataDir, `.mentions-${randomUUID()}.tmp`);
+  const temp = joinPath(dataDir, `.mentions-${crypto.randomUUID()}.tmp`);
   await fs.mkdir(dataDir, { mode: DIR_MODE });
   await fs.write(temp, JSON.stringify(cursors));
   await fs.rename(temp, cursorFile(dataDir));

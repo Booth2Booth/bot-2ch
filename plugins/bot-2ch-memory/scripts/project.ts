@@ -1,6 +1,5 @@
-import { join } from 'node:path';
-
 import { projectKey } from './config.ts';
+import { joinPath } from './path.ts';
 import type { PlatformFS, RunError, RunOutput, RunProcess } from './platform.ts';
 import { err, fromPromise, ok } from './result.ts';
 import type { Result } from './result.ts';
@@ -59,7 +58,7 @@ const isUntracked = async (runGit: RunGit, root: string): Promise<Result<boolean
 
 // Outside git (an unpacked archive, or a repository git refuses to read) nothing says the file is the user's own.
 const hasOwnMarker = async (io: ProjectIO, runGit: RunGit, root: string, inGit: boolean): Promise<Result<boolean, ProjectError>> => {
-  if (!inGit || !(await exists(io.fs, join(root, MARKER)))) return ok(false);
+  if (!inGit || !(await exists(io.fs, joinPath(root, MARKER)))) return ok(false);
   return isUntracked(runGit, root);
 };
 

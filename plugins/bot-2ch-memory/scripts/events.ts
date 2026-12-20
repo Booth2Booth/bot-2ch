@@ -1,14 +1,15 @@
-import { realpathSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
-
 import type { Agent } from './config.ts';
 import type { SessionMeta } from './digest.ts';
+import { baseName, isAbsolutePath, within } from './path.ts';
 import { redact } from './redact.ts';
 import { fromThrowable } from './result.ts';
 import { fieldOf } from './values.ts';
 
-/** Where the session runs: the git root that edit paths are made relative to, and the home directory written as ~. */
-export type Place = { readonly root: string; readonly home: string };
+/**
+ * Where the session runs: the git root that edit paths are made relative to, and the home directory written as ~.
+ * realPath follows symlinks (a path the agent wrote through one still names a file under the real root git reported).
+ */
+export type Place = { readonly root: string; readonly home: string; readonly realPath: (path: string) => string };
 
 export type HookInput = {
   readonly hook_event_name: string;
@@ -75,27 +76,13 @@ export const tildeHome = (text: string, home: string): string => {
 
 const redactedHead = (text: string, limit: number, place: Place): string => truncate(redact(capForRedaction(tildeHome(text, place.home), limit)), limit);
 
-const within = (base: string, path: string): string | null => {
-  const rel = relative(base, path);
-  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel) ? rel : null;
-};
-
-// A path the agent wrote through a symlink still names a file under the real root git reported; a new file has only a real parent.
-const realPath = (path: string): string => {
-  const real = fromThrowable(() => realpathSync(path), String);
-  if (real.ok) return real.value;
-  const parent = fromThrowable(() => realpathSync(dirname(path)), String);
-  return parent.ok ? join(parent.value, basename(path)) : path;
-};
-
 /** An edit path as the board shows it: relative to the root, ~/… under home, else only its name. */
 export const displayPath = (path: string, place: Place): string => {
-  if (!isAbsolute(path)) return path;
-  const inRoot = within(place.root, path) ?? within(place.root, realPath(path));
+  if (!isAbsolutePath(path)) return path;
+  const inRoot = within(place.root, path) ?? within(place.root, place.realPath(path));
   if (inRoot !== null) return inRoot;
-  const home = homeDirOf(place.home);
-  const inHome = home === null ? null : within(home, path);
-  return inHome === null ? `…/${basename(path)}` : `~/${inHome}`;
+  const inHome = within(homeDirOf(place.home) ?? '', path);
+  return inHome === null ? `…/${baseName(path)}` : `~/${inHome}`;
 };
 
 export const parseHookInput = (raw: string): HookInput | null => {

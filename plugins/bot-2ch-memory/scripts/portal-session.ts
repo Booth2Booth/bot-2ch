@@ -1,7 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
-
 import { readMessage, toNetworkError, type ToolError } from './mcp.ts';
+import { joinPath } from './path.ts';
 import type { HttpFetch, HttpReply, PlatformFS } from './platform.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
 import { fieldOf, toIOError } from './values.ts';
@@ -29,7 +27,7 @@ const parseSessionID = (text: string, portalURL: string, clientID: string): stri
 
 // A unique temp renamed over the file: a reader never sees half of it.
 const persist = async (fs: PlatformFS, dataDir: string, file: string, body: string): Promise<void> => {
-  const temp = join(dataDir, `.portal-session-${randomUUID()}.tmp`);
+  const temp = joinPath(dataDir, `.portal-session-${crypto.randomUUID()}.tmp`);
   await fs.mkdir(dataDir);
   try {
     await fs.write(temp, body);
@@ -42,7 +40,7 @@ const persist = async (fs: PlatformFS, dataDir: string, file: string, body: stri
 
 /** Each login registers a new client, so a session saved under another clientID (or while logged out) is not loaded. */
 export const createFileSessionStore = (fs: PlatformFS, dataDir: string, portalURL: string, clientIDOf: () => Promise<string | null>): SessionStore => {
-  const file = join(dataDir, SESSION_FILE);
+  const file = joinPath(dataDir, SESSION_FILE);
   return {
     load: async () => {
       const clientID = await clientIDOf();

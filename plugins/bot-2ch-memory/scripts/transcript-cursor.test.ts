@@ -10,7 +10,7 @@ import type { Place } from './events.ts';
 import { markTurnStart, takeTurnTools } from './transcript-cursor.ts';
 import { MAX_READ_BYTES } from './transcript.ts';
 
-const PLACE: Place = { root: '/repo', home: '/home/u' };
+const PLACE: Place = { root: '/repo', home: '/home/u', realPath: (path) => path };
 
 const toolUse = (command: string): string => `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command } }] } })}\n`;
 

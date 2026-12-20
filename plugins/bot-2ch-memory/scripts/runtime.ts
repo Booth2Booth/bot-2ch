@@ -1,6 +1,5 @@
-import { join } from 'node:path';
-
 import { detectAgent, isRecorded, resolveConfig, type Agent, type MemoryConfig } from './config.ts';
+import { joinPath } from './path.ts';
 import type { PlatformFS } from './platform.ts';
 import { readProjectCached } from './project-cache.ts';
 import { gitTimeoutOf, readProject, type ProjectIO } from './project.ts';
@@ -19,11 +18,11 @@ const OFF: Gate = { kind: 'off' };
 
 const nonEmpty = (value: string | undefined): string | undefined => (value === '' ? undefined : value);
 
-export const configDir = (home: string): string => join(home, '.config', 'bot-2ch');
+export const configDir = (home: string): string => joinPath(home, '.config', 'bot-2ch');
 
-export const dataDirOf = (env: Env, home: string): string => nonEmpty(env['CLAUDE_PLUGIN_DATA']) ?? nonEmpty(env['PLUGIN_DATA']) ?? join(configDir(home), 'data');
+export const dataDirOf = (env: Env, home: string): string => nonEmpty(env['CLAUDE_PLUGIN_DATA']) ?? nonEmpty(env['PLUGIN_DATA']) ?? joinPath(configDir(home), 'data');
 
-export const configFileOf = (home: string): string => join(configDir(home), 'memory.json');
+export const configFileOf = (home: string): string => joinPath(configDir(home), 'memory.json');
 
 /** A broken file configures nothing; resolveConfig reads anything that is not an object as {}. */
 export const parseConfigFile = (text: string): unknown => {
