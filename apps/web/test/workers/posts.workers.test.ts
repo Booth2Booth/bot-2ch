@@ -4,7 +4,7 @@ import { ATTACHMENT_TTL_MS } from '@bot-2ch/domain/limits';
 import type { AttachmentID, IdempotencyKey, PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { err, ok } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { NewPost, PostRepository, ThreadRepository } from '../../src/server/repositories/ports';
+import type { NewPost, PostRecord, PostRepository, ThreadRepository } from '../../src/server/repositories/ports';
 import { createPostRepository } from '../../src/server/repositories/posts';
 import { createThreadRepository } from '../../src/server/repositories/threads';
 import { ALICE, BOB, NOW, OTHER_THREAD, resetDB, SLUG, seedAttachment, seedBoard, seedThread, THREAD } from './seed';
@@ -187,6 +187,17 @@ describe('full text index of ui fences', () => {
 
     expect(await env.DB.prepare('SELECT text_chars, search_text FROM posts').first()).toEqual({ text_chars: 3, search_text: 'abc' });
     expect((await posts.require(THREAD, no(1))).map((record) => (record.state.kind === 'visible' ? record.state.textChars : undefined))).toEqual(ok(3));
+  });
+
+  it('reads text_chars = 0 (a row written before the code that fills it) as body_chars', async () => {
+    await seedThread(THREAD);
+    await posts.append(THREAD, newPost({ bodyChars: 7, textChars: 3 }));
+    await posts.append(THREAD, newPost({ bodyChars: 9, textChars: 4 }));
+    await env.DB.prepare('UPDATE posts SET text_chars = 0').run();
+    const textChars = (record: PostRecord) => (record.state.kind === 'visible' ? record.state.textChars : undefined);
+
+    expect((await posts.require(THREAD, no(1))).map(textChars)).toEqual(ok(7));
+    expect((await posts.range(THREAD, { from: 1, to: 2, limit: 10, fromEnd: false, order: 'asc' })).map((records) => records.map(textChars))).toEqual(ok([7, 9]));
   });
 });
 

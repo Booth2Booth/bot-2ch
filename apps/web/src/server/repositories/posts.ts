@@ -185,6 +185,10 @@ const POST_COLUMNS = 'thread_id, no, author_name, author_trip, body_inline, body
 
 const storedBody = (row: PostRow): StoredBody => (row.body_r2_key === null ? { kind: 'inline', text: row.body_inline ?? '' } : { kind: 'r2', key: row.body_r2_key });
 
+// Migration 0011 fills text_chars with 0 for rows written before the code that computes it. A valid body has at
+// least 1 character, so 0 means "not computed": fall back to the length of the markdown.
+const textCharsOf = (row: PostRow): number => (row.text_chars === 0 ? row.body_chars : row.text_chars);
+
 const toPostRecord = (row: PostRow, attachments: readonly AttachmentRecord[], replyTo: readonly PostNo[]): PostRecord => {
   const common = { threadID: row.thread_id as ThreadID, no: row.no as PostNo, createdAt: row.created_at };
   if (row.deleted_at !== null) return { ...common, state: { kind: 'deleted', deletedAt: row.deleted_at, reason: row.deleted_reason ?? '' } };
@@ -196,7 +200,7 @@ const toPostRecord = (row: PostRow, attachments: readonly AttachmentRecord[], re
       author,
       body: storedBody(row),
       bodyChars: row.body_chars,
-      textChars: row.text_chars,
+      textChars: textCharsOf(row),
       excerpt: row.excerpt,
       attachments: attachments.flatMap((record) => (record.attachment === undefined ? [] : [record.attachment])),
       replyTo,
