@@ -91,6 +91,13 @@ describe('readCheckout', () => {
     expect(await readCheckout(tmp(), SLOW_GIT_MS)).toBeNull();
   });
 
+  it('reads the branch of a linked worktree, not the main checkout', async () => {
+    const { root, first } = repo();
+    const tree = join(tmp(), 'tree');
+    git(root, 'worktree', 'add', '-q', '-b', 'feat/x', tree);
+    expect(await readCheckout(tree, SLOW_GIT_MS)).toEqual({ branch: 'feat/x', sha: first });
+  });
+
   it('has no checkout when no time is left, and runs no git', async () => {
     const { root } = repo();
     vi.mocked(execFile).mockClear();
@@ -131,14 +138,20 @@ describe('readCheckout', () => {
 
     it('has no checkout when git dies while reading the branch', async () => {
       const { root } = repo();
-      fakeGit('  branch) kill -9 $$ ;;');
+      fakeGit('  symbolic-ref) kill -9 $$ ;;');
       expect(await readCheckout(root, SLOW_GIT_MS)).toBeNull();
     });
 
     it('reads a branch git will not name as a detached HEAD', async () => {
       const { root, first } = repo();
-      fakeGit('  branch) exit 129 ;;');
+      fakeGit('  symbolic-ref) exit 1 ;;');
       expect(await readCheckout(root, SLOW_GIT_MS)).toEqual({ branch: null, sha: first });
+    });
+
+    it('reads the branch on a git older than 2.22, which has no branch --show-current', async () => {
+      const { root, first } = repo();
+      fakeGit('  branch) exit 129 ;;');
+      expect(await readCheckout(root, SLOW_GIT_MS)).toEqual({ branch: 'main', sha: first });
     });
   });
 });
@@ -174,6 +187,17 @@ describe('readView', () => {
     const calls = loggingGit();
     await readView(root, [on('feat/open', open), on('feat/open', open), on('main', first), on('feat/gone', first), on(null, first)], SLOW_GIT_MS);
     expect(calls()).toEqual(['for-each-ref --format=%(HEAD)%(refname:short) refs/heads', `merge-base --is-ancestor ${open} HEAD`]);
+  });
+
+  it('scopes a linked worktree to its own branch', async () => {
+    const { root, first } = repo();
+    const tree = join(tmp(), 'tree');
+    git(root, 'worktree', 'add', '-q', '-b', 'feat/x', tree);
+    const later = commit(root, 'later');
+    const checkouts = [on('main', later), on('feat/x', first)];
+    const view = await readView(tree, checkouts, SLOW_GIT_MS);
+    expect(view).toMatchObject({ kind: 'scoped', current: 'feat/x' });
+    expect(visible(view, checkouts)).toEqual([false, true]);
   });
 
   it('shows everything on a detached HEAD', async () => {

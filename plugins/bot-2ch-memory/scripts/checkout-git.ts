@@ -12,7 +12,8 @@ export const readCheckout = async (cwd: string, timeoutMS: number): Promise<Chec
   const runGit = makeRunGit(Date.now() + timeoutMS);
   const head = await runGit(cwd, ['rev-parse', '--short', 'HEAD']);
   if (head.code !== 0 || !isSHA(head.stdout)) return null;
-  const branch = gitOutput(await runGit(cwd, ['branch', '--show-current']));
+  // Exit 1 is a detached HEAD; unlike branch --show-current, it works before git 2.22.
+  const branch = gitOutput(await runGit(cwd, ['symbolic-ref', '-q', '--short', 'HEAD']));
   return branch.ok ? { branch: branch.value, sha: head.stdout } : null;
 };
 
