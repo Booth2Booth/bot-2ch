@@ -17,7 +17,7 @@ Codex        .codex-plugin/plugin.json → hooks/codex.json   4 イベント（P
 - Codex は `.codex-plugin/plugin.json` があればそれだけを読む。その `hooks` は `hooks/hooks.json` を**置き換える**（codex-rs `load_plugin_hooks`、developers.openai.com/codex/plugins/build）。Claude Code は `.codex-plugin/` を読まず、`hooks/hooks.json` を必ず読む（plugins-reference）。`.claude-plugin/plugin.json` に `hooks` を書かない。書くと、`.codex-plugin/` が無い古い Codex がそれを読む
 - `.codex-plugin/plugin.json` の name・version・description は `.claude-plugin/plugin.json` と一致させる（テストで固定する）
 - transcript の形式は Claude Code も Codex も保証していない。読むのは `type: "assistant"` の行の `message.content[]` にある `tool_use` だけにする。`api-request-blob` などの重複した行は読まない。読めない行は飛ばす（fail-open）。最後の行が改行で終わっていなければ、その手前で cursor を止める（書きかけの行）
-- 1 回の Stop で読むのは 2 MiB まで。残りは次の Stop で読む。2 MiB を超える 1 行は読み飛ばす（cursor が止まり続けないように）
+- 1 回の読み込みは 2 MiB まで。Stop はそれを繰り返して transcript の終わりまで読む（tool の出力で 1 ターンが 22 MiB になることがある。実機の transcript で測定）。1 回の Stop で読むのは合わせて 64 MiB まで（約 1 秒）で、残りは次の Stop で読む。2 MiB を超える 1 行は読み飛ばす（cursor が止まり続けないように）
 - transcript は flush child ではなく Stop の hook で読む。flush child は前のターンのものと重なって動くことがあり、同じ cursor から 2 回読むと spool に二重に入る。1 つのセッションの Stop hook は重ならない
 - cursor が無いとき（このバージョンより前に始まったセッション）は、それまでのターンを今のターンの作業として拾わないよう、ファイルの末尾から始める。cursor は UserPromptSubmit で無いときだけ作る。読まれていない cursor は次の Stop まで残す
 - キャッシュは spool に書くかどうかの判断にだけ使う。板に投稿するかどうかは、flush child が git で確かめ直して決める。キャッシュが古くても、オプトインしていないプロジェクトが板に出ることはない
