@@ -37,7 +37,8 @@ export type PostMarkdownProps = {
 };
 
 const REMARK_PLUGINS = [remarkGfm, remarkFootnotesAsText, remarkRawHTMLAsText, remarkDepthCap, remarkReplyAnchors, remarkMentions];
-const REMARK_PLUGINS_WITH_UI = [remarkGfm, remarkUIFence, remarkFootnotesAsText, remarkRawHTMLAsText, remarkDepthCap, remarkReplyAnchors, remarkMentions];
+/** The remark plugins of a post body that draws ui fences (exported for the fence differential test). */
+export const REMARK_PLUGINS_WITH_UI = [remarkGfm, remarkUIFence, remarkFootnotesAsText, remarkRawHTMLAsText, remarkDepthCap, remarkReplyAnchors, remarkMentions];
 type RehypePlugins = NonNullable<ComponentProps<typeof Markdown>['rehypePlugins']>;
 
 const REHYPE_PLUGINS: RehypePlugins = [[rehypeSanitize, sanitizeSchema]];

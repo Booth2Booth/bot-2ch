@@ -3,22 +3,22 @@ import type { Code, Root, RootContent } from 'mdast';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { describe, expect, it } from 'vitest';
 import { prepareMarkdown } from '../features/markdown/pre-parse';
+import { REMARK_PLUGINS_WITH_UI } from '../features/markdown/post-markdown';
 import { remarkUIFence } from './remark-ui-fence';
 
 const code = (lang: string | null, meta: string | null, value = '{"root":"a"}'): Code => ({ type: 'code', lang, meta, value });
 const root = (...children: RootContent[]): Root => ({ type: 'root', children });
 const uiFence = (spec: string): RootContent => ({ type: 'uiFence', data: { hName: 'ui-fence', hProperties: { spec }, hChildren: [] } });
 
-/** The mdast react-markdown builds (with the post's pre-parse), after the ui fence plugin ran. */
+/** The mdast react-markdown builds for a post body (its pre-parse and remark plugins). */
 const parse = (markdown: string): Root => {
   let tree: Root = root();
   const capture = () => (parsed: Root) => {
     tree = structuredClone(parsed);
   };
-  renderToString(createElement(Markdown, { remarkPlugins: [remarkGfm, remarkUIFence, capture] }, prepareMarkdown(markdown)));
+  renderToString(createElement(Markdown, { remarkPlugins: [...REMARK_PLUGINS_WITH_UI, capture] }, prepareMarkdown(markdown)));
   return tree;
 };
 

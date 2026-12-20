@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import type { z } from 'zod';
 import { DISPLAY_TIME_ZONE } from '../features/format';
 import { uiCatalog } from './catalog';
+import { guardRegistry } from './element-guard';
 import { toLineSeries, toTimelineLanes } from './chart-data';
 import { DisclosureRenderer } from './renderers/disclosure';
 import { GroupRenderer } from './renderers/group';
@@ -35,4 +36,4 @@ export const UI_RENDERERS: UIRenderers = {
 // draws specs parseUISpec checked against each kind's schema, so each renderer gets the props of its own kind.
 const CATALOG_COMPONENTS = UI_RENDERERS as Components<typeof uiCatalog>;
 
-export const { registry: uiRegistry } = defineRegistry(uiCatalog, { components: CATALOG_COMPONENTS });
+export const uiRegistry = guardRegistry(defineRegistry(uiCatalog, { components: CATALOG_COMPONENTS }).registry);
