@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -79,6 +79,36 @@ describe('readProjectCached', () => {
     const read = reader();
     await readProjectCached(dirs.data, '/repo/a', PROJECT_CACHE_MS, () => 1000, read);
     expect(read).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['at', { at: '1000', key: 'k', root: '/repo', hasMarker: true }],
+    ['key', { at: 1000, key: 1, root: '/repo', hasMarker: true }],
+    ['root', { at: 1000, key: 'k', root: 1, hasMarker: true }],
+  ])('ignores a cached entry whose %s has the wrong type', async (_field, entry) => {
+    writeFileSync(join(dirs.data, 'projects.json'), JSON.stringify({ '/repo/a': entry }));
+    const read = reader();
+    expect(await readProjectCached(dirs.data, '/repo/a', PROJECT_CACHE_MS, () => 1000, read)).toEqual(ok(PROJECT));
+    expect(read).toHaveBeenCalledOnce();
+  });
+
+  it('writes no cache file for a failed read', async () => {
+    await readProjectCached(dirs.data, '/repo/a', PROJECT_CACHE_MS, () => 1000, reader(err({ kind: 'git', message: 'timeout' })));
+    expect(readdirSync(dirs.data)).toEqual([]);
+  });
+
+  it('creates a missing data directory and caches there', async () => {
+    const dataDir = join(dirs.data, 'a', 'b', 'c');
+    const read = reader();
+    await readProjectCached(dataDir, '/repo/a', PROJECT_CACHE_MS, () => 1000, read);
+    await readProjectCached(dataDir, '/repo/a', PROJECT_CACHE_MS, () => 1000, read);
+    expect(read).toHaveBeenCalledOnce();
+  });
+
+  // The cache names the user's repositories: only the user may read it.
+  it('writes the cache file readable by its owner only', async () => {
+    await readProjectCached(dirs.data, '/repo/a', PROJECT_CACHE_MS, () => 1000, reader());
+    expect(statSync(join(dirs.data, 'projects.json')).mode & 0o777).toBe(0o600);
   });
 
   // Hooks of parallel tool calls write at once: a rename leaves either answer whole, never a torn file.

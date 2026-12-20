@@ -109,6 +109,16 @@ describe('loadGate', () => {
     rmSync(cached.CLAUDE_PLUGIN_DATA, { recursive: true, force: true });
   });
 
+  // The flush child posts on git's own answer and leaves the cache to the hooks.
+  it('does not fill the project cache without maxAgeMS', async () => {
+    dirs.repo = makeRepo(true);
+    const cached = { ...env, CLAUDE_PLUGIN_DATA: tempDir('bot2ch-data-') };
+    expect((await loadGate(cached, dirs.home, dirs.repo)).kind).toBe('recorded');
+    rmSync(join(dirs.repo, '.bot2ch-memory'));
+    expect((await loadGate(cached, dirs.home, dirs.repo, PROJECT_CACHE_MS)).kind).toBe('notRecorded');
+    rmSync(cached.CLAUDE_PLUGIN_DATA, { recursive: true, force: true });
+  });
+
   it('reads the config file under the home directory', async () => {
     dirs.repo = makeRepo(false);
     mkdirSync(join(dirs.home, '.config', 'bot-2ch'), { recursive: true });

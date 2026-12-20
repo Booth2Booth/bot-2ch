@@ -1,4 +1,4 @@
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -72,5 +72,45 @@ describe('takeTurnTools', () => {
   it('reads nothing from a missing transcript', async () => {
     await markTurnStart(dirs.data, 's1', dirs.transcript);
     expect(await takeTurnTools(dirs.data, 's1', dirs.transcript, PLACE)).toEqual([]);
+  });
+
+  // A cursor file that holds no byte offset reads as no cursor at all.
+  it.each([
+    ['a string', '"5"'],
+    ['a fraction', '1.5'],
+    ['a negative number', '-1'],
+  ])('treats a cursor of %s as missing', async (_label, offset) => {
+    writeFileSync(dirs.transcript, toolUse('earlier turn'));
+    await markTurnStart(dirs.data, 's1', dirs.transcript);
+    const [cursor] = readdirSync(join(dirs.data, 'transcripts'));
+    writeFileSync(join(dirs.data, 'transcripts', String(cursor)), `{"offset":${offset}}`);
+    expect(await takeTurnTools(dirs.data, 's1', dirs.transcript, PLACE)).toEqual([]);
+    appendFileSync(dirs.transcript, toolUse('ls'));
+    expect(await takeTurnTools(dirs.data, 's1', dirs.transcript, PLACE)).toEqual([{ kind: 'command', command: 'ls' }]);
+  });
+
+  it('keeps the cursors under transcripts/ with no temporary file left behind', async () => {
+    writeFileSync(dirs.transcript, toolUse('ls'));
+    await takeTurnTools(dirs.data, 's1', dirs.transcript, PLACE);
+    expect(readdirSync(dirs.data)).toEqual(['transcripts']);
+    expect(readdirSync(join(dirs.data, 'transcripts'))).toEqual([expect.stringMatching(/^[0-9a-f]{16}\.json$/)]);
+  });
+
+  it('writes a cursor file readable by its owner only', async () => {
+    writeFileSync(dirs.transcript, toolUse('ls'));
+    await markTurnStart(dirs.data, 's1', dirs.transcript);
+    const [cursor] = readdirSync(join(dirs.data, 'transcripts'));
+    expect(statSync(join(dirs.data, 'transcripts', String(cursor))).mode & 0o777).toBe(0o600);
+  });
+
+  // The hook fails open: a cursor it cannot write costs this turn's tool calls, never the hook itself.
+  it('reads nothing and does not fail when the cursor cannot be written', async () => {
+    writeFileSync(dirs.transcript, toolUse('ls'));
+    await markTurnStart(dirs.data, 's1', dirs.transcript);
+    const cursor = join(dirs.data, 'transcripts', String(readdirSync(join(dirs.data, 'transcripts')).find((name) => name.endsWith('.json'))));
+    rmSync(cursor);
+    mkdirSync(join(cursor, 'blocked'), { recursive: true });
+    expect(await takeTurnTools(dirs.data, 's1', dirs.transcript, PLACE)).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
   });
 });

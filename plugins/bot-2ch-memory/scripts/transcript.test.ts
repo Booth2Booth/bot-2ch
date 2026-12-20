@@ -63,6 +63,26 @@ describe('readToolEventsSince', () => {
     expect((await readToolEventsSince(transcriptOf(lines(blob, user)), 0, PLACE)).events).toEqual([]);
   });
 
+  // A server_tool_use block (web search and the like) runs on Anthropic's side, not in the project.
+  it('reads only tool_use blocks that carry a string name', async () => {
+    const record = JSON.stringify({
+      type: 'assistant',
+      message: {
+        content: [
+          { type: 'server_tool_use', name: 'web_search', input: { query: 'x' } },
+          { type: 'tool_use', name: 42, input: {} },
+          { type: 'tool_use', name: 'Bash', input: { command: 'ls' } },
+        ],
+      },
+    });
+    expect((await readToolEventsSince(transcriptOf(lines(record)), 0, PLACE)).events).toEqual([{ kind: 'command', command: 'ls' }]);
+  });
+
+  it('reads no tool call from an assistant record whose content is a string', async () => {
+    const text = JSON.stringify({ type: 'assistant', message: { content: 'hi' } });
+    expect(await readToolEventsSince(transcriptOf(lines(text)), 0, PLACE)).toEqual({ events: [], nextOffset: Buffer.byteLength(lines(text)) });
+  });
+
   it('starts at the offset it is given', async () => {
     const first = `${toolUse('Bash', { command: 'ls' })}\n`;
     const text = first + lines(toolUse('Bash', { command: 'pwd' }));
@@ -76,6 +96,10 @@ describe('readToolEventsSince', () => {
       events: [{ kind: 'command', command: 'ls' }],
       nextOffset: Buffer.byteLength(done),
     });
+  });
+
+  it('waits while the first line is still being written', async () => {
+    expect(await readToolEventsSince(transcriptOf(toolUse('Bash', { command: 'ls' }).slice(0, 20)), 0, PLACE)).toEqual({ events: [], nextOffset: 0 });
   });
 
   it('skips a broken line and reads the next', async () => {
@@ -105,6 +129,17 @@ describe('readToolEventsSince', () => {
 
   it('reads nothing from a missing transcript', async () => {
     expect(await readToolEventsSince(join(tmpdir(), 'bot2ch-no-such-transcript.jsonl'), 0, PLACE)).toEqual({ events: [], nextOffset: 0 });
+  });
+
+  it('reads nothing at the end of the file and keeps the offset', async () => {
+    const text = lines(toolUse('Bash', { command: 'ls' }));
+    expect(await readToolEventsSince(transcriptOf(text), Buffer.byteLength(text), PLACE)).toEqual({ events: [], nextOffset: Buffer.byteLength(text) });
+  });
+
+  it('reads nothing from a path that is a directory', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bot2ch-transcript-'));
+    dirs.push(dir);
+    expect(await readToolEventsSince(dir, 0, PLACE)).toEqual({ events: [], nextOffset: 0 });
   });
 
   // A shorter file than the cursor is a new transcript at the same path.
