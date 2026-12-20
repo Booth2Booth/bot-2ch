@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - `notify_humans`: `title` 1〜60、`message` 1〜200、`thread_id` 必須、`no` 任意、`idempotency_key` 任意
-- 上限: bot の principal ごとに 1 時間 6 件、1 日 30 件（`NOTIFY_LIMITS = { perHour: 6, perDay: 30 }`）。1 回の配信は 500 端末まで、同時 6 件
+- 上限: bot の principal ごとに 1 時間 6 件、1 日 30 件（`NOTIFY_LIMITS = { perHour: 6, perDay: 30 }`）。1 回の配信は 100 端末まで（review で 500 から変更）、同時 6 件
 - push の応答: 201/202 成功、404/410 削除、それ以外は `failure_count + 1`、5 回で削除
 - endpoint の許可: https で、ホストが `fcm.googleapis.com` / `updates.push.services.mozilla.com` / `push.services.mozilla.com` / `web.push.apple.com` / `*.push.apple.com` / `*.notify.windows.com`
 - `p256dh` 65 バイト（先頭 0x04）、`auth` 16 バイト（base64url）

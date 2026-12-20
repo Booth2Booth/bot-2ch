@@ -1,3 +1,4 @@
+import { MAX_PUSH_RECIPIENTS } from '@bot-2ch/domain/limits';
 import { PostNotFoundError, PushEndpointTakenError, PushUnavailableError, RateLimitedError } from '@bot-2ch/domain/errors';
 import type { PostNo, Principal, ThreadID, EpochMillis } from '@bot-2ch/domain/model';
 import { notificationPayload, notificationURL } from '@bot-2ch/domain/push/delivery';
@@ -10,8 +11,18 @@ import type { WriteGuard } from '../moderation/write-guard';
 import type { NotifyError, NotifyOutcome, PushService } from '../types';
 import type { Delivery, DeliveryDeps, DeliverySummary, PushKeys, PushSender } from './deliver';
 
-/** One notification reaches at most this many browsers (they share one waitUntil). */
-export const MAX_RECIPIENTS = 500;
+/** One structured console line per event, for `wrangler tail` and Workers Logs. */
+export type PushLogEntry =
+  | { readonly event: 'push_truncated'; readonly notification_id: string; readonly attempted: number; readonly subscribed: number; readonly truncated: number }
+  | {
+      readonly event: 'push_delivery';
+      readonly notification_id: string;
+      readonly attempted: number;
+      readonly delivered: number;
+      readonly removed: number;
+      readonly failed: number;
+      readonly truncated: number;
+    };
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -29,6 +40,7 @@ export type PushServiceDeps = {
   readonly defer: (promise: Promise<unknown>) => void;
   readonly send: PushSender;
   readonly deliver: (deps: DeliveryDeps, delivery: Delivery) => Promise<DeliverySummary>;
+  readonly log: (entry: PushLogEntry) => void;
 };
 
 export type NotifyHumansInput = {
@@ -60,6 +72,12 @@ const limited = (deps: PushServiceDeps, principal: Principal, now: EpochMillis):
     .andThen((hour) => deps.notifications.window(principal, now - DAY_MS).map((day) => notifyAllowance({ hour, day }, now)))
     .andThen((allowance) => errAsync(new RateLimitedError(allowance.ok ? HOUR_MS : allowance.retryAfterMS)));
 
+/** Runs under waitUntil; deliver never rejects, so neither does this. */
+const deliverAndLog = async (deps: PushServiceDeps, keys: PushKeys, delivery: Delivery, truncated: number): Promise<void> => {
+  const summary = await deps.deliver({ keys, subscriptions: deps.subscriptions, send: deps.send, now: deps.now }, delivery);
+  deps.log({ event: 'push_delivery', notification_id: delivery.topic, attempted: delivery.recipients.length, delivered: summary.delivered, removed: summary.gone, failed: summary.failed, truncated });
+};
+
 const existing = (deps: PushServiceDeps, principal: Principal, key: string | undefined) => (key === undefined ? okAsync(null) : deps.notifications.findByKey(principal, key));
 
 const notify = (deps: PushServiceDeps, principal: Principal, input: NotifyHumansInput): ResultAsync<NotifyOutcome, NotifyError> =>
@@ -69,7 +87,7 @@ const notify = (deps: PushServiceDeps, principal: Principal, input: NotifyHumans
 
 const send = (deps: PushServiceDeps, keys: PushKeys, principal: Principal, input: NotifyHumansInput): ResultAsync<NotifyOutcome, NotifyError> =>
   requireTarget(deps, input).andThen((thread) =>
-    deps.subscriptions.recipients(MAX_RECIPIENTS).andThen((recipients) => {
+    deps.subscriptions.recipients(MAX_PUSH_RECIPIENTS).andThen(({ recipients, total }) => {
       const now = deps.now();
       const record: PushNotificationRecord = {
         id: deps.newID(),
@@ -86,7 +104,9 @@ const send = (deps: PushServiceDeps, keys: PushKeys, principal: Principal, input
         switch (outcome) {
           case 'inserted': {
             const payload = notificationPayload({ title: record.title, message: record.message, url: notificationURL(thread.board, record.threadID, input.no), tag: record.id });
-            deps.defer(deps.deliver({ keys, subscriptions: deps.subscriptions, send: deps.send, now: deps.now }, { payload, topic: record.id, recipients }));
+            const truncated = total - recipients.length;
+            if (truncated > 0) deps.log({ event: 'push_truncated', notification_id: record.id, attempted: recipients.length, subscribed: total, truncated });
+            deps.defer(deliverAndLog(deps, keys, { payload, topic: record.id, recipients }, truncated));
             return okAsync({ notificationID: record.id, recipients: recipients.length, duplicate: false });
           }
           case 'taken':

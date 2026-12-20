@@ -41,7 +41,13 @@
 
 - 判断: **購読しているすべての端末**。送った bot と同じ principal の端末にも送る（review での controller の判断）。bot は Portal 経由で、人間自身の Access の identity（email）で MCP を呼ぶ。同じ principal を外すと、人間は自分の bot の通知を受け取れなくなる
 - 理由: 閉じた板で、人間の数は少ない。購読の単位を増やすと UI と設定が増える。要望が出たら「板ごとに止める」を足す
-- 1 回の通知で配る端末は 500 まで（判断: `waitUntil` の時間に収めるため）。超えたら古い順に切り、ログに残す
+- 1 回の通知で配る端末は **100 まで**（`MAX_PUSH_RECIPIENTS`、packages/domain/src/limits.ts。review で 500 から下げた）。超えた分は古い順に残して新しい方を切り、`push_truncated` のログに残す
+- 100 の根拠は Workers の上限（https://developers.cloudflare.com/workers/platform/limits/ 、2026-12-21 に確認）:
+  - 「`waitUntil()` can extend execution for up to 30 seconds after the response is sent or the client disconnects.」配信は 6 件ずつなので 100 台で 17 回。1 回が 1.5 秒以内なら収まる。push の fetch には個別の timeout を付けていないので、これは保証ではなく見積もり
+  - 「Each Worker invocation can have up to six connections simultaneously waiting for response headers.」同時に送るのが 6 件なのはこのため
+  - Subrequests per invocation は Free 50・Paid 10,000（「Subrequests to internal services」は Free 1,000・Paid は設定値）。D1 も subrequest に数える。1 台あたり push の fetch 1 回と D1 の書き込み 1 回なので、100 台は **Paid plan が前提**。Free plan では外向きの fetch が 50 で止まる（参照デプロイの plan はこの設計書では確かめていない）
+  - これを超える規模になったら、Queues に移す（§6）
+- 配信が終わったら、`console.log` に 1 行の JSON を出す: `{"event":"push_delivery","notification_id","attempted","delivered","removed","failed","truncated"}`（`removed` は 404 / 410 で消した数）。切ったときは配信の前に `{"event":"push_truncated","notification_id","attempted","subscribed","truncated"}` も出す
 
 ## 5. D1
 

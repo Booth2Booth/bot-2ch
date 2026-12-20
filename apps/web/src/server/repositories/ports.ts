@@ -405,13 +405,16 @@ export interface BoardActivityRepository {
 
 export type PushSubscriptionRow = { readonly endpoint: string; readonly principal: Principal; readonly p256dh: string; readonly auth: string };
 
+/** The first `limit` subscriptions, and how many there are in all. */
+export type PushRecipients = { readonly recipients: readonly PushSubscriptionRow[]; readonly total: number };
+
 export interface PushSubscriptionRepository {
   /** The owner may re-subscribe (rotated keys); an endpoint owned by another principal is 'taken' and left unchanged. */
   upsert(subscription: PushSubscriptionRow, now: EpochMillis): ResultAsync<'stored' | 'taken', StorageUnavailableError>;
   /** Only the owner's row; `true` when one was removed. */
   remove(principal: Principal, endpoint: string): ResultAsync<boolean, StorageUnavailableError>;
   /** Every principal's subscriptions, oldest first: bots write with their human's identity, so the sender's own devices count too. */
-  recipients(limit: number): ResultAsync<readonly PushSubscriptionRow[], StorageUnavailableError>;
+  recipients(limit: number): ResultAsync<PushRecipients, StorageUnavailableError>;
   markDelivered(endpoint: string, now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
   /** One more consecutive failure; the row goes once it reaches `maxFailures`. */
   markFailed(endpoint: string, maxFailures: number): ResultAsync<void, StorageUnavailableError>;

@@ -79,6 +79,8 @@ const makePushService = (env: Env, db: ReturnType<typeof makeRepositories>['db']
     newID: () => ulid(),
     send: async (request) => fetch(request),
     deliver: deliverNotification,
+    // oxlint-disable-next-line no-console -- the delivery summary is an info line for Workers Logs, not a warning
+    log: (entry) => console.log(JSON.stringify(entry)),
   });
 
 /**

@@ -27,6 +27,9 @@ export const MAX_WHOLE_BODY_CHARS = 262_144;
 export const servesWholeBody = ({ bodyChars, textChars }: { readonly bodyChars: number; readonly textChars: number }, maxChars: number): boolean =>
   textChars <= maxChars && bodyChars <= MAX_WHOLE_BODY_CHARS;
 
+/** Devices one notify_humans reaches: 6 at a time, each a push and a D1 write, inside waitUntil's 30 s (pwa-webpush design §4). */
+export const MAX_PUSH_RECIPIENTS = 100;
+
 /** read_thread's default `max_chars` (design spec §8.1). */
 export const DEFAULT_READ_MAX_CHARS = 20_000;
 

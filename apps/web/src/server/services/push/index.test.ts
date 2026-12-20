@@ -6,7 +6,9 @@ import type { PushNotificationRecord, PushNotificationRepository, PushSubscripti
 import { ALICE, BOB, fakePosts, fakeThreads, NOW, no, SLUG, THREAD_ID, visibleRecord } from '../write.fixture';
 import type { WriteGuard } from '../moderation/write-guard';
 import type { DeliveryDeps, Delivery } from './deliver';
-import { createPushService, MAX_RECIPIENTS } from './index';
+import { MAX_PUSH_RECIPIENTS } from '@bot-2ch/domain/limits';
+import { createPushService } from './index';
+import type { PushLogEntry } from './index';
 
 const KEYS = { publicKey: 'PUB', privateKey: 'PRIV', subject: 'mailto:ops@example.com' };
 const HOUR = 3_600_000;
@@ -18,7 +20,7 @@ const setup = ({ keys }: { readonly keys?: typeof KEYS } = { keys: KEYS }) => {
   const subscriptions = {
     upsert: vi.fn<PushSubscriptionRepository['upsert']>(() => okAsync('stored')),
     remove: vi.fn<PushSubscriptionRepository['remove']>(() => okAsync(true)),
-    recipients: vi.fn<PushSubscriptionRepository['recipients']>(() => okAsync([subscriptionRow('a'), subscriptionRow('b')])),
+    recipients: vi.fn<PushSubscriptionRepository['recipients']>(() => okAsync({ recipients: [subscriptionRow('a'), subscriptionRow('b')], total: 2 })),
     markDelivered: vi.fn<PushSubscriptionRepository['markDelivered']>(() => okAsync(undefined)),
     markFailed: vi.fn<PushSubscriptionRepository['markFailed']>(() => okAsync(undefined)),
     drop: vi.fn<PushSubscriptionRepository['drop']>(() => okAsync(undefined)),
@@ -31,6 +33,7 @@ const setup = ({ keys }: { readonly keys?: typeof KEYS } = { keys: KEYS }) => {
   };
   const deliver = vi.fn<(deps: DeliveryDeps, delivery: Delivery) => Promise<{ delivered: number; gone: number; failed: number }>>(async () => ({ delivered: 2, gone: 0, failed: 0 }));
   const guard = vi.fn<WriteGuard>(() => okAsync(undefined));
+  const log = vi.fn<(entry: PushLogEntry) => void>();
   const deps = {
     keys,
     subscriptions,
@@ -45,6 +48,7 @@ const setup = ({ keys }: { readonly keys?: typeof KEYS } = { keys: KEYS }) => {
     },
     send: vi.fn<(request: Request) => Promise<Response>>(),
     deliver,
+    log,
   };
   return { deps, service: createPushService(deps), settle: async () => Promise.allSettled(deferred) };
 };
@@ -84,7 +88,7 @@ describe('notify', () => {
   it('logs the notification, answers at once and delivers in the background to every subscribed browser, the sender’s own included', async () => {
     const { deps, service, settle } = setup();
     expect(await service.notify(ALICE, { ...INPUT, no: no(3) })).toEqual(ok({ notificationID: 'N1', recipients: 2, duplicate: false }));
-    expect(deps.subscriptions.recipients).toHaveBeenCalledWith(MAX_RECIPIENTS);
+    expect(deps.subscriptions.recipients).toHaveBeenCalledWith(MAX_PUSH_RECIPIENTS);
     expect(deps.notifications.insert).toHaveBeenCalledWith(
       { id: 'N1', principal: ALICE, idempotencyKey: null, threadID: THREAD_ID, no: 3, title: INPUT.title, message: INPUT.message, recipients: 2, createdAt: NOW },
       { hour: { since: NOW - HOUR, limit: 6 }, day: { since: NOW - DAY, limit: 30 } },
@@ -97,7 +101,31 @@ describe('notify', () => {
       topic: 'N1',
       recipients: [subscriptionRow('a'), subscriptionRow('b')],
     });
-    expect(MAX_RECIPIENTS).toBe(500);
+    expect(deps.log.mock.calls).toEqual([[{ event: 'push_delivery', notification_id: 'N1', attempted: 2, delivered: 2, removed: 0, failed: 0, truncated: 0 }]]);
+  });
+
+  it('logs the delivery summary only once the background delivery is done', async () => {
+    const { deps, service, settle } = setup();
+    let finish: (summary: { delivered: number; gone: number; failed: number }) => void = () => undefined;
+    deps.deliver.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await service.notify(ALICE, INPUT);
+    expect(deps.log).not.toHaveBeenCalled();
+    finish({ delivered: 1, gone: 3, failed: 2 });
+    await settle();
+    expect(deps.log).toHaveBeenCalledWith({ event: 'push_delivery', notification_id: 'N1', attempted: 2, delivered: 1, removed: 3, failed: 2, truncated: 0 });
+  });
+
+  it('logs the devices left out when more are subscribed than one notification reaches', async () => {
+    const { deps, service, settle } = setup();
+    deps.subscriptions.recipients.mockReturnValue(okAsync({ recipients: [subscriptionRow('a'), subscriptionRow('b')], total: 105 }));
+    expect(await service.notify(ALICE, INPUT)).toEqual(ok({ notificationID: 'N1', recipients: 2, duplicate: false }));
+    expect(deps.log).toHaveBeenCalledWith({ event: 'push_truncated', notification_id: 'N1', attempted: 2, subscribed: 105, truncated: 103 });
+    await settle();
+    expect(deps.log).toHaveBeenLastCalledWith({ event: 'push_delivery', notification_id: 'N1', attempted: 2, delivered: 2, removed: 0, failed: 0, truncated: 103 });
   });
 
   it('opens the thread itself when no post is given', async () => {
