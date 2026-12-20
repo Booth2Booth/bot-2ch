@@ -75,6 +75,10 @@
     "reason": "equivalent: with the 'owned' label dropped, the never-default returns the event { kind: 'owned' }, structurally the same object as the owned state the case built",
     "where": "apps/web/src/server/services/attachment/file-object.ts:22:10 'owned' -> ''"
   },
+  "14whb585hfa": {
+    "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
+    "where": "packages/domain/src/ui-spec/fences.ts:15:28 '' -> 'Stryker was here!'"
+  },
   "160bzc5jbz4": {
     "reason": "equivalent: only tool errors have a code; for http/network/protocol errors code is undefined and is never BOARD_EXISTS",
     "where": "plugins/bot-2ch-memory/scripts/thread.ts:85:33 created.error.kind === 'tool' -> true"
@@ -615,6 +619,10 @@
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:228:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "2521krj8ceo": {
+    "reason": "equivalent: gap is undefined only for an empty item; the replacement text is longer than 4 so gapWidth is 1, same as the empty default",
+    "where": "packages/domain/src/ui-spec/fences.ts:39:44 '' -> 'Stryker was here!'"
+  },
   "254d260mfh3": {
     "reason": "equivalent: partOf returns a part only when the title equals nextPartTitle(key, part), which requires the prefix anyway",
     "where": "plugins/bot-2ch-memory/scripts/thread.ts:41:18 title.startsWith(prefix) -> true"
@@ -630,6 +638,10 @@
   "25knmmym6th": {
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of RESOURCE_UUID / CUSTOM_DOMAIN is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/deployment-values.ts:44:59 '' -> 'Stryker was here!'"
+  },
+  "25unvq5blda": {
+    "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
+    "where": "packages/domain/src/ui-spec/fences.ts:25:29 '' -> 'Stryker was here!'"
   },
   "25wrkczl9uj": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -714,6 +726,10 @@
   "29d1evmw1am": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:175:14 { const _exhaustive: never = pull; return _exhaustive; } -> {}"
+  },
+  "29wyosktef4": {
+    "reason": "equivalent: afterText is read only while listOffset > 0, and the initial listOffset is 0; every list start sets afterText",
+    "where": "packages/domain/src/ui-spec/fences.ts:79:70 false -> true"
   },
   "2a12m9d5oa9": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
@@ -891,6 +907,10 @@
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-sweep.ts:18:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
   },
+  "5c0xyydg6n": {
+    "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
+    "where": "packages/domain/src/ui-spec/fences.ts:39:21 '' -> 'Stryker was here!'"
+  },
   "5rr1rzsgea": {
     "reason": "equivalent: the equal-id case returns 0 before this comparison, so < and <= only differ on equal ids, which never reach it",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:24:65 a.id < b.id -> a.id <= b.id"
@@ -910,6 +930,10 @@
   "6eyfm78dl8": {
     "reason": "equivalent: with an empty region aws4fetch infers auto from the r2.cloudflarestorage.com host (the signature test checks the scope)",
     "where": "apps/web/src/server/services/attachment/presign.ts:30:141 'auto' -> ''"
+  },
+  "6l11upmrwk": {
+    "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
+    "where": "packages/domain/src/ui-spec/fences.ts:39:34 '' -> 'Stryker was here!'"
   },
   "6uyspmn6b5": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
@@ -1074,6 +1098,10 @@
   "gsafplbn22": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:139:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "gy6yjq10ws": {
+    "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
+    "where": "packages/domain/src/ui-spec/fences.ts:24:30 '' -> 'Stryker was here!'"
   },
   "h5gp1lhwv0": {
     "reason": "equivalent: an empty catch block also makes parseJSON return undefined",
