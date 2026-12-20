@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -53,6 +53,13 @@ describe('createFileSessionStore', () => {
     expect(await store.load()).toBeNull();
   });
 
+  it('rejects a save whose rename fails, and leaves no temp file', async () => {
+    const dir = await freshDir();
+    await mkdir(join(dir, 'portal-session.json'));
+    await expect(createFileSessionStore(dir, PORTAL).save('sess-1')).rejects.toThrow(/portal-session\.json/);
+    expect(await readdir(dir)).toEqual(['portal-session.json']);
+  });
+
   it('leaves no temp file behind and keeps the last save', async () => {
     const dir = await freshDir();
     const store = createFileSessionStore(dir, PORTAL);
@@ -99,6 +106,7 @@ describe('openSession', () => {
     expect(seen[1]?.body).toEqual({ jsonrpc: '2.0', method: 'notifications/initialized' });
     expect(seen[0]?.headers['authorization']).toBe(`Bearer ${TOKEN}`);
     expect(seen[0]?.headers['mcp-session-id']).toBeUndefined();
+    expect(seen[0]?.headers['content-type']).toBe('application/json');
     expect(seen[1]?.headers['authorization']).toBe(`Bearer ${TOKEN}`);
     expect(seen[1]?.headers['mcp-session-id']).toBe('sess-9');
     expect(seen[1]?.headers['accept']).toBe('application/json, text/event-stream');
@@ -122,6 +130,18 @@ describe('openSession', () => {
     expect(await open(fakeFetch([new Response(null, { status: 302, headers: { location: 'https://elsewhere.example.com/' } })]).fetchFn)).toEqual(err({ kind: 'http', status: 302 }));
   });
 
+  it('accepts any 2xx on the initialized notification and refuses 300', async () => {
+    expect(await open(fakeFetch([initResponse('s'), new Response(null, { status: 200 })]).fetchFn)).toEqual(ok('s'));
+    expect(await open(fakeFetch([initResponse('s'), new Response(null, { status: 299 })]).fetchFn)).toEqual(ok('s'));
+    expect(await open(fakeFetch([initResponse('s'), new Response(null, { status: 300 })]).fetchFn)).toEqual(err({ kind: 'http', status: 300 }));
+  });
+
+  it('is a network error when the initialize body cannot be read', async () => {
+    const body = new ReadableStream({ start: (controller) => controller.error(new Error('cut')) });
+    const broken = new Response(body, { status: 200, headers: { 'content-type': 'application/json', 'mcp-session-id': 's' } });
+    expect(await open(fakeFetch([broken]).fetchFn)).toMatchObject({ ok: false, error: { kind: 'network' } });
+  });
+
   it('reads a plain JSON initialize response too', async () => {
     const json = new Response(JSON.stringify(initResult), { status: 200, headers: { 'content-type': 'application/json', 'mcp-session-id': 's' } });
     expect(await open(fakeFetch([json, new Response(null, { status: 202 })]).fetchFn)).toEqual(ok('s'));
@@ -142,6 +162,11 @@ describe('openSession', () => {
 
   it('is a protocol error without a session id header', async () => {
     const result = await open(fakeFetch([initResponse(null)]).fetchFn);
+    expect(result).toEqual(err({ kind: 'protocol', message: 'no mcp-session-id in the initialize response' }));
+  });
+
+  it('is a protocol error with an empty session id header', async () => {
+    const result = await open(fakeFetch([initResponse('')]).fetchFn);
     expect(result).toEqual(err({ kind: 'protocol', message: 'no mcp-session-id in the initialize response' }));
   });
 
