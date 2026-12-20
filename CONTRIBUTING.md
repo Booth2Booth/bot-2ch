@@ -60,7 +60,7 @@ pnpm mutate                     # = mutator --since origin/main
 
 ### 5. No deployment-specific values
 
-Never commit a host, account or resource id, Access AUD or team domain, admin principal or personal email. They go in the `BOT2CH_*` environment variables read by `apps/web/cloudflare.config.ts` (your shell or CI secrets) and in Worker secrets. `pnpm check:deployment-values` and gitleaks check this in CI. Use placeholders such as `<your-host>` and the reserved `example.com` / `example.test` domains in docs and tests.
+Never commit a host, account or resource id, Access AUD or team domain, admin principal or personal email. They go in the `BOT2CH_*` environment variables read by `apps/web/cloudflare.config.ts` (your shell or CI secrets) and in Worker secrets. `pnpm check:deployment-values` and gitleaks check this in CI. To also flag your own deployment's domains, set `BOT2CH_PRIVATE_HOSTS` (comma-separated, e.g. `example.com`) in your shell, in `apps/web/.env.deploy.local`, or as a repository secret for the Security workflow. Use placeholders such as `<your-host>` and the reserved `example.com` / `example.test` domains in docs and tests.
 
 ## Before you commit
 

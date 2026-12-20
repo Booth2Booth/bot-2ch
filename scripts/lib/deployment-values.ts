@@ -8,7 +8,6 @@ export type Finding = { readonly file: string; readonly line: number; readonly r
 
 type Hit = { readonly index: number; readonly rule: Rule; readonly match: string };
 
-const AUTHOR_HOST = /(?:[a-z0-9-]+\.)*<author>\.[a-z]{2,}/gi;
 /** `_` is a word character, so `\b` would miss `acct_<hex>`: the id only must not touch another letter or digit. */
 const HEX_ID = /(?<![0-9a-z])[0-9a-f]{32}(?![0-9a-z])/gi;
 const RESOURCE_UUID = /(?:account|database|zone|d1)[-_]?id["']?(?:\s*[:=]\s*|\s+)["']?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
@@ -34,6 +33,33 @@ const RESERVED_DOMAINS = ['example.com', 'example.net', 'example.org', 'example'
 
 const isUnder = (domain: string, reserved: string): boolean => domain === reserved || domain.endsWith(`.${reserved}`);
 
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The reference deployment's own domains come from BOT2CH_PRIVATE_HOSTS (comma-separated), never from this file. */
+export const privateHostsOf = (raw: string | undefined): readonly string[] =>
+  (raw ?? '')
+    .split(',')
+    .map((host) => host.trim().toLowerCase())
+    .filter((host) => host !== '');
+
+const unquote = (value: string): string => value.replace(/^(["'])(.*)\1$/, '$2');
+
+/** One key of a dotenv file (`KEY=value`, optionally `export`ed and quoted); the last assignment wins. */
+export const envFileValue = (text: string, key: string): string | undefined =>
+  text
+    .split('\n')
+    .flatMap((line) => {
+      const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
+      return match?.[1] === key ? [unquote(String(match[2]))] : [];
+    })
+    .at(-1);
+
+const privateHostPattern = (hosts: readonly string[]): RegExp | undefined => {
+  const names = hosts.map((host) => host.trim()).filter((host) => host !== '');
+  if (names.length === 0) return undefined;
+  return new RegExp(`(?<![a-z0-9.-])(?:[a-z0-9-]+\\.)*(?:${names.map(escapeRegExp).join('|')})(?![a-z0-9-]|\\.[a-z0-9])`, 'gi');
+};
+
 const RESERVED_TEAMS: ReadonlySet<string> = new Set(['example', 'test']);
 
 const isReservedHost = (host: string): boolean => {
@@ -43,8 +69,11 @@ const isReservedHost = (host: string): boolean => {
 
 const isAllowedEmail = (address: string, domain: string): boolean => /^no-?reply@/i.test(address) || RESERVED_DOMAINS.some((reserved) => isUnder(domain.toLowerCase(), reserved));
 
-const hitsOf = (text: string): readonly Hit[] => [
-  ...Array.from(text.matchAll(AUTHOR_HOST), (match) => ({ index: match.index, rule: 'author-host' as const, match: match[0] })),
+const authorHits = (text: string, pattern: RegExp | undefined): readonly Hit[] =>
+  pattern === undefined ? [] : Array.from(text.matchAll(pattern), (match) => ({ index: match.index, rule: 'author-host' as const, match: match[0] }));
+
+const hitsOf = (text: string, privateHosts: RegExp | undefined): readonly Hit[] => [
+  ...authorHits(text, privateHosts),
   ...Array.from(text.matchAll(HEX_ID), (match) => ({ index: match.index, rule: 'hex-id' as const, match: match[0] })),
   ...Array.from(text.matchAll(RESOURCE_UUID))
     .filter((match) => !PLACEHOLDER_UUID.test(match[1] ?? ''))
@@ -69,10 +98,11 @@ const hitsOf = (text: string): readonly Hit[] => [
     .map((match) => ({ index: match.index, rule: 'email' as const, match: match[0] })),
 ];
 
-export const scanText = (file: string, text: string): readonly Finding[] => {
+export const scanText = (file: string, text: string, privateHosts: readonly string[]): readonly Finding[] => {
   if (text.includes('\u0000')) return [];
+  const pattern = privateHostPattern(privateHosts);
   return text.split('\n').flatMap((content, index) =>
-    hitsOf(content)
+    hitsOf(content, pattern)
       .toSorted((a, b) => a.index - b.index)
       .map((hit) => ({ file, line: index + 1, rule: hit.rule, match: hit.match })),
   );

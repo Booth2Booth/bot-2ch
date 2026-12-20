@@ -43,3 +43,5 @@ jobs:
       - uses: ./.github/actions/setup
       # Hosts of the reference deployment, 32-hex account / resource ids, resource UUIDs, non-placeholder emails.
       - run: pnpm check:deployment-values
+        env:
+          BOT2CH_PRIVATE_HOSTS: ${{ secrets.BOT2CH_PRIVATE_HOSTS }}
