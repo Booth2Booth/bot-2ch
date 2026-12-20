@@ -15,6 +15,11 @@ export type ToolError =
 
 export type MCPClient = { readonly call: (name: string, args: object) => Promise<Result<unknown, ToolError>> };
 
+/** A function is read as each call starts, so the deadline can be the time a hook has left. */
+export type Deadline = number | (() => number);
+
+const msOf = (deadline: Deadline): number => (typeof deadline === 'number' ? deadline : deadline());
+
 const protocol = (message: string): ToolError => ({ kind: 'protocol', message });
 
 const parseJSON = (text: string): Result<unknown, ToolError> => {
@@ -82,9 +87,9 @@ const directAnswer = async (response: Response): Promise<Result<unknown, ToolErr
 };
 
 /** bot-2ch's own /mcp, stateless and session-less. A 401 / 403 / 3xx there is Access in front of it. */
-export const createDirectClient = (boardURL: string, fetchFn: typeof fetch, timeoutMS: number): MCPClient => ({
+export const createDirectClient = (boardURL: string, fetchFn: typeof fetch, timeoutMS: Deadline): MCPClient => ({
   call: async (name, args) => {
-    const response = await postToolCall(fetchFn, `${boardURL}/mcp`, {}, toolCallBody(name, args), AbortSignal.timeout(timeoutMS));
+    const response = await postToolCall(fetchFn, `${boardURL}/mcp`, {}, toolCallBody(name, args), AbortSignal.timeout(msOf(timeoutMS)));
     return response.ok ? directAnswer(response.value) : response;
   },
 });
@@ -165,17 +170,23 @@ const performer =
     }
   };
 
+type PortalClientDeps = Omit<PortalDeps, 'timeoutMS'> & { readonly timeoutMS: Deadline };
+
 /** The MCP Server Portal: bearer + a saved session; timeoutMS is one deadline for the whole call (portal-call.ts). */
-export const createPortalClient = (deps: PortalDeps): MCPClient => ({
-  call: (name, args) => driveCall(performer(deps, toolCallBody(`${deps.toolPrefix}${name}`, args), AbortSignal.timeout(deps.timeoutMS))),
+export const createPortalClient = (deps: PortalClientDeps): MCPClient => ({
+  call: (name, args) => {
+    const timeoutMS = msOf(deps.timeoutMS);
+    return driveCall(performer({ ...deps, timeoutMS }, toolCallBody(`${deps.toolPrefix}${name}`, args), AbortSignal.timeout(timeoutMS)));
+  },
 });
 
-type ClientDeps = { readonly home: string; readonly dataDir: string; readonly fetchFn: typeof fetch; readonly timeoutMS: number; readonly now: () => number };
+type ClientDeps = { readonly home: string; readonly dataDir: string; readonly fetchFn: typeof fetch; readonly timeoutMS: Deadline; readonly now: () => number };
 
 export const createMCPClient = (config: MemoryConfig, deps: ClientDeps): MCPClient => {
   const { portalURL } = config;
   if (portalURL === null) return createDirectClient(config.url, deps.fetchFn, deps.timeoutMS);
-  const tokens = createTokenSource({ file: authFileOf(deps.home), portalURL, fetchFn: deps.fetchFn, now: deps.now, timeoutMS: deps.timeoutMS });
+  // The token source's own timeout is a fallback: every Portal call hands it the call's signal.
+  const tokens = createTokenSource({ file: authFileOf(deps.home), portalURL, fetchFn: deps.fetchFn, now: deps.now, timeoutMS: msOf(deps.timeoutMS) });
   return createPortalClient({
     portalURL,
     toolPrefix: config.toolPrefix,

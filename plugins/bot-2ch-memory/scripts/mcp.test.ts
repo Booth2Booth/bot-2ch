@@ -569,6 +569,39 @@ describe('createMCPClient', () => {
   });
 });
 
+describe('createMCPClient: a deadline read when each call starts', () => {
+  // A fake clock: the time left changes between the two calls.
+  const leftOf =
+    (left: { ms: number }): (() => number) =>
+    () =>
+      left.ms;
+
+  it('reads the Portal deadline again for every call', async () => {
+    const portal = createFakePortal();
+    const home = await freshHome();
+    await savePortalAuth(authFileOf(home), authOf(portal.oauth.seed(), FRESH));
+    portal.delayAnswers(100);
+    const left = { ms: 30 };
+    const client = createMCPClient({ ...config, portalURL: FAKE_PORTAL_URL }, { home, dataDir: join(home, 'data'), fetchFn: portal.fetchFn, timeoutMS: leftOf(left), now: () => NOW });
+    expect(await client.call('post', {})).toMatchObject({ ok: false, error: { kind: 'network' } });
+    left.ms = 1000;
+    expect(await client.call('post', {})).toEqual({ ok: true, value: { called: 'bot2ch_post' } });
+  });
+
+  it('reads the direct deadline again for every call', async () => {
+    const fetchFn: typeof fetch = async (_input, init) => {
+      await delay(100, init?.signal ?? null);
+      return jsonRPC(textResult({ no: 1 }));
+    };
+    const home = await freshHome();
+    const left = { ms: 30 };
+    const client = createMCPClient(config, { home, dataDir: join(home, 'data'), fetchFn, timeoutMS: leftOf(left), now: () => NOW });
+    expect(await client.call('post', {})).toMatchObject({ ok: false, error: { kind: 'network' } });
+    left.ms = 1000;
+    expect(await client.call('post', {})).toEqual({ ok: true, value: { no: 1 } });
+  });
+});
+
 describe('isKeyInUse', () => {
   const body = { code: 'VALIDATION_FAILED', message: 'invalid input: idempotency_key', hint: 'Fix these arguments and call again: idempotency_key.', retryable: false };
   const tool = (over: object = {}): ToolError => ({ kind: 'tool', code: 'VALIDATION_FAILED', body: { ...body, ...over } });
