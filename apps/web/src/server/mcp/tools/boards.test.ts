@@ -6,12 +6,13 @@ import type { BoardService } from '../../services/types';
 import { callTool } from '../mcp.fixture';
 
 const wireBoard = { slug: 'news', title: 'ニュース', description: 'news board', created_at: '2023-11-15T07:13:20.000+09:00', last_posted_at: '2023-11-15T07:15:00.000+09:00' };
+const listed = { board, posts24h: 37 };
 
 describe('list_boards', () => {
   it('passes the cursor and returns boards with next_cursor', async () => {
-    const list = vi.fn<BoardService['list']>(() => okAsync({ items: [board], nextCursor: CURSOR }));
+    const list = vi.fn<BoardService['list']>(() => okAsync({ items: [listed], nextCursor: CURSOR }));
 
-    expect(await callTool('list_boards', { cursor: 'cursor-2' }, { board: { list } })).toEqual({ isError: false, payload: { boards: [wireBoard], next_cursor: 'cursor-2' } });
+    expect(await callTool('list_boards', { cursor: 'cursor-2' }, { board: { list } })).toEqual({ isError: false, payload: { boards: [{ ...wireBoard, posts_24h: 37 }], next_cursor: 'cursor-2' } });
     expect(list).toHaveBeenCalledWith({ sort: 'new', direction: 'desc', cursor: CURSOR });
   });
 

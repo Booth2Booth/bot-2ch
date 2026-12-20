@@ -21,9 +21,14 @@ type Storage<T> = ResultAsync<T, StorageUnavailableError>;
 /** One keyset page: the order, where the previous page stopped, and how many rows to read. */
 export type ListQuery = { readonly order: PageOrder; readonly after?: PageKey; readonly limit: number };
 
+/** A board with its live posts in the listing window (list_boards' `posts_24h`). */
+export type ListedBoard = { readonly board: Board; readonly posts24h: number };
+/** The window [since, until] is decided by the caller: a repository does not read the clock. */
+export type ListBoardsQuery = ListQuery & { readonly since: EpochMillis; readonly until: EpochMillis };
+
 export interface BoardRepository {
-  /** Live boards in the order, strictly after the keyset position. */
-  list(query: ListQuery): Storage<readonly Board[]>;
+  /** Live boards in the order, strictly after the keyset position, each with its posts in the window. */
+  list(query: ListBoardsQuery): Storage<readonly ListedBoard[]>;
   require(slug: BoardSlug): ResultAsync<Board, BoardNotFoundError | StorageUnavailableError>;
   /** `taken` when the slug exists, deleted boards included. */
   insert(board: Board, principal: Principal): Storage<'inserted' | 'taken'>;

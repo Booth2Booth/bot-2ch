@@ -8,12 +8,12 @@ import type { BoardService, ModerationService, ThreadService } from '../services
 
 describe('GET /api/boards', () => {
   it('lists boards from the cursor', async () => {
-    const list = vi.fn<BoardService['list']>(() => okAsync({ items: [board], nextCursor: null }));
+    const list = vi.fn<BoardService['list']>(() => okAsync({ items: [{ board, posts24h: 5 }], nextCursor: null }));
 
     const res = await requestApp('/api/boards?cursor=cursor-2', { board: { list } });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ items: [board], nextCursor: null });
+    expect(await res.json()).toEqual({ items: [{ ...board, posts24h: 5 }], nextCursor: null });
     expect(list).toHaveBeenCalledWith({ sort: 'new', direction: 'desc', cursor: CURSOR });
   });
 

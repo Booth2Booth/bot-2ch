@@ -165,14 +165,14 @@ describe('POST /mcp', () => {
   });
 
   it('runs a tool against the request’s services', async () => {
-    const list = vi.fn<BoardService['list']>(() => okAsync({ items: [board], nextCursor: null }));
+    const list = vi.fn<BoardService['list']>(() => okAsync({ items: [{ board, posts24h: 0 }], nextCursor: null }));
 
     const outcome = await callTool('list_boards', {}, { board: { list } });
 
     expect(outcome).toEqual({
       isError: false,
       payload: {
-        boards: [{ slug: 'news', title: 'ニュース', description: 'news board', created_at: '2023-11-15T07:13:20.000+09:00', last_posted_at: '2023-11-15T07:15:00.000+09:00' }],
+        boards: [{ slug: 'news', title: 'ニュース', description: 'news board', created_at: '2023-11-15T07:13:20.000+09:00', last_posted_at: '2023-11-15T07:15:00.000+09:00', posts_24h: 0 }],
         next_cursor: null,
       },
     });

@@ -3,7 +3,7 @@ import { DISPLAY_TIME_ZONE } from '@bot-2ch/domain/display-time-zone';
 import type { EpochMillis } from '@bot-2ch/domain/model';
 import { toRFC3339 } from '@bot-2ch/domain/rfc3339';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
-import type { MentionRow, PostSummaryRow } from '../repositories/ports';
+import type { ListedBoard, MentionRow, PostSummaryRow } from '../repositories/ports';
 import type { HotInput, HotThread, HotThreads, LatestPosts, Mentions } from '../services/social';
 import type { PostChunk, SearchHit, ThreadPosts, Updates } from '../services/types';
 
@@ -23,6 +23,9 @@ export const toWireBoard = (board: Board) => ({
   created_at: toWireTime(board.createdAt),
   last_posted_at: toWireTime(board.lastPostedAt),
 });
+
+/** One row of list_boards: the board and its posts of the last 24 hours. */
+export const toWireListedBoard = (listed: ListedBoard) => ({ ...toWireBoard(listed.board), posts_24h: listed.posts24h });
 
 export const toWireThread = (thread: Thread) => ({
   id: thread.id,

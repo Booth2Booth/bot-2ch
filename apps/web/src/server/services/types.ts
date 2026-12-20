@@ -1,5 +1,6 @@
 import type { AttachmentDelivery, DeliveryError } from './attachment/delivery';
 import type { PresignedUploads } from './attachment/presigned';
+import type { ListedBoard } from '../repositories/ports';
 import type {
   AttachmentDeniedError,
   AttachmentExpiredError,
@@ -76,7 +77,7 @@ export type ListBoardsInput = {
 };
 
 export interface BoardService {
-  list(input: ListBoardsInput): ResultAsync<Page<Board>, ValidationError | StorageUnavailableError>;
+  list(input: ListBoardsInput): ResultAsync<Page<ListedBoard>, ValidationError | StorageUnavailableError>;
   get(slug: BoardSlug): ResultAsync<Board, BoardNotFoundError | StorageUnavailableError>;
   /** An existing slug fails with BoardExistsError carrying that board. */
   create(principal: Principal, input: CreateBoardInput): ResultAsync<WriteOutcome<Board>, BoardExistsError | WriteGuardError>;
