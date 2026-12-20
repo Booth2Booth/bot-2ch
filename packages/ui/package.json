@@ -28,6 +28,8 @@
   "devDependencies": {
     "@pandacss/dev": "^1.7.2",
     "@testing-library/react": "^16.3.1",
+    "@types/d3-scale": "^4.0.9",
+    "@types/d3-shape": "^3.2.0",
     "@types/node": "^24.19.5",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
@@ -47,6 +49,7 @@
     "vitest-browser-react": "2.3.0"
   },
   "exports": {
+    "./bar-chart": "./dist/bar-chart/index.js",
     "./button-group": "./dist/button-group/index.js",
     "./chart-frame": "./dist/chart-frame/index.js",
     "./confirm-delete-dialog": "./dist/confirm-delete-dialog/index.js",
@@ -55,13 +58,19 @@
     "./disclosure": "./dist/disclosure/index.js",
     "./error-fallback": "./dist/error-fallback/index.js",
     "./image-gallery": "./dist/image-gallery/index.js",
+    "./line-chart": "./dist/line-chart/index.js",
     "./number-field": "./dist/number-field/index.js",
     "./preset": "./dist/preset.js",
     "./select-field": "./dist/select-field/index.js",
     "./splash": "./dist/splash/index.js",
     "./stat-tile": "./dist/stat-tile/index.js",
+    "./timeline-chart": "./dist/timeline-chart/index.js",
     "./toggle-field": "./dist/toggle-field/index.js",
     "./package.json": "./package.json",
     "./panda.buildinfo.json": "./dist/panda.buildinfo.json"
+  },
+  "dependencies": {
+    "d3-scale": "^4.0.3",
+    "d3-shape": "^3.2.1"
   }
 }

@@ -1,0 +1,55 @@
+import { ChartFrame, chartSeriesColor } from '../chart-frame';
+import * as styles from '../_chart-svg/styles.css';
+import { lineLegend, lineModel, lineTable, type LineSeries } from './scale';
+
+export type LineChartProps = {
+  readonly title: string;
+  readonly unit?: string | undefined;
+  readonly series: readonly LineSeries[];
+  readonly timeZone: string;
+};
+
+export const LineChart = ({ title, unit, series, timeZone }: LineChartProps): React.JSX.Element => {
+  const model = lineModel({ series, timeZone });
+  const { width, height, left, right, bottom } = model.layout;
+  return (
+    <ChartFrame title={title} legend={lineLegend(series)} table={lineTable({ series, timeZone, unit })}>
+      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an inline <svg> has no native img role */}
+      <svg role="img" aria-label={title} viewBox={`0 0 ${width} ${height}`} className={styles.svg}>
+        {model.yTicks.map((tick) => (
+          <g key={tick.label}>
+            <line x1={left} x2={width - right} y1={tick.y} y2={tick.y} className={styles.gridLine} />
+            <text x={left - 6} y={tick.y} textAnchor="end" dominantBaseline="middle" className={styles.tickText}>
+              {tick.label}
+            </text>
+          </g>
+        ))}
+        {model.xTicks.map((tick) => (
+          <text key={tick.label} x={tick.x} y={height - bottom + 16} textAnchor="middle" className={styles.tickText}>
+            {tick.label}
+          </text>
+        ))}
+        {model.lines.map((one, colorIndex) => (
+          <g
+            // oxlint-disable-next-line react/no-array-index-key -- series have no id; the order is the identity
+            key={colorIndex}
+            stroke={chartSeriesColor(colorIndex)}
+            fill={chartSeriesColor(colorIndex)}
+          >
+            <path d={one.path} fill="none" strokeWidth={2} strokeLinejoin="round" />
+            {one.dots.map((dot, position) => (
+              <circle
+                // oxlint-disable-next-line react/no-array-index-key -- points may share a time; the order is the identity
+                key={position}
+                cx={dot.x}
+                cy={dot.y}
+                r={3}
+                stroke="none"
+              />
+            ))}
+          </g>
+        ))}
+      </svg>
+    </ChartFrame>
+  );
+};

@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { render } from 'vitest-browser-react';
+import { page } from 'vitest/browser';
+import { TimelineChart } from './index';
+import '../_test/styles.css';
+
+const T0 = Date.UTC(2026, 11, 20, 0, 0, 0);
+const HOUR = 3_600_000;
+
+describe('TimelineChart', () => {
+  it('is an image named by its title that scales by viewBox', async () => {
+    await render(<TimelineChart title="稼働" timeZone="Asia/Tokyo" lanes={[{ name: 'bot', spans: [{ start: T0, end: T0 + HOUR }] }]} />);
+    const svg = page.getByRole('img', { name: '稼働' }).element();
+    expect(svg.getAttribute('viewBox')).toMatch(/^0 0 640 \d+$/);
+    expect(svg.hasAttribute('width')).toBe(false);
+  });
+
+  it('draws a single span, even an instant, with finite geometry', async () => {
+    await render(<TimelineChart title="稼働" timeZone="Asia/Tokyo" lanes={[{ name: 'bot', spans: [{ start: T0, end: T0 }] }]} />);
+    const svg = page.getByRole('img', { name: '稼働' }).element();
+    expect(svg.querySelectorAll('rect')).toHaveLength(1);
+    expect(svg.innerHTML).not.toMatch(/NaN/);
+  });
+
+  it('lists lane, start and end in the table', async () => {
+    await render(<TimelineChart title="稼働" timeZone="Asia/Tokyo" lanes={[{ name: 'bot', spans: [{ start: T0, end: T0 + HOUR, label: '巡回' }] }]} />);
+    await page.getByText('値を表で見る').click();
+    await expect.element(page.getByRole('cell', { name: '2026-12-20 10:00' })).toBeVisible();
+  });
+});
