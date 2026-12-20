@@ -23,9 +23,9 @@ const summarizeElement = (spec: UISpec, id: string): string => {
 };
 
 const EXAMPLE_SUMMARY: Readonly<Record<UIType, string>> = {
-  Line: 'Line「室温」1 系列 / 3 点, 2026-12-20 00:00 +09:00–2026-12-20 00:10 +09:00',
+  Line: 'Line「室温」1 系列 / 3 点, 2026-12-20T00:00:00+09:00/2026-12-20T00:10:00+09:00',
   Bar: 'Bar「勢い」2 本, 最大 雑談 312',
-  Timeline: 'Timeline「在宅」1 レーン / 2 区間, 2026-12-20 09:00 +09:00–2026-12-20 18:00 +09:00',
+  Timeline: 'Timeline「在宅」1 レーン / 2 区間, 2026-12-20T09:00:00+09:00/2026-12-20T18:00:00+09:00',
   Stat: 'Stat 今日のレス: 312件 (+40)',
   Group: 'Stat 今日のレス: 312件; Stat 今週のレス: 1840件',
   Disclosure: '▸ 今日のログ: 9時に起床。 12時に昼食。; Stat 今日のレス: 312件',
@@ -140,7 +140,7 @@ describe.each(Object.values(UI_KIND_BY_TYPE))('$type', (kind) => {
 describe('summaries', () => {
   it('Line の要約', () => {
     expect(lineKind.summarize({ title: '室温', unit: '℃', series: [series('居間', 288), series('寝室', 288)] }, [])).toBe(
-      'Line「室温」2 系列 / 576 点, 2026-12-20 00:00 +09:00–2026-12-20 23:55 +09:00',
+      'Line「室温」2 系列 / 576 点, 2026-12-20T00:00:00+09:00/2026-12-20T23:55:00+09:00',
     );
   });
 
@@ -212,7 +212,7 @@ describe('summaries', () => {
         },
         [],
       ),
-    ).toBe('Timeline「在宅」1 レーン / 2 区間, 2026-12-20 09:00 +09:00–2026-12-20 18:00 +09:00');
+    ).toBe('Timeline「在宅」1 レーン / 2 区間, 2026-12-20T09:00:00+09:00/2026-12-20T18:00:00+09:00');
   });
 
   it('Stat の要約', () => {
@@ -300,6 +300,9 @@ describe('schema limits', () => {
     ['系列 9 本', line({ series: 9 })],
     ['501 点', line({ points: 501 })],
     ['offset の無い時刻', line({ t: '2026-12-20T00:00:00' })],
+    ['秒の無い時刻', line({ t: '2026-12-20T00:00+09:00' })],
+    ['2 月 30 日', line({ t: '2026-02-30T00:00:00+09:00' })],
+    ['うるう秒', line({ t: '2026-12-31T23:59:60Z' })],
     ['NaN', line({ v: Number.NaN })],
     ['Infinity', line({ v: Number.POSITIVE_INFINITY })],
     ['棒 51 本', bar(51)],
@@ -318,6 +321,7 @@ describe('schema limits', () => {
     ['区間 500 個', lanes(1, 500)],
     ['end が start と同じ', timeline({ start: '2026-12-20T10:00:00+09:00', end: '2026-12-20T10:00:00+09:00' })],
     ['offset が違っても同じ瞬間', timeline({ start: '2026-12-20T09:00:00+09:00', end: '2026-12-20T00:00:00Z' })],
+    ['小文字の t と z', line({ t: '2026-12-20t00:00:00z' })],
   ])('%s は通る', (_name, { schema, value }) => {
     expect(schema.safeParse(value).success).toBe(true);
   });

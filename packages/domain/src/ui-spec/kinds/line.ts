@@ -24,7 +24,7 @@ const props = z.object({
 export const lineKind = defineUIKind({
   type: 'Line',
   props,
-  description: 'Line chart of one or more time series. Use for counts or metrics over time.',
+  description: 'Line chart of one or more time series. Use for counts or metrics over time. Times are RFC 3339 date-times with seconds and an offset, e.g. 2026-12-20T09:00:00+09:00.',
   markdownOf: () => '',
   acceptsChildren: false,
   summarize: ({ title, series }) => {

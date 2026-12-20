@@ -1,12 +1,12 @@
 import { z } from 'zod';
 
 import { defineUIKind, exampleElement } from '../define-ui-kind';
-import { formatRange } from '../instant';
+import { formatRange, parseInstant } from '../instant';
 import { instantSchema, UI_LIMITS } from '../ui-spec';
 
 const span = z
   .object({ start: instantSchema, end: instantSchema, label: z.string().min(1).max(40).optional() })
-  .refine(({ start, end }) => Date.parse(end) >= Date.parse(start), { path: ['end'], message: 'end must not be before start' });
+  .refine(({ start, end }) => parseInstant(end) >= parseInstant(start), { path: ['end'], message: 'end must not be before start' });
 
 const props = z.object({
   title: z.string().min(1).max(80),
@@ -19,7 +19,8 @@ const props = z.object({
 export const timelineKind = defineUIKind({
   type: 'Timeline',
   props,
-  description: 'Timeline with one lane per subject and a span for each period. Use for schedules and presence.',
+  description:
+    'Timeline with one lane per subject and a span for each period. Use for schedules and presence. Times are RFC 3339 date-times with seconds and an offset, e.g. 2026-12-20T09:00:00+09:00.',
   markdownOf: () => '',
   acceptsChildren: false,
   summarize: ({ title, lanes }) => {

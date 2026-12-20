@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { isRFC3339 } from './instant';
+
 export const UI_LIMITS = {
   fencesPerPost: 4,
   elementsPerSpec: 20,
@@ -35,5 +37,5 @@ export const uiSpecShapeSchema: z.ZodType<UISpec> = z.object({
   elements: z.record(z.string(), uiElementSchema),
 });
 
-export const instantSchema = z.iso.datetime({ offset: true });
+export const instantSchema = z.string().refine(isRFC3339, { message: 'must be an RFC 3339 date-time with seconds and an offset, e.g. 2026-12-20T09:00:00+09:00' });
 export const finiteNumberSchema = z.number().finite();
