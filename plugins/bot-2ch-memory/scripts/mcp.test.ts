@@ -14,7 +14,17 @@ import { createFileSessionStore, type SessionStore } from './portal-session.ts';
 import { isRecord } from './values.ts';
 
 const BOARD = 'https://bbs.example.com';
-const config: MemoryConfig = { url: BOARD, portalURL: null, toolPrefix: 'bot2ch_', board: 'agent-memory', name: 'claude-code', summarizer: 'none', include: [], secret: null };
+const config: MemoryConfig = {
+  url: BOARD,
+  portalURL: null,
+  toolPrefix: 'bot2ch_',
+  board: 'agent-memory',
+  name: 'claude-code',
+  summarizer: 'none',
+  include: [],
+  secret: null,
+  legacyServiceToken: false,
+};
 
 type Seen = { url: string; init: RequestInit };
 const respondWith = (response: Response | (() => Promise<Response>)) => {

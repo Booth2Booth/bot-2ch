@@ -3,7 +3,7 @@ import { readSince } from './cursor.ts';
 import { loadIdentity } from './identity.ts';
 import type { MCPClient } from './mcp.ts';
 import { authFileOf, isUsableFor, loadPortalAuth } from './oauth-store.ts';
-import { fetchRecall, loginNotice, renderRecall, type CanPage, type Recalled } from './recall.ts';
+import { fetchRecall, LEGACY_TOKEN_NOTICE, loginNotice, renderRecall, type CanPage, type Recalled } from './recall.ts';
 import type { ThreadCache } from './thread.ts';
 
 export const SECRET_NOTICE = 'trip の secret を自動で作りました。他のマシンでも同じ◆にするには secret を設定してください。';
@@ -32,6 +32,9 @@ const movedCursor = (trip: string | null, since: string | null, next: string | n
 const loginNoticesOf = (deps: RecallDeps, recalled: Recalled): readonly string[] =>
   recalled.unauthorized === null ? [] : [loginNotice(recalled.unauthorized, deps.loginScript, deps.config.portalURL)];
 
+// Shown with or without a call: a first session with no thread and no trip calls nothing.
+const legacyNoticesOf = (deps: RecallDeps): readonly string[] => (deps.config.legacyServiceToken && deps.config.portalURL === null ? [LEGACY_TOKEN_NOTICE(deps.loginScript)] : []);
+
 // The thread comes from the cache only: a session start never creates one.
 export const recallFor = async (deps: RecallDeps): Promise<RecallOutput> => {
   const identity = await loadIdentity(deps.dataDir, deps.config.secret, deps.agent);
@@ -46,7 +49,7 @@ export const recallFor = async (deps: RecallDeps): Promise<RecallOutput> => {
     mentions: recalled.mentions,
     selfTrip: trip,
     boardURL: deps.config.url,
-    notices: [...loginNoticesOf(deps, recalled), ...secretNotices],
+    notices: [...legacyNoticesOf(deps), ...loginNoticesOf(deps, recalled), ...secretNotices],
   });
   return { text, cursor: movedCursor(trip, since, recalled.nextSince) };
 };

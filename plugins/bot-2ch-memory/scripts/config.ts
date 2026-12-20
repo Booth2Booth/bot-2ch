@@ -11,6 +11,8 @@ export type MemoryConfig = {
   readonly summarizer: 'none' | 'claude';
   readonly include: readonly string[];
   readonly secret: string | null;
+  /** A 0.3.0 service token is still set somewhere; 0.4.0 does not read it, only tells the user. */
+  readonly legacyServiceToken: boolean;
 };
 
 export type Env = Readonly<Record<string, string | undefined>>;
@@ -33,6 +35,11 @@ const splitInclude = (value: unknown): readonly string[] => {
   return items.flatMap((item) => (typeof item === 'string' && item.trim() !== '' ? [item.trim()] : []));
 };
 
+const LEGACY_ENV_KEYS = ['CLAUDE_PLUGIN_OPTION_CLIENT_ID', 'CLAUDE_PLUGIN_OPTION_CLIENT_SECRET', 'BOT2CH_CLIENT_ID', 'BOT2CH_CLIENT_SECRET'];
+const LEGACY_FILE_KEYS = ['clientID', 'clientSecret'];
+
+const hasLegacyServiceToken = (env: Env, file: FileValues): boolean => LEGACY_ENV_KEYS.some((key) => nonEmpty(env[key]) !== null) || LEGACY_FILE_KEYS.some((key) => nonEmpty(file[key]) !== null);
+
 // codex is not offered: its read-only sandbox can still read the board credentials under injected text.
 const toSummarizer = (value: unknown): MemoryConfig['summarizer'] => (value === 'claude' ? 'claude' : 'none');
 
@@ -50,6 +57,7 @@ export const resolveConfig = (env: Env, file: unknown, agent: Agent): MemoryConf
     summarizer: toSummarizer(pick(env, values, 'SUMMARIZER', 'BOT2CH_MEMORY_SUMMARIZER', 'summarizer')),
     include: splitInclude(nonEmpty(env['CLAUDE_PLUGIN_OPTION_INCLUDE']) ?? nonEmpty(env['BOT2CH_MEMORY_INCLUDE']) ?? values['include']),
     secret: pickString(env, values, 'SECRET', 'BOT2CH_MEMORY_SECRET', 'secret'),
+    legacyServiceToken: hasLegacyServiceToken(env, values),
   };
 };
 

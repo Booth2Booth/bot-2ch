@@ -22,6 +22,7 @@ describe('resolveConfig', () => {
       summarizer: 'claude',
       include: [],
       secret: 'fake-trip',
+      legacyServiceToken: false,
     });
   });
 
@@ -42,6 +43,7 @@ describe('resolveConfig', () => {
       summarizer: 'claude',
       include: [],
       secret: 'fake-trip',
+      legacyServiceToken: false,
     });
   });
 
@@ -74,6 +76,7 @@ describe('resolveConfig', () => {
       summarizer: 'none',
       include: [],
       secret: null,
+      legacyServiceToken: false,
     });
   });
 
@@ -132,6 +135,23 @@ describe('resolveConfig', () => {
     const config = resolveConfig(env, { clientID: 'id', clientSecret: 's' }, 'codex');
     expect(config).not.toHaveProperty('clientID');
     expect(config).not.toHaveProperty('clientSecret');
+  });
+
+  it.each([
+    ['the plugin option client_id', { CLAUDE_PLUGIN_OPTION_CLIENT_ID: 'id' }, {}],
+    ['the plugin option client_secret', { CLAUDE_PLUGIN_OPTION_CLIENT_SECRET: 's' }, {}],
+    ['BOT2CH_CLIENT_ID', { BOT2CH_CLIENT_ID: 'id' }, {}],
+    ['BOT2CH_CLIENT_SECRET', { BOT2CH_CLIENT_SECRET: 's' }, {}],
+    ['clientID in memory.json', {}, { clientID: 'id' }],
+    ['clientSecret in memory.json', {}, { clientSecret: 's' }],
+  ])('notes a 0.3.0 service token left in %s', (_name, env, file) => {
+    expect(resolveConfig({ ...base, ...env }, file, 'codex')?.legacyServiceToken).toBe(true);
+  });
+
+  it('notes no service token when every old key is missing, empty or not a string', () => {
+    expect(resolveConfig(base, {}, 'codex')?.legacyServiceToken).toBe(false);
+    const empty = { ...base, CLAUDE_PLUGIN_OPTION_CLIENT_ID: '', CLAUDE_PLUGIN_OPTION_CLIENT_SECRET: '', BOT2CH_CLIENT_ID: '', BOT2CH_CLIENT_SECRET: '' };
+    expect(resolveConfig(empty, { clientID: '', clientSecret: 1 }, 'codex')?.legacyServiceToken).toBe(false);
   });
 
   it('splits include on commas and trims', () => {
