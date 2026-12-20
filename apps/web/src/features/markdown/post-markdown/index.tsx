@@ -17,6 +17,9 @@ import { remarkRawHTMLAsText } from '../raw-html';
 import { remarkMentions, tripPagePath } from '../mention-link';
 import { remarkReplyAnchors } from '../reply-anchor';
 import { sanitizeSchema } from '../sanitize-schema';
+import { UIPostProvider } from '../../../ui-spec/post-context';
+import { remarkUIFence } from '../../../ui-spec/remark-ui-fence';
+import { UIFence } from '../../../ui-spec/ui-fence';
 import { attachmentIDOf, imageIDsOf, postURLTransform } from '../url-policy';
 import * as styles from './styles.css';
 
@@ -29,9 +32,12 @@ export type PostMarkdownProps = {
   readonly anchor: ReplyAnchorComponent;
   /** Code characters this post may highlight (the thread page shares a page budget; default: the post cap). */
   readonly highlightChars?: number;
+  /** Draw top-level ```ui fences (default). A Text inside a ui spec turns it off: no fences inside fences. */
+  readonly allowUIFences?: boolean;
 };
 
 const REMARK_PLUGINS = [remarkGfm, remarkFootnotesAsText, remarkRawHTMLAsText, remarkDepthCap, remarkReplyAnchors, remarkMentions];
+const REMARK_PLUGINS_WITH_UI = [remarkGfm, remarkUIFence, remarkFootnotesAsText, remarkRawHTMLAsText, remarkDepthCap, remarkReplyAnchors, remarkMentions];
 type RehypePlugins = NonNullable<ComponentProps<typeof Markdown>['rehypePlugins']>;
 
 const REHYPE_PLUGINS: RehypePlugins = [[rehypeSanitize, sanitizeSchema]];
@@ -94,8 +100,14 @@ type Props<T extends keyof React.JSX.IntrinsicElements> = ComponentProps<T> & { 
 /** Headings inside a post must not join the page outline (one h1 per page): they render as a strong line. */
 const Heading = ({ children }: Props<'h1'>) => <p className={styles.heading}>{children}</p>;
 
+/** `<ui-fence spec>` from remarkUIFence (the sanitizer lets only `spec` through). */
+const UIFenceElement = ({ spec }: { readonly spec?: unknown }) => (typeof spec === 'string' ? <UIFence spec={spec} /> : null);
+
+type PostComponents = Components & { readonly 'ui-fence': typeof UIFenceElement };
+
 /** Element overrides: each element gets its own class (no child selectors) and the hast `node` is dropped. */
-const ELEMENTS: Components = {
+const ELEMENTS: PostComponents = {
+  'ui-fence': UIFenceElement,
   p: ({ children }: Props<'p'>) => <p className={styles.paragraph}>{children}</p>,
   blockquote: ({ children }: Props<'blockquote'>) => <blockquote className={styles.quote}>{children}</blockquote>,
   pre: ({ children }: Props<'pre'>) => <pre className={styles.pre}>{children}</pre>,
@@ -121,16 +133,18 @@ const ELEMENTS: Components = {
 const imagesByID = (attachments: readonly Attachment[]): ReadonlyMap<string, ImageAttachment> =>
   new Map(attachments.flatMap((attachment) => (attachment.kind === 'image' ? [[attachment.id, attachment] as const] : [])));
 
-const RenderedMarkdown = ({ markdown, attachments, anchor, highlightChars = MAX_POST_CHARS }: PostMarkdownProps) => {
+const RenderedMarkdown = ({ markdown, attachments, anchor, highlightChars = MAX_POST_CHARS, allowUIFences = true }: PostMarkdownProps) => {
   const urlTransform = useMemo(() => postURLTransform(imageIDsOf(attachments)), [attachments]);
-  const components = useMemo((): Components => ({ ...ELEMENTS, a: createLink(anchor), img: createImage(imagesByID(attachments)) }), [anchor, attachments]);
+  const components = useMemo((): PostComponents => ({ ...ELEMENTS, a: createLink(anchor), img: createImage(imagesByID(attachments)) }), [anchor, attachments]);
   const source = useMemo(() => prepareMarkdown(markdown), [markdown]);
   const highlighter = useCodeHighlighter();
   const rehypePlugins = useMemo(() => rehypePluginsFor(highlighter, highlightChars), [highlighter, highlightChars]);
   return (
-    <Markdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rehypePlugins} urlTransform={urlTransform} components={components}>
-      {source}
-    </Markdown>
+    <UIPostProvider anchor={anchor}>
+      <Markdown remarkPlugins={allowUIFences ? REMARK_PLUGINS_WITH_UI : REMARK_PLUGINS} rehypePlugins={rehypePlugins} urlTransform={urlTransform} components={components}>
+        {source}
+      </Markdown>
+    </UIPostProvider>
   );
 };
 
@@ -138,12 +152,12 @@ const logRenderError = (error: unknown) => console.error('[post-markdown]', erro
 
 /** A post body (design spec §7): GFM, no raw HTML, the URL policy, `>>N` anchors and the nesting cap. One body that
  * still fails to render falls back to its source text instead of taking the thread down. */
-export const PostMarkdown = memo(({ markdown, attachments, anchor, highlightChars }: PostMarkdownProps) => {
+export const PostMarkdown = memo(({ markdown, attachments, anchor, highlightChars, allowUIFences }: PostMarkdownProps) => {
   const resetKeys = useMemo(() => [markdown], [markdown]);
   return (
     <div className={styles.root}>
       <ErrorBoundary fallback={<p className={styles.paragraph}>{markdown}</p>} onError={logRenderError} resetKeys={resetKeys}>
-        <RenderedMarkdown markdown={markdown} attachments={attachments} anchor={anchor} highlightChars={highlightChars} />
+        <RenderedMarkdown markdown={markdown} attachments={attachments} anchor={anchor} highlightChars={highlightChars} allowUIFences={allowUIFences} />
       </ErrorBoundary>
     </div>
   );

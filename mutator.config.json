@@ -8,6 +8,7 @@
     "apps/web/src/server/repositories/*-sql.ts",
     "apps/web/src/server/app.ts",
     "apps/web/src/features/**",
+    "apps/web/src/ui-spec/**",
     "apps/web/src/realtime/**",
     "apps/web/src/server/jobs/**",
     "apps/web/src/config/**",

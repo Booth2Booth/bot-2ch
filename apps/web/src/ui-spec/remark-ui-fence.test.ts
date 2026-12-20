@@ -1,0 +1,61 @@
+import { UI_FENCE_CASES } from '@bot-2ch/domain/ui-spec/fences.cases';
+import type { Code, Root, RootContent } from 'mdast';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { describe, expect, it } from 'vitest';
+import { prepareMarkdown } from '../features/markdown/pre-parse';
+import { remarkUIFence } from './remark-ui-fence';
+
+const code = (lang: string | null, meta: string | null, value = '{"root":"a"}'): Code => ({ type: 'code', lang, meta, value });
+const root = (...children: RootContent[]): Root => ({ type: 'root', children });
+const uiFence = (spec: string): RootContent => ({ type: 'uiFence', data: { hName: 'ui-fence', hProperties: { spec }, hChildren: [] } });
+
+/** The mdast react-markdown builds (with the post's pre-parse), after the ui fence plugin ran. */
+const parse = (markdown: string): Root => {
+  let tree: Root = root();
+  const capture = () => (parsed: Root) => {
+    tree = structuredClone(parsed);
+  };
+  renderToString(createElement(Markdown, { remarkPlugins: [remarkGfm, remarkUIFence, capture] }, prepareMarkdown(markdown)));
+  return tree;
+};
+
+const countUIFences = (tree: Root): number => tree.children.filter((node) => node.type === 'uiFence').length;
+
+describe('remarkUIFence', () => {
+  it('turns a root `ui` code block into a ui-fence element carrying the source as spec', () => {
+    expect(remarkUIFence()(root(code('ui', null, '{"a":1}')))).toEqual(root(uiFence('{"a":1}')));
+  });
+
+  it('accepts an empty meta as no meta', () => {
+    expect(remarkUIFence()(root(code('ui', '')))).toEqual(root(uiFence('{"root":"a"}')));
+  });
+
+  it('leaves a `ui` code block with a meta as code', () => {
+    expect(remarkUIFence()(root(code('ui', 'foo')))).toEqual(root(code('ui', 'foo')));
+  });
+
+  it('leaves other languages and no language as code', () => {
+    expect(remarkUIFence()(root(code('json', null), code(null, null)))).toEqual(root(code('json', null), code(null, null)));
+  });
+
+  it('leaves a `ui` code block below the root (in a quote) as code', () => {
+    const quoted = root({ type: 'blockquote', children: [code('ui', null)] });
+    expect(remarkUIFence()(quoted)).toEqual(quoted);
+  });
+
+  it('keeps the other nodes and their order', () => {
+    const before: RootContent = { type: 'paragraph', children: [{ type: 'text', value: 'before' }] };
+    const after: RootContent = { type: 'thematicBreak' };
+    expect(remarkUIFence()(root(before, code('ui', null, 'x'), after, code('ui', null, 'y')))).toEqual(root(before, uiFence('x'), after, uiFence('y')));
+  });
+
+  describe('agrees with the write-side scanner (UI_FENCE_CASES)', () => {
+    it.each(UI_FENCE_CASES)('$name', ({ markdown, fences, rendered }) => {
+      expect(countUIFences(parse(markdown))).toBe(rendered);
+      expect(rendered).toBeLessThanOrEqual(fences);
+    });
+  });
+});

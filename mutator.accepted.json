@@ -27,10 +27,6 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/moderation/purge.ts:74:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
-  "1274w0emmsj": {
-    "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames and attributes.a; the ?? / ?. fallbacks only satisfy its optional types",
-    "where": "apps/web/src/features/markdown/sanitize-schema.ts:18:48 [] -> [\"Stryker was here!\"]"
-  },
   "12b2dl0rv4r": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:586:14 { const _exhaustive: never = life; return _exhaustive; } -> {}"
@@ -494,6 +490,10 @@
   "1vqwazbcufw": {
     "reason": "equivalent: execFile pipes stdin by default, so child.stdin is never null here",
     "where": "plugins/bot-2ch-memory/scripts/summarize.ts:84:18 ?. -> ."
+  },
+  "1vxhjaki3ru": {
+    "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames; the ?? [] fallback only satisfies its optional type",
+    "where": "apps/web/src/features/markdown/sanitize-schema.ts:15:44 [] -> [\"Stryker was here!\"]"
   },
   "1w1jlbjiww5": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
@@ -1019,6 +1019,10 @@
     "reason": "never-default: the effect comes from fx(state) in flush-machine.ts and isTerminal narrowed it to discard/restore/none; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/flush.ts:141:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
+  "cuynhr9xrj": {
+    "reason": "equivalent: in mdast only code nodes carry lang, so a node whose lang is 'ui' is a code node; the type check only narrows RootContent for TypeScript",
+    "where": "apps/web/src/ui-spec/remark-ui-fence.ts:16:56 node.type === 'code' -> true"
+  },
   "cveplzknhy": {
     "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped) or no next_since, so next !== since alone decides the cursor; the null checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:36:26 trip !== null -> true"
@@ -1082,10 +1086,6 @@
   "g7lfwb7o5t": {
     "reason": "equivalent: a match always sets both named groups (host and path), and no match leaves groups undefined so both are undefined; the checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/config.ts:62:32 ?. -> ."
-  },
-  "gaex8e8vci": {
-    "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames and attributes.a; the ?? / ?. fallbacks only satisfy its optional types",
-    "where": "apps/web/src/features/markdown/sanitize-schema.ts:18:37 ?. -> "
   },
   "gjm3mrlg8o": {
     "reason": "equivalent: in onSettled the state is idle or failed; idle has no report field, so with the kind check forced true idle still fails report === 'requested' and is returned unchanged",

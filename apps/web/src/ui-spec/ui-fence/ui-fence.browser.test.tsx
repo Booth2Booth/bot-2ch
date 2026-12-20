@@ -1,0 +1,122 @@
+import type { PostNo } from '@bot-2ch/domain/model';
+import type { UISpec } from '@bot-2ch/domain/ui-spec/ui-spec';
+import { UI_KIND_BY_TYPE, type UIType } from '@bot-2ch/domain/ui-spec/ui-kinds';
+import type { ReactNode } from 'react';
+import { describe, expect, it } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { render } from 'vitest-browser-react';
+import '../../styles.css';
+import { PostMarkdown } from '../../features/markdown/post-markdown';
+import { UIFence } from './index';
+
+const TestAnchor = ({ no, children }: { readonly no: PostNo; readonly children: ReactNode }) => (
+  <a href={`#res-${String(no)}`} data-testid="reply-anchor">
+    {children}
+  </a>
+);
+
+const NO_ATTACHMENTS = [] as const;
+
+const fenced = (spec: UISpec | string): string => `\`\`\`ui\n${typeof spec === 'string' ? spec : JSON.stringify(spec)}\n\`\`\``;
+
+const renderPost = (markdown: string) => render(<PostMarkdown markdown={markdown} attachments={NO_ATTACHMENTS} anchor={TestAnchor} />);
+
+/** What each kind's example shows once drawn (test data per kind, not a branch in the renderer). */
+const DRAWN: { readonly [T in UIType]: () => Promise<void> } = {
+  Line: async () => {
+    await expect.element(page.getByRole('img', { name: '室温' })).toBeVisible();
+  },
+  Bar: async () => {
+    await expect.element(page.getByRole('img', { name: '勢い' })).toBeVisible();
+  },
+  Timeline: async () => {
+    await expect.element(page.getByRole('img', { name: '在宅' })).toBeVisible();
+  },
+  Stat: async () => {
+    await expect.element(page.getByText('今日のレス')).toBeVisible();
+  },
+  Group: async () => {
+    await expect.element(page.getByText('今日のレス')).toBeVisible();
+    await expect.element(page.getByText('今週のレス')).toBeVisible();
+  },
+  Disclosure: async () => {
+    await userEvent.click(page.getByRole('button', { name: '今日のログ' }));
+    await expect.element(page.getByText('9時に起床。')).toBeVisible();
+  },
+  Text: async () => {
+    await expect.element(page.getByText('9時に起床。')).toBeVisible();
+  },
+};
+
+describe('ui fences in a post', () => {
+  it.each(Object.values(UI_KIND_BY_TYPE).map((kind) => [kind.type, kind] as const))('draws the %s example instead of its JSON', async (type, kind) => {
+    const screen = await renderPost(fenced(kind.example));
+
+    await DRAWN[type]();
+    expect(screen.container.querySelector('pre')).toBeNull();
+    expect(screen.container.textContent).not.toContain('"elements"');
+  });
+
+  it('keeps the text before and after the fence', async () => {
+    await renderPost(`前の文\n\n${fenced(UI_KIND_BY_TYPE.Bar.example)}\n\n後の文`);
+
+    await expect.element(page.getByText('前の文')).toBeVisible();
+    await expect.element(page.getByRole('img', { name: '勢い' })).toBeVisible();
+    await expect.element(page.getByText('後の文')).toBeVisible();
+  });
+
+  it('shows a broken spec as its JSON in a code block', async () => {
+    const broken = '{"root":"a","elements":{"a":{"type":"Pie","props":{}}}}';
+    const screen = await renderPost(fenced(broken));
+
+    expect(screen.container.querySelector('pre code')?.textContent).toBe(broken);
+    expect(screen.container.querySelector('svg')).toBeNull();
+  });
+
+  it('shows a ui fence inside a quote as code', async () => {
+    const screen = await renderPost(`> ${fenced(UI_KIND_BY_TYPE.Stat.example).replaceAll('\n', '\n> ')}`);
+
+    expect(screen.container.querySelector('blockquote pre code')?.textContent).toContain('"Stat"');
+  });
+
+  it('renders >>N inside a Text with the anchor of the post', async () => {
+    await renderPost(fenced({ root: 't', elements: { t: { type: 'Text', props: { markdown: '>>3 の続き' } } } }));
+
+    await expect.element(page.getByTestId('reply-anchor')).toHaveAttribute('href', '#res-3');
+  });
+
+  it('does not draw a ui fence nested in a Text', async () => {
+    const inner = fenced(UI_KIND_BY_TYPE.Stat.example);
+    const screen = await renderPost(fenced({ root: 't', elements: { t: { type: 'Text', props: { markdown: inner } } } }));
+
+    expect(screen.container.querySelector('pre code')?.textContent).toContain('"Stat"');
+    expect(screen.container.querySelector('dl')).toBeNull();
+  });
+
+  it('lays a row Group out side by side on a wide container and stacked on a narrow one', async () => {
+    const screen = await renderPost(fenced(UI_KIND_BY_TYPE.Group.example));
+    const top = (text: string): number => page.getByText(text).element().getBoundingClientRect().top;
+
+    await expect.element(page.getByText('今週のレス')).toBeVisible();
+    expect(top('今日のレス')).toBe(top('今週のレス'));
+
+    await page.viewport(320, 800);
+    await expect.poll(() => top('今週のレス')).toBeGreaterThan(top('今日のレス'));
+    await page.viewport(1280, 800);
+    await screen.unmount();
+  });
+});
+
+describe('UIFence', () => {
+  it('draws a valid spec by itself', async () => {
+    await render(<UIFence spec={JSON.stringify(UI_KIND_BY_TYPE.Stat.example)} />);
+
+    await expect.element(page.getByText('今日のレス')).toBeVisible();
+  });
+
+  it('shows invalid JSON as it was written', async () => {
+    const screen = await render(<UIFence spec="{not json" />);
+
+    expect(screen.container.querySelector('pre code')?.textContent).toBe('{not json');
+  });
+});

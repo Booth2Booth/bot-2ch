@@ -11,6 +11,7 @@ import { createCodeHighlighter } from '../highlight/highlighter';
 import { createPostShiki } from '../highlight/shiki';
 import { CodeHighlighterProvider } from '../highlight-context';
 import { PostMarkdown } from './index';
+import { UI_KIND_BY_TYPE } from '@bot-2ch/domain/ui-spec/ui-kinds';
 
 afterEach(cleanup);
 
@@ -226,6 +227,22 @@ describe('PostMarkdown code highlighting', () => {
     expect(root.querySelector('code span') !== null).toBe(coloured);
   });
 
+  const uiFence = (spec: unknown): string => `\`\`\`ui\n${JSON.stringify(spec)}\n\`\`\``;
+
+  it('draws a ui fence instead of colouring it', () => {
+    const html = renderToString(tree(uiFence(UI_KIND_BY_TYPE.Bar.example)));
+    expect(html).toContain('<svg');
+    expect(html).not.toContain('--shiki-dark');
+  });
+
+  it('leaves code inside a ui Text plain (a Text has no highlight budget of its own)', () => {
+    const text = { root: 't', elements: { t: { type: 'Text', props: { markdown: '```ts\nconst a = 1;\n```' } } } };
+    const root = highlighted(uiFence(text));
+    expect(root.querySelector('pre code')?.textContent).toContain('const a = 1;');
+    expect(root.querySelector('code span')).toBeNull();
+    expect(highlighted('```ts\nconst a = 1;\n```').querySelector('code span')).not.toBeNull();
+  });
+
   it('stays plain without a provider', () => {
     expect(view('```ts\nconst a = 1;\n```').querySelector('code span')).toBeNull();
   });
@@ -260,5 +277,41 @@ describe('PostMarkdown code highlighting', () => {
     const server = document.createElement('div');
     server.innerHTML = html;
     expect(container.innerHTML).toBe(server.innerHTML);
+  });
+});
+
+describe('PostMarkdown ui fences', () => {
+  const lineFence = `\`\`\`ui\n${JSON.stringify(UI_KIND_BY_TYPE.Line.example)}\n\`\`\``;
+  const markdown = `前の文\n\n${lineFence}\n\n後の文`;
+
+  it('draws the chart SVG in the server markup, before hydration', () => {
+    const html = renderToString(<PostMarkdown markdown={markdown} attachments={none} anchor={Anchor} />);
+
+    expect(html).toContain('<svg');
+    expect(html).toContain('室温');
+    expect(html).not.toContain('<ui-fence');
+    expect(html).not.toContain('&quot;elements&quot;');
+  });
+
+  it('hydrates the drawn fence without a mismatch', async () => {
+    const tree = <PostMarkdown markdown={markdown} attachments={none} anchor={Anchor} />;
+    const html = renderToString(tree);
+    const container = document.createElement('div');
+    container.innerHTML = html;
+    const onRecoverableError = vi.fn<(error: unknown) => void>();
+    const consoleError = vi.spyOn(console, 'error');
+    await act(async () => {
+      hydrateRoot(container, tree, { onRecoverableError });
+    });
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it('leaves ui fences as code when they are not allowed', () => {
+    const root = render(<PostMarkdown markdown={lineFence} attachments={none} anchor={Anchor} allowUIFences={false} />).container;
+
+    expect(root.querySelector('svg')).toBeNull();
+    expect(root.querySelector('pre code')?.textContent).toContain('"Line"');
   });
 });

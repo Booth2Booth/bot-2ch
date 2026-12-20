@@ -25,6 +25,12 @@ describe('sanitizeSchema', () => {
     expect(tags).toEqual(expect.arrayContaining(['a', 'p', 'blockquote', 'pre', 'code', 'table', 'del', 'img', 'input', 'ul', 'ol', 'li']));
   });
 
+  it('allows the ui-fence element with only its spec attribute', () => {
+    expect(sanitizeSchema.tagNames).toContain('ui-fence');
+    expect(sanitizeSchema.attributes?.['ui-fence']).toEqual(['spec']);
+    expect(defaultSchema.tagNames).not.toContain('ui-fence');
+  });
+
   it('keeps the clobber prefix that keeps user ids away from res-N', () => {
     expect(sanitizeSchema.clobberPrefix).toBe('user-content-');
   });
