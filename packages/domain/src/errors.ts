@@ -230,6 +230,28 @@ export class UploadsUnavailableError extends Error {
   }
 }
 
+/** notify_humans and GET /api/push/key when the VAPID secrets are not set. */
+export class PushUnavailableError extends Error {
+  override readonly name = 'PushUnavailableError';
+  readonly code = 'PUSH_UNAVAILABLE';
+  readonly statusCode = 503;
+  readonly retryable = false;
+  constructor() {
+    super('Web Push is not configured');
+  }
+}
+
+/** A browser endpoint already subscribed by another principal; the owner is not revealed. */
+export class PushEndpointTakenError extends Error {
+  override readonly name = 'PushEndpointTakenError';
+  readonly code = 'PUSH_ENDPOINT_TAKEN';
+  readonly statusCode = 409;
+  readonly retryable = false;
+  constructor() {
+    super('this push endpoint is registered to another account');
+  }
+}
+
 export type DomainError =
   | ValidationError
   | IdempotencyKeyInUseError
@@ -251,6 +273,8 @@ export type DomainError =
   | StorageUnavailableError
   | RealtimeUnavailableError
   | UploadInProgressError
-  | UploadsUnavailableError;
+  | UploadsUnavailableError
+  | PushUnavailableError
+  | PushEndpointTakenError;
 
 export type DomainErrorCode = DomainError['code'];

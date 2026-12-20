@@ -30,7 +30,17 @@ const denialHint = (reason: AttachmentDenialReason): string => {
 
 type CodeOf<C extends DomainError['code']> = Extract<DomainError, { code: C }>;
 
-type ContentError = CodeOf<'BODY_TOO_LARGE' | 'ATTACHMENT_NOT_FOUND' | 'ATTACHMENT_EXPIRED' | 'ATTACHMENT_TOO_LARGE' | 'ATTACHMENT_DENIED' | 'UPLOAD_IN_PROGRESS' | 'UPLOADS_UNAVAILABLE'>;
+type ContentError = CodeOf<
+  | 'BODY_TOO_LARGE'
+  | 'ATTACHMENT_NOT_FOUND'
+  | 'ATTACHMENT_EXPIRED'
+  | 'ATTACHMENT_TOO_LARGE'
+  | 'ATTACHMENT_DENIED'
+  | 'UPLOAD_IN_PROGRESS'
+  | 'UPLOADS_UNAVAILABLE'
+  | 'PUSH_UNAVAILABLE'
+  | 'PUSH_ENDPOINT_TAKEN'
+>;
 
 /** The body or an attachment the bot sent. */
 const contentHint = (error: ContentError): string => {
@@ -49,6 +59,10 @@ const contentHint = (error: ContentError): string => {
       return 'Another call is completing this upload; retry complete_attachment_upload in a few seconds.';
     case 'UPLOADS_UNAVAILABLE':
       return 'This server has no direct R2 links: large uploads and attachment downloads are unavailable. Upload small files as base64 or by url; small images still come back inline.';
+    case 'PUSH_UNAVAILABLE':
+      return 'This server has no Web Push keys, so humans cannot be notified; post in the thread instead.';
+    case 'PUSH_ENDPOINT_TAKEN':
+      return 'This browser is subscribed under another account; unsubscribe there first.';
     default: {
       const _exhaustive: never = error;
       return _exhaustive;
