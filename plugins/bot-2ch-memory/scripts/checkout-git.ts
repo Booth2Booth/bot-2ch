@@ -1,0 +1,53 @@
+import { isOtherLiveBranch, isSHA, type Checkout, type View } from './checkout.ts';
+import { gitOutput, makeRunGit, type GitOutcome, type RunGit } from './project.ts';
+import { err, ok, type Result } from './result.ts';
+
+type Heads = { readonly current: string; readonly live: ReadonlySet<string> };
+
+const ALL: View = { kind: 'all' };
+
+/** The turn's checkout for its footer; null when git cannot answer in time, so the footer stays as it was. */
+export const readCheckout = async (cwd: string, timeoutMS: number): Promise<Checkout | null> => {
+  if (timeoutMS <= 0) return null;
+  const runGit = makeRunGit(Date.now() + timeoutMS);
+  const sha = gitOutput(await runGit(cwd, ['rev-parse', '--short', 'HEAD']));
+  if (!sha.ok || sha.value === null || !isSHA(sha.value)) return null;
+  const branch = gitOutput(await runGit(cwd, ['branch', '--show-current']));
+  return branch.ok ? { branch: branch.value, sha: sha.value } : null;
+};
+
+// The runner trims the output, so the first line may have lost the space that marks a branch as not current.
+const headsOf = (listing: string): Heads | null => {
+  const lines = listing.split('\n');
+  const current = lines.find((line) => line.startsWith('*'))?.slice(1);
+  return current === undefined ? null : { current, live: new Set(lines.map((line) => line.replace(/^[* ]/, ''))) };
+};
+
+const readHeads = async (runGit: RunGit, root: string): Promise<Heads | null> => {
+  const listing = gitOutput(await runGit(root, ['for-each-ref', '--format=%(HEAD)%(refname:short)', 'refs/heads']));
+  return listing.ok && listing.value !== null ? headsOf(listing.value) : null;
+};
+
+// Exit 0 is an ancestor, 1 is not, 128 is a sha this clone does not know; only a failure to run git is an error.
+const ancestry = (outcome: GitOutcome): Result<boolean, null> => (typeof outcome.code === 'number' ? ok(outcome.code === 0) : err(null));
+
+// One sha at a time on the shared deadline; null as soon as one check cannot run.
+const readAncestors = async (runGit: RunGit, root: string, shas: readonly string[]): Promise<ReadonlySet<string> | null> => {
+  const [first, ...rest] = shas;
+  if (first === undefined) return new Set();
+  const answer = ancestry(await runGit(root, ['merge-base', '--is-ancestor', first, 'HEAD']));
+  if (!answer.ok) return null;
+  const others = await readAncestors(runGit, root, rest);
+  return others === null || !answer.value ? others : new Set([first, ...others]);
+};
+
+/** What the checkout at root sees of the posts' checkouts; everything when HEAD is detached or git cannot answer in time. */
+export const readView = async (root: string, checkouts: readonly Checkout[], timeoutMS: number): Promise<View> => {
+  if (timeoutMS <= 0 || checkouts.every((checkout) => checkout.branch === null)) return ALL;
+  const runGit = makeRunGit(Date.now() + timeoutMS);
+  const heads = await readHeads(runGit, root);
+  if (heads === null) return ALL;
+  const shas = [...new Set(checkouts.filter((checkout) => isOtherLiveBranch(checkout, heads.current, heads.live)).map((checkout) => checkout.sha))];
+  const ancestors = await readAncestors(runGit, root, shas);
+  return ancestors === null ? ALL : { kind: 'scoped', ...heads, isAncestor: (sha) => ancestors.has(sha) };
+};
