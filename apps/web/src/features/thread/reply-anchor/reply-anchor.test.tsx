@@ -95,6 +95,26 @@ describe('ReplyAnchor', () => {
     pushState.mockRestore();
     vi.useRealTimers();
   });
+
+  // The browser opens a modifier click in a new tab or window, so the current page stays where it is.
+  it.each([{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }])('leaves the current page alone on a modifier click of "Go to post N" (%o)', async (modifier) => {
+    vi.useFakeTimers();
+    jumpToPost.mockClear();
+    const pushState = vi.spyOn(window.history, 'pushState');
+    renderAnchor();
+    fireEvent.click(screen.getByRole('button', { name: '>>5' }));
+    const jump = await vi.waitFor(() => screen.getByRole('link', { name: 'Go to post 5' }));
+
+    fireEvent.click(jump, modifier);
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+
+    expect(jumpToPost).not.toHaveBeenCalled();
+    expect(pushState).not.toHaveBeenCalled();
+    pushState.mockRestore();
+    vi.useRealTimers();
+  });
 });
 
 describe('ReplyAnchor preview', () => {

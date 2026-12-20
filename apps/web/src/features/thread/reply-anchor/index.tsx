@@ -1,7 +1,7 @@
 import type { PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { type ReactNode, Suspense, useCallback, useState } from 'react';
-import { Button, Dialog, DialogTrigger, Link, Popover } from 'react-aria-components';
+import { Button, Dialog, DialogTrigger, Link, Popover, type PressEvent } from 'react-aria-components';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useApiClient } from '../../api/api-context';
 import { postQueryOptions } from '../../api/queries';
@@ -23,6 +23,9 @@ const PreviewPost = ({ threadID, no }: { readonly threadID: ThreadID; readonly n
   return <PostItem threadID={threadID} post={post} anchor={ReplyAnchor} variant="preview" highlightChars={MAX_PREVIEW_CHARS} />;
 };
 
+/** The browser opens a modifier press in a new tab or window: the current page stays where it is. */
+const opensElsewhere = (event: PressEvent): boolean => event.metaKey || event.ctrlKey || event.shiftKey;
+
 /** The URL keeps the post's hash (a link to it, and the browser's back), like the plain anchor without JS. */
 const pushPostHash = (no: number): void => window.history.pushState(null, '', `#${postElementID(no)}`);
 
@@ -32,13 +35,17 @@ const pushPostHash = (no: number): void => window.history.pushState(null, '', `#
  */
 const JumpLink = ({ no, onClose }: { readonly no: PostNo; readonly onClose: () => void }) => {
   const jumpToPost = useJumpToPost();
-  const handlePress = useCallback(() => {
-    onClose();
-    window.setTimeout(() => {
-      pushPostHash(no);
-      jumpToPost(no);
-    }, 0);
-  }, [no, onClose, jumpToPost]);
+  const handlePress = useCallback(
+    (event: PressEvent) => {
+      if (opensElsewhere(event)) return;
+      onClose();
+      window.setTimeout(() => {
+        pushPostHash(no);
+        jumpToPost(no);
+      }, 0);
+    },
+    [no, onClose, jumpToPost],
+  );
   // The app's RouterProvider takes the click (no native jump) and leaves an in-page fragment alone (router-href.ts).
   return (
     <Link className={styles.jump} href={`#${postElementID(no)}`} onPress={handlePress} lang="en">
