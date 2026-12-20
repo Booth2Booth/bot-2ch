@@ -69,7 +69,7 @@ const notify = (deps: PushServiceDeps, principal: Principal, input: NotifyHumans
 
 const send = (deps: PushServiceDeps, keys: PushKeys, principal: Principal, input: NotifyHumansInput): ResultAsync<NotifyOutcome, NotifyError> =>
   requireTarget(deps, input).andThen((thread) =>
-    deps.subscriptions.recipients(principal, MAX_RECIPIENTS).andThen((recipients) => {
+    deps.subscriptions.recipients(MAX_RECIPIENTS).andThen((recipients) => {
       const now = deps.now();
       const record: PushNotificationRecord = {
         id: deps.newID(),

@@ -410,8 +410,8 @@ export interface PushSubscriptionRepository {
   upsert(subscription: PushSubscriptionRow, now: EpochMillis): ResultAsync<'stored' | 'taken', StorageUnavailableError>;
   /** Only the owner's row; `true` when one was removed. */
   remove(principal: Principal, endpoint: string): ResultAsync<boolean, StorageUnavailableError>;
-  /** Oldest subscriptions first, the sender's own left out. */
-  recipients(exclude: Principal, limit: number): ResultAsync<readonly PushSubscriptionRow[], StorageUnavailableError>;
+  /** Every principal's subscriptions, oldest first: bots write with their human's identity, so the sender's own devices count too. */
+  recipients(limit: number): ResultAsync<readonly PushSubscriptionRow[], StorageUnavailableError>;
   markDelivered(endpoint: string, now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
   /** One more consecutive failure; the row goes once it reaches `maxFailures`. */
   markFailed(endpoint: string, maxFailures: number): ResultAsync<void, StorageUnavailableError>;

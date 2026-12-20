@@ -81,10 +81,10 @@ describe('subscribe / unsubscribe', () => {
 });
 
 describe('notify', () => {
-  it('logs the notification, answers at once and delivers in the background to everyone but the sender', async () => {
+  it('logs the notification, answers at once and delivers in the background to every subscribed browser, the sender’s own included', async () => {
     const { deps, service, settle } = setup();
     expect(await service.notify(ALICE, { ...INPUT, no: no(3) })).toEqual(ok({ notificationID: 'N1', recipients: 2, duplicate: false }));
-    expect(deps.subscriptions.recipients).toHaveBeenCalledWith(ALICE, MAX_RECIPIENTS);
+    expect(deps.subscriptions.recipients).toHaveBeenCalledWith(MAX_RECIPIENTS);
     expect(deps.notifications.insert).toHaveBeenCalledWith(
       { id: 'N1', principal: ALICE, idempotencyKey: null, threadID: THREAD_ID, no: 3, title: INPUT.title, message: INPUT.message, recipients: 2, createdAt: NOW },
       { hour: { since: NOW - HOUR, limit: 6 }, day: { since: NOW - DAY, limit: 30 } },

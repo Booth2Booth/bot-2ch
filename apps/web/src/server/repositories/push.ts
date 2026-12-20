@@ -26,10 +26,10 @@ export const createPushSubscriptionRepository = (db: DB): PushSubscriptionReposi
       ).map(({ results }) => (results.length === 1 ? 'stored' : 'taken')),
     remove: (principal, endpoint) =>
       fromStorage(d1.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?1 AND principal = ?2 RETURNING endpoint').bind(endpoint, principal).all()).map(({ results }) => results.length === 1),
-    recipients: (exclude, limit) =>
-      fromStorage(
-        d1.prepare('SELECT endpoint, principal, p256dh, auth FROM push_subscriptions WHERE principal <> ?1 ORDER BY created_at, endpoint LIMIT ?2').bind(exclude, limit).all<SubscriptionDBRow>(),
-      ).map(({ results }) => results.map(toSubscription)),
+    recipients: (limit) =>
+      fromStorage(d1.prepare('SELECT endpoint, principal, p256dh, auth FROM push_subscriptions ORDER BY created_at, endpoint LIMIT ?1').bind(limit).all<SubscriptionDBRow>()).map(({ results }) =>
+        results.map(toSubscription),
+      ),
     markDelivered: (endpoint, now) =>
       fromStorage(d1.prepare('UPDATE push_subscriptions SET last_success_at = ?2, failure_count = 0 WHERE endpoint = ?1').bind(endpoint, now).run()).map(() => undefined),
     markFailed: (endpoint, maxFailures) =>

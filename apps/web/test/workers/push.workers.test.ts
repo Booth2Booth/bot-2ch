@@ -20,28 +20,28 @@ describe('push subscription repository', () => {
   it('stores a subscription, and lets its owner rotate the keys', async () => {
     expect(await subscriptions.upsert(sub('a'), NOW)).toEqual(ok('stored'));
     expect(await subscriptions.upsert({ ...sub('a'), p256dh: 'p2', auth: 'a2' }, NOW + 1)).toEqual(ok('stored'));
-    expect(await subscriptions.recipients('nobody' as Principal, 10)).toEqual(ok([{ ...sub('a'), p256dh: 'p2', auth: 'a2' }]));
+    expect(await subscriptions.recipients(10)).toEqual(ok([{ ...sub('a'), p256dh: 'p2', auth: 'a2' }]));
   });
 
   it('refuses another principal taking over an endpoint, leaving the owner’s row unchanged', async () => {
     await subscriptions.upsert(sub('a'), NOW);
     expect(await subscriptions.upsert({ ...sub('a', BOB), p256dh: 'evil', auth: 'evil' }, NOW + 1)).toEqual(ok('taken'));
-    expect(await subscriptions.recipients('nobody' as Principal, 10)).toEqual(ok([sub('a')]));
+    expect(await subscriptions.recipients(10)).toEqual(ok([sub('a')]));
   });
 
-  it('lists recipients oldest first, leaving the sender out, up to the limit', async () => {
-    await subscriptions.upsert(sub('b'), NOW + 2);
+  it('lists every principal’s recipients oldest first, up to the limit', async () => {
+    await subscriptions.upsert(sub('b', BOB), NOW + 2);
     await subscriptions.upsert(sub('a'), NOW + 1);
     await subscriptions.upsert(sub('c', BOB), NOW + 3);
     await subscriptions.upsert(sub('d'), NOW + 4);
-    expect((await subscriptions.recipients(BOB, 2)).map((rows) => rows.map((row) => row.endpoint))).toEqual(ok([sub('a').endpoint, sub('b').endpoint]));
+    expect((await subscriptions.recipients(3)).map((rows) => rows.map((row) => row.endpoint))).toEqual(ok([sub('a').endpoint, sub('b').endpoint, sub('c').endpoint]));
   });
 
   it('removes only the caller’s own subscription', async () => {
     await subscriptions.upsert(sub('a'), NOW);
     expect(await subscriptions.remove(BOB, sub('a').endpoint)).toEqual(ok(false));
     expect(await subscriptions.remove(ALICE, sub('a').endpoint)).toEqual(ok(true));
-    expect(await subscriptions.recipients(BOB, 10)).toEqual(ok([]));
+    expect(await subscriptions.recipients(10)).toEqual(ok([]));
   });
 
   it('drops a subscription after the given number of consecutive failures; a success resets the count', async () => {
@@ -51,15 +51,15 @@ describe('push subscription repository', () => {
     await subscriptions.markDelivered(sub('a').endpoint, NOW + 5);
     await subscriptions.markFailed(sub('a').endpoint, 3);
     await subscriptions.markFailed(sub('a').endpoint, 3);
-    expect((await subscriptions.recipients(BOB, 10)).map((rows) => rows.length)).toEqual(ok(1));
+    expect((await subscriptions.recipients(10)).map((rows) => rows.length)).toEqual(ok(1));
     await subscriptions.markFailed(sub('a').endpoint, 3);
-    expect(await subscriptions.recipients(BOB, 10)).toEqual(ok([]));
+    expect(await subscriptions.recipients(10)).toEqual(ok([]));
   });
 
   it('drops a gone subscription', async () => {
     await subscriptions.upsert(sub('a'), NOW);
     await subscriptions.drop(sub('a').endpoint);
-    expect(await subscriptions.recipients(BOB, 10)).toEqual(ok([]));
+    expect(await subscriptions.recipients(10)).toEqual(ok([]));
   });
 });
 
