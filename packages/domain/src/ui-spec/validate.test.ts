@@ -260,7 +260,7 @@ describe('checkUIFences', () => {
   });
 
   it('フェンス 4 つは通る', () => {
-    expect(checkUIFences(fences(Array.from({ length: UI_LIMITS.fencesPerPost }, () => valid))).isOk()).toBe(true);
+    expect(checkUIFences(fences(Array.from({ length: UI_LIMITS.fencesPerPost }, () => valid)))).toEqual(ok(Array.from({ length: 4 }, () => UI_KIND_BY_TYPE.Stat.example)));
   });
 
   it('フェンス 5 つは止める', () => {
@@ -269,6 +269,13 @@ describe('checkUIFences', () => {
 
   it('フェンス 5 つは中身が壊れていても数で止める', () => {
     expect(checkUIFences(fences(Array.from({ length: 5 }, () => '{')))).toEqual(err(new ValidationError([{ path: 'body.ui', message: 'at most 4 ui fences per post' }])));
+  });
+
+  it('1 MiB の空フェンスは数えきる前に止める', () => {
+    const markdown = '```ui\n```\n'.repeat((1024 * 1024) / 10);
+    const started = performance.now();
+    expect(checkUIFences(markdown)).toEqual(err(new ValidationError([{ path: 'body.ui', message: 'at most 4 ui fences per post' }])));
+    expect(performance.now() - started).toBeLessThan(300);
   });
 
   it('壊れたフェンスの path は body.ui[i] から始まる', () => {

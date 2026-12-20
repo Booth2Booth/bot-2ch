@@ -251,3 +251,37 @@ describe('snapOutOfFence', () => {
     expect(snapOutOfFence('no fence here', 5, 'after')).toBe(5);
   });
 });
+
+describe('findUIFences on long and hostile bodies', () => {
+  const MiB = 1024 * 1024;
+  const emptyFences = (bytes: number): string => '```ui\n```\n'.repeat(Math.ceil(bytes / 10));
+
+  it('stops after `limit` fences', () => {
+    const five = '```ui\n1\n```\n'.repeat(5);
+    expect(findUIFences(five, { limit: 2 }).map((fence) => fence.source)).toEqual(['1', '1']);
+    expect(findUIFences(five, { limit: 5 })).toHaveLength(5);
+    expect(findUIFences(five, { limit: 6 })).toHaveLength(5);
+  });
+
+  it('keeps an unclosed fence when it is within the limit', () => {
+    expect(findUIFences('```ui\n1\n```\n```ui\n2', { limit: 2 }).map((fence) => fence.source)).toEqual(['1', '2']);
+    expect(findUIFences('```ui\n1\n```\n```ui\n2', { limit: 1 }).map((fence) => fence.source)).toEqual(['1']);
+  });
+
+  it('scans 1 MiB of empty ui fences in linear time', () => {
+    const markdown = emptyFences(MiB);
+    const started = performance.now();
+    const found = findUIFences(markdown);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(found).toHaveLength(markdown.length / 10);
+    expect(found.at(-1)).toEqual({ start: markdown.length - 10, end: markdown.length - 1, source: '' });
+  });
+
+  it('counts code points across astral characters, lone surrogates and every line break', () => {
+    const markdown = '😀😀\r\n```ui\r\n😀\r\n```\r\n😀\n~~~ui\n\uD800x\n~~~\nz\r```ui\r😀😀\r```😀';
+    const points = Array.from(markdown);
+    const found = findUIFences(markdown);
+    expect(found.map(({ start, end }) => points.slice(start, end).join(''))).toEqual(['```ui\r\n😀\r\n```', '~~~ui\n\uD800x\n~~~', '```ui\r😀😀\r```😀']);
+    expect(found.map((fence) => fence.source)).toEqual(['😀', '\uD800x', '😀😀\r```😀']);
+  });
+});

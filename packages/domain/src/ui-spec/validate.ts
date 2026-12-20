@@ -133,7 +133,8 @@ export const parseUISpec = (source: string): Result<UISpec, readonly ValidationI
 const prefixIssues = (index: number, issues: readonly ValidationIssue[]): readonly ValidationIssue[] => issues.map(({ path, message }) => issue(joinPath(`body.ui[${index}]`, path), message));
 
 export const checkUIFences = (markdown: string): Result<readonly UISpec[], ValidationError> => {
-  const blocks = findUIFences(markdown);
+  // One fence past the cap is enough to reject, so a body of many fences is not scanned to the end.
+  const blocks = findUIFences(markdown, { limit: UI_LIMITS.fencesPerPost + 1 });
   if (blocks.length > UI_LIMITS.fencesPerPost) {
     return err(new ValidationError([issue('body.ui', `at most ${UI_LIMITS.fencesPerPost} ui fences per post`)]));
   }
