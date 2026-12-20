@@ -3,6 +3,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import '../../styles.css';
 import { DisclosureRenderer } from './disclosure';
+import { TextRenderer } from './text';
 
 /** The collapsed panel is `hidden="until-found"` (react-aria); WebKit's visibility check does not see through it. */
 const isFolded = (text: string): boolean => page.getByText(text).element().closest('[hidden]') !== null;
@@ -45,5 +46,36 @@ describe('DisclosureRenderer', () => {
 
     await expect.element(page.getByRole('button', { name: '今日のログ' })).toHaveAttribute('aria-expanded', 'true');
     expect(isFolded('9時に起床')).toBe(false);
+  });
+
+  it('opens a Disclosure inside a Disclosure on its own', async () => {
+    await render(
+      <DisclosureRenderer props={{ summary: '外', open: true }}>
+        <DisclosureRenderer props={{ summary: '中' }}>
+          <p>奥の本文</p>
+        </DisclosureRenderer>
+      </DisclosureRenderer>,
+    );
+
+    await expect.element(page.getByRole('button', { name: '外' })).toHaveAttribute('aria-expanded', 'true');
+    await expect.element(page.getByRole('button', { name: '中' })).toHaveAttribute('aria-expanded', 'false');
+    expect(isFolded('奥の本文')).toBe(true);
+
+    await userEvent.click(page.getByRole('button', { name: '中' }));
+
+    expect(isFolded('奥の本文')).toBe(false);
+  });
+
+  it('folds Markdown text drawn by a Text inside it', async () => {
+    await render(
+      <DisclosureRenderer props={{ summary: '今日のログ' }}>
+        <TextRenderer props={{ markdown: '- 9時 起床\n- 12時 昼食' }} />
+      </DisclosureRenderer>,
+    );
+
+    expect(isFolded('9時 起床')).toBe(true);
+    await userEvent.click(page.getByRole('button', { name: '今日のログ' }));
+    await expect.element(page.getByRole('listitem').first()).toHaveTextContent('9時 起床');
+    expect(isFolded('9時 起床')).toBe(false);
   });
 });
