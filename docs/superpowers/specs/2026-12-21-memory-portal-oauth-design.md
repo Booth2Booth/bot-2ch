@@ -47,7 +47,7 @@
 | `login` | issuer・origin・https の確かめを入れたままで、discovery・登録・PKCE・交換が通り、`portal.json` に保存された。`status` は `loggedIn: true`・`hasRefreshToken: true` |
 | session の使い回し | 保存した session での呼び出しは約 0.2 秒。存在しない thread は `{ kind: 'tool', code: 'THREAD_NOT_FOUND' }` で届く |
 | 冷えた session（token は有効） | 0.7〜1.3 秒（5 回）。**ログイン直後の最初の 1 回だけ 3.5 秒を超えて timeout した**。その回でも session は保存され、次の呼び出しは 0.2 秒 |
-| 期限切れの token と冷えた session（15 分以上あいたセッションの開始） | refresh・`initialize`・呼び出しで 2.3 秒。`RECALL_TIMEOUT_MS = 3500` に収まる |
+| 期限切れの token と冷えた session（15 分以上あいたセッションの開始） | refresh・`initialize`・呼び出しで 2.3 秒。当時の 1 回 3.5 秒の締め切りに収まった（0.4.2 からは下の残り時間） |
 | refresh のあとに古い session を呼ぶ | `200`。session は token の refresh をまたいで使える |
 | 同じ refresh token から 2 つ並行に refresh | 2 つとも成功。そのあと保存された方からの refresh も成功し、呼び出しも通った。ロックは要らない（quint の `GRACE = true` の前提どおり） |
 
@@ -110,7 +110,7 @@
 
 - **flush**: 今の flush は、回復できない失敗（`fatalError`）のとき batch を `restore` で `pending` に戻し、その回の flush を終える。次の flush でいちばん古い batch として取り直す。なので batch は消えない（2026-12-21 に `flush-machine.ts` / `spool.ts` / `flush-batches.ts` で確かめた）。`unauthorized` は `isTransient` で `false`（fatal）にするだけで足り、retry の回数も使わない。thread を探す・作る段階（`list_threads` / `create_thread` / `create_board`）でも同じ経路を通る。`flush-machine.ts` と `memory-flush.qnt` は変えない。再ログインのあとの flush で届く
 - **recall（SessionStart）**: 記憶の代わりに 1 行の案内（「bot-2ch-memory: Portal にログインしていません。`node <path>/scripts/login.ts login` を実行してください」）を出す。token の値は含めない
-- 時間: `SESSION_START_STOP_MS` を 5 秒から **8 秒**に上げる（user の判断）。hook 自体の timeout は 10 秒のまま。git の検出（最大 1.5 秒）・refresh・`initialize`・recall の呼び出しを 8 秒の中に収める。session を使い回せればふだんは呼び出しだけになり、15 分以上あいたセッションの開始では refresh と `initialize` も加わる。1 回 2 秒の `RECALL_TIMEOUT_MS` は Portal の 1.3 秒に近いので、見直す
+- 時間: `SESSION_START_STOP_MS` を 5 秒から **8 秒**に上げる（user の判断）。hook 自体の timeout は 10 秒のまま。git の検出（最大 1.5 秒）・refresh・`initialize`・recall の呼び出しを 8 秒の中に収める。session を使い回せればふだんは呼び出しだけになり、15 分以上あいたセッションの開始では refresh と `initialize` も加わる。呼び出し 1 回の締め切りは、0.4.2 から SessionStart の残り時間（500 ms の余裕を引き、最低 1 秒。`scripts/recall-budget.ts` の `recallTimeoutMS`）で、mentions の次のページは残りが `RECALL_PAGE_MIN_LEFT_MS`（3.5 秒）を超えるときだけ読む
 - **直接接続で Access が答えたとき**（`portal_url` を設定しないまま plugin を更新し、Access の後ろにある `${url}/mcp` に認証なしでつないだ場合の `401` / `403` / `302`）: これも `unauthorized` にする。spool を保持し、recall で「`portal_url` を設定して `login` を実行してください」と案内する（わたしの判断）。batch は消えないので、service token を読む互換期間は設けない
 
 ### 切り替え
