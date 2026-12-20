@@ -130,7 +130,7 @@ kind の meta が持つもの:
 
 1. 本文から ui フェンスを取り出す。Markdown として解析し、info string がちょうど `ui` のフェンス付きコードブロックだけを対象にする（`ui` 以外の言語のコードブロックや、インラインのコードは対象外）
 2. フェンスが 5 つ以上なら止める
-3. 各フェンスを JSON として読み、json-render の spec の形と catalog で検証する。`root` から辿れない要素、存在しない `children`、循環、部品 21 個以上も止める
+3. 各フェンスを JSON として読み、json-render の spec の形と catalog で検証する。`root` から辿れない要素、存在しない `children`、循環、部品 21 個以上、1 つの部品の子 20 個以上（ほかの部品は 19 個までなので）も止める
 4. 1 つでも駄目なら、どのフェンスのどの path が悪いかを付けた `ValidationError` を返す（既存の `ValidationError` の形に合わせる）
 
 検証は `packages/domain` の純粋関数にする（mutator の対象）。
@@ -146,9 +146,11 @@ kind の meta が持つもの:
 スレのページ（shell）
 └ QueryBoundary（ErrorBoundary + Suspense）
   └ レスごと: ErrorBoundary + Suspense（post-markdown）   ← 代わりに本文の元の文字列
-    └ ui フェンスごと: ErrorBoundary + Suspense（ui-fence） ← 代わりに描けなかったフェンスの表示
+    └ ui フェンスごと: ErrorBoundary + Suspense（ui-fence） ← 代わりに描けなかったフェンスの表示（サーバーでは Suspense が受け止める）
       └ 要素ごとの guard（element-guard。ブラウザだけ）
 ```
+
+- 要素の guard が受け止めるのはブラウザでの throw だけで、サーバーで要素が throw したときは、その外側のフェンスの `Suspense` が受け止める。今はどこも suspend しないので、`Suspense` は SSR での throw を受け止めるためだけにある
 
 - SSR での振る舞い（TanStack Start の既定の handler は `renderToReadableStream` で流す）: `Suspense` の中で throw すると、React はその境界の fallback を HTML に出し、そこから先はサーバーで描かない。ブラウザで JS が読み込まれると、その境界をもう一度描く。ブラウザでも throw すれば `ErrorBoundary`（要素なら guard）が同じ fallback を出す。ブラウザで描ければ fallback は描いた結果に置き換わり、`onRecoverableError` が呼ばれる
 - ログ: サーバーでは TanStack Start の handler が `onError` で `Error in renderToReadableStream:` と error と componentStack を出す（handler に hook は無いので、どのレスかは componentStack でしか分からない）。ブラウザでは境界の `onError` が `[post-markdown]` / `[ui-fence]` を付けて出す

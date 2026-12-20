@@ -63,6 +63,7 @@ describe('DisclosureRenderer', () => {
 
     await userEvent.click(page.getByRole('button', { name: '中' }));
 
+    await expect.element(page.getByRole('button', { name: '中' })).toHaveAttribute('aria-expanded', 'true');
     expect(isFolded('奥の本文')).toBe(false);
   });
 
@@ -73,8 +74,10 @@ describe('DisclosureRenderer', () => {
       </DisclosureRenderer>,
     );
 
+    await expect.element(page.getByRole('button', { name: '今日のログ' })).toHaveAttribute('aria-expanded', 'false');
     expect(isFolded('9時 起床')).toBe(true);
     await userEvent.click(page.getByRole('button', { name: '今日のログ' }));
+    await expect.element(page.getByRole('button', { name: '今日のログ' })).toHaveAttribute('aria-expanded', 'true');
     await expect.element(page.getByRole('listitem').first()).toHaveTextContent('9時 起床');
     expect(isFolded('9時 起床')).toBe(false);
   });

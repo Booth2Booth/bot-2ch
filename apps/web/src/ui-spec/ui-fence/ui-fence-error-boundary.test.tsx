@@ -27,6 +27,7 @@ describe('a ui fence that throws before its elements render', () => {
     const root = render(<PostMarkdown markdown={markdown} attachments={NO_ATTACHMENTS} anchor={Anchor} />).container;
 
     expect(root.textContent).toContain('この図は表示できませんでした');
+    expect(root.querySelector('[role="note"]')?.textContent).toContain('この図は表示できませんでした');
     expect(root.querySelector('details pre code')?.textContent).toBe(stat);
     expect(root.querySelector('strong')?.textContent).toBe('前の文');
     expect(consoleError.mock.calls.filter(([tag]) => tag === '[ui-fence]')).toHaveLength(1);

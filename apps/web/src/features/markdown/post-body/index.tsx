@@ -1,5 +1,5 @@
 import type { Attachment, PostBody as PostBodyValue } from '@bot-2ch/domain/model';
-import { type RefObject, useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { type RefObject, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from 'react-aria-components';
 import type { PostChunk } from '../../../server/services/types';
 import { type Driver, createDriver } from '../../automaton/driver';
@@ -91,9 +91,10 @@ export const PostBody = ({ body, attachments, anchor, fetchChunk, highlightChars
   const [driver] = useState(() => createReadMore(body, fetchChunk, root));
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
   const handleExpand = useCallback(() => driver.dispatch({ kind: 'expand' }), [driver]);
+  const preview = useMemo(() => previewOf(body), [body]);
   return (
     <div className={styles.root} ref={root} tabIndex={-1}>
-      <PostMarkdown markdown={visibleText(state, previewOf(body))} attachments={attachments} anchor={anchor} highlightChars={highlightChars} />
+      <PostMarkdown markdown={visibleText(state, preview)} attachments={attachments} anchor={anchor} highlightChars={highlightChars} />
       <ReadMoreButton state={state} onPress={handleExpand} />
     </div>
   );

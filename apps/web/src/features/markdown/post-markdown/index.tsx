@@ -160,6 +160,7 @@ export const PostMarkdown = memo(({ markdown, attachments, anchor, highlightChar
   return (
     <div className={styles.root}>
       <ErrorBoundary fallback={fallback} onError={logRenderError} resetKeys={resetKeys}>
+        {/* Nothing suspends here today: the Suspense is what stops a throw during SSR (React runs no ErrorBoundary there). */}
         <Suspense fallback={fallback}>
           <RenderedMarkdown markdown={markdown} attachments={attachments} anchor={anchor} highlightChars={highlightChars} allowUIFences={allowUIFences} />
         </Suspense>

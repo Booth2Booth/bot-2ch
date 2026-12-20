@@ -11,7 +11,7 @@ export type FenceFallbackProps = {
 export const FenceFallback = ({ source }: FenceFallbackProps): ReactElement => {
   const summary = useMemo(() => summarizeUISource(source), [source]);
   return (
-    <div className={styles.root}>
+    <div role="note" className={styles.root}>
       <p className={styles.notice}>この図は表示できませんでした</p>
       <p className={styles.summary}>{summary}</p>
       <details className={styles.details}>

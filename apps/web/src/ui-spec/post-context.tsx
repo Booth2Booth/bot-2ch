@@ -1,9 +1,8 @@
-import type { PostNo } from '@bot-2ch/domain/model';
 import { createContext, type ReactNode, use, useMemo } from 'react';
 import type { ReplyAnchorComponent } from '../features/markdown/post-markdown';
 
 /** Outside a post, `>>N` stays plain text. */
-const PlainAnchor = ({ children }: { readonly no: PostNo; readonly children: ReactNode }): ReactNode => children;
+const PlainAnchor: ReplyAnchorComponent = ({ children }) => children;
 
 type UIPost = { readonly anchor: ReplyAnchorComponent };
 
