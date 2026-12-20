@@ -2,6 +2,9 @@ import type { Trip } from './model';
 
 // `@◆trip` mentions. The trip is trip.ts `formatTrip`'s 10 base64url characters; an 11th one means it is not a trip.
 
+/** Why a post reached a trip's get_mentions: it wrote `@◆trip`, or replied (`>>N`) to a post of the trip. */
+export type MentionKind = 'mention' | 'reply';
+
 /** Distinct trips one post records; a long body cannot fan out into thousands of rows in the numbering batch. */
 export const MAX_MENTIONS_PER_POST = 16;
 

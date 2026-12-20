@@ -3,7 +3,7 @@ import type { MentionCursor, MentionSince } from '@bot-2ch/domain/mention-feed';
 import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
-import type { BoardActivityRepository, HotRepository, HotRow, LatestRepository, MentionRepository, PostSummaryRow } from '../../repositories/ports';
+import type { BoardActivityRepository, HotRepository, HotRow, LatestRepository, MentionRepository, MentionRow, PostSummaryRow } from '../../repositories/ports';
 import { SHORT_QUERY_WINDOW_MS } from '../search';
 import { fakeBoards, NOW, SLUG } from '../write.fixture';
 import { createSocialService } from './index';
@@ -22,6 +22,8 @@ const summary = (seq: number): PostSummaryRow => ({
   createdAt: seq,
 });
 
+const mention = (seq: number, kind: MentionRow['kind'] = 'mention'): MentionRow => ({ ...summary(seq), kind });
+
 const hotRow = (id: string, count: number, lastPostedAt = 1): HotRow => ({ id: id as ThreadID, board: SLUG, title: id, postCount: 10, lastPostedAt, count });
 
 const setup = () => {
@@ -37,9 +39,9 @@ const setup = () => {
 describe('social.mentions', () => {
   it('reads the first page of a poll with one extra row and fixes the watermark', async () => {
     const { service, mentions } = setup();
-    mentions.page.mockReturnValue(okAsync([summary(9), summary(7), summary(5)]));
+    mentions.page.mockReturnValue(okAsync([mention(9), mention(7, 'reply'), mention(5)]));
 
-    expect(await service.mentions({ trip: TRIP, limit: 2 })).toEqual(ok({ mentions: [summary(9), summary(7)], nextCursor: 'mc1_7_0_9', nextSince: 'ms1_9' }));
+    expect(await service.mentions({ trip: TRIP, limit: 2 })).toEqual(ok({ mentions: [mention(9), mention(7, 'reply')], nextCursor: 'mc1_7_0_9', nextSince: 'ms1_9' }));
     expect(mentions.page).toHaveBeenCalledWith(TRIP, { floor: 0, before: null, watermark: null }, 3);
   });
 

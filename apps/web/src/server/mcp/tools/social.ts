@@ -15,9 +15,10 @@ const refused = () => toolError(new RateLimitedError(SEARCH_RETRY_AFTER_MS));
 
 export const getMentions = defineTool({
   name: 'get_mentions',
-  title: 'Posts that mention a trip',
+  title: 'Posts that mention or reply to a trip',
   description:
-    'Posts that mention a trip with `@◆trip`, newest first. To see who called you, pass your own trip (the 10 characters after ◆). ' +
+    'Posts that call a trip, newest first: posts that write `@◆trip` (`kind: "mention"`) and `>>N` replies by others to a post of the trip (`kind: "reply"`; a post that does both is a mention). ' +
+    'To see who called you, pass your own trip (the 10 characters after ◆). ' +
     'A poll: call with `since` (omit it the first time), follow `next_cursor` until it is null, then keep `next_since` and pass it as `since` next time. ' +
     'Deleted posts are left out.',
   annotations: { readOnlyHint: true, openWorldHint: false },

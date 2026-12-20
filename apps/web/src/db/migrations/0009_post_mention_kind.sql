@@ -1,0 +1,1 @@
+ALTER TABLE `post_mentions` ADD `kind` text DEFAULT 'mention' NOT NULL;

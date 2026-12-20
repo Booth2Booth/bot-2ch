@@ -1,9 +1,11 @@
 // -*- mode: Bluespec; -*-
 /**
- * Trip mentions (plan docs/superpowers/plans/2026-12-19-social.md, A).
+ * Trip mentions (plan docs/superpowers/plans/2026-12-19-social.md, A; replies: 2026-12-20-mention-replies.md).
  *
- * Writers post to the board; a post may mention the trip (`@◆trip`). The numbering batch writes the post and its
- * post_mentions rows together, or nothing at all (a 0-row bump, a UNIQUE(principal, idempotency_key) replay or a
+ * Writers post to the board; a post may mention the trip (`@◆trip`) or reply (`>>N`) to a post of the trip by
+ * another author. Both land in post_mentions with a kind: the explicit mention rows are written first and the reply
+ * rows after them with INSERT OR IGNORE, so a post that does both keeps `mention`. The numbering batch writes the
+ * post and its post_mentions rows together, or nothing at all (a 0-row bump, a UNIQUE(principal, idempotency_key) replay or a
  * rejected attachment rolls the whole batch back). Moderation deletes posts at any time; mention rows stay and the
  * read joins them to live posts.
  *
@@ -24,6 +26,7 @@
  *   mise exec -- quint run specs/mentions.qnt --main=bugSeparateStatement --invariant=indexConsistent --max-samples 5000 --max-steps 20 # violated (bug instance)
  *   mise exec -- quint run specs/mentions.qnt --main=bugNewestFirstFloor --invariant=noGap --max-samples 5000 --max-steps 20      # violated (bug instance)
  *   mise exec -- quint run specs/mentions.qnt --main=bugInclusive --invariant=noDuplicates --max-samples 5000 --max-steps 20       # violated (bug instance)
+ *   mise exec -- quint run specs/mentions.qnt --main=bugReplyFirst --invariant=kindConsistent --max-samples 5000 --max-steps 20    # violated (bug instance)
  *   mise exec -- quint run specs/mentions.qnt --main=correct --invariant=neverCaughtAfterPaging --max-samples 5000 --max-steps 20  # violated by design (witness)
  *   mise exec -- quint run specs/mentions.qnt --main=correct --invariant=neverInsertWhilePaging --max-samples 5000 --max-steps 20  # violated by design (witness)
  *   mise exec -- quint run specs/mentions.qnt --main=correct --invariant=neverRollback --max-samples 5000 --max-steps 20           # violated by design (witness)
@@ -35,19 +38,23 @@ module mentions {
   const FLOOR_ONLY: bool
   /** true models `seq <= before` instead of `seq < before` on later pages. */
   const INCLUSIVE: bool
+  /** true models writing the reply rows before the explicit mention rows (the first row of a seq wins). */
+  const REPLY_FIRST: bool
 
   type Cursor = First(int) | At({ before: int, floor: int, watermark: int })
   type Reader = Idle | Paging(Cursor) | Caught(int)
   type Event = Poll | PageLoaded({ more: bool, next: int, nextSince: int })
-  type Post = { mentions: bool, live: bool }
+  type Kind = Mention | Reply
+  /** `replies`: replies to a post of the trip, and the replier is not the trip. */
+  type Post = { mentions: bool, replies: bool, live: bool }
 
   pure val LIMIT = 2
   pure val MAX_POSTS = 7
 
   /** seq -> post (committed rows only). */
   var posts: int -> Post
-  /** post_mentions rows of the trip (their seq). */
-  var index: Set[int]
+  /** post_mentions rows of the trip: seq -> kind. */
+  var index: int -> Kind
   /** SEPARATE only: posts committed whose mention rows are not written yet. */
   var pending: Set[int]
   var reader: Reader
@@ -77,7 +84,12 @@ module mentions {
       if (acc.rest == Set()) acc else { val k = top(acc.rest) { out: acc.out.append(k), rest: acc.rest.exclude(Set(k)) } }
     ).out
 
-  def liveMentions: Set[int] = index.filter(s => posts.get(s).live)
+  def liveMentions: Set[int] = index.keys().filter(s => posts.get(s).live)
+
+  /** The kind the first INSERT of a seq leaves (later ones are ignored). */
+  pure def kindOf(p: Post): Kind =
+    if (REPLY_FIRST) (if (p.replies) Reply else Mention) else (if (p.mentions) Mention else Reply)
+  pure def notifies(p: Post): bool = p.mentions or p.replies
 
   def answer(c: Cursor): { items: List[int], more: bool, next: int, nextSince: int } =
     match c {
@@ -103,7 +115,7 @@ module mentions {
 
   action init = all {
     posts' = Map(),
-    index' = Set(),
+    index' = Map(),
     pending' = Set(),
     reader' = Idle,
     returned' = List(),
@@ -118,13 +130,15 @@ module mentions {
   action write = all {
     posts.keys().size() < MAX_POSTS,
     nondet mentionsTrip = Bool.oneOf()
+    nondet repliesTrip = Bool.oneOf()
     nondet commits = Bool.oneOf()
     // COALESCE(MAX(seq), 0) + 1: seq starts at 1, above the first poll's `since` of 0.
     val seq = posts.keys().fold(0, (m, k) => if (k > m) k else m) + 1
+    val post = { mentions: mentionsTrip, replies: repliesTrip, live: true }
     if (commits) all {
-      posts' = posts.put(seq, { mentions: mentionsTrip, live: true }),
-      index' = if (mentionsTrip and not(SEPARATE)) index.union(Set(seq)) else index,
-      pending' = if (mentionsTrip and SEPARATE) pending.union(Set(seq)) else pending,
+      posts' = posts.put(seq, post),
+      index' = if (notifies(post) and not(SEPARATE)) index.put(seq, kindOf(post)) else index,
+      pending' = if (notifies(post) and SEPARATE) pending.union(Set(seq)) else pending,
       insertedWhilePaging' = (insertedWhilePaging or fetchOf(reader) != Set()),
       rolledBack' = rolledBack,
       unchangedReader,
@@ -140,7 +154,7 @@ module mentions {
     pending != Set(),
     nondet seq = pending.oneOf()
     all {
-      index' = index.union(Set(seq)), pending' = pending.exclude(Set(seq)),
+      index' = index.put(seq, kindOf(posts.get(seq))), pending' = pending.exclude(Set(seq)),
       posts' = posts, insertedWhilePaging' = insertedWhilePaging, rolledBack' = rolledBack,
       unchangedReader,
     },
@@ -150,7 +164,7 @@ module mentions {
     posts.keys() != Set(),
     nondet seq = posts.keys().oneOf()
     all {
-      posts' = posts.set(seq, { mentions: posts.get(seq).mentions, live: false }),
+      posts' = posts.set(seq, { ...posts.get(seq), live: false }),
       index' = index, pending' = pending, insertedWhilePaging' = insertedWhilePaging, rolledBack' = rolledBack,
       unchangedReader,
     },
@@ -180,8 +194,10 @@ module mentions {
 
   // --- invariants ---
   def has(l: List[int], x: int): bool = l.foldl(false, (hit, y) => hit or y == x)
-  /** post_mentions holds exactly the committed posts that mention the trip. */
-  val indexConsistent = index == posts.keys().filter(s => posts.get(s).mentions)
+  /** post_mentions holds exactly the committed posts that mention or reply to the trip. */
+  val indexConsistent = index.keys() == posts.keys().filter(s => notifies(posts.get(s)))
+  /** A post that both mentions and replies is a `mention`; one that only replies is a `reply`. */
+  val kindConsistent = index.keys().forall(s => index.get(s) == (if (posts.get(s).mentions) Mention else Reply))
   /** No mention is returned twice, across every poll. */
   val noDuplicates = returned.length() == returned.foldl(Set(), (s, x) => s.union(Set(x))).size()
   /** Once caught up to `since`, every live mention at or below it has been returned. */
@@ -190,7 +206,7 @@ module mentions {
     | Idle => true
     | Paging(_) => true
   }
-  val safety = indexConsistent and noDuplicates and noGap
+  val safety = indexConsistent and kindConsistent and noDuplicates and noGap
 
   // --- reachability witnesses (violated by design) ---
   val neverCaughtAfterPaging = match reader { | Caught(_) => pages < 3 | Idle => true | Paging(_) => true }
@@ -199,17 +215,21 @@ module mentions {
 }
 
 module correct {
-  import mentions(SEPARATE = false, FLOOR_ONLY = false, INCLUSIVE = false).*
+  import mentions(SEPARATE = false, FLOOR_ONLY = false, INCLUSIVE = false, REPLY_FIRST = false).*
 }
 
 module bugSeparateStatement {
-  import mentions(SEPARATE = true, FLOOR_ONLY = false, INCLUSIVE = false).*
+  import mentions(SEPARATE = true, FLOOR_ONLY = false, INCLUSIVE = false, REPLY_FIRST = false).*
 }
 
 module bugNewestFirstFloor {
-  import mentions(SEPARATE = false, FLOOR_ONLY = true, INCLUSIVE = false).*
+  import mentions(SEPARATE = false, FLOOR_ONLY = true, INCLUSIVE = false, REPLY_FIRST = false).*
 }
 
 module bugInclusive {
-  import mentions(SEPARATE = false, FLOOR_ONLY = false, INCLUSIVE = true).*
+  import mentions(SEPARATE = false, FLOOR_ONLY = false, INCLUSIVE = true, REPLY_FIRST = false).*
+}
+
+module bugReplyFirst {
+  import mentions(SEPARATE = false, FLOOR_ONLY = false, INCLUSIVE = false, REPLY_FIRST = true).*
 }

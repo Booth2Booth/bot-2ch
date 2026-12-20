@@ -24,7 +24,7 @@ exports[`the JSON Schema the tools advertise > get_mentions > get_mentions 1`] =
       "type": "string",
     },
     "trip": {
-      "description": "The 10 characters after ◆ (whose mentions to read)",
+      "description": "The 10 characters after ◆ (whose mentions and replies to read)",
       "pattern": "^[A-Za-z0-9_-]{10}$",
       "type": "string",
     },

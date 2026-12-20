@@ -6,6 +6,7 @@ import type { HotSort } from '@bot-2ch/domain/hot';
 import type { HotAfter } from '@bot-2ch/domain/hot-cursor';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, IdempotencyKey, PostNo, Principal, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { MentionKind } from '@bot-2ch/domain/mention';
 import type { MentionBounds } from '@bot-2ch/domain/mention-feed';
 import type { EarlierPost, PurgeMark } from '@bot-2ch/domain/thread-lifecycle';
 import type { ResultAsync } from 'neverthrow';
@@ -347,9 +348,12 @@ export type PostSummaryRow = {
   readonly createdAt: EpochMillis;
 };
 
+/** A get_mentions row: the post, and whether it named the trip (`mention`) or replied to one of its posts (`reply`). */
+export type MentionRow = PostSummaryRow & { readonly kind: MentionKind };
+
 export interface MentionRepository {
   /** Live mentions of the trip inside the bounds, newest first, at most `limit`. */
-  page(trip: Trip, bounds: MentionBounds, limit: number): Storage<readonly PostSummaryRow[]>;
+  page(trip: Trip, bounds: MentionBounds, limit: number): Storage<readonly MentionRow[]>;
 }
 
 // --- latest posts and hot threads ---

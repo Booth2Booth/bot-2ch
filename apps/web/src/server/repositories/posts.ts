@@ -84,6 +84,28 @@ const repliesStep: Step = (d1, threadID, post, previous) =>
         writes: 0,
       };
 
+/**
+ * `>>N` to a live post with a trip, from another author, mentions that trip. Its rows depend on the data, so it gates
+ * on the rows repliesStep should have written (none after a 0-row bump) and gates nothing; OR IGNORE keeps `mention`.
+ */
+const replyMentionStep: Step = (d1, threadID, post) =>
+  post.replyTo.length === 0
+    ? undefined
+    : {
+        statement: d1
+          .prepare(
+            `INSERT OR IGNORE INTO post_mentions (trip, seq, thread_id, no, kind)
+       SELECT target.author_trip, p.seq, p.thread_id, p.no, 'reply'
+       FROM threads t JOIN posts p ON p.thread_id = t.id AND p.no = t.post_count, json_each(?2) j
+         JOIN posts target ON target.thread_id = t.id AND target.no = j.value
+       WHERE t.id = ?1 AND j.value < t.post_count AND target.author_trip IS NOT NULL AND target.deleted_at IS NULL
+         AND (p.author_trip IS NULL OR p.author_trip <> target.author_trip)
+         AND changes() = (SELECT COUNT(*) FROM json_each(?2) k WHERE k.value < t.post_count)`,
+          )
+          .bind(threadID, JSON.stringify(post.replyTo)),
+        writes: 0,
+      };
+
 const stampStep: Step = (d1, threadID, post) =>
   post.attachmentIDs.length === 0
     ? undefined
@@ -97,7 +119,7 @@ const stampStep: Step = (d1, threadID, post) =>
         writes: 0,
       };
 
-const FOLLOW_UPS: readonly Step[] = [attachStep, mentionStep, repliesStep, stampStep];
+const FOLLOW_UPS: readonly Step[] = [attachStep, mentionStep, repliesStep, replyMentionStep, stampStep];
 
 /** Statements after the post (1 row), each run only when the one before it wrote what it should. */
 const followUps = (d1: D1Database, threadID: ThreadID, post: NewPost): readonly Statement[] =>

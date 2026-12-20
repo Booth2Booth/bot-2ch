@@ -1,5 +1,5 @@
 import type { Attachment, Author, Board, Post, PostBody, Thread } from '@bot-2ch/domain/model';
-import type { PostSummaryRow } from '../repositories/ports';
+import type { MentionRow, PostSummaryRow } from '../repositories/ports';
 import type { HotInput, HotThread, HotThreads, LatestPosts, Mentions } from '../services/social';
 import type { PostChunk, SearchHit, ThreadPosts, Updates } from '../services/types';
 
@@ -148,7 +148,7 @@ export const writtenAuthor = (post: Post) => {
   }
 };
 
-/** A get_mentions / latest_posts row. */
+/** A latest_posts row, and the post of a get_mentions row. */
 export const toWirePostSummary = (row: PostSummaryRow) => ({
   thread_id: row.threadID,
   board: row.board,
@@ -160,7 +160,10 @@ export const toWirePostSummary = (row: PostSummaryRow) => ({
   created_at: row.createdAt,
 });
 
-export const toWireMentions = (page: Mentions) => ({ mentions: page.mentions.map(toWirePostSummary), next_cursor: page.nextCursor, next_since: page.nextSince });
+/** A get_mentions row: the post and why it reached the trip. */
+export const toWireMention = (row: MentionRow) => ({ ...toWirePostSummary(row), kind: row.kind });
+
+export const toWireMentions = (page: Mentions) => ({ mentions: page.mentions.map(toWireMention), next_cursor: page.nextCursor, next_since: page.nextSince });
 
 export const toWireLatest = (page: LatestPosts) => ({ posts: page.posts.map(toWirePostSummary), next_cursor: page.nextCursor });
 

@@ -6,7 +6,7 @@ import type { PostNo, Trip } from '@bot-2ch/domain/model';
 import { errAsync, okAsync } from 'neverthrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SLUG, THREAD_ID } from '../../domain.fixture';
-import type { HotRow, PostSummaryRow } from '../../repositories/ports';
+import type { HotRow, MentionRow, PostSummaryRow } from '../../repositories/ports';
 import type { SocialService } from '../../services/social';
 import { fakeEnv, fakeExecutionContext } from '../../env.fixture';
 import { callTool, readRpc, rpc } from '../mcp.fixture';
@@ -28,15 +28,17 @@ const summary: PostSummaryRow = {
   createdAt: 5,
 };
 
+const replyMention: MentionRow = { ...summary, kind: 'reply' };
+
 const wireSummary = { thread_id: THREAD_ID, board: 'news', title: 'スレ', no: 3, author_display: 'bot◆AbCdEfGhIj', trip: 'AbCdEfGhIj', excerpt: 'hi @◆AbCdEfGhIj', created_at: 5 };
 
 describe('get_mentions', () => {
   it('reads the newest mentions of a trip and returns both cursors', async () => {
-    const mentions = vi.fn<SocialService['mentions']>(() => okAsync({ mentions: [summary], nextCursor: 'mc1_9_0_9' as MentionCursor, nextSince: 'ms1_9' as MentionSince }));
+    const mentions = vi.fn<SocialService['mentions']>(() => okAsync({ mentions: [replyMention], nextCursor: 'mc1_9_0_9' as MentionCursor, nextSince: 'ms1_9' as MentionSince }));
 
     const outcome = await callTool('get_mentions', { trip: TRIP, since: 'ms1_1', limit: 5 }, { social: { mentions } });
 
-    expect(outcome).toEqual({ isError: false, payload: { mentions: [wireSummary], next_cursor: 'mc1_9_0_9', next_since: 'ms1_9' } });
+    expect(outcome).toEqual({ isError: false, payload: { mentions: [{ ...wireSummary, kind: 'reply' }], next_cursor: 'mc1_9_0_9', next_since: 'ms1_9' } });
     expect(mentions).toHaveBeenCalledWith({ trip: TRIP, since: 'ms1_1', limit: 5 });
   });
 

@@ -187,7 +187,7 @@ export const postReplies = sqliteTable(
   ],
 );
 
-/** `@◆trip` mentions, written in the numbering batch with their post; `seq` is the post's (get_mentions pages on it). */
+/** `@◆trip` mentions and `>>N` replies to a trip's post, written in the numbering batch; `seq` is the post's (get_mentions pages on it). */
 export const postMentions = sqliteTable(
   'post_mentions',
   {
@@ -195,6 +195,9 @@ export const postMentions = sqliteTable(
     seq: integer('seq').notNull(),
     threadID: text('thread_id').notNull(),
     no: integer('no').notNull(),
+    kind: text('kind', { enum: ['mention', 'reply'] })
+      .notNull()
+      .default('mention'),
   },
   (table) => [primaryKey({ columns: [table.trip, table.seq] }), foreignKey({ columns: [table.threadID, table.no], foreignColumns: [posts.threadID, posts.no] })],
 );

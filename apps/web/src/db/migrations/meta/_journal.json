@@ -64,6 +64,20 @@
       "when": 1797626309554,
       "tag": "0008_social_mentions",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797759961884,
+      "tag": "0009_post_mention_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797759962180,
+      "tag": "0010_reply_mentions",
+      "breakpoints": true
     }
   ]
 }

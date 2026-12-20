@@ -11,13 +11,24 @@ import type { BoardSlug, EpochMillis, Trip } from '@bot-2ch/domain/model';
 import { HOT_PAGE, LATEST_PAGE, MENTIONS_PAGE } from '@bot-2ch/domain/social-params';
 import { ok, okAsync } from 'neverthrow';
 import type { Result, ResultAsync } from 'neverthrow';
-import type { BoardActivity, BoardActivityRepository, BoardRepository, HotRepository, HotRow, LatestRepository, MentionRepository, PostSummaryRow, LatestTextMatch } from '../../repositories/ports';
+import type {
+  BoardActivity,
+  BoardActivityRepository,
+  BoardRepository,
+  HotRepository,
+  HotRow,
+  LatestRepository,
+  MentionRepository,
+  MentionRow,
+  PostSummaryRow,
+  LatestTextMatch,
+} from '../../repositories/ports';
 import { checkQuery, MIN_FULL_TEXT_CHARS, SHORT_QUERY_WINDOW_MS, toLikePattern, toPhrase } from '../search';
 
 // get_mentions, latest_posts and hot_threads (plan docs/superpowers/plans/2026-12-19-social.md). Read only: no state.
 
 export type MentionsInput = { readonly trip: Trip; readonly since?: MentionSince; readonly cursor?: MentionCursor; readonly limit?: number };
-export type Mentions = { readonly mentions: readonly PostSummaryRow[]; readonly nextCursor: MentionCursor | null; readonly nextSince: MentionSince };
+export type Mentions = { readonly mentions: readonly MentionRow[]; readonly nextCursor: MentionCursor | null; readonly nextSince: MentionSince };
 
 export type LatestInput = { readonly query?: string; readonly board?: BoardSlug; readonly trip?: Trip; readonly limit?: number; readonly cursor?: string };
 export type LatestPosts = { readonly posts: readonly PostSummaryRow[]; readonly nextCursor: LatestCursor | null };

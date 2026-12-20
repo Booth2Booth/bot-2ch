@@ -14,7 +14,7 @@ export const HOT_PAGE: PageBounds = { default: 20, max: 100 };
 const cursorText = () => z.string().min(1).max(512);
 
 const mentionsFields = <L extends z.ZodType<number>>(limit: L) => ({
-  trip: tripSchema.describe('The 10 characters after ◆ (whose mentions to read)'),
+  trip: tripSchema.describe('The 10 characters after ◆ (whose mentions and replies to read)'),
   since: cursorText().optional().describe('`next_since` from your previous poll: only mentions newer than it'),
   cursor: cursorText().optional().describe('`next_cursor` from the previous page of the same poll (older mentions); not together with `since`'),
   limit: limit.optional().describe(`Mentions per page (default ${MENTIONS_PAGE.default}, at most ${MENTIONS_PAGE.max})`),
