@@ -13,6 +13,7 @@ import type {
   PostNotFoundError,
   PrincipalBannedError,
   PushEndpointTakenError,
+  PushSubscriptionLimitError,
   PushUnavailableError,
   RateLimitedError,
   RealtimeUnavailableError,
@@ -297,7 +298,7 @@ export type NotifyError = PushUnavailableError | ThreadNotFoundError | PostNotFo
 export interface PushService {
   /** The VAPID public key browsers subscribe with. */
   publicKey(): Result<string, PushUnavailableError>;
-  subscribe(principal: Principal, subscription: PushSubscriptionInput): ResultAsync<void, PushEndpointTakenError | StorageUnavailableError>;
+  subscribe(principal: Principal, subscription: PushSubscriptionInput): ResultAsync<void, PushEndpointTakenError | PushSubscriptionLimitError | StorageUnavailableError>;
   unsubscribe(principal: Principal, endpoint: string): ResultAsync<void, StorageUnavailableError>;
   notify(principal: Principal, input: NotifyHumansInput): ResultAsync<NotifyOutcome, NotifyError>;
   /** Cron: drops notification log rows older than the rate-limit and idempotency horizon. */

@@ -409,8 +409,11 @@ export type PushSubscriptionRow = { readonly endpoint: string; readonly principa
 export type PushRecipients = { readonly recipients: readonly PushSubscriptionRow[]; readonly total: number };
 
 export interface PushSubscriptionRepository {
-  /** The owner may re-subscribe (rotated keys); an endpoint owned by another principal is 'taken' and left unchanged. */
-  upsert(subscription: PushSubscriptionRow, now: EpochMillis): ResultAsync<'stored' | 'taken', StorageUnavailableError>;
+  /**
+   * The owner may re-subscribe (rotated keys); an endpoint owned by another principal is 'taken' and left unchanged.
+   * A new endpoint is 'limited' once the principal holds `limit`, counted inside the INSERT (no count-then-insert race).
+   */
+  upsert(subscription: PushSubscriptionRow, now: EpochMillis, limit: number): ResultAsync<'stored' | 'taken' | 'limited', StorageUnavailableError>;
   /** Only the owner's row; `true` when one was removed. */
   remove(principal: Principal, endpoint: string): ResultAsync<boolean, StorageUnavailableError>;
   /** Every principal's subscriptions, oldest first: bots write with their human's identity, so the sender's own devices count too. */

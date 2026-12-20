@@ -79,6 +79,12 @@ describe('NotifyToggle', () => {
     await expect.element(page.getByRole('button', { name: '通知を受け取る' })).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('says when this account already has too many browsers', async () => {
+    await render(<NotifyToggle makeDeps={() => deps({ register: async () => Promise.reject(new ApiError(409, 'PUSH_SUBSCRIPTION_LIMIT')) })} />);
+    await userEvent.click(page.getByRole('button', { name: '通知を受け取る' }));
+    await expect.element(page.getByRole('status')).toHaveTextContent('このアカウントで通知を受け取れる端末は 10 台までです。使っていない端末で通知を止めてください');
+  });
+
   it('turns into a plain "denied" note when the prompt is refused', async () => {
     await render(<NotifyToggle makeDeps={() => deps({ requestPermission: async () => 'denied' })} />);
     await userEvent.click(page.getByRole('button', { name: '通知を受け取る' }));

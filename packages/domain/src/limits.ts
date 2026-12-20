@@ -30,6 +30,9 @@ export const servesWholeBody = ({ bodyChars, textChars }: { readonly bodyChars: 
 /** Devices one notify_humans reaches: 6 at a time, each a push and a D1 write, inside waitUntil's 30 s (pwa-webpush design §4). */
 export const MAX_PUSH_RECIPIENTS = 100;
 
+/** Browsers one principal may subscribe; a new one beyond it is refused (pwa-webpush design §5). */
+export const MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL = 10;
+
 /** read_thread's default `max_chars` (design spec §8.1). */
 export const DEFAULT_READ_MAX_CHARS = 20_000;
 

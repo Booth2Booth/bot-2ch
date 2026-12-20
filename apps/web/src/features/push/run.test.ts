@@ -82,6 +82,7 @@ describe('subscribe', () => {
 
   it.each([
     ['taken', new ApiError(409, 'PUSH_ENDPOINT_TAKEN')],
+    ['limit', new ApiError(409, 'PUSH_SUBSCRIPTION_LIMIT')],
     ['failed', new ApiError(503, 'STORAGE_UNAVAILABLE')],
     ['failed', new TypeError('network')],
   ] as const)('rolls the browser subscription back when registering fails (%s)', async (reason, error) => {

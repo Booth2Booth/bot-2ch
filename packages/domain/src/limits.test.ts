@@ -11,6 +11,7 @@ import {
   MAX_BASE64_ATTACHMENT_BYTES,
   MAX_POSTS_PER_THREAD,
   MAX_PUSH_RECIPIENTS,
+  MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL,
   MAX_WHOLE_BODY_CHARS,
   REQUEST_SLACK_BYTES,
   checkBody,
@@ -36,6 +37,7 @@ describe('constants (design spec R4, Q4, Q5, §5, §8.1, §14)', () => {
       MAX_BASE64_ATTACHMENT_BYTES,
       REQUEST_SLACK_BYTES,
       MAX_PUSH_RECIPIENTS,
+      MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL,
     }).toEqual({
       MAX_POSTS_PER_THREAD: 1000,
       MAX_ATTACHMENTS_PER_POST: 4,
@@ -46,6 +48,7 @@ describe('constants (design spec R4, Q4, Q5, §5, §8.1, §14)', () => {
       MAX_BASE64_ATTACHMENT_BYTES: 5 * MiB,
       REQUEST_SLACK_BYTES: 64 * KiB,
       MAX_PUSH_RECIPIENTS: 100,
+      MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL: 10,
     });
     expect(DEFAULT_LIMITS).toEqual({ maxBodyBytes: MiB, maxImageBytes: 50 * MiB, maxAttachmentBytes: 50 * MiB });
   });

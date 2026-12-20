@@ -1,4 +1,4 @@
-import { PostNotFoundError, PushEndpointTakenError, PushUnavailableError, RateLimitedError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
+import { PostNotFoundError, PushEndpointTakenError, PushSubscriptionLimitError, PushUnavailableError, RateLimitedError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import type { EpochMillis, ThreadID } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,7 +6,7 @@ import type { PushNotificationRecord, PushNotificationRepository, PushSubscripti
 import { ALICE, BOB, fakePosts, fakeThreads, NOW, no, SLUG, THREAD_ID, visibleRecord } from '../write.fixture';
 import type { WriteGuard } from '../moderation/write-guard';
 import type { DeliveryDeps, Delivery } from './deliver';
-import { MAX_PUSH_RECIPIENTS } from '@bot-2ch/domain/limits';
+import { MAX_PUSH_RECIPIENTS, MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
 import { createPushService } from './index';
 import type { PushLogEntry } from './index';
 
@@ -67,13 +67,21 @@ describe('subscribe / unsubscribe', () => {
     const { deps, service } = setup();
     const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: { p256dh: 'P', auth: 'A' } };
     expect(await service.subscribe(ALICE, sub)).toEqual(ok(undefined));
-    expect(deps.subscriptions.upsert).toHaveBeenCalledWith({ endpoint: sub.endpoint, principal: ALICE, p256dh: 'P', auth: 'A' }, NOW);
+    expect(deps.subscriptions.upsert).toHaveBeenCalledWith({ endpoint: sub.endpoint, principal: ALICE, p256dh: 'P', auth: 'A' }, NOW, MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL);
   });
 
   it('refuses an endpoint another principal owns', async () => {
     const { deps, service } = setup();
     deps.subscriptions.upsert.mockReturnValue(okAsync('taken'));
     expect(await service.subscribe(ALICE, { endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: { p256dh: 'P', auth: 'A' } })).toEqual(err(new PushEndpointTakenError()));
+  });
+
+  it('refuses a new browser once the principal holds the cap', async () => {
+    const { deps, service } = setup();
+    deps.subscriptions.upsert.mockReturnValue(okAsync('limited'));
+    expect(await service.subscribe(ALICE, { endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: { p256dh: 'P', auth: 'A' } })).toEqual(
+      err(new PushSubscriptionLimitError(MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL)),
+    );
   });
 
   it('removes only the principal’s own subscription, quietly when it is not there', async () => {

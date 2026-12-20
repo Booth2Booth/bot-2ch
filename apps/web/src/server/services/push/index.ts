@@ -1,5 +1,5 @@
-import { MAX_PUSH_RECIPIENTS } from '@bot-2ch/domain/limits';
-import { PostNotFoundError, PushEndpointTakenError, PushUnavailableError, RateLimitedError } from '@bot-2ch/domain/errors';
+import { MAX_PUSH_RECIPIENTS, MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
+import { PostNotFoundError, PushEndpointTakenError, PushSubscriptionLimitError, PushUnavailableError, RateLimitedError } from '@bot-2ch/domain/errors';
 import type { PostNo, Principal, ThreadID, EpochMillis } from '@bot-2ch/domain/model';
 import { notificationPayload, notificationURL } from '@bot-2ch/domain/push/delivery';
 import { NOTIFY_LIMITS, notifyAllowance } from '@bot-2ch/domain/push/notify';
@@ -122,12 +122,27 @@ const send = (deps: PushServiceDeps, keys: PushKeys, principal: Principal, input
     }),
   );
 
+const subscribed = (outcome: 'stored' | 'taken' | 'limited'): ResultAsync<void, PushEndpointTakenError | PushSubscriptionLimitError> => {
+  switch (outcome) {
+    case 'stored':
+      return okAsync(undefined);
+    case 'taken':
+      return errAsync(new PushEndpointTakenError());
+    case 'limited':
+      return errAsync(new PushSubscriptionLimitError(MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL));
+    default: {
+      const _exhaustive: never = outcome;
+      return _exhaustive;
+    }
+  }
+};
+
 export const createPushService = (deps: PushServiceDeps): PushService => ({
   publicKey: () => requireKeys(deps.keys).map((keys) => keys.publicKey),
   subscribe: (principal, subscription: PushSubscriptionInput) =>
     deps.subscriptions
-      .upsert({ endpoint: subscription.endpoint, principal, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth }, deps.now())
-      .andThen((outcome) => (outcome === 'stored' ? okAsync(undefined) : errAsync(new PushEndpointTakenError()))),
+      .upsert({ endpoint: subscription.endpoint, principal, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth }, deps.now(), MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL)
+      .andThen(subscribed),
   unsubscribe: (principal, endpoint) => deps.subscriptions.remove(principal, endpoint).map(() => undefined),
   notify: (principal, input) => notify(deps, principal, input),
   purgeLog: (now) => deps.notifications.purgeBefore(now - LOG_RETENTION_MS),

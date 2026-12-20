@@ -1,4 +1,4 @@
-import { PushEndpointTakenError, PushUnavailableError, StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { PushEndpointTakenError, PushSubscriptionLimitError, PushUnavailableError, StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { requestApp } from '../app.fixture';
@@ -53,6 +53,12 @@ describe('POST /api/web-push/subscriptions', () => {
     const res = await requestApp('/api/web-push/subscriptions', { webPush: { subscribe: () => errAsync(new PushEndpointTakenError()) } }, send('POST', subscription));
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: 'PUSH_ENDPOINT_TAKEN' });
+  });
+
+  it('is 409 when the account already holds the most browsers it may', async () => {
+    const res = await requestApp('/api/web-push/subscriptions', { webPush: { subscribe: () => errAsync(new PushSubscriptionLimitError(10)) } }, send('POST', subscription));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'PUSH_SUBSCRIPTION_LIMIT' });
   });
 
   it('refuses a cross-site request before the service', async () => {

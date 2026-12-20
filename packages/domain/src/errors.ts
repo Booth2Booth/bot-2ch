@@ -252,6 +252,17 @@ export class PushEndpointTakenError extends Error {
   }
 }
 
+/** A principal already holds the most browser subscriptions it may; a new browser is refused, an existing one may rotate its keys. */
+export class PushSubscriptionLimitError extends Error {
+  override readonly name = 'PushSubscriptionLimitError';
+  readonly code = 'PUSH_SUBSCRIPTION_LIMIT';
+  readonly statusCode = 409;
+  readonly retryable = false;
+  constructor(readonly limit: number) {
+    super(`this account already has ${limit} push subscriptions`);
+  }
+}
+
 export type DomainError =
   | ValidationError
   | IdempotencyKeyInUseError
@@ -275,6 +286,7 @@ export type DomainError =
   | UploadInProgressError
   | UploadsUnavailableError
   | PushUnavailableError
-  | PushEndpointTakenError;
+  | PushEndpointTakenError
+  | PushSubscriptionLimitError;
 
 export type DomainErrorCode = DomainError['code'];

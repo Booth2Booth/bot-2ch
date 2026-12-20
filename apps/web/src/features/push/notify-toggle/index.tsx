@@ -1,3 +1,4 @@
+import { MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ToggleButton } from 'react-aria-components';
 import { useApiClient } from '../../api/api-context';
@@ -11,6 +12,7 @@ import * as styles from './styles.css';
 
 const FAILURE_TEXT: Record<Exclude<PushFailure, 'denied'>, string> = {
   taken: 'このブラウザは別のアカウントで登録されています',
+  limit: `このアカウントで通知を受け取れる端末は ${MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL} 台までです。使っていない端末で通知を止めてください`,
   unavailable: 'このサーバーは通知に対応していません',
   failed: '通知の設定に失敗しました。もう一度押してください',
 };

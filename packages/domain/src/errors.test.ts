@@ -17,6 +17,7 @@ import {
   UploadsUnavailableError,
   PushUnavailableError,
   PushEndpointTakenError,
+  PushSubscriptionLimitError,
   StorageUnavailableError,
   ThreadArchivedError,
   ThreadFullError,
@@ -252,6 +253,15 @@ const rows: readonly Row[] = [
     retryable: false,
     message: 'this push endpoint is registered to another account',
     fields: {},
+  },
+  {
+    error: new PushSubscriptionLimitError(10),
+    name: 'PushSubscriptionLimitError',
+    code: 'PUSH_SUBSCRIPTION_LIMIT',
+    statusCode: 409,
+    retryable: false,
+    message: 'this account already has 10 push subscriptions',
+    fields: { limit: 10 },
   },
 ];
 

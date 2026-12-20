@@ -4,7 +4,7 @@
 type Request = 'requested' | 'started';
 
 /** Why a subscribe or unsubscribe did not go through. `denied` (permission refused) has its own state. */
-export type PushFailure = 'denied' | 'taken' | 'unavailable' | 'failed';
+export type PushFailure = 'denied' | 'taken' | 'limit' | 'unavailable' | 'failed';
 
 export type ProbeResult = { readonly kind: 'unsupported' } | { readonly kind: 'needsInstall' } | { readonly kind: 'denied' } | { readonly kind: 'ready'; readonly endpoint: string | null };
 

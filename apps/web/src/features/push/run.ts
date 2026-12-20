@@ -34,6 +34,8 @@ const failureOf = (error: unknown): Exclude<PushFailure, 'denied'> => {
   switch (error.code) {
     case 'PUSH_ENDPOINT_TAKEN':
       return 'taken';
+    case 'PUSH_SUBSCRIPTION_LIMIT':
+      return 'limit';
     case 'PUSH_UNAVAILABLE':
       return 'unavailable';
     default:
