@@ -1,11 +1,13 @@
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
+import { readCheckout, readView } from './checkout-git.ts';
 import { saveSince } from './cursor.ts';
 import { parseHookInput, sessionMetaOf, toLastEvent, toPromptEvent, toToolEvents, type HookInput, type SpoolEvent } from './events.ts';
 import { spawnFlush } from './flush-spawn.ts';
 import { createMCPClient } from './mcp.ts';
 import { PROJECT_CACHE_MS } from './project-cache.ts';
+import { gitBudgetOf } from './project.ts';
 import { notRecordedNotice } from './recall.ts';
 import { isRecallSource, loadGate, type Gate } from './runtime.ts';
 import { recallFor, type RecallOutput } from './session-start.ts';
@@ -65,10 +67,13 @@ const appendAll = async (gate: Recorded, sessionID: string, events: readonly Spo
   await appendAll(gate, sessionID, rest);
 };
 
+const msLeftBefore = (stopMS: number): number => startedAt + stopMS - Date.now();
+
 const recall = async (gate: Recorded): Promise<Output> => {
   const client = createMCPClient(gate.config, { home: homedir(), dataDir: gate.dataDir, fetchFn: fetch, timeoutMS: RECALL_TIMEOUT_MS, now: Date.now });
   const recalled = await recallFor({
     canPage: () => Date.now() + RECALL_TIMEOUT_MS < startedAt + SESSION_START_STOP_MS,
+    viewOf: async (checkouts) => readView(gate.root, checkouts, gitBudgetOf(process.env, msLeftBefore(SESSION_START_STOP_MS))),
     config: gate.config,
     agent: gate.agent,
     key: gate.key,
@@ -104,6 +109,11 @@ const turnTools = async (gate: Recorded, input: HookInput, place: Place): Promis
   return transcript === null ? [] : takeTurnTools(gate.dataDir, input.session_id, transcript, place);
 };
 
+const checkoutEvents = async (cwd: string): Promise<readonly SpoolEvent[]> => {
+  const checkout = await readCheckout(cwd, gitBudgetOf(process.env, msLeftBefore(HARD_STOP_MS)));
+  return checkout === null ? [] : [{ kind: 'checkout', ...checkout }];
+};
+
 const record = async (gate: Recorded, input: HookInput): Promise<void> => {
   const place: Place = { root: gate.root, home: homedir() };
   switch (input.hook_event_name) {
@@ -118,7 +128,10 @@ const record = async (gate: Recorded, input: HookInput): Promise<void> => {
       return appendAll(gate, input.session_id, toToolEvents(input, place));
     case 'Stop': {
       // stop_hook_active is ignored: this hook never blocks a stop, so it cannot loop.
-      await appendAll(gate, input.session_id, [...(await turnTools(gate, input, place)), toLastEvent(input, place) ?? []].flat());
+      // git runs while the transcript is read: together they stay inside the 4 s hard stop.
+      const checkout = checkoutEvents(input.cwd);
+      const tools = await turnTools(gate, input, place);
+      await appendAll(gate, input.session_id, [...tools, ...(await checkout), toLastEvent(input, place) ?? []].flat());
       await appendMeta(gate.dataDir, gate.key, sessionMetaOf(input, gate.agent));
       spawnFlush(input.session_id, input.cwd);
       return undefined;

@@ -10,9 +10,9 @@ export type ProjectError = { readonly kind: 'git'; readonly message: string };
 
 export type Project = { readonly key: string; readonly root: string; readonly hasMarker: boolean };
 
-type GitOutcome = { readonly code: number | string | null; readonly stdout: string; readonly message: string };
+export type GitOutcome = { readonly code: number | string | null; readonly stdout: string; readonly message: string };
 
-type RunGit = (cwd: string, args: readonly string[]) => Promise<GitOutcome>;
+export type RunGit = (cwd: string, args: readonly string[]) => Promise<GitOutcome>;
 
 const MARKER = '.bot2ch-memory';
 
@@ -27,13 +27,19 @@ export const gitTimeoutOf = (env: Readonly<Record<string, string | undefined>>):
   return POSITIVE_INTEGER.test(raw) && Number.isSafeInteger(value) ? value : DEFAULT_TIMEOUT_MS;
 };
 
+// Room left after git for what the hook still writes before its hard stop.
+const HOOK_MARGIN_MS = 500;
+
+/** The git deadline cut to the time the hook has left; at or below 0 there is no time for git. */
+export const gitBudgetOf = (env: Readonly<Record<string, string | undefined>>, msLeft: number): number => Math.min(gitTimeoutOf(env), msLeft - HOOK_MARGIN_MS);
+
 // An agent launched from a git hook inherits these; git must read the cwd's repository, not the hook's.
 const REPOSITORY_ENV: ReadonlySet<string> = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY']);
 
 const gitEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => !REPOSITORY_ENV.has(name)));
 
 // Every call shares the one deadline, so the calls together never outlast it.
-const makeRunGit =
+export const makeRunGit =
   (deadline: number): RunGit =>
   (cwd, args) =>
     new Promise((resolve) => {
@@ -44,7 +50,7 @@ const makeRunGit =
     });
 
 // A non-zero exit (not a repo, no origin) is an answer; only a failure to run git is an error.
-const gitOutput = (outcome: GitOutcome): Result<string | null, ProjectError> =>
+export const gitOutput = (outcome: GitOutcome): Result<string | null, ProjectError> =>
   typeof outcome.code === 'string' || outcome.code === null ? err({ kind: 'git', message: outcome.message }) : ok(outcome.code === 0 && outcome.stdout !== '' ? outcome.stdout : null);
 
 const exists = async (path: string): Promise<boolean> => (await fromPromise(access(path), String)).ok;

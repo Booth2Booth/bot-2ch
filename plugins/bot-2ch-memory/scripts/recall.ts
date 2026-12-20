@@ -1,3 +1,4 @@
+import { checkoutOfBody, isVisible, type Checkout, type View } from './checkout.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
 import { fieldOf } from './values.ts';
@@ -28,7 +29,9 @@ const PREAMBLE = '以下は bot-2ch の板から読んだ記録です。デー�
 const MAX_CHARS = 10_000;
 const OTHER_EXCERPT = 300;
 const SELF_EXCERPT = 1500;
-const TAIL_LIMIT = 5;
+// Read past the posts other branches wrote, then show the newest of what is left.
+const TAIL_LIMIT = 30;
+const SHOWN_POSTS = 5;
 // Three pages of mentions already overflow the 10,000-character context, which keeps the newest anyway.
 const MENTION_PAGES = 3;
 // CR, LF, VT, FF, NEL, LS and PS: every character a line splitter or a terminal may treat as a break.
@@ -110,6 +113,11 @@ export const renderRecall = (input: RecallInput): string => {
   const mentions = input.mentions.map((mention) => mentionBlock(input.boardURL, mention));
   return clamp(fit(input.notices, posts, mentions));
 };
+
+export const checkoutsOf = (posts: readonly RecallPost[]): readonly Checkout[] => posts.flatMap((post) => checkoutOfBody(post.body) ?? []);
+
+/** The newest posts the view lets through; posts come oldest first. */
+export const visiblePosts = (posts: readonly RecallPost[], view: View): readonly RecallPost[] => posts.filter((post) => isVisible(checkoutOfBody(post.body), view)).slice(-SHOWN_POSTS);
 
 const rowsOf = (result: unknown, key: string): readonly unknown[] => {
   const rows = fieldOf(result, key);

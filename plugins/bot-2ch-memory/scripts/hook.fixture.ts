@@ -34,6 +34,14 @@ const git = (cwd: string, args: readonly string[]): void => {
   execFileSync('git', [...args], { cwd, env: { PATH: process.env['PATH'] ?? '', HOME: cwd }, stdio: 'ignore' });
 };
 
+/** Commits nothing new on the current branch of root and returns the short HEAD. */
+export const commitIn = (root: string, message: string): string => {
+  git(root, ['-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', message]);
+  return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, env: { PATH: process.env['PATH'] ?? '', HOME: root }, encoding: 'utf8' }).trim();
+};
+
+export const gitIn = (root: string, args: readonly string[]): void => git(root, args);
+
 /** A git repository with origin git@example.com:o/r.git; the marker is left untracked when asked for. */
 export const makeRepo = (marker: boolean): string => {
   const root = tempDir('bot2ch-repo-');
