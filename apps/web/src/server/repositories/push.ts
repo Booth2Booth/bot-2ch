@@ -1,8 +1,5 @@
 import type { EpochMillis, Principal, ThreadID } from '@bot-2ch/domain/model';
 import type { DB } from './d1';
-import { okAsync } from 'neverthrow';
-import type { ResultAsync } from 'neverthrow';
-import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { fromStorage } from './d1';
 import type { PushNotificationRecord, PushNotificationRepository, PushSubscriptionRepository, PushSubscriptionRow } from './ports';
 

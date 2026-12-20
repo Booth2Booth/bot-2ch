@@ -16,6 +16,7 @@ const subscription: BrowserSubscription = {
 
 const deps = (overrides: Partial<PushDeps>): PushDeps => ({
   offIntent: { read: () => false, write: () => undefined },
+  pendingDelete: { read: () => [], add: () => undefined, remove: () => undefined },
   support: () => 'ok',
   permission: () => 'default',
   requestPermission: async () => 'granted',
