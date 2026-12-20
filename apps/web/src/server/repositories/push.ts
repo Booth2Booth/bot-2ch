@@ -10,7 +10,6 @@ type SubscriptionDBRow = { readonly endpoint: string; readonly principal: string
 
 const toSubscription = (row: SubscriptionDBRow): PushSubscriptionRow => ({ endpoint: row.endpoint, principal: row.principal as Principal, p256dh: row.p256dh, auth: row.auth });
 
-/** No row came back: the endpoint is another principal's, or the principal is at its cap. */
 /** No row came back: another principal's endpoint is still there (taken), or the cap held (limited). */
 const upsertOutcome = (stored: readonly unknown[], owner: readonly unknown[]): 'stored' | 'taken' | 'limited' => {
   if (stored.length === 1) return 'stored';

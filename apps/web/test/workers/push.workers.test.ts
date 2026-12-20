@@ -125,6 +125,11 @@ describe('push subscription repository', () => {
     }
   });
 
+  it("is taken, not limited, when the endpoint is another principal's even with the caller over the cap", async () => {
+    await subscriptions.upsert(sub('a', BOB), NOW, CAP);
+    expect(await subscriptions.upsert(sub('a'), NOW + 1, 0)).toEqual(ok('taken'));
+  });
+
   it('never lets concurrent subscriptions of one principal exceed the cap', async () => {
     const outcomes = await Promise.all(Array.from({ length: 15 }, async (_, index) => subscriptions.upsert(sub(`r${index}`), NOW + index, CAP)));
     expect(outcomes.filter((outcome) => outcome.isOk() && outcome.value === 'stored')).toHaveLength(CAP);

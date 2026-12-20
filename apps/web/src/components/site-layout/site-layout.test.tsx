@@ -23,7 +23,11 @@ const renderLayout = () => {
   );
 };
 
+const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+
 afterEach(() => {
+  if (originalMatchMedia === undefined) Reflect.deleteProperty(window, 'matchMedia');
+  else Object.defineProperty(window, 'matchMedia', originalMatchMedia);
   cleanup();
   vi.restoreAllMocks();
   Reflect.deleteProperty(navigator, 'serviceWorker');
