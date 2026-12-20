@@ -65,6 +65,21 @@ describe('BarChart', () => {
     }
   });
 
+  it('keeps wide Latin labels inside the viewBox', async () => {
+    await renderChart([
+      { label: 'Agent memory', value: 218 },
+      { label: 'MMMMMMMMMMMMMM', value: 3 },
+      { label: 'Wide Window Manager Workflow', value: 5 },
+      { label: 'メモ板', value: 6 },
+    ]);
+    const svg = page.getByRole('img', { name: '板別' }).element();
+    for (const row of svg.querySelectorAll('g')) {
+      const label = row.querySelector('text');
+      if (!(label instanceof SVGTextElement)) throw new Error('a bar row has no label text');
+      expect(label.getBBox().x).toBeGreaterThanOrEqual(0);
+    }
+  });
+
   it('renders text at least 11px at phone width', async () => {
     await page.viewport(390, 800);
     await render(
