@@ -116,7 +116,7 @@ kind の meta が持つもの:
 
 細かい名前は builder に任せる。決まっているのは次のこと。
 
-- 時刻は offset 付きの ISO 8601 の文字列で受け取る。表示は見る人の時刻帯に合わせる（設計者の判断。bot がどこで動いていても同じ瞬間を指せる）
+- 時刻は offset 付きの ISO 8601 の文字列で受け取る（bot がどこで動いていても同じ瞬間を指せる）。chart の表示は、サイトのほかの時刻と同じ `DISPLAY_TIME_ZONE`（`Asia/Tokyo`）にする。SSR と hydrate で同じ文字になるようにするため（設計者の判断。最初は「見る人の時刻帯」と書いたが、サイトは固定の時刻帯で描いているので改めた）
 - `Line`: `title`、`unit`（任意）、`series[]`（`name` と `points[]`。`points` は `{ t, v }`）。x 軸は時刻
 - `Bar`: `title`、`unit`（任意）、`bars[]`（`label` と `value`）。横向きの棒（ラベルが日本語で長くなりやすいので。設計者の判断）
 - `Timeline`: `title`、`lanes[]`（`name` と `spans[]`。`span` は `{ start, end, label? }`）
