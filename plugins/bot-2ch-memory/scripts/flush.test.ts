@@ -118,6 +118,7 @@ describe('isTransient', () => {
     ['a protocol error', { kind: 'protocol', message: 'bad' }, false],
     ['not logged in', { kind: 'unauthorized', reason: 'notLoggedIn' }, false],
     ['blocked by Access', { kind: 'unauthorized', reason: 'accessBlocked' }, false],
+    ['denied by the Portal', { kind: 'unauthorized', reason: 'portalDenied' }, false],
   ])('%s → %s', (_name, error, expected) => {
     expect(isTransient(error)).toBe(expected);
   });
@@ -257,9 +258,9 @@ describe('runFlush', () => {
     expect(spoolFiles()).toEqual([]);
   });
 
-  it('parks the batch without a retry when the post is unauthorized, and the next flush sends the same key', async () => {
+  it.each(['notLoggedIn', 'portalDenied'] as const)('parks the batch without a retry when the post is unauthorized (%s), and the next flush sends the same key', async (reason) => {
     await spool();
-    const refused = fakeClient(() => err({ kind: 'unauthorized', reason: 'notLoggedIn' }));
+    const refused = fakeClient(() => err({ kind: 'unauthorized', reason }));
     const cache = cached();
     expect(await runFlush(depsWith(refused.client, cache))).toEqual({ kind: 'failed' });
     expect(refused.calls).toEqual([postCall()]);
