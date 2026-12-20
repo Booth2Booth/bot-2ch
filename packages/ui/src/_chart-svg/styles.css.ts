@@ -1,15 +1,16 @@
 import { css } from '#styled/css';
 
+// 12 user units at a 340 wide viewBox: 11.7px at a 332px plot, 16px at the 450px cap.
 export const svg = css({
   display: 'block',
   width: 'full',
   height: 'auto',
-  maxWidth: 'full',
+  maxWidth: '[450px]',
 });
 
 export const tickText = css({
   fill: 'text.secondary',
-  fontSize: '[11px]',
+  fontSize: '[12px]',
   fontVariantNumeric: 'tabular-nums',
 });
 

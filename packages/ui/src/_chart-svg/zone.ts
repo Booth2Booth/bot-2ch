@@ -1,5 +1,10 @@
-const formatterFor = (timeZone: string): Intl.DateTimeFormat =>
-  new Intl.DateTimeFormat('en-US', {
+// A formatter per zone is built once: constructing Intl.DateTimeFormat dominates the cost of a chart.
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+const formatterFor = (timeZone: string): Intl.DateTimeFormat => {
+  const cached = formatters.get(timeZone);
+  if (cached !== undefined) return cached;
+  const made = new Intl.DateTimeFormat('en-US', {
     timeZone,
     hourCycle: 'h23',
     year: 'numeric',
@@ -9,6 +14,9 @@ const formatterFor = (timeZone: string): Intl.DateTimeFormat =>
     minute: '2-digit',
     second: '2-digit',
   });
+  formatters.set(timeZone, made);
+  return made;
+};
 
 const partNumber = (parts: readonly Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTypes): number => Number(parts.find((part) => part.type === type)?.value ?? 0);
 
@@ -20,6 +28,7 @@ export const zoneOffsetMs = (timeZone: string, instant: number): number => {
   return wall - whole;
 };
 
+// Shifted-UTC axes fold or skip an hour at a DST transition; fine for Asia/Tokyo, which has none.
 /** The instant whose UTC fields read as the wall-clock time of `timeZone`. */
 export const shiftToZone = (timeZone: string, instant: number): number => instant + zoneOffsetMs(timeZone, instant);
 

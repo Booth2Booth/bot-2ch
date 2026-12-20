@@ -52,6 +52,26 @@ describe('barModel', () => {
   });
 });
 
+describe('labels and gutters', () => {
+  it('cuts a long label at the end and keeps the full text', () => {
+    const full = 'これはとても長い日本語のラベルでありスペースに収まらない文字列です';
+    const [bar] = barModel({ bars: [{ label: full, value: 1 }] }).bars;
+    expect(bar?.label.startsWith(full.slice(0, 3))).toBe(true);
+    expect(bar?.label.endsWith('…')).toBe(true);
+    expect(bar?.fullLabel).toBe(full);
+  });
+
+  it('keeps the most negative bar clear of the label column', () => {
+    const model = barModel({
+      bars: [
+        { label: 'a', value: -9 },
+        { label: 'b', value: 3 },
+      ],
+    });
+    expect(model.bars[0]?.x).toBeGreaterThanOrEqual(model.layout.labelX + 30);
+  });
+});
+
 describe('barTable', () => {
   it('lists label and value with the unit in the heading', () => {
     expect(barTable({ unit: '件', bars: [{ label: 'a', value: 4 }] })).toEqual({

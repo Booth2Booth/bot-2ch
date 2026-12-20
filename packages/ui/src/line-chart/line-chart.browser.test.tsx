@@ -16,7 +16,7 @@ describe('LineChart', () => {
       { t: T0 + HOUR, v: 4 },
     ]);
     const svg = page.getByRole('img', { name: '勢い' }).element();
-    expect(svg.getAttribute('viewBox')).toBe('0 0 640 240');
+    expect(svg.getAttribute('viewBox')).toBe('0 0 340 220');
     expect(svg.hasAttribute('width')).toBe(false);
     expect(getComputedStyle(svg).width).not.toBe('0px');
   });
@@ -33,7 +33,53 @@ describe('LineChart', () => {
       { t: T0, v: -3 },
       { t: T0 + HOUR, v: 2 },
     ]);
-    expect(page.getByRole('img', { name: '勢い' }).element().innerHTML).not.toMatch(/NaN/);
+    const svg = page.getByRole('img', { name: '勢い' }).element();
+    expect(svg.innerHTML).not.toMatch(/NaN/);
+    const [negative, positive] = [...svg.querySelectorAll('circle')].map((dot) => Number(dot.getAttribute('cy')));
+    expect(negative).toBeGreaterThan(positive ?? Infinity);
+  });
+
+  it('renders tick text in the display zone and readable at phone width', async () => {
+    await page.viewport(390, 800);
+    await render(
+      <div
+        // oxlint-disable-next-line react/forbid-dom-props -- the test fixes the content width it measures against
+        style={{ width: 358 }}
+      >
+        <LineChart
+          title="勢い"
+          timeZone="Asia/Tokyo"
+          series={[
+            {
+              name: 'レス',
+              points: [
+                { t: T0, v: 1 },
+                { t: T0 + 6 * HOUR, v: 4 },
+              ],
+            },
+          ]}
+        />
+      </div>,
+    );
+    const svg = page.getByRole('img', { name: '勢い' }).element();
+    const tick = [...svg.querySelectorAll('text')].find((text) => text.textContent === '12:00');
+    expect(tick).toBeDefined();
+    const scale = svg.getBoundingClientRect().width / 340;
+    expect(Number.parseFloat(getComputedStyle(tick ?? svg).fontSize) * scale).toBeGreaterThanOrEqual(11);
+  });
+
+  it('keeps text at most 16px when the chart has room', async () => {
+    await page.viewport(1280, 800);
+    await render(
+      <div
+        // oxlint-disable-next-line react/forbid-dom-props -- the test fixes the content width it measures against
+        style={{ width: 720 }}
+      >
+        <LineChart title="勢い" timeZone="Asia/Tokyo" series={[{ name: 'レス', points: [{ t: T0, v: 1 }] }]} />
+      </div>,
+    );
+    const svg = page.getByRole('img', { name: '勢い' }).element();
+    expect(Number.parseFloat(getComputedStyle(svg.querySelector('text') ?? svg).fontSize) * (svg.getBoundingClientRect().width / 340)).toBeLessThanOrEqual(16);
   });
 
   it('puts the values in a table with times in the display zone', async () => {

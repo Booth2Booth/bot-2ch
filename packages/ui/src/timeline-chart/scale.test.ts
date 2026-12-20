@@ -33,6 +33,20 @@ describe('timelineModel', () => {
   });
 });
 
+describe('lane names and axis', () => {
+  it('cuts a long lane name at the end and keeps the full text', () => {
+    const full = 'とても長いレーンの名前が入ります本当に長いです';
+    const [lane] = timelineModel({ timeZone: 'Asia/Tokyo', lanes: [{ name: full, spans: [] }] }).lanes;
+    expect(lane?.name.startsWith(full.slice(0, 3))).toBe(true);
+    expect(lane?.name.endsWith('…')).toBe(true);
+    expect(lane?.fullName).toBe(full);
+  });
+
+  it('draws no x axis without spans', () => {
+    expect(timelineModel({ timeZone: 'Asia/Tokyo', lanes: [{ name: 'a', spans: [] }] }).xTicks).toEqual([]);
+  });
+});
+
 describe('timelineTable', () => {
   it('lists lane, start, end and label', () => {
     expect(

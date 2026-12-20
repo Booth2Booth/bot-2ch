@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { lineModel, lineTable } from './scale';
 
 const T0 = Date.UTC(2026, 11, 20, 0, 0, 0);
@@ -68,13 +68,40 @@ describe('lineModel', () => {
         },
       ],
     });
-    const ys = model.lines.flatMap((line) => line.dots.map((dot) => dot.y));
-    expect(ys.every((y) => y >= 0 && y <= model.layout.height)).toBe(true);
+    const [negative, positive] = model.lines.flatMap((line) => line.dots);
+    const zero = model.yTicks.find((tick) => tick.label === '0');
+    expect(negative?.y).toBeGreaterThan(zero?.y ?? Infinity);
+    expect(positive?.y).toBeLessThan(zero?.y ?? -Infinity);
+    expect([negative, positive].every((dot) => (dot?.y ?? -1) >= 0 && (dot?.y ?? 1e9) <= model.layout.height)).toBe(true);
   });
 
-  it('tolerates a series with no points', () => {
+  it('tolerates a series with no points and draws no x axis', () => {
     const model = lineModel({ timeZone: 'Asia/Tokyo', series: [{ name: 'a', points: [] }] });
+    expect(model.xTicks).toEqual([]);
     expect(JSON.stringify(model)).not.toMatch(BROKEN);
+  });
+});
+
+describe('cost', () => {
+  const big = Array.from({ length: 8 }, (_, index) => ({
+    name: `s${index}`,
+    points: Array.from({ length: 500 }, (_, at) => ({ t: T0 + at * 60_000, v: at + index })),
+  }));
+
+  it('builds one Intl formatter for a whole 8 x 500 chart', () => {
+    const spy = vi.spyOn(Intl, 'DateTimeFormat');
+    lineModel({ series: big, timeZone: 'Pacific/Auckland' });
+    lineTable({ series: big, timeZone: 'Pacific/Auckland' });
+    const built = spy.mock.calls.length;
+    spy.mockRestore();
+    expect(built).toBeLessThanOrEqual(1);
+  });
+
+  it('builds 8 x 500 within a generous budget', () => {
+    const started = performance.now();
+    lineModel({ series: big, timeZone: 'Asia/Tokyo' });
+    lineTable({ series: big, timeZone: 'Asia/Tokyo' });
+    expect(performance.now() - started).toBeLessThan(500);
   });
 });
 

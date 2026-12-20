@@ -11,7 +11,7 @@ describe('TimelineChart', () => {
   it('is an image named by its title that scales by viewBox', async () => {
     await render(<TimelineChart title="稼働" timeZone="Asia/Tokyo" lanes={[{ name: 'bot', spans: [{ start: T0, end: T0 + HOUR }] }]} />);
     const svg = page.getByRole('img', { name: '稼働' }).element();
-    expect(svg.getAttribute('viewBox')).toMatch(/^0 0 640 \d+$/);
+    expect(svg.getAttribute('viewBox')).toMatch(/^0 0 340 \d+$/);
     expect(svg.hasAttribute('width')).toBe(false);
   });
 
@@ -20,6 +20,30 @@ describe('TimelineChart', () => {
     const svg = page.getByRole('img', { name: '稼働' }).element();
     expect(svg.querySelectorAll('rect')).toHaveLength(1);
     expect(svg.innerHTML).not.toMatch(/NaN/);
+  });
+
+  it('places a later span to the right of an earlier one', async () => {
+    await render(
+      <TimelineChart
+        title="稼働"
+        timeZone="Asia/Tokyo"
+        lanes={[
+          {
+            name: 'bot',
+            spans: [
+              { start: T0, end: T0 + HOUR },
+              { start: T0 + 2 * HOUR, end: T0 + 5 * HOUR },
+            ],
+          },
+        ]}
+      />,
+    );
+    const [first, second] = [...page.getByRole('img', { name: '稼働' }).element().querySelectorAll('rect')].map((rect) => ({
+      x: Number(rect.getAttribute('x')),
+      width: Number(rect.getAttribute('width')),
+    }));
+    expect((first?.x ?? 0) + (first?.width ?? 0)).toBeLessThan(second?.x ?? 0);
+    expect(second?.width).toBeGreaterThan(first?.width ?? 0);
   });
 
   it('lists lane, start and end in the table', async () => {

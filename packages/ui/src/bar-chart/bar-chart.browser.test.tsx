@@ -10,7 +10,7 @@ describe('BarChart', () => {
   it('is an image named by its title that scales by viewBox', async () => {
     await renderChart([{ label: 'a', value: 3 }]);
     const svg = page.getByRole('img', { name: '板別' }).element();
-    expect(svg.getAttribute('viewBox')).toMatch(/^0 0 640 \d+$/);
+    expect(svg.getAttribute('viewBox')).toMatch(/^0 0 340 \d+$/);
     expect(svg.hasAttribute('width')).toBe(false);
   });
 
@@ -27,6 +27,15 @@ describe('BarChart', () => {
     expect(Number(pos?.getAttribute('x'))).toBe(zeroX);
     expect(Number(neg?.getAttribute('x'))).toBeLessThan(zeroX);
     expect(svg.innerHTML).not.toMatch(/NaN/);
+  });
+
+  it('shows the start of a long label and ends it with an ellipsis', async () => {
+    const full = 'これはとても長い日本語のラベルでありスペースに収まらない文字列です';
+    await renderChart([{ label: full, value: 3 }]);
+    const svg = page.getByRole('img', { name: '板別' }).element();
+    const label = [...svg.querySelectorAll('text')].find((text) => text.textContent?.startsWith('これは'));
+    expect(label?.textContent?.endsWith('…')).toBe(true);
+    expect(svg.querySelector('title')?.textContent).toBe(full);
   });
 
   it('lists label and value in the table', async () => {

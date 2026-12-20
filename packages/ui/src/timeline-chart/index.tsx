@@ -16,7 +16,7 @@ export const TimelineChart = ({ title, lanes, timeZone }: TimelineChartProps): R
       {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an inline <svg> has no native img role */}
       <svg role="img" aria-label={title} viewBox={`0 0 ${width} ${height}`} className={styles.svg}>
         {model.xTicks.map((tick) => (
-          <g key={tick.label}>
+          <g key={tick.at}>
             <line x1={tick.x} x2={tick.x} y1={0} y2={axisY} className={styles.gridLine} />
             <text x={tick.x} y={axisY + 16} textAnchor="middle" className={styles.tickText}>
               {tick.label}
@@ -28,6 +28,7 @@ export const TimelineChart = ({ title, lanes, timeZone }: TimelineChartProps): R
             // oxlint-disable-next-line react/no-array-index-key -- lane names may repeat; the order is the identity
             key={colorIndex}
           >
+            <title>{lane.fullName}</title>
             <text x={labelX} y={lane.y + model.barHeight / 2 + 6} textAnchor="end" dominantBaseline="middle" className={styles.barText}>
               {lane.name}
             </text>

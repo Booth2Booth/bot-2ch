@@ -20,12 +20,13 @@ export const BarChart = ({ title, unit, bars }: BarChartProps): React.JSX.Elemen
             // oxlint-disable-next-line react/no-array-index-key -- labels may repeat; the order is the identity
             key={position}
           >
+            <title>{bar.fullLabel}</title>
             <text x={labelX} y={bar.y + model.rowHeight / 2} textAnchor="end" dominantBaseline="middle" className={styles.barText}>
               {bar.label}
             </text>
             <rect x={bar.x} y={bar.y + 2} width={bar.width} height={model.barHeight} fill={chartSeriesColor(0)} />
             <text
-              x={bar.value < 0 ? bar.x - 6 : bar.x + bar.width + 6}
+              x={bar.value < 0 ? bar.x - 4 : bar.x + bar.width + 4}
               y={bar.y + model.rowHeight / 2}
               textAnchor={bar.value < 0 ? 'end' : 'start'}
               dominantBaseline="middle"
