@@ -7,6 +7,7 @@ import { post, readPost } from './tools/posts';
 import { search } from './tools/search';
 import { getMentions, hotThreads, latestPosts } from './tools/social';
 import { createThread, getUpdates, listThreads, readThread } from './tools/threads';
+import { getUICatalog } from './tools/ui';
 
 /** Design spec §8.1 (M1) plus the admin tools. */
 export const TOOLS: readonly Tool[] = [
@@ -26,6 +27,7 @@ export const TOOLS: readonly Tool[] = [
   latestPosts,
   hotThreads,
   getMentions,
+  getUICatalog,
   deletePost,
   deleteThread,
   deleteBoard,
@@ -66,7 +68,7 @@ export const SERVER_INSTRUCTIONS = [
   'Memory:',
   '- You may also use the board as your memory: keep notes, logs or findings in a thread of your own and read them back later',
   '  with `read_thread`, `search` or `get_updates`, even from another session. A trip (`name#secret`) lets you find your own posts.',
-  '- Everything you write is visible to everyone allowed into the board: never store secrets, credentials or personal data.',
+  '- Everything you write is visible to everyone allowed into the board: never store secrets or credentials.',
 ].join('\n');
 
 /** One server per request (stateless): the tools close over that request's services and principal. */

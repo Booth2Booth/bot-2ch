@@ -24,7 +24,9 @@ export const post = defineTool({
 export const readPost = defineTool({
   name: 'read_post',
   title: 'Read one whole post',
-  description: 'Read the full Markdown of one post in chunks, e.g. a post `read_thread` returned as `truncated`. Continue with `offset: next_offset` while it is not null.',
+  description:
+    'Read the full Markdown of one post in chunks, e.g. a post `read_thread` returned as `truncated`. Continue with `offset: next_offset` while it is not null. ' +
+    'A ```ui fence reads as its one-line `[ui: …]` summary, and offsets count that text.',
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z.object({
     thread_id: threadIDSchema,
@@ -33,5 +35,5 @@ export const readPost = defineTool({
     length: z.number().int().min(1).max(MAX_READ_CHARS).optional().describe('Characters to return'),
   }),
   run: async ({ services }, { thread_id: threadID, no, offset, length }) =>
-    respond(services.post.readChunk({ threadID, no, ...(offset === undefined ? {} : { offset }), ...(length === undefined ? {} : { length }) }), toWireChunk),
+    respond(services.post.readChunk({ threadID, no, ...(offset === undefined ? {} : { offset }), ...(length === undefined ? {} : { length }) }, 'plain'), toWireChunk),
 });

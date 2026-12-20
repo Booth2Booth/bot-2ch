@@ -7,6 +7,7 @@ import { CURSOR, no, SLUG, thread, THREAD_ID, visiblePost } from '../../domain.f
 import { fakeExecutionContext } from '../../env.fixture';
 import type { RealtimeService, ThreadService } from '../../services/types';
 import { callTool } from '../mcp.fixture';
+import { CHART_PLAIN, chartPost } from '../../ui-fence.fixture';
 import { toWireThread, toWireThreadPosts } from '../wire';
 
 afterEach(() => {
@@ -208,5 +209,29 @@ describe('get_updates', () => {
 
     expect(updates).toHaveBeenCalledExactlyOnceWith({ limit: 3 });
     expect(refused).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
+  });
+});
+
+describe('read_thread with a ui fence', () => {
+  it('returns the one-line summary in place of the spec, counted in text characters', async () => {
+    const read = vi.fn<ThreadService['read']>(() => okAsync({ thread, posts: [chartPost], nextAfterNo: null, nextBeforeNo: null }));
+
+    const outcome = await callTool('read_thread', { thread_id: THREAD_ID }, { thread: { read } });
+
+    const [post] = (outcome.payload as { posts: readonly { body: string; chars: number; truncated: boolean }[] }).posts;
+    expect(post?.body).toBe(CHART_PLAIN);
+    expect(post?.body).toContain('[ui: Line「室温」');
+    expect(post?.body).not.toContain('"elements"');
+    expect(post?.chars).toBe(Array.from(CHART_PLAIN).length);
+    expect(post?.truncated).toBe(false);
+  });
+
+  it('reports a truncated post with its text length', async () => {
+    const truncated = { ...chartPost, state: { ...chartPost.state, body: { kind: 'truncated', excerpt: '室温です [ui: …', chars: 5000, textChars: 30 } } } as typeof chartPost;
+    const read = vi.fn<ThreadService['read']>(() => okAsync({ thread, posts: [truncated], nextAfterNo: null, nextBeforeNo: null }));
+
+    const outcome = await callTool('read_thread', { thread_id: THREAD_ID }, { thread: { read } });
+
+    expect((outcome.payload as { posts: readonly unknown[] }).posts[0]).toMatchObject({ excerpt: '室温です [ui: …', chars: 30, truncated: true });
   });
 });

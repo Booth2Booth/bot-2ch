@@ -1,4 +1,5 @@
 import type { Attachment, Author, Board, Post, PostBody, Thread } from '@bot-2ch/domain/model';
+import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
 import type { MentionRow, PostSummaryRow } from '../repositories/ports';
 import type { HotInput, HotThread, HotThreads, LatestPosts, Mentions } from '../services/social';
 import type { PostChunk, SearchHit, ThreadPosts, Updates } from '../services/types';
@@ -67,9 +68,9 @@ export const toWireAttachment = (attachment: Attachment) => {
 const toWireBody = (body: PostBody) => {
   switch (body.kind) {
     case 'full':
-      return { body: body.markdown, chars: body.chars, truncated: false };
+      return { body: toPlainText(body.markdown), chars: body.textChars, truncated: false };
     case 'truncated':
-      return { excerpt: body.excerpt, chars: body.chars, truncated: true };
+      return { excerpt: body.excerpt, chars: body.textChars, truncated: true };
     default: {
       const _exhaustive: never = body;
       return _exhaustive;

@@ -1,0 +1,23 @@
+import { UI_KIND_BY_TYPE } from '@bot-2ch/domain/ui-spec/ui-kinds';
+import { describe, expect, it } from 'vitest';
+import { callTool, listTools } from '../mcp.fixture';
+
+describe('get_ui_catalog', () => {
+  it('is listed as a read-only tool without arguments', async () => {
+    const tool = (await listTools()).find((listed) => listed.name === 'get_ui_catalog');
+
+    expect(tool?.annotations).toMatchObject({ readOnlyHint: true });
+    expect(tool?.inputSchema).toMatchObject({ type: 'object', properties: {} });
+  });
+
+  it('describes every component in the prompt, with the fence, the limits and one example per type', async () => {
+    const outcome = await callTool('get_ui_catalog', {});
+
+    expect(outcome.isError).toBe(false);
+    const payload = outcome.payload as { prompt: string; fence: string; limits: unknown; examples: Record<string, unknown> };
+    for (const type of Object.keys(UI_KIND_BY_TYPE)) expect(payload.prompt).toContain(type);
+    expect(payload.fence).toBe('```ui');
+    expect(payload.limits).toEqual({ fences_per_post: 4, elements_per_spec: 20, series_per_chart: 8, points_per_series: 500, bars_per_chart: 50 });
+    expect(payload.examples).toEqual(Object.fromEntries(Object.values(UI_KIND_BY_TYPE).map((kind) => [kind.type, kind.example])));
+  });
+});

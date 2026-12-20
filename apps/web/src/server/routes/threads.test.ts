@@ -3,6 +3,7 @@ import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { requestApp } from '../app.fixture';
 import { deletedPost, no, thread, THREAD_ID, visiblePost } from '../domain.fixture';
+import { CHART_BODY, chartPost } from '../ui-fence.fixture';
 import type { PostService, ThreadService } from '../services/types';
 
 const base = `/api/threads/${THREAD_ID}`;
@@ -33,6 +34,15 @@ describe('GET /api/threads/:id', () => {
 });
 
 describe('GET /api/threads/:id/posts', () => {
+  it('returns a ui fence as written, for the browser to draw', async () => {
+    const read = vi.fn<ThreadService['read']>(() => okAsync({ thread, posts: [chartPost], nextAfterNo: null, nextBeforeNo: null }));
+
+    const res = await requestApp(`${base}/posts`, { thread: { read } });
+
+    const body = (await res.json()) as { posts: readonly { state: { body: { markdown: string } } }[] };
+    expect(body.posts[0]?.state.body.markdown).toBe(CHART_BODY);
+  });
+
   const read = () => vi.fn<ThreadService['read']>(() => okAsync({ thread, posts: [visiblePost, deletedPost], nextAfterNo: null, nextBeforeNo: null }));
 
   it('reads the closed range ?after&until', async () => {

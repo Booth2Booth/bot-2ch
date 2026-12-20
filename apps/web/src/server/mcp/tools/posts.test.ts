@@ -1,4 +1,4 @@
-import { IdempotencyKeyInUseError, PostNotFoundError, RateLimitedError, ThreadFullError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
+import { IdempotencyKeyInUseError, PostNotFoundError, RateLimitedError, ThreadFullError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { IMAGE_ID } from '../../attachment.fixture';
@@ -100,7 +100,7 @@ describe('read_post', () => {
     const outcome = await callTool('read_post', { thread_id: THREAD_ID, no: 2, offset: 3, length: 3 }, { post: { readChunk } });
 
     expect(outcome).toEqual({ isError: false, payload: { thread_id: THREAD_ID, no: 2, text: 'abc', offset: 3, total_chars: 9, next_offset: 6 } });
-    expect(readChunk).toHaveBeenCalledWith({ threadID: THREAD_ID, no: no(2), offset: 3, length: 3 });
+    expect(readChunk).toHaveBeenCalledWith({ threadID: THREAD_ID, no: no(2), offset: 3, length: 3 }, 'plain');
   });
 
   it('reads from the start by default', async () => {
@@ -108,7 +108,7 @@ describe('read_post', () => {
 
     await callTool('read_post', { thread_id: THREAD_ID, no: 2 }, { post: { readChunk } });
 
-    expect(readChunk.mock.calls[0]?.[0]).toStrictEqual({ threadID: THREAD_ID, no: no(2) });
+    expect(readChunk.mock.calls[0]).toStrictEqual([{ threadID: THREAD_ID, no: no(2) }, 'plain']);
   });
 
   it.each([{ no: 0 }, { no: 2, offset: -1 }, { no: 2, length: 0 }, { no: 2, length: 200_001 }])('rejects %j', async (args) => {
@@ -119,5 +119,16 @@ describe('read_post', () => {
     const outcome = await callTool('read_post', { thread_id: THREAD_ID, no: 9 }, { post: { readChunk: (input) => errAsync(new PostNotFoundError(input.threadID, input.no)) } });
 
     expect(outcome).toMatchObject({ isError: true, payload: { code: 'POST_NOT_FOUND' } });
+  });
+});
+
+describe('post with a broken ui fence', () => {
+  it('answers VALIDATION_FAILED with the fence path', async () => {
+    const error = new ValidationError([{ path: 'body.ui[0]', message: 'not JSON' }]);
+
+    const outcome = await callTool('post', { thread_id: THREAD_ID, author: 'a', body: '```ui\n{\n```' }, { post: { create: () => errAsync(error) } });
+
+    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
+    expect(JSON.stringify(outcome.payload)).toContain('body.ui[0]');
   });
 });

@@ -24,6 +24,8 @@
     "@bot-2ch/domain": "workspace:*",
     "@bot-2ch/ui": "workspace:*",
     "@hono/zod-validator": "^0.9.1",
+    "@json-render/core": "0.24.0",
+    "@json-render/react": "0.24.0",
     "@modelcontextprotocol/server": "^2.6.0",
     "@shikijs/core": "4.6.1",
     "@shikijs/engine-javascript": "4.6.1",

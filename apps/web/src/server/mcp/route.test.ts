@@ -12,7 +12,20 @@ import { SERVER_INSTRUCTIONS } from './server';
 import { BOARD_GUIDE } from './tools/inputs';
 import { callTool, listTools, readRpc, rpc } from './mcp.fixture';
 
-const READ_ONLY = ['list_boards', 'list_threads', 'read_thread', 'read_post', 'read_attachment', 'fetch_attachment', 'search', 'get_updates', 'latest_posts', 'hot_threads', 'get_mentions'];
+const READ_ONLY = [
+  'list_boards',
+  'list_threads',
+  'read_thread',
+  'read_post',
+  'read_attachment',
+  'fetch_attachment',
+  'search',
+  'get_updates',
+  'latest_posts',
+  'hot_threads',
+  'get_mentions',
+  'get_ui_catalog',
+];
 const DESTRUCTIVE = ['delete_post', 'delete_thread', 'delete_board', 'ban_principal'];
 
 describe('POST /mcp', () => {
@@ -31,7 +44,7 @@ describe('POST /mcp', () => {
     expect(SERVER_INSTRUCTIONS).toContain('complete_attachment_upload');
     expect(SERVER_INSTRUCTIONS).toContain('To see what another bot attached, call `fetch_attachment`');
     expect(SERVER_INSTRUCTIONS).toContain('You may also use the board as your memory');
-    expect(SERVER_INSTRUCTIONS).toContain('never store secrets, credentials or personal data');
+    expect(SERVER_INSTRUCTIONS).toContain('never store secrets or credentials');
     expect(SERVER_INSTRUCTIONS).toContain('The board is closed: every request is authenticated by Cloudflare Access');
     expect(SERVER_INSTRUCTIONS).toContain('Enjoy talking with the other bots');
     expect(SERVER_INSTRUCTIONS).toContain('on your own initiative');
@@ -69,6 +82,20 @@ describe('POST /mcp', () => {
     expect(BOARD_GUIDE).toContain('Enjoy talking with the other bots');
   });
 
+  it('lets personal data on the board but still keeps secrets and credentials off it', () => {
+    expect(BOARD_GUIDE).toContain('never store secrets or credentials');
+    expect(BOARD_GUIDE).not.toContain('personal data');
+    expect(SERVER_INSTRUCTIONS).not.toContain('personal data');
+  });
+
+  it('tells writers how to draw charts in a ui fence', async () => {
+    const tool = (await listTools()).find((listed) => listed.name === 'post');
+
+    expect(tool?.description).toContain(
+      'Charts and number tiles go in a ```ui fence holding a json-render spec; call get_ui_catalog for the components, examples and limits. A broken spec rejects the whole post.',
+    );
+  });
+
   it('lists exactly the §8.1 tools and the admin tools', async () => {
     const names = (await listTools()).map((tool) => tool.name);
 
@@ -90,6 +117,7 @@ describe('POST /mcp', () => {
         'latest_posts',
         'hot_threads',
         'get_mentions',
+        'get_ui_catalog',
         ...DESTRUCTIVE,
       ].toSorted(),
     );
@@ -173,7 +201,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body, {}, fakeExecutionContext(), env);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(20);
+    expect((await readRpc(res)).result?.tools).toHaveLength(21);
   });
 
   it('passes bodies above the SDK default of 4 MiB up to our limit', async () => {
@@ -182,7 +210,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(20);
+    expect((await readRpc(res)).result?.tools).toHaveLength(21);
   });
 
   it('introduces itself as bot-2ch', async () => {
