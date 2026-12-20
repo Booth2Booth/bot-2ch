@@ -138,7 +138,8 @@ printf '%s' 'mailto:<連絡先>' | pnpm exec cf workers secrets update VAPID_SUB
 - `public/manifest.webmanifest`: name `bot-2ch`、`display: standalone`、`start_url: /`、背景色とテーマ色はサイトの暗い背景。アイコンは 192 と 512 の PNG（判断: 仮のアイコン。user が差し替える）
 - `public/sw.js`（手書き。判断: vite-plugin-pwa は使わない。TanStack Start と Cloudflare の Vite plugin の組み合わせで、ビルドの出力先が合わないおそれがあるため。SW は小さく、キャッシュもしないので、手書きで足りる）
   - install: `offline.html` だけをキャッシュする
-  - fetch: ページの遷移だけを横取りし、ネットワークに出す。失敗したら `offline.html`。**認証の付いた応答はキャッシュしない**
+  - activate: navigation preload を有効にする（ブラウザが持っているときだけ。review の指摘。SW の起動を待たずにページの要求が始まる）
+  - fetch: ページの遷移だけを横取りし、preload の応答があればそれを、無ければネットワークに出した応答を返す。preload かネットワークが失敗したら `offline.html`。**認証の付いた応答はキャッシュしない**
   - push / notificationclick: 通知を出す／開く
 - Cloudflare Access: SW の script・manifest・アイコンも Access の内側にある（Access の設定は変えない）
   - **manifest**: ブラウザは manifest を CORS の credentials mode `omit` で取りに行く。cookie が付かないので、Access がログインへリダイレクトし、インストールできない。`<link rel="manifest" crossorigin="use-credentials">` にして cookie を付ける（review の指摘。以前の版は「cookie 付きで取りに行くのでそのまま動く」と書いていたが、誤り）。`apps/web/src/features/pwa/head-links.ts` が持ち、smoke が SSR の HTML で確かめる

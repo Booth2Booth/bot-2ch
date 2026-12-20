@@ -10,7 +10,15 @@ type FakeEvent = Record<string, unknown> & { waitUntil: (promise: Promise<unknow
 
 const SOURCE = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
 
-const boot = (options: { readonly fetch?: (request: Request) => Promise<Response>; readonly windows?: readonly { url: string; focus: () => Promise<unknown> }[] } = {}) => {
+const boot = (
+  options: {
+    readonly fetch?: (request: Request) => Promise<Response>;
+    readonly windows?: readonly { url: string; focus: () => Promise<unknown> }[];
+    readonly navigationPreload?: boolean;
+  } = {},
+) => {
+  const navigationPreload = { enable: vi.fn<() => Promise<undefined>>(async () => undefined) };
+  const fetchSpy = vi.fn<(request: Request) => Promise<Response>>(options.fetch ?? (async () => new Response('page')));
   const listeners = new Map<string, Listener>();
   const store = new Map<string, Response>();
   const cache = {
@@ -30,14 +38,14 @@ const boot = (options: { readonly fetch?: (request: Request) => Promise<Response
     location: { origin: 'https://bbs.example.com' },
     addEventListener: (type: string, listener: Listener) => listeners.set(type, listener),
     skipWaiting: vi.fn<() => Promise<undefined>>(async () => undefined),
-    registration: { showNotification },
+    registration: options.navigationPreload === true ? { showNotification, navigationPreload } : { showNotification },
     clients: {
       claim: vi.fn<() => Promise<undefined>>(async () => undefined),
       matchAll: vi.fn<() => Promise<readonly { url: string; focus: () => Promise<unknown> }[]>>(async () => options.windows ?? []),
       openWindow,
     },
   };
-  runInNewContext(SOURCE, { self, caches, fetch: options.fetch ?? (async () => new Response('page')), Request, Response, URL, JSON, Promise });
+  runInNewContext(SOURCE, { self, caches, fetch: fetchSpy, Request, Response, URL, JSON, Promise });
   const fire = async (type: string, fields: Record<string, unknown> = {}) => {
     const pending: Promise<unknown>[] = [];
     let responded: Promise<Response> | undefined;
@@ -45,7 +53,7 @@ const boot = (options: { readonly fetch?: (request: Request) => Promise<Response
     await Promise.all(pending);
     return responded;
   };
-  return { fire, cache, caches, showNotification, openWindow, self };
+  return { fire, cache, caches, showNotification, openWindow, self, navigationPreload, fetch: fetchSpy };
 };
 
 const navigate = (url: string) => ({ request: { url, mode: 'navigate' } });
@@ -72,6 +80,32 @@ describe('service worker', () => {
     const offline = boot({ fetch: async () => Promise.reject(new TypeError('offline')) });
     await offline.fire('install');
     expect(await (await offline.fire('fetch', navigate('https://bbs.example.com/news')))?.text()).toBe('offline page');
+  });
+
+  it('turns navigation preload on at activate where the browser has it', async () => {
+    const sw = boot({ navigationPreload: true });
+    await sw.fire('activate');
+    expect(sw.navigationPreload.enable).toHaveBeenCalledOnce();
+    await expect(boot().fire('activate')).resolves.toBeUndefined();
+  });
+
+  it('answers a navigation with its preloaded response, without a second fetch', async () => {
+    const sw = boot({ navigationPreload: true });
+    expect(await (await sw.fire('fetch', { ...navigate('https://bbs.example.com/news'), preloadResponse: Promise.resolve(new Response('preloaded')) }))?.text()).toBe('preloaded');
+    expect(sw.fetch).not.toHaveBeenCalled();
+  });
+
+  it('fetches when no preload was made', async () => {
+    const sw = boot({ navigationPreload: true });
+    expect(await (await sw.fire('fetch', { ...navigate('https://bbs.example.com/news'), preloadResponse: Promise.resolve(undefined) }))?.text()).toBe('page');
+    expect(sw.fetch).toHaveBeenCalledOnce();
+  });
+
+  it('serves the offline page when the preload fails', async () => {
+    const sw = boot({ navigationPreload: true });
+    await sw.fire('install');
+    expect(await (await sw.fire('fetch', { ...navigate('https://bbs.example.com/news'), preloadResponse: Promise.reject(new TypeError('offline')) }))?.text()).toBe('offline page');
+    expect(sw.fetch).not.toHaveBeenCalled();
   });
 
   it('leaves every other request alone (nothing authenticated is cached)', async () => {

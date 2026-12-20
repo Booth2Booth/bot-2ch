@@ -23,14 +23,17 @@ self.addEventListener('activate', (event) => {
         await done;
         await caches.delete(name);
       }, Promise.resolve());
+      // The page request starts while the worker boots; the fetch handler answers with it.
+      if (self.registration.navigationPreload !== undefined) await self.registration.navigationPreload.enable();
       await self.clients.claim();
     })(),
   );
 });
 
-const offlineFallback = async (request) => {
+/** The preloaded response when there is one; a rejected preload (offline) falls back like a failed fetch. */
+const offlineFallback = async (event) => {
   try {
-    return await fetch(request);
+    return (await event.preloadResponse) ?? (await fetch(event.request));
   } catch {
     return (await caches.match(OFFLINE_URL)) ?? Response.error();
   }
@@ -38,7 +41,7 @@ const offlineFallback = async (request) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.mode !== 'navigate') return;
-  event.respondWith(offlineFallback(event.request));
+  event.respondWith(offlineFallback(event));
 });
 
 const readPush = (data) => {
