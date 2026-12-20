@@ -302,6 +302,7 @@ describe('a register whose answer was lost (specs/push-subscription.qnt serverLo
     ['503 STORAGE_UNAVAILABLE', new ApiError(503, 'STORAGE_UNAVAILABLE')],
     ['502 from the edge', new ApiError(502, 'BAD_GATEWAY')],
     ['524 timeout', new ApiError(524, 'TIMEOUT')],
+    ['500, the first server error', new ApiError(500, 'INTERNAL')],
   ])('treats a server error (%s) as unanswered: the row may have been committed, so it is deleted', async (_name, error) => {
     const unregister = vi.fn<PushDeps['unregister']>(async () => undefined);
     await run({ kind: 'subscribe' }, deps({ register: async () => Promise.reject(error), unregister }));
