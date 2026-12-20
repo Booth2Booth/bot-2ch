@@ -109,6 +109,16 @@ describe('findUIFences', () => {
     expect(findUIFences('-  -\t-  \n  ```ui\n  {}\n  ```')).toHaveLength(1);
   });
 
+  it('keeps a list item whose text only contains a thematic-looking tail', () => {
+    expect(findUIFences('- a - - -\n  ```ui\n  {}\n  ```')).toEqual([]);
+    expect(findUIFences('* * * a\n  ```ui\n  {}\n  ```')).toEqual([]);
+  });
+
+  it('takes an indented or space-trailed thematic break as one', () => {
+    expect(findUIFences(' * * *\n   ```ui\n   {}\n   ```')).toHaveLength(1);
+    expect(findUIFences('* * * \n  ```ui\n  {}\n  ```')).toHaveLength(1);
+  });
+
   it('ends a list at a thematic break instead of continuing it lazily', () => {
     expect(findUIFences('* a\n* * *\n  ```ui\n  {}\n  ```')).toHaveLength(1);
     expect(findUIFences('* a\n***\n  ```ui\n  {}\n  ```')).toHaveLength(1);
