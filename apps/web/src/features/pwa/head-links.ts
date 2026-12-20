@@ -4,5 +4,5 @@
  */
 export const PWA_LINKS = [
   { rel: 'manifest', href: '/manifest.webmanifest', crossOrigin: 'use-credentials' },
-  { rel: 'apple-touch-icon', href: '/icons/icon-192.png' },
+  { rel: 'apple-touch-icon', href: '/icons/apple-touch-icon.png' },
 ] as const;
