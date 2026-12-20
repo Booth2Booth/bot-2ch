@@ -3,18 +3,21 @@ import { redact } from './redact.ts';
 import type { Agent } from './config.ts';
 import { tildeHome, type SpoolEvent } from './events.ts';
 
-export type DigestMeta = {
+/** Who produced a batch: recorded in its spool, so a batch another session flushes still names its own session. */
+export type SessionMeta = {
   readonly sessionID: string;
   readonly agent: Agent;
   readonly model: string | null;
-  readonly home: string;
 };
+
+export type DigestMeta = SessionMeta & { readonly home: string };
 
 const MAX_PATHS = 20;
 const MAX_COMMANDS = 10;
 const RESULT_LIMIT = 1500;
 const SHORT_LAST = 200;
-const SESSION_PREFIX = 8;
+// Codex ids are UUIDv7 (time first), so only the tail tells apart sessions started close together.
+const SESSION_TAIL = 8;
 
 const unique = (values: readonly string[]): readonly string[] => [...new Set(values)];
 
@@ -52,7 +55,7 @@ const listSection = (heading: string, items: readonly string[], max: number): st
 const pick = <K extends SpoolEvent['kind']>(events: readonly SpoolEvent[], kind: K): readonly Extract<SpoolEvent, { kind: K }>[] =>
   events.filter((e): e is Extract<SpoolEvent, { kind: K }> => e.kind === kind);
 
-const footer = (meta: DigestMeta): string => `<sub>session ${meta.sessionID.slice(0, SESSION_PREFIX)} · ${meta.agent} · ${meta.model ?? 'unknown'}</sub>`;
+const footer = (meta: DigestMeta): string => `<sub>session ${meta.sessionID.slice(-SESSION_TAIL)} · ${meta.agent} · ${meta.model ?? 'unknown'}</sub>`;
 
 export const renderDigest = (events: readonly SpoolEvent[], meta: DigestMeta): string | null => {
   if (isEmptyTurn(events)) return null;

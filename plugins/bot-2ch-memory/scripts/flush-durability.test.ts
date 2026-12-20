@@ -4,7 +4,6 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { DigestMeta } from './digest.ts';
 import { runFlush } from './flush.ts';
 import type { MCPClient } from './mcp.ts';
 import { err } from './result.ts';
@@ -55,7 +54,6 @@ const settles = <T>(promise: Promise<T>) => {
   return { state, awaited: track() };
 };
 const spoolFiles = (): string[] => readdirSync(join(dataDir, 'spool')).sort();
-const meta: DigestMeta = { sessionID: 's1', agent: 'claude-code', model: null, home: '/home/u' };
 
 describe('a flush settles only after its files are in place', () => {
   it('runFlush waits for the failed batch to be parked', async () => {
@@ -63,7 +61,22 @@ describe('a flush settles only after its files are in place', () => {
     const client: MCPClient = { call: async () => err({ kind: 'http', status: 403 }) };
     const cache = { get: () => ({ threadID: 'T1', part: 1 }), set: () => undefined, delete: () => undefined };
     holdWhen((name, target) => name === 'rename' && target.includes('pending-'));
-    const run = settles(runFlush({ dataDir, sessionID: 's1', client, board: 'b', author: 'a', key: KEY, cache, meta, summarizer: 'none', run: async () => err({ kind: 'timeout' }), now: () => 1000 }));
+    const run = settles(
+      runFlush({
+        dataDir,
+        sessionID: 's1',
+        client,
+        board: 'b',
+        author: 'a',
+        key: KEY,
+        cache,
+        agent: 'claude-code',
+        home: '/home/u',
+        summarizer: 'none',
+        run: async () => err({ kind: 'timeout' }),
+        now: () => 1000,
+      }),
+    );
     await tick();
     expect(run.state.done).toBe(false);
     gate.release();

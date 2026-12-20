@@ -3,6 +3,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { appendFile, mkdir, readdir, readFile, rename, rm, stat, truncate, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import type { Agent } from './config.ts';
+import type { SessionMeta } from './digest.ts';
 import type { SpoolEvent } from './events.ts';
 import { fromPromise, ok, type Result } from './result.ts';
 import type { ThreadCache, ThreadRef } from './thread.ts';
@@ -11,7 +13,7 @@ import { fieldOf, sha16, toIOError, type IOError } from './values.ts';
 export type SpoolError = IOError;
 
 /** bytes is how much of the file the claim read: a writer that opened the spool before the rename can still append past it. */
-export type ClaimedBatch = { readonly batchID: string; readonly events: readonly SpoolEvent[]; readonly bytes: number };
+export type ClaimedBatch = { readonly batchID: string; readonly events: readonly SpoolEvent[]; readonly meta: SessionMeta | null; readonly bytes: number };
 
 /** Where the lines appended after a claim go before its file is deleted or parked: the claiming session's spool. */
 export type Rescue = { readonly sessionID: string; readonly bytes: number };
@@ -38,11 +40,17 @@ const stageFile = (dataDir: string, stage: Stage, key: string, id: string): stri
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 
+type MetaLine = { readonly kind: 'meta' } & SessionMeta;
+
 /** mkdir's own failure shows up again as appendFile's, so only the append is checked. */
-export const appendEvent = async (dataDir: string, sessionID: string, key: string, event: SpoolEvent): Promise<Result<void, SpoolError>> => {
+const appendLine = async (dataDir: string, sessionID: string, key: string, line: SpoolEvent | MetaLine): Promise<Result<void, SpoolError>> => {
   await fromPromise(mkdir(spoolDir(dataDir), { recursive: true, mode: DIR_MODE }), toIOError);
-  return fromPromise(appendFile(stageFile(dataDir, 'session', key, sessionToken(sessionID)), `${JSON.stringify(event)}\n`, { mode: FILE_MODE }), toIOError);
+  return fromPromise(appendFile(stageFile(dataDir, 'session', key, sessionToken(sessionID)), `${JSON.stringify(line)}\n`, { mode: FILE_MODE }), toIOError);
 };
+
+export const appendEvent = async (dataDir: string, sessionID: string, key: string, event: SpoolEvent): Promise<Result<void, SpoolError>> => appendLine(dataDir, sessionID, key, event);
+
+export const appendMeta = async (dataDir: string, key: string, meta: SessionMeta): Promise<Result<void, SpoolError>> => appendLine(dataDir, meta.sessionID, key, { kind: 'meta', ...meta });
 
 type Build = (value: unknown) => SpoolEvent | null;
 
@@ -70,23 +78,40 @@ const toEvent = (value: unknown): SpoolEvent | null => {
   return isKind(kind) ? BUILDERS[kind](value) : null;
 };
 
-const parseLine = (line: string): readonly SpoolEvent[] => {
+const AGENTS: ReadonlySet<unknown> = new Set<Agent>(['claude-code', 'codex']);
+
+const isAgent = (value: unknown): value is Agent => AGENTS.has(value);
+
+const toMeta = (value: unknown): SessionMeta | null => {
+  const sessionID = fieldOf(value, 'sessionID');
+  const agent = fieldOf(value, 'agent');
+  const model = fieldOf(value, 'model') ?? null;
+  if (fieldOf(value, 'kind') !== 'meta' || typeof sessionID !== 'string' || !isAgent(agent)) return null;
+  return model === null || typeof model === 'string' ? { sessionID, agent, model } : null;
+};
+
+/** The last line names the session; a line without a model keeps the one an earlier line knew. */
+const foldMeta = (acc: SessionMeta | null, next: SessionMeta | null): SessionMeta | null => (next === null ? acc : { ...next, model: next.model ?? acc?.model ?? null });
+
+const parseLine = (line: string): unknown => {
   try {
-    const event = toEvent(JSON.parse(line));
-    return event === null ? [] : [event];
+    return JSON.parse(line);
   } catch {
-    return [];
+    return null;
   }
 };
 
-const parseSpool = (text: string): readonly SpoolEvent[] => text.split('\n').flatMap(parseLine);
+const parseSpool = (text: string): Pick<ClaimedBatch, 'events' | 'meta'> => {
+  const values = text.split('\n').map(parseLine);
+  return { events: values.flatMap((value) => toEvent(value) ?? []), meta: values.map(toMeta).reduce(foldMeta, null) };
+};
 
 /** A flush that has held its batch this long has crashed, and a session that has not written for this long is idle. */
 export const STALE_FLUSH_MS = 5 * 60_000;
 
 const readBatch = async (dataDir: string, key: string, batchID: string): Promise<Result<ClaimedBatch, SpoolError>> => {
   const text = await fromPromise(readFile(stageFile(dataDir, 'flushing', key, batchID)), toIOError);
-  if (text.ok) return ok({ batchID, events: parseSpool(text.value.toString('utf8')), bytes: text.value.length });
+  if (text.ok) return ok({ batchID, ...parseSpool(text.value.toString('utf8')), bytes: text.value.length });
   await fromPromise(rename(stageFile(dataDir, 'flushing', key, batchID), stageFile(dataDir, 'pending', key, batchID)), toIOError);
   return text;
 };
@@ -105,6 +130,9 @@ const stampOf = (batchID: string): number => {
   const digits = STAMP.exec(batchID)?.[1];
   return digits === undefined ? 0 : Number(digits);
 };
+
+/** The session token a batch ID was minted from, without its claim time. */
+export const sessionOfBatch = (batchID: string): string => batchID.replace(STAMP, '');
 
 const byStamp = (a: string, b: string): number => stampOf(a) - stampOf(b);
 

@@ -276,7 +276,7 @@ The board is readable by everyone your Access policy lets in. Each turn becomes 
 <sub>session 1a2b3c4d · claude-code · <model></sub>
 ```
 
-The model is the one the agent's Stop hook reports, or `unknown` when it reports none (Claude Code shows `unknown`).
+The session is the last 8 characters of the session id of the turn's own session, even when another session's flush posts it. The model is the last one the agent's hooks reported in that turn, or `unknown` when they reported none (Claude Code shows `unknown`).
 
 - Never recorded: tool output, file contents (an edit to `.env` shows the path only) and the transcript.
 - Paths are written relative to the git root. A file outside the project shows as `~/…` when it is under your home directory and as `…/<name>` otherwise, and your home directory is written as `~` anywhere else in the post (best effort), so your user name does not reach the board.

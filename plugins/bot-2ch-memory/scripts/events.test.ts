@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { parseHookInput, toLastEvent as lastIn, toPromptEvent as promptIn, toToolEvents as toolsIn, type HookInput, type Place } from './events.ts';
+import { parseHookInput, sessionMetaOf, toLastEvent as lastIn, toPromptEvent as promptIn, toToolEvents as toolsIn, type HookInput, type Place } from './events.ts';
 
 // The paths the older cases use sit outside both, so they read as …/<name>.
 const PLACE: Place = { root: '/repo', home: '/home/u' };
@@ -48,6 +48,17 @@ describe('parseHookInput', () => {
   it('keeps tool_input as given', () => {
     const raw = JSON.stringify({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { a: 1 } });
     expect(parseHookInput(raw)?.tool_input).toEqual({ a: 1 });
+  });
+});
+
+describe('sessionMetaOf', () => {
+  it('takes the session and model from the hook input and the agent from the gate', () => {
+    expect(sessionMetaOf({ ...base, hook_event_name: 'Stop', model: 'opus' }, 'codex')).toEqual({ sessionID: 's1', agent: 'codex', model: 'opus' });
+  });
+
+  it.each([undefined, ''])('has no model when the input carries %o', (model) => {
+    const input: HookInput = model === undefined ? { ...base, hook_event_name: 'Stop' } : { ...base, hook_event_name: 'Stop', model };
+    expect(sessionMetaOf(input, 'claude-code')).toEqual({ sessionID: 's1', agent: 'claude-code', model: null });
   });
 });
 

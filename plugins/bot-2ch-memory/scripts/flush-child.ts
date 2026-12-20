@@ -26,7 +26,7 @@ process.on('unhandledRejection', stop);
 setTimeout(stop, HARD_STOP_MS).unref();
 
 const main = async (): Promise<void> => {
-  const [sessionID, cwd, model] = process.argv.slice(2);
+  const [sessionID, cwd] = process.argv.slice(2);
   if (sessionID === undefined || cwd === undefined) return;
   const gate = await loadGate(process.env, homedir(), cwd);
   if (gate.kind !== 'recorded') return;
@@ -40,7 +40,8 @@ const main = async (): Promise<void> => {
     author: authorFor(gate.config.name, identity.value.secret, gate.agent),
     key: gate.key,
     cache: createFileThreadCache(gate.dataDir),
-    meta: { sessionID, agent: gate.agent, model: model === undefined || model === '' ? null : model, home: homedir() },
+    agent: gate.agent,
+    home: homedir(),
     summarizer: gate.config.summarizer,
     run: runner.run,
     now: Date.now,

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { codexPluginEnv, codexPostToolUseApplyPatch, codexPostToolUseShell, codexSessionStart, codexStop, codexUserPromptSubmit } from './codex-hooks.fixture.ts';
 import { detectAgent } from './config.ts';
-import { parseHookInput, toLastEvent, toPromptEvent, toToolEvents, type HookInput, type Place } from './events.ts';
+import { parseHookInput, sessionMetaOf, toLastEvent, toPromptEvent, toToolEvents, type HookInput, type Place } from './events.ts';
 import { dataDirOf, isRecallSource } from './runtime.ts';
 
 const PLACE: Place = { root: '/repo', home: '/home/u' };
@@ -34,6 +34,10 @@ describe('Codex hook payloads (codex-cli 0.164.0)', () => {
 
   it('takes the edited path from an apply_patch PostToolUse, whose patch is in tool_input.command', () => {
     expect(toToolEvents(parsed(codexPostToolUseApplyPatch), PLACE)).toEqual([{ kind: 'edit', path: 'b.txt' }]);
+  });
+
+  it('records the session and model a Stop batch was made by', () => {
+    expect(sessionMetaOf(parsed(codexStop), 'codex')).toEqual({ sessionID: '01a29003-350d-7e93-af84-62faac0b52a8', agent: 'codex', model: 'gpt-5.6-sol' });
   });
 
   it('takes the last message from Stop', () => {

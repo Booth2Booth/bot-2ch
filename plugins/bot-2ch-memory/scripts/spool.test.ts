@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { SpoolEvent } from './events.ts';
 import { isValidIdempotencyKey } from './mcp.ts';
 import { err, ok } from './result.ts';
-import { appendEvent, batchIDOf, claim, createFileThreadCache, discard, restore, STALE_FLUSH_MS } from './spool.ts';
+import { appendEvent, appendMeta, batchIDOf, claim, createFileThreadCache, discard, restore, STALE_FLUSH_MS } from './spool.ts';
 
 let dataDir = '';
 beforeEach(() => {
@@ -25,7 +25,7 @@ const PENDING = 'pending-964584196b5c2751-';
 const FLUSHING = 'flushing-964584196b5c2751-';
 const SESSION = 'session-964584196b5c2751-';
 const lines = (events: readonly SpoolEvent[]): string => events.map((event) => `${JSON.stringify(event)}\n`).join('');
-const batch = (batchID: string, events: SpoolEvent[]) => ({ batchID, events, bytes: Buffer.byteLength(lines(events)) });
+const batch = (batchID: string, events: SpoolEvent[]) => ({ batchID, events, meta: null, bytes: Buffer.byteLength(lines(events)) });
 const rescue = (events: SpoolEvent[], sessionID = 's1') => ({ sessionID, bytes: Buffer.byteLength(lines(events)) });
 const readSpool = (name: string): string => (existsSync(join(dataDir, 'spool', name)) ? readFileSync(join(dataDir, 'spool', name), 'utf8') : '');
 const ageFile = (name: string, mtimeMS: number): void => utimesSync(join(dataDir, 'spool', name), mtimeMS / 1000, mtimeMS / 1000);
@@ -68,6 +68,72 @@ describe('appendEvent', () => {
     const file = join(dataDir, 'file');
     writeFileSync(file, '');
     expect(await appendEvent(file, 's1', KEY, prompt)).toMatchObject({ ok: false, error: { kind: 'io' } });
+  });
+});
+
+describe('appendMeta and the batch meta', () => {
+  const codex = { sessionID: 's1', agent: 'codex', model: 'gpt-5.6-sol' } as const;
+  const claimedMeta = async (): Promise<unknown> => {
+    const claimed = await claim(dataDir, 's1', KEY, at(1000));
+    return claimed.ok ? claimed.value?.meta : claimed;
+  };
+
+  it('writes one meta line to the spool of the session it names', async () => {
+    expect(await appendMeta(dataDir, KEY, codex)).toEqual(ok(undefined));
+    expect(readSpool(`${SESSION}s1.jsonl`)).toBe(`${JSON.stringify({ kind: 'meta', sessionID: 's1', agent: 'codex', model: 'gpt-5.6-sol' })}\n`);
+  });
+
+  it('claims the meta apart from the events, keeping the bytes of every line', async () => {
+    await appendEvent(dataDir, 's1', KEY, prompt);
+    await appendMeta(dataDir, KEY, codex);
+    const claimed = await claim(dataDir, 's1', KEY, at(1000));
+    expect(claimed).toEqual(ok({ batchID: 's1-1000', events: [prompt], meta: codex, bytes: Buffer.byteLength(readSpool(`${FLUSHING}s1-1000.jsonl`)) }));
+  });
+
+  it('takes the session and agent of the last meta line and its last known model', async () => {
+    await appendMeta(dataDir, KEY, { sessionID: 's1', agent: 'claude-code', model: 'opus' });
+    await appendMeta(dataDir, KEY, { sessionID: 's1', agent: 'codex', model: null });
+    expect(await claimedMeta()).toEqual({ sessionID: 's1', agent: 'codex', model: 'opus' });
+  });
+
+  it('lets a later model replace an earlier one', async () => {
+    await appendMeta(dataDir, KEY, { ...codex, model: 'a' });
+    await appendMeta(dataDir, KEY, { ...codex, model: 'b' });
+    expect(await claimedMeta()).toEqual({ ...codex, model: 'b' });
+  });
+
+  it('reads a meta line without a model as no model', async () => {
+    writeSpool(`${SESSION}s1.jsonl`, [JSON.stringify({ kind: 'meta', sessionID: 's1', agent: 'claude-code' })]);
+    expect(await claimedMeta()).toEqual({ sessionID: 's1', agent: 'claude-code', model: null });
+  });
+
+  it('has no meta for a spool written before meta lines existed', async () => {
+    await appendEvent(dataDir, 's1', KEY, prompt);
+    expect(await claimedMeta()).toBeNull();
+  });
+
+  it('skips meta lines that are malformed', async () => {
+    writeSpool(`${SESSION}s1.jsonl`, [
+      JSON.stringify(codex),
+      JSON.stringify({ kind: 'meta', agent: 'codex', model: 'm' }),
+      JSON.stringify({ kind: 'meta', sessionID: 7, agent: 'codex', model: 'm' }),
+      JSON.stringify({ kind: 'meta', sessionID: 's2', agent: 'gemini', model: 'm' }),
+      JSON.stringify({ kind: 'meta', sessionID: 's2', model: 'm' }),
+      JSON.stringify({ kind: 'meta', sessionID: 's2', agent: 'codex', model: 5 }),
+      JSON.stringify(prompt),
+    ]);
+    const claimed = await claim(dataDir, 's1', KEY, at(1000));
+    expect(claimed.ok ? [claimed.value?.events, claimed.value?.meta] : claimed).toEqual([[prompt], null]);
+  });
+
+  it('keeps the batch meta of a restored batch for the next claim by another session', async () => {
+    await appendEvent(dataDir, 's1', KEY, prompt);
+    await appendMeta(dataDir, KEY, codex);
+    const first = await claim(dataDir, 's1', KEY, at(1000));
+    const bytes = first.ok ? (first.value?.bytes ?? 0) : 0;
+    await restore(dataDir, 's1-1000', KEY, { sessionID: 's1', bytes });
+    const again = await claim(dataDir, 's2', KEY, at(2000));
+    expect(again).toEqual(ok({ batchID: 's1-1000', events: [prompt], meta: codex, bytes }));
   });
 });
 
@@ -169,6 +235,7 @@ describe('claim', () => {
       ok({
         batchID: 's1-1',
         events: [{ kind: 'command', command: 'pnpm test' }, { kind: 'tool', name: 'Read' }, { kind: 'last', text: 'done' }, edit, prompt],
+        meta: null,
         bytes,
       }),
     );

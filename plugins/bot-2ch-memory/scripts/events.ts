@@ -1,6 +1,8 @@
 import { realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 
+import type { Agent } from './config.ts';
+import type { SessionMeta } from './digest.ts';
 import { redact } from './redact.ts';
 import { fromThrowable } from './result.ts';
 import { fieldOf } from './values.ts';
@@ -161,3 +163,5 @@ const textEvent = (kind: 'prompt' | 'last', text: string | undefined, limit: num
 export const toPromptEvent = (input: HookInput, place: Place): SpoolEvent | null => (input.hook_event_name === 'UserPromptSubmit' ? textEvent('prompt', input.prompt, PROMPT_LIMIT, place) : null);
 
 export const toLastEvent = (input: HookInput, place: Place): SpoolEvent | null => (input.hook_event_name === 'Stop' ? textEvent('last', input.last_assistant_message, LAST_LIMIT, place) : null);
+
+export const sessionMetaOf = (input: HookInput, agent: Agent): SessionMeta => ({ sessionID: input.session_id, agent, model: nonEmpty(input.model) ?? null });

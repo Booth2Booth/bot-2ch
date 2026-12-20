@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,7 +11,7 @@ import { MAX_RESOLVES } from './flush-machine.ts';
 import { failureEvent, isTransient, postFailureEvent, runFlush, type FlushDeps } from './flush.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
 import { err, ok, type Result } from './result.ts';
-import { appendEvent, claim, STALE_FLUSH_MS } from './spool.ts';
+import { appendEvent, appendMeta, claim, STALE_FLUSH_MS } from './spool.ts';
 import type { RunCommand, RunError } from './summarize.ts';
 import type { ThreadCache, ThreadRef } from './thread.ts';
 
@@ -79,16 +79,20 @@ const depsWith = (client: MCPClient, cache: ThreadCache, overrides: Partial<Flus
   author: 'claude-code#secret:claude-code',
   key: KEY,
   cache,
-  meta,
+  agent: 'claude-code',
+  home: '/home/u',
   summarizer: 'none',
   run: unusedRun,
   now: () => 1000,
   ...overrides,
 });
 const spoolFiles = (): string[] => (existsSync(join(dataDir, 'spool')) ? readdirSync(join(dataDir, 'spool')).sort() : []);
-const spool = async (items: readonly SpoolEvent[] = events): Promise<void> => {
-  for (const event of items) await appendEvent(dataDir, 's1', KEY, event);
+const spool = async (items: readonly SpoolEvent[] = events, by: DigestMeta = meta): Promise<void> => {
+  for (const event of items) await appendEvent(dataDir, by.sessionID, KEY, event);
+  await appendMeta(dataDir, KEY, { sessionID: by.sessionID, agent: by.agent, model: by.model });
 };
+// What a batch spooled before meta lines existed (or a turn that never reached Stop) is labelled with.
+const unlabelled = (sessionID: string): DigestMeta => ({ sessionID, agent: 'claude-code', model: null, home: '/home/u' });
 const tool = (code: string, body: object = {}): ToolError => ({ kind: 'tool', code, body: { code, ...body } });
 const keyInUse = tool('VALIDATION_FAILED', { message: 'invalid input: idempotency_key' });
 const cached = (): ReturnType<typeof memoryCache> => memoryCache({ [KEY]: { threadID: 'T1', part: 1 } });
@@ -303,13 +307,32 @@ describe('runFlush', () => {
     expect(calls.map((call) => call.args['idempotency_key'])).toEqual(['mem-s2-3000', SENT_KEY]);
   });
 
-  it('posts the spool a session left behind once it has been idle long enough', async () => {
-    for (const event of events) await appendEvent(dataDir, 's2', KEY, event);
+  it('posts the spool a session left behind once it has been idle long enough, labelled with that session', async () => {
+    const left: DigestMeta = { sessionID: 's2', agent: 'codex', model: 'gpt-5.6-sol', home: '/home/u' };
+    await spool(events, left);
     const idleAt = Date.now() + STALE_FLUSH_MS + 1000;
     const { calls, client } = fakeClient(() => ok({}));
     expect(await runFlush(depsWith(client, cached(), { now: () => idleAt }))).toEqual({ kind: 'posted', trip: null });
-    expect(calls).toEqual([{ ...postCall(), args: { ...postCall().args, idempotency_key: `mem-s2-${idleAt}` } }]);
+    expect(calls).toEqual([{ ...postCall(renderDigest(events, left) ?? ''), args: { ...postCall(renderDigest(events, left) ?? '').args, idempotency_key: `mem-s2-${idleAt}` } }]);
     expect(spoolFiles()).toEqual([]);
+  });
+
+  it('labels a pending batch without a meta line with the session in its batch ID, this agent and no model', async () => {
+    mkdirSync(join(dataDir, 'spool'), { recursive: true });
+    writeFileSync(join(dataDir, 'spool', `${PENDING}s2-500.jsonl`), events.map((event) => `${JSON.stringify(event)}\n`).join(''));
+    const { calls, client } = fakeClient(() => ok({}));
+    expect(await runFlush(depsWith(client, cached(), { agent: 'codex' }))).toEqual({ kind: 'posted', trip: null });
+    expect(calls.map((call) => [call.args['idempotency_key'], call.args['body']])).toEqual([['mem-s2-500', renderDigest(events, { ...unlabelled('s2'), agent: 'codex' })]]);
+  });
+
+  it('re-sends a batch another session parked under the same key and the same body', async () => {
+    await spool();
+    const first = fakeClient(() => err({ kind: 'http', status: 503 }));
+    expect(await runFlush(depsWith(first.client, cached()))).toEqual({ kind: 'failed' });
+    const later = fakeClient(() => ok({}));
+    expect(await runFlush(depsWith(later.client, cached(), { sessionID: 's2', agent: 'codex', now: () => 2000 }))).toEqual({ kind: 'posted', trip: null });
+    expect(later.calls).toEqual([first.calls[0]]);
+    expect(first.calls[0]).toEqual(postCall());
   });
 
   it('posts a line appended after the claim in the next flush, and only there', async () => {
@@ -324,7 +347,7 @@ describe('runFlush', () => {
     expect(calls[0]?.args['body']).toBe(digest);
     expect(spoolFiles()).toEqual([`${SESSION}s1.jsonl`]);
     expect(await runFlush(depsWith(client, cached(), { now: () => 2000 }))).toEqual({ kind: 'posted', trip: null });
-    expect(calls[1]?.args['body']).toBe(renderDigest([late], meta));
+    expect(calls[1]?.args['body']).toBe(renderDigest([late], unlabelled('s1')));
     expect(spoolFiles()).toEqual([]);
   });
 
@@ -341,7 +364,7 @@ describe('runFlush', () => {
     await runFlush(depsWith(client, cached(), { now: () => 2000 }));
     await runFlush(depsWith(client, cached(), { now: () => 3000 }));
     expect(calls.map((call) => [call.args['idempotency_key'], call.args['body']])).toEqual([
-      ['mem-s1-2000', renderDigest([late], meta)],
+      ['mem-s1-2000', renderDigest([late], unlabelled('s1'))],
       [SENT_KEY, digest],
     ]);
     expect(spoolFiles()).toEqual([]);

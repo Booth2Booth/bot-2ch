@@ -1335,6 +1335,10 @@
     "reason": "never-default: the verdict is built by judgeURL in the fetch driver (only safe | unsafe | unresolved), never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:64:14 { const _exhaustive: never = verdict; return _exhaustive; } -> {}"
   },
+  "w4s1zaxff2": {
+    "reason": "equivalent: parseLine's caller reads the value only through fieldOf (toEvent, toMeta), which treats undefined and null alike (no fields), so an unparsable line returning undefined instead of null is dropped the same way",
+    "where": "plugins/bot-2ch-memory/scripts/spool.ts:99:11 { return null; } -> {}"
+  },
   "waxtydvi17": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/room.ts:81:10 'closing' -> ''"

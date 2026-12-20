@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { codexSessionStart, codexUserPromptSubmit } from './codex-hooks.fixture.ts';
 import { isEmptyTurn, renderDigest } from './digest.ts';
 
 import type { DigestMeta } from './digest.ts';
@@ -15,7 +16,7 @@ const render = (events: readonly SpoolEvent[], m: DigestMeta = meta): string => 
 describe('renderDigest sections', () => {
   it('renders every section in order and joins them with a blank line', () => {
     const out = render([prompt('fix it'), edit('a.ts'), command('pnpm test'), last('done')]);
-    expect(out).toBe(['**依頼**: fix it', '**変更**: `a.ts`', '**実行**: `pnpm test`', '**結果**: done', '<sub>session abcdef12 · claude-code · opus</sub>'].join('\n\n'));
+    expect(out).toBe(['**依頼**: fix it', '**変更**: `a.ts`', '**実行**: `pnpm test`', '**結果**: done', '<sub>session 34567890 · claude-code · opus</sub>'].join('\n\n'));
   });
 
   it('omits sections that have no events', () => {
@@ -27,8 +28,8 @@ describe('renderDigest sections', () => {
   });
 
   it('renders exactly the sections that have content and no request line without prompts', () => {
-    expect(render([edit('a.ts'), last('')])).toBe(['**変更**: `a.ts`', '<sub>session abcdef12 · claude-code · opus</sub>'].join('\n\n'));
-    expect(render([prompt('p'), last('')])).toBe(['**依頼**: p', '<sub>session abcdef12 · claude-code · opus</sub>'].join('\n\n'));
+    expect(render([edit('a.ts'), last('')])).toBe(['**変更**: `a.ts`', '<sub>session 34567890 · claude-code · opus</sub>'].join('\n\n'));
+    expect(render([prompt('p'), last('')])).toBe(['**依頼**: p', '<sub>session 34567890 · claude-code · opus</sub>'].join('\n\n'));
   });
 
   it('collapses every newline of a listed prompt', () => {
@@ -96,9 +97,26 @@ describe('renderDigest 結果 and footer', () => {
     expect(out).not.toContain('z'.repeat(1501));
   });
 
-  it('uses the first 8 chars of the session id and unknown for a missing model', () => {
+  it('uses the last 8 chars of the session id and unknown for a missing model', () => {
     const out = render([prompt('x')], { sessionID: '0123456789', agent: 'codex', model: null, home: '/home/u' });
-    expect(out.endsWith('<sub>session 01234567 · codex · unknown</sub>')).toBe(true);
+    expect(out.endsWith('<sub>session 23456789 · codex · unknown</sub>')).toBe(true);
+  });
+
+  it('tells apart two Codex ids that share their first 8 chars (time-ordered UUIDv7)', () => {
+    const label = (sessionID: string): string =>
+      render([prompt('x')], { ...meta, sessionID })
+        .split('\n')
+        .at(-1) ?? '';
+    const sessionID = codexSessionStart.session_id;
+    const turnID = codexUserPromptSubmit.turn_id;
+    expect(sessionID.slice(0, 8)).toBe(turnID.slice(0, 8));
+    expect(label(sessionID)).toBe('<sub>session ac0b52a8 · claude-code · opus</sub>');
+    expect(label(turnID)).toBe('<sub>session 9da3946f · claude-code · opus</sub>');
+  });
+
+  it('labels a Claude Code UUIDv4 by its last 8 chars', () => {
+    const out = render([prompt('x')], { ...meta, sessionID: '9f3c2b1e-4d5a-4c7b-8e2f-1a2b3c4d5e6f' });
+    expect(out.endsWith('<sub>session 3c4d5e6f · claude-code · opus</sub>')).toBe(true);
   });
 
   it('redacts secrets in the final string', () => {

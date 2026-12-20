@@ -1,10 +1,10 @@
-import type { MemoryConfig } from './config.ts';
+import type { Agent, MemoryConfig } from './config.ts';
 import { renderDigest, type DigestMeta } from './digest.ts';
 import { fx, transition, type FlushEffect, type FlushEvent, type FlushState } from './flush-machine.ts';
 import { isKeyInUse, postedTrip, type MCPClient, type ToolError } from './mcp.ts';
 import { tildeHome } from './events.ts';
 import { redact } from './redact.ts';
-import { claim, discard, restore } from './spool.ts';
+import { claim, discard, restore, sessionOfBatch, type ClaimedBatch } from './spool.ts';
 import { summarize, type RunCommand } from './summarize.ts';
 import { ensureThread, type ThreadCache } from './thread.ts';
 import { fieldOf } from './values.ts';
@@ -19,7 +19,9 @@ export type FlushDeps = {
   readonly author: string;
   readonly key: string;
   readonly cache: ThreadCache;
-  readonly meta: DigestMeta;
+  /** A batch without a meta line is labelled with this agent: the data dir, and so the spool, belongs to one agent. */
+  readonly agent: Agent;
+  readonly home: string;
   readonly summarizer: MemoryConfig['summarizer'];
   readonly run: RunCommand;
   readonly now: () => number;
@@ -74,14 +76,17 @@ const eventOnly = (event: FlushEvent): Step => ({ event, outcome: null });
 const bodyOf = async (material: string, deps: FlushDeps): Promise<string> => {
   if (deps.summarizer === 'none') return material;
   const summary = await summarize(material, deps.run);
-  return summary === null ? material : tildeHome(redact(summary), deps.meta.home);
+  return summary === null ? material : tildeHome(redact(summary), deps.home);
 };
+
+/** A batch is labelled with the session that spooled it; one without a meta line claims no model it cannot know. */
+const digestMetaOf = (batch: ClaimedBatch, deps: FlushDeps): DigestMeta => ({ ...(batch.meta ?? { sessionID: sessionOfBatch(batch.batchID), agent: deps.agent, model: null }), home: deps.home });
 
 const runClaim = async (deps: FlushDeps): Promise<Step> => {
   const claimed = await claim(deps.dataDir, deps.sessionID, deps.key, deps.now);
   if (!claimed.ok || claimed.value === null) return { event: { kind: 'nothingToClaim' }, outcome: null };
   const { batchID, events, bytes } = claimed.value;
-  const material = renderDigest(events, deps.meta);
+  const material = renderDigest(events, digestMetaOf(claimed.value, deps));
   if (material === null) {
     await discard(deps.dataDir, batchID, deps.key, { sessionID: deps.sessionID, bytes });
     return { event: { kind: 'nothingToClaim' }, outcome: { kind: 'empty' } };

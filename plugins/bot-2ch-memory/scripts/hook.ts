@@ -3,12 +3,12 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 import { saveSince } from './cursor.ts';
-import { parseHookInput, toLastEvent, toPromptEvent, toToolEvents, type HookInput, type SpoolEvent } from './events.ts';
+import { parseHookInput, sessionMetaOf, toLastEvent, toPromptEvent, toToolEvents, type HookInput, type SpoolEvent } from './events.ts';
 import { createMCPClient } from './mcp.ts';
 import { notRecordedNotice } from './recall.ts';
 import { isRecallSource, loadGate, type Gate } from './runtime.ts';
 import { recallFor, type RecallOutput } from './session-start.ts';
-import { appendEvent, createFileThreadCache } from './spool.ts';
+import { appendEvent, appendMeta, createFileThreadCache } from './spool.ts';
 import type { Place } from './events.ts';
 
 type Recorded = Extract<Gate, { readonly kind: 'recorded' }>;
@@ -64,7 +64,7 @@ const appendAll = async (gate: Recorded, sessionID: string, events: readonly Spo
 };
 
 const spawnFlush = (input: HookInput): void => {
-  const child = spawn(process.execPath, [FLUSH_CHILD, input.session_id, input.cwd, input.model ?? ''], { detached: true, stdio: 'ignore', env: process.env });
+  const child = spawn(process.execPath, [FLUSH_CHILD, input.session_id, input.cwd], { detached: true, stdio: 'ignore', env: process.env });
   child.on('error', ignore);
   child.unref();
 };
@@ -101,13 +101,17 @@ const sessionStart = async (gate: Gate, input: HookInput): Promise<Output> => {
 const record = async (gate: Recorded, input: HookInput): Promise<void> => {
   const place: Place = { root: gate.root, home: homedir() };
   switch (input.hook_event_name) {
-    case 'UserPromptSubmit':
-      return appendAll(gate, input.session_id, [toPromptEvent(input, place) ?? []].flat());
+    case 'UserPromptSubmit': {
+      await appendAll(gate, input.session_id, [toPromptEvent(input, place) ?? []].flat());
+      await appendMeta(gate.dataDir, gate.key, sessionMetaOf(input, gate.agent));
+      return undefined;
+    }
     case 'PostToolUse':
       return appendAll(gate, input.session_id, toToolEvents(input, place));
     case 'Stop': {
       // stop_hook_active is ignored: this hook never blocks a stop, so it cannot loop.
       await appendAll(gate, input.session_id, [toLastEvent(input, place) ?? []].flat());
+      await appendMeta(gate.dataDir, gate.key, sessionMetaOf(input, gate.agent));
       spawnFlush(input);
       return undefined;
     }

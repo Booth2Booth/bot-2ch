@@ -108,7 +108,7 @@ describe('the hook end to end against a fake board', () => {
     expect(await runHook(event({ hook_event_name: 'UserPromptSubmit', prompt }), env())).toEqual({ code: 0, stdout: '' });
     const edit = event({ hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: join(dirs.repo, 'src', 'wired.ts') } });
     expect(await runHook(edit, env())).toEqual({ code: 0, stdout: '' });
-    expect(await runHook(event({ hook_event_name: 'Stop', last_assistant_message: '配線しました' }), env())).toEqual({ code: 0, stdout: '' });
+    expect(await runHook(event({ hook_event_name: 'Stop', last_assistant_message: '配線しました', model: 'opus-e2e' }), env())).toEqual({ code: 0, stdout: '' });
 
     const settled = await waitFor(() => tripSaved() && noFlushInFlight(), Date.now() + 5000);
     expect(settled).toBe(true);
@@ -117,6 +117,7 @@ describe('the hook end to end against a fake board', () => {
     expect(sent[0]?.args['body']).toContain(prompt);
     expect(sent[0]?.args['body']).toContain('`src/wired.ts`');
     expect(sent[0]?.args['body']).not.toContain(dirs.repo);
+    expect(String(sent[0]?.args['body']).endsWith('<sub>session sess-e2e · claude-code · opus-e2e</sub>')).toBe(true);
     expect(board.fake.calls.find((call) => call.name === 'create_thread')?.args['title']).toBe(`memory: ${REPO_KEY}`);
 
     const started = await runHook(event({ hook_event_name: 'SessionStart', source: 'startup' }), env());
@@ -125,5 +126,14 @@ describe('the hook end to end against a fake board', () => {
     expect(started.stdout).toContain('wired.ts');
     expect(board.fake.calls.find((call) => call.name === 'get_mentions')?.args).toEqual({ trip: TRIP });
     expect(JSON.parse(readFileSync(join(dirs.data, 'mentions.json'), 'utf8'))).toEqual({ [TRIP]: 'cursor-1' });
+  });
+
+  it('labels the digest with the model an earlier event of the turn carried', async () => {
+    const session = (body: object): string => JSON.stringify({ session_id: '9f3c2b1e-4d5a-4c7b-8e2f-1a2b3c4d5e6f', cwd: dirs.repo, ...body });
+    await runHook(session({ hook_event_name: 'UserPromptSubmit', prompt: 'model を覚える依頼', model: 'model-a' }), env());
+    await runHook(session({ hook_event_name: 'Stop', last_assistant_message: 'はい' }), env());
+    expect(await waitFor(() => tripSaved() && noFlushInFlight(), Date.now() + 5000)).toBe(true);
+    const sent = board.fake.calls.filter((call) => call.name === 'post');
+    expect(sent.map((call) => String(call.args['body']).split('\n').at(-1))).toEqual(['<sub>session 3c4d5e6f · claude-code · model-a</sub>']);
   });
 });
