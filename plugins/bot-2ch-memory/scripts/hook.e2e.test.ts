@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { nodeFS } from './platform-node.ts';
-import { baseEnv, makeRepo, REPO_KEY, runHook, tempDir } from './hook.fixture.ts';
+import { baseEnv, commitIn, gitIn, makeRepo, REPO_KEY, runHook, tempDir } from './hook.fixture.ts';
 import { authFileOf, savePortalAuth } from './oauth-store.ts';
 import { loginNotice } from './recall.ts';
 import { SECRET_NOTICE } from './session-start.ts';
@@ -213,6 +213,39 @@ describe('the hook end to end against a fake board', () => {
     expect(await waitFor(() => tripSaved() && noFlushInFlight(), Date.now() + SETTLE_MS)).toBe(true);
     const sent = board.fake.calls.filter((call) => call.name === 'post');
     expect(sent.map((call) => String(call.args['body']).split('\n').at(-1))).toEqual(['<sub>session 3c4d5e6f · claude-code · model-a</sub>']);
+  });
+});
+
+describe('the hook end to end on a repository with commits', () => {
+  const turn = async (prompt: string): Promise<void> => {
+    await runHook(event({ hook_event_name: 'UserPromptSubmit', prompt }), env());
+    await runHook(event({ hook_event_name: 'Stop', last_assistant_message: `${prompt} 済み` }), env());
+    expect(await waitFor(() => tripSaved() && noFlushInFlight(), Date.now() + SETTLE_MS)).toBe(true);
+  };
+
+  it('labels each post with the branch and commit of its turn', async () => {
+    gitIn(dirs.repo, ['checkout', '-q', '-b', 'trunk']);
+    const sha = commitIn(dirs.repo, 'first');
+    await turn('trunk の作業');
+    const sent = board.fake.calls.filter((call) => call.name === 'post');
+    expect(sent.map((call) => String(call.args['body']).split('\n').at(-1))).toEqual([`<sub>session sess-e2e · claude-code · unknown · trunk@${sha}</sub>`]);
+  });
+
+  it('leaves out at session start the posts of another branch that HEAD has not merged', async () => {
+    gitIn(dirs.repo, ['checkout', '-q', '-b', 'trunk']);
+    commitIn(dirs.repo, 'first');
+    await turn('trunk の作業');
+    gitIn(dirs.repo, ['checkout', '-q', '-b', 'feat/open']);
+    commitIn(dirs.repo, 'open');
+    await turn('feat の作業');
+    gitIn(dirs.repo, ['checkout', '-q', 'trunk']);
+    const started = await runHook(event({ hook_event_name: 'SessionStart', source: 'startup' }), env());
+    expect(started.stdout).toContain('trunk の作業');
+    expect(started.stdout).not.toContain('feat の作業');
+    gitIn(dirs.repo, ['checkout', '-q', 'feat/open']);
+    const onFeat = await runHook(event({ hook_event_name: 'SessionStart', source: 'startup' }), env());
+    expect(onFeat.stdout).toContain('trunk の作業');
+    expect(onFeat.stdout).toContain('feat の作業');
   });
 });
 

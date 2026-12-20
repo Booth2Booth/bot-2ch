@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createNodeProcess, nodeFS } from './platform-node.ts';
-import { gitTimeoutOf, readProject, type ProjectIO } from './project.ts';
+import { gitBudgetOf, gitTimeoutOf, readProject, type ProjectIO } from './project.ts';
 import { err } from './result.ts';
 
 // A spy that still runs the real execFile, so readProject keeps asking a real git.
@@ -245,5 +245,22 @@ describe('gitTimeoutOf', () => {
     ['past the safe integers', { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '99999999999999999999' }, 1500],
   ])('%s', (_name, env, expected) => {
     expect(gitTimeoutOf(env)).toBe(expected);
+  });
+});
+
+describe('gitBudgetOf', () => {
+  it('gives the git deadline while the hook has room for it and its margin', () => {
+    expect(gitBudgetOf({}, 4000)).toBe(1500);
+    expect(gitBudgetOf({}, 2000)).toBe(1500);
+  });
+
+  it('cuts the deadline to what is left before the hook stops, less the margin', () => {
+    expect(gitBudgetOf({}, 1999)).toBe(1499);
+    expect(gitBudgetOf({ BOT2CH_MEMORY_GIT_TIMEOUT_MS: '20000' }, 3000)).toBe(2500);
+  });
+
+  it('leaves nothing once the margin is all that is left', () => {
+    expect(gitBudgetOf({}, 500)).toBe(0);
+    expect(gitBudgetOf({}, 100)).toBe(-400);
   });
 });

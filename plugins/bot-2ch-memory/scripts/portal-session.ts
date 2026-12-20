@@ -1,4 +1,4 @@
-import { readMessage, toNetworkError, type ToolError } from './mcp.ts';
+import { isPortalDenied, readMessage, toNetworkError, type ToolError } from './mcp.ts';
 import { joinPath } from './path.ts';
 import type { HttpFetch, HttpReply, PlatformFS } from './platform.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
@@ -11,7 +11,7 @@ export type SessionStore = {
 };
 
 // Kept equal to .claude-plugin/plugin.json by portal-session.test.ts.
-const CLIENT_VERSION = '0.4.0';
+const CLIENT_VERSION = '0.4.2';
 const PROTOCOL_VERSION = '2025-06-18';
 const SESSION_FILE = 'portal-session.json';
 
@@ -73,6 +73,7 @@ const post = async (p: OpenParams, sessionID: string | null, body: object): Prom
   const response = await fromPromise(request, toNetworkError);
   if (!response.ok) return response;
   if (response.value.status === 401) return err({ kind: 'unauthorized', reason: 'notLoggedIn' });
+  if (isPortalDenied(response.value.status)) return err({ kind: 'unauthorized', reason: 'portalDenied' });
   return response;
 };
 

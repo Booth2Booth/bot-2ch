@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { nodeFS } from './platform-node.ts';
-import { authorizationEndpointProblem, LOGIN_TIMEOUT_MS, runLoginCommand, statusOf, type LoginDeps } from './login-command.ts';
+import { authorizationEndpointProblem, LOGIN_TIMEOUT_MS, parseCommand, runLoginCommand, statusOf, type LoginDeps } from './login-command.ts';
 import { createFakeOAuth, FAKE_ENDPOINTS, FAKE_ISSUER, FAKE_PORTAL_URL, type FakeOAuth } from './oauth.fixture.ts';
 import { listenForCallback, type CallbackError, type CallbackListener } from './oauth-callback.ts';
 import { authFileOf, savePortalAuth, type PortalAuth } from './oauth-store.ts';
@@ -146,6 +146,36 @@ describe('runLoginCommand: arguments', () => {
     const h = harness(home, createFakeOAuth(), { argv: ['status'] });
     expect(await runLoginCommand(h.deps)).toBe(0);
     expect(JSON.parse(h.output()[0] ?? '')).toMatchObject({ portalURL: FAKE_PORTAL_URL });
+  });
+});
+
+describe('parseCommand: a --portal-url single-quoted on cmd.exe', () => {
+  const flagOf = (value: string): string | null | undefined => parseCommand(['status', '--portal-url', value])?.portalURLFlag;
+
+  it.each([
+    ['one surrounding pair taken off', "'https://portal.example.com/mcp'", 'https://portal.example.com/mcp'],
+    ['a quote inside kept', "https://a.example.com/it's", "https://a.example.com/it's"],
+    ['only the outer pair taken off', "'https://a.example.com/it's'", "https://a.example.com/it's"],
+    ['a lone quote kept, as it is no pair', "'", "'"],
+    ['a quote only at the start kept', "'https://a.example.com/mcp", "'https://a.example.com/mcp"],
+    ['a quote only at the end kept', "https://a.example.com/mcp'", "https://a.example.com/mcp'"],
+    ['an empty pair read as empty', "''", ''],
+  ])('reads %s', (_name, value, expected) => {
+    expect(flagOf(value)).toBe(expected);
+  });
+
+  it('asks about the unquoted URL', async () => {
+    const h = harness(await freshHome(), createFakeOAuth(), { argv: ['status', '--portal-url', `'${FAKE_PORTAL_URL}'`] });
+    expect(await runLoginCommand(h.deps)).toBe(0);
+    expect(JSON.parse(h.output()[0] ?? '')).toMatchObject({ portalURL: FAKE_PORTAL_URL });
+  });
+
+  it("reads '' as not set", async () => {
+    const oauth = createFakeOAuth();
+    const h = harness(await freshHome(), oauth, { argv: ['login', '--portal-url', "''"] });
+    expect(await runLoginCommand(h.deps)).toBe(1);
+    expect(h.printed()).toEqual([NOT_SET]);
+    expect(oauth.requests()).toEqual([]);
   });
 });
 

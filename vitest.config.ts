@@ -8,6 +8,7 @@ const SPAWNING_TESTS = [
   'plugins/bot-2ch-memory/scripts/login.e2e.test.ts',
   'plugins/*/scripts/hooks-json.test.ts',
   'plugins/bot-2ch-memory/scripts/node-runs-ts.test.ts',
+  'plugins/bot-2ch-memory/scripts/checkout-git.test.ts',
   'plugins/bot-2ch-memory/scripts/project.test.ts',
   'plugins/bot-2ch-memory/scripts/runtime.test.ts',
 ];

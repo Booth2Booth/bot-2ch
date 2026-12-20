@@ -11,9 +11,12 @@ export type Project = { readonly key: string; readonly root: string; readonly ha
 /** What reading a project needs: git, the marker's existence and the clock its deadline runs on. */
 export type ProjectIO = { readonly run: RunProcess; readonly fs: PlatformFS; readonly now: () => number };
 
-type GitOutcome = Result<RunOutput, RunError>;
+/** What git alone needs: the runner and the clock the shared deadline runs on. */
+export type GitIO = Pick<ProjectIO, 'run' | 'now'>;
 
-type RunGit = (cwd: string, args: readonly string[]) => Promise<GitOutcome>;
+export type GitOutcome = Result<RunOutput, RunError>;
+
+export type RunGit = (cwd: string, args: readonly string[]) => Promise<GitOutcome>;
 
 const MARKER = '.bot2ch-memory';
 
@@ -28,19 +31,25 @@ export const gitTimeoutOf = (env: Readonly<Record<string, string | undefined>>):
   return POSITIVE_INTEGER.test(raw) && Number.isSafeInteger(value) ? value : DEFAULT_TIMEOUT_MS;
 };
 
+// Room left after git for what the hook still writes before its hard stop.
+const HOOK_MARGIN_MS = 500;
+
+/** The git deadline cut to the time the hook has left; at or below 0 there is no time for git. */
+export const gitBudgetOf = (env: Readonly<Record<string, string | undefined>>, msLeft: number): number => Math.min(gitTimeoutOf(env), msLeft - HOOK_MARGIN_MS);
+
 // An agent launched from a git hook inherits these; git must read the cwd's repository, not the hook's.
 const REPOSITORY_ENV: ReadonlySet<string> = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY']);
 
 // Every call shares the one deadline, so the calls together never outlast it.
-const makeRunGit =
-  (io: ProjectIO, deadline: number): RunGit =>
+export const makeRunGit =
+  (io: GitIO, deadline: number): RunGit =>
   async (cwd, args) =>
     io.run(['git', ...args], { cwd, timeoutMS: Math.max(1, deadline - io.now()), withoutEnv: REPOSITORY_ENV });
 
 const gitError = (args: readonly string[], error: RunError): ProjectError => ({ kind: 'git', message: error.kind === 'timeout' ? `git ${args.join(' ')} timed out` : error.message });
 
 // A non-zero exit (not a repo, no origin) is an answer; only a failure to run git is an error.
-const gitOutput = (args: readonly string[], outcome: GitOutcome): Result<string | null, ProjectError> => {
+export const gitOutput = (args: readonly string[], outcome: GitOutcome): Result<string | null, ProjectError> => {
   if (!outcome.ok) return err(gitError(args, outcome.error));
   const stdout = outcome.value.stdout.trim();
   return ok(outcome.value.exitCode === 0 && stdout !== '' ? stdout : null);

@@ -31,7 +31,7 @@
     ]
   },
   "devDependencies": {
-    "@mizchi/mutator": "0.5.5",
+    "@mizchi/mutator": "0.5.10",
     "@types/node": "^24.19.5",
     "@typescript/native-preview": "7.0.0-dev.20260613.1",
     "@vitest/coverage-v8": "5.1.2",

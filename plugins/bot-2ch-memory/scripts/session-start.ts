@@ -1,10 +1,11 @@
+import type { Checkout, View } from './checkout.ts';
 import type { Agent, MemoryConfig } from './config.ts';
 import { readSince } from './cursor.ts';
 import { loadIdentity } from './identity.ts';
 import type { MCPClient } from './mcp.ts';
 import type { PlatformFS } from './platform.ts';
 import { authFileOf, isUsableFor, loadPortalAuth } from './oauth-store.ts';
-import { fetchRecall, loginNotice, renderRecall, type CanPage, type Recalled } from './recall.ts';
+import { checkoutsOf, fetchRecall, legacyTokenNotice, loginNotice, renderRecall, visiblePosts, type CanPage, type Recalled } from './recall.ts';
 import type { ThreadCache } from './thread.ts';
 
 export const SECRET_NOTICE = 'trip の secret を自動で作りました。他のマシンでも同じ◆にするには secret を設定してください。';
@@ -18,6 +19,8 @@ export type RecallDeps = {
   readonly client: MCPClient;
   readonly cache: ThreadCache;
   readonly canPage: CanPage;
+  /** What the current checkout sees of these checkouts; everything when git cannot tell. */
+  readonly viewOf: (checkouts: readonly Checkout[]) => Promise<View>;
   readonly home: string;
   /** The path the login notice tells the user to run. */
   readonly loginScript: string;
@@ -34,6 +37,9 @@ const movedCursor = (trip: string | null, since: string | null, next: string | n
 const loginNoticesOf = (deps: RecallDeps, recalled: Recalled): readonly string[] =>
   recalled.unauthorized === null ? [] : [loginNotice(recalled.unauthorized, deps.loginScript, deps.config.portalURL)];
 
+// Shown with or without a call: a first session with no thread and no trip calls nothing.
+const legacyNoticesOf = (deps: RecallDeps): readonly string[] => (deps.config.legacyServiceToken && deps.config.portalURL === null ? [legacyTokenNotice(deps.loginScript)] : []);
+
 // The thread comes from the cache only: a session start never creates one.
 export const recallFor = async (deps: RecallDeps): Promise<RecallOutput> => {
   const identity = await loadIdentity(deps.fs, deps.dataDir, deps.config.secret, deps.agent);
@@ -43,12 +49,13 @@ export const recallFor = async (deps: RecallDeps): Promise<RecallOutput> => {
   const trip = identity.ok ? identity.value.trip : null;
   const since = trip === null ? null : await readSince(deps.fs, deps.dataDir, trip);
   const recalled = await fetchRecall(deps.canPage, deps.client, (await deps.cache.get(deps.key))?.threadID ?? null, trip, since);
+  const view = await deps.viewOf(checkoutsOf(recalled.posts));
   const text = renderRecall({
-    posts: recalled.posts,
+    posts: visiblePosts(recalled.posts, view),
     mentions: recalled.mentions,
     selfTrip: trip,
     boardURL: deps.config.url,
-    notices: [...loginNoticesOf(deps, recalled), ...secretNotices],
+    notices: [...legacyNoticesOf(deps), ...loginNoticesOf(deps, recalled), ...secretNotices],
   });
   return { text, cursor: movedCursor(trip, since, recalled.nextSince) };
 };

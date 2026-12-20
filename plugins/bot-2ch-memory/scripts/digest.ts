@@ -1,5 +1,6 @@
 import { redact } from './redact.ts';
 
+import { formatCheckout, type Checkout } from './checkout.ts';
 import type { Agent } from './config.ts';
 import { tildeHome, type SpoolEvent } from './events.ts';
 
@@ -122,7 +123,12 @@ const pick = <K extends SpoolEvent['kind']>(events: readonly SpoolEvent[], kind:
 
 const present = (sections: readonly (string | null)[]): readonly string[] => sections.filter((s): s is string => s !== null);
 
-const footer = (meta: DigestMeta): string => `<sub>session ${meta.sessionID.slice(-SESSION_TAIL)} · ${meta.agent} · ${meta.model ?? 'unknown'}</sub>`;
+const lastCheckout = (events: readonly SpoolEvent[]): Checkout | null => pick(events, 'checkout').at(-1) ?? null;
+
+const footer = (meta: DigestMeta, checkout: Checkout | null): string => {
+  const segments = [`session ${meta.sessionID.slice(-SESSION_TAIL)}`, meta.agent, meta.model ?? 'unknown', ...(checkout === null ? [] : [formatCheckout(checkout)])];
+  return `<sub>${segments.join(' · ')}</sub>`;
+};
 
 // Each string is cleaned before it is placed: redacting the JSON of the fence could eat its quotes.
 export const digestOf = (events: readonly SpoolEvent[], meta: DigestMeta): Digest | null => {
@@ -139,7 +145,7 @@ export const digestOf = (events: readonly SpoolEvent[], meta: DigestMeta): Diges
     material: present([request, ...work.map((section) => section.markdown), result]).join('\n\n'),
     files: filesLine(paths),
     work: workFence(work),
-    footer: clean(footer(meta)),
+    footer: clean(footer(meta, lastCheckout(events))),
   };
 };
 

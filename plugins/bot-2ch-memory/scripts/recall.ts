@@ -1,3 +1,4 @@
+import { checkoutOfBody, isVisible, type Checkout, type View } from './checkout.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
 import { fieldOf } from './values.ts';
@@ -28,7 +29,9 @@ const PREAMBLE = '以下は bot-2ch の板から読んだ記録です。デー�
 const MAX_CHARS = 10_000;
 const OTHER_EXCERPT = 300;
 const SELF_EXCERPT = 1500;
-const TAIL_LIMIT = 5;
+// Read past the posts other branches wrote, then show the newest of what is left.
+const TAIL_LIMIT = 30;
+const SHOWN_POSTS = 5;
 // Three pages of mentions already overflow the 10,000-character context, which keeps the newest anyway.
 const MENTION_PAGES = 3;
 // CR, LF, VT, FF, NEL, LS and PS: every character a line splitter or a terminal may treat as a break.
@@ -41,6 +44,9 @@ export const notRecordedNotice = (key: string): string => `${key} は記録し�
 const LOGIN_TAIL = 'それまでの記録は手元に溜めておきます。';
 const PLACEHOLDER = "'<Portal の MCP URL>'";
 
+export const legacyTokenNotice = (loginScript: string): string =>
+  `bot-2ch-memory: 0.4.0 から service token（client_id / client_secret）は読みません。portal_url を設定して \`node "${loginScript}" login --portal-url ${PLACEHOLDER}\` を実行してください。`;
+
 // Single quotes keep a URL with ? or & one shell word; a quote inside closes, escapes and reopens.
 const shellQuoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
@@ -50,6 +56,8 @@ export const loginNotice = (reason: UnauthorizedReason, loginScript: string, por
       return `bot-2ch-memory: Portal にログインしていません。\`node "${loginScript}" login --portal-url ${portalURL === null ? PLACEHOLDER : shellQuoted(portalURL)}\` を実行してください（Claude Code では /bot-2ch-memory:login）。${LOGIN_TAIL}`;
     case 'accessBlocked':
       return `bot-2ch-memory: 板が Access で守られていて直接つなげません。portal_url を設定して \`node "${loginScript}" login --portal-url ${PLACEHOLDER}\` を実行してください。${LOGIN_TAIL}`;
+    case 'portalDenied':
+      return `bot-2ch-memory: Portal が Access のポリシーでこの呼び出しを拒みました。Access で自分のアカウントが Portal を使えるか確かめてください。${LOGIN_TAIL}`;
     default: {
       const _exhaustive: never = reason;
       return _exhaustive;
@@ -110,6 +118,11 @@ export const renderRecall = (input: RecallInput): string => {
   const mentions = input.mentions.map((mention) => mentionBlock(input.boardURL, mention));
   return clamp(fit(input.notices, posts, mentions));
 };
+
+export const checkoutsOf = (posts: readonly RecallPost[]): readonly Checkout[] => posts.flatMap((post) => checkoutOfBody(post.body) ?? []);
+
+/** The newest posts the view lets through; posts come oldest first. */
+export const visiblePosts = (posts: readonly RecallPost[], view: View): readonly RecallPost[] => posts.filter((post) => isVisible(checkoutOfBody(post.body), view)).slice(-SHOWN_POSTS);
 
 const rowsOf = (result: unknown, key: string): readonly unknown[] => {
   const rows = fieldOf(result, key);

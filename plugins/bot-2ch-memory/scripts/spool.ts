@@ -1,3 +1,4 @@
+import { isSHA } from './checkout.ts';
 import type { Agent } from './config.ts';
 import type { SessionMeta } from './digest.ts';
 import type { SpoolEvent } from './events.ts';
@@ -60,12 +61,19 @@ const withString =
     return typeof field === 'string' ? build(field) : null;
   };
 
+const toCheckout: Build = (value) => {
+  const branch = fieldOf(value, 'branch');
+  const sha = fieldOf(value, 'sha');
+  return typeof sha === 'string' && isSHA(sha) && (branch === null || typeof branch === 'string') ? { kind: 'checkout', branch, sha } : null;
+};
+
 const BUILDERS: Readonly<Record<SpoolEvent['kind'], Build>> = {
   prompt: withString('text', (text) => ({ kind: 'prompt', text })),
   last: withString('text', (text) => ({ kind: 'last', text })),
   edit: withString('path', (path) => ({ kind: 'edit', path })),
   command: withString('command', (command) => ({ kind: 'command', command })),
   tool: withString('name', (name) => ({ kind: 'tool', name })),
+  checkout: toCheckout,
 };
 
 const KINDS: ReadonlySet<unknown> = new Set(Object.keys(BUILDERS));

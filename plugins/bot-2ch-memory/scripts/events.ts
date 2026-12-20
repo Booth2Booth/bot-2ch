@@ -1,3 +1,4 @@
+import type { Checkout } from './checkout.ts';
 import type { Agent } from './config.ts';
 import type { SessionMeta } from './digest.ts';
 import { baseName, isAbsolutePath, toSlashes, within } from './path.ts';
@@ -29,7 +30,8 @@ export type SpoolEvent =
   | { readonly kind: 'edit'; readonly path: string }
   | { readonly kind: 'command'; readonly command: string }
   | { readonly kind: 'tool'; readonly name: string }
-  | { readonly kind: 'last'; readonly text: string };
+  | { readonly kind: 'last'; readonly text: string }
+  | ({ readonly kind: 'checkout' } & Checkout);
 
 const PROMPT_LIMIT = 500;
 const COMMAND_LIMIT = 200;

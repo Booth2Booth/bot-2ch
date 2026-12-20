@@ -1,12 +1,15 @@
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
+import { readCheckout, readView } from './checkout-git.ts';
 import { saveSince } from './cursor.ts';
 import { parseHookInput, sessionMetaOf, toLastEvent, toPromptEvent, toToolEvents, type HookInput, type SpoolEvent } from './events.ts';
 import { spawnFlush } from './flush-spawn.ts';
 import { createMCPClient } from './mcp.ts';
 import { createNodeProcess, nodeFS, nodeRealPath } from './platform-node.ts';
 import { PROJECT_CACHE_MS } from './project-cache.ts';
+import { gitBudgetOf } from './project.ts';
+import { canPageAt, recallTimeoutMS, SESSION_START_STOP_MS } from './recall-budget.ts';
 import { notRecordedNotice } from './recall.ts';
 import { isRecallSource, loadGate, type Gate } from './runtime.ts';
 import { recallFor, type RecallOutput } from './session-start.ts';
@@ -23,9 +26,6 @@ type Output = { readonly text: string; readonly cursor: Cursor | null };
 
 const STDIN_CAP_BYTES = 2 * 1024 * 1024;
 const HARD_STOP_MS = 4000;
-const SESSION_START_STOP_MS = 8000;
-// One deadline for a whole call: a refresh, a Portal session open and the tool call itself.
-const RECALL_TIMEOUT_MS = 3500;
 const LOGIN_SCRIPT = fileURLToPath(new URL('./login.ts', import.meta.url));
 const NOTHING: Output = { text: '', cursor: null };
 const io = { run: createNodeProcess().run, fs: nodeFS, now: Date.now };
@@ -67,11 +67,14 @@ const appendAll = async (gate: Recorded, sessionID: string, events: readonly Spo
   await appendAll(gate, sessionID, rest);
 };
 
+const msLeftBefore = (stopMS: number): number => startedAt + stopMS - Date.now();
+
 const recall = async (gate: Recorded): Promise<Output> => {
-  const client = createMCPClient(gate.config, { fs: nodeFS, home: homedir(), dataDir: gate.dataDir, fetchFn: fetch, timeoutMS: RECALL_TIMEOUT_MS, now: Date.now });
+  const client = createMCPClient(gate.config, { fs: nodeFS, home: homedir(), dataDir: gate.dataDir, fetchFn: fetch, timeoutMS: () => recallTimeoutMS(startedAt, Date.now()), now: Date.now });
   const recalled = await recallFor({
     fs: nodeFS,
-    canPage: () => Date.now() + RECALL_TIMEOUT_MS < startedAt + SESSION_START_STOP_MS,
+    canPage: () => canPageAt(startedAt, Date.now()),
+    viewOf: async (checkouts) => readView(io, gate.root, checkouts, gitBudgetOf(process.env, msLeftBefore(SESSION_START_STOP_MS))),
     config: gate.config,
     agent: gate.agent,
     key: gate.key,
@@ -107,6 +110,11 @@ const turnTools = async (gate: Recorded, input: HookInput, place: Place): Promis
   return transcript === null ? [] : takeTurnTools(nodeFS, gate.dataDir, input.session_id, transcript, place);
 };
 
+const checkoutEvents = async (cwd: string): Promise<readonly SpoolEvent[]> => {
+  const checkout = await readCheckout(io, cwd, gitBudgetOf(process.env, msLeftBefore(HARD_STOP_MS)));
+  return checkout === null ? [] : [{ kind: 'checkout', ...checkout }];
+};
+
 const record = async (gate: Recorded, input: HookInput): Promise<void> => {
   const place: Place = { root: gate.root, home: homedir(), realPath: nodeRealPath };
   switch (input.hook_event_name) {
@@ -121,7 +129,10 @@ const record = async (gate: Recorded, input: HookInput): Promise<void> => {
       return appendAll(gate, input.session_id, toToolEvents(input, place));
     case 'Stop': {
       // stop_hook_active is ignored: this hook never blocks a stop, so it cannot loop.
-      await appendAll(gate, input.session_id, [...(await turnTools(gate, input, place)), toLastEvent(input, place) ?? []].flat());
+      // git runs while the transcript is read: together they stay inside the 4 s hard stop.
+      const checkout = checkoutEvents(input.cwd);
+      const tools = await turnTools(gate, input, place);
+      await appendAll(gate, input.session_id, [...tools, ...(await checkout), toLastEvent(input, place) ?? []].flat());
       await appendMeta(nodeFS, gate.dataDir, gate.key, sessionMetaOf(input, gate.agent));
       spawnFlush(input.session_id, input.cwd);
       return undefined;

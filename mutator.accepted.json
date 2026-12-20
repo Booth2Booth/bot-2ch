@@ -67,10 +67,6 @@
     "reason": "never-default: DetectedKind is built only by detectKind (domain); not reachable from public input",
     "where": "apps/web/src/server/services/attachment/index.ts:96:14 { const _exhaustive: never = detected; return _exhaustive; } -> {}"
   },
-  "13374tni5gx": {
-    "reason": "never-default: UnauthorizedReason comes only from ToolError, which mcp.ts builds from typed branches; no public input reaches loginNotice with another reason",
-    "where": "plugins/bot-2ch-memory/scripts/recall.ts:49:14 { const _exhaustive: never = reason; return _exhaustive; } -> {}"
-  },
   "13b07ycqhey": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:560:14 { const _exhaustive: never = step; return _exhaustive; } -> {}"
@@ -831,10 +827,6 @@
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
     "where": "plugins/bot-2ch-memory/scripts/oauth-callback.ts:54:15 typeof address === 'object' -> true"
   },
-  "24u48p3zyho": {
-    "reason": "equivalent: without the await the event carries the Promise as its result, and driveCall's async step returns it from finish, so the caller's await flattens it to the same Result",
-    "where": "plugins/bot-2ch-memory/scripts/mcp.ts:114:19 await readToolAnswer(response) -> readToolAnswer(response)"
-  },
   "24u4ngyksou": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:228:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -854,6 +846,10 @@
   "25bk52jfavs": {
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
     "where": "packages/domain/src/attachment-upload.ts:130:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "25imotg5yi": {
+    "reason": "equivalent: only an unauthorized ToolError has a reason; for every other kind opened.error.reason is undefined, so the reason === 'notLoggedIn' check alone already makes the condition false; the kind check only narrows the type",
+    "where": "plugins/bot-2ch-memory/scripts/mcp.ts:118:10 opened.error.kind === 'unauthorized' -> true"
   },
   "25knmmym6th": {
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of RESOURCE_UUID / CUSTOM_DOMAIN is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
@@ -1155,6 +1151,10 @@
     "reason": "never-default: PostBody comes from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
     "where": "apps/web/src/features/markdown/read-more.ts:47:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
   },
+  "4dyprp0d3e": {
+    "reason": "equivalent: live is a Set of the branch names git listed (strings), so live.has(null) is always false; the null check only narrows branch to string for the type",
+    "where": "plugins/bot-2ch-memory/scripts/checkout.ts:38:111 checkout.branch !== null -> true"
+  },
   "4t95r7uvvz": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-sweep.ts:18:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
@@ -1174,6 +1174,10 @@
   "61dns87oi4": {
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/once.ts:73:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "68j2omm06n": {
+    "reason": "equivalent: git check-ref-format forbids spaces and * in branch names, so a for-each-ref line holds a space or * only as its %(HEAD) prefix; removing the first such character anywhere removes the same one",
+    "where": "plugins/bot-2ch-memory/scripts/checkout-git.ts:23:99 /^[* ]/ -> /[* ]/"
   },
   "69ctzzzdwc": {
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
@@ -1355,6 +1359,10 @@
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:73:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "eo3tl92ifm": {
+    "reason": "equivalent: without the await the event carries the Promise as its result, and driveCall's async step returns it from finish, so the caller's await flattens it to the same Result",
+    "where": "plugins/bot-2ch-memory/scripts/mcp.ts:126:19 await readToolAnswer(response) -> readToolAnswer(response)"
+  },
   "er4bdo3hbl": {
     "reason": "equivalent: for a null trip TRIP_PATTERN.test(null) tests the string 'null', which is not 10 characters, so the result is the same",
     "where": "plugins/bot-2ch-memory/scripts/recall.ts:52:10 trip === null -> false"
@@ -1498,6 +1506,10 @@
   "lgmh4wts4h": {
     "reason": "equivalent: the error value of fromPromise is never read, only ok is checked",
     "where": "plugins/bot-2ch-memory/scripts/recall.ts:102:67 null -> undefined"
+  },
+  "llu23xsowc": {
+    "reason": "never-default: UnauthorizedReason comes only from ToolError, which mcp.ts builds from typed branches; no public input reaches loginNotice with another reason",
+    "where": "plugins/bot-2ch-memory/scripts/recall.ts:58:14 { const _exhaustive: never = reason; return _exhaustive; } -> {}"
   },
   "ln1zqu4qem": {
     "reason": "equivalent: without the 'detached' label a detached state falls into the never-default branch, which returns the same state the case returns",
@@ -1658,6 +1670,10 @@
   "ru5aec9pgm": {
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",
     "where": "apps/web/src/features/format.ts:41:139 ?. -> ."
+  },
+  "s27p39stlf": {
+    "reason": "never-default: View is built only by readView in checkout-git.ts (kind all or scoped); posts on the board give only a Checkout, never a View, so no public input reaches the default",
+    "where": "plugins/bot-2ch-memory/scripts/checkout.ts:47:14 { const _exhaustive: never = view; return _exhaustive; } -> {}"
   },
   "sax8jy3q26": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
