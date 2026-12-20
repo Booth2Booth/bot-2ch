@@ -2,8 +2,8 @@ import { decodeInfoString } from './info-string';
 
 export type UIFenceBlock = { readonly start: number; readonly end: number; readonly source: string };
 
-/** `start` / `end` / `next` are UTF-16 indexes; `points` is the code-point index of `start`. */
-type Line = { readonly text: string; readonly start: number; readonly end: number; readonly next: number; readonly points: number };
+/** `start` / `next` are UTF-16 indexes; `points` is the code-point index of `start`. */
+type Line = { readonly text: string; readonly start: number; readonly next: number; readonly points: number };
 type OpenFence = { readonly marker: string; readonly isUI: boolean; readonly line: Line };
 type Scan = { readonly open: OpenFence | undefined; readonly listOffset: number; readonly afterText: boolean };
 type Step = { readonly scan: Scan; readonly block: UIFenceBlock | undefined };
@@ -20,7 +20,7 @@ const codePointLength = (text: string): number => Array.from(text).length;
 
 const toLine = (found: RegExpExecArray, points: number): Line => {
   const text = found[1] ?? '';
-  return { text, start: found.index, end: found.index + text.length, next: found.index + found[0].length, points };
+  return { text, start: found.index, next: found.index + found[0].length, points };
 };
 
 /** Lines with their code-point offsets, counted once per line so the whole scan stays linear. */
