@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+
+import { checkUIFences } from '../packages/domain/src/ui-spec/validate.ts';
+import { renderDigest, type DigestMeta } from '../plugins/bot-2ch-memory/scripts/digest.ts';
+import type { SpoolEvent } from '../plugins/bot-2ch-memory/scripts/events.ts';
+
+// The memory plugin cannot import the domain at run time, so its ui fence is checked here against the board's own validator.
+
+const meta: DigestMeta = { sessionID: 's1', agent: 'claude-code', model: 'opus', home: '/home/u' };
+const prompt = (text: string): SpoolEvent => ({ kind: 'prompt', text });
+const edit = (path: string): SpoolEvent => ({ kind: 'edit', path });
+const command = (c: string): SpoolEvent => ({ kind: 'command', command: c });
+const last = (text: string): SpoolEvent => ({ kind: 'last', text });
+
+const fencesOf = (events: readonly SpoolEvent[]): number =>
+  checkUIFences(renderDigest(events, meta) ?? '').match(
+    (fences) => fences.length,
+    (error) => {
+      throw error;
+    },
+  );
+
+describe('memory digest: the board accepts its ui fence', () => {
+  it.each([
+    ['ordinary work', [prompt('fix'), edit('a.ts'), command('pnpm test'), last('done')]],
+    ['only edits', [edit('a.ts')]],
+    ['only commands', [command('ls')]],
+    ['hostile paths and commands', [edit('a"b\\c.ts'), command('echo ```ui'), command('mysql --password="abc'), command('a\n```\nb'), command(`curl -H "Authorization: Bearer ${'x'.repeat(30)}"`)]],
+    ['the most paths and commands, each long', [...Array.from({ length: 25 }, (_, i) => edit(`${i}${'p'.repeat(400)}`)), ...Array.from({ length: 12 }, (_, i) => command(`${i}${'c'.repeat(199)}`))]],
+    ['a path past the Text cap', [edit('p'.repeat(4100))]],
+    ['a 結果 that leaves a code block open', [prompt('x'), edit('a.ts'), last('see\n````ts\nconst a = 1\n```')]],
+  ])('%s', (_name, events) => {
+    expect(fencesOf(events)).toBe(1);
+  });
+
+  it('has no fence for a turn without edits or commands', () => {
+    expect(fencesOf([prompt('x'), last('done')])).toBe(0);
+  });
+});

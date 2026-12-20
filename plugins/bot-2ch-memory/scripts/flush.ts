@@ -1,5 +1,5 @@
 import type { Agent, MemoryConfig } from './config.ts';
-import { renderDigest, type DigestMeta } from './digest.ts';
+import { bodyOf, closeOpenFence, digestOf, type Digest, type DigestMeta } from './digest.ts';
 import { fx, transition, type FlushEffect, type FlushEvent, type FlushState } from './flush-machine.ts';
 import { isKeyInUse, postedTrip, type MCPClient, type ToolError } from './mcp.ts';
 import { tildeHome } from './events.ts';
@@ -73,10 +73,11 @@ const posted = (result: unknown): Step => ({ event: { kind: 'posted' }, outcome:
 
 const eventOnly = (event: FlushEvent): Step => ({ event, outcome: null });
 
-const bodyOf = async (material: string, deps: FlushDeps): Promise<string> => {
-  if (deps.summarizer === 'none') return material;
-  const summary = await summarize(material, deps.run);
-  return summary === null ? material : tildeHome(redact(summary), deps.home);
+/** A summary replaces only the prose; the folded work and the footer stay as the digest wrote them. */
+const proseOf = async (digest: Digest, deps: FlushDeps): Promise<string | null> => {
+  if (digest.prose === null || deps.summarizer === 'none') return digest.prose;
+  const summary = await summarize(digest.material, deps.run);
+  return summary === null ? digest.prose : closeOpenFence(tildeHome(redact(summary), deps.home));
 };
 
 /** A batch is labelled with the session that spooled it; one without a meta line claims no model it cannot know. */
@@ -86,12 +87,12 @@ const runClaim = async (deps: FlushDeps): Promise<Step> => {
   const claimed = await claim(deps.dataDir, deps.sessionID, deps.key, deps.now);
   if (!claimed.ok || claimed.value === null) return { event: { kind: 'nothingToClaim' }, outcome: null };
   const { batchID, events, bytes } = claimed.value;
-  const material = renderDigest(events, digestMetaOf(claimed.value, deps));
-  if (material === null) {
+  const digest = digestOf(events, digestMetaOf(claimed.value, deps));
+  if (digest === null) {
     await discard(deps.dataDir, batchID, deps.key, { sessionID: deps.sessionID, bytes });
     return { event: { kind: 'nothingToClaim' }, outcome: { kind: 'empty' } };
   }
-  return { event: { kind: 'claimed', batchID, body: await bodyOf(material, deps) }, outcome: null, bytes };
+  return { event: { kind: 'claimed', batchID, body: bodyOf(digest, await proseOf(digest, deps)) }, outcome: null, bytes };
 };
 
 const runResolve = async (deps: FlushDeps, effect: Extract<FlushEffect, { readonly kind: 'resolveThread' }>): Promise<Step> => {

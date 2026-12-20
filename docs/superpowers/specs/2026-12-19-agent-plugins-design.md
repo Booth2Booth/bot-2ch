@@ -170,13 +170,15 @@ SessionStart ───────▶ recall: スレの直近 N 件 + 自分の 
 
 - **追記の材料**: UserPromptSubmit は `prompt`（先頭 500 文字）。PostToolUse は `tool_name` と、Edit・Write・MultiEdit・NotebookEdit・apply_patch ならファイルのパス、Bash・shell・exec_command ならコマンド（先頭 200 文字）、それ以外は名前だけ。Stop は `last_assistant_message`（先頭 1500 文字）。文字列は追記の前に redact する。`tool_response` は保存しない。ファイルのパスは git の root からの相対で書く（symlink 経由のパスは実体で比べる）。root の外は home の下なら `~/…`、それ以外は `…/<名前>`。prompt・コマンド・最後の応答と、投稿する本文（要約を含む）の home ディレクトリは `~` に置き換える（できる範囲で。利用者名を板に出さないため）。`<keyHash>` はプロジェクト名の sha256 の先頭 16 桁で、data dir を共有する別のプロジェクトの spool に触らないためのもの
 - **1 レスの形**（A）:
-  ```md
+  ````md
   **依頼**: <最初の prompt の要約、複数なら箇条書き>
-  **変更**: `a.ts` `b.ts` …（重複を除く、最大 20 件）
-  **実行**: `pnpm test` …（最大 10 件）
   **結果**: <last_assistant_message の先頭 1500 文字>
-  <sub>session <session_id 末尾 8 文字> · <agent> · <model></sub>
+  ```ui
+  {"root":"work","elements":{"work":{"type":"Disclosure","props":{"summary":"変更 N 件 · 実行 M 件"},"children":["edits","commands"]},"edits":{"type":"Text","props":{"markdown":"**変更**: `a.ts` `b.ts` …（重複を除く、最大 20 件）"}},"commands":{"type":"Text","props":{"markdown":"**実行**: `pnpm test` …（最大 10 件）"}}}}
   ```
+  <sub>session <session_id 末尾 8 文字> · <agent> · <model></sub>
+  ````
+  変更と実行は ui fence の `Disclosure` に畳む（板は raw HTML を文字として出すので `<details>` は使えない）。`post` は不正な fence を拒否するので、各 Text は 4000 文字に収まるまで後ろの項目を落として `…（+N）` と数え、redact と `~` への置き換えは JSON にする前に項目ごとに通す。依頼・結果が閉じていないコードブロックで終わるなら閉じる。要約（C）は全節を読んで依頼と結果だけを返し、fence と `<sub>` はコードが後ろに付ける
   session・agent・model は batch を spool したセッションのもの（hook が UserPromptSubmit と Stop で `{"kind":"meta",sessionID,agent,model}` の行を spool に書く。末尾を使うのは Codex の id が UUIDv7 で先頭が時刻だから）。`<model>` は hook 入力の `model` の最後に分かったもので、無ければ `unknown`（Claude Code の実機では `unknown` になった）。meta 行の無い古い batch は batch ID のセッション・flush する側の agent・`unknown` で描く
 - **何も無いターンは書かない**: prompt・edit・command が無く、`last` が 200 文字未満なら投稿せず、取り出した batch を消す
 - **flush は子プロセス**: Codex の hook に `async` があるか確認できていないので、両エージェントとも Stop hook は `spawn(process.execPath, [flush-child.ts, session, cwd], {detached: true, stdio: 'ignore'}).unref()` で flush を起動してすぐ戻る。子は 4 分で必ず終わる（要約の子も殺す）。flush が重なっても §8.4 の rename の排他で扱う

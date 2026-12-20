@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { renderDigest, type DigestMeta } from './digest.ts';
+import { bodyOf, digestOf, renderDigest, type DigestMeta } from './digest.ts';
 import type { SpoolEvent } from './events.ts';
 import { MAX_RESOLVES } from './flush-machine.ts';
 import { failureEvent, isTransient, postFailureEvent, runFlush, type FlushDeps } from './flush.ts';
@@ -443,22 +443,43 @@ describe('runFlush', () => {
       return { inputs, run };
     };
 
-    it('posts the redacted summary', async () => {
+    const parts = digestOf(events, meta);
+    const withProse = (prose: string): string => (parts === null ? '' : bodyOf(parts, prose));
+
+    it('summarizes the whole material and puts the redacted summary in front of the folded work and the footer', async () => {
       await spool();
       const { inputs, run } = runReturning(ok('**依頼**: 直した ghp_abcdefghijklmnopqrstuvwxyz0123456789'));
       const { calls, client } = fakeClient(() => ok({}));
       await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }));
       expect(inputs).toHaveLength(1);
-      expect(inputs[0]).toContain(digest);
-      expect(calls[0]?.args['body']).toBe('**依頼**: 直した [redacted]');
+      expect(inputs[0]?.endsWith(`\n\n${parts?.material}`)).toBe(true);
+      expect(parts?.material).toContain('**変更**: `a.ts`');
+      expect(calls[0]?.args['body']).toBe(withProse('**依頼**: 直した [redacted]'));
     });
 
     it('writes the home directory in the summary as ~', async () => {
       await spool();
-      const { run } = runReturning(ok('**変更**: /home/u/a.ts'));
+      const { run } = runReturning(ok('**結果**: /home/u/a.ts'));
       const { calls, client } = fakeClient(() => ok({}));
       await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }));
-      expect(calls[0]?.args['body']).toBe('**変更**: ~/a.ts');
+      expect(calls[0]?.args['body']).toBe(withProse('**結果**: ~/a.ts'));
+    });
+
+    it('closes a code block the summary leaves open', async () => {
+      await spool();
+      const { run } = runReturning(ok('**結果**:\n```ts\nx'));
+      const { calls, client } = fakeClient(() => ok({}));
+      await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }));
+      expect(calls[0]?.args['body']).toBe(withProse('**結果**:\n```ts\nx\n```'));
+    });
+
+    it('does not summarize a turn with no 依頼 or 結果, and posts its folded work', async () => {
+      await spool([{ kind: 'edit', path: 'a.ts' }]);
+      const { inputs, run } = runReturning(ok('要約'));
+      const { calls, client } = fakeClient(() => ok({}));
+      await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }));
+      expect(inputs).toEqual([]);
+      expect(calls[0]?.args['body']).toBe(renderDigest([{ kind: 'edit', path: 'a.ts' }], meta));
     });
 
     it('falls back to the digest when the summarizer fails', async () => {
