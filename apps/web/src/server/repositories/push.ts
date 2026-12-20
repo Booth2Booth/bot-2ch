@@ -1,0 +1,92 @@
+import type { EpochMillis, Principal, ThreadID } from '@bot-2ch/domain/model';
+import type { DB } from './d1';
+import { fromStorage } from './d1';
+import type { PushNotificationRecord, PushNotificationRepository, PushSubscriptionRepository, PushSubscriptionRow } from './ports';
+
+type SubscriptionDBRow = { readonly endpoint: string; readonly principal: string; readonly p256dh: string; readonly auth: string };
+
+const toSubscription = (row: SubscriptionDBRow): PushSubscriptionRow => ({ endpoint: row.endpoint, principal: row.principal as Principal, p256dh: row.p256dh, auth: row.auth });
+
+export const createPushSubscriptionRepository = (db: DB): PushSubscriptionRepository => {
+  const d1 = db.$client;
+  return {
+    upsert: (subscription, now) =>
+      fromStorage(
+        d1
+          .prepare(
+            `INSERT INTO push_subscriptions (endpoint, principal, p256dh, auth, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (endpoint) DO UPDATE SET principal = excluded.principal, p256dh = excluded.p256dh, auth = excluded.auth, failure_count = 0`,
+          )
+          .bind(subscription.endpoint, subscription.principal, subscription.p256dh, subscription.auth, now)
+          .run(),
+      ).map(() => undefined),
+    remove: (principal, endpoint) =>
+      fromStorage(d1.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?1 AND principal = ?2 RETURNING endpoint').bind(endpoint, principal).all()).map(({ results }) => results.length === 1),
+    recipients: (exclude, limit) =>
+      fromStorage(
+        d1.prepare('SELECT endpoint, principal, p256dh, auth FROM push_subscriptions WHERE principal <> ?1 ORDER BY created_at, endpoint LIMIT ?2').bind(exclude, limit).all<SubscriptionDBRow>(),
+      ).map(({ results }) => results.map(toSubscription)),
+    markDelivered: (endpoint, now) =>
+      fromStorage(d1.prepare('UPDATE push_subscriptions SET last_success_at = ?2, failure_count = 0 WHERE endpoint = ?1').bind(endpoint, now).run()).map(() => undefined),
+    markFailed: (endpoint, maxFailures) =>
+      fromStorage(
+        d1.batch([
+          d1.prepare('UPDATE push_subscriptions SET failure_count = failure_count + 1 WHERE endpoint = ?1').bind(endpoint),
+          d1.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?1 AND failure_count >= ?2').bind(endpoint, maxFailures),
+        ]),
+      ).map(() => undefined),
+    drop: (endpoint) => fromStorage(d1.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?1').bind(endpoint).run()).map(() => undefined),
+  };
+};
+
+type NotificationDBRow = {
+  readonly id: string;
+  readonly principal: string;
+  readonly idempotency_key: string | null;
+  readonly thread_id: string;
+  readonly no: number | null;
+  readonly title: string;
+  readonly message: string;
+  readonly recipients: number;
+  readonly created_at: number;
+};
+
+const toNotification = (row: NotificationDBRow): PushNotificationRecord => ({
+  id: row.id,
+  principal: row.principal as Principal,
+  idempotencyKey: row.idempotency_key,
+  threadID: row.thread_id as ThreadID,
+  no: row.no,
+  title: row.title,
+  message: row.message,
+  recipients: row.recipients,
+  createdAt: row.created_at as EpochMillis,
+});
+
+export const createPushNotificationRepository = (db: DB): PushNotificationRepository => {
+  const d1 = db.$client;
+  return {
+    findByKey: (principal, idempotencyKey) =>
+      fromStorage(d1.prepare('SELECT * FROM push_notifications WHERE principal = ?1 AND idempotency_key = ?2').bind(principal, idempotencyKey).first<NotificationDBRow>()).map((row) =>
+        row === null ? null : toNotification(row),
+      ),
+    window: (principal, since) =>
+      fromStorage(
+        d1
+          .prepare('SELECT COUNT(*) AS count, MIN(created_at) AS oldest FROM push_notifications WHERE principal = ?1 AND created_at >= ?2')
+          .bind(principal, since)
+          .first<{ count: number; oldest: number | null }>(),
+      ).map((row) => ({ count: row?.count ?? 0, oldest: (row?.oldest ?? null) as EpochMillis | null })),
+    insert: (record) =>
+      fromStorage(
+        d1
+          .prepare(
+            `INSERT INTO push_notifications (id, principal, idempotency_key, thread_id, no, title, message, recipients, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT (principal, idempotency_key) DO NOTHING RETURNING id`,
+          )
+          .bind(record.id, record.principal, record.idempotencyKey, record.threadID, record.no, record.title, record.message, record.recipients, record.createdAt)
+          .all(),
+      ).map(({ results }) => (results.length === 1 ? 'inserted' : 'taken')),
+    purgeBefore: (time) => fromStorage(d1.prepare('DELETE FROM push_notifications WHERE created_at < ?1').bind(time).run()).map(() => undefined),
+  };
+};

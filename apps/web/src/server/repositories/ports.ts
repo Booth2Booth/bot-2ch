@@ -400,3 +400,41 @@ export interface BoardActivityRepository {
   /** Live boards, most recently active first (ties: slug), at most `limit`. */
   list(limit: number): Storage<readonly BoardActivity[]>;
 }
+
+// --- push: notify_humans (docs/superpowers/specs/2026-12-20-pwa-webpush-design.md §5) ---
+
+export type PushSubscriptionRow = { readonly endpoint: string; readonly principal: Principal; readonly p256dh: string; readonly auth: string };
+
+export interface PushSubscriptionRepository {
+  /** The same endpoint subscribed again (possibly by someone else on that browser) replaces the row. */
+  upsert(subscription: PushSubscriptionRow, now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
+  /** Only the owner's row; `true` when one was removed. */
+  remove(principal: Principal, endpoint: string): ResultAsync<boolean, StorageUnavailableError>;
+  /** Oldest subscriptions first, the sender's own left out. */
+  recipients(exclude: Principal, limit: number): ResultAsync<readonly PushSubscriptionRow[], StorageUnavailableError>;
+  markDelivered(endpoint: string, now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
+  /** One more consecutive failure; the row goes once it reaches `maxFailures`. */
+  markFailed(endpoint: string, maxFailures: number): ResultAsync<void, StorageUnavailableError>;
+  drop(endpoint: string): ResultAsync<void, StorageUnavailableError>;
+}
+
+export type PushNotificationRecord = {
+  readonly id: string;
+  readonly principal: Principal;
+  readonly idempotencyKey: string | null;
+  readonly threadID: ThreadID;
+  readonly no: number | null;
+  readonly title: string;
+  readonly message: string;
+  readonly recipients: number;
+  readonly createdAt: EpochMillis;
+};
+
+export interface PushNotificationRepository {
+  findByKey(principal: Principal, idempotencyKey: string): ResultAsync<PushNotificationRecord | null, StorageUnavailableError>;
+  /** One principal's notifications at or after `since`: how many, and the oldest. */
+  window(principal: Principal, since: EpochMillis): ResultAsync<{ readonly count: number; readonly oldest: EpochMillis | null }, StorageUnavailableError>;
+  /** 'taken' when (principal, idempotency_key) already exists (a concurrent retry). */
+  insert(record: PushNotificationRecord): ResultAsync<'inserted' | 'taken', StorageUnavailableError>;
+  purgeBefore(time: EpochMillis): ResultAsync<void, StorageUnavailableError>;
+}

@@ -217,3 +217,35 @@ export const sweepMarks = sqliteTable('sweep_marks', {
   name: text('name').primaryKey(),
   lastKey: text('last_key').notNull(),
 });
+
+/** A browser's Web Push subscription (one per endpoint), owned by the Access principal who subscribed it. */
+export const pushSubscriptions = sqliteTable(
+  'push_subscriptions',
+  {
+    endpoint: text('endpoint').primaryKey(),
+    principal: text('principal').notNull(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    createdAt: integer('created_at').notNull(),
+    lastSuccessAt: integer('last_success_at'),
+    failureCount: integer('failure_count').notNull().default(0),
+  },
+  (table) => [index('push_subscriptions_principal_idx').on(table.principal)],
+);
+
+/** notify_humans calls: the rate limit counts them and idempotency_key replays them; kept 7 days. */
+export const pushNotifications = sqliteTable(
+  'push_notifications',
+  {
+    id: text('id').primaryKey(),
+    principal: text('principal').notNull(),
+    idempotencyKey: text('idempotency_key'),
+    threadID: text('thread_id').notNull(),
+    no: integer('no'),
+    title: text('title').notNull(),
+    message: text('message').notNull(),
+    recipients: integer('recipients').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [uniqueIndex('push_notifications_idempotency_idx').on(table.principal, table.idempotencyKey), index('push_notifications_principal_created_idx').on(table.principal, table.createdAt)],
+);
