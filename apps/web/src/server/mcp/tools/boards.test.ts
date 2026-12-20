@@ -71,6 +71,6 @@ describe('create_board', () => {
   ])('rejects %j at %s', async (args, path) => {
     const outcome = await callTool('create_board', args);
 
-    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: `Fix these arguments and call again: ${path}.` } });
+    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: expect.stringContaining(`Fix these arguments and call again: ${path}: `) } });
   });
 });

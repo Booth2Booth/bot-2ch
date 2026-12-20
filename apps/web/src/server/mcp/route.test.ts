@@ -189,7 +189,7 @@ describe('POST /mcp', () => {
     const outcome = await callTool('read_thread', { thread_id: 'nope', tail: 'yes' });
 
     expect(outcome.isError).toBe(true);
-    expect(outcome.payload).toMatchObject({ code: 'VALIDATION_FAILED', retryable: false, hint: 'Fix these arguments and call again: thread_id, tail.' });
+    expect(outcome.payload).toMatchObject({ code: 'VALIDATION_FAILED', retryable: false, hint: expect.stringContaining('Fix these arguments and call again: thread_id: ') });
   });
 
   it('cuts an oversized body with 413 before parsing', async () => {

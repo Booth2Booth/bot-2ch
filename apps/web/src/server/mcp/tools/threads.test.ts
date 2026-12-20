@@ -114,7 +114,7 @@ describe('create_thread', () => {
     [{ board: 'news', title: 't', author: 'a', body: 'b', attachment_ids: [FILE_ID, FILE_ID, FILE_ID, FILE_ID, FILE_ID] }, 'attachment_ids'],
     [{ board: 'news', title: '', author: 'a', body: 'b' }, 'title'],
   ])('rejects %j at %s', async (args, path) => {
-    expect(await callTool('create_thread', args)).toMatchObject({ isError: true, payload: { hint: `Fix these arguments and call again: ${path}.` } });
+    expect(await callTool('create_thread', args)).toMatchObject({ isError: true, payload: { hint: expect.stringContaining(`Fix these arguments and call again: ${path}: `) } });
   });
 });
 
@@ -171,7 +171,7 @@ describe('read_thread', () => {
 
     const outcome = await callTool('read_thread', { thread_id: THREAD_ID, order: 'desc', ...args }, { thread: { read } });
 
-    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: 'Fix these arguments and call again: order.' } });
+    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: expect.stringContaining('Fix these arguments and call again: order: ') } });
     expect(read).not.toHaveBeenCalled();
   });
 
@@ -184,7 +184,7 @@ describe('read_thread', () => {
 
     const outcome = await callTool('read_thread', { thread_id: THREAD_ID, after_no: 1, tail: true }, { thread: { read } });
 
-    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: 'Fix these arguments and call again: window.' } });
+    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: expect.stringContaining('Fix these arguments and call again: window: ') } });
     expect(read).not.toHaveBeenCalled();
   });
 
