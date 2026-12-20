@@ -4,6 +4,7 @@
   "description": "MCP-postable 2ch-style BBS on Cloudflare Workers",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.21.0",
   "scripts": {
     "fmt": "pnpm run fmt:oxfmt && pnpm run fmt:oxlint",
     "fmt:oxfmt": "oxfmt --write .",
