@@ -32,7 +32,7 @@ export const BarChart = ({ title, unit, bars }: BarChartProps): React.JSX.Elemen
               dominantBaseline="middle"
               className={styles.barText}
             >
-              {bar.value}
+              {bar.valueLabel}
             </text>
           </g>
         ))}

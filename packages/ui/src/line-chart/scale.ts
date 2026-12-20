@@ -1,6 +1,6 @@
 import { line } from 'd3-shape';
 import { scaleLinear } from 'd3-scale';
-import { timeAxis } from '../_chart-svg/time-axis';
+import { timeAxis, type TimeAxis } from '../_chart-svg/time-axis';
 import { formatZoned } from '../_chart-svg/zone';
 
 export type LinePoint = { readonly t: number; readonly v: number };
@@ -11,7 +11,7 @@ export const LINE_LAYOUT = { width: 340, height: 220, left: 40, right: 12, top: 
 
 type LineModel = {
   readonly layout: typeof LINE_LAYOUT;
-  readonly xTicks: readonly { readonly at: number; readonly x: number; readonly label: string }[];
+  readonly xTicks: TimeAxis['ticks'];
   readonly yTicks: readonly { readonly y: number; readonly label: string }[];
   readonly lines: readonly {
     readonly path: string;
@@ -30,6 +30,7 @@ export const lineModel = ({ series, timeZone }: { readonly series: readonly Line
     timeZone,
     domain: points.length === 0 ? undefined : extent(points.map((point) => point.t)),
     range: [left, width - right],
+    bounds: [0, width],
   });
   const y = scaleLinear()
     .domain([...widen(extent(points.map((point) => point.v)))])

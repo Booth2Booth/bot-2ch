@@ -7,6 +7,8 @@ import '../_test/styles.css';
 const T0 = Date.UTC(2026, 11, 20, 0, 0, 0);
 const HOUR = 3_600_000;
 
+const viewBoxWidth = (svg: Element): number => (svg instanceof SVGSVGElement ? svg.viewBox.baseVal.width : 0);
+
 describe('TimelineChart', () => {
   it('is an image named by its title that scales by viewBox', async () => {
     await render(<TimelineChart title="稼働" timeZone="Asia/Tokyo" lanes={[{ name: 'bot', spans: [{ start: T0, end: T0 + HOUR }] }]} />);
@@ -50,5 +52,21 @@ describe('TimelineChart', () => {
     await render(<TimelineChart title="稼働" timeZone="Asia/Tokyo" lanes={[{ name: 'bot', spans: [{ start: T0, end: T0 + HOUR, label: '巡回' }] }]} />);
     await page.getByText('値を表で見る').click();
     await expect.element(page.getByRole('cell', { name: '2026-12-20 10:00' })).toBeVisible();
+  });
+
+  it('renders text at least 11px at phone width', async () => {
+    await page.viewport(390, 800);
+    await render(
+      <div
+        // oxlint-disable-next-line react/forbid-dom-props -- the test fixes the content width it measures against
+        style={{ width: 358 }}
+      >
+        <TimelineChart title="稼働" timeZone="Asia/Tokyo" lanes={[{ name: 'bot', spans: [{ start: T0, end: T0 + 6 * HOUR }] }]} />
+      </div>,
+    );
+    const svg = page.getByRole('img', { name: '稼働' }).element();
+    const text = svg.querySelector('text');
+    const scale = svg.getBoundingClientRect().width / viewBoxWidth(svg);
+    expect(Number.parseFloat(getComputedStyle(text ?? svg).fontSize) * scale).toBeGreaterThanOrEqual(11);
   });
 });

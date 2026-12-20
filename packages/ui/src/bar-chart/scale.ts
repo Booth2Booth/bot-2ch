@@ -8,7 +8,7 @@ const ROW = 28;
 const TOP = 8;
 const LABEL_WIDTH = 92;
 const LABEL_CELLS = 14;
-const NEGATIVE_GUTTER = 40;
+const NEGATIVE_GUTTER = 44;
 const VALUE_WIDTH = 48;
 
 type BarModel = {
@@ -20,10 +20,23 @@ type BarModel = {
     readonly label: string;
     readonly fullLabel: string;
     readonly value: number;
+    readonly valueLabel: string;
     readonly x: number;
     readonly y: number;
     readonly width: number;
   }[];
+};
+
+const grouped = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const SUFFIXES = ['M', 'B', 'T'] as const;
+
+/** At most 7 characters: grouped below a million, then 1.2M / 3.4B / 5.6T, then exponent form. */
+const compactNumber = (value: number): string => {
+  const magnitude = Math.abs(value);
+  if (magnitude < 1_000_000) return grouped.format(value);
+  const step = Math.min(SUFFIXES.length, Math.floor(Math.log10(magnitude) / 3) - 2);
+  const scaled = value / 1000 ** (step + 2);
+  return step >= SUFFIXES.length || Math.abs(scaled) >= 1000 ? value.toExponential(1).replace('e+', 'e') : `${Number(scaled.toFixed(1))}${SUFFIXES[step] ?? ''}`;
 };
 
 export const barModel = ({ bars }: { readonly bars: readonly Bar[] }): BarModel => {
@@ -43,6 +56,7 @@ export const barModel = ({ bars }: { readonly bars: readonly Bar[] }): BarModel 
       label: truncateLabel(bar.label, LABEL_CELLS),
       fullLabel: bar.label,
       value: bar.value,
+      valueLabel: compactNumber(bar.value),
       x: Math.min(zeroX, x(bar.value)),
       y: TOP + ROW * position,
       width: Math.abs(x(bar.value) - zeroX),

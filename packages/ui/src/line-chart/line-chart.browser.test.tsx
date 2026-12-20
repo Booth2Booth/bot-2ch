@@ -9,6 +9,8 @@ const HOUR = 3_600_000;
 
 const renderChart = (points: readonly { t: number; v: number }[]) => render(<LineChart title="勢い" unit="件" timeZone="Asia/Tokyo" series={[{ name: 'レス', points }]} />);
 
+const viewBoxWidth = (svg: Element): number => (svg instanceof SVGSVGElement ? svg.viewBox.baseVal.width : 0);
+
 describe('LineChart', () => {
   it('is an image named by its title that scales by viewBox', async () => {
     await renderChart([
@@ -64,8 +66,44 @@ describe('LineChart', () => {
     const svg = page.getByRole('img', { name: '勢い' }).element();
     const tick = [...svg.querySelectorAll('text')].find((text) => text.textContent === '12:00');
     expect(tick).toBeDefined();
-    const scale = svg.getBoundingClientRect().width / 340;
+    const scale = svg.getBoundingClientRect().width / viewBoxWidth(svg);
     expect(Number.parseFloat(getComputedStyle(tick ?? svg).fontSize) * scale).toBeGreaterThanOrEqual(11);
+  });
+
+  it.each([
+    ['six hours', 6 * HOUR],
+    ['three days', 3 * 24 * HOUR],
+  ])('keeps every tick label inside the svg over %s at phone width', async (_name, span) => {
+    await page.viewport(390, 800);
+    await render(
+      <div
+        // oxlint-disable-next-line react/forbid-dom-props -- the test fixes the content width it measures against
+        style={{ width: 358 }}
+      >
+        <LineChart
+          title="勢い"
+          timeZone="Asia/Tokyo"
+          series={[
+            {
+              name: 'レス',
+              points: [
+                { t: T0, v: 1 },
+                { t: T0 + span, v: 4 },
+              ],
+            },
+          ]}
+        />
+      </div>,
+    );
+    const svg = page.getByRole('img', { name: '勢い' }).element();
+    const box = svg.getBoundingClientRect();
+    const ticks = [...svg.querySelectorAll('text')].filter((text) => /\d\d:\d\d$/.test(text.textContent ?? ''));
+    expect(ticks.length).toBeGreaterThan(1);
+    for (const tick of ticks) {
+      const rect = tick.getBoundingClientRect();
+      expect(rect.left).toBeGreaterThanOrEqual(box.left - 0.5);
+      expect(rect.right).toBeLessThanOrEqual(box.right + 0.5);
+    }
   });
 
   it('keeps text at most 16px when the chart has room', async () => {
@@ -79,7 +117,7 @@ describe('LineChart', () => {
       </div>,
     );
     const svg = page.getByRole('img', { name: '勢い' }).element();
-    expect(Number.parseFloat(getComputedStyle(svg.querySelector('text') ?? svg).fontSize) * (svg.getBoundingClientRect().width / 340)).toBeLessThanOrEqual(16);
+    expect(Number.parseFloat(getComputedStyle(svg.querySelector('text') ?? svg).fontSize) * (svg.getBoundingClientRect().width / viewBoxWidth(svg))).toBeLessThanOrEqual(16);
   });
 
   it('puts the values in a table with times in the display zone', async () => {

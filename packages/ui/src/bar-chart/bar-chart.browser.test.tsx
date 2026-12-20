@@ -6,6 +6,8 @@ import '../_test/styles.css';
 
 const renderChart = (bars: readonly { label: string; value: number }[]) => render(<BarChart title="板別" unit="件" bars={bars} />);
 
+const viewBoxWidth = (svg: Element): number => (svg instanceof SVGSVGElement ? svg.viewBox.baseVal.width : 0);
+
 describe('BarChart', () => {
   it('is an image named by its title that scales by viewBox', async () => {
     await renderChart([{ label: 'a', value: 3 }]);
@@ -42,5 +44,21 @@ describe('BarChart', () => {
     await renderChart([{ label: 'a', value: 3 }]);
     await page.getByText('値を表で見る').click();
     await expect.element(page.getByRole('cell', { name: 'a' }).first()).toBeVisible();
+  });
+
+  it('renders text at least 11px at phone width', async () => {
+    await page.viewport(390, 800);
+    await render(
+      <div
+        // oxlint-disable-next-line react/forbid-dom-props -- the test fixes the content width it measures against
+        style={{ width: 358 }}
+      >
+        <BarChart title="板別" unit="件" bars={[{ label: 'a', value: 3 }]} />
+      </div>,
+    );
+    const svg = page.getByRole('img', { name: '板別' }).element();
+    const text = svg.querySelector('text');
+    const scale = svg.getBoundingClientRect().width / viewBoxWidth(svg);
+    expect(Number.parseFloat(getComputedStyle(text ?? svg).fontSize) * scale).toBeGreaterThanOrEqual(11);
   });
 });

@@ -18,7 +18,7 @@ export const TimelineChart = ({ title, lanes, timeZone }: TimelineChartProps): R
         {model.xTicks.map((tick) => (
           <g key={tick.at}>
             <line x1={tick.x} x2={tick.x} y1={0} y2={axisY} className={styles.gridLine} />
-            <text x={tick.x} y={axisY + 16} textAnchor="middle" className={styles.tickText}>
+            <text x={tick.x} y={axisY + 16} textAnchor={tick.anchor} className={styles.tickText}>
               {tick.label}
             </text>
           </g>

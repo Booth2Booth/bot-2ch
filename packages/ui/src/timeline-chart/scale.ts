@@ -1,5 +1,5 @@
 import { truncateLabel } from '../_chart-svg/truncate';
-import { timeAxis } from '../_chart-svg/time-axis';
+import { timeAxis, type TimeAxis } from '../_chart-svg/time-axis';
 import { formatZoned } from '../_chart-svg/zone';
 
 export type Span = { readonly start: number; readonly end: number; readonly label?: string | undefined };
@@ -17,7 +17,7 @@ const MIN_WIDTH = 3;
 type TimelineModel = {
   readonly layout: { readonly width: number; readonly height: number; readonly labelX: number; readonly axisY: number };
   readonly barHeight: number;
-  readonly xTicks: readonly { readonly at: number; readonly x: number; readonly label: string }[];
+  readonly xTicks: TimeAxis['ticks'];
   readonly lanes: readonly {
     readonly name: string;
     readonly fullName: string;
@@ -29,7 +29,7 @@ type TimelineModel = {
 export const timelineModel = ({ lanes, timeZone }: { readonly lanes: readonly Lane[]; readonly timeZone: string }): TimelineModel => {
   const instants = lanes.flatMap((lane) => lane.spans.flatMap((span) => [span.start, span.end]));
   const domain = instants.length === 0 ? undefined : ([Math.min(...instants), Math.max(...instants)] as const);
-  const axis = timeAxis({ timeZone, domain, range: [LEFT, WIDTH - RIGHT] });
+  const axis = timeAxis({ timeZone, domain, range: [LEFT, WIDTH - RIGHT], bounds: [0, WIDTH] });
   const height = TOP + ROW * lanes.length + AXIS;
   return {
     layout: { width: WIDTH, height, labelX: LEFT - 8, axisY: height - AXIS },

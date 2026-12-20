@@ -72,6 +72,35 @@ describe('labels and gutters', () => {
   });
 });
 
+describe('value labels', () => {
+  it('keeps a 9-digit value inside the viewBox', () => {
+    const model = barModel({
+      bars: [
+        { label: 'a', value: 123_456_789 },
+        { label: 'b', value: -123_456_789 },
+      ],
+    });
+    for (const bar of model.bars) {
+      expect(bar.valueLabel.length).toBeLessThanOrEqual(7);
+      const reach = bar.value < 0 ? bar.x - 4 - bar.valueLabel.length * 7 : bar.x + bar.width + 4 + bar.valueLabel.length * 7;
+      expect(reach).toBeGreaterThanOrEqual(0);
+      expect(reach).toBeLessThanOrEqual(model.layout.width);
+    }
+  });
+
+  it('groups digits and compacts millions', () => {
+    const labels = barModel({
+      bars: [
+        { label: 'a', value: 12_345 },
+        { label: 'b', value: 1_200_000 },
+        { label: 'c', value: 0.123456 },
+        { label: 'd', value: 5 },
+      ],
+    }).bars.map((bar) => bar.valueLabel);
+    expect(labels).toEqual(['12,345', '1.2M', '0.12', '5']);
+  });
+});
+
 describe('barTable', () => {
   it('lists label and value with the unit in the heading', () => {
     expect(barTable({ unit: '件', bars: [{ label: 'a', value: 4 }] })).toEqual({

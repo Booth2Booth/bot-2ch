@@ -25,7 +25,7 @@ export const LineChart = ({ title, unit, series, timeZone }: LineChartProps): Re
           </g>
         ))}
         {model.xTicks.map((tick) => (
-          <text key={tick.at} x={tick.x} y={height - bottom + 16} textAnchor="middle" className={styles.tickText}>
+          <text key={tick.at} x={tick.x} y={height - bottom + 16} textAnchor={tick.anchor} className={styles.tickText}>
             {tick.label}
           </text>
         ))}
