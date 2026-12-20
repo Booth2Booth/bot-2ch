@@ -151,6 +151,10 @@
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/thread-stream.ts:173:10 'inflight' -> ''"
   },
+  "18up7tkopy3": {
+    "reason": "equivalent: {} leaves open and listOffset undefined; continuesList treats an undefined listOffset like 0 (undefined === 0 fails, indentOf >= undefined is false, afterText undefined is falsy) and stepOutsideFence/step read open === undefined, so the scan is the same as the outside-a-list state",
+    "where": "packages/domain/src/ui-spec/fences.ts:95:20 { open: undefined, listOffset: 0, afterText: false } -> {}"
+  },
   "19csgxv1nyb": {
     "reason": "equivalent: a fence run is all one character (OPENER_HEAD / CLOSER_RUN match `{3} or ~{3}), so its first and last characters are the same",
     "where": "apps/web/src/features/markdown/pre-parse.ts:51:52 startsWith -> endsWith"
@@ -267,6 +271,10 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:79:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
+  "1hvy6pnqkis": {
+    "reason": "equivalent (performance only): without the limit findUIFences scans the whole body, still in linear time, and returns a superset whose length is also > fencesPerPost, so checkUIFences rejects with the same error; the limit itself is pinned by the findUIFences limit tests in fences.test.ts",
+    "where": "packages/domain/src/ui-spec/validate.ts:147:41 { limit: UI_LIMITS.fencesPerPost + 1 } -> {}"
+  },
   "1hwq11lt51e": {
     "reason": "equivalent: the dropped case label falls to the never-default, which returns its switched value, i.e. the same state the case returned",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:134:10 'finished' -> ''"
@@ -278,6 +286,10 @@
   "1igcdr1ym70": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:380:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1imzha6pfc": {
+    "reason": "equivalent: {} leaves open and listOffset undefined; continuesList treats an undefined listOffset like 0 (undefined === 0 fails, indentOf >= undefined is false, afterText undefined is falsy) and stepOutsideFence/step read open === undefined, so the scan is the same as the outside-a-list state",
+    "where": "packages/domain/src/ui-spec/fences.ts:70:18 { ...scan, open: undefined, listOffset: 0 } -> {}"
   },
   "1inowpc6nn8": {
     "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
@@ -735,10 +747,6 @@
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:175:14 { const _exhaustive: never = pull; return _exhaustive; } -> {}"
   },
-  "29wyosktef4": {
-    "reason": "equivalent: afterText is read only while listOffset > 0, and the initial listOffset is 0; every list start sets afterText",
-    "where": "packages/domain/src/ui-spec/fences.ts:79:70 false -> true"
-  },
   "2a12m9d5oa9": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:155:51 'fetch-failed' -> ''"
@@ -914,6 +922,10 @@
   "4t95r7uvvz": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-sweep.ts:18:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
+  },
+  "551a39ajri": {
+    "reason": "equivalent: afterText is read only while listOffset > 0, and the initial listOffset is 0; every list start sets afterText",
+    "where": "packages/domain/src/ui-spec/fences.ts:95:65 false -> true"
   },
   "5c0xyydg6n": {
     "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
