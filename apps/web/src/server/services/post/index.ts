@@ -101,15 +101,13 @@ type VisibleRecord = PostRecord & { readonly state: Extract<PostRecord['state'],
 const requireVisibleState = (record: PostRecord): Result<VisibleRecord, PostNotFoundError> =>
   record.state.kind === 'visible' ? ok({ ...record, state: record.state }) : err(new PostNotFoundError(record.threadID, record.no));
 
-const sliceEnd = (view: ChunkView, text: string, wanted: number): number => (view === 'source' ? snapOutOfFence(text, wanted, 'after') : wanted);
-
-/** Code-point slice [offset, offset + length) of the body; the source view moves the end out of a ui fence. */
+/** Code-point slice [offset, offset + length) of the body; the end moves out of a ui fence (a no-op on plain text, which has none). */
 export const chunkOf = (input: ReadPostChunkInput, markdown: string, view: ChunkView): Result<PostChunk, ValidationError> => {
   const text = view === 'plain' ? toPlainText(markdown) : markdown;
   const chars = Array.from(text);
   const offset = input.offset ?? 0;
   if (offset > chars.length) return err(new ValidationError([{ path: 'offset', message: `offset is past the end (${chars.length} characters)` }]));
-  const end = sliceEnd(view, text, Math.min(chars.length, offset + (input.length ?? DEFAULT_READ_MAX_CHARS)));
+  const end = snapOutOfFence(text, Math.min(chars.length, offset + (input.length ?? DEFAULT_READ_MAX_CHARS)), 'after');
   return ok({ threadID: input.threadID, no: input.no, text: chars.slice(offset, end).join(''), offset, totalChars: chars.length, nextOffset: end < chars.length ? end : null });
 };
 

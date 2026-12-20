@@ -440,12 +440,15 @@ describe('chunkOf', () => {
     expect(chunkOf({ ...base, length: 5 }, FENCE, 'source')).toEqual(ok({ ...base, text: FENCE, offset: 0, totalChars: FENCE_CHARS, nextOffset: null }));
   });
 
-  it('never snaps the plain view, even when a summary contains a fence-like line', () => {
+  it('reads the plain view of a label with a fence-like line as one collapsed line, cut as given', () => {
     const label = 'a\n```ui\nb';
     const body = `${'```ui'}\n${JSON.stringify({ root: 't', elements: { t: { type: 'Stat', props: { label, value: 1 } } } })}\n${'```'}\nrest`;
     const text = toPlainText(body);
+    const chunk = chunkOf({ ...base, length: 14 }, body, 'plain')._unsafeUnwrap();
 
-    expect(chunkOf({ ...base, length: 14 }, body, 'plain').map((chunk) => [chunk.text, chunk.nextOffset])).toEqual(ok([Array.from(text).slice(0, 14).join(''), 14]));
+    expect(text.split('\n')).toHaveLength(2);
+    expect([chunk.text, chunk.nextOffset]).toEqual([Array.from(text).slice(0, 14).join(''), 14]);
+    expect(chunk.text).not.toContain('\n');
   });
 
   it('slices the plain text of the post for the plain view', () => {
