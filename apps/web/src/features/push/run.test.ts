@@ -23,8 +23,19 @@ const intent = (off = false) => {
   };
 };
 
+const pendingMarker = (initial: string | null = null) => {
+  let value = initial;
+  return {
+    read: vi.fn<() => string | null>(() => value),
+    write: vi.fn<(next: string | null) => void>((next) => {
+      value = next;
+    }),
+  };
+};
+
 const deps = (overrides: Partial<PushDeps> = {}): PushDeps => ({
   offIntent: intent(),
+  pendingDelete: pendingMarker(),
   support: () => 'ok',
   permission: () => 'default',
   requestPermission: async () => 'granted',
@@ -243,5 +254,61 @@ describe('ordering', () => {
     const seen: boolean[] = [];
     await runPushEffect(deps({ current: async () => subscription }), { kind: 'unsubscribe', endpoint: JSON_A.endpoint }, () => seen.push(gone.value));
     expect(seen).toEqual([true]);
+  });
+});
+
+describe('a register whose answer was lost (specs/push-subscription.qnt serverLost)', () => {
+  it('deletes the row the server may have stored before dropping the browser subscription', async () => {
+    const unregister = vi.fn<PushDeps['unregister']>(async () => undefined);
+    const subscription = browserSubscription();
+    const pendingDelete = pendingMarker();
+    const given = deps({ subscribe: async () => subscription, register: async () => Promise.reject(new TypeError('network')), unregister, pendingDelete });
+    expect(await run({ kind: 'subscribe' }, given)).toEqual([{ kind: 'subscribeFailed', reason: 'failed' }]);
+    expect(unregister).toHaveBeenCalledExactlyOnceWith(JSON_A.endpoint);
+    expect(subscription.unsubscribe).toHaveBeenCalledOnce();
+    expect(pendingDelete.read()).toBeNull();
+  });
+
+  it('marks the row pending when that delete fails too', async () => {
+    const pendingDelete = pendingMarker();
+    const given = deps({ register: async () => Promise.reject(new TypeError('network')), unregister: async () => Promise.reject(new TypeError('network')), pendingDelete });
+    await run({ kind: 'subscribe' }, given);
+    expect(pendingDelete.read()).toBe(JSON_A.endpoint);
+  });
+
+  it('leaves the server alone when the server answered (it stored nothing)', async () => {
+    const unregister = vi.fn<PushDeps['unregister']>(async () => undefined);
+    const given = deps({ register: async () => Promise.reject(new ApiError(409, 'PUSH_SUBSCRIPTION_LIMIT')), unregister });
+    await run({ kind: 'subscribe' }, given);
+    expect(unregister).not.toHaveBeenCalled();
+  });
+
+  it('clears a pending marker once a register succeeds', async () => {
+    const pendingDelete = pendingMarker('https://fcm.googleapis.com/fcm/send/old');
+    await run({ kind: 'subscribe' }, deps({ pendingDelete }));
+    expect(pendingDelete.read()).toBeNull();
+  });
+
+  it('clears a pending marker once the device turns off', async () => {
+    const pendingDelete = pendingMarker(JSON_A.endpoint);
+    await run({ kind: 'unsubscribe', endpoint: JSON_A.endpoint }, deps({ pendingDelete }));
+    expect(pendingDelete.read()).toBeNull();
+  });
+});
+
+describe('probe with a pending delete (specs/push-subscription.qnt reconcile)', () => {
+  it('deletes the pending row first, clears the marker, and goes on probing', async () => {
+    const unregister = vi.fn<PushDeps['unregister']>(async () => undefined);
+    const pendingDelete = pendingMarker('https://fcm.googleapis.com/fcm/send/old');
+    expect(await run({ kind: 'probe' }, deps({ unregister, pendingDelete }))).toEqual([{ kind: 'probed', result: { kind: 'ready', endpoint: null } }]);
+    expect(unregister).toHaveBeenCalledExactlyOnceWith('https://fcm.googleapis.com/fcm/send/old');
+    expect(pendingDelete.read()).toBeNull();
+  });
+
+  it('shows the button failed and pressed when the row still cannot be deleted, so a press removes it', async () => {
+    const pendingDelete = pendingMarker('https://fcm.googleapis.com/fcm/send/old');
+    const given = deps({ unregister: async () => Promise.reject(new TypeError('network')), pendingDelete });
+    expect(await run({ kind: 'probe' }, given)).toEqual([{ kind: 'probed', result: { kind: 'unsynced', endpoint: 'https://fcm.googleapis.com/fcm/send/old' } }]);
+    expect(pendingDelete.read()).toBe('https://fcm.googleapis.com/fcm/send/old');
   });
 });

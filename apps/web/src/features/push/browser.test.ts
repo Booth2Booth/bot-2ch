@@ -192,3 +192,37 @@ describe('offIntent', () => {
     }
   });
 });
+
+describe('pendingDelete', () => {
+  it('keeps the endpoint whose server row is still to be deleted, across page loads, and forgets it', () => {
+    const storage = memoryStorage();
+    const deps = browserPushDeps(platform({ storage }).value, api);
+    expect(deps.pendingDelete.read()).toBeNull();
+    deps.pendingDelete.write('https://fcm.googleapis.com/fcm/send/a');
+    expect(storage.getItem('bot-2ch:push-pending-delete')).toBe('https://fcm.googleapis.com/fcm/send/a');
+    expect(browserPushDeps(platform({ storage }).value, api).pendingDelete.read()).toBe('https://fcm.googleapis.com/fcm/send/a');
+    deps.pendingDelete.write(null);
+    expect(deps.pendingDelete.read()).toBeNull();
+    expect(storage.keys()).toEqual([]);
+  });
+
+  it('is nothing pending, and never throws, when storage is missing or refuses', () => {
+    const throwing = {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+      removeItem: () => {
+        throw new Error('SecurityError');
+      },
+    };
+    for (const storage of [undefined, throwing]) {
+      const deps = browserPushDeps(platform({ storage }).value, api);
+      expect(deps.pendingDelete.read()).toBeNull();
+      expect(() => deps.pendingDelete.write('https://fcm.googleapis.com/fcm/send/a')).not.toThrow();
+      expect(() => deps.pendingDelete.write(null)).not.toThrow();
+    }
+  });
+});

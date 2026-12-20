@@ -45,6 +45,7 @@ const wrap = (subscription: SubscriptionLike): BrowserSubscription => ({
 });
 
 const OFF_KEY = 'bot-2ch:push-off';
+const PENDING_KEY = 'bot-2ch:push-pending-delete';
 
 /** A storage that refuses only loses the intent: the probe then re-registers, as before the intent existed. */
 const offIntentOf = (storage: PushPlatform['storage']): PushDeps['offIntent'] => ({
@@ -61,6 +62,25 @@ const offIntentOf = (storage: PushPlatform['storage']): PushDeps['offIntent'] =>
       else storage?.removeItem(OFF_KEY);
     } catch {
       // Private windows and blocked site data refuse storage; the button still works for this page.
+    }
+  },
+});
+
+/** Like the off intent: a storage that refuses only loses the marker (the probe then cannot reconcile that row). */
+const pendingDeleteOf = (storage: PushPlatform['storage']): PushDeps['pendingDelete'] => ({
+  read: () => {
+    try {
+      return storage?.getItem(PENDING_KEY) ?? null;
+    } catch {
+      return null;
+    }
+  },
+  write: (endpoint) => {
+    try {
+      if (endpoint === null) storage?.removeItem(PENDING_KEY);
+      else storage?.setItem(PENDING_KEY, endpoint);
+    } catch {
+      // Private windows and blocked site data refuse storage.
     }
   },
 });
@@ -90,4 +110,5 @@ export const browserPushDeps = (platform: PushPlatform, api: PushAPI): PushDeps 
   register: api.register,
   unregister: api.unregister,
   offIntent: offIntentOf(platform.storage),
+  pendingDelete: pendingDeleteOf(platform.storage),
 });
