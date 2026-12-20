@@ -1,8 +1,8 @@
 // bot-2ch service worker (docs/superpowers/specs/2026-12-20-pwa-webpush-design.md §9, §10).
 // It caches only the offline page: pages and API responses sit behind Cloudflare Access and are never stored.
 
-const CACHE = 'bot-2ch-offline-v1';
-const OFFLINE_URL = '/offline.html';
+const CACHE = 'bot-2ch-offline-v2';
+const OFFLINE_URL = '/offline';
 const ICON = '/icons/icon-192.png';
 
 self.addEventListener('install', (event) => {

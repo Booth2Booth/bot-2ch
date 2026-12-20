@@ -324,7 +324,7 @@ const checkPWA = async (threadID: string): Promise<void> => {
   check(manifest.status === 200 && ((await manifest.json()) as { display?: string }).display === 'standalone', 'GET /manifest.webmanifest serves the PWA manifest');
   const worker = await get('/sw.js');
   check(worker.status === 200 && /javascript/.test(worker.headers.get('content-type') ?? '') && (await worker.text()).includes("addEventListener('push'"), 'GET /sw.js serves the service worker');
-  check((await get('/offline.html')).status === 200, 'GET /offline.html serves the offline page');
+  check((await get('/offline')).status === 200, 'GET /offline serves the offline page');
   const home = await (await get('/')).text();
   check(home.includes('<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"/>'), 'the page head links the manifest with credentials (Cloudflare Access)');
   const key = await get('/api/web-push/key');

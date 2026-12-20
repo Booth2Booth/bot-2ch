@@ -28,7 +28,7 @@ const boot = (
   };
   const caches = {
     open: vi.fn<() => Promise<typeof cache>>(async () => cache),
-    keys: vi.fn<() => Promise<string[]>>(async () => ['bot-2ch-offline-v0', 'bot-2ch-offline-v1']),
+    keys: vi.fn<() => Promise<string[]>>(async () => ['bot-2ch-offline-v1', 'bot-2ch-offline-v2']),
     delete: vi.fn<(name: string) => Promise<boolean>>(async () => true),
     match: vi.fn<(path: string) => Promise<Response | undefined>>(async (path) => store.get(path)),
   };
@@ -63,13 +63,13 @@ describe('service worker', () => {
     const sw = boot();
     await sw.fire('install');
     expect(sw.cache.add).toHaveBeenCalledOnce();
-    expect(sw.cache.add.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual(['/offline.html']);
+    expect(sw.cache.add.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual(['/offline']);
   });
 
   it('drops older offline caches on activate', async () => {
     const sw = boot();
     await sw.fire('activate');
-    expect(sw.caches.delete).toHaveBeenCalledExactlyOnceWith('bot-2ch-offline-v0');
+    expect(sw.caches.delete).toHaveBeenCalledExactlyOnceWith('bot-2ch-offline-v1');
     expect(sw.self.clients.claim).toHaveBeenCalled();
   });
 
