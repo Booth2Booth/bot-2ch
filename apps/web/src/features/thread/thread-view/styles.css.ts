@@ -1,9 +1,11 @@
 import { css } from '#styled/css';
 
+/** The bottom padding keeps the last post clear of the Latest button in the corner. */
 export const root = css({
   display: 'flex',
   flexDirection: 'column',
   gap: '3',
+  paddingBlockEnd: '[4rem]',
 });
 
 export const header = css({
@@ -19,18 +21,28 @@ export const headerRow = css({
   gap: '3',
 });
 
+/** A round button fixed in the bottom corner, 44 px (WCAG 2.5.5); the reading count sits to its left. */
 export const latest = css({
-  flexShrink: '0',
-  paddingBlock: '1',
-  paddingInline: '3',
+  position: 'fixed',
+  insetBlockEnd: '3',
+  insetInlineEnd: '3',
+  zIndex: 'sticky',
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  width: '[2.75rem]',
+  height: '[2.75rem]',
+  borderRadius: 'full',
   borderWidth: '1px',
   borderStyle: 'solid',
   borderColor: 'border.default',
   bg: 'bg.surface',
   color: 'bbs.link',
-  fontSize: 'sm',
+  boxShadow: 'md',
   cursor: 'pointer',
+  outline: 'none',
   '&[data-hovered]': { bg: 'bg.hover' },
+  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
   '&[data-pending]': { color: 'text.muted', cursor: 'progress' },
 });
 

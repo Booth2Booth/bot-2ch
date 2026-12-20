@@ -25,11 +25,11 @@ export const fill = css({
   _motionReduce: { transition: '[none]' },
 });
 
-/** The count sits in the bottom corner: at the top it would cover the header's links on a narrow screen. */
+/** The count sits left of the Latest button in the bottom corner, level with its middle. */
 export const label = css({
   position: 'fixed',
-  insetBlockEnd: '3',
-  insetInlineEnd: '3',
+  insetBlockEnd: '[calc(token(spacing.3) + token(spacing.3))]',
+  insetInlineEnd: '[calc(token(spacing.3) + 2.75rem + token(spacing.2))]',
   paddingInline: '2',
   paddingBlock: '[2px]',
   borderWidth: '1px',

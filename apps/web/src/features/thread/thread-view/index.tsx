@@ -32,6 +32,7 @@ import { ReadingProgress } from '../reading-progress';
 import { ReplyAnchor } from '../reply-anchor';
 import { ThreadProvider } from '../thread-context';
 import { type Place, createPlace } from './place';
+import { LatestIcon } from '../../../components/icon';
 import * as styles from './styles.css';
 
 /** The end sentinel within this many pixels of the viewport bottom counts as "at the end". */
@@ -466,8 +467,9 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
             <h1 className={styles.title} id="thread-title">
               {thread?.title ?? ''}
             </h1>
-            <Button className={styles.latest} onPress={view.jumpLatest} isPending={view.awaitingLatest} lang="en">
-              Latest<span aria-hidden="true"> ↓</span>
+            {/* First in the tab order at the top of the thread; drawn in the bottom corner, where a thumb reaches. */}
+            <Button className={styles.latest} onPress={view.jumpLatest} isPending={view.awaitingLatest} aria-label="Latest" lang="en">
+              <LatestIcon />
             </Button>
           </div>
           {thread === undefined ? null : <ThreadNotice thread={thread} />}

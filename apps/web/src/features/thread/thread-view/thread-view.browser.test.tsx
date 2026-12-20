@@ -380,4 +380,17 @@ describe('ThreadView in a browser', () => {
     await userEvent.keyboard('{Tab}');
     expect([...document.querySelectorAll<HTMLElement>('button, a[href]')][0]).toBe(latest);
   });
+
+  it('keeps Latest as an icon in the bottom corner, in thumb reach and at least 44 px, wherever the reader is', async () => {
+    await setup([page(range(1, 40))]);
+    const latest = browser.getByRole('button', { name: 'Latest', exact: true }).element();
+    expect(latest.querySelector('svg')).not.toBeNull();
+    await scrollToY(1500);
+    const box = latest.getBoundingClientRect();
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(window.innerWidth - box.right).toBeLessThanOrEqual(24);
+    expect(window.innerHeight - box.bottom).toBeLessThanOrEqual(24);
+    expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
+  });
 });
