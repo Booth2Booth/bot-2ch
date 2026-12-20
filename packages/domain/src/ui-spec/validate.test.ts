@@ -210,7 +210,7 @@ describe('parseUISpec', () => {
   });
 
   it('メッセージ: Group の子の数', () => {
-    expect(failure(group([]))).toEqual([{ path: 'elements.g.children', message: 'Group needs 1 to 20 children' }]);
+    expect(failure(group([]))).toEqual([{ path: 'elements.g.children', message: 'Group needs at least 1 child' }]);
     expect(failure(repeated(21))).toEqual([{ path: 'elements.g.children', message: 'at most 20 children per element' }]);
   });
 

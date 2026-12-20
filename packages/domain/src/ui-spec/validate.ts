@@ -88,7 +88,7 @@ const childrenIssues = (key: string, element: UIElement, kind: UIKind<string, z.
   const path = `${atElement(key)}.children`;
   const count = element.children?.length ?? 0;
   if (!kind.acceptsChildren) return count === 0 ? [] : [issue(path, `${kind.type} does not take children`)];
-  return count >= 1 ? [] : [issue(path, `${kind.type} needs 1 to ${max} children`)];
+  return count >= 1 ? [] : [issue(path, `${kind.type} needs at least 1 child`)];
 };
 
 const zodIssues = (key: string, error: z.ZodError): readonly ValidationIssue[] => error.issues.map(({ path, message }) => issue(joinPath(`${atElement(key)}.props`, zodPath(path)), message));
