@@ -1147,6 +1147,10 @@
     "reason": "never-default: PostBody comes from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
     "where": "apps/web/src/features/markdown/read-more.ts:47:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
   },
+  "4dyprp0d3e": {
+    "reason": "equivalent: live is a Set of the branch names git listed (strings), so live.has(null) is always false; the null check only narrows branch to string for the type",
+    "where": "plugins/bot-2ch-memory/scripts/checkout.ts:38:111 checkout.branch !== null -> true"
+  },
   "4t95r7uvvz": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-sweep.ts:18:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
@@ -1166,6 +1170,10 @@
   "61dns87oi4": {
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/once.ts:73:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "68j2omm06n": {
+    "reason": "equivalent: git check-ref-format forbids spaces and * in branch names, so a for-each-ref line holds a space or * only as its %(HEAD) prefix; removing the first such character anywhere removes the same one",
+    "where": "plugins/bot-2ch-memory/scripts/checkout-git.ts:23:99 /^[* ]/ -> /[* ]/"
   },
   "69ctzzzdwc": {
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
@@ -1654,6 +1662,10 @@
   "ru5aec9pgm": {
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",
     "where": "apps/web/src/features/format.ts:41:139 ?. -> ."
+  },
+  "s27p39stlf": {
+    "reason": "never-default: View is built only by readView in checkout-git.ts (kind all or scoped); posts on the board give only a Checkout, never a View, so no public input reaches the default",
+    "where": "plugins/bot-2ch-memory/scripts/checkout.ts:47:14 { const _exhaustive: never = view; return _exhaustive; } -> {}"
   },
   "sax8jy3q26": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
