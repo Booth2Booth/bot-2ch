@@ -1,10 +1,10 @@
-// `fences` is what findUIFences must return; `rendered` is what remark draws as root `ui` code nodes.
-// The scanner may find more than remark draws (it validates a superset), never fewer.
+// `fences` is what findUIFences must return; `rendered` is what the post pipeline draws: a root `ui` code node of
+// remark's on a line where findUIFences found a fence. So rendered ≤ fences holds by construction.
 export type UIFenceCase = { readonly name: string; readonly markdown: string; readonly fences: number; readonly rendered: number };
 
 const BODY = '{"root":"a"}';
 
-// Shared with the remark-side differential test: `rendered` is what remark parses as root-level `ui` code nodes with no meta.
+// Shared with the remark-side differential test (apps/web/src/ui-spec/remark-ui-fence.test.ts).
 export const UI_FENCE_CASES: readonly UIFenceCase[] = [
   { name: 'a top-level backtick fence', markdown: `\`\`\`ui\n${BODY}\n\`\`\``, rendered: 1, fences: 1 },
   { name: 'a top-level tilde fence', markdown: `~~~ui\n${BODY}\n~~~`, rendered: 1, fences: 1 },

@@ -1,7 +1,8 @@
+import { findUIFences } from '@bot-2ch/domain/ui-spec/fences';
 import type { Code, Data, Node, Root, RootContent } from 'mdast';
 
 // A `ui` fence becomes a childless node of its own: mdast-util-to-hast would wrap a renamed `code` in `<pre>`.
-// Only root children count, the same rule the write-side scanner (findUIFences) checks.
+// Only a fence the write-side scanner (findUIFences) also found is drawn: that one was validated when it was written.
 
 type UIFenceData = Data & { readonly hName: 'ui-fence'; readonly hProperties: { readonly spec: string }; readonly hChildren: [] };
 
@@ -15,9 +16,31 @@ declare module 'mdast' {
 
 const isUIFence = (node: RootContent): node is Code => node.type === 'code' && node.lang === 'ui' && (node.meta ?? '') === '';
 
+const LINE = /[^\r\n]*(?:\r\n|\n|\r)?/g;
+
+/** Each line's 1-based number with the code-point offset it starts at. */
+const lineStarts = function* (markdown: string): Generator<readonly [line: number, points: number]> {
+  let points = 0;
+  for (const [index, [text]] of Array.from(markdown.matchAll(LINE)).entries()) {
+    yield [index + 1, points];
+    points = points + Array.from(text).length;
+  }
+};
+
+/** The 1-based lines (as micromark counts them) where findUIFences finds a fence in `markdown`. */
+export const uiFenceLines = (markdown: string): ReadonlySet<number> => {
+  const starts = new Set(findUIFences(markdown).map(({ start }) => start));
+  return new Set(Array.from(lineStarts(markdown)).flatMap(([line, points]) => (starts.has(points) ? [line] : [])));
+};
+
+const isScannedUIFence = (node: RootContent, lines: ReadonlySet<number>): node is Code => isUIFence(node) && lines.has(node.position?.start.line ?? 0);
+
 const toUIFence = (node: Code): UIFenceNode => ({ type: 'uiFence', data: { hName: 'ui-fence', hProperties: { spec: node.value }, hChildren: [] } });
 
-/** remark plugin: each top-level ```ui fence (no meta) renders as `<ui-fence spec="…">`. */
+/** remark plugin: each top-level ```ui fence (no meta) that findUIFences finds in the parsed text renders as `<ui-fence spec="…">`. */
 export const remarkUIFence =
   () =>
-  (tree: Root): Root => ({ ...tree, children: tree.children.map((node) => (isUIFence(node) ? toUIFence(node) : node)) });
+  (tree: Root, file: { readonly value: unknown }): Root => {
+    const lines = uiFenceLines(String(file.value));
+    return { ...tree, children: tree.children.map((node) => (isScannedUIFence(node, lines) ? toUIFence(node) : node)) };
+  };
