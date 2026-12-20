@@ -293,3 +293,97 @@ describe('prepareMarkdown: the pre-parser agrees with the parser on where fenced
     expect(prepareMarkdown('> > > x', 2)).toBe('> > \\> x');
   });
 });
+
+describe('prepareMarkdown: a top-level ```ui fence keeps its JSON valid', () => {
+  const textSpec = (markdown: string) => ({ root: 't', elements: { t: { type: 'Text', props: { markdown } } } });
+  const fence = (spec: unknown, open = '```ui', close = '```'): string => `${open}\n${JSON.stringify(spec)}\n${close}`;
+  /** The JSON of the first ```ui fence in a prepared body, parsed. */
+  const specIn = (prepared: string): unknown => JSON.parse(prepared.split(/\r\n|\r|\n/)[prepared.split(/\r\n|\r|\n/).findIndex((line) => line.endsWith('```ui')) + 1] ?? '');
+  /** Emphasis delimiters the parser still sees (a backslash pair is no delimiter). */
+  const rawDelimiters = (text: string): number => text.replace(/\\./g, '').replace(/[^*_~]/g, '').length;
+  const longestRun = (text: string): number => Math.max(0, ...Array.from(text.replace(/\\./g, ' ').matchAll(/[*_~]+/g), ([run]) => run.length));
+
+  it('writes the excess of a run past FENCED_MAX_RUN as JSON escapes: the spec is the same, the run is cut', () => {
+    const spec = textSpec(`${'_'.repeat(300)}a${'*'.repeat(300)}a${'~'.repeat(300)}`);
+    const prepared = prepareMarkdown(fence(spec));
+
+    expect(specIn(prepared)).toEqual(spec);
+    expect(longestRun(prepared)).toBe(FENCED_MAX_RUN);
+    expect(prepared).toContain(`${'_'.repeat(FENCED_MAX_RUN)}\\u005f`);
+    expect(prepared).toContain(`${'*'.repeat(FENCED_MAX_RUN)}\\u002a`);
+    expect(prepared).toContain(`${'~'.repeat(FENCED_MAX_RUN)}\\u007e`);
+  });
+
+  it('caps every line of a spec written over several lines', () => {
+    const spec = {
+      root: 'g',
+      elements: {
+        g: { type: 'Group', props: { direction: 'row' }, children: ['a', 'b'] },
+        a: textSpec('_'.repeat(FENCED_MAX_RUN + 1)).elements.t,
+        b: textSpec('*'.repeat(FENCED_MAX_RUN + 1)).elements.t,
+      },
+    };
+    const prepared = prepareMarkdown(`\`\`\`ui\n${JSON.stringify(spec, null, 2)}\n\`\`\``);
+    expect(JSON.parse(prepared.split('\n').slice(1, -1).join('\n'))).toEqual(spec);
+    expect(longestRun(prepared)).toBe(FENCED_MAX_RUN);
+  });
+
+  it('leaves an empty fence and the text after it as they are', () => {
+    expect(prepareMarkdown('```ui\n```\n~~~')).toBe('```ui\n```\n~~~');
+  });
+
+  it('keeps a run of exactly FENCED_MAX_RUN as written', () => {
+    const body = fence(textSpec('*'.repeat(FENCED_MAX_RUN)));
+    expect(prepareMarkdown(body)).toBe(body);
+  });
+
+  it('writes delimiters past the code budget as JSON escapes across fences: each spec is the same', () => {
+    const spec = textSpec('*a'.repeat(1990));
+    const body = [fence(spec), fence(spec), fence(spec)].join('\n');
+    const prepared = prepareMarkdown(body);
+
+    expect(rawDelimiters(prepared)).toBe(FENCED_MAX_DELIMITERS);
+    const specs = prepared.split('\n').filter((_line, index) => index % 3 === 1);
+    expect(specs.map((json) => JSON.parse(json))).toEqual([spec, spec, spec]);
+    expect(specs[2]).toContain('\\u002aa');
+  });
+
+  it('keeps an escaped backslash before a delimiter: the string still reads back the same', () => {
+    const spec = textSpec(`\\${'*'.repeat(FENCED_MAX_RUN + 1)}`);
+    expect(specIn(prepareMarkdown(fence(spec)))).toEqual(spec);
+  });
+
+  it('finds the fence after an emoji, a CRLF and a byte order mark', () => {
+    const spec = textSpec('_'.repeat(FENCED_MAX_RUN + 1));
+    const prepared = prepareMarkdown(`﻿😀 前\r\n\r\n${fence(spec)}`);
+    expect(specIn(prepared)).toEqual(spec);
+    expect(longestRun(prepared)).toBe(FENCED_MAX_RUN);
+  });
+
+  it('escapes an unclosed fence to the end of the text', () => {
+    const spec = textSpec('_'.repeat(FENCED_MAX_RUN + 1));
+    const prepared = prepareMarkdown(`\`\`\`ui\n${JSON.stringify(spec)}\n`);
+    expect(JSON.parse(prepared.split('\n')[1] ?? '')).toEqual(spec);
+    expect(longestRun(prepared)).toBe(FENCED_MAX_RUN);
+  });
+
+  it('leaves the lines after the fence to the Markdown escapes', () => {
+    const run = '*'.repeat(MAX_DELIMITER_RUN + 1);
+    const prepared = prepareMarkdown(`${fence(textSpec('a'))}\n${run}`);
+    expect(prepared.split('\n')[3]).toBe(`${'*'.repeat(MAX_DELIMITER_RUN)}\\*`);
+  });
+
+  it('still escapes a non-ui code block past the limits with backslashes, as before', () => {
+    const run = '_'.repeat(FENCED_MAX_RUN + 1);
+    expect(prepareMarkdown(`\`\`\`json\n${run}\n\`\`\``)).toBe(`\`\`\`json\n${'_'.repeat(FENCED_MAX_RUN)}\\_\n\`\`\``);
+    expect(prepareMarkdown(`- item\n\n  \`\`\`ui\n  ${run}\n  \`\`\``)).toBe(`- item\n\n  \`\`\`ui\n  ${'_'.repeat(FENCED_MAX_RUN)}\\_\n  \`\`\``);
+  });
+
+  it('keeps the budget when the parser reads the fence as HTML and its lines as Markdown', () => {
+    const elements = Object.fromEntries(Array.from({ length: 19 }, (_unused, index) => [`t${index}`, { type: 'Text', props: { markdown: '*a'.repeat(2000) } }]));
+    const lines = Object.entries(elements).map(([key, element]) => `${JSON.stringify(key)}:${JSON.stringify(element)}`);
+    const body = `<div>\n\`\`\`ui\n{"root":"t0","elements":{\n\n${lines.join(',\n')}\n}}\n\`\`\``;
+
+    expect(rawDelimiters(prepareMarkdown(body))).toBeLessThanOrEqual(FENCED_MAX_DELIMITERS);
+  });
+});

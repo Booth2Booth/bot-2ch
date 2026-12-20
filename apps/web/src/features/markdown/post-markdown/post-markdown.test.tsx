@@ -308,6 +308,18 @@ describe('PostMarkdown ui fences', () => {
     consoleError.mockRestore();
   });
 
+  it.each([
+    ['a run past the fenced-code cap', [`${'_'.repeat(300)}a${'*'.repeat(300)}`]],
+    ['three fences past the fenced-code budget', ['*a'.repeat(1990), '*a'.repeat(1990), '*a'.repeat(1990)]],
+  ])('draws specs whose JSON the pre-parse caps (%s)', (_name, texts) => {
+    const body = texts.map((text) => `\`\`\`ui\n${JSON.stringify({ root: 't', elements: { t: { type: 'Text', props: { markdown: `${text} 終わり` } } } })}\n\`\`\``).join('\n\n');
+    const root = render(<PostMarkdown markdown={body} attachments={none} anchor={Anchor} />).container;
+
+    expect(root.querySelector('pre')).toBeNull();
+    expect(root.textContent).not.toContain('"elements"');
+    expect(root.textContent?.split('終わり').length).toBe(texts.length + 1);
+  });
+
   it('leaves ui fences as code when they are not allowed', () => {
     const root = render(<PostMarkdown markdown={lineFence} attachments={none} anchor={Anchor} allowUIFences={false} />).container;
 

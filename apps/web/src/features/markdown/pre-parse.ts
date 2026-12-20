@@ -1,4 +1,5 @@
 import { MAX_RENDER_DEPTH } from '@bot-2ch/domain/markdown-policy';
+import { findUIFences } from '@bot-2ch/domain/ui-spec/fences';
 
 // Source-level fixes that must happen before remark parses the body (design spec §7):
 // - a line-leading `>>N` is the 2ch reply, not two blockquote markers, so it is escaped to `\>\>N`;
@@ -85,8 +86,16 @@ export const classify = (state: PreParseState, line: string): Line => {
   }
 };
 
+/** How an escaped delimiter is written. */
+export type Escape = (char: string) => string;
+
+const escapeMarkdown: Escape = (char) => `\\${char}`;
+
+/** Inside ui fence JSON a delimiter only sits in a string: `\u002a` reads back as `*` and is no delimiter to the parser. */
+export const escapeJSON: Escape = (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`;
+
 /** Escapes the delimiters of `line` past the `left` the body still has; returns the line and what is left. */
-const spendDelimiters = (line: string, left: number): { readonly line: string; readonly left: number } => {
+const spendDelimiters = (line: string, left: number, escape: Escape): { readonly line: string; readonly left: number } => {
   let budget = left;
   const spent = line.replace(DELIMITER, (char) => {
     if (char.length > 1) return char;
@@ -94,13 +103,14 @@ const spendDelimiters = (line: string, left: number): { readonly line: string; r
       budget = budget - 1;
       return char;
     }
-    return `\\${char}`;
+    return escape(char);
   });
   return { line: spent, left: budget };
 };
 
 /** Keeps `limit` emphasis delimiters of each run and escapes the rest. */
-const capDelimiterRuns = (line: string, limit: number): string => line.replace(new RegExp(`[*_~]{${limit + 1},}`, 'g'), (run) => run.slice(0, limit) + run.slice(limit).replace(/./g, '\\$&'));
+const capDelimiterRuns = (line: string, limit: number, escape: Escape): string =>
+  line.replace(new RegExp(`[*_~]{${limit + 1},}`, 'g'), (run) => run.slice(0, limit) + run.slice(limit).replace(/./g, escape));
 
 const escapeReply = (rest: string): string => rest.replace('>>', '\\>\\>');
 
@@ -123,20 +133,20 @@ const capContainers = (line: string, max: number, replies: boolean): string => {
 };
 
 /** One line through the automaton: the next state and the line as the parser will get it. */
-export const step = (state: PreParseState, line: string, max: number = MAX_RENDER_DEPTH): { readonly state: PreParseState; readonly line: string } => {
+export const step = (state: PreParseState, line: string, max: number = MAX_RENDER_DEPTH, escape: Escape = escapeMarkdown): { readonly state: PreParseState; readonly line: string } => {
   const read = classify(state, line);
   switch (read.kind) {
     case 'text': {
-      const spent = spendDelimiters(capDelimiterRuns(capContainers(line, max, true), MAX_DELIMITER_RUN), state.left);
+      const spent = spendDelimiters(capDelimiterRuns(capContainers(line, max, true), MAX_DELIMITER_RUN, escape), state.left, escape);
       return { state: { ...state, left: spent.left }, line: spent.line };
     }
     case 'open': {
       // The head (indent and run) stays as written; only the info string is capped.
-      const spent = spendDelimiters(capDelimiterRuns(line.slice(read.head.length), FENCED_MAX_RUN), state.codeLeft);
+      const spent = spendDelimiters(capDelimiterRuns(line.slice(read.head.length), FENCED_MAX_RUN, escape), state.codeLeft, escape);
       return { state: { ...state, fence: read.fence, codeLeft: spent.left }, line: read.head + spent.line };
     }
     case 'code': {
-      const spent = spendDelimiters(capDelimiterRuns(capContainers(line, FENCED_MAX_DEPTH, false), FENCED_MAX_RUN), state.codeLeft);
+      const spent = spendDelimiters(capDelimiterRuns(capContainers(line, FENCED_MAX_DEPTH, false), FENCED_MAX_RUN, escape), state.codeLeft, escape);
       return { state: { ...state, codeLeft: spent.left }, line: spent.line };
     }
     case 'close':
@@ -164,13 +174,38 @@ export const lineKinds = (markdown: string): readonly LineKind[] => {
   });
 };
 
-/** Escapes line-leading `>>N`, over-deep containers and over-long delimiter runs as the parser will read them. */
+const BREAK = /\r\n|\r|\n/;
+
+/** An empty fence counts its closer: a closer is never escaped, so that costs nothing. */
+const lineCount = (source: string): number => source.split(BREAK).length;
+
+/** The indexes of the lines that hold the JSON of a top-level ```ui fence (findUIFences counts in code points). */
+const uiSpecLines = (markdown: string, lines: readonly string[], breaks: readonly string[]): ReadonlySet<number> => {
+  let offset = markdown.startsWith('\uFEFF') ? 1 : 0;
+  const lineAt = new Map(
+    lines.map((line, index) => {
+      const start = offset;
+      offset = offset + Array.from(line).length + (breaks[index]?.length ?? 0);
+      return [start, index] as const;
+    }),
+  );
+  return new Set(
+    findUIFences(markdown).flatMap(({ start, source }) => {
+      const opener = lineAt.get(start) ?? lines.length;
+      return Array.from({ length: lineCount(source) }, (_unused, index) => opener + 1 + index);
+    }),
+  );
+};
+
+/** Escapes line-leading `>>N`, over-deep containers and over-long delimiter runs as the parser will read them.
+ * ui fence JSON is capped the same, with JSON escapes, so a spec reads back as written. */
 export const prepareMarkdown = (markdown: string, max: number = MAX_RENDER_DEPTH): string => {
   const { lines, breaks } = splitLines(markdown);
+  const specLines = uiSpecLines(markdown, lines, breaks);
   let state = initialPreParse;
   return lines
     .map((line, index) => {
-      const next = step(state, line, max);
+      const next = step(state, line, max, specLines.has(index) ? escapeJSON : escapeMarkdown);
       state = next.state;
       return next.line + (breaks[index] ?? '');
     })
