@@ -200,11 +200,11 @@ const setupPortal = async (expiresAtMS: number | null = FRESH) => {
   const file = authFileOf(home);
   await savePortalAuth(file, authOf(seeded, expiresAtMS));
   const tokensOf = (timeoutMS: number): TokenSource => createTokenSource({ file, portalURL: FAKE_PORTAL_URL, fetchFn: portal.fetchFn, now: () => NOW, timeoutMS });
-  const sessions = createFileSessionStore(dataDir, FAKE_PORTAL_URL);
+  const sessions = createFileSessionStore(dataDir, FAKE_PORTAL_URL, tokensOf(1000).clientID);
   type ClientOptions = { readonly timeoutMS?: number; readonly store?: SessionStore; readonly fetchFn?: typeof fetch };
   const clientOf = ({ timeoutMS = 1000, store = sessions, fetchFn = portal.fetchFn }: ClientOptions = {}): MCPClient =>
     createPortalClient({ portalURL: FAKE_PORTAL_URL, toolPrefix: 'bot2ch_', tokens: tokensOf(timeoutMS), sessions: store, fetchFn, timeoutMS });
-  return { portal, seeded, home, dataDir, sessions, clientOf };
+  return { portal, seeded, home, dataDir, file, sessions, clientOf };
 };
 
 const toolCalls = (portal: FakePortal) => portal.requestsOf('tools/call');
@@ -237,6 +237,18 @@ describe('createPortalClient', () => {
     expect(portal.requestsOf('notifications/initialized')).toHaveLength(1);
     const [first, second] = toolCalls(portal);
     expect(second?.sessionID).toBe(first?.sessionID);
+  });
+
+  it('opens a fresh session after a logout and a login under a new client', async () => {
+    const { portal, file, clientOf } = await setupPortal();
+    await clientOf().call('post', {});
+    const relogin = portal.oauth.seed();
+    await savePortalAuth(file, authOf(relogin, FRESH));
+    expect(await clientOf().call('post', {})).toEqual({ ok: true, value: { called: 'bot2ch_post' } });
+    expect(portal.requestsOf('initialize').map((request) => request.token)).toEqual([expect.any(String), relogin.accessToken]);
+    const [first, second] = toolCalls(portal);
+    expect(second?.sessionID).not.toBe(first?.sessionID);
+    expect(second?.token).toBe(relogin.accessToken);
   });
 
   it('reopens the session once on 404', async () => {
@@ -370,7 +382,14 @@ describe('createPortalClient', () => {
     const portal = createFakePortal();
     const home = await freshHome();
     const tokens = createTokenSource({ file: authFileOf(home), portalURL: FAKE_PORTAL_URL, fetchFn: portal.fetchFn, now: () => NOW, timeoutMS: 1000 });
-    const client = createPortalClient({ portalURL: FAKE_PORTAL_URL, toolPrefix: 'bot2ch_', tokens, sessions: createFileSessionStore(home, FAKE_PORTAL_URL), fetchFn: portal.fetchFn, timeoutMS: 1000 });
+    const client = createPortalClient({
+      portalURL: FAKE_PORTAL_URL,
+      toolPrefix: 'bot2ch_',
+      tokens,
+      sessions: createFileSessionStore(home, FAKE_PORTAL_URL, tokens.clientID),
+      fetchFn: portal.fetchFn,
+      timeoutMS: 1000,
+    });
     expect(await client.call('post', {})).toEqual(unauthorized);
     expect(portal.requests()).toEqual([]);
   });
@@ -509,7 +528,7 @@ describe('createMCPClient', () => {
     expect(refreshes(portal)).toBe(1);
     const [call] = toolCalls(portal);
     expect(call?.token).toBe(portal.oauth.issued()[1]?.accessToken);
-    expect(JSON.parse(await readFile(join(dataDir, 'portal-session.json'), 'utf8'))).toEqual({ portalURL: FAKE_PORTAL_URL, sessionID: call?.sessionID });
+    expect(JSON.parse(await readFile(join(dataDir, 'portal-session.json'), 'utf8'))).toEqual({ portalURL: FAKE_PORTAL_URL, clientID: seeded.clientID, sessionID: call?.sessionID });
   });
 
   it('gives the Portal call the timeoutMS deadline', async () => {

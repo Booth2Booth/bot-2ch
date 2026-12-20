@@ -164,6 +164,13 @@ describe('createTokenSource renew', () => {
     expect(await loadPortalAuth(file)).toEqual(stored);
   });
 
+  it.each([408, 429])('reads a refresh answered %i as network, not as a logout, and keeps the file', async (code) => {
+    const { file, stored, seeded, fake, source } = await setup(FRESH);
+    fake.intercept('token', async () => new Response(JSON.stringify({ error: 'slow_down' }), { status: code }));
+    expect(await source.renew(seeded.accessToken)).toEqual({ ok: false, error: 'network' });
+    expect(await loadPortalAuth(file)).toEqual(stored);
+  });
+
   it('fails as network when the refresh cannot be sent', async () => {
     const { seeded, fake, source } = await setup(FRESH);
     fake.intercept('token', async () => {
@@ -195,6 +202,22 @@ describe('createTokenSource renew', () => {
     });
     expect(await source.renew(seeded.accessToken)).toEqual({ ok: false, error: 'notLoggedIn' });
     expect(existsSync(file)).toBe(false);
+  });
+});
+
+describe('createTokenSource clientID', () => {
+  it('reads the client of the stored login', async () => {
+    const { seeded, source, fake } = await setup(FRESH);
+    expect(await source.clientID()).toBe(seeded.clientID);
+    expect(fake.requests()).toEqual([]);
+  });
+
+  it('is null without a login or for a login to another Portal', async () => {
+    const fake = createFakeOAuth();
+    const missing = createTokenSource({ file: await freshFile(), portalURL: FAKE_PORTAL_URL, fetchFn: fake.fetchFn, now: () => NOW, timeoutMS: 1_000 });
+    expect(await missing.clientID()).toBeNull();
+    const { source } = await setup(FRESH, (auth) => ({ ...auth, resource: 'https://other.example.com/mcp' }));
+    expect(await source.clientID()).toBeNull();
   });
 });
 

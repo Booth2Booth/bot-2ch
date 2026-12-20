@@ -2,7 +2,7 @@ import { expiresAtMSOf, refreshTokens, type TokenSet } from './oauth-flow.ts';
 import { isUsableFor, loadPortalAuth, needsRefresh, savePortalAuth, type PortalAuth } from './oauth-store.ts';
 import { err, ok, type Result } from './result.ts';
 
-/** notLoggedIn: no login, or the server refused the refresh. network: the refresh did not finish (5xx, timeout, I/O). */
+/** notLoggedIn: no login, or the server refused the refresh (400 / 401). network: the refresh did not finish (other statuses, timeout, I/O). */
 export type TokenError = 'notLoggedIn' | 'network';
 
 /** refreshed: this token came from a refresh (or another process's, read back at refresh time). */
@@ -13,6 +13,8 @@ export type TokenSource = {
   readonly current: (signal?: AbortSignal) => Promise<Result<CurrentToken, TokenError>>;
   /** Call with the token the Portal answered 401 to. */
   readonly renew: (rejected: string, signal?: AbortSignal) => Promise<Result<string, TokenError>>;
+  /** The client the stored login registered, or null without a usable login. */
+  readonly clientID: () => Promise<string | null>;
 };
 
 type TokenSourceDeps = { readonly file: string; readonly portalURL: string; readonly fetchFn: typeof fetch; readonly now: () => number; readonly timeoutMS: number };
@@ -61,4 +63,5 @@ export const createTokenSource = (deps: TokenSourceDeps): TokenSource => ({
     if (auth === null) return notLoggedIn;
     return auth.accessToken === rejected ? refreshFrom(deps, auth, signal) : ok(auth.accessToken);
   },
+  clientID: async () => (await loadUsable(deps))?.clientID ?? null,
 });

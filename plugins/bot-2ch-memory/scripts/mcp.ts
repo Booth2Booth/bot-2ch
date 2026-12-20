@@ -173,11 +173,12 @@ type ClientDeps = { readonly home: string; readonly dataDir: string; readonly fe
 export const createMCPClient = (config: MemoryConfig, deps: ClientDeps): MCPClient => {
   const { portalURL } = config;
   if (portalURL === null) return createDirectClient(config.url, deps.fetchFn, deps.timeoutMS);
+  const tokens = createTokenSource({ file: authFileOf(deps.home), portalURL, fetchFn: deps.fetchFn, now: deps.now, timeoutMS: deps.timeoutMS });
   return createPortalClient({
     portalURL,
     toolPrefix: config.toolPrefix,
-    tokens: createTokenSource({ file: authFileOf(deps.home), portalURL, fetchFn: deps.fetchFn, now: deps.now, timeoutMS: deps.timeoutMS }),
-    sessions: createFileSessionStore(deps.dataDir, portalURL),
+    tokens,
+    sessions: createFileSessionStore(deps.dataDir, portalURL, tokens.clientID),
     fetchFn: deps.fetchFn,
     timeoutMS: deps.timeoutMS,
   });

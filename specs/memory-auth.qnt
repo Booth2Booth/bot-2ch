@@ -16,7 +16,8 @@
  *                        rotation has not written its reply (the spike saw the old one work right after); false: never
  *   Auth             <-> the token file (portal.json): NotLoggedIn | Valid | Expired
  *   Sess             <-> the session file in the agent's data dir; Stale(id) is one the Portal dropped (lapse);
- *                        re-initialize always opens a new session and never re-reads the session file
+ *                        re-initialize always opens a new session and never re-reads the session file; the file is
+ *                        keyed by the login's client, so after login or logout no saved session is read (NoSession)
  *   Proc             <-> one MCPClient.call: Calling / Initializing / Refreshing (sent) / Writing (reply in hand)
  *   start / callPortal / initialize / refreshReply / writeBack <-> read the files, tools/call, initialize, the token
  *                        endpoint's answer, the atomic write of portal.json
@@ -304,6 +305,7 @@ module memoryAuth {
         fresh: w.fresh.union(Set(n)),
         issued: w.issued.union(Set(tok)),
         auth: Valid(tok),
+        session: NoSession,
         browserOpenedBy: w.browserOpenedBy.union(Set("user")),
         registeredBy: w.registeredBy.union(Set("user")),
       },
@@ -313,7 +315,7 @@ module memoryAuth {
   /** The user runs login.ts logout: revoke the stored refresh token (its whole grant), then delete the file. */
   action logout = all {
     w.auth != NotLoggedIn,
-    w' = { ...w, grants: w.grants.exclude(Set(fileToken(w.auth).grant)), auth: NotLoggedIn },
+    w' = { ...w, grants: w.grants.exclude(Set(fileToken(w.auth).grant)), auth: NotLoggedIn, session: NoSession },
   }
 
   /** Access revokes every grant (Portal sign-out); the file stays. */

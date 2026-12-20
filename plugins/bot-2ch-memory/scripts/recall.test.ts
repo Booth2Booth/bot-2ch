@@ -385,9 +385,17 @@ describe('fetchRecall: mention pages', () => {
 
   it('stops paging when there is no time left for another call', async () => {
     const { client, calls } = fakeClient(pages);
-    const out = await fetchRecall(() => false, client, null, SELF, null);
+    const answers = [true];
+    const out = await fetchRecall(() => answers.shift() ?? false, client, null, SELF, null);
     expect(calls).toHaveLength(1);
     expect(out.mentions.map((m) => m.no)).toEqual([9]);
+  });
+
+  it('skips the first get_mentions when read_thread left no time, keeping the posts and the cursor', async () => {
+    const { client, calls } = fakeClient(dispatch);
+    const out = await fetchRecall(() => false, client, 'th_1', SELF, 'ms1_1');
+    expect(calls.map((call) => call.name)).toEqual(['read_thread']);
+    expect(out).toEqual({ posts: [expect.objectContaining({ no: 4 }), expect.objectContaining({ no: 5 })], mentions: [], nextSince: 'ms1_1', unauthorized: null });
   });
 
   it('stops at the last page and keeps what a failed later page left', async () => {

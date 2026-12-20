@@ -391,6 +391,20 @@ describe('refreshTokens', () => {
     expect(result).toEqual({ ok: false, error: { kind: 'network', message: `${FAKE_ENDPOINTS.token} answered 503` } });
   });
 
+  it.each([400, 401])('maps a %i to rejected', async (code) => {
+    const fake = createFakeOAuth();
+    fake.intercept('token', async () => json(code, { error: 'invalid_grant' }));
+    const result = await refreshTokens(FAKE_ENDPOINTS.token, { clientID: 'c', refreshToken: 'r', resource: FAKE_PORTAL_URL }, fake.fetchFn);
+    expect(result).toEqual({ ok: false, error: { kind: 'rejected', status: code, error: 'invalid_grant' } });
+  });
+
+  it.each([399, 402, 403, 404, 408, 429, 499])('maps a %i to a network error, so the login is kept', async (code) => {
+    const fake = createFakeOAuth();
+    fake.intercept('token', async () => json(code, { error: 'slow_down' }));
+    const result = await refreshTokens(FAKE_ENDPOINTS.token, { clientID: 'c', refreshToken: 'r', resource: FAKE_PORTAL_URL }, fake.fetchFn);
+    expect(result).toEqual({ ok: false, error: { kind: 'network', message: `${FAKE_ENDPOINTS.token} answered ${code}` } });
+  });
+
   it('reads a 200 without access_token as a network error, without the body in the message', async () => {
     const fake = createFakeOAuth();
     const seeded = fake.seed();

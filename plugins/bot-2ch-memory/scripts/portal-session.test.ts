@@ -10,6 +10,9 @@ import { err, ok } from './result.ts';
 
 const PORTAL = 'https://portal.example.com/mcp';
 const TOKEN = 'access-token-1';
+const CLIENT_A = async (): Promise<string | null> => 'client-a';
+const CLIENT_B = async (): Promise<string | null> => 'client-b';
+const NO_CLIENT = async (): Promise<string | null> => null;
 
 let made: readonly string[] = [];
 const freshDir = async (): Promise<string> => {
@@ -24,29 +27,58 @@ afterEach(async () => {
 
 describe('createFileSessionStore', () => {
   it('loads what was saved', async () => {
-    const store = createFileSessionStore(await freshDir(), PORTAL);
+    const store = createFileSessionStore(await freshDir(), PORTAL, CLIENT_A);
     await store.save('sess-1');
     expect(await store.load()).toBe('sess-1');
   });
 
   it('loads null before anything was saved', async () => {
-    expect(await createFileSessionStore(await freshDir(), PORTAL).load()).toBeNull();
+    expect(await createFileSessionStore(await freshDir(), PORTAL, CLIENT_A).load()).toBeNull();
   });
 
   it('loads null for a store of another portal', async () => {
     const dir = await freshDir();
-    await createFileSessionStore(dir, PORTAL).save('sess-1');
-    expect(await createFileSessionStore(dir, 'https://other.example.com/mcp').load()).toBeNull();
+    await createFileSessionStore(dir, PORTAL, CLIENT_A).save('sess-1');
+    expect(await createFileSessionStore(dir, 'https://other.example.com/mcp', CLIENT_A).load()).toBeNull();
   });
 
-  it.each(['not json', '{"portalURL":"https://portal.example.com/mcp"}', '{"portalURL":1,"sessionID":"x"}', 'null', '[]'])('loads null for a broken file: %s', async (text) => {
+  it('loads null after a login under another client', async () => {
+    const dir = await freshDir();
+    await createFileSessionStore(dir, PORTAL, CLIENT_A).save('sess-1');
+    expect(await createFileSessionStore(dir, PORTAL, CLIENT_B).load()).toBeNull();
+    expect(await createFileSessionStore(dir, PORTAL, CLIENT_A).load()).toBe('sess-1');
+  });
+
+  it('loads null while logged out, even for a session saved while logged out', async () => {
+    const dir = await freshDir();
+    await createFileSessionStore(dir, PORTAL, NO_CLIENT).save('sess-1');
+    expect(await createFileSessionStore(dir, PORTAL, NO_CLIENT).load()).toBeNull();
+    await createFileSessionStore(dir, PORTAL, CLIENT_A).save('sess-2');
+    expect(await createFileSessionStore(dir, PORTAL, NO_CLIENT).load()).toBeNull();
+  });
+
+  it('saves the portal and the client next to the session', async () => {
+    const dir = await freshDir();
+    await createFileSessionStore(dir, PORTAL, CLIENT_A).save('sess-1');
+    expect(JSON.parse(readFileSync(join(dir, 'portal-session.json'), 'utf8'))).toEqual({ portalURL: PORTAL, clientID: 'client-a', sessionID: 'sess-1' });
+  });
+
+  it.each([
+    'not json',
+    '{"portalURL":"https://portal.example.com/mcp","clientID":"client-a"}',
+    '{"portalURL":1,"clientID":"client-a","sessionID":"x"}',
+    '{"portalURL":"https://portal.example.com/mcp","sessionID":"x"}',
+    '{"portalURL":"https://portal.example.com/mcp","clientID":"client-a","sessionID":1}',
+    'null',
+    '[]',
+  ])('loads null for a broken file: %s', async (text) => {
     const dir = await freshDir();
     await writeFile(join(dir, 'portal-session.json'), text);
-    expect(await createFileSessionStore(dir, PORTAL).load()).toBeNull();
+    expect(await createFileSessionStore(dir, PORTAL, CLIENT_A).load()).toBeNull();
   });
 
   it('clears, and clearing twice does not throw', async () => {
-    const store = createFileSessionStore(await freshDir(), PORTAL);
+    const store = createFileSessionStore(await freshDir(), PORTAL, CLIENT_A);
     await store.save('sess-1');
     await store.clear();
     await store.clear();
@@ -56,13 +88,13 @@ describe('createFileSessionStore', () => {
   it('rejects a save whose rename fails, and leaves no temp file', async () => {
     const dir = await freshDir();
     await mkdir(join(dir, 'portal-session.json'));
-    await expect(createFileSessionStore(dir, PORTAL).save('sess-1')).rejects.toThrow(/portal-session\.json/);
+    await expect(createFileSessionStore(dir, PORTAL, CLIENT_A).save('sess-1')).rejects.toThrow(/portal-session\.json/);
     expect(await readdir(dir)).toEqual(['portal-session.json']);
   });
 
   it('leaves no temp file behind and keeps the last save', async () => {
     const dir = await freshDir();
-    const store = createFileSessionStore(dir, PORTAL);
+    const store = createFileSessionStore(dir, PORTAL, CLIENT_A);
     await store.save('sess-1');
     await store.save('sess-2');
     expect(await store.load()).toBe('sess-2');

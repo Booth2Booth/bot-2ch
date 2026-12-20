@@ -17,11 +17,11 @@ const CLIENT_VERSION = '0.3.0';
 const PROTOCOL_VERSION = '2025-06-18';
 const SESSION_FILE = 'portal-session.json';
 
-const parseSessionID = (text: string, portalURL: string): string | null => {
+const parseSessionID = (text: string, portalURL: string, clientID: string): string | null => {
   try {
     const value: unknown = JSON.parse(text);
     const sessionID = fieldOf(value, 'sessionID');
-    return fieldOf(value, 'portalURL') === portalURL && typeof sessionID === 'string' ? sessionID : null;
+    return fieldOf(value, 'portalURL') === portalURL && fieldOf(value, 'clientID') === clientID && typeof sessionID === 'string' ? sessionID : null;
   } catch {
     return null;
   }
@@ -40,14 +40,16 @@ const persist = async (dataDir: string, file: string, body: string): Promise<voi
   }
 };
 
-export const createFileSessionStore = (dataDir: string, portalURL: string): SessionStore => {
+/** Each login registers a new client, so a session saved under another clientID (or while logged out) is not loaded. */
+export const createFileSessionStore = (dataDir: string, portalURL: string, clientIDOf: () => Promise<string | null>): SessionStore => {
   const file = join(dataDir, SESSION_FILE);
   return {
     load: async () => {
+      const clientID = await clientIDOf();
       const read = await fromPromise(readFile(file, 'utf8'), toIOError);
-      return read.ok ? parseSessionID(read.value, portalURL) : null;
+      return read.ok && clientID !== null ? parseSessionID(read.value, portalURL, clientID) : null;
     },
-    save: (sessionID) => persist(dataDir, file, JSON.stringify({ portalURL, sessionID })),
+    save: async (sessionID) => persist(dataDir, file, JSON.stringify({ portalURL, clientID: await clientIDOf(), sessionID })),
     clear: async () => {
       await fromPromise(unlink(file), toIOError);
     },

@@ -134,9 +134,9 @@ const errorCodeOf = async (response: Response): Promise<string | null> => {
   return parsed.ok ? stringOf(parsed.value, 'error') : null;
 };
 
-/** 4xx is the server refusing; anything else is a failure on the way, so callers keep what they have. */
+/** 400 / 401 is the server refusing the grant or client; anything else (408, 429, 5xx, 3xx) is a failure on the way, so callers keep what they have. */
 const failureOf = async (url: string, response: Response): Promise<OAuthError> => {
-  if (response.status < 400 || response.status >= 500) return network(`${url} answered ${response.status}`);
+  if (response.status !== 400 && response.status !== 401) return network(`${url} answered ${response.status}`);
   return { kind: 'rejected', status: response.status, error: await errorCodeOf(response) };
 };
 

@@ -164,7 +164,7 @@ const laterMentions = async (canPage: CanPage, client: MCPClient, trip: string, 
 };
 
 const readMentions = async (canPage: CanPage, client: MCPClient, trip: string | null, since: string | null): Promise<MentionsRead & { readonly nextSince: string | null }> => {
-  if (trip === null) return { mentions: [], unauthorized: null, nextSince: since };
+  if (trip === null || !canPage()) return { mentions: [], unauthorized: null, nextSince: since };
   const first = await callSafely(client, 'get_mentions', { trip, ...(since === null ? {} : { since }) });
   if (!first.ok) return { mentions: [], unauthorized: first.error, nextSince: since };
   const later = await laterMentions(canPage, client, trip, fieldOf(first.value, 'next_cursor'), MENTION_PAGES - 1);
@@ -173,7 +173,7 @@ const readMentions = async (canPage: CanPage, client: MCPClient, trip: string | 
 };
 
 /**
- * Fail-open: any error leaves its side empty (and the cursor where it was). Mentions follow up to three pages while time allows.
+ * Fail-open: any error leaves its side empty (and the cursor where it was). Mentions, up to three pages, are read only while time allows.
  * An unauthorized call ends the recall there: no later call is sent and the cursor stays.
  */
 export const fetchRecall = async (canPage: CanPage, client: MCPClient, threadID: string | null, trip: string | null, since: string | null): Promise<Recalled> => {
