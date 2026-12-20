@@ -91,6 +91,19 @@ describe('takeTurnTools', () => {
     expect(await takeTurnTools(dirs.data, 's1', dirs.transcript, PLACE)).toEqual([{ kind: 'command', command: 'pwd' }]);
   });
 
+  it('stops when one read uses maxBytes exactly', async () => {
+    writeFileSync(dirs.transcript, '');
+    await markTurnStart(dirs.data, 's1', dirs.transcript);
+    const output = `${JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: 'x'.repeat(MAX_READ_BYTES / 2) }] } })}\n`;
+    const firstRead = toolUse('ls') + output + toolUse('pwd');
+    appendFileSync(dirs.transcript, firstRead + output + toolUse('cat') + output);
+    expect(await takeTurnTools(dirs.data, 's1', dirs.transcript, PLACE, Buffer.byteLength(firstRead))).toEqual([
+      { kind: 'command', command: 'ls' },
+      { kind: 'command', command: 'pwd' },
+    ]);
+    expect(await takeTurnTools(dirs.data, 's1', dirs.transcript, PLACE)).toEqual([{ kind: 'command', command: 'cat' }]);
+  });
+
   it('reads nothing from a missing transcript', async () => {
     await markTurnStart(dirs.data, 's1', dirs.transcript);
     expect(await takeTurnTools(dirs.data, 's1', dirs.transcript, PLACE)).toEqual([]);

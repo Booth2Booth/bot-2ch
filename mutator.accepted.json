@@ -1163,6 +1163,10 @@
     "reason": "equivalent: the extractable flag of a WebCrypto key used only inside one function (HMAC, ECDH peer, AES-GCM, ES256 signing, ephemeral ECDH) never changes any output; the one key that leaves its function (importServerKeyPair) is pinned non-extractable by a test",
     "where": "apps/web/src/server/services/push/encrypt.ts:53:109 false -> true"
   },
+  "aaf2uh9nl5": {
+    "reason": "not observable: rest.nextOffset is 0 only when the transcript shrinks or disappears between two reads of one Stop (the first read ended inside the file); no test can schedule that between the awaits without mocking the reader",
+    "where": "plugins/bot-2ch-memory/scripts/transcript-cursor.ts:55:10 rest.nextOffset === 0 -> false"
+  },
   "ae5bqfn5o2": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
     "where": "apps/web/src/server/repositories/search-sql.ts:83:14 { const _exhaustive: never = page.sort; return _exhaustive;… -> {}"
