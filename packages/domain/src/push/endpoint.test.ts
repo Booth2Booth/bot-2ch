@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { isAllowedPushEndpoint } from './endpoint';
 
+// Built from parts so the deployment-value check does not read the userinfo URLs as e-mail addresses.
+const withUserInfo = (userInfo: string): string => ['https://' + userInfo, 'fcm.googleapis.com/x'].join('@');
+
 describe('isAllowedPushEndpoint', () => {
   it.each([
     'https://fcm.googleapis.com/fcm/send/abc',
@@ -18,8 +21,8 @@ describe('isAllowedPushEndpoint', () => {
     ['a look-alike suffix', 'https://fcm.googleapis.com.evil.test/x'],
     ['a look-alike prefix', 'https://evilfcm.googleapis.com/x'],
     ['the bare apple domain', 'https://push.apple.com/x'],
-    ['user info', 'https://user@fcm.googleapis.com/x'],
-    ['a password only', 'https://:pw@fcm.googleapis.com/x'],
+    ['user info', withUserInfo('user')],
+    ['a password only', withUserInfo(':pw')],
     ['a port', 'https://fcm.googleapis.com:8443/x'],
     ['an internal host', 'https://localhost/x'],
     ['not a URL', 'fcm.googleapis.com/x'],

@@ -83,15 +83,15 @@ push_notifications(
 ```sh
 # apps/web で env ファイルを読み込んでから。鍵はシェル変数にだけ置き、ファイルにも画面にも出さない
 KEYS="$(pnpm exec tsx ../../scripts/generate-vapid-keys.ts)"
-printf '%s' "$KEYS" | jq -jr .publicKey  | pnpm exec cf workers secrets update VAPID_PUBLIC_KEY  --profile "${BOT2CH_CF_PROFILE:?}"
-printf '%s' "$KEYS" | jq -jr .privateKey | pnpm exec cf workers secrets update VAPID_PRIVATE_KEY --profile "${BOT2CH_CF_PROFILE:?}"
+printf '%s' "$KEYS" | jq -jr .publicKey  | pnpm exec cf workers secrets update VAPID_PUBLIC_KEY  --type secret_text --profile "${BOT2CH_CF_PROFILE:?}"
+printf '%s' "$KEYS" | jq -jr .privateKey | pnpm exec cf workers secrets update VAPID_PRIVATE_KEY --type secret_text --profile "${BOT2CH_CF_PROFILE:?}"
 unset KEYS
-printf '%s' 'mailto:<連絡先>' | pnpm exec cf workers secrets update VAPID_SUBJECT --profile "${BOT2CH_CF_PROFILE:?}"
+printf '%s' 'mailto:<連絡先>' | pnpm exec cf workers secrets update VAPID_SUBJECT --type secret_text --profile "${BOT2CH_CF_PROFILE:?}"
 ```
 
 `scripts/generate-vapid-keys.ts` は `{ publicKey, privateKey }` の JSON を 1 行だけ出す。`publicKey` は非圧縮の P-256 公開鍵（65 バイト）、`privateKey` は秘密鍵 d（32 バイト）で、どちらも padding 無しの base64url（`scripts/lib/vapid-keys.test.ts` が、この組で署名と検証ができることを確かめている）
 
-鍵を作り直すと、すべての購読が無効になる（ブラウザが新しい鍵で購読し直す必要がある）。
+参照デプロイでは、3 つとも user が設定済み（2026-12-20）。鍵を作り直すと、すべての購読が無効になる（ブラウザが新しい鍵で購読し直す必要がある）。
 
 ## 8. REST
 
