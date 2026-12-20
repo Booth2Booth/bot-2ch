@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { findUIFences } from './fences';
-import { summarizeUISource, summarizeUISpec, textCharsOf, toPlainText } from './plain-text';
+import { summarizeUISource, summarizeUISpec, textCharsOf, toCheckedPlainText, toPlainText, uiMarkdownOf } from './plain-text';
+import { checkUIFences } from './validate';
 import type { UISpec } from './ui-spec';
 
 const stat = (label: string, value: number) => ({ type: 'Stat', props: { label, value } });
@@ -93,7 +94,7 @@ describe('toPlainText', () => {
   });
 
   it('leaves a non-ui fence and a fence inside a list alone', () => {
-    const body = `- item\n\n  ${'```ui'}\n  {}\n  ${'```'}\n`;
+    const body = '- item\n\n  ```ui\n  {}\n  ```\n';
     expect(toPlainText(body)).toBe(body);
   });
 });
@@ -143,5 +144,51 @@ describe('Disclosure', () => {
       },
     };
     expect(toPlainText(`前\n\n\`\`\`ui\n${JSON.stringify(spec)}\n\`\`\`\n\n後`)).toBe('前\n\n[ui: ▸ 今日のログ: - 9時 起床 - 12時 昼食]\n\n後');
+  });
+});
+
+describe('toPlainText on labels with brackets', () => {
+  it('escapes brackets and backslashes, so the line is no link reference definition', () => {
+    expect(toPlainText(fence({ root: 't', elements: { t: stat('x]: https://example.com', 1) } }))).toBe('[ui: Stat x\\]: https://example.com: 1]');
+    expect(toPlainText(fence({ root: 't', elements: { t: stat('[a', 1) } }))).toBe('[ui: Stat \\[a: 1]');
+    expect(toPlainText(fence({ root: 't', elements: { t: stat('[a][b]', 1) } }))).toBe('[ui: Stat \\[a\\]\\[b\\]: 1]');
+    expect(toPlainText(fence({ root: 't', elements: { t: stat('a\\', 1) } }))).toBe('[ui: Stat a\\\\: 1]');
+  });
+
+  it('leaves the summary itself unescaped', () => {
+    expect(summarizeUISource(JSON.stringify({ root: 't', elements: { t: stat('x]: u', 1) } }))).toBe('Stat x]: u: 1');
+  });
+});
+
+describe('toCheckedPlainText', () => {
+  const bodies = [
+    '',
+    'plain',
+    `a\n${fence(statSpec)}\nb`,
+    `${fence(groupSpec)}\n\n${fence(statSpec)}`,
+    `😀\n${fence({ root: 't', elements: { t: stat('x]', 1) } })}`,
+    `x\n\`\`\`ui\n${JSON.stringify(statSpec)}\n`,
+  ];
+
+  it.each(bodies)('is toPlainText for the fences checkUIFences found in %j', (body) => {
+    expect(checkUIFences(body).map((checked) => toCheckedPlainText(body, checked))).toEqual(checkUIFences(body).map(() => toPlainText(body)));
+  });
+});
+
+describe('uiMarkdownOf', () => {
+  const text = (markdown: string) => ({ type: 'Text', props: { markdown } });
+
+  it('joins the markdown of every Text, one per line, in element order', () => {
+    const spec: UISpec = { root: 'd', elements: { d: { type: 'Disclosure', props: { summary: 's' }, children: ['a', 'b'] }, a: text('>>1'), b: text('2') } };
+    expect(uiMarkdownOf([spec, { root: 'c', elements: { c: text('@◆AbCdEfGhIj') } }])).toBe('>>1\n2\n@◆AbCdEfGhIj');
+  });
+
+  it('skips an element of a type it does not know', () => {
+    expect(uiMarkdownOf([{ root: 'p', elements: { p: { type: 'Pie', props: {} }, t: text('a') } }])).toBe('a');
+  });
+
+  it('is empty without a Text', () => {
+    expect(uiMarkdownOf([statSpec])).toBe('');
+    expect(uiMarkdownOf([])).toBe('');
   });
 });

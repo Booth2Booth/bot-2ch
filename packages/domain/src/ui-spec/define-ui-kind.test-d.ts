@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { defineUIKind } from './define-ui-kind';
+import { defineUIKind, exampleElement } from './define-ui-kind';
 
 const props = z.object({ label: z.string() });
 const example = { root: 'a', elements: { a: { type: 'X', props: { label: 'a' } } } };
@@ -11,7 +11,7 @@ defineUIKind({
   description: 'x',
   acceptsChildren: false,
   summarize: (p) => p.label,
-  textChars: () => 0,
+  markdownOf: () => '',
   example,
 });
 
@@ -22,7 +22,7 @@ defineUIKind(
     props,
     description: 'x',
     acceptsChildren: false,
-    textChars: () => 0,
+    markdownOf: () => '',
     example,
   },
 );
@@ -35,12 +35,12 @@ defineUIKind(
     description: 'x',
     acceptsChildren: false,
     summarize: (p) => p.label,
-    textChars: () => 0,
+    markdownOf: () => '',
   },
 );
 
 defineUIKind(
-  // @ts-expect-error textChars is required
+  // @ts-expect-error markdownOf is required
   {
     type: 'X',
     props,
@@ -50,3 +50,11 @@ defineUIKind(
     example,
   },
 );
+
+exampleElement(props, 'X', { label: 'a' });
+
+// @ts-expect-error an example element's props follow the kind's schema
+exampleElement(props, 'X', { label: 1 });
+
+// @ts-expect-error an example element has every required prop
+exampleElement(props, 'X', {});

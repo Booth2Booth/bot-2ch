@@ -22,8 +22,10 @@ describe('findUIFences', () => {
     expect(findUIFences('```ui\n```')).toEqual([{ start: 0, end: 9, source: '' }]);
   });
 
-  it('runs an unclosed fence to the end of the text', () => {
-    expect(findUIFences('a\n```ui\n{}\n')).toEqual([{ start: 2, end: 11, source: '{}\n' }]);
+  it('runs an unclosed fence to the end of the text, without the last line break in its source', () => {
+    expect(findUIFences('a\n```ui\n{}\n')).toEqual([{ start: 2, end: 11, source: '{}' }]);
+    expect(findUIFences('```ui\r\n{}\r\n')).toEqual([{ start: 0, end: 11, source: '{}' }]);
+    expect(findUIFences('```ui\n{}\n\n')).toEqual([{ start: 0, end: 10, source: '{}\n' }]);
   });
 
   it('excludes both characters of a CRLF from the end', () => {
@@ -275,6 +277,14 @@ describe('findUIFences on long and hostile bodies', () => {
     expect(performance.now() - started).toBeLessThan(3000);
     expect(found).toHaveLength(markdown.length / 10);
     expect(found.at(-1)).toEqual({ start: markdown.length - 10, end: markdown.length - 1, source: '' });
+  });
+
+  it('scans 1 MiB of html-looking lines in linear time', () => {
+    const markdown = `<a${' b=c'.repeat(MiB / 4)}\n${'<div>\n```\n\n'.repeat(MiB / 12)}${'- a\n> b\n'.repeat(MiB / 8)}\`\`\`ui\n{}\n\`\`\``;
+    const started = performance.now();
+    const found = findUIFences(markdown);
+    expect(performance.now() - started).toBeLessThan(3000);
+    expect(found).toHaveLength(1);
   });
 
   it('counts code points across astral characters, lone surrogates and every line break', () => {

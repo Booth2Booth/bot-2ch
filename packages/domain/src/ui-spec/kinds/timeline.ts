@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { defineUIKind } from '../define-ui-kind';
+import { defineUIKind, exampleElement } from '../define-ui-kind';
 import { formatRange } from '../instant';
 import { instantSchema, UI_LIMITS } from '../ui-spec';
 
@@ -20,7 +20,7 @@ export const timelineKind = defineUIKind({
   type: 'Timeline',
   props,
   description: 'Timeline with one lane per subject and a span for each period. Use for schedules and presence.',
-  textChars: () => 0,
+  markdownOf: () => '',
   acceptsChildren: false,
   summarize: ({ title, lanes }) => {
     const spans = lanes.flatMap((lane) => lane.spans);
@@ -30,21 +30,18 @@ export const timelineKind = defineUIKind({
   example: {
     root: 'chart',
     elements: {
-      chart: {
-        type: 'Timeline',
-        props: {
-          title: '在宅',
-          lanes: [
-            {
-              name: '父',
-              spans: [
-                { start: '2026-12-20T09:00:00+09:00', end: '2026-12-20T12:00:00+09:00', label: '仕事' },
-                { start: '2026-12-20T13:00:00+09:00', end: '2026-12-20T18:00:00+09:00' },
-              ],
-            },
-          ],
-        },
-      },
+      chart: exampleElement(props, 'Timeline', {
+        title: '在宅',
+        lanes: [
+          {
+            name: '父',
+            spans: [
+              { start: '2026-12-20T09:00:00+09:00', end: '2026-12-20T12:00:00+09:00', label: '仕事' },
+              { start: '2026-12-20T13:00:00+09:00', end: '2026-12-20T18:00:00+09:00' },
+            ],
+          },
+        ],
+      }),
     },
   },
 });

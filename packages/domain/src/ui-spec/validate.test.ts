@@ -2,9 +2,10 @@ import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 
 import { ValidationError } from '../errors';
+import { findUIFences } from './fences';
 import { UI_KIND_BY_TYPE } from './ui-kinds';
-import { UI_LIMITS } from './ui-spec';
-import { checkUIFences, parseUISpec } from './validate';
+import { UI_LIMITS, type UISpec } from './ui-spec';
+import { checkUIFences, parseUISpec, type CheckedUIFence } from './validate';
 
 const json = (value: unknown): string => JSON.stringify(value);
 const fence = (source: string): string => `\`\`\`ui\n${source}\n\`\`\``;
@@ -37,6 +38,8 @@ const cycle = () =>
   });
 const withChild = () => json({ root: 'c', elements: { c: stat({ children: ['d'] }), d: stat() } });
 const orphan = () => json({ root: 'c', elements: { c: stat(), o: stat() } });
+
+const specsOf = (checked: readonly CheckedUIFence[]): readonly UISpec[] => checked.map(({ spec }) => spec);
 
 const failure = (source: string) => {
   const result = parseUISpec(source);
@@ -136,8 +139,16 @@ describe('parseUISpec', () => {
     expect(failure(single({ type: 'Stat', props: null }))[0]?.path).toBe('elements.c.props');
   });
 
-  it('children がちょうど 20 個なら個数の上限では止めない', () => {
-    expect(failure(repeated(UI_LIMITS.elementsPerSpec))).toEqual([{ path: 'elements.g.children', message: 'element "s" is referenced more than once' }]);
+  it('children がちょうど 19 個なら個数の上限では止めない', () => {
+    expect(failure(repeated(UI_LIMITS.childrenPerElement))).toEqual([{ path: 'elements.g.children', message: 'element "s" is referenced more than once' }]);
+  });
+
+  it('children が 20 個なら個数の上限で止める', () => {
+    expect(failure(repeated(UI_LIMITS.childrenPerElement + 1))).toEqual([{ path: 'elements.g.children', message: 'at most 19 children per element' }]);
+  });
+
+  it('子の上限は部品の上限から親の 1 つを引いた数', () => {
+    expect(UI_LIMITS.childrenPerElement).toBe(UI_LIMITS.elementsPerSpec - 1);
   });
 
   it('root から辿れない循環は辿れない要素として止める', () => {
@@ -188,7 +199,7 @@ describe('parseUISpec', () => {
   it('children が多すぎるなら他の検査は走らない', () => {
     const children = Array.from({ length: 1000 }, () => 'x');
     const source = json({ root: 'g', elements: { g: { type: 'Group', props: { direction: 'row' }, children }, x: { type: 'Pie', props: 1 } } });
-    expect(failure(source)).toEqual([{ path: 'elements.g.children', message: 'at most 20 children per element' }]);
+    expect(failure(source)).toEqual([{ path: 'elements.g.children', message: 'at most 19 children per element' }]);
   });
 
   it('props は schema の parse 結果を返す', () => {
@@ -211,7 +222,7 @@ describe('parseUISpec', () => {
 
   it('メッセージ: Group の子の数', () => {
     expect(failure(group([]))).toEqual([{ path: 'elements.g.children', message: 'Group needs at least 1 child' }]);
-    expect(failure(repeated(21))).toEqual([{ path: 'elements.g.children', message: 'at most 20 children per element' }]);
+    expect(failure(repeated(21))).toEqual([{ path: 'elements.g.children', message: 'at most 19 children per element' }]);
   });
 
   it('メッセージ: 知らない type', () => {
@@ -256,11 +267,16 @@ describe('checkUIFences', () => {
   });
 
   it('フェンスの spec を順に返す', () => {
-    expect(checkUIFences(fences([valid, json(UI_KIND_BY_TYPE.Group.example)]))).toEqual(ok([UI_KIND_BY_TYPE.Stat.example, UI_KIND_BY_TYPE.Group.example]));
+    expect(checkUIFences(fences([valid, json(UI_KIND_BY_TYPE.Group.example)])).map(specsOf)).toEqual(ok([UI_KIND_BY_TYPE.Stat.example, UI_KIND_BY_TYPE.Group.example]));
+  });
+
+  it('フェンスの位置も一緒に返す', () => {
+    const markdown = `前\n${fence(valid)}`;
+    expect(checkUIFences(markdown).map((checked) => checked.map(({ block }) => block))).toEqual(ok(findUIFences(markdown)));
   });
 
   it('フェンス 4 つは通る', () => {
-    expect(checkUIFences(fences(Array.from({ length: UI_LIMITS.fencesPerPost }, () => valid)))).toEqual(ok(Array.from({ length: 4 }, () => UI_KIND_BY_TYPE.Stat.example)));
+    expect(checkUIFences(fences(Array.from({ length: UI_LIMITS.fencesPerPost }, () => valid))).map(specsOf)).toEqual(ok(Array.from({ length: 4 }, () => UI_KIND_BY_TYPE.Stat.example)));
   });
 
   it('フェンス 5 つは止める', () => {

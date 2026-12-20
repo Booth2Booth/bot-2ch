@@ -78,6 +78,7 @@ describe('UI_LIMITS', () => {
     expect(UI_LIMITS).toEqual({
       fencesPerPost: 4,
       elementsPerSpec: 20,
+      childrenPerElement: 19,
       seriesPerChart: 8,
       pointsPerSeries: 500,
       barsPerChart: 50,
@@ -232,18 +233,18 @@ describe('summaries', () => {
   });
 });
 
-describe('textChars', () => {
-  it('counts the markdown of a Text in code points and nothing for the other kinds', () => {
+describe('markdownOf', () => {
+  it('is the markdown of a Text and empty for the other kinds', () => {
     const counted = Object.fromEntries(
       Object.values(KINDS).map((kind) => [
         kind.type,
         Object.values(kind.example.elements)
           .filter((element) => element.type === kind.type)
-          .map((element) => kind.textChars(element.props)),
+          .map((element) => kind.markdownOf(element.props)),
       ]),
     );
-    expect(counted).toEqual({ Line: [0], Bar: [0], Timeline: [0], Stat: [0], Group: [0], Disclosure: [0], Text: [14] });
-    expect(textKind.textChars({ markdown: '😀a' })).toBe(2);
+    expect(counted).toEqual({ Line: [''], Bar: [''], Timeline: [''], Stat: [''], Group: [''], Disclosure: [''], Text: ['9時に起床。\n12時に昼食。'] });
+    expect(textKind.markdownOf({ markdown: '😀 >>3' })).toBe('😀 >>3');
   });
 });
 
@@ -340,6 +341,9 @@ describe('schema limits', () => {
   it.each([
     ['title 0 文字', lineKind.props, { title: '', series: [series('a', 1)] }],
     ['title 81 文字', lineKind.props, { title: 'あ'.repeat(81), series: [series('a', 1)] }],
+    ['unit 0 文字', lineKind.props, { title: 't', unit: '', series: [series('a', 1)] }],
+    ['Bar の unit 0 文字', barKind.props, { title: 't', unit: '', bars: [{ label: 'a', value: 1 }] }],
+    ['Stat の unit 0 文字', statKind.props, { label: 'a', value: 1, unit: '' }],
     ['unit 17 文字', lineKind.props, { title: 't', unit: 'u'.repeat(17), series: [series('a', 1)] }],
     ['系列名 0 文字', lineKind.props, { title: 't', series: [series('', 1)] }],
     ['系列名 41 文字', lineKind.props, { title: 't', series: [series('a'.repeat(41), 1)] }],

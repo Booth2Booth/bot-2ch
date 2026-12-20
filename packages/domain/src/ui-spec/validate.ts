@@ -4,7 +4,7 @@ import type { z } from 'zod';
 
 import { ValidationError, type ValidationIssue } from '../errors';
 import type { UIKind } from './define-ui-kind';
-import { findUIFences } from './fences';
+import { findUIFences, type UIFenceBlock } from './fences';
 import { UI_KIND_BY_TYPE } from './ui-kinds';
 import { UI_LIMITS, uiSpecShapeSchema, type UIElement, type UISpec } from './ui-spec';
 
@@ -47,26 +47,27 @@ const objectProps = (element: UIElement): UIElement => ({
   props: typeof element.props === 'object' ? element.props : {},
 });
 
+// The elements have no prototype, so a root or child named `constructor` is not found by validateSpec's lookups.
+// The cast is safe: UISpec has the same shape as json-render's Spec, whose element type is wider.
+const toJSONRenderSpec = (spec: UISpec): Spec => ({ ...spec, elements: Object.setPrototypeOf(mapValues(spec.elements, objectProps), null) }) as Spec;
+
 // validateSpec throws on a primitive props; the kind's schema reports that one.
 // Every issue it returns rejects the spec: its only warning is an unreachable (orphaned) element.
 const structureIssues = (spec: UISpec): readonly ValidationIssue[] =>
-  // The elements have no prototype, so a root or child named `constructor` is not found by validateSpec's lookups.
-  // The cast is safe: UISpec has the same shape as json-render's Spec, whose element type is wider.
-  validateSpec({ ...spec, elements: Object.setPrototypeOf(mapValues(spec.elements, objectProps), null) } as Spec, { checkOrphans: true }).issues.map(({ code, elementKey, message }) =>
-    issue(SPEC_ISSUE_PATH[code](elementKey), message),
-  );
+  validateSpec(toJSONRenderSpec(spec), { checkOrphans: true }).issues.map(({ code, elementKey, message }) => issue(SPEC_ISSUE_PATH[code](elementKey), message));
 
 const childIDs = (element: UIElement): readonly string[] => element.children ?? [];
 const ELEMENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const max = UI_LIMITS.elementsPerSpec;
+const { elementsPerSpec, childrenPerElement } = UI_LIMITS;
 
 // Runs before anything else, so a huge spec costs no more than counting its keys and its children arrays.
 const sizeIssues = (spec: UISpec): readonly ValidationIssue[] => {
-  if (Object.keys(spec.elements).length > max) return [issue('elements', `at most ${max} elements per spec`)];
-  if (!Object.keys(spec.elements).every((key) => ELEMENT_ID.test(key))) return [issue('elements', 'element ids must match [A-Za-z0-9_-]{1,64}')];
+  const keys = Object.keys(spec.elements);
+  if (keys.length > elementsPerSpec) return [issue('elements', `at most ${elementsPerSpec} elements per spec`)];
+  if (!keys.every((key) => ELEMENT_ID.test(key))) return [issue('elements', 'element ids must match [A-Za-z0-9_-]{1,64}')];
   return Object.entries(spec.elements)
-    .filter(([, element]) => childIDs(element).length > max)
-    .map(([key]) => issue(`${atElement(key)}.children`, `at most ${max} children per element`));
+    .filter(([, element]) => childIDs(element).length > childrenPerElement)
+    .map(([key]) => issue(`${atElement(key)}.children`, `at most ${childrenPerElement} children per element`));
 };
 
 const referencedIDs = (spec: UISpec): readonly string[] => Object.values(spec.elements).flatMap(childIDs);
@@ -86,7 +87,7 @@ const treeIssues = (spec: UISpec): readonly ValidationIssue[] => {
 
 const childrenIssues = (key: string, element: UIElement, kind: UIKind<string, z.ZodType>): readonly ValidationIssue[] => {
   const path = `${atElement(key)}.children`;
-  const count = element.children?.length ?? 0;
+  const count = childIDs(element).length;
   if (!kind.acceptsChildren) return count === 0 ? [] : [issue(path, `${kind.type} does not take children`)];
   return count >= 1 ? [] : [issue(path, `${kind.type} needs at least 1 child`)];
 };
@@ -107,7 +108,7 @@ const parseElement = (key: string, element: UIElement): Result<ParsedElement, re
   const parsed = kind.props.safeParse(element.props);
   const children = childrenIssues(key, element, kind);
   if (!parsed.success) return err([...zodIssues(key, parsed.error), ...children]);
-  return children.length > 0 ? err(children) : ok({ key, element: { ...element, props: parsed.data }, textChars: kind.textChars(parsed.data) });
+  return children.length > 0 ? err(children) : ok({ key, element: { ...element, props: parsed.data }, textChars: Array.from(kind.markdownOf(parsed.data)).length });
 };
 
 const textIssues = (elements: readonly ParsedElement[]): readonly ValidationIssue[] => {
@@ -142,12 +143,19 @@ export const parseUISpec = (source: string): Result<UISpec, readonly ValidationI
 
 const prefixIssues = (index: number, issues: readonly ValidationIssue[]): readonly ValidationIssue[] => issues.map(({ path, message }) => issue(joinPath(`body.ui[${index}]`, path), message));
 
-export const checkUIFences = (markdown: string): Result<readonly UISpec[], ValidationError> => {
+/** A top-level ui fence and the spec it holds, as parseUISpec read it. */
+export type CheckedUIFence = { readonly block: UIFenceBlock; readonly spec: UISpec };
+
+export const checkUIFences = (markdown: string): Result<readonly CheckedUIFence[], ValidationError> => {
   // One fence past the cap is enough to reject, so a body of many fences is not scanned to the end.
   const blocks = findUIFences(markdown, { limit: UI_LIMITS.fencesPerPost + 1 });
   if (blocks.length > UI_LIMITS.fencesPerPost) {
     return err(new ValidationError([issue('body.ui', `at most ${UI_LIMITS.fencesPerPost} ui fences per post`)]));
   }
-  const results = blocks.map(({ source }, index) => parseUISpec(source).mapErr((issues) => prefixIssues(index, issues)));
+  const results = blocks.map((block, index) =>
+    parseUISpec(block.source)
+      .map((spec): CheckedUIFence => ({ block, spec }))
+      .mapErr((issues) => prefixIssues(index, issues)),
+  );
   return Result.combineWithAllErrors(results).mapErr((failed) => new ValidationError(failed.flat()));
 };

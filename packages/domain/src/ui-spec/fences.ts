@@ -5,16 +5,41 @@ export type UIFenceBlock = { readonly start: number; readonly end: number; reado
 /** `start` / `next` are UTF-16 indexes; `points` is the code-point index of `start`. */
 type Line = { readonly text: string; readonly start: number; readonly next: number; readonly points: number };
 type OpenFence = { readonly marker: string; readonly isUI: boolean; readonly line: Line };
-type Scan = { readonly open: OpenFence | undefined; readonly listOffset: number; readonly afterText: boolean };
+/** `html` is the line that ends the HTML block the scan is in; `afterText` is whether a paragraph can continue on the next line. */
+type Scan = { readonly open: OpenFence | undefined; readonly html: RegExp | undefined; readonly listOffset: number; readonly afterText: boolean };
 type Step = { readonly scan: Scan; readonly block: UIFenceBlock | undefined };
 
 const LINE = /([^\r\n]*)(\r\n|\n|\r)?/g;
 const OPENING = /^ {0,3}(`{3,}|~{3,})(.*)/;
 const CLOSING = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 // A list whose content starts at column 4 or later cannot hold a fence indented 0-3, so only these markers matter.
-const LIST_ITEM = /^( {0,3})([-*+]|\d[.)])(?:([ \t]+)(?=\S)|[ \t]*$)/;
+const LIST_ITEM = /^( {0,3})([-*+]|\d[.)])(?:([ \t]+)(?=[^ \t])|[ \t]*$)/;
 const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const TRAILING_BREAK = /(\r\n|\n|\r)$/;
+// CommonMark whitespace in these places is only spaces and tabs (a no-break space is text).
+const EDGE_SPACE = /^[ \t]+|[ \t]+$/g;
+const NOT_SPACE = /[^ \t]/;
+const BLANK = /^[ \t]*$/;
+const TAB_STOP = 4;
+const BLOCK_QUOTE = /^ {0,3}>/;
+const BLOCK_QUOTE_MARKER = /^ {0,3}> ?/;
+const INDENTED_CODE = 4;
+const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+const SETEXT_UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
+// HTML block starts 1-6 with the line that ends each (micromark's htmlRawNames / htmlBlockNames).
+const HTML_BLOCK_NAMES =
+  'address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul';
+const HTML_BLOCKS: readonly (readonly [start: RegExp, end: RegExp])[] = [
+  [/^ {0,3}<(?:pre|script|style|textarea)(?:[ \t>]|$)/i, /<\/(?:pre|script|style|textarea)>/i],
+  [/^ {0,3}<!--/, /-->/],
+  [/^ {0,3}<\?/, /\?>/],
+  [/^ {0,3}<![A-Za-z]/, />/],
+  [/^ {0,3}<!\[CDATA\[/, /\]\]>/],
+  [new RegExp(`^ {0,3}</?(?:${HTML_BLOCK_NAMES})(?:[ \\t>]|/>|$)`, 'i'), BLANK],
+];
+// The 7th start: one complete open or closing tag alone on the line. It cannot interrupt a paragraph.
+const ATTRIBUTE = String.raw`[ \t]+[A-Za-z_:][\w.:-]*(?:[ \t]*=[ \t]*(?:[^ \t"'=<>${'`'}]+|'[^']*'|"[^"]*"))?`;
+const HTML_TAG_LINE = new RegExp(String.raw`^ {0,3}(?:<[A-Za-z][A-Za-z0-9-]*(?:${ATTRIBUTE})*[ \t]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t]*>)[ \t]*$`);
 
 const codePointLength = (text: string): number => Array.from(text).length;
 
@@ -37,7 +62,7 @@ const openingOf = (text: string): Omit<OpenFence, 'line'> | undefined => {
   const found = OPENING.exec(text);
   if (found === null) return undefined;
   const marker = found[1] ?? '';
-  const info = (found[2] ?? '').trim();
+  const info = (found[2] ?? '').replace(EDGE_SPACE, '');
   if (marker[0] === '`' && info.includes('`')) return undefined;
   return { marker, isUI: decodeInfoString(info) === 'ui' };
 };
@@ -47,17 +72,36 @@ const closesFence = (text: string, open: OpenFence): boolean => {
   return run !== undefined && run[0] === open.marker[0] && run.length >= open.marker.length;
 };
 
+/** The column that spaces and tabs starting at `column` reach (a tab moves to the next multiple of four). */
+const columnAfter = (space: string, column: number): number => Array.from(space).reduce((at, char) => (char === '\t' ? at + TAB_STOP - (at % TAB_STOP) : at + 1), column);
+
 /** Column where the content of a list item starting on this line begins. */
 const listContentOffset = (text: string): number | undefined => {
   const found = LIST_ITEM.exec(text);
   if (found === null || THEMATIC_BREAK.test(text)) return undefined;
   const [, indent = '', marker = '', gap = ''] = found;
-  const gapWidth = gap.length === 0 || gap.length > 4 ? 1 : gap.length;
-  return indent.length + marker.length + gapWidth;
+  const markerEnd = indent.length + marker.length;
+  const gapWidth = columnAfter(gap, markerEnd) - markerEnd;
+  return markerEnd + (gapWidth === 0 || gapWidth > TAB_STOP ? 1 : gapWidth);
 };
 
-const indentOf = (text: string): number => text.length - text.trimStart().length;
-const isBlank = (text: string): boolean => text.trim() === '';
+// Only called on lines that are not blank, so a character other than a space or a tab is always found.
+const indentOf = (text: string): number => columnAfter(text.slice(0, text.search(NOT_SPACE)), 0);
+const isBlank = (text: string): boolean => BLANK.test(text);
+
+/** The line that ends the HTML block this line starts; after text, only the starts that interrupt a paragraph count. */
+const htmlBlockEnd = (text: string, afterText: boolean): RegExp | undefined => {
+  const found = HTML_BLOCKS.find(([start]) => start.test(text))?.[1];
+  if (found !== undefined || afterText) return found;
+  return HTML_TAG_LINE.test(text) ? BLANK : undefined;
+};
+
+/** Whether a paragraph goes on after this line: not after a heading or a break. */
+const continuesText = (text: string, afterText: boolean): boolean => !ATX_HEADING.test(text) && !THEMATIC_BREAK.test(text) && !(afterText && SETEXT_UNDERLINE.test(text));
+
+/** A block that ends a paragraph, so the line cannot continue a list item lazily. */
+const interruptsParagraph = (text: string): boolean =>
+  listContentOffset(text) !== undefined || openingOf(text) !== undefined || THEMATIC_BREAK.test(text) || BLOCK_QUOTE.test(text) || ATX_HEADING.test(text) || htmlBlockEnd(text, true) !== undefined;
 
 const toBlock = (markdown: string, open: OpenFence, closing: Line): UIFenceBlock => ({
   start: open.line.points,
@@ -67,32 +111,52 @@ const toBlock = (markdown: string, open: OpenFence, closing: Line): UIFenceBlock
 
 const stepInFence = (markdown: string, scan: Scan, open: OpenFence, line: Line): Step => {
   if (!closesFence(line.text, open)) return { scan, block: undefined };
-  return { scan: { ...scan, open: undefined, listOffset: 0 }, block: open.isUI ? toBlock(markdown, open, line) : undefined };
+  return { scan: { ...scan, open: undefined, listOffset: 0, afterText: false }, block: open.isUI ? toBlock(markdown, open, line) : undefined };
 };
 
-const continuesList = (scan: Scan, text: string): boolean => {
-  if (scan.listOffset === 0) return false;
-  if (indentOf(text) >= scan.listOffset) return true;
-  return scan.afterText && listContentOffset(text) === undefined && openingOf(text) === undefined && !THEMATIC_BREAK.test(text);
+const insideList = (scan: Scan, text: string): boolean => scan.listOffset > 0 && indentOf(text) >= scan.listOffset;
+const lazyInList = (scan: Scan, text: string): boolean => scan.listOffset > 0 && scan.afterText && !interruptsParagraph(text);
+
+/** Whether a line in a list item leaves a paragraph open (a fence, heading, break or HTML block takes no lazy line). */
+const leavesParagraph = (content: string, afterText: boolean): boolean =>
+  !isBlank(content) && openingOf(content) === undefined && htmlBlockEnd(content, afterText) === undefined && continuesText(content, afterText);
+
+/** Whether a paragraph is open after a top-level text line: indented code and a quote's fence or heading leave none. */
+const topLevelText = (text: string, afterText: boolean): boolean => {
+  if (!afterText && indentOf(text) >= INDENTED_CODE) return false;
+  const quoted = BLOCK_QUOTE_MARKER.exec(text);
+  return quoted === null ? continuesText(text, afterText) : leavesParagraph(text.slice(quoted[0].length), false);
+};
+
+const stepInHTML = (scan: Scan, html: RegExp, text: string): Scan => (html.test(text) ? { ...scan, html: undefined, afterText: false } : scan);
+
+/** A top-level line that is no list: it opens a fence or an HTML block, or is text. */
+const stepTopLevel = (scan: Scan, line: Line): Scan => {
+  const opening = openingOf(line.text);
+  if (opening !== undefined) return { ...scan, open: { ...opening, line }, listOffset: 0 };
+  const html = htmlBlockEnd(line.text, scan.afterText);
+  if (html !== undefined) return stepInHTML({ ...scan, html, listOffset: 0 }, html, line.text);
+  return { ...scan, listOffset: 0, afterText: topLevelText(line.text, scan.afterText) };
 };
 
 const stepOutsideFence = (scan: Scan, line: Line): Scan => {
+  if (scan.html !== undefined) return stepInHTML(scan, scan.html, line.text);
   if (isBlank(line.text)) return { ...scan, afterText: false };
-  if (continuesList(scan, line.text)) return { ...scan, afterText: true };
+  if (insideList(scan, line.text)) return { ...scan, afterText: leavesParagraph(line.text, scan.afterText) };
+  if (lazyInList(scan, line.text)) return { ...scan, afterText: true };
   const item = listContentOffset(line.text);
-  if (item !== undefined) return { open: undefined, listOffset: item, afterText: true };
-  const opening = openingOf(line.text);
-  return { ...scan, open: opening === undefined ? undefined : { ...opening, line }, listOffset: 0 };
+  if (item !== undefined) return { ...scan, listOffset: item, afterText: leavesParagraph(line.text.replace(LIST_ITEM, ''), false) };
+  return stepTopLevel(scan, line);
 };
 
 const step = (markdown: string, scan: Scan, line: Line): Step => (scan.open === undefined ? { scan: stepOutsideFence(scan, line), block: undefined } : stepInFence(markdown, scan, scan.open, line));
 
 const unclosedBlock = (markdown: string, open: OpenFence | undefined, points: number): UIFenceBlock | undefined =>
-  open?.isUI === true ? { start: open.line.points, end: points, source: markdown.slice(open.line.next) } : undefined;
+  open?.isUI === true ? { start: open.line.points, end: points, source: markdown.slice(open.line.next).replace(TRAILING_BREAK, '') } : undefined;
 
 // LINE always ends with an empty match at the end of the text, so the last line's offset is the length in code points.
 const scanFences = function* (markdown: string): Generator<UIFenceBlock> {
-  let scan: Scan = { open: undefined, listOffset: 0, afterText: false };
+  let scan: Scan = { open: undefined, html: undefined, listOffset: 0, afterText: false };
   let points = 0;
   for (const line of linesOf(markdown)) {
     const next = step(markdown, scan, line);

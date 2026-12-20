@@ -272,8 +272,8 @@
     "where": "apps/web/src/server/services/attachment/fetcher.ts:79:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
   "1hvy6pnqkis": {
-    "reason": "equivalent (performance only): without the limit findUIFences scans the whole body, still in linear time, and returns a superset whose length is also > fencesPerPost, so checkUIFences rejects with the same error; the limit itself is pinned by the findUIFences limit tests in fences.test.ts",
-    "where": "packages/domain/src/ui-spec/validate.ts:147:41 { limit: UI_LIMITS.fencesPerPost + 1 } -> {}"
+    "reason": "equivalent (performance only): without the limit findUIFences scans the whole body, still in linear time, and returns a superset whose length is also > fencesPerPost, so checkUIFences rejects with the same error; the limit itself is pinned by the findUIFences limit tests in fences.test.ts. (Reported once as detected by a RuntimeError under load, then survived again: timing, not a kill.)",
+    "where": "packages/domain/src/ui-spec/validate.ts:151:41 { limit: UI_LIMITS.fencesPerPost + 1 } -> {}"
   },
   "1hwq11lt51e": {
     "reason": "equivalent: the dropped case label falls to the never-default, which returns its switched value, i.e. the same state the case returned",
@@ -922,10 +922,6 @@
   "4t95r7uvvz": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-sweep.ts:18:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
-  },
-  "551a39ajri": {
-    "reason": "equivalent: afterText is read only while listOffset > 0, and the initial listOffset is 0; every list start sets afterText",
-    "where": "packages/domain/src/ui-spec/fences.ts:95:65 false -> true"
   },
   "5c0xyydg6n": {
     "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",

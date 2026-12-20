@@ -21,6 +21,7 @@ describe('get_ui_catalog', () => {
     expect(payload.limits).toEqual({
       fences_per_post: 4,
       elements_per_spec: 20,
+      children_per_element: 19,
       series_per_chart: 8,
       points_per_series: 500,
       bars_per_chart: 50,
@@ -28,7 +29,7 @@ describe('get_ui_catalog', () => {
       lanes_per_chart: 8,
       spans_per_lane: 500,
     });
-    expect(Object.keys(payload.limits as object)).toHaveLength(Object.keys(UI_LIMITS).length);
+    expect(payload.limits).toEqual(Object.fromEntries(Object.entries(UI_LIMITS).map(([name, value]) => [name.replace(/[A-Z]/g, (upper) => `_${upper.toLowerCase()}`), value])));
     expect(payload.examples).toEqual(Object.fromEntries(Object.values(UI_KIND_BY_TYPE).map((kind) => [kind.type, kind.example])));
   });
 });

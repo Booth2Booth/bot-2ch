@@ -3,6 +3,8 @@ import { z } from 'zod';
 export const UI_LIMITS = {
   fencesPerPost: 4,
   elementsPerSpec: 20,
+  // A child is another element of the same spec, so a parent has at most the other 19.
+  childrenPerElement: 19,
   seriesPerChart: 8,
   pointsPerSeries: 500,
   barsPerChart: 50,

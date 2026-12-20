@@ -1,4 +1,5 @@
 import { UI_FENCE_CASES } from '@bot-2ch/domain/ui-spec/fences.cases';
+import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
 import type { Code, Root, RootContent } from 'mdast';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
@@ -57,5 +58,15 @@ describe('remarkUIFence', () => {
       expect(countUIFences(parse(markdown))).toBe(rendered);
       expect(rendered).toBeLessThanOrEqual(fences);
     });
+  });
+});
+
+describe('the plain text of a fence', () => {
+  it('stays a paragraph when a summary reads like a link reference definition', () => {
+    const spec = { root: 't', elements: { t: { type: 'Text', props: { markdown: 'x]: https://example.com' } } } };
+    const tree = parse(toPlainText(`\`\`\`ui\n${JSON.stringify(spec)}\n\`\`\``));
+
+    expect(tree.children.map((node) => node.type)).toEqual(['paragraph']);
+    expect(tree.children[0]).toMatchObject({ children: [{ type: 'text', value: '[ui: x]: ' }, { type: 'link' }, { type: 'text', value: ']' }] });
   });
 });
