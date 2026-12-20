@@ -1,11 +1,12 @@
 import { MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { ToggleButton } from 'react-aria-components';
+import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Button, Dialog, DialogTrigger, Heading, Popover, ToggleButton, Tooltip, TooltipTrigger } from 'react-aria-components';
 import { useApiClient } from '../../api/api-context';
 import { fetchPushKey, registerPush, unregisterPush } from '../../api/client';
 import { browserPushDeps } from '../browser';
 import type { PushPlatform } from '../browser';
 import type { FailedReason, PushState } from '../machine';
+import { AddToHomeIcon, AppIcon, BellIcon, type BellLook, NextIcon, ShareIcon, WarningIcon } from '../notify-icons';
 import { createPushDriver } from '../run';
 import type { PushDeps } from '../run';
 import * as styles from './styles.css';
@@ -27,40 +28,137 @@ const pressedOf = (state: PushState): boolean => state.kind === 'on' || state.ki
 /** While busy the button stays focusable (aria-disabled, not isDisabled); the machine itself ignores presses then. */
 const busy = (state: PushState): boolean => state.kind === 'subscribing' || state.kind === 'unsubscribing';
 
-const Note = ({ children }: { readonly children: string }) => <p className={styles.note}>{children}</p>;
+/** A failure, or the iPhone's install steps, is something the reader has not seen yet: the bell carries a dot. */
+const needsAttention = (state: PushState): boolean => state.kind === 'failed' || state.kind === 'needsInstall';
+
+const bellLook = (state: PushState): BellLook => {
+  if (state.kind === 'denied') return 'blocked';
+  return pressedOf(state) ? 'on' : 'off';
+};
+
+const BELL_STATE: Record<BellLook, string> = { on: 'オン', off: 'オフ', blocked: 'ブロック中' };
+
+const bellLabel = (state: PushState): string => `通知: ${BELL_STATE[bellLook(state)]}${needsAttention(state) ? '（要確認）' : ''}`;
+
+type OpenHint = { readonly label: string | null; readonly choose: (label: string | null) => void };
+
+/** The popover shows one hint's tooltip at a time: a tap on another icon moves it there (taps do not blur). */
+const OpenHintContext = createContext<OpenHint>({ label: null, choose: () => undefined });
+
+const OneHintAtATime = ({ children }: { readonly children: ReactNode }) => {
+  const [label, choose] = useState<string | null>(null);
+  const value = useMemo(() => ({ label, choose }), [label]);
+  return <OpenHintContext value={value}>{children}</OpenHintContext>;
+};
+
+type IconHintProps = { readonly label: string; readonly isWarning?: boolean; readonly takesLostFocus?: boolean; readonly children: ReactNode };
+
+/**
+ * An icon that says what it means by its name and a tooltip. A press opens the tooltip too, since a phone
+ * has no hover and a tap does not count as the keyboard focus that opens one.
+ */
+const IconHint = ({ label, isWarning = false, takesLostFocus = false, children }: IconHintProps) => {
+  const openHint = use(OpenHintContext);
+  const isOpen = openHint.label === label;
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // USEEFFECT_JUSTIFICATION: imperative DOM focus, for when the control that had it was replaced by this icon
+    if (takesLostFocus && document.activeElement === document.body) buttonRef.current?.focus();
+  }, [takesLostFocus]);
+  const { choose } = openHint;
+  const open = useCallback(() => choose(label), [choose, label]);
+  const handleOpenChange = useCallback(
+    (next: boolean) => {
+      if (next) choose(label);
+      else if (isOpen) choose(null);
+    },
+    [choose, label, isOpen],
+  );
+  return (
+    <TooltipTrigger isOpen={isOpen} onOpenChange={handleOpenChange} delay={300} closeDelay={0} shouldCloseOnPress={false}>
+      <Button className={styles.hint} aria-label={label} data-warning={isWarning ? '' : undefined} ref={buttonRef} onPress={open}>
+        {children}
+      </Button>
+      <Tooltip className={styles.tooltip} placement="bottom" offset={6}>
+        {label}
+      </Tooltip>
+    </TooltipTrigger>
+  );
+};
 
 const ToggleView = ({ state, onPress }: { readonly state: PushState; readonly onPress: () => void }) => (
   <div className={styles.root} aria-busy={busy(state)}>
     <ToggleButton className={styles.toggle} isSelected={pressedOf(state)} aria-disabled={busy(state) || undefined} onChange={onPress}>
-      {LABEL}
+      <BellIcon look={pressedOf(state) ? 'on' : 'off'} />
+      <span className={styles.srOnly}>{LABEL}</span>
     </ToggleButton>
-    <output className={styles.note}>{state.kind === 'failed' ? FAILURE_TEXT[state.reason] : ''}</output>
+    {state.kind === 'failed' ? (
+      <IconHint label={FAILURE_TEXT[state.reason]} isWarning>
+        <WarningIcon />
+      </IconHint>
+    ) : null}
+    <output className={styles.srOnly}>{state.kind === 'failed' ? FAILURE_TEXT[state.reason] : ''}</output>
   </div>
 );
 
-const INSTALL_STEPS = ['Safari の「共有」ボタンを押す', '「ホーム画面に追加」を選ぶ', 'ホーム画面に追加した bot-2ch を開き、このボタンを押す'] as const;
+const INSTALL_STEPS = [
+  { label: 'Safari の「共有」ボタンを押す', icon: <ShareIcon /> },
+  { label: '「ホーム画面に追加」を選ぶ', icon: <AddToHomeIcon /> },
+  { label: 'ホーム画面に追加した bot-2ch を開き、このボタンを押す', icon: <AppIcon /> },
+] as const;
 
-/** iOS / iPadOS offer Web Push only to a home-screen app, so the steps to install it sit behind the note. */
+const LAST_STEP = INSTALL_STEPS.length - 1;
+
+/** iOS / iPadOS offer Web Push only to a home-screen app: the way there, one icon per step. */
 const InstallSteps = () => (
-  <details className={styles.install}>
-    <summary className={styles.note}>ホーム画面に追加すると通知を受け取れます</summary>
-    <ol className={styles.steps}>
-      {INSTALL_STEPS.map((step) => (
-        <li key={step}>{step}</li>
-      ))}
-    </ol>
-  </details>
+  <ol className={styles.steps} aria-label="ホーム画面に追加すると通知を受け取れます">
+    {INSTALL_STEPS.map((step, index) => (
+      <li key={step.label} className={styles.step}>
+        <IconHint label={step.label}>{step.icon}</IconHint>
+        {index < LAST_STEP ? <NextIcon /> : null}
+      </li>
+    ))}
+  </ol>
 );
 
 const DENIED = '通知はブラウザの設定で止められています';
 
+const Panel = ({ state, onPress }: { readonly state: PushState; readonly onPress: () => void }) => {
+  if (state.kind === 'needsInstall') return <InstallSteps />;
+  if (state.kind === 'denied') {
+    // It replaces the toggle that had focus when the prompt was refused, so it takes the focus over.
+    return (
+      <IconHint label={DENIED} takesLostFocus>
+        <BellIcon look="blocked" />
+      </IconHint>
+    );
+  }
+  return <ToggleView state={state} onPress={onPress} />;
+};
+
 const HIDDEN: ReadonlySet<PushState['kind']> = new Set(['idle', 'checking', 'unsupported']);
 
+/** One trigger for every visible state, so the popover stays open while the state moves (off, subscribing, on). */
 const View = ({ state, onPress }: { readonly state: PushState; readonly onPress: () => void }) => {
   if (HIDDEN.has(state.kind)) return null;
-  if (state.kind === 'needsInstall') return <InstallSteps />;
-  if (state.kind === 'denied') return <Note>{DENIED}</Note>;
-  return <ToggleView state={state} onPress={onPress} />;
+  return (
+    <DialogTrigger>
+      <Button className={styles.bell} aria-label={bellLabel(state)} data-look={bellLook(state)}>
+        <BellIcon look={bellLook(state)} />
+        <span className={styles.dot} data-attention={needsAttention(state) ? '' : undefined} />
+      </Button>
+      <Popover className={styles.popover} placement="bottom end" offset={6}>
+        <Dialog className={styles.dialog}>
+          <Heading className={styles.heading} slot="title">
+            通知
+          </Heading>
+          <OneHintAtATime>
+            <Panel state={state} onPress={onPress} />
+          </OneHintAtATime>
+        </Dialog>
+      </Popover>
+    </DialogTrigger>
+  );
 };
 
 /** This browser's Web Push setting (design §9): an exception to the read-only UI, like the admin board delete. */
