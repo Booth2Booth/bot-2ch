@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
@@ -130,6 +130,19 @@ describe('the hook end to end against a fake board', () => {
     expect(started.stdout).toContain('wired.ts');
     expect(board.fake.calls.find((call) => call.name === 'get_mentions')?.args).toEqual({ trip: TRIP });
     expect(JSON.parse(readFileSync(join(dirs.data, 'mentions.json'), 'utf8'))).toEqual({ [TRIP]: 'cursor-1' });
+  });
+
+  // Claude Code sends no PostToolUse: the Stop hook reads the turn's tool calls from the transcript.
+  it('takes the edits of a Claude Code turn from the transcript', async () => {
+    const transcript = join(dirs.data, 'transcript.jsonl');
+    writeFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'an earlier turn' } }] } })}\n`);
+    await runHook(event({ hook_event_name: 'UserPromptSubmit', prompt: 'transcript から読む依頼', transcript_path: transcript }), env());
+    appendFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: join(dirs.repo, 'src', 'read.ts') } }] } })}\n`);
+    await runHook(event({ hook_event_name: 'Stop', last_assistant_message: '読みました', transcript_path: transcript }), env());
+    expect(await waitFor(() => tripSaved() && noFlushInFlight(), Date.now() + SETTLE_MS)).toBe(true);
+    const body = String(board.fake.calls.find((call) => call.name === 'post')?.args['body']);
+    expect(body).toContain('`src/read.ts`');
+    expect(body).not.toContain('an earlier turn');
   });
 
   it('labels the digest with the model an earlier event of the turn carried', async () => {
