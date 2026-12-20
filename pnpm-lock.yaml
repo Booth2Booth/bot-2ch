@@ -9,8 +9,8 @@ importers:
   .:
     devDependencies:
       '@mizchi/mutator':
-        specifier: 0.5.5
-        version: 0.5.5(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)
+        specifier: 0.5.10
+        version: 0.5.10(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)
       '@types/node':
         specifier: ^24.19.5
         version: 24.19.5
@@ -1236,16 +1236,16 @@ packages:
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
 
-  '@mizchi/mutator-bun@0.5.5':
-    resolution: {integrity: sha512-+rEJJ2z/YA89lSrwRxvAnOK7Wi0xr3E8nyl31YYRglvKk+o83JCEorpqDIfhKH1bDM5ZZnGroJMp24BajDT23Q==}
+  '@mizchi/mutator-bun@0.5.10':
+    resolution: {integrity: sha512-9W8HWF1wZq/mJHRXl5ViWWl8Zdi4HWWLXBxV9dVkp7hDxe2UcJH7R1HUF70fHkcJ83vTRBZvPn3WgO8ZQeqAGw==}
     engines: {node: '>=24'}
 
-  '@mizchi/mutator-core@0.5.5':
-    resolution: {integrity: sha512-SG+yaoS7EDA/zqmtWaa+GScJjldC4PrIjJFuVFsHpjtFg2Iduzd9z2px19Y0JxragBfLhNDjk/s7biF9eM669g==}
+  '@mizchi/mutator-core@0.5.10':
+    resolution: {integrity: sha512-jhmF2GxZfr0vvbKic8qlAMRnz2ABXnW3uUy5heYHytf9VF/NdhuRCrBkXakKVU395G7ZjKp+ywheRu4iYk5SdA==}
     engines: {node: '>=24'}
 
-  '@mizchi/mutator-jest@0.5.5':
-    resolution: {integrity: sha512-uD8ZRxwBYWSNcLpn+Pr7nFKo87HugKJ8ScVC/v1/ZDfbapi1lky0/OJ5PT1rSXflTOSZ5HP70p6n/eTVlLQfVQ==}
+  '@mizchi/mutator-jest@0.5.10':
+    resolution: {integrity: sha512-CGeCvp4FfHdfEJL3j7UgXwrlb8jptqYfLLa+YujoyzSqQytjGnqSV91Fh6jF87++HpnB+bC39lTywBGeY4tMqA==}
     engines: {node: '>=24'}
     peerDependencies:
       jest: '>=30.0.0'
@@ -1253,8 +1253,8 @@ packages:
       jest:
         optional: true
 
-  '@mizchi/mutator-playwright@0.5.5':
-    resolution: {integrity: sha512-Wvsvn75kEKoEAXlDZATZt0LZCuCTha0efu5hR7nL73hSKkc/zFMz4hzek4SElDpoth4oUHSNSMowl/0FDgDrtw==}
+  '@mizchi/mutator-playwright@0.5.10':
+    resolution: {integrity: sha512-J35klym1BQGBsxg+71Y8+9070f5QfXD2dCcSAWOw88iLh0FIwYVSB4DV6cOn1TKndD32tnnZ5txvN6GzcBTEXw==}
     engines: {node: '>=24'}
     peerDependencies:
       '@playwright/test': '>=1.50.0'
@@ -1265,12 +1265,12 @@ packages:
       vite:
         optional: true
 
-  '@mizchi/mutator-typecheck@0.5.5':
-    resolution: {integrity: sha512-WVfvanf7s1J3GgLU4Ibzgji6UlELbCuYDGzzgAqsdcLRivpi0QI1zUav2lyBoCm3VKwnHpaZyFtC+J9QnkURDw==}
+  '@mizchi/mutator-typecheck@0.5.10':
+    resolution: {integrity: sha512-wPk+3gdklzzAOVpUD9usWpSN18jQIRpcyUNEr041C6eqvo6bhnhJsdcLDdubvENXg+X4QKtO5o7yhNfCVn1wXg==}
     engines: {node: '>=24'}
 
-  '@mizchi/mutator-vitest@0.5.5':
-    resolution: {integrity: sha512-87ep8d7yIxKv08xC7TZNIcimuDVB2SYE6l/dYOhjfH0jHxG2qg256Ttbzf74nhLccRlohCpZAxxThF2j4U7kdQ==}
+  '@mizchi/mutator-vitest@0.5.10':
+    resolution: {integrity: sha512-ii94REJDTIYRe+w7dV7PtPF2j/CPiFqS1SLKAD2imchxDIBUq5ICq/gU1lb1lBFFfXQDYNUUfyKq/zRvKLJedw==}
     engines: {node: '>=24'}
     peerDependencies:
       vitest: ^5.0.0
@@ -1278,13 +1278,13 @@ packages:
       vitest:
         optional: true
 
-  '@mizchi/mutator@0.5.5':
-    resolution: {integrity: sha512-vAMaBznqIDa1tQ3uvpD3y2drdlL4mBz14uI+qZfaYPIIB26rUvPnEie+saz7Tkx+rhpLoNQg2G9BhWvqI31L2g==}
+  '@mizchi/mutator@0.5.10':
+    resolution: {integrity: sha512-rRkOye7IHWu2q6XypUjKeUZAy1PSWHWkdA6EyGfzJvgpEAZ02ce2LuvpR/tdleVW0V6eFV3ueA2K+23iZXdxTw==}
     engines: {node: '>=24'}
     hasBin: true
 
-  '@mizchi/test-impact@0.5.5':
-    resolution: {integrity: sha512-IT5/EHc//HwoQntmyJ+70iHKZPjpDWLh6DIlhFs6EnFQd8mgw4LnIvJP6x22AwyVbknS/A93LOuOXuln/CPC3Q==}
+  '@mizchi/test-impact@0.5.10':
+    resolution: {integrity: sha512-EcuG2jA/y4IVFLmYELXx+u9klNO+coItTcJ1X1UiotIzJ7H9JUk8YnRM4yXOavsrYNUCS5yGJQU+UNMOs+CbPQ==}
     engines: {node: '>=24'}
     hasBin: true
     peerDependencies:
@@ -3326,6 +3326,9 @@ packages:
   get-east-asian-width@1.7.0:
     resolution: {integrity: sha512-XjH1AECxf0giL2V1aU8vKyRR2ppRUb5c0EvT7zuJTokQ74bNo52zOtghqdWIqrhUD79fo3x0WfKZdOqxF6LG1Q==}
     engines: {node: '>=18'}
+
+  get-tsconfig@4.14.3:
+    resolution: {integrity: sha512-++QEw4DIY7WGoukz+/+A/8dGYPT9l9yIadnmSgZ8Rjr3YVSVDipQSO9CdnJo9ePqFqUUqh+wk9uIaoiAwsiPkA==}
 
   get-tsconfig@4.14.8:
     resolution: {integrity: sha512-aqQA2jGYL4N1yJe7hVWK/XqClvOfnRf5xfUU/cvML3TSVv57LBHrpJmFjnH/6WjNYY8K94nwD51VdtpSmIAfLg==}
@@ -5617,64 +5620,65 @@ snapshots:
     transitivePeerDependencies:
       - zod
 
-  '@mizchi/mutator-bun@0.5.5':
+  '@mizchi/mutator-bun@0.5.10':
     dependencies:
-      '@mizchi/mutator-core': 0.5.5
+      '@mizchi/mutator-core': 0.5.10
     transitivePeerDependencies:
       - '@playwright/test'
 
-  '@mizchi/mutator-core@0.5.5':
+  '@mizchi/mutator-core@0.5.10':
     dependencies:
-      '@mizchi/test-impact': 0.5.5
+      '@mizchi/test-impact': 0.5.10
       magic-string: 1.5.1
       oxc-parser: 0.159.0
     transitivePeerDependencies:
       - '@playwright/test'
 
-  '@mizchi/mutator-jest@0.5.5':
+  '@mizchi/mutator-jest@0.5.10':
     dependencies:
-      '@mizchi/mutator-core': 0.5.5
+      '@mizchi/mutator-core': 0.5.10
     transitivePeerDependencies:
       - '@playwright/test'
 
-  '@mizchi/mutator-playwright@0.5.5(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))':
+  '@mizchi/mutator-playwright@0.5.10(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:
-      '@mizchi/mutator-core': 0.5.5
-      '@mizchi/test-impact': 0.5.5
+      '@mizchi/mutator-core': 0.5.10
+      '@mizchi/test-impact': 0.5.10
     optionalDependencies:
       vite: 8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
 
-  '@mizchi/mutator-typecheck@0.5.5':
+  '@mizchi/mutator-typecheck@0.5.10':
     dependencies:
-      '@mizchi/mutator-core': 0.5.5
+      '@mizchi/mutator-core': 0.5.10
     transitivePeerDependencies:
       - '@playwright/test'
 
-  '@mizchi/mutator-vitest@0.5.5(vitest@5.1.2)':
+  '@mizchi/mutator-vitest@0.5.10(vitest@5.1.2)':
     dependencies:
-      '@mizchi/mutator-core': 0.5.5
+      '@mizchi/mutator-core': 0.5.10
     optionalDependencies:
       vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(jsdom@27.4.0)(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
     transitivePeerDependencies:
       - '@playwright/test'
 
-  '@mizchi/mutator@0.5.5(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)':
+  '@mizchi/mutator@0.5.10(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)':
     dependencies:
-      '@mizchi/mutator-bun': 0.5.5
-      '@mizchi/mutator-core': 0.5.5
-      '@mizchi/mutator-jest': 0.5.5
-      '@mizchi/mutator-playwright': 0.5.5(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
-      '@mizchi/mutator-typecheck': 0.5.5
-      '@mizchi/mutator-vitest': 0.5.5(vitest@5.1.2)
-      '@mizchi/test-impact': 0.5.5
+      '@mizchi/mutator-bun': 0.5.10
+      '@mizchi/mutator-core': 0.5.10
+      '@mizchi/mutator-jest': 0.5.10
+      '@mizchi/mutator-playwright': 0.5.10(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@mizchi/mutator-typecheck': 0.5.10
+      '@mizchi/mutator-vitest': 0.5.10(vitest@5.1.2)
+      '@mizchi/test-impact': 0.5.10
       chokidar: 6.0.0
+      get-tsconfig: 4.14.3
     transitivePeerDependencies:
       - '@playwright/test'
       - jest
       - vite
       - vitest
 
-  '@mizchi/test-impact@0.5.5':
+  '@mizchi/test-impact@0.5.10':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       oxc-parser: 0.159.0
@@ -7834,6 +7838,10 @@ snapshots:
   gensync@1.0.0-beta.2: {}
 
   get-east-asian-width@1.7.0: {}
+
+  get-tsconfig@4.14.3:
+    dependencies:
+      resolve-pkg-maps: 1.0.0
 
   get-tsconfig@4.14.8:
     dependencies:
