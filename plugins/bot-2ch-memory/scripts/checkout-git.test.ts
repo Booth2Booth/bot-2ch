@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +7,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readCheckout, readView } from './checkout-git.ts';
 import { isVisible, type Checkout, type View } from './checkout.ts';
+
+// A spy that still runs the real execFile, so a test can tell no git was started at all.
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, execFile: vi.fn<typeof actual.execFile>(actual.execFile) };
+});
 
 /** Generous deadline for cases that are not about the deadline (issue #23). */
 const SLOW_GIT_MS = 15_000;
@@ -87,10 +93,10 @@ describe('readCheckout', () => {
 
   it('has no checkout when no time is left, and runs no git', async () => {
     const { root } = repo();
-    const calls = loggingGit();
+    vi.mocked(execFile).mockClear();
     expect(await readCheckout(root, 0)).toBeNull();
     expect(await readCheckout(root, -5)).toBeNull();
-    expect(calls()).toEqual([]);
+    expect(execFile).not.toHaveBeenCalled();
   });
 
   it('has no checkout once the shared deadline has passed', async () => {
@@ -203,10 +209,10 @@ describe('readView', () => {
 
   it('shows everything without asking git when no time is left', async () => {
     const { root, first } = repo();
-    const calls = loggingGit();
+    vi.mocked(execFile).mockClear();
     expect(await readView(root, [on('main', first)], 0)).toEqual({ kind: 'all' });
     expect(await readView(root, [on('main', first)], -5)).toEqual({ kind: 'all' });
-    expect(calls()).toEqual([]);
+    expect(execFile).not.toHaveBeenCalled();
   });
 
   it('shows everything when git is not there', async () => {
