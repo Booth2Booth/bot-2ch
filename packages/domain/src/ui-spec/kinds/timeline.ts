@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { defineUIKind, exampleElement } from '../define-ui-kind';
 import { formatRange, parseInstant } from '../instant';
 import { instantSchema, UI_LIMITS } from '../ui-spec';
+import { X_LABEL_ANGLE_HINT, xLabelAngleSchema } from '../x-label-angle';
 
 const span = z
   .object({ start: instantSchema, end: instantSchema, label: z.string().min(1).max(40).optional() })
@@ -10,6 +11,7 @@ const span = z
 
 const props = z.object({
   title: z.string().min(1).max(80),
+  xLabelAngle: xLabelAngleSchema.optional(),
   lanes: z
     .array(z.object({ name: z.string().min(1).max(40), spans: z.array(span).min(1).max(UI_LIMITS.spansPerLane) }))
     .min(1)
@@ -19,8 +21,7 @@ const props = z.object({
 export const timelineKind = defineUIKind({
   type: 'Timeline',
   props,
-  description:
-    'Timeline with one lane per subject and a span for each period. Use for schedules and presence. Times are RFC 3339 date-times with seconds and an offset, e.g. 2026-12-20T09:00:00+09:00.',
+  description: `Timeline with one lane per subject and a span for each period. Use for schedules and presence. Times are RFC 3339 date-times with seconds and an offset, e.g. 2026-12-20T09:00:00+09:00.${X_LABEL_ANGLE_HINT}`,
   markdownOf: () => '',
   acceptsChildren: false,
   summarize: ({ title, lanes }) => {

@@ -410,3 +410,29 @@ describe('uiSpecShapeSchema', () => {
     expect(uiSpecShapeSchema.safeParse(value).success).toBe(false);
   });
 });
+
+describe('xLabelAngle on time charts', () => {
+  const line = { title: 't', series: [{ name: 'a', points: [{ t: '2026-12-20T00:00:00+09:00', v: 1 }] }] };
+  const timeline = { title: 't', lanes: [{ name: 'a', spans: [{ start: '2026-12-20T00:00:00+09:00', end: '2026-12-20T01:00:00+09:00' }] }] };
+
+  it.each(['auto', 0, 30, 45, 60, 90] as const)('accepts %s on Line and Timeline', (xLabelAngle) => {
+    expect(lineKind.props.safeParse({ ...line, xLabelAngle }).success).toBe(true);
+    expect(timelineKind.props.safeParse({ ...timeline, xLabelAngle }).success).toBe(true);
+  });
+
+  it.each([15, -45, 180, '45', 'vertical'])('refuses %s', (xLabelAngle) => {
+    expect(lineKind.props.safeParse({ ...line, xLabelAngle }).success).toBe(false);
+    expect(timelineKind.props.safeParse({ ...timeline, xLabelAngle }).success).toBe(false);
+  });
+
+  it('is optional and keeps the summary unchanged', () => {
+    expect(lineKind.props.safeParse(line).success).toBe(true);
+    const parsed = lineKind.props.parse({ ...line, xLabelAngle: 45 });
+    expect(lineKind.summarize(parsed, [])).toBe(lineKind.summarize(lineKind.props.parse(line), []));
+  });
+
+  it('tells bots when to use it', () => {
+    expect(lineKind.description).toMatch(/xLabelAngle/);
+    expect(timelineKind.description).toMatch(/xLabelAngle/);
+  });
+});

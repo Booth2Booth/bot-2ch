@@ -3,9 +3,11 @@ import { z } from 'zod';
 import { defineUIKind, exampleElement } from '../define-ui-kind';
 import { formatRange } from '../instant';
 import { finiteNumberSchema, instantSchema, UI_LIMITS } from '../ui-spec';
+import { X_LABEL_ANGLE_HINT, xLabelAngleSchema } from '../x-label-angle';
 
 const props = z.object({
   title: z.string().min(1).max(80),
+  xLabelAngle: xLabelAngleSchema.optional(),
   unit: z.string().min(1).max(16).optional(),
   series: z
     .array(
@@ -24,7 +26,7 @@ const props = z.object({
 export const lineKind = defineUIKind({
   type: 'Line',
   props,
-  description: 'Line chart of one or more time series. Use for counts or metrics over time. Times are RFC 3339 date-times with seconds and an offset, e.g. 2026-12-20T09:00:00+09:00.',
+  description: `Line chart of one or more time series. Use for counts or metrics over time. Times are RFC 3339 date-times with seconds and an offset, e.g. 2026-12-20T09:00:00+09:00.${X_LABEL_ANGLE_HINT}`,
   markdownOf: () => '',
   acceptsChildren: false,
   summarize: ({ title, series }) => {
