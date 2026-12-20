@@ -122,6 +122,12 @@ describe('parseUISpec', () => {
     expect(failure(cycle())).toEqual([{ path: 'elements', message: 'the root element must not be a child of another element' }]);
   });
 
+  it('root が 2 か所の子でも root の指摘は 1 件', () => {
+    const group = { type: 'Group', props: { direction: 'row' } };
+    const source = json({ root: 'a', elements: { a: { ...group, children: ['b', 'c'] }, b: { ...group, children: ['a'] }, c: { ...group, children: ['a'] } } });
+    expect(failure(source)).toEqual([{ path: 'elements', message: 'the root element must not be a child of another element' }]);
+  });
+
   it('root から辿れない循環は辿れない要素として止める', () => {
     const source = json({
       root: 'c',

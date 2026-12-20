@@ -114,8 +114,10 @@ const checkSpec = (spec: UISpec): Result<UISpec, readonly ValidationIssue[]> => 
   if (oversized.length > 0) return err(oversized);
   const elements = Result.combineWithAllErrors(Object.entries(spec.elements).map(([key, element]) => parseElement(key, element).map((parsed) => [key, parsed] as const)));
   const issues = [...structureIssues(spec), ...treeIssues(spec), ...(elements.isErr() ? elements.error.flat() : [])];
-  if (issues.length > 0) return err(issues);
-  return elements.mapErr(() => issues).map((entries) => ({ root: spec.root, elements: Object.fromEntries(entries) }));
+  return elements.match(
+    (entries) => (issues.length > 0 ? err(issues) : ok({ root: spec.root, elements: Object.fromEntries(entries) })),
+    () => err(issues),
+  );
 };
 
 const parseShape = (json: unknown): Result<UISpec, readonly ValidationIssue[]> => {
