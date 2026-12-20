@@ -225,12 +225,12 @@ const tripOfFirstPost = async (threadID: string): Promise<string> => {
 
 /** hot_threads in both orders, and a cursor of one order refused by the other. */
 const checkHotTools = async (slug: string, threadID: string): Promise<void> => {
-  const hot = (await callTool('hot_threads', { window: '1h', board: slug }))['threads'] as readonly { thread_id: string; posts_in_window: number }[];
+  const hot = (await callTool('hot_threads', { window: '1h', sort: 'momentum', board: slug }))['threads'] as readonly { thread_id: string; posts_in_window: number }[];
   check(hot[0]?.thread_id === threadID && hot[0]?.posts_in_window === 5, 'hot_threads ranks the thread with its 5 posts in the last hour');
   const recent = await callTool('hot_threads', { window: '1h', sort: 'latest', limit: 1 });
   const recentThreads = recent['threads'] as readonly { thread_id: string }[];
   check(recent['sort'] === 'latest' && recentThreads[0]?.thread_id === threadID, 'hot_threads sort latest starts with the thread posted to last');
-  const crossed = await get('/api/hot?window=1h&cursor=h1_lh_1_1_a');
+  const crossed = await get('/api/hot?window=1h&sort=momentum&cursor=h1_lh_1_1_a');
   check(crossed.status === 400, 'GET /api/hot refuses a latest cursor for momentum');
 };
 
