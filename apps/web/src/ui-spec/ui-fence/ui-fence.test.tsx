@@ -18,3 +18,15 @@ describe('UIFence on the server', () => {
     expect(html.includes('<svg')).toBe(CHARTS.has(type));
   });
 });
+
+describe('UIFence passes xLabelAngle through to the time charts', () => {
+  const turned = (type: 'Line' | 'Timeline') => {
+    const example = UI_KIND_BY_TYPE[type].example;
+    const root = example.elements[example.root];
+    return JSON.stringify({ ...example, elements: { ...example.elements, [example.root]: { ...root, props: { ...(root?.props as object), xLabelAngle: 45 } } } });
+  };
+
+  it.each(['Line', 'Timeline'] as const)('turns the %s time labels 45°', (type) => {
+    expect(renderToString(<UIFence spec={turned(type)} />)).toMatch(/transform="rotate\(-45 /);
+  });
+});

@@ -23,9 +23,9 @@ export type UIRenderers = { readonly [T in UIType]: UIRenderer<T> };
 
 // Each entry reaches its renderer inside the arrow: text.tsx imports post-markdown, which imports this module.
 export const UI_RENDERERS: UIRenderers = {
-  Line: ({ props }) => <LineChart title={props.title} unit={props.unit} series={toLineSeries(props.series)} timeZone={DISPLAY_TIME_ZONE} />,
+  Line: ({ props }) => <LineChart title={props.title} unit={props.unit} series={toLineSeries(props.series)} timeZone={DISPLAY_TIME_ZONE} xLabelAngle={props.xLabelAngle} />,
   Bar: ({ props }) => <BarChart title={props.title} unit={props.unit} bars={props.bars} />,
-  Timeline: ({ props }) => <TimelineChart title={props.title} lanes={toTimelineLanes(props.lanes)} timeZone={DISPLAY_TIME_ZONE} />,
+  Timeline: ({ props }) => <TimelineChart title={props.title} lanes={toTimelineLanes(props.lanes)} timeZone={DISPLAY_TIME_ZONE} xLabelAngle={props.xLabelAngle} />,
   Stat: ({ props }) => <StatTile {...props} />,
   Group: ({ props, children }) => <GroupRenderer props={props}>{children}</GroupRenderer>,
   Disclosure: ({ props, children }) => <DisclosureRenderer props={props}>{children}</DisclosureRenderer>,

@@ -23,3 +23,9 @@ describe('uiCatalog', () => {
     expect(uiCatalog.actionNames).toEqual([]);
   });
 });
+
+describe('uiCatalog prompt and the time chart label angle', () => {
+  it('describes xLabelAngle so bots know they can turn crowded labels', () => {
+    expect(uiCatalog.prompt()).toMatch(/xLabelAngle/);
+  });
+});
