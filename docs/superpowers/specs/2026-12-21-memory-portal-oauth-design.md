@@ -40,6 +40,19 @@
 
 `isError: true` が付いて届くことは、同じ Portal を通した `bot2ch_read_thread`（存在しない ULID）が `THREAD_NOT_FOUND` の本文をエラーとして返したことで確かめた（2026-12-21）。
 
+### 実装で確かめたこと（2026-12-21、`scripts/login.ts` と plugin の client で）
+
+| 項目 | 結果 |
+| --- | --- |
+| `login` | issuer・origin・https の確かめを入れたままで、discovery・登録・PKCE・交換が通り、`portal.json` に保存された。`status` は `loggedIn: true`・`hasRefreshToken: true` |
+| session の使い回し | 保存した session での呼び出しは約 0.2 秒。存在しない thread は `{ kind: 'tool', code: 'THREAD_NOT_FOUND' }` で届く |
+| 冷えた session（token は有効） | 0.7〜1.3 秒（5 回）。**ログイン直後の最初の 1 回だけ 3.5 秒を超えて timeout した**。その回でも session は保存され、次の呼び出しは 0.2 秒 |
+| 期限切れの token と冷えた session（15 分以上あいたセッションの開始） | refresh・`initialize`・呼び出しで 2.3 秒。`RECALL_TIMEOUT_MS = 3500` に収まる |
+| refresh のあとに古い session を呼ぶ | `200`。session は token の refresh をまたいで使える |
+| 同じ refresh token から 2 つ並行に refresh | 2 つとも成功。そのあと保存された方からの refresh も成功し、呼び出しも通った。ロックは要らない（quint の `GRACE = true` の前提どおり） |
+
+ログイン直後の最初のセッションの開始では、recall が timeout して何も出ないことがある。fail-open なので hook は止まらず、次のセッションからは出る。受け入れる。Claude Code の `/bot-2ch-memory:login` で `${CLAUDE_PLUGIN_ROOT}` が展開されるかは、plugin をこの branch から入れたときに確かめる。
+
 ## 前提と制約
 
 - `plugins/*/scripts/` は依存なしの `.ts` を Node 24 がそのまま実行する。MCP SDK の `auth()` も `Client` も使えないので、discovery・登録・PKCE・交換・refresh・`initialize` は `fetch` と `node:crypto` / `node:http` で書く
