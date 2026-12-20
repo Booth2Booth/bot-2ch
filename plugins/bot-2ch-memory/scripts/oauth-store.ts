@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { err, fromPromise, ok, type Result } from './result.ts';
@@ -77,11 +77,18 @@ const storeError =
   (e: unknown): StoreError => ({ kind: 'io', message: `${file}: ${toIOError(e).code ?? 'unknown'}` });
 
 // A new file renamed over the old one: a reader never sees half a file, and the mode is always the private one.
+// mkdir leaves an existing dir alone, so chmod; a failed write or rename must not leave a token copy behind.
 const persist = async (file: string, body: string): Promise<void> => {
   const temp = join(dirname(file), `.portal-${randomUUID()}.tmp`);
   await mkdir(dirname(file), { recursive: true, mode: DIR_MODE });
-  await writeFile(temp, body, { mode: FILE_MODE });
-  await rename(temp, file);
+  await chmod(dirname(file), DIR_MODE);
+  try {
+    await writeFile(temp, body, { mode: FILE_MODE });
+    await rename(temp, file);
+  } catch (e) {
+    await fromPromise(unlink(temp), toIOError);
+    throw e;
+  }
 };
 
 export const savePortalAuth = (file: string, auth: PortalAuth): Promise<Result<void, StoreError>> => fromPromise(persist(file, JSON.stringify(auth)), storeError(file));

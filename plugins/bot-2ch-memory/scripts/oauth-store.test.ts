@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -101,6 +101,30 @@ describe('savePortalAuth / loadPortalAuth / removePortalAuth', () => {
     expect(saved.error.message).toMatch(/ENOTDIR|EEXIST/);
     expect(saved.error.message).not.toContain(FULL.accessToken);
     expect(saved.error.message).not.toContain('refresh-1');
+  });
+
+  it('tightens an existing auth dir that was looser', async () => {
+    const dir = await freshDir();
+    await mkdir(join(dir, 'auth'), { mode: 0o755 });
+    await chmod(join(dir, 'auth'), 0o755);
+    await savePortalAuth(join(dir, 'auth', 'portal.json'), FULL);
+    expect(statSync(join(dir, 'auth')).mode & 0o777).toBe(0o700);
+  });
+
+  it('leaves no temp file when the rename fails', async () => {
+    const dir = await freshDir();
+    await mkdir(join(dir, 'auth', 'portal.json'), { recursive: true });
+    const saved = await savePortalAuth(join(dir, 'auth', 'portal.json'), FULL);
+    expect(saved.ok).toBe(false);
+    expect(await readdir(join(dir, 'auth'))).toEqual(['portal.json']);
+  });
+
+  it('keeps one whole record when two saves race', async () => {
+    const file = join(await freshDir(), 'auth', 'portal.json');
+    const other = { ...FULL, accessToken: 'access-2', refreshToken: 'refresh-2' };
+    await Promise.all([savePortalAuth(file, FULL), savePortalAuth(file, other)]);
+    const loaded = await loadPortalAuth(file);
+    expect([FULL, other]).toContainEqual(loaded);
   });
 
   it('reports a removal failure that is not a missing file', async () => {
