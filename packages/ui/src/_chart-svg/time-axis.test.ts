@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { timeAxis } from './time-axis';
+import { labelAngleFor, labelDepth, labelLeftOverflow, timeAxis } from './time-axis';
 
 const HOUR = 3_600_000;
 const START = Date.UTC(2026, 11, 20, 0, 0, 0);
@@ -75,5 +75,65 @@ describe('timeAxis', () => {
         expect(left + width).toBeLessThanOrEqual(600);
       }
     }
+  });
+});
+
+describe('labelAngleFor (auto picks the smallest angle that stops overlap)', () => {
+  const tick = (x: number, label: string) => ({ at: x, x, label, anchor: 'middle' as const });
+
+  it('returns a fixed angle as given', () => {
+    expect(labelAngleFor([tick(50, '09:00'), tick(60, '10:00')], 45)).toBe(45);
+    expect(labelAngleFor([tick(50, '09:00'), tick(300, '10:00')], 90)).toBe(90);
+  });
+
+  it('keeps 0 when horizontal labels do not touch', () => {
+    expect(labelAngleFor([tick(50, '09:00'), tick(150, '12:00'), tick(250, '15:00')], 'auto')).toBe(0);
+  });
+
+  it('rotates the least that clears overlapping labels', () => {
+    // 11-char labels (77 units) 60 apart overlap flat; 60 * sin(30°) = 30 ≥ 12 + 2 clears at 30°.
+    expect(labelAngleFor([tick(60, '12/20 09:00'), tick(120, '12/20 12:00')], 'auto')).toBe(30);
+    // 20 apart: 20 * sin(45°) = 14.1 ≥ 14 clears at 45°, not at 30° (10).
+    expect(labelAngleFor([tick(60, '12/20 09:00'), tick(80, '12/20 12:00')], 'auto')).toBe(45);
+  });
+
+  it('falls back to 90 when nothing clears', () => {
+    expect(labelAngleFor([tick(60, '12/20 09:00'), tick(65, '12/20 12:00')], 'auto')).toBe(90);
+  });
+
+  it('keeps 0 for zero or one tick', () => {
+    expect(labelAngleFor([], 'auto')).toBe(0);
+    expect(labelAngleFor([tick(60, '12/20 09:00')], 'auto')).toBe(0);
+  });
+});
+
+describe('labelDepth (vertical room below the axis)', () => {
+  const tick = (label: string) => ({ at: 0, x: 0, label, anchor: 'middle' as const });
+
+  it('is one text line when flat', () => {
+    expect(labelDepth([tick('12/20 09:00')], 0)).toBe(12);
+  });
+
+  it('grows with the longest label and the angle', () => {
+    expect(labelDepth([tick('09:00'), tick('12/20 09:00')], 90)).toBeCloseTo(77, 5);
+    expect(labelDepth([tick('12/20 09:00')], 30)).toBeCloseTo(77 * 0.5 + 12 * Math.cos(Math.PI / 6), 5);
+  });
+
+  it('is one text line when there are no ticks', () => {
+    expect(labelDepth([], 45)).toBe(12);
+  });
+});
+
+describe('labelLeftOverflow (a rotated label hangs left of its tick)', () => {
+  const tick = (x: number, label: string) => ({ at: x, x, label, anchor: 'middle' as const });
+
+  it('is 0 when flat or when every rotated label stays right of the bound', () => {
+    expect(labelLeftOverflow([tick(10, '12/20 09:00')], 0, 0)).toBe(0);
+    expect(labelLeftOverflow([tick(200, '12/20 09:00')], 45, 0)).toBe(0);
+  });
+
+  it('is how far the worst rotated label crosses the bound', () => {
+    // 77 * cos(60°) = 38.5 left of x = 30, plus half a text line turned: 6 * sin(60°) ≈ 5.2 → ≈ 13.7 past 0.
+    expect(labelLeftOverflow([tick(30, '12/20 09:00'), tick(200, '12/20 12:00')], 60, 0)).toBeCloseTo(8.5 + 6 * Math.sin(Math.PI / 3), 5);
   });
 });

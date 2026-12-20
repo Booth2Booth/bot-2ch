@@ -1,5 +1,7 @@
 import { ChartFrame, chartSeriesColor } from '../chart-frame';
 import * as styles from '../_chart-svg/styles.css';
+import type { XLabelAngle } from '../_chart-svg/time-axis';
+import { XTickLabel } from '../_chart-svg/x-tick-label';
 import { lineLegend, lineModel, lineTable, type LineSeries } from './scale';
 
 export type LineChartProps = {
@@ -7,11 +9,13 @@ export type LineChartProps = {
   readonly unit?: string | undefined;
   readonly series: readonly LineSeries[];
   readonly timeZone: string;
+  /** Degrees to turn the time labels, or `auto` (default): turn only when flat labels would overlap. */
+  readonly xLabelAngle?: XLabelAngle | undefined;
 };
 
-export const LineChart = ({ title, unit, series, timeZone }: LineChartProps): React.JSX.Element => {
-  const model = lineModel({ series, timeZone });
-  const { width, height, left, right, bottom } = model.layout;
+export const LineChart = ({ title, unit, series, timeZone, xLabelAngle }: LineChartProps): React.JSX.Element => {
+  const model = lineModel({ series, timeZone, xLabelAngle });
+  const { width, height, left, right } = model.layout;
   return (
     <ChartFrame title={title} legend={lineLegend(series)} table={lineTable({ series, timeZone, unit })}>
       {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an inline <svg> has no native img role */}
@@ -25,9 +29,7 @@ export const LineChart = ({ title, unit, series, timeZone }: LineChartProps): Re
           </g>
         ))}
         {model.xTicks.map((tick) => (
-          <text key={tick.at} x={tick.x} y={height - bottom + 16} textAnchor={tick.anchor} className={styles.tickText}>
-            {tick.label}
-          </text>
+          <XTickLabel key={tick.at} x={tick.x} y={model.xLabelY} label={tick.label} anchor={tick.anchor} angle={model.xLabelAngle} />
         ))}
         {model.lines.map((one, colorIndex) => (
           <g

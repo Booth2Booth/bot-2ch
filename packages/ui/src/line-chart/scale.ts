@@ -1,7 +1,7 @@
 import { line } from 'd3-shape';
 import { scaleLinear } from 'd3-scale';
 import { spanFactor } from '../_chart-svg/span-factor';
-import { timeAxis, type TimeAxis } from '../_chart-svg/time-axis';
+import { angledTimeAxis, FLAT_LABEL_BASELINE, ROTATED_LABEL_OFFSET, rotatedMargin, type TimeAxis, type XLabelAngle } from '../_chart-svg/time-axis';
 import { formatZoned } from '../_chart-svg/zone';
 
 export type LinePoint = { readonly t: number; readonly v: number };
@@ -10,9 +10,14 @@ type ChartTable = { readonly columns: readonly string[]; readonly rows: readonly
 
 export const LINE_LAYOUT = { width: 340, height: 220, left: 40, right: 12, top: 12, bottom: 26 } as const;
 
+type LineLayout = { readonly width: number; readonly height: number; readonly left: number; readonly right: number; readonly top: number; readonly bottom: number };
+
 type LineModel = {
-  readonly layout: typeof LINE_LAYOUT;
+  readonly layout: LineLayout;
   readonly xTicks: TimeAxis['ticks'];
+  readonly xLabelAngle: number;
+  /** Where each x label is anchored vertically (its baseline when flat, its rotation point when turned). */
+  readonly xLabelY: number;
   readonly yTicks: readonly { readonly y: number; readonly label: string }[];
   readonly lines: readonly {
     readonly path: string;
@@ -24,15 +29,26 @@ const extent = (values: readonly number[]): readonly [number, number] => (values
 
 const widen = ([low, high]: readonly [number, number]): readonly [number, number] => (low === high ? [low - 1, high + 1] : [low, high]);
 
-export const lineModel = ({ series, timeZone }: { readonly series: readonly LineSeries[]; readonly timeZone: string }): LineModel => {
-  const { width, height, left, right, top, bottom } = LINE_LAYOUT;
+const lineLayout = (angle: number, shift: number, depth: number): LineLayout => {
+  if (angle === 0) return { ...LINE_LAYOUT, left: LINE_LAYOUT.left + shift };
+  const bottom = rotatedMargin(depth);
+  return { ...LINE_LAYOUT, left: LINE_LAYOUT.left + shift, bottom, height: LINE_LAYOUT.height - LINE_LAYOUT.bottom + bottom };
+};
+
+type LineInput = { readonly series: readonly LineSeries[]; readonly timeZone: string; readonly xLabelAngle?: XLabelAngle | undefined };
+
+export const lineModel = ({ series, timeZone, xLabelAngle = 'auto' }: LineInput): LineModel => {
   const points = series.flatMap((one) => one.points);
-  const axis = timeAxis({
+  const angled = angledTimeAxis({
     timeZone,
     domain: points.length === 0 ? undefined : extent(points.map((point) => point.t)),
-    range: [left, width - right],
-    bounds: [0, width],
+    range: [LINE_LAYOUT.left, LINE_LAYOUT.width - LINE_LAYOUT.right],
+    bounds: [0, LINE_LAYOUT.width],
+    requested: xLabelAngle,
   });
+  const { axis } = angled;
+  const layout = lineLayout(angled.angle, angled.shift, angled.depth);
+  const { height, top, bottom } = layout;
   const [low, high] = widen(extent(points.map((point) => point.v)));
   const factor = spanFactor(low, high);
   const scale = scaleLinear()
@@ -45,8 +61,10 @@ export const lineModel = ({ series, timeZone }: { readonly series: readonly Line
     .x((dot) => dot.x)
     .y((dot) => dot.y);
   return {
-    layout: LINE_LAYOUT,
+    layout,
     xTicks: axis.ticks,
+    xLabelAngle: angled.angle,
+    xLabelY: height - bottom + (angled.angle === 0 ? FLAT_LABEL_BASELINE : ROTATED_LABEL_OFFSET),
     yTicks: scale.ticks(4).map((tick) => ({ y: scale(tick), label: format(tick / factor) })),
     lines: series.map((one) => {
       const dots = one.points.map((point) => ({ x: axis.x(point.t), y: y(point.v) }));

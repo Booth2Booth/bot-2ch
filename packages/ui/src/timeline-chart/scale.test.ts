@@ -71,3 +71,24 @@ describe('timelineTable', () => {
     });
   });
 });
+
+describe('timelineModel x label angle', () => {
+  const H = 3_600_000;
+  const lanes = [{ name: 'a', spans: [{ start: Date.UTC(2026, 11, 18), end: Date.UTC(2026, 11, 21) }] }];
+
+  it('keeps the flat layout by default', () => {
+    const flat = timelineModel({ timeZone: 'Asia/Tokyo', lanes: [{ name: 'a', spans: [{ start: 0, end: 6 * H }] }] });
+    expect(flat.xLabelAngle).toBe(0);
+    expect(flat.layout.height).toBe(8 + 32 + 24);
+  });
+
+  it('rotates as asked and grows the height below the axis', () => {
+    const flat = timelineModel({ timeZone: 'Asia/Tokyo', lanes, xLabelAngle: 0 });
+    const turned = timelineModel({ timeZone: 'Asia/Tokyo', lanes, xLabelAngle: 60 });
+    expect(turned.xLabelAngle).toBe(60);
+    expect(turned.layout.height).toBeGreaterThan(flat.layout.height);
+    expect(turned.layout.axisY).toBe(flat.layout.axisY);
+    const radians = (60 * Math.PI) / 180;
+    expect(turned.xTicks.every((tick) => tick.x - tick.label.length * 7 * Math.cos(radians) >= 0 && turned.xLabelY + tick.label.length * 7 * Math.sin(radians) <= turned.layout.height)).toBe(true);
+  });
+});

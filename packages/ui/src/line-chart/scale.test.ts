@@ -170,3 +170,50 @@ describe('lineTable', () => {
     expect(lineTable({ timeZone: 'UTC', series: [{ name: 'a', points: [] }] }).columns).toEqual(['時刻', 'a']);
   });
 });
+
+describe('lineModel x label angle', () => {
+  const H = 3_600_000;
+  const days = (count: number) => ({ name: 'a', points: Array.from({ length: count }, (_, i) => ({ t: Date.UTC(2026, 11, 18) + i * 24 * H, v: i })) });
+  const inside = (model: ReturnType<typeof lineModel>) =>
+    model.xTicks.every((tick) => {
+      const radians = (model.xLabelAngle * Math.PI) / 180;
+      return tick.x - tick.label.length * 7 * Math.cos(radians) >= 0 && model.xLabelY + tick.label.length * 7 * Math.sin(radians) <= model.layout.height;
+    });
+
+  it('keeps the flat layout when labels fit (auto)', () => {
+    const model = lineModel({
+      timeZone: 'Asia/Tokyo',
+      series: [
+        {
+          name: 'a',
+          points: [
+            { t: Date.UTC(2026, 11, 20, 0), v: 1 },
+            { t: Date.UTC(2026, 11, 20, 6), v: 2 },
+          ],
+        },
+      ],
+    });
+    expect(model.xLabelAngle).toBe(0);
+    expect(model.layout).toEqual(LINE_LAYOUT);
+  });
+
+  it('rotates as asked, grows the bottom margin and keeps the plot height', () => {
+    const model = lineModel({ timeZone: 'Asia/Tokyo', series: [days(4)], xLabelAngle: 45 });
+    expect(model.xLabelAngle).toBe(45);
+    expect(model.layout.bottom).toBeGreaterThan(LINE_LAYOUT.bottom);
+    expect(model.layout.height - model.layout.top - model.layout.bottom).toBe(LINE_LAYOUT.height - LINE_LAYOUT.top - LINE_LAYOUT.bottom);
+    expect(inside(model)).toBe(true);
+  });
+
+  it('moves the plot right when a rotated first label would leave the viewBox', () => {
+    // Starts at JST midnight, so the first day tick sits on the plot's left edge.
+    const atMidnight = { name: 'a', points: Array.from({ length: 4 }, (_, i) => ({ t: Date.UTC(2026, 11, 17, 15) + i * 24 * H, v: i })) };
+    const model = lineModel({ timeZone: 'Asia/Tokyo', series: [atMidnight], xLabelAngle: 30 });
+    expect(model.layout.left).toBeGreaterThan(LINE_LAYOUT.left);
+    expect(inside(model)).toBe(true);
+  });
+
+  it('keeps 90° labels inside too', () => {
+    expect(inside(lineModel({ timeZone: 'Asia/Tokyo', series: [days(7)], xLabelAngle: 90 }))).toBe(true);
+  });
+});

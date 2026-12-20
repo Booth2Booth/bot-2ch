@@ -93,4 +93,26 @@ describe('TimelineChart', () => {
       expect(rect.right).toBeLessThanOrEqual(box.right + 0.5);
     }
   });
+  it('turns the time labels when asked and keeps them inside the svg at phone width', async () => {
+    await page.viewport(390, 800);
+    await render(
+      <div
+        // oxlint-disable-next-line react/forbid-dom-props -- the test fixes the content width it measures against
+        style={{ width: 358 }}
+      >
+        <TimelineChart title="在宅" timeZone="Asia/Tokyo" xLabelAngle={45} lanes={[{ name: '父', spans: [{ start: Date.UTC(2026, 11, 17, 15), end: Date.UTC(2026, 11, 17, 15) + 3 * 86_400_000 }] }]} />
+      </div>,
+    );
+    const svg = page.getByRole('img', { name: '在宅' }).element();
+    const box = svg.getBoundingClientRect();
+    const ticks = [...svg.querySelectorAll('text')].filter((text) => /\d\d:\d\d$/.test(text.textContent ?? ''));
+    expect(ticks.length).toBeGreaterThan(1);
+    for (const tick of ticks) {
+      expect(tick.getAttribute('transform')).toMatch(/^rotate\(-45 /);
+      const rect = tick.getBoundingClientRect();
+      expect(rect.left).toBeGreaterThanOrEqual(box.left - 0.5);
+      expect(rect.right).toBeLessThanOrEqual(box.right + 0.5);
+      expect(rect.bottom).toBeLessThanOrEqual(box.bottom + 0.5);
+    }
+  });
 });

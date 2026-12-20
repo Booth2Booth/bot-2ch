@@ -106,6 +106,54 @@ describe('LineChart', () => {
     }
   });
 
+  it.each([30, 45, 60, 90] as const)('turns the time labels %s° and keeps them inside the svg at phone width', async (angle) => {
+    await page.viewport(390, 800);
+    await render(
+      <div
+        // oxlint-disable-next-line react/forbid-dom-props -- the test fixes the content width it measures against
+        style={{ width: 358 }}
+      >
+        <LineChart
+          title="勢い"
+          timeZone="Asia/Tokyo"
+          xLabelAngle={angle}
+          series={[
+            {
+              name: 'レス',
+              points: [
+                { t: Date.UTC(2026, 11, 17, 15), v: 1 },
+                { t: Date.UTC(2026, 11, 17, 15) + 4 * 24 * HOUR, v: 4 },
+              ],
+            },
+          ]}
+        />
+      </div>,
+    );
+    const svg = page.getByRole('img', { name: '勢い' }).element();
+    const box = svg.getBoundingClientRect();
+    const ticks = [...svg.querySelectorAll('text')].filter((text) => /\d\d:\d\d$/.test(text.textContent ?? ''));
+    expect(ticks.length).toBeGreaterThan(1);
+    for (const tick of ticks) {
+      expect(tick.getAttribute('transform')).toMatch(new RegExp(`^rotate\\(-${angle} `));
+      const rect = tick.getBoundingClientRect();
+      expect(rect.left).toBeGreaterThanOrEqual(box.left - 0.5);
+      expect(rect.right).toBeLessThanOrEqual(box.right + 0.5);
+      expect(rect.bottom).toBeLessThanOrEqual(box.bottom + 0.5);
+    }
+    const scale = box.width / viewBoxWidth(svg);
+    expect(Number.parseFloat(getComputedStyle(ticks[0] ?? svg).fontSize) * scale).toBeGreaterThanOrEqual(11);
+  });
+
+  it('leaves the labels flat when they fit (auto)', async () => {
+    await renderChart([
+      { t: T0, v: 1 },
+      { t: T0 + 6 * HOUR, v: 4 },
+    ]);
+    const svg = page.getByRole('img', { name: '勢い' }).element();
+    const ticks = [...svg.querySelectorAll('text')].filter((text) => /\d\d:\d\d$/.test(text.textContent ?? ''));
+    expect(ticks.every((tick) => tick.getAttribute('transform') === null)).toBe(true);
+  });
+
   it('keeps text at most 16px when the chart has room', async () => {
     await page.viewport(1280, 800);
     await render(
