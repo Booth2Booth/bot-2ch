@@ -52,51 +52,70 @@ const objectProps = (element: UIElement): UIElement => ({
 
 // validateSpec throws on a props that is not an object; the kind's schema reports that one.
 const structureIssues = (spec: UISpec): readonly ValidationIssue[] =>
-  validateSpec({ ...spec, elements: mapValues(spec.elements, objectProps) } as Spec, { checkOrphans: true })
+  // The elements have no prototype, so a root or child named `constructor` is not found by validateSpec's lookups.
+  // The cast is safe: UISpec has the same shape as json-render's Spec, whose element type is wider.
+  validateSpec({ ...spec, elements: Object.setPrototypeOf(mapValues(spec.elements, objectProps), null) } as Spec, { checkOrphans: true })
     .issues.filter(isRejected)
     .map(({ code, elementKey, message }) => issue(SPEC_ISSUE_PATH[code](elementKey), message));
 
-const sizeIssues = (spec: UISpec): readonly ValidationIssue[] =>
-  Object.keys(spec.elements).length > UI_LIMITS.elementsPerSpec ? [issue('elements', `at most ${UI_LIMITS.elementsPerSpec} elements per spec`)] : [];
+const ELEMENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const max = UI_LIMITS.elementsPerSpec;
 
-// Drops elements with no child left until nothing changes; whatever remains sits on or above a cycle.
-const hasCycle = (ids: readonly string[], childrenOf: (id: string) => readonly string[]): boolean => {
-  const inner = ids.filter((id) => childrenOf(id).some((child) => ids.includes(child)));
-  return inner.length === ids.length ? inner.length > 0 : hasCycle(inner, childrenOf);
+// Runs before anything else, so a huge spec costs no more than counting its keys and its children arrays.
+const sizeIssues = (spec: UISpec): readonly ValidationIssue[] => {
+  if (Object.keys(spec.elements).length > max) return [issue('elements', `at most ${max} elements per spec`)];
+  if (!Object.keys(spec.elements).every((key) => ELEMENT_ID.test(key))) return [issue('elements', 'element ids must match [A-Za-z0-9_-]{1,64}')];
+  return Object.entries(spec.elements)
+    .filter(([, element]) => (element.children?.length ?? 0) > max)
+    .map(([key]) => issue(`${atElement(key)}.children`, `at most ${max} children per element`));
 };
 
-const cycleIssues = (spec: UISpec): readonly ValidationIssue[] =>
-  hasCycle(Object.keys(spec.elements), (id) => spec.elements[id]?.children ?? []) ? [issue('elements', 'elements must not reference each other in a cycle')] : [];
+const referencedIDs = (spec: UISpec): readonly string[] => Object.values(spec.elements).flatMap((element) => element.children ?? []);
+
+// A tree rooted at `root`: every other element is referenced exactly once. This also rules out cycles (a cycle
+// is either through the root, or unreachable and reported as an orphan).
+const treeIssues = (spec: UISpec): readonly ValidationIssue[] => {
+  const referenced = referencedIDs(spec);
+  const rootIssues = referenced.includes(spec.root) ? [issue('elements', 'the root element must not be a child of another element')] : [];
+  const sharedIssues = Object.entries(spec.elements).flatMap(([key, element]) =>
+    [...new Set(element.children ?? [])]
+      .filter((child) => referenced.filter((id) => id === child).length > 1 && child !== spec.root)
+      .map((child) => issue(`${atElement(key)}.children`, `element "${child}" is referenced more than once`)),
+  );
+  return [...rootIssues, ...sharedIssues];
+};
 
 const childrenIssues = (key: string, element: UIElement, kind: UIKind<string, z.ZodType>): readonly ValidationIssue[] => {
   const path = `${atElement(key)}.children`;
   const count = element.children?.length ?? 0;
   if (!kind.acceptsChildren) return count === 0 ? [] : [issue(path, `${kind.type} does not take children`)];
-  const max = UI_LIMITS.elementsPerSpec;
-  return count >= 1 && count <= max ? [] : [issue(path, `${kind.type} needs 1 to ${max} children`)];
+  return count >= 1 ? [] : [issue(path, `${kind.type} needs 1 to ${max} children`)];
 };
 
-const propsIssues = (key: string, element: UIElement, kind: UIKind<string, z.ZodType>): readonly ValidationIssue[] => {
-  const parsed = kind.props.safeParse(element.props);
-  return parsed.success ? [] : parsed.error.issues.map(({ path, message }) => issue(joinPath(`${atElement(key)}.props`, zodPath(path)), message));
-};
+const zodIssues = (key: string, error: z.ZodError): readonly ValidationIssue[] => error.issues.map(({ path, message }) => issue(joinPath(`${atElement(key)}.props`, zodPath(path)), message));
 
 const knownTypes = (): string =>
   Object.keys(UI_KIND_BY_TYPE)
     .join(', ')
     .replace(/, (\w+)$/, ' or $1');
 
-const elementIssues = (key: string, element: UIElement): readonly ValidationIssue[] => {
+// Returns the element with its props as the kind's schema parsed them.
+const parseElement = (key: string, element: UIElement): Result<UIElement, readonly ValidationIssue[]> => {
   const kind = kindOf(element.type);
-  if (kind === undefined) return [issue(`${atElement(key)}.type`, `unknown type "${element.type}" (use ${knownTypes()})`)];
-  return [...propsIssues(key, element, kind), ...childrenIssues(key, element, kind)];
+  if (kind === undefined) return err([issue(`${atElement(key)}.type`, `unknown type "${element.type}" (use ${knownTypes()})`)]);
+  const parsed = kind.props.safeParse(element.props);
+  const children = childrenIssues(key, element, kind);
+  if (!parsed.success) return err([...zodIssues(key, parsed.error), ...children]);
+  return children.length > 0 ? err(children) : ok({ ...element, props: parsed.data });
 };
 
-const catalogIssues = (spec: UISpec): readonly ValidationIssue[] => Object.entries(spec.elements).flatMap(([key, element]) => elementIssues(key, element));
-
 const checkSpec = (spec: UISpec): Result<UISpec, readonly ValidationIssue[]> => {
-  const issues = [...sizeIssues(spec), ...structureIssues(spec), ...cycleIssues(spec), ...catalogIssues(spec)];
-  return issues.length === 0 ? ok(spec) : err(issues);
+  const oversized = sizeIssues(spec);
+  if (oversized.length > 0) return err(oversized);
+  const elements = Result.combineWithAllErrors(Object.entries(spec.elements).map(([key, element]) => parseElement(key, element).map((parsed) => [key, parsed] as const)));
+  const issues = [...structureIssues(spec), ...treeIssues(spec), ...(elements.isErr() ? elements.error.flat() : [])];
+  if (issues.length > 0) return err(issues);
+  return elements.mapErr(() => issues).map((entries) => ({ root: spec.root, elements: Object.fromEntries(entries) }));
 };
 
 const parseShape = (json: unknown): Result<UISpec, readonly ValidationIssue[]> => {

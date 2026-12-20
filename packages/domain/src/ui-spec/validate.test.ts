@@ -86,7 +86,6 @@ describe('parseUISpec', () => {
   it('Group の子 1 個と 20 個は通る', () => {
     expect(parseUISpec(groupOf(1)).isOk()).toBe(true);
     expect(parseUISpec(groupOf(UI_LIMITS.elementsPerSpec - 1)).isOk()).toBe(true);
-    expect(parseUISpec(repeated(UI_LIMITS.elementsPerSpec)).isOk()).toBe(true);
   });
 
   it('部品 20 個は通る', () => {
@@ -96,8 +95,8 @@ describe('parseUISpec', () => {
     expect(parseUISpec(json({ root: 'e0', elements: { ...elements, e0: root } })).isOk()).toBe(true);
   });
 
-  it('同じ要素を 2 か所の子にしても循環ではない', () => {
-    const spec = json({
+  const shared = () =>
+    json({
       root: 'a',
       elements: {
         a: { type: 'Group', props: { direction: 'row' }, children: ['b', 'c'] },
@@ -106,7 +105,77 @@ describe('parseUISpec', () => {
         d: stat(),
       },
     });
-    expect(parseUISpec(spec).isOk()).toBe(true);
+
+  it('2 か所の子にされた要素は止める', () => {
+    expect(failure(shared())).toEqual([
+      { path: 'elements.b.children', message: 'element "d" is referenced more than once' },
+      { path: 'elements.c.children', message: 'element "d" is referenced more than once' },
+    ]);
+  });
+
+  it('同じ id を 1 つの children に 2 回書くと止める', () => {
+    const source = json({ root: 'g', elements: { g: { type: 'Group', props: { direction: 'row' }, children: ['s', 's'] }, s: stat() } });
+    expect(failure(source)).toEqual([{ path: 'elements.g.children', message: 'element "s" is referenced more than once' }]);
+  });
+
+  it('root を子にすると止める', () => {
+    expect(failure(cycle())).toEqual([{ path: 'elements', message: 'the root element must not be a child of another element' }]);
+  });
+
+  it('root から辿れない循環は辿れない要素として止める', () => {
+    const source = json({
+      root: 'c',
+      elements: {
+        c: stat(),
+        a: { type: 'Group', props: { direction: 'row' }, children: ['b'] },
+        b: { type: 'Group', props: { direction: 'row' }, children: ['a'] },
+      },
+    });
+    expect(failure(source).map((x) => x.path)).toEqual(['elements', 'elements']);
+  });
+
+  it.each([
+    ['子が constructor', json({ root: 'g', elements: { g: { type: 'Group', props: { direction: 'row' }, children: ['constructor'] } } }), 'elements.g.children'],
+    ['root が toString', json({ root: 'toString', elements: { c: stat() } }), 'root'],
+    ['子が __proto__', json({ root: 'g', elements: { g: { type: 'Group', props: { direction: 'row' }, children: ['__proto__'] } } }), 'elements.g.children'],
+  ])('継承された名前は存在しない参照: %s', (_name, source, path) => {
+    expect(failure(source)[0]?.path).toBe(path);
+  });
+
+  it('own key の constructor は通常の id', () => {
+    const source = json({ root: 'constructor', elements: { constructor: stat() } });
+    expect(parseUISpec(source).isOk()).toBe(true);
+  });
+
+  it.each(['', 'a b', 'あ', 'a'.repeat(65)])('id %j は止める', (id) => {
+    const source = `{"root":"c","elements":{"c":${json(stat())},${json(id)}:${json(stat())}}}`;
+    expect(failure(source)).toEqual([{ path: 'elements', message: 'element ids must match [A-Za-z0-9_-]{1,64}' }]);
+  });
+
+  it('__proto__ という key は zod が落とすので要素にならない', () => {
+    const source = `{"root":"c","elements":{"c":${json(stat())},"__proto__":${json(stat())}}}`;
+    expect(parseUISpec(source)).toEqual(ok({ root: 'c', elements: { c: stat() } }));
+  });
+
+  it('id は 64 文字まで通る', () => {
+    const id = 'a'.repeat(64);
+    expect(parseUISpec(json({ root: id, elements: { [id]: stat() } })).isOk()).toBe(true);
+  });
+
+  it('部品が多すぎるなら他の検査は走らない', () => {
+    const elements = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`e${i}`, { type: 'Pie', props: 1, children: ['e0'] }]));
+    expect(failure(json({ root: 'e0', elements }))).toEqual([{ path: 'elements', message: 'at most 20 elements per spec' }]);
+  });
+
+  it('children が多すぎるなら他の検査は走らない', () => {
+    const children = Array.from({ length: 1000 }, () => 'x');
+    const source = json({ root: 'g', elements: { g: { type: 'Group', props: { direction: 'row' }, children }, x: { type: 'Pie', props: 1 } } });
+    expect(failure(source)).toEqual([{ path: 'elements.g.children', message: 'at most 20 children per element' }]);
+  });
+
+  it('props は schema の parse 結果を返す', () => {
+    const spec = json({ root: 'c', elements: { c: stat({ props: { label: 'a', value: 1, extra: true } }) } });
+    expect(parseUISpec(spec)).toEqual(ok({ root: 'c', elements: { c: stat() } }));
   });
 
   it('メッセージ: 部品が多すぎる', () => {
@@ -114,8 +183,8 @@ describe('parseUISpec', () => {
     expect(failure(json({ root: 'e0', elements }))[0]).toEqual({ path: 'elements', message: 'at most 20 elements per spec' });
   });
 
-  it('メッセージ: 循環', () => {
-    expect(failure(cycle())).toEqual([{ path: 'elements', message: 'elements must not reference each other in a cycle' }]);
+  it('メッセージ: 循環は 1 件だけ', () => {
+    expect(failure(cycle())).toHaveLength(1);
   });
 
   it('メッセージ: 子を持てない部品', () => {
@@ -124,7 +193,7 @@ describe('parseUISpec', () => {
 
   it('メッセージ: Group の子の数', () => {
     expect(failure(group([]))).toEqual([{ path: 'elements.g.children', message: 'Group needs 1 to 20 children' }]);
-    expect(failure(repeated(21))).toEqual([{ path: 'elements.g.children', message: 'Group needs 1 to 20 children' }]);
+    expect(failure(repeated(21))).toEqual([{ path: 'elements.g.children', message: 'at most 20 children per element' }]);
   });
 
   it('メッセージ: 知らない type', () => {
