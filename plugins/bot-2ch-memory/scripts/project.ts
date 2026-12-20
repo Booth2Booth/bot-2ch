@@ -18,6 +18,15 @@ const MARKER = '.bot2ch-memory';
 
 const DEFAULT_TIMEOUT_MS = 1500;
 
+const POSITIVE_INTEGER = /^[1-9][0-9]*$/;
+
+/** The git deadline: BOT2CH_MEMORY_GIT_TIMEOUT_MS when it is a positive integer, else the 1.5 s default. */
+export const gitTimeoutOf = (env: Readonly<Record<string, string | undefined>>): number => {
+  const raw = env['BOT2CH_MEMORY_GIT_TIMEOUT_MS'] ?? '';
+  const value = Number(raw);
+  return POSITIVE_INTEGER.test(raw) && Number.isSafeInteger(value) ? value : DEFAULT_TIMEOUT_MS;
+};
+
 // An agent launched from a git hook inherits these; git must read the cwd's repository, not the hook's.
 const REPOSITORY_ENV: ReadonlySet<string> = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY']);
 

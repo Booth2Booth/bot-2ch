@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -53,11 +54,24 @@ describe('loadGate', () => {
     vi.unstubAllEnvs();
     [dirs.home, dirs.repo].forEach((dir) => rmSync(dir, { recursive: true, force: true }));
   });
-  const env = { BOT2CH_URL: 'https://bbs.example.com', CLAUDE_PLUGIN_DATA: '/data' };
+  // A generous git deadline: these cases are not about the deadline, and a loaded machine crosses 1.5 s (issue #23).
+  const env = { BOT2CH_URL: 'https://bbs.example.com', CLAUDE_PLUGIN_DATA: '/data', BOT2CH_MEMORY_GIT_TIMEOUT_MS: '15000' };
+
+  it('passes BOT2CH_MEMORY_GIT_TIMEOUT_MS to git: a git that takes 2 s is off by default and records with the longer deadline', async () => {
+    dirs.repo = makeRepo(true);
+    const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const bin = tempDir('bot2ch-bin-');
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\n/bin/sleep 2\nexec ${realGit} "$@"\n`, { mode: 0o755 });
+    vi.stubEnv('PATH', bin);
+    const { BOT2CH_MEMORY_GIT_TIMEOUT_MS: _slow, ...defaultDeadline } = env;
+    expect(await loadGate(defaultDeadline, dirs.home, dirs.repo)).toEqual({ kind: 'off' });
+    expect((await loadGate(env, dirs.home, dirs.repo)).kind).toBe('recorded');
+    rmSync(bin, { recursive: true, force: true });
+  });
 
   it('is off without a board URL', async () => {
     dirs.repo = makeRepo(true);
-    expect(await loadGate({}, dirs.home, dirs.repo)).toEqual({ kind: 'off' });
+    expect(await loadGate({ BOT2CH_MEMORY_GIT_TIMEOUT_MS: '15000' }, dirs.home, dirs.repo)).toEqual({ kind: 'off' });
   });
 
   it('is off when git cannot run in the cwd', async () => {

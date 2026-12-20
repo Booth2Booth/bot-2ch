@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { readProject } from './project.ts';
+import { gitTimeoutOf, readProject } from './project.ts';
 
 /** Generous deadline for cases that are not about the deadline: on a loaded machine one git start alone can exceed the 1.5 s default (issue #23). */
 const SLOW_GIT_MS = 15_000;
@@ -199,5 +199,24 @@ describe('readProject', () => {
       fakeGit('  rev-parse) exit 0 ;;');
       expect(await readProject(root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { root } });
     });
+  });
+});
+
+describe('gitTimeoutOf', () => {
+  it.each([
+    ['unset', {}, 1500],
+    ['a positive integer', { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '20000' }, 20000],
+    ['one', { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '1' }, 1],
+    ['zero', { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '0' }, 1500],
+    ['negative', { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '-5' }, 1500],
+    ['a fraction', { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '1.5' }, 1500],
+    ['not a number', { BOT2CH_MEMORY_GIT_TIMEOUT_MS: 'slow' }, 1500],
+    ['empty', { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '' }, 1500],
+    ['padded', { BOT2CH_MEMORY_GIT_TIMEOUT_MS: ' 20000 ' }, 1500],
+    ['a trailing space', { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '20000 ' }, 1500],
+    ['leading zero', { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '020' }, 1500],
+    ['past the safe integers', { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '99999999999999999999' }, 1500],
+  ])('%s', (_name, env, expected) => {
+    expect(gitTimeoutOf(env)).toBe(expected);
   });
 });

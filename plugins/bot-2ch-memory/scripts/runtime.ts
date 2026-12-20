@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { detectAgent, isRecorded, resolveConfig, type Agent, type MemoryConfig } from './config.ts';
-import { readProject } from './project.ts';
+import { gitTimeoutOf, readProject } from './project.ts';
 import { fromPromise, fromThrowable } from './result.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -43,7 +43,7 @@ export const loadGate = async (env: Env, home: string, cwd: string): Promise<Gat
   const agent = detectAgent(env);
   const config = resolveConfig(env, await readConfigFile(configFileOf(home)), agent);
   if (config === null) return OFF;
-  const project = await readProject(cwd);
+  const project = await readProject(cwd, gitTimeoutOf(env));
   if (!project.ok) return OFF;
   const { key, root, hasMarker } = project.value;
   if (!isRecorded(key, config.include, hasMarker)) return { kind: 'notRecorded', key };

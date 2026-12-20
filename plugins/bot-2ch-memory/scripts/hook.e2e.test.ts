@@ -96,7 +96,8 @@ afterEach(async () => {
   [dirs.home, dirs.data, dirs.repo].forEach((dir) => rmSync(dir, { recursive: true, force: true }));
 });
 
-const env = () => ({ ...baseEnv(dirs.home, dirs.data), BOT2CH_URL: `http://127.0.0.1:${board.port}` });
+// The hook's git deadline (1.5 s by default) is wall-clock; a loaded machine crosses it inside the child (issue #23).
+const env = () => ({ ...baseEnv(dirs.home, dirs.data), BOT2CH_URL: `http://127.0.0.1:${board.port}`, BOT2CH_MEMORY_GIT_TIMEOUT_MS: '20000' });
 const event = (body: object): string => JSON.stringify({ session_id: 'sess-e2e', cwd: dirs.repo, ...body });
 
 const tripSaved = (): boolean => {
