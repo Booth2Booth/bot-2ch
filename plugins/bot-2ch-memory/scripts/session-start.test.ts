@@ -13,6 +13,7 @@ import { err, ok, type Result } from './result.ts';
 import { fingerprintOf } from './identity.ts';
 import { recallFor, SECRET_NOTICE } from './session-start.ts';
 import type { ThreadCache, ThreadRef } from './thread.ts';
+import type { Checkout, View } from './checkout.ts';
 
 const TRIP = 'AbCdEfGhIj';
 const LOGIN = '/plugin/scripts/login.ts';
@@ -29,6 +30,8 @@ const config = (secret: string | null, portalURL: string | null = null): MemoryC
   include: [],
   secret,
 });
+
+const seeAll = async (): Promise<View> => ({ kind: 'all' });
 
 const cacheWith = (ref: ThreadRef | null): ThreadCache => ({ get: () => ref, set: () => undefined, delete: () => undefined });
 
@@ -60,6 +63,7 @@ describe('recallFor', () => {
     const recalled = await recallFor({
       home: dirs.home,
       loginScript: LOGIN,
+      viewOf: seeAll,
       canPage: () => true,
       agent: 'claude-code',
       config: config(null),
@@ -69,7 +73,7 @@ describe('recallFor', () => {
       cache: cacheWith({ threadID: 'th_1', part: 1 }),
     });
     expect(call.mock.calls).toEqual([
-      ['read_thread', { thread_id: 'th_1', tail: true, limit: 5 }],
+      ['read_thread', { thread_id: 'th_1', tail: true, limit: 30 }],
       ['get_mentions', { trip: TRIP, since: 'c0' }],
     ]);
     expect(recalled.text).toContain('> **依頼**: 前回の作業');
@@ -82,6 +86,7 @@ describe('recallFor', () => {
     const recalled = await recallFor({
       home: dirs.home,
       loginScript: LOGIN,
+      viewOf: seeAll,
       canPage: () => true,
       agent: 'claude-code',
       config: config('given'),
@@ -99,6 +104,7 @@ describe('recallFor', () => {
     const first = await recallFor({
       home: dirs.home,
       loginScript: LOGIN,
+      viewOf: seeAll,
       canPage: () => true,
       agent: 'claude-code',
       config: config(null),
@@ -111,6 +117,7 @@ describe('recallFor', () => {
     const second = await recallFor({
       home: dirs.home,
       loginScript: LOGIN,
+      viewOf: seeAll,
       canPage: () => true,
       agent: 'claude-code',
       config: config(null),
@@ -125,7 +132,7 @@ describe('recallFor', () => {
   it('reads only the trip of its own agent', async () => {
     storeIdentity('s3cr3t', TRIP);
     const { client, call } = fakeClient({ get_mentions: { mentions: [] } });
-    await recallFor({ home: dirs.home, loginScript: LOGIN, canPage: () => true, agent: 'codex', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
+    await recallFor({ home: dirs.home, loginScript: LOGIN, viewOf: seeAll, canPage: () => true, agent: 'codex', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
     expect(call).not.toHaveBeenCalled();
   });
 
@@ -136,6 +143,7 @@ describe('recallFor', () => {
     const recalled = await recallFor({
       home: dirs.home,
       loginScript: LOGIN,
+      viewOf: seeAll,
       canPage: () => true,
       agent: 'claude-code',
       config: config(null),
@@ -153,6 +161,7 @@ describe('recallFor', () => {
     const recalled = await recallFor({
       home: dirs.home,
       loginScript: LOGIN,
+      viewOf: seeAll,
       canPage: () => true,
       agent: 'claude-code',
       config: config(null),
@@ -172,6 +181,7 @@ describe('recallFor', () => {
     const recalled = await recallFor({
       home: dirs.home,
       loginScript: LOGIN,
+      viewOf: seeAll,
       canPage: () => true,
       agent: 'claude-code',
       config: config(null),
@@ -199,7 +209,18 @@ const savedAuth = (resource: string) => ({
 
 describe('recallFor: Portal login', () => {
   const recall = (client: MCPClient, portalURL: string | null, ref: ThreadRef | null = { threadID: 'th_1', part: 1 }) =>
-    recallFor({ home: dirs.home, loginScript: LOGIN, canPage: () => true, agent: 'claude-code', config: config('given', portalURL), key: KEY, dataDir: dirs.data, client, cache: cacheWith(ref) });
+    recallFor({
+      home: dirs.home,
+      loginScript: LOGIN,
+      viewOf: seeAll,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config('given', portalURL),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith(ref),
+    });
 
   it('tells the user to log in without a call when the Portal is set and portal.json is missing', async () => {
     const { client, call } = fakeClient({ read_thread: POSTS });
@@ -214,6 +235,7 @@ describe('recallFor: Portal login', () => {
     const recalled = await recallFor({
       home: dirs.home,
       loginScript: LOGIN,
+      viewOf: seeAll,
       canPage: () => true,
       agent: 'claude-code',
       config: config(null, PORTAL),
@@ -232,6 +254,7 @@ describe('recallFor: Portal login', () => {
     const recalled = await recallFor({
       home: dirs.home,
       loginScript: LOGIN,
+      viewOf: seeAll,
       canPage: () => true,
       agent: 'claude-code',
       config: config(null, PORTAL),
@@ -278,6 +301,7 @@ describe('recallFor: Portal login', () => {
     const recalled = await recallFor({
       home: dirs.home,
       loginScript: LOGIN,
+      viewOf: seeAll,
       canPage: () => true,
       agent: 'claude-code',
       config: config(null),
@@ -289,5 +313,60 @@ describe('recallFor: Portal login', () => {
     expect(recalled.text).toContain(loginNotice('accessBlocked', LOGIN, null));
     expect(recalled.text).toContain('前回の作業');
     expect(recalled.cursor).toBeNull();
+  });
+});
+
+describe('recallFor: the current checkout', () => {
+  const footer = (checkout: string): string => `\n\n<sub>session 1 · claude-code · opus · ${checkout}</sub>`;
+  const row = (no: number, body: string, trip: string | null = null) => ({ no, author_display: 'claude-code', trip, body });
+  const recall = (client: MCPClient, viewOf: (checkouts: readonly Checkout[]) => Promise<View>) =>
+    recallFor({
+      home: dirs.home,
+      loginScript: LOGIN,
+      viewOf,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config(null),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith({ threadID: 'th_1', part: 1 }),
+    });
+  const onMain: View = { kind: 'scoped', current: 'main', live: new Set(['main', 'feat/open']), isAncestor: () => false };
+
+  it('asks the view about the checkouts of the posts it read', async () => {
+    const { client } = fakeClient({ read_thread: { posts: [row(1, `a${footer('main@aaaaaaa')}`), row(2, 'no footer'), row(3, `c${footer('@ccccccc')}`)] } });
+    const viewOf = vi.fn<(checkouts: readonly Checkout[]) => Promise<View>>(seeAll);
+    await recall(client, viewOf);
+    expect(viewOf.mock.calls).toEqual([
+      [
+        [
+          { branch: 'main', sha: 'aaaaaaa' },
+          { branch: null, sha: 'ccccccc' },
+        ],
+      ],
+    ]);
+  });
+
+  it('leaves out the posts of another branch HEAD has not merged, and shows the newest 5 of the rest', async () => {
+    const posts = [...Array.from({ length: 6 }, (_, i) => row(i + 1, `main ${i + 1}${footer('main@aaaaaaa')}`)), row(7, `open 7${footer('feat/open@bbbbbbb')}`), row(8, `old 8`)];
+    const { client } = fakeClient({ read_thread: { posts } });
+    const { text } = await recall(client, async () => onMain);
+    expect(text.match(/>>\d+/g)).toEqual(['>>3', '>>4', '>>5', '>>6', '>>8']);
+  });
+
+  it('shows everything the view lets through', async () => {
+    const { client } = fakeClient({ read_thread: { posts: [row(1, `open${footer('feat/open@bbbbbbb')}`)] } });
+    expect((await recall(client, seeAll)).text).toContain('>>1');
+  });
+
+  it('gives the 1500 characters to the newest own post that is shown', async () => {
+    storeIdentity('s3cr3t', TRIP);
+    const long = 'x'.repeat(1000);
+    const posts = [row(1, `${long}${footer('main@aaaaaaa')}`, TRIP), row(2, `${long}${footer('feat/open@bbbbbbb')}`, TRIP)];
+    const { client } = fakeClient({ read_thread: { posts }, get_mentions: { mentions: [] } });
+    const { text } = await recall(client, async () => onMain);
+    expect(text).toContain(long);
+    expect(text).not.toContain('>>2');
   });
 });
