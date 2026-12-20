@@ -64,7 +64,7 @@ const readRange = async (source: RangeSource, request: paging.RangeRequest): Pro
 
 type Drivers = { readonly follow: Driver<FollowState, FollowEvent>; readonly paging: Driver<paging.PagingState, paging.PagingEvent> };
 
-/** The read failed: the paging automaton shows it; the follow automaton drops what waited on it. */
+/** The read failed and no queued press took over: the follow automaton drops what waited on it. */
 const failedEvent = (request: paging.RangeRequest): FollowEvent => {
   switch (request.kind) {
     case 'forward':
@@ -88,7 +88,22 @@ const fetchRange = async (source: RangeSource, drivers: Drivers, request: paging
   } catch (error) {
     console.error('[thread] range read', error);
     drivers.paging.dispatch({ kind: 'failed' });
-    drivers.follow.dispatch(failedEvent(request));
+  }
+};
+
+const runPaging = (effect: paging.PagingEffect, source: RangeSource, drivers: Drivers): void => {
+  switch (effect.kind) {
+    case 'fetch':
+      // The driver's run is synchronous; fetchRange handles its own failure.
+      void fetchRange(source, drivers, effect.request);
+      return;
+    case 'reportFailure':
+      drivers.follow.dispatch(failedEvent(effect.request));
+      return;
+    default: {
+      const _exhaustive: never = effect;
+      return _exhaustive;
+    }
   }
 };
 
@@ -153,8 +168,7 @@ const createDrivers = (start: number, place: Place, end: RefObject<HTMLElement |
       transition: paging.transition,
       fx: paging.fx,
       issued: { kind: 'issued' },
-      // The driver's run is synchronous; fetchRange handles its own failure.
-      run: (effect) => void fetchRange(source, drivers, effect.request),
+      run: (effect) => runPaging(effect, source, drivers),
     }),
   };
   return drivers;

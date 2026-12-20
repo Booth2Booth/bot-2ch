@@ -1,6 +1,7 @@
 import type { Post, PostNo, Thread } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Suspense } from 'react';
+import { RouterProvider } from 'react-aria-components';
 import { afterEach, describe, expect, it } from 'vitest';
 import { page as browser, userEvent, type Locator } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
@@ -9,6 +10,7 @@ import type { ThreadPosts } from '../../../server/services/types';
 import '../../../styles.css';
 import { ApiClientProvider } from '../../api/api-context';
 import { createApiClient } from '../../api/client';
+import { routerHref, routerNavigate } from '../../route/router-href';
 import { appendPosts, threadPostsKey, type ThreadPostsData } from '../cache';
 import { ThreadView } from './index';
 
@@ -36,6 +38,13 @@ const singlePostNo = (url: string): number | undefined => {
 
 const isPost = (read: ThreadPosts | Post): read is Post => !('posts' in read);
 
+/** The app's RouterProvider (routes/__root.tsx) for the links; no route change happens in a thread view. */
+const useHref = (href: string): string => routerHref(href, (to) => `/news/abc/${to}`);
+const navigate = async (href: string): Promise<void> =>
+  routerNavigate(href, async (to) => {
+    throw new Error(`unexpected route change to ${to}`);
+  });
+
 /**
  * Renders the thread with `pages` loaded (the end is the highest postCount). Reads are routed by URL, not by arrival
  * order: a single-post read (a >>N preview) answers its `Post`, range reads answer the `ThreadPosts` in order.
@@ -60,13 +69,15 @@ const setup = async (pages: readonly ThreadPosts[], ...reads: readonly (ThreadPo
   const data: ThreadPostsData = { pages: [...pages], pageParams: pages.map(() => ({ kind: 'head' }) as const) };
   queryClient.setQueryData(threadPostsKey(THREAD_ID), data);
   await render(
-    <QueryClientProvider client={queryClient}>
-      <ApiClientProvider client={createApiClient(fetch)}>
-        <Suspense>
-          <ThreadView threadID={THREAD_ID} />
-        </Suspense>
-      </ApiClientProvider>
-    </QueryClientProvider>,
+    <RouterProvider navigate={navigate} useHref={useHref}>
+      <QueryClientProvider client={queryClient}>
+        <ApiClientProvider client={createApiClient(fetch)}>
+          <Suspense>
+            <ThreadView threadID={THREAD_ID} />
+          </Suspense>
+        </ApiClientProvider>
+      </QueryClientProvider>
+    </RouterProvider>,
   );
   return { queryClient, requests: () => rangeReads };
 };
@@ -326,6 +337,19 @@ describe('ThreadView in a browser', () => {
     await expect.poll(() => atTop(200), { timeout: 8000 }).toBe(true);
     expect(requests().at(-1)?.split('?')[1]).toBe('limit=50&max_chars=20000&after=199&until=400');
     expect(window.location.hash).toBe('#res-200');
+  });
+
+  it('moves from >>N to a loaded post off screen at once and focuses it, without a read', async () => {
+    const { requests } = await setup([withRef(page(range(1, 50), 50), 48, 3)]);
+    await scrollToBottom();
+
+    await press(browser.getByRole('button', { name: '>>3', exact: true }), { preventScroll: true });
+    await press(browser.getByRole('link', { name: 'Go to post 3', exact: true }), { preventScroll: true });
+
+    await expect.poll(() => document.activeElement?.id, { timeout: 5000 }).toBe('res-3');
+    await expect.poll(() => atTop(3), { timeout: 8000 }).toBe(true);
+    expect(requests()).toEqual([]);
+    expect(window.location.hash).toBe('#res-3');
   });
 
   it('opens at a #res-N link to a post not loaded: reads it, then lands on it and focuses it', async () => {

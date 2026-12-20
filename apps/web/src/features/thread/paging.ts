@@ -2,7 +2,8 @@
 // start, backward from its end, the tail for Latest, from a post for a jump to it). Mirrors specs/thread-ranges.qnt. Single flight; a reader press
 // while loading waits as the queued request (the newest press wins); an automatic read is dropped while loading or
 // after a failure, so a failing read never retries by itself. Requests are intents: the window comes from the cache
-// when the read starts (cache.ts rangeWindow).
+// when the read starts (cache.ts rangeWindow). A failure is reported (fx) only when it ends the paging in failed: one a
+// queued press took over is not, since the reader now waits for that press.
 
 export type RangeRequest =
   | { readonly kind: 'forward'; readonly to: number }
@@ -14,11 +15,11 @@ export type PagingOrigin = 'reader' | 'auto';
 
 export type PagingQueued = { readonly kind: 'none' } | { readonly kind: 'request'; readonly request: RangeRequest };
 
-/** loading.phase: requested until the driver ran the fetch (`issued`), then inflight. */
+/** loading.phase: requested until the driver ran the fetch (`issued`), then inflight; failed.report likewise for the report. */
 export type PagingState =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading'; readonly request: RangeRequest; readonly phase: 'requested' | 'inflight'; readonly queued: PagingQueued }
-  | { readonly kind: 'failed'; readonly request: RangeRequest };
+  | { readonly kind: 'failed'; readonly request: RangeRequest; readonly report: 'requested' | 'issued' };
 
 export type PagingEvent =
   | { readonly kind: 'requested'; readonly request: RangeRequest; readonly origin: PagingOrigin }
@@ -26,7 +27,7 @@ export type PagingEvent =
   | { readonly kind: 'loaded' }
   | { readonly kind: 'failed' };
 
-export type PagingEffect = { readonly kind: 'fetch'; readonly request: RangeRequest };
+export type PagingEffect = { readonly kind: 'fetch'; readonly request: RangeRequest } | { readonly kind: 'reportFailure'; readonly request: RangeRequest };
 
 export const initialPaging: PagingState = { kind: 'idle' };
 
@@ -57,7 +58,7 @@ const onLoading = (state: Loading, event: PagingEvent): PagingState => {
     case 'loaded':
       return next(state, initialPaging);
     case 'failed':
-      return next(state, { kind: 'failed', request: state.request });
+      return next(state, { kind: 'failed', request: state.request, report: 'requested' });
     default: {
       const _exhaustive: never = event;
       return _exhaustive;
@@ -71,6 +72,7 @@ const onSettled = (state: Exclude<PagingState, Loading>, event: PagingEvent): Pa
     case 'requested':
       return state.kind === 'idle' || event.origin === 'reader' ? start(event.request) : state;
     case 'issued':
+      return state.kind === 'failed' && state.report === 'requested' ? { ...state, report: 'issued' } : state;
     case 'loaded':
     case 'failed':
       return state;
@@ -99,8 +101,9 @@ export const fx = (state: PagingState): readonly PagingEffect[] => {
   switch (state.kind) {
     case 'loading':
       return state.phase === 'requested' ? [{ kind: 'fetch', request: state.request }] : [];
-    case 'idle':
     case 'failed':
+      return state.report === 'requested' ? [{ kind: 'reportFailure', request: state.request }] : [];
+    case 'idle':
       return [];
     default: {
       const _exhaustive: never = state;

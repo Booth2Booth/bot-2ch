@@ -441,6 +441,33 @@ describe('ThreadView', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it('keeps a second jump waiting when the read of the first one fails, then lands on the second post', async () => {
+    const { fetch } = setup(page([post(1, 'see >>120'), post(2, 'see >>150')], ofThread(200)));
+    let failFirst: (error: Error) => void = () => undefined;
+    const first = new Promise<Response>((_resolve, reject) => {
+      failFirst = reject;
+    });
+    const jumpVia = async (no: number) => {
+      fireEvent.click(screen.getByRole('button', { name: `>>${no}` }));
+      const dialog = await screen.findByRole('dialog', { name: `Post ${no}` });
+      await within(dialog).findByText('target');
+      fireEvent.click(within(dialog).getByRole('link', { name: `Go to post ${no}` }));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    };
+    fetch
+      .mockImplementationOnce(async () => json(post(120, 'target')))
+      .mockImplementationOnce(async () => first)
+      .mockImplementationOnce(async () => json(post(150, 'target')))
+      .mockImplementationOnce(async () => json(page(range(150, 199), ofThread(200))));
+    await jumpVia(120);
+    await jumpVia(150);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await act(async () => failFirst(new Error('down')));
+    await waitFor(() => expect(ids()).toContain('res-150'));
+    await waitFor(() => expect(document.activeElement?.id).toBe('res-150'));
+    expect(scrolledInto).toHaveBeenLastCalledWith('res-150', { block: 'start', behavior: 'instant' });
+  });
+
   it('numbers each post by its no in the list, so a gap marker does not shift the positions', () => {
     setup(page([post(1), post(2), post(9)], ofThread(10)));
     const items = [...document.querySelectorAll('ol > li')];

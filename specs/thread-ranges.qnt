@@ -11,10 +11,13 @@
  * paging automaton: single flight; a reader press while loading is queued (the newest press wins); an automatic
  * forward read (the marker scrolled into view) is dropped while loading or after a failure, so a failing read never
  * retries by itself. Requests are intents; the window is computed from the loaded posts when the read starts.
+ * A failure is reported to the reader side (the follow automaton's wait and focus) only when the read ends the paging
+ * in Failed, once (fx): a failure that a queued press took over is not, since the reader now waits for that press.
  *
  * Mirrors apps/web/src/features/thread/paging.ts 1:1:
- *   Paging variants <-> PagingState (idle / loading{request, issued, queued} / failed{request})
- *   transition()    <-> transition(); fx() <-> fx() (loading, not issued -> fetch{request})
+ *   Paging variants <-> PagingState (idle / loading{request, issued, queued} / failed{request, report})
+ *   transition()    <-> transition(); fx() <-> fx() (loading, not issued -> fetch{request}; failed, not reported ->
+ *                       reportFailure{request}, which the driver dispatches into follow as postFailed / gapFailed / latestFailed)
  *   windowOf()      <-> rangeWindow() in cache.ts; gaps <-> threadItems()
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
@@ -25,6 +28,8 @@
  *   mise exec -- quint run specs/thread-ranges.qnt --main=bugAutoRetry --invariant=noAutoRetry --max-samples 10000 --max-steps 30          # violated (bug instance)
  *   mise exec -- quint run specs/thread-ranges.qnt --main=bugDropPress --invariant=pressesServed --max-samples 10000 --max-steps 30         # violated (bug instance)
  *   mise exec -- quint run specs/thread-ranges.qnt --main=bugAtFromGapStart --invariant=atReadsTarget --max-samples 10000 --max-steps 30    # violated (bug instance)
+ *   mise exec -- quint run specs/thread-ranges.qnt --main=bugReportSuperseded --invariant=failureReportsNewest --max-samples 10000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/thread-ranges.qnt --main=correct --invariant=neverReported --max-samples 10000 --max-steps 30             # violated by design (witness)
  *   mise exec -- quint run specs/thread-ranges.qnt --main=correct --invariant=neverGapClosed --max-samples 10000 --max-steps 30            # violated by design (witness)
  *   mise exec -- quint run specs/thread-ranges.qnt --main=correct --invariant=neverTailWithGap --max-samples 10000 --max-steps 30          # violated by design (witness)
  *   mise exec -- quint run specs/thread-ranges.qnt --main=correct --invariant=neverQueued --max-samples 10000 --max-steps 30               # violated by design (witness)
@@ -41,11 +46,13 @@ module threadRanges {
   const DROP_PRESS: bool
   /** true models a jump read that starts at its gap's start (a forward read): a target deeper in the gap stays unloaded. */
   const AT_FROM_GAP_START: bool
+  /** true models a driver that reports every failed read to the reader side, even one a queued press took over. */
+  const REPORT_SUPERSEDED: bool
 
   type Request = Forward | Backward | Latest | At
   type Origin = Reader | Auto
   type Queued = QNone | QRequest(Request)
-  type Paging = Idle | Loading({ request: Request, issued: bool, queued: Queued }) | Failed(Request)
+  type Paging = Idle | Loading({ request: Request, issued: bool, queued: Queued }) | Failed({ request: Request, reported: bool })
   type Event = Requested({ request: Request, origin: Origin }) | Issued | Loaded | ReadFailed
 
   pure val S = 6
@@ -72,6 +79,9 @@ module threadRanges {
   /** Ghost: a jump read answered and its target is still not loaded. Ghost (witness): a jump read loaded its target. */
   var atMissed: bool
   var atLoaded: bool
+  /** Ghost: a failure reached the reader side while a queued press was reading. Ghost (witness): a failure was reported. */
+  var reportedStale: bool
+  var reported: bool
 
   // --- transition() ---
   pure def start(r: Request): Paging = Loading({ request: r, issued: false, queued: QNone })
@@ -89,20 +99,21 @@ module threadRanges {
 
   pure def transition(p: Paging, e: Event): Paging = match e {
     | Requested(q) => onRequested(p, q.request, q.origin)
-    | Issued => match p { | Loading(l) => Loading({ ...l, issued: true }) | _ => p }
+    | Issued => match p { | Loading(l) => Loading({ ...l, issued: true }) | Failed(f) => Failed({ ...f, reported: true }) | _ => p }
     | Loaded => match p { | Loading(l) => afterRead(l) | _ => p }
-    | ReadFailed => match p { | Loading(l) => match l.queued { | QNone => Failed(l.request) | QRequest(r) => start(r) } | _ => p }
+    | ReadFailed => match p { | Loading(l) => match l.queued { | QNone => Failed({ request: l.request, reported: false }) | QRequest(r) => start(r) } | _ => p }
   }
 
   // --- fx() ---
   pure def wantsFetch(p: Paging): bool = match p { | Loading(l) => not(l.issued) | _ => false }
+  pure def wantsReport(p: Paging): bool = match p { | Failed(f) => not(f.reported) | _ => false }
   pure def drive(p: Paging, e: Event): Paging = {
     val n = transition(p, e)
-    if (wantsFetch(n)) transition(n, Issued) else n
+    if (wantsFetch(n) or wantsReport(n)) transition(n, Issued) else n
   }
   pure def isLoading(p: Paging): bool = match p { | Loading(_) => true | _ => false }
   pure def isFailed(p: Paging): bool = match p { | Failed(_) => true | _ => false }
-  pure def current(p: Paging): Request = match p { | Loading(l) => l.request | Failed(r) => r | Idle => Latest }
+  pure def current(p: Paging): Request = match p { | Loading(l) => l.request | Failed(f) => f.request | Idle => Latest }
 
   // --- the loaded posts (cache.ts) ---
   pure def maxOf(s: Set[int]): int = s.fold(0, (a, b) => if (b > a) b else a)
@@ -136,6 +147,7 @@ module threadRanges {
   action keepGhosts = all {
     pulledBelowEnd' = pulledBelowEnd, forwardOutside' = forwardOutside, autoRetried' = autoRetried, pressLost' = pressLost,
     gapClosed' = gapClosed, tailWithGap' = tailWithGap, queuedOnce' = queuedOnce, atMissed' = atMissed, atLoaded' = atLoaded,
+    reportedStale' = reportedStale, reported' = reported,
   }
 
   action init = all {
@@ -145,6 +157,7 @@ module threadRanges {
     paging' = Idle,
     pulledBelowEnd' = false, forwardOutside' = false, autoRetried' = false, pressLost' = false,
     gapClosed' = false, tailWithGap' = false, queuedOnce' = false, atMissed' = false, atLoaded' = false,
+    reportedStale' = false, reported' = false,
   }
 
   /** A bot posts. */
@@ -165,7 +178,7 @@ module threadRanges {
     },
     committed' = committed, paging' = paging,
     forwardOutside' = forwardOutside, autoRetried' = autoRetried, pressLost' = pressLost, gapClosed' = gapClosed, tailWithGap' = tailWithGap, queuedOnce' = queuedOnce,
-    atMissed' = atMissed, atLoaded' = atLoaded,
+    atMissed' = atMissed, atLoaded' = atLoaded, reportedStale' = reportedStale, reported' = reported,
   }
 
   /** The reader presses a gap button or Latest; or the gap marker comes into view (automatic forward). */
@@ -180,7 +193,7 @@ module threadRanges {
     },
     committed' = committed, loaded' = loaded, lastSeen' = lastSeen,
     pulledBelowEnd' = pulledBelowEnd, forwardOutside' = forwardOutside, gapClosed' = gapClosed, tailWithGap' = tailWithGap,
-    atMissed' = atMissed, atLoaded' = atLoaded,
+    atMissed' = atMissed, atLoaded' = atLoaded, reportedStale' = reportedStale, reported' = reported,
   }
 
   /** The read in flight answers: its posts are merged by no, then `loaded`. */
@@ -200,12 +213,22 @@ module threadRanges {
     },
     committed' = committed, lastSeen' = lastSeen,
     pulledBelowEnd' = pulledBelowEnd, autoRetried' = autoRetried, pressLost' = pressLost, queuedOnce' = queuedOnce,
+    reportedStale' = reportedStale, reported' = reported,
   }
 
+  /** The read in flight fails; the failure reaches the reader side when fx reports it (or, in the bug, at once). */
   action readFails = all {
     isLoading(paging),
-    paging' = drive(paging, ReadFailed),
-    committed' = committed, loaded' = loaded, lastSeen' = lastSeen, keepGhosts,
+    val n = drive(paging, ReadFailed)
+    val reports = wantsReport(transition(paging, ReadFailed)) or REPORT_SUPERSEDED
+    all {
+      paging' = n,
+      reported' = (reported or reports),
+      reportedStale' = (reportedStale or (reports and isLoading(n))),
+    },
+    committed' = committed, loaded' = loaded, lastSeen' = lastSeen,
+    pulledBelowEnd' = pulledBelowEnd, forwardOutside' = forwardOutside, autoRetried' = autoRetried, pressLost' = pressLost,
+    gapClosed' = gapClosed, tailWithGap' = tailWithGap, queuedOnce' = queuedOnce, atMissed' = atMissed, atLoaded' = atLoaded,
   }
 
   action step = any {
@@ -224,40 +247,48 @@ module threadRanges {
   val pressesServed = not(pressLost)
   /** One read in flight, and its fetch effect is issued once. */
   val fetchRunsOnce = not(wantsFetch(paging))
+  /** A failure reaches the reader side only for the newest press (never while a queued press it waits for reads), once. */
+  val failureReportsNewest = not(reportedStale)
+  val reportRunsOnce = not(wantsReport(paging))
   /** What is loaded exists on the server; every no up to the end is loaded or in a gap marker. */
   val loadedCommitted = loaded.forall(n => n >= 1 and n <= committed)
   val gapsExact = 1.to(end).forall(n => loaded.contains(n) or missing.contains(n))
   /** A jump read loads the post it points at (the window starts at N, not at its gap's start). */
   val atReadsTarget = not(atMissed)
-  val safety = pullsAfterEnd and forwardStaysInGap and noAutoRetry and pressesServed and fetchRunsOnce and loadedCommitted and gapsExact and atReadsTarget
+  val safety = pullsAfterEnd and forwardStaysInGap and noAutoRetry and pressesServed and fetchRunsOnce and loadedCommitted and gapsExact and atReadsTarget and failureReportsNewest and reportRunsOnce
 
   // --- reachability witnesses (violated by design) ---
   val neverGapClosed = not(gapClosed)
   val neverTailWithGap = not(tailWithGap)
   val neverQueued = not(queuedOnce)
   val neverAtLoaded = not(atLoaded)
+  val neverReported = not(reported)
 }
 
 module correct {
-  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = false, AUTO_RETRY = false, DROP_PRESS = false, AT_FROM_GAP_START = false).*
+  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = false, AUTO_RETRY = false, DROP_PRESS = false, AT_FROM_GAP_START = false, REPORT_SUPERSEDED = false).*
 }
 
 module bugPullFromLoaded {
-  import threadRanges(PULL_FROM_LOADED = true, UNBOUNDED_FORWARD = false, AUTO_RETRY = false, DROP_PRESS = false, AT_FROM_GAP_START = false).*
+  import threadRanges(PULL_FROM_LOADED = true, UNBOUNDED_FORWARD = false, AUTO_RETRY = false, DROP_PRESS = false, AT_FROM_GAP_START = false, REPORT_SUPERSEDED = false).*
 }
 
 module bugUnboundedForward {
-  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = true, AUTO_RETRY = false, DROP_PRESS = false, AT_FROM_GAP_START = false).*
+  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = true, AUTO_RETRY = false, DROP_PRESS = false, AT_FROM_GAP_START = false, REPORT_SUPERSEDED = false).*
 }
 
 module bugAutoRetry {
-  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = false, AUTO_RETRY = true, DROP_PRESS = false, AT_FROM_GAP_START = false).*
+  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = false, AUTO_RETRY = true, DROP_PRESS = false, AT_FROM_GAP_START = false, REPORT_SUPERSEDED = false).*
 }
 
 module bugDropPress {
-  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = false, AUTO_RETRY = false, DROP_PRESS = true, AT_FROM_GAP_START = false).*
+  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = false, AUTO_RETRY = false, DROP_PRESS = true, AT_FROM_GAP_START = false, REPORT_SUPERSEDED = false).*
 }
 
 module bugAtFromGapStart {
-  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = false, AUTO_RETRY = false, DROP_PRESS = false, AT_FROM_GAP_START = true).*
+  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = false, AUTO_RETRY = false, DROP_PRESS = false, AT_FROM_GAP_START = true, REPORT_SUPERSEDED = false).*
+}
+
+module bugReportSuperseded {
+  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = false, AUTO_RETRY = false, DROP_PRESS = false, AT_FROM_GAP_START = false, REPORT_SUPERSEDED = true).*
 }

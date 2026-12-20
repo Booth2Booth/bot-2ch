@@ -2,6 +2,7 @@
 import type { PostNo } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { RouterProvider } from 'react-aria-components';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { THREAD_ID, visiblePost } from '../../../server/domain.fixture';
 import { ApiClientProvider } from '../../api/api-context';
@@ -11,6 +12,7 @@ import { CodeHighlighterProvider } from '../../markdown/highlight-context';
 import { threadPostsKey } from '../cache';
 import { ThreadProvider } from '../thread-context';
 import { MAX_PREVIEW_CHARS } from '../../markdown/highlight/budget';
+import { routerHref, routerNavigate } from '../../route/router-href';
 import { ReplyAnchor } from './index';
 
 afterEach(cleanup);
@@ -21,23 +23,29 @@ globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
 const colouring: CodeHighlighter = { highlight: (source) => source.split('\n').map((content) => [{ content, offset: 0, variants: { dark: { color: '#ffffff' } } }]) };
 
 const jumpToPost = vi.fn<(no: number) => void>();
+const routeTo = vi.fn<(to: string) => Promise<void>>(async () => undefined);
+/** The app's RouterProvider (routes/__root.tsx): the router builds and navigates to every href but an in-page fragment. */
+const useHref = (href: string): string => routerHref(href, (to) => `/news/abc/${to}`);
+const navigate = async (href: string): Promise<void> => routerNavigate(href, routeTo);
 
 const renderAnchor = (target = visiblePost) => {
   const queryClient = new QueryClient();
   queryClient.setQueryData(threadPostsKey(THREAD_ID), { pages: [{ thread: {}, posts: [{ ...target, no: 5 }], nextAfterNo: null }], pageParams: [] });
   return render(
-    <CodeHighlighterProvider highlighter={colouring}>
-      <QueryClientProvider client={queryClient}>
-        <ApiClientProvider client={createApiClient(async () => Response.json({}))}>
-          <ThreadProvider threadID={THREAD_ID} jumpToPost={jumpToPost}>
-            <article id="res-5" tabIndex={-1}>
-              target
-            </article>
-            <ReplyAnchor no={5 as PostNo}>&gt;&gt;5</ReplyAnchor>
-          </ThreadProvider>
-        </ApiClientProvider>
-      </QueryClientProvider>
-    </CodeHighlighterProvider>,
+    <RouterProvider navigate={navigate} useHref={useHref}>
+      <CodeHighlighterProvider highlighter={colouring}>
+        <QueryClientProvider client={queryClient}>
+          <ApiClientProvider client={createApiClient(async () => Response.json({}))}>
+            <ThreadProvider threadID={THREAD_ID} jumpToPost={jumpToPost}>
+              <article id="res-5" tabIndex={-1}>
+                target
+              </article>
+              <ReplyAnchor no={5 as PostNo}>&gt;&gt;5</ReplyAnchor>
+            </ThreadProvider>
+          </ApiClientProvider>
+        </QueryClientProvider>
+      </CodeHighlighterProvider>
+    </RouterProvider>,
   );
 };
 
@@ -62,6 +70,29 @@ describe('ReplyAnchor', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(jumpToPost).toHaveBeenCalledExactlyOnceWith(5);
     expect(window.location.hash).toBe('#res-5');
+    vi.useRealTimers();
+  });
+
+  it('links "Go to post N" to the in-page fragment and keeps the router out of the press', async () => {
+    vi.useFakeTimers();
+    jumpToPost.mockClear();
+    routeTo.mockClear();
+    const pushState = vi.spyOn(window.history, 'pushState');
+    renderAnchor();
+    fireEvent.click(screen.getByRole('button', { name: '>>5' }));
+    const jump = await vi.waitFor(() => screen.getByRole('link', { name: 'Go to post 5' }));
+    expect(jump.getAttribute('href')).toBe('#res-5');
+    expect(jump.hasAttribute('data-rac')).toBe(true);
+
+    fireEvent.click(jump);
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+
+    expect(routeTo).not.toHaveBeenCalled();
+    expect(jumpToPost).toHaveBeenCalledExactlyOnceWith(5);
+    expect(pushState).toHaveBeenCalledOnce();
+    pushState.mockRestore();
     vi.useRealTimers();
   });
 });

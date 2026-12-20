@@ -14,7 +14,7 @@ const loading = (request: RangeRequest, phase: 'requested' | 'inflight', queued?
 });
 const requested = (request: RangeRequest, queued?: RangeRequest): PagingState => loading(request, 'requested', queued);
 const inflight = (request: RangeRequest, queued?: RangeRequest): PagingState => loading(request, 'inflight', queued);
-const failed = (request: RangeRequest): PagingState => ({ kind: 'failed', request });
+const failed = (request: RangeRequest, report: 'requested' | 'issued' = 'issued'): PagingState => ({ kind: 'failed', request, report });
 
 const press = (request: RangeRequest): PagingEvent => ({ kind: 'requested', request, origin: 'reader' });
 const auto = (request: RangeRequest): PagingEvent => ({ kind: 'requested', request, origin: 'auto' });
@@ -36,12 +36,13 @@ describe('paging transition', () => {
     ['loading: an automatic request is dropped', inflight(backward), auto(forward), inflight(backward)],
     ['loading: the answer ends the read', inflight(forward), LOADED, idle],
     ['loading: the answer starts the queued request', inflight(forward, latest), LOADED, requested(latest)],
-    ['loading: a failure is shown', inflight(forward), FAILED, failed(forward)],
+    ['loading: a failure is shown and asks to be reported', inflight(forward), FAILED, failed(forward, 'requested')],
     ['loading: a failure starts the queued request instead', inflight(forward, latest), FAILED, requested(latest)],
     ['failed: a press retries', failed(forward), press(forward), requested(forward)],
     ['failed: a press may ask for another read', failed(forward), press(latest), requested(latest)],
     ['failed: an automatic request does not retry', failed(forward), auto(forward), failed(forward)],
-    ['failed: issued is nothing to do', failed(forward), ISSUED, failed(forward)],
+    ['failed: issued marks the failure as reported', failed(forward, 'requested'), ISSUED, failed(forward)],
+    ['failed: issued again changes nothing', failed(forward), ISSUED, failed(forward)],
     ['failed: a stray answer is ignored', failed(forward), LOADED, failed(forward)],
     ['failed: a stray failure is ignored', failed(forward), FAILED, failed(forward)],
   ])('%s', (_, state, event, next) => {
@@ -52,6 +53,8 @@ describe('paging transition', () => {
     const state = inflight(backward);
     expect(transition(state, auto(forward))).toBe(state);
     expect(transition(state, ISSUED)).toBe(state);
+    const reported = failed(forward);
+    expect(transition(reported, ISSUED)).toBe(reported);
   });
 });
 
@@ -60,7 +63,8 @@ describe('paging fx', () => {
     ['idle', idle, []],
     ['a requested read fetches', requested(backward), [{ kind: 'fetch', request: backward }]],
     ['a running read fetches nothing more', inflight(backward), []],
-    ['failed', failed(forward), []],
+    ['a failure not reported yet is reported', failed(forward, 'requested'), [{ kind: 'reportFailure', request: forward }]],
+    ['a reported failure reports nothing more', failed(forward), []],
   ])('%s', (_, state, effects) => {
     expect(fx(state)).toEqual(effects);
   });

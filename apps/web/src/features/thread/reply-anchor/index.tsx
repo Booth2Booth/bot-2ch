@@ -1,7 +1,7 @@
 import type { PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { type ReactNode, Suspense, useCallback, useState } from 'react';
-import { Button, Dialog, DialogTrigger, Popover } from 'react-aria-components';
+import { Button, Dialog, DialogTrigger, Link, Popover } from 'react-aria-components';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useApiClient } from '../../api/api-context';
 import { postQueryOptions } from '../../api/queries';
@@ -32,22 +32,18 @@ const pushPostHash = (no: number): void => window.history.pushState(null, '', `#
  */
 const JumpLink = ({ no, onClose }: { readonly no: PostNo; readonly onClose: () => void }) => {
   const jumpToPost = useJumpToPost();
-  const handleClick = useCallback(
-    (event: React.MouseEvent<HTMLAnchorElement>) => {
-      event.preventDefault();
-      onClose();
-      window.setTimeout(() => {
-        pushPostHash(no);
-        jumpToPost(no);
-      }, 0);
-    },
-    [no, onClose, jumpToPost],
-  );
+  const handlePress = useCallback(() => {
+    onClose();
+    window.setTimeout(() => {
+      pushPostHash(no);
+      jumpToPost(no);
+    }, 0);
+  }, [no, onClose, jumpToPost]);
+  // The app's RouterProvider takes the click (no native jump) and leaves an in-page fragment alone (router-href.ts).
   return (
-    // An in-page fragment, not a route: a plain anchor keeps the router out of it (and works without JS).
-    <a className={styles.jump} href={`#${postElementID(no)}`} onClick={handleClick} lang="en">
+    <Link className={styles.jump} href={`#${postElementID(no)}`} onPress={handlePress} lang="en">
       Go to post {no}
-    </a>
+    </Link>
   );
 };
 

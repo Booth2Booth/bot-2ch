@@ -1059,6 +1059,10 @@
     "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames and attributes.a; the ?? / ?. fallbacks only satisfy its optional types",
     "where": "apps/web/src/features/markdown/sanitize-schema.ts:18:37 ?. -> "
   },
+  "gjm3mrlg8o": {
+    "reason": "equivalent: in onSettled the state is idle or failed; idle has no report field, so with the kind check forced true idle still fails report === 'requested' and is returned unchanged",
+    "where": "apps/web/src/features/thread/paging.ts:75:14 state.kind === 'failed' -> true"
+  },
   "grbb04fbt3": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:269:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"

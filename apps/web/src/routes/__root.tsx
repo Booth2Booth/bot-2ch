@@ -1,10 +1,11 @@
 import { HeadContent, Outlet, Scripts, createRootRouteWithContext, useRouter } from '@tanstack/react-router';
-import { type ReactNode, useCallback } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { RouterProvider } from 'react-aria-components';
 import { NotFound, RouteError } from '../components/route-fallbacks';
 import { SiteLayout } from '../components/site-layout';
 import { ApiClientProvider } from '../features/api/api-context';
 import { SITE_NAME } from '../features/route/page';
+import { routerLinks } from '../features/route/router-href';
 import type { RouterContext } from '../router';
 import stylesURL from '../styles.css?url';
 
@@ -29,11 +30,10 @@ const RootDocument = ({ children }: { readonly children: ReactNode }) => (
 const RootComponent = () => {
   const router = useRouter();
   const { api } = Route.useRouteContext();
-  const useHref = useCallback((href: string) => router.buildLocation({ to: href }).href, [router]);
-  const handleNavigate = useCallback(async (href: string) => router.navigate({ to: href }), [router]);
+  const links = useMemo(() => routerLinks(router), [router]);
   return (
     <RootDocument>
-      <RouterProvider navigate={handleNavigate} useHref={useHref}>
+      <RouterProvider navigate={links.navigate} useHref={links.useHref}>
         <ApiClientProvider client={api}>
           <SiteLayout>
             <Outlet />
