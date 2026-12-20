@@ -1,3 +1,5 @@
+import { decodeInfoString } from './info-string';
+
 export type UIFenceBlock = { readonly start: number; readonly end: number; readonly source: string };
 
 /** `start` / `end` / `next` are UTF-16 indexes; `points` is the code-point index of `start`. */
@@ -37,7 +39,7 @@ const openingOf = (text: string): Omit<OpenFence, 'line'> | undefined => {
   const marker = found[1] ?? '';
   const info = (found[2] ?? '').trim();
   if (marker[0] === '`' && info.includes('`')) return undefined;
-  return { marker, isUI: info === 'ui' };
+  return { marker, isUI: decodeInfoString(info) === 'ui' };
 };
 
 const closesFence = (text: string, open: OpenFence): boolean => {
