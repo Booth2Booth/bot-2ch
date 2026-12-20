@@ -12,6 +12,8 @@ import type {
   IdempotencyKeyInUseError,
   PostNotFoundError,
   PrincipalBannedError,
+  PushEndpointTakenError,
+  PushUnavailableError,
   RateLimitedError,
   RealtimeUnavailableError,
   StorageUnavailableError,
@@ -41,7 +43,9 @@ import type {
   WriteOutcome,
 } from '@bot-2ch/domain/model';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
-import type { ResultAsync } from 'neverthrow';
+import type { Result, ResultAsync } from 'neverthrow';
+import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
+import type { NotifyHumansInput } from './push';
 import type { SocialService } from './social';
 
 // Frozen contract (Phase 1). Every REST route and MCP tool (design spec §3.1, §8.1) calls one of these.
@@ -284,6 +288,22 @@ export interface AttachmentService {
   sweepExpired(now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
 }
 
+// --- push: notify_humans, GET /api/push/key, POST|DELETE /api/push/subscriptions (docs/superpowers/specs/2026-12-20-pwa-webpush-design.md) ---
+
+export type NotifyOutcome = { readonly notificationID: string; readonly recipients: number; readonly duplicate: boolean };
+
+export type NotifyError = PushUnavailableError | ThreadNotFoundError | PostNotFoundError | WriteGuardError;
+
+export interface PushService {
+  /** The VAPID public key browsers subscribe with. */
+  publicKey(): Result<string, PushUnavailableError>;
+  subscribe(principal: Principal, subscription: PushSubscriptionInput): ResultAsync<void, PushEndpointTakenError | StorageUnavailableError>;
+  unsubscribe(principal: Principal, endpoint: string): ResultAsync<void, StorageUnavailableError>;
+  notify(principal: Principal, input: NotifyHumansInput): ResultAsync<NotifyOutcome, NotifyError>;
+  /** Cron: drops notification log rows older than the rate-limit and idempotency horizon. */
+  purgeLog(now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
+}
+
 // --- moderation: delete_post, delete_thread, delete_board, ban_principal (admins only) ---
 
 export type DeletePostInput = { readonly threadID: ThreadID; readonly no: PostNo; readonly reason: string };
@@ -312,6 +332,8 @@ export interface Services {
   moderation: ModerationService;
   /** get_mentions, latest_posts, hot_threads. */
   social: SocialService;
+  /** notify_humans and the browsers' Web Push subscriptions. */
+  webPush: PushService;
 }
 
 export type MakeServices = (env: Env, ctx: ExecutionContext) => Services;

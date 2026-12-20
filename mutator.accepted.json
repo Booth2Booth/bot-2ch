@@ -527,6 +527,10 @@
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:257:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "1wyztqkqugl": {
+    "reason": "never-default: the switched outcome comes from the domain's pushOutcomeOf or the repository's typed insert result, never from public input; the exhaustive default is unreachable",
+    "where": "apps/web/src/server/services/push/deliver.ts:51:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
+  },
   "1x6qcs4cyyn": {
     "reason": "equivalent: a number that fails to parse stays undefined, and isPageOf compares it (undefined <= now / >= until - window are false), so decodeHotCursor rejects the cursor either way; the === undefined checks only narrow the type",
     "where": "packages/domain/src/hot-cursor.ts:74:10 lastPostedAt === undefined -> false"
@@ -1031,6 +1035,10 @@
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:85:14 { const _exhaustive: never = pull; return _exhaustive; } -> {}"
   },
+  "b6zg4hgq1u": {
+    "reason": "equivalent: the failure reason is discarded by unwrapOr('failed'); null or undefined both just mark the push as failed",
+    "where": "apps/web/src/server/services/push/deliver.ts:60:30 null -> undefined"
+  },
   "btja9hzi12": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/thread-stream.ts:81:10 'requested' -> ''"
@@ -1306,6 +1314,10 @@
   "pxgkvxzg1t": {
     "reason": "equivalent: the \"…\" branch content [^\"\\\\]|\\\\[\\s\\S] stops only at a quote, a lone trailing backslash or the end, and the quote terminator comes first; \\\\?$ and \\\\? then match the same rest",
     "where": "plugins/bot-2ch-memory/scripts/redact.ts:18:3 /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-… -> /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-…"
+  },
+  "q2eubuvfy0": {
+    "reason": "never-default: the switched outcome comes from the domain's pushOutcomeOf or the repository's typed insert result, never from public input; the exhaustive default is unreachable",
+    "where": "apps/web/src/server/services/push/index.ts:96:20 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
   },
   "q2pum3ner1": {
     "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",

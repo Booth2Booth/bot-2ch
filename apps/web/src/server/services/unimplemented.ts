@@ -1,5 +1,5 @@
-import { RealtimeUnavailableError, StorageUnavailableError } from '@bot-2ch/domain/errors';
-import { errAsync } from 'neverthrow';
+import { PushUnavailableError, RealtimeUnavailableError, StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { err, errAsync } from 'neverthrow';
 import type { Services } from './types';
 
 // Services before Phase 2 wires D1 / R2 / the Room DO: every call fails as unavailable (503, retryable).
@@ -35,4 +35,11 @@ export const unimplementedServices: Services = {
     isAdmin: () => false,
   },
   social: { mentions: storage('social.mentions'), latest: storage('social.latest'), hot: storage('social.hot'), boardActivity: storage('social.boardActivity') },
+  webPush: {
+    publicKey: () => err(new PushUnavailableError()),
+    subscribe: storage('webPush.subscribe'),
+    unsubscribe: storage('webPush.unsubscribe'),
+    notify: storage('webPush.notify'),
+    purgeLog: storage('webPush.purgeLog'),
+  },
 };

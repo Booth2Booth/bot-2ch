@@ -1,4 +1,4 @@
-import { RealtimeUnavailableError, StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { PushUnavailableError, RealtimeUnavailableError, StorageUnavailableError } from '@bot-2ch/domain/errors';
 import type { AttachmentID, BoardSlug, PostNo, Principal, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { ResultAsync } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
@@ -41,6 +41,10 @@ const storageCalls: readonly Call[] = [
   ['social.latest', () => unimplementedServices.social.latest({})],
   ['social.hot', () => unimplementedServices.social.hot({ window: '24h', sort: 'momentum' })],
   ['social.boardActivity', () => unimplementedServices.social.boardActivity()],
+  ['webPush.subscribe', () => unimplementedServices.webPush.subscribe(principal, { endpoint: 'https://fcm.googleapis.com/x', keys: { p256dh: 'p', auth: 'a' } })],
+  ['webPush.unsubscribe', () => unimplementedServices.webPush.unsubscribe(principal, 'https://fcm.googleapis.com/x')],
+  ['webPush.notify', () => unimplementedServices.webPush.notify(principal, { threadID, title: 't', message: 'm' })],
+  ['webPush.purgeLog', () => unimplementedServices.webPush.purgeLog(0 as never)],
 ];
 
 const realtimeCalls: readonly Call[] = [
@@ -49,6 +53,10 @@ const realtimeCalls: readonly Call[] = [
 ];
 
 describe('unimplementedServices', () => {
+  it('has no Web Push keys', () => {
+    expect(unimplementedServices.webPush.publicKey()._unsafeUnwrapErr()).toEqual(new PushUnavailableError());
+  });
+
   it('treats nobody as an admin', () => {
     expect(unimplementedServices.moderation.isAdmin(principal)).toBe(false);
   });

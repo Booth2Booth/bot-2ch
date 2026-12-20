@@ -13,4 +13,5 @@ export const fakeServices = (overrides: ServiceOverrides = {}): Services => ({
   attachment: { ...unimplementedServices.attachment, ...overrides.attachment },
   moderation: { ...unimplementedServices.moderation, ...overrides.moderation },
   social: { ...unimplementedServices.social, ...overrides.social },
+  webPush: { ...unimplementedServices.webPush, ...overrides.webPush },
 });

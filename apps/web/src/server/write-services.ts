@@ -15,6 +15,7 @@ import { createFrameMaker } from './repositories/media';
 import { createMentionRepository } from './repositories/mentions';
 import { createModerationRepository } from './repositories/moderation';
 import { createPostRepository } from './repositories/posts';
+import { createPushNotificationRepository, createPushSubscriptionRepository } from './repositories/push';
 import { createRateLimit } from './repositories/rate-limit';
 import { createSearchRepository, createUpdatesRepository } from './repositories/search';
 import { createThreadRepository } from './repositories/threads';
@@ -29,6 +30,10 @@ import { createBoardService } from './services/board';
 import { createModerationService } from './services/moderation';
 import { createAdminGuard, createWriteGuard, parseAdminPrincipals } from './services/moderation/write-guard';
 import { createPostService } from './services/post';
+import { createPushService } from './services/push';
+import type { PushServiceDeps } from './services/push';
+import { deliverNotification } from './services/push/deliver';
+import { pushKeysOf, pushSecretsOf } from './services/push/keys';
 import { createTripHMAC } from './services/post/content';
 import { createSearchService } from './services/search';
 import { createSocialService } from './services/social';
@@ -63,6 +68,18 @@ const makeDelivery = (env: Env, { attachments, files }: Pick<ReturnType<typeof m
     defer,
   });
 };
+
+/** The Web Push service; its VAPID keys are optional secrets (docs/superpowers/specs/2026-12-20-pwa-webpush-design.md §7). */
+const makePushService = (env: Env, db: ReturnType<typeof makeRepositories>['db'], deps: Pick<PushServiceDeps, 'threads' | 'posts' | 'guard' | 'now' | 'defer'>) =>
+  createPushService({
+    ...deps,
+    keys: pushKeysOf(pushSecretsOf(env)),
+    subscriptions: createPushSubscriptionRepository(db),
+    notifications: createPushNotificationRepository(db),
+    newID: () => ulid(),
+    send: async (request) => fetch(request),
+    deliver: deliverNotification,
+  });
 
 /**
  * Every service but realtime, built per request from env and ctx (design spec §3.2). The Room DO service comes
@@ -111,5 +128,6 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
     }),
     moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),
     social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), activity: createBoardActivityRepository(db), now }),
+    webPush: makePushService(env, db, { threads, posts, guard, now, defer }),
   };
 };
