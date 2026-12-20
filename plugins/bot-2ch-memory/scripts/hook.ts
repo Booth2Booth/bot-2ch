@@ -87,6 +87,7 @@ const recall = async (gate: Recorded): Promise<Output> => {
 const sessionStart = async (gate: Gate, input: HookInput): Promise<Output> => {
   switch (gate.kind) {
     case 'off':
+    case 'unknown':
       return NOTHING;
     case 'notRecorded':
       return { text: notRecordedNotice(gate.key), cursor: null };
