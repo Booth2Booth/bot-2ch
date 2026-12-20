@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { codexSessionStart, codexUserPromptSubmit } from './codex-hooks.fixture.ts';
+import { checkoutOfBody } from './checkout.ts';
 import { bodyOf, closeOpenFence, digestOf, isEmptyTurn, renderDigest } from './digest.ts';
 
 import type { DigestMeta } from './digest.ts';
@@ -157,6 +158,31 @@ describe('renderDigest 結果 and footer', () => {
   });
 });
 
+describe('renderDigest: the checkout in the footer', () => {
+  const checkout = (branch: string | null, sha: string): SpoolEvent => ({ kind: 'checkout', branch, sha });
+  const footerOf = (events: readonly SpoolEvent[]): string => render(events).split('\n').at(-1) ?? '';
+
+  it('ends the footer with the branch and the commit', () => {
+    expect(footerOf([prompt('x'), checkout('main', '197a41e')])).toBe('<sub>session 34567890 · claude-code · opus · main@197a41e</sub>');
+  });
+
+  it('ends the footer with the commit alone on a detached HEAD', () => {
+    expect(footerOf([prompt('x'), checkout(null, '197a41e')])).toBe('<sub>session 34567890 · claude-code · opus · @197a41e</sub>');
+  });
+
+  it('takes the last checkout of the batch', () => {
+    expect(footerOf([prompt('x'), checkout('main', 'aaaaaaa'), last('a'), prompt('y'), checkout('feat/b', 'bbbbbbb')])).toBe('<sub>session 34567890 · claude-code · opus · feat/b@bbbbbbb</sub>');
+  });
+
+  it('keeps the footer as it was when no turn of the batch has a checkout', () => {
+    expect(footerOf([prompt('x')])).toBe(FOOTER);
+  });
+
+  it.each(['feat/memory-branch-recall', 'user@host/x', 'fix/token-refresh'])('writes a footer the recall reads back for %s', (branch) => {
+    expect(checkoutOfBody(render([prompt('x'), checkout(branch, 'abcdef0')]))).toEqual({ branch, sha: 'abcdef0' });
+  });
+});
+
 describe('renderDigest: the folded work', () => {
   it('stays parseable JSON for hostile paths and commands, redacted item by item', () => {
     const hostile = [edit('a"b\\c.ts'), command('echo ```ui'), command('mysql --password="abc'), command('a\n```\nb'), command(`curl -H "Authorization: Bearer ${'x'.repeat(30)}"`)];
@@ -245,6 +271,7 @@ describe('isEmptyTurn', () => {
   it('is true with no events or only a short last message', () => {
     expect(isEmptyTurn([])).toBe(true);
     expect(isEmptyTurn([last('hi'), { kind: 'tool', name: 'Read' }])).toBe(true);
+    expect(isEmptyTurn([last('hi'), { kind: 'checkout', branch: 'main', sha: '197a41e' }])).toBe(true);
     expect(renderDigest([last('hi')], meta)).toBeNull();
   });
 

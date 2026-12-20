@@ -1,9 +1,10 @@
+import type { Checkout, View } from './checkout.ts';
 import type { Agent, MemoryConfig } from './config.ts';
 import { readSince } from './cursor.ts';
 import { loadIdentity } from './identity.ts';
 import type { MCPClient } from './mcp.ts';
 import { authFileOf, isUsableFor, loadPortalAuth } from './oauth-store.ts';
-import { fetchRecall, legacyTokenNotice, loginNotice, renderRecall, type CanPage, type Recalled } from './recall.ts';
+import { checkoutsOf, fetchRecall, legacyTokenNotice, loginNotice, renderRecall, visiblePosts, type CanPage, type Recalled } from './recall.ts';
 import type { ThreadCache } from './thread.ts';
 
 export const SECRET_NOTICE = 'trip の secret を自動で作りました。他のマシンでも同じ◆にするには secret を設定してください。';
@@ -16,6 +17,8 @@ export type RecallDeps = {
   readonly client: MCPClient;
   readonly cache: ThreadCache;
   readonly canPage: CanPage;
+  /** What the current checkout sees of these checkouts; everything when git cannot tell. */
+  readonly viewOf: (checkouts: readonly Checkout[]) => Promise<View>;
   readonly home: string;
   /** The path the login notice tells the user to run. */
   readonly loginScript: string;
@@ -44,8 +47,9 @@ export const recallFor = async (deps: RecallDeps): Promise<RecallOutput> => {
   const trip = identity.ok ? identity.value.trip : null;
   const since = trip === null ? null : await readSince(deps.dataDir, trip);
   const recalled = await fetchRecall(deps.canPage, deps.client, deps.cache.get(deps.key)?.threadID ?? null, trip, since);
+  const view = await deps.viewOf(checkoutsOf(recalled.posts));
   const text = renderRecall({
-    posts: recalled.posts,
+    posts: visiblePosts(recalled.posts, view),
     mentions: recalled.mentions,
     selfTrip: trip,
     boardURL: deps.config.url,

@@ -162,7 +162,8 @@ describe('createCommandRunner', () => {
 });
 
 describe('a command runner run', () => {
-  const runCommand = createCommandRunner().run;
+  // Built inside each test: a runner that throws breaks one test, not the whole file at collection.
+  const runCommand: RunCommand = (cmd, args, options) => createCommandRunner().run(cmd, args, options);
   const node = process.execPath;
   const cwd = tmpdir();
 

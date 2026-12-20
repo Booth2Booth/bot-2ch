@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 
+import type { Checkout } from './checkout.ts';
 import type { Agent } from './config.ts';
 import type { SessionMeta } from './digest.ts';
 import { redact } from './redact.ts';
@@ -28,7 +29,8 @@ export type SpoolEvent =
   | { readonly kind: 'edit'; readonly path: string }
   | { readonly kind: 'command'; readonly command: string }
   | { readonly kind: 'tool'; readonly name: string }
-  | { readonly kind: 'last'; readonly text: string };
+  | { readonly kind: 'last'; readonly text: string }
+  | ({ readonly kind: 'checkout' } & Checkout);
 
 const PROMPT_LIMIT = 500;
 const COMMAND_LIMIT = 200;
