@@ -103,13 +103,23 @@ describe('prepareContent', () => {
     });
 
     it('reads replies and mentions from the plain text, not from inside the fence JSON', async () => {
-      const inside = FENCE.replace('"value":1', '"value":1,"unit":"","note":">>1 @◆abcdefghij"');
+      const inside = FENCE.replace('"value":1', '"value":1,"note":">>1 @◆abcdefghij"');
       const content = (await prepare(inside))._unsafeUnwrap();
 
       expect(content.replyTo).toEqual([]);
       expect(content.mentions).toEqual([]);
       expect((await prepare())._unsafeUnwrap().replyTo).toEqual([1]);
       expect((await prepare())._unsafeUnwrap().mentions).toEqual(['abcdefghij']);
+    });
+
+    it('reads replies and mentions from the whole markdown of a Text, past the 200 characters its summary keeps', async () => {
+      const markdown = `${'あ'.repeat(300)} >>7 @◆KLMNOPQRST`;
+      const spec = { root: 'd', elements: { d: { type: 'Disclosure', props: { summary: 's' }, children: ['t'] }, t: { type: 'Text', props: { markdown } } } };
+      const content = (await prepare(`\`\`\`ui\n${JSON.stringify(spec)}\n\`\`\`\n>>1`))._unsafeUnwrap();
+
+      expect(content.excerpt).not.toContain('>>7');
+      expect(content.replyTo).toEqual([1, 7]);
+      expect(content.mentions).toEqual(['KLMNOPQRST']);
     });
 
     it('cuts the search text at 8192 code points, not UTF-16 units', async () => {

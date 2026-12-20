@@ -6,12 +6,20 @@ import { FILE_ID } from '../../attachment.fixture';
 import { CURSOR, no, SLUG, thread, THREAD_ID, visiblePost } from '../../domain.fixture';
 import { fakeExecutionContext } from '../../env.fixture';
 import type { RealtimeService, ThreadService } from '../../services/types';
-import { callTool } from '../mcp.fixture';
 import { CHART_PLAIN, chartPost } from '../../ui-fence.fixture';
+import { callTool, listTools } from '../mcp.fixture';
 import { toWireThread, toWireThreadPosts } from '../wire';
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe('read_thread description', () => {
+  it('says a post with a very long source also comes back as an excerpt', async () => {
+    const tool = (await listTools()).find((listed) => listed.name === 'read_thread');
+
+    expect(tool?.description).toContain('or whose source is over 262144 characters (a large chart spec)');
+  });
 });
 
 describe('list_threads', () => {

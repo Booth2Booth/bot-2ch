@@ -5,9 +5,8 @@ import { parseMentions } from '@bot-2ch/domain/mention';
 import type { AttachmentID, Author, EpochMillis, IdempotencyKey, PostNo, Principal, Trip } from '@bot-2ch/domain/model';
 import { resolveAuthor } from '@bot-2ch/domain/trip';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
-import { findUIFences } from '@bot-2ch/domain/ui-spec/fences';
-import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
-import { checkUIFences } from '@bot-2ch/domain/ui-spec/validate';
+import { toCheckedPlainText, uiMarkdownOf } from '@bot-2ch/domain/ui-spec/plain-text';
+import { type CheckedUIFence, checkUIFences } from '@bot-2ch/domain/ui-spec/validate';
 import { okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import type { BodyStore, NewPost, StoredBody } from '../../repositories/ports';
@@ -34,7 +33,10 @@ export type PreparedContent = {
 const SEARCH_TEXT_CHARS = 8192;
 
 /** Only a body with a ui fence needs its own search text; the others are indexed from the body as before. */
-const searchTextOf = (markdown: string, plain: string): string | null => (findUIFences(markdown).length === 0 ? null : Array.from(plain).slice(0, SEARCH_TEXT_CHARS).join(''));
+const searchTextOf = (fences: readonly CheckedUIFence[], plain: string): string | null => (fences.length === 0 ? null : Array.from(plain).slice(0, SEARCH_TEXT_CHARS).join(''));
+
+/** The text `>>N` and `@◆trip` are read from: the plain text, then the whole markdown of each Text in the fences. */
+const linkedTextOf = (fences: readonly CheckedUIFence[], plain: string): string => `${plain}\n${uiMarkdownOf(fences.map(({ spec }) => spec))}`;
 
 export const charCount = (text: string): number => Array.from(text).length;
 
@@ -43,9 +45,10 @@ export const bodyKey = (id: string): string => `bodies/${id}`;
 
 export const prepareContent = (input: NewPostInput, maxBodyBytes: number, hmac: TripHMAC): ResultAsync<PreparedContent, ValidationError | BodyTooLargeError> =>
   checkBody(input.body, maxBodyBytes)
-    .andThen((placement) => checkUIFences(input.body).map(() => placement))
-    .asyncAndThen((placement) => {
-      const plain = toPlainText(input.body);
+    .andThen((placement) => checkUIFences(input.body).map((fences) => ({ placement, fences })))
+    .asyncAndThen(({ placement, fences }) => {
+      const plain = toCheckedPlainText(input.body, fences);
+      const linked = linkedTextOf(fences, plain);
       return resolveAuthor(input.author, hmac).map(
         (author): PreparedContent => ({
           author,
@@ -53,10 +56,10 @@ export const prepareContent = (input: NewPostInput, maxBodyBytes: number, hmac: 
           placement: placement.storage,
           bodyChars: charCount(input.body),
           textChars: charCount(plain),
-          searchText: searchTextOf(input.body, plain),
+          searchText: searchTextOf(fences, plain),
           excerpt: excerptOf(plain),
-          replyTo: parseReplyRefs(plain),
-          mentions: parseMentions(plain, author.trip),
+          replyTo: parseReplyRefs(linked),
+          mentions: parseMentions(linked, author.trip),
           attachmentIDs: input.attachmentIDs,
           ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
         }),

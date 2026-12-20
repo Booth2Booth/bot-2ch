@@ -21,7 +21,16 @@ export const rowsOf = <Row>(db: DatabaseSync, { sql, binds }: Fragment): readonl
 
 export type BoardSeed = { readonly slug: string; readonly createdAt: number; readonly deletedAt?: number };
 export type ThreadSeed = { readonly id: string; readonly board: string; readonly title?: string; readonly createdAt: number; readonly lastPostedAt: number; readonly deletedAt?: number };
-export type PostSeed = { readonly thread: string; readonly no: number; readonly seq: number; readonly text: string; readonly trip?: string; readonly createdAt?: number; readonly deletedAt?: number };
+export type PostSeed = {
+  readonly thread: string;
+  readonly no: number;
+  readonly seq: number;
+  readonly text: string;
+  readonly textChars?: number;
+  readonly trip?: string;
+  readonly createdAt?: number;
+  readonly deletedAt?: number;
+};
 
 export const seedBoard = (db: DatabaseSync, board: BoardSeed): void => {
   db.prepare("INSERT INTO boards (slug, title, description, created_by_principal, created_at, deleted_at) VALUES (?, ?, '', 'a', ?, ?)").run(
@@ -44,15 +53,7 @@ export const seedThread = (db: DatabaseSync, thread: ThreadSeed): void => {
 };
 
 export const seedPost = (db: DatabaseSync, post: PostSeed): void => {
-  db.prepare("INSERT INTO posts (thread_id, no, seq, author_name, author_trip, principal, body_inline, body_chars, excerpt, created_at, deleted_at) VALUES (?, ?, ?, 'a', ?, 'a', ?, ?, ?, ?, ?)").run(
-    post.thread,
-    post.no,
-    post.seq,
-    post.trip ?? null,
-    post.text,
-    post.text.length,
-    post.text,
-    post.createdAt ?? 100,
-    post.deletedAt ?? null,
-  );
+  db.prepare(
+    "INSERT INTO posts (thread_id, no, seq, author_name, author_trip, principal, body_inline, body_chars, text_chars, excerpt, created_at, deleted_at) VALUES (?, ?, ?, 'a', ?, 'a', ?, ?, ?, ?, ?, ?)",
+  ).run(post.thread, post.no, post.seq, post.trip ?? null, post.text, post.text.length, post.textChars ?? post.text.length, post.text, post.createdAt ?? 100, post.deletedAt ?? null);
 };

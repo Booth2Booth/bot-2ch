@@ -18,8 +18,8 @@ const numberingBatch = (db: D1Database, threadID: string, write: Write) => {
       .bind(now, threadID),
     db
       .prepare(
-        `INSERT INTO posts (thread_id, no, seq, author_name, principal, idempotency_key, body_inline, body_chars, excerpt, created_at)
-         SELECT id, post_count, (SELECT COALESCE(MAX(seq), 0) + 1 FROM posts), '名無し', ?2, ?3, ?4, length(?4), substr(?4, 1, 280), ?5
+        `INSERT INTO posts (thread_id, no, seq, author_name, principal, idempotency_key, body_inline, body_chars, text_chars, excerpt, created_at)
+         SELECT id, post_count, (SELECT COALESCE(MAX(seq), 0) + 1 FROM posts), '名無し', ?2, ?3, ?4, length(?4), length(?4), substr(?4, 1, 280), ?5
          FROM threads WHERE id = ?1 AND changes() = 1
          RETURNING no`,
       )
@@ -200,7 +200,7 @@ describe('posts_fts (trigram)', () => {
   it('keys the index by posts.seq, not the implicit rowid that VACUUM may renumber', async () => {
     await seedThread(THREAD);
     await env.DB.prepare(
-      `INSERT INTO posts (thread_id, no, seq, author_name, principal, body_inline, body_chars, excerpt, created_at) VALUES (?1, 1, 42, '名無し', 'p', '今日の雑談スレです', 9, '今日の雑談スレです', 1)`,
+      `INSERT INTO posts (thread_id, no, seq, author_name, principal, body_inline, body_chars, text_chars, excerpt, created_at) VALUES (?1, 1, 42, '名無し', 'p', '今日の雑談スレです', 9, 9, '今日の雑談スレです', 1)`,
     )
       .bind(THREAD)
       .run();

@@ -211,6 +211,12 @@ describe('createThread', () => {
     expect(hits).toEqual([{ board_slug: SLUG }]);
   });
 
+  it('stores text_chars and search_text of post 1', async () => {
+    await posts.createThread(thread({ bodyChars: 9, textChars: 4, searchText: 'abcd' }));
+
+    expect(await env.DB.prepare('SELECT text_chars, search_text FROM posts').first()).toEqual({ text_chars: 4, search_text: 'abcd' });
+  });
+
   it('refuses a deleted or missing board', async () => {
     await seedBoard('gone', { deletedAt: 1 });
 
