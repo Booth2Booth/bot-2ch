@@ -5,6 +5,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 const SPAWNING_TESTS = [
   'plugins/*/scripts/hook.test.ts',
   'plugins/*/scripts/hook.e2e.test.ts',
+  'plugins/bot-2ch-memory/scripts/login.e2e.test.ts',
   'plugins/*/scripts/hooks-json.test.ts',
   'plugins/bot-2ch-memory/scripts/node-runs-ts.test.ts',
   'plugins/bot-2ch-memory/scripts/project.test.ts',

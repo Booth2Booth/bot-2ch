@@ -29,7 +29,8 @@
     "specs/**",
     "apps/web/src/realtime/room.ts",
     "plugins/*/scripts/hook.ts",
-    "plugins/*/scripts/flush-child.ts"
+    "plugins/*/scripts/flush-child.ts",
+    "plugins/*/scripts/login.ts"
   ],
   "typecheck": false,
   "vitestConfig": "vitest.mutator.config.ts",

@@ -1,10 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { createTokenSource, type TokenSource } from './access-token.ts';
 import type { MemoryConfig } from './config.ts';
-import { createMCPClient, isKeyInUse, isValidIdempotencyKey, postedTrip, type ToolError } from './mcp.ts';
+import { createDirectClient, createMCPClient, createPortalClient, isKeyInUse, isValidIdempotencyKey, postedTrip, type MCPClient, type ToolError } from './mcp.ts';
+import { FAKE_ENDPOINTS, FAKE_ISSUER, FAKE_PORTAL_URL, type IssuedTokens } from './oauth.fixture.ts';
+import { authFileOf, EXPIRY_MARGIN_MS, loadPortalAuth, savePortalAuth, type PortalAuth } from './oauth-store.ts';
+import { createFakePortal, delay, type FakePortal } from './portal-mcp.fixture.ts';
+import { createFileSessionStore, type SessionStore } from './portal-session.ts';
+import { isRecord } from './values.ts';
 
-const config: MemoryConfig = { url: 'https://bbs.example.com', clientID: 'id', clientSecret: 'secret', board: 'agent-memory', name: 'claude-code', summarizer: 'none', include: [], secret: null };
-const noAccess: MemoryConfig = { ...config, clientID: null, clientSecret: null };
+const BOARD = 'https://bbs.example.com';
+const config: MemoryConfig = { url: BOARD, portalURL: null, toolPrefix: 'bot2ch_', board: 'agent-memory', name: 'claude-code', summarizer: 'none', include: [], secret: null };
 
 type Seen = { url: string; init: RequestInit };
 const respondWith = (response: Response | (() => Promise<Response>)) => {
@@ -18,50 +28,59 @@ const respondWith = (response: Response | (() => Promise<Response>)) => {
 const jsonRPC = (result: object, status = 200): Response => new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result }), { status, headers: { 'content-type': 'application/json' } });
 const textResult = (value: unknown, isError = false): object => ({ isError, content: [{ type: 'text', text: JSON.stringify(value) }] });
 
-describe('createMCPClient', () => {
-  it('posts a tools/call to /mcp with the Access headers', async () => {
+describe('createDirectClient', () => {
+  it('posts a tools/call to /mcp without credentials', async () => {
     const { seen, fetchFn } = respondWith(jsonRPC(textResult({ no: 1 })));
-    const result = await createMCPClient(config, fetchFn, 1000).call('post', { body: 'x' });
+    const result = await createDirectClient(BOARD, fetchFn, 1000).call('post', { body: 'x' });
     expect(result).toEqual({ ok: true, value: { no: 1 } });
     expect(seen[0]?.url).toBe('https://bbs.example.com/mcp');
     expect(seen[0]?.init.method).toBe('POST');
     const headers = new Headers(seen[0]?.init.headers);
     expect(headers.get('accept')).toBe('application/json, text/event-stream');
     expect(headers.get('content-type')).toBe('application/json');
-    expect(headers.get('CF-Access-Client-Id')).toBe('id');
-    expect(headers.get('CF-Access-Client-Secret')).toBe('secret');
-    expect(JSON.parse(typeof seen[0]?.init.body === 'string' ? seen[0].init.body : '')).toMatchObject({ jsonrpc: '2.0', method: 'tools/call', params: { name: 'post', arguments: { body: 'x' } } });
-  });
-
-  it('omits the Access headers without a client ID and secret', async () => {
-    const { seen, fetchFn } = respondWith(jsonRPC(textResult({})));
-    await createMCPClient(noAccess, fetchFn, 1000).call('list_boards', {});
-    const headers = new Headers(seen[0]?.init.headers);
     expect(headers.has('CF-Access-Client-Id')).toBe(false);
     expect(headers.has('CF-Access-Client-Secret')).toBe(false);
+    expect(headers.has('authorization')).toBe(false);
+    expect(JSON.parse(typeof seen[0]?.init.body === 'string' ? seen[0].init.body : '')).toMatchObject({ jsonrpc: '2.0', method: 'tools/call', params: { name: 'post', arguments: { body: 'x' } } });
   });
 
   it('reads the last data line of an event stream', async () => {
     const body = `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result: textResult({ stale: true }) })}\n\nevent: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result: textResult({ no: 2 }) })}\n\n`;
     const { fetchFn } = respondWith(new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
-    expect(await createMCPClient(config, fetchFn, 1000).call('post', {})).toEqual({ ok: true, value: { no: 2 } });
+    expect(await createDirectClient(BOARD, fetchFn, 1000).call('post', {})).toEqual({ ok: true, value: { no: 2 } });
   });
 
   it('reports an event stream without data as a protocol error', async () => {
     const { fetchFn } = respondWith(new Response('event: ping\n\n', { headers: { 'content-type': 'text/event-stream' } }));
-    expect(await createMCPClient(config, fetchFn, 1000).call('post', {})).toMatchObject({ ok: false, error: { kind: 'protocol' } });
+    expect(await createDirectClient(BOARD, fetchFn, 1000).call('post', {})).toMatchObject({ ok: false, error: { kind: 'protocol' } });
   });
 
   it('maps a non-200 status to an http error', async () => {
-    const { fetchFn } = respondWith(new Response('denied', { status: 403 }));
-    expect(await createMCPClient(config, fetchFn, 1000).call('post', {})).toEqual({ ok: false, error: { kind: 'http', status: 403 } });
+    const { fetchFn } = respondWith(new Response('busy', { status: 500 }));
+    expect(await createDirectClient(BOARD, fetchFn, 1000).call('post', {})).toEqual({ ok: false, error: { kind: 'http', status: 500 } });
+  });
+
+  it('never follows a redirect', async () => {
+    const { seen, fetchFn } = respondWith(jsonRPC(textResult({ no: 1 })));
+    await createDirectClient(BOARD, fetchFn, 1000).call('post', {});
+    expect(seen[0]?.init.redirect).toBe('manual');
+  });
+
+  it.each([300, 302, 399, 401, 403])('reads %i as Access blocking the call', async (status) => {
+    const { fetchFn } = respondWith(new Response(null, { status }));
+    expect(await createDirectClient(BOARD, fetchFn, 1000).call('post', {})).toEqual({ ok: false, error: { kind: 'unauthorized', reason: 'accessBlocked' } });
+  });
+
+  it.each([201, 299, 400, 402, 404])('reads %i as an http error', async (status) => {
+    const { fetchFn } = respondWith(new Response(null, { status }));
+    expect(await createDirectClient(BOARD, fetchFn, 1000).call('post', {})).toEqual({ ok: false, error: { kind: 'http', status } });
   });
 
   it('maps a fetch failure to a network error', async () => {
     const fetchFn: typeof fetch = async () => {
       throw new TypeError('connect refused');
     };
-    expect(await createMCPClient(config, fetchFn, 1000).call('post', {})).toEqual({ ok: false, error: { kind: 'network', message: 'connect refused' } });
+    expect(await createDirectClient(BOARD, fetchFn, 1000).call('post', {})).toEqual({ ok: false, error: { kind: 'network', message: 'connect refused' } });
   });
 
   it('times out through AbortSignal', async () => {
@@ -69,31 +88,31 @@ describe('createMCPClient', () => {
       new Promise((_resolve, reject) => {
         init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'TimeoutError')));
       });
-    const result = await createMCPClient(config, fetchFn, 20).call('post', {});
+    const result = await createDirectClient(BOARD, fetchFn, 20).call('post', {});
     expect(result).toMatchObject({ ok: false, error: { kind: 'network' } });
   });
 
   it('maps isError to a tool error with the body code', async () => {
     const body = { code: 'THREAD_FULL', message: 'full', hint: 'h', retryable: false };
     const { fetchFn } = respondWith(jsonRPC(textResult(body, true)));
-    expect(await createMCPClient(config, fetchFn, 1000).call('post', {})).toEqual({ ok: false, error: { kind: 'tool', code: 'THREAD_FULL', body } });
+    expect(await createDirectClient(BOARD, fetchFn, 1000).call('post', {})).toEqual({ ok: false, error: { kind: 'tool', code: 'THREAD_FULL', body } });
   });
 
   it('maps an isError body that is not JSON to a protocol error', async () => {
     const { fetchFn } = respondWith(jsonRPC({ isError: true, content: [{ type: 'text', text: 'boom' }] }));
-    expect(await createMCPClient(config, fetchFn, 1000).call('post', {})).toMatchObject({ ok: false, error: { kind: 'protocol' } });
+    expect(await createDirectClient(BOARD, fetchFn, 1000).call('post', {})).toMatchObject({ ok: false, error: { kind: 'protocol' } });
   });
 
   it('maps a JSON-RPC error and an empty result to protocol errors', async () => {
     const rpcError = new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32601, message: 'no' } }), { headers: { 'content-type': 'application/json' } });
-    expect(await createMCPClient(config, respondWith(rpcError).fetchFn, 1000).call('x', {})).toMatchObject({ ok: false, error: { kind: 'protocol' } });
-    expect(await createMCPClient(config, respondWith(jsonRPC({ content: [] })).fetchFn, 1000).call('x', {})).toMatchObject({ ok: false, error: { kind: 'protocol' } });
-    expect(await createMCPClient(config, respondWith(new Response('not json')).fetchFn, 1000).call('x', {})).toMatchObject({ ok: false, error: { kind: 'protocol' } });
+    expect(await createDirectClient(BOARD, respondWith(rpcError).fetchFn, 1000).call('x', {})).toMatchObject({ ok: false, error: { kind: 'protocol' } });
+    expect(await createDirectClient(BOARD, respondWith(jsonRPC({ content: [] })).fetchFn, 1000).call('x', {})).toMatchObject({ ok: false, error: { kind: 'protocol' } });
+    expect(await createDirectClient(BOARD, respondWith(new Response('not json')).fetchFn, 1000).call('x', {})).toMatchObject({ ok: false, error: { kind: 'protocol' } });
   });
 });
 
-describe('createMCPClient: what each failure says', () => {
-  const callWith = (response: Response) => createMCPClient(config, respondWith(response).fetchFn, 1000).call('post', {});
+describe('createDirectClient: what each failure says', () => {
+  const callWith = (response: Response) => createDirectClient(BOARD, respondWith(response).fetchFn, 1000).call('post', {});
   const protocolError = (message: string) => ({ ok: false, error: { kind: 'protocol', message } });
 
   it('quotes the first 200 characters of a body that is not JSON', async () => {
@@ -136,34 +155,389 @@ describe('createMCPClient: what each failure says', () => {
     expect(await callWith(jsonRPC(textResult({ code: 5 }, true)))).toEqual({ ok: false, error: { kind: 'tool', code: 'UNKNOWN', body: { code: 5 } } });
   });
 
-  it('sends the Access headers only when both the client ID and the secret are set', async () => {
-    const only = [
-      { ...config, clientSecret: null },
-      { ...config, clientID: null },
-    ];
-    const sent = await Promise.all(
-      only.map(async (half) => {
-        const { seen, fetchFn } = respondWith(jsonRPC(textResult({})));
-        await createMCPClient(half, fetchFn, 1000).call('list_boards', {});
-        const headers = new Headers(seen[0]?.init.headers);
-        return [headers.has('CF-Access-Client-Id'), headers.has('CF-Access-Client-Secret')];
-      }),
-    );
-    expect(sent).toEqual([
-      [false, false],
-      [false, false],
-    ]);
-  });
-
   it('turns a thrown non-Error into its string', async () => {
     const fetchFn: typeof fetch = () => Promise.reject('refused');
-    expect(await createMCPClient(config, fetchFn, 1000).call('post', {})).toEqual({ ok: false, error: { kind: 'network', message: 'refused' } });
+    expect(await createDirectClient(BOARD, fetchFn, 1000).call('post', {})).toEqual({ ok: false, error: { kind: 'network', message: 'refused' } });
   });
 
   it('maps a body that fails to read to a network error', async () => {
     const broken = { status: 200, headers: new Headers(), text: () => Promise.reject(new Error('reset')) };
     const fetchFn: typeof fetch = async () => broken as unknown as Response;
-    expect(await createMCPClient(config, fetchFn, 1000).call('post', {})).toEqual({ ok: false, error: { kind: 'network', message: 'reset' } });
+    expect(await createDirectClient(BOARD, fetchFn, 1000).call('post', {})).toEqual({ ok: false, error: { kind: 'network', message: 'reset' } });
+  });
+});
+
+const NOW = 10_000_000;
+const FRESH = NOW + EXPIRY_MARGIN_MS + 60_000;
+
+let made: readonly string[] = [];
+const freshHome = async (): Promise<string> => {
+  const dir = await mkdtemp(join(tmpdir(), 'bot2ch-mcp-'));
+  made = [...made, dir];
+  return dir;
+};
+afterEach(async () => {
+  for (const dir of made) await rm(dir, { recursive: true, force: true });
+  made = [];
+});
+
+const authOf = (tokens: IssuedTokens, expiresAtMS: number | null): PortalAuth => ({
+  resource: FAKE_PORTAL_URL,
+  issuer: FAKE_ISSUER,
+  tokenEndpoint: FAKE_ENDPOINTS.token,
+  revocationEndpoint: FAKE_ENDPOINTS.revocation,
+  clientID: tokens.clientID,
+  accessToken: tokens.accessToken,
+  refreshToken: tokens.refreshToken,
+  expiresAtMS,
+});
+
+const setupPortal = async (expiresAtMS: number | null = FRESH) => {
+  const portal = createFakePortal();
+  const seeded = portal.oauth.seed();
+  const home = await freshHome();
+  const dataDir = join(home, 'data');
+  const file = authFileOf(home);
+  await savePortalAuth(file, authOf(seeded, expiresAtMS));
+  const tokensOf = (timeoutMS: number): TokenSource => createTokenSource({ file, portalURL: FAKE_PORTAL_URL, fetchFn: portal.fetchFn, now: () => NOW, timeoutMS });
+  const sessions = createFileSessionStore(dataDir, FAKE_PORTAL_URL, tokensOf(1000).clientID);
+  type ClientOptions = { readonly timeoutMS?: number; readonly store?: SessionStore; readonly fetchFn?: typeof fetch };
+  const clientOf = ({ timeoutMS = 1000, store = sessions, fetchFn = portal.fetchFn }: ClientOptions = {}): MCPClient =>
+    createPortalClient({ portalURL: FAKE_PORTAL_URL, toolPrefix: 'bot2ch_', tokens: tokensOf(timeoutMS), sessions: store, fetchFn, timeoutMS });
+  return { portal, seeded, home, dataDir, file, sessions, clientOf };
+};
+
+const toolCalls = (portal: FakePortal) => portal.requestsOf('tools/call');
+const refreshes = (portal: FakePortal) => portal.oauth.requestsTo('token').length;
+const status = (code: number, headers: Record<string, string> = {}): Response => new Response(null, { status: code, headers });
+const unauthorized = { ok: false, error: { kind: 'unauthorized', reason: 'notLoggedIn' } };
+
+describe('createPortalClient', () => {
+  it('prefixes the tool name and sends the bearer token and session', async () => {
+    const { portal, seeded, sessions, clientOf } = await setupPortal();
+    expect(await clientOf().call('post', { body: 'x' })).toEqual({ ok: true, value: { called: 'bot2ch_post' } });
+    const [call] = toolCalls(portal);
+    expect(call?.body).toEqual({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'bot2ch_post', arguments: { body: 'x' } } });
+    expect(call?.token).toBe(seeded.accessToken);
+    expect(call?.sessionID).toBe(await sessions.load());
+    expect(call?.sessionID).toMatch(/^sess-/);
+  });
+
+  it('never follows a redirect on any Portal request', async () => {
+    const { portal, clientOf } = await setupPortal();
+    await clientOf().call('post', {});
+    expect(portal.requests().map((request) => request.redirect)).toEqual(['manual', 'manual', 'manual']);
+  });
+
+  it('opens a session once and reuses the saved one on the next client', async () => {
+    const { portal, clientOf } = await setupPortal();
+    await clientOf().call('post', {});
+    await clientOf().call('read_thread', {});
+    expect(portal.requestsOf('initialize')).toHaveLength(1);
+    expect(portal.requestsOf('notifications/initialized')).toHaveLength(1);
+    const [first, second] = toolCalls(portal);
+    expect(second?.sessionID).toBe(first?.sessionID);
+  });
+
+  it('opens a fresh session after a logout and a login under a new client', async () => {
+    const { portal, file, clientOf } = await setupPortal();
+    await clientOf().call('post', {});
+    const relogin = portal.oauth.seed();
+    await savePortalAuth(file, authOf(relogin, FRESH));
+    expect(await clientOf().call('post', {})).toEqual({ ok: true, value: { called: 'bot2ch_post' } });
+    expect(portal.requestsOf('initialize').map((request) => request.token)).toEqual([expect.any(String), relogin.accessToken]);
+    const [first, second] = toolCalls(portal);
+    expect(second?.sessionID).not.toBe(first?.sessionID);
+    expect(second?.token).toBe(relogin.accessToken);
+  });
+
+  it('reopens the session once on 404', async () => {
+    const { portal, sessions, clientOf } = await setupPortal();
+    await clientOf().call('post', {});
+    portal.dropSessions();
+    expect(await clientOf().call('post', {})).toEqual({ ok: true, value: { called: 'bot2ch_post' } });
+    expect(portal.requestsOf('initialize')).toHaveLength(2);
+    expect(toolCalls(portal)).toHaveLength(3);
+    expect(portal.liveSessions()).toEqual([await sessions.load()]);
+    expect(toolCalls(portal)[2]?.sessionID).toBe(await sessions.load());
+  });
+
+  it('stops after one reopen when the Portal keeps answering 404', async () => {
+    const { portal, clientOf } = await setupPortal();
+    portal.keepDroppingSessions();
+    expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'http', status: 404 } });
+    expect(portal.requestsOf('initialize')).toHaveLength(2);
+    expect(toolCalls(portal)).toHaveLength(2);
+  });
+
+  it('renews once on 401 and then gives up as unauthorized', async () => {
+    const { portal, clientOf } = await setupPortal();
+    await clientOf().call('post', {});
+    portal.rejectEveryToken();
+    expect(await clientOf().call('post', {})).toEqual(unauthorized);
+    expect(refreshes(portal)).toBe(1);
+    expect(toolCalls(portal)).toHaveLength(3);
+  });
+
+  it('calls again with the renewed token and the same session after a 401', async () => {
+    const { portal, seeded, clientOf } = await setupPortal();
+    await clientOf().call('post', {});
+    portal.rejectToken(seeded.accessToken);
+    expect(await clientOf().call('post', {})).toEqual({ ok: true, value: { called: 'bot2ch_post' } });
+    const [first, rejected, retried] = toolCalls(portal);
+    expect(rejected?.token).toBe(seeded.accessToken);
+    expect(retried?.token).toBe(portal.oauth.issued()[1]?.accessToken);
+    expect(retried?.sessionID).toBe(first?.sessionID);
+    expect(portal.requestsOf('initialize')).toHaveLength(1);
+  });
+
+  it('renews on a 401 to initialize and opens the session with the new token', async () => {
+    const { portal, seeded, clientOf } = await setupPortal();
+    portal.rejectToken(seeded.accessToken);
+    expect(await clientOf().call('post', {})).toEqual({ ok: true, value: { called: 'bot2ch_post' } });
+    const renewed = portal.oauth.issued()[1]?.accessToken;
+    expect(portal.requestsOf('initialize').map((request) => request.token)).toEqual([seeded.accessToken, renewed]);
+    expect(toolCalls(portal).map((request) => request.token)).toEqual([renewed]);
+  });
+
+  it('gives up as unauthorized when initialize answers 401 after the renew too', async () => {
+    const { portal, clientOf } = await setupPortal();
+    portal.rejectEveryToken();
+    expect(await clientOf().call('post', {})).toEqual(unauthorized);
+    expect(refreshes(portal)).toBe(1);
+    expect(portal.requestsOf('initialize')).toHaveLength(2);
+    expect(toolCalls(portal)).toHaveLength(0);
+  });
+
+  it('reopens once and renews once in the same call (404, then 401)', async () => {
+    const { portal, clientOf } = await setupPortal();
+    await clientOf().call('post', {});
+    portal.answerNext('tools/call', status(404));
+    portal.answerNext('tools/call', status(401));
+    expect(await clientOf().call('post', {})).toEqual({ ok: true, value: { called: 'bot2ch_post' } });
+    expect(portal.requestsOf('initialize')).toHaveLength(2);
+    expect(refreshes(portal)).toBe(1);
+    expect(toolCalls(portal)).toHaveLength(4);
+  });
+
+  it('opens a new session after a 404 without reading the dropped one back', async () => {
+    const { portal, clientOf } = await setupPortal();
+    await clientOf().call('post', {});
+    portal.answerNext('tools/call', status(404));
+    portal.answerNext('initialize', status(401));
+    expect(await clientOf().call('post', {})).toEqual({ ok: true, value: { called: 'bot2ch_post' } });
+    const [first, dropped, retried] = toolCalls(portal);
+    expect(portal.requestsOf('initialize')).toHaveLength(3);
+    expect(refreshes(portal)).toBe(1);
+    expect(toolCalls(portal)).toHaveLength(3);
+    expect(dropped?.sessionID).toBe(first?.sessionID);
+    expect(retried?.sessionID).not.toBe(first?.sessionID);
+  });
+
+  it('counts the refresh of a near-expiry token, so a 401 to tools/call then ends the call', async () => {
+    const { portal, home, clientOf } = await setupPortal(NOW);
+    await clientOf().call('post', {});
+    const auth = await loadPortalAuth(authFileOf(home));
+    if (auth === null) throw new Error('the first call left no login');
+    await savePortalAuth(authFileOf(home), { ...auth, expiresAtMS: NOW });
+    portal.answerNext('tools/call', status(401));
+    expect(await clientOf().call('post', {})).toEqual(unauthorized);
+    expect(refreshes(portal)).toBe(2);
+    expect(toolCalls(portal)).toHaveLength(2);
+  });
+
+  it('counts the refresh of a near-expiry token, so a 401 to initialize then ends the call', async () => {
+    const { portal, clientOf } = await setupPortal(NOW);
+    portal.rejectEveryToken();
+    expect(await clientOf().call('post', {})).toEqual(unauthorized);
+    expect(refreshes(portal)).toBe(1);
+    expect(portal.requestsOf('initialize')).toHaveLength(1);
+  });
+
+  it('ends as network, not as logged out, when the refresh of a near-expiry token fails on the way', async () => {
+    const { portal, clientOf } = await setupPortal(NOW);
+    portal.oauth.intercept('token', async () => status(503));
+    expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'network', message: 'the token refresh did not finish' } });
+    expect(portal.requests()).toEqual([]);
+  });
+
+  it('ends as network, not as logged out, when the refresh after a 401 fails on the way', async () => {
+    const { portal, seeded, clientOf } = await setupPortal();
+    await clientOf().call('post', {});
+    portal.rejectToken(seeded.accessToken);
+    portal.oauth.intercept('token', async () => {
+      throw new TypeError('connect refused');
+    });
+    expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'network', message: 'the token refresh did not finish' } });
+    expect(toolCalls(portal)).toHaveLength(2);
+  });
+
+  it('reads a tool error through the Portal', async () => {
+    const { portal, clientOf } = await setupPortal();
+    portal.answerTool(() => ({ isError: true, value: { code: 'THREAD_FULL', message: 'full' } }));
+    expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'tool', code: 'THREAD_FULL', body: { code: 'THREAD_FULL', message: 'full' } } });
+  });
+
+  it('is unauthorized without a login, without calling the Portal', async () => {
+    const portal = createFakePortal();
+    const home = await freshHome();
+    const tokens = createTokenSource({ file: authFileOf(home), portalURL: FAKE_PORTAL_URL, fetchFn: portal.fetchFn, now: () => NOW, timeoutMS: 1000 });
+    const client = createPortalClient({
+      portalURL: FAKE_PORTAL_URL,
+      toolPrefix: 'bot2ch_',
+      tokens,
+      sessions: createFileSessionStore(home, FAKE_PORTAL_URL, tokens.clientID),
+      fetchFn: portal.fetchFn,
+      timeoutMS: 1000,
+    });
+    expect(await client.call('post', {})).toEqual(unauthorized);
+    expect(portal.requests()).toEqual([]);
+  });
+
+  it.each([302, 403, 500])('reads a Portal %i as an http error, without following it', async (code) => {
+    const { portal, clientOf } = await setupPortal();
+    portal.answerNext('tools/call', status(code, { location: 'https://elsewhere.example.com/' }));
+    expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'http', status: code } });
+    expect(toolCalls(portal)).toHaveLength(1);
+  });
+
+  it('reads an initialize failure other than 401 as the call result', async () => {
+    const { portal, clientOf } = await setupPortal();
+    portal.answerNext('initialize', status(503));
+    expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'http', status: 503 } });
+    expect(toolCalls(portal)).toHaveLength(0);
+  });
+
+  it('reads a protocol error in a 200 tools/call answer', async () => {
+    const { portal, clientOf } = await setupPortal();
+    portal.answerNext('tools/call', new Response('not json', { status: 200, headers: { 'content-type': 'application/json' } }));
+    expect(await clientOf().call('post', {})).toMatchObject({ ok: false, error: { kind: 'protocol' } });
+  });
+
+  it('maps a fetch failure on tools/call to a network error', async () => {
+    const { portal, clientOf } = await setupPortal();
+    const fetchFn: typeof fetch = async (input, init) => {
+      if (typeof init?.body === 'string' && init.body.includes('tools/call')) throw new TypeError('reset');
+      return portal.fetchFn(input, init);
+    };
+    expect(await clientOf({ fetchFn }).call('post', {})).toEqual({ ok: false, error: { kind: 'network', message: 'reset' } });
+  });
+
+  it('still answers when the session store fails to save or clear', async () => {
+    const { portal, clientOf } = await setupPortal();
+    const broken: SessionStore = { load: async () => null, save: () => Promise.reject(new Error('disk full')), clear: () => Promise.reject(new Error('disk full')) };
+    expect(await clientOf({ store: broken }).call('post', {})).toEqual({ ok: true, value: { called: 'bot2ch_post' } });
+    portal.answerNext('tools/call', status(404));
+    expect(await clientOf({ store: broken }).call('post', {})).toEqual({ ok: true, value: { called: 'bot2ch_post' } });
+  });
+
+  it('saves no session when initialize fails', async () => {
+    const { portal, clientOf } = await setupPortal();
+    let saved: readonly string[] = [];
+    const store: SessionStore = { load: async () => null, save: async (id) => void (saved = [...saved, id]), clear: async () => undefined };
+    portal.answerNext('initialize', status(503));
+    await clientOf({ store }).call('post', {});
+    expect(saved).toEqual([]);
+  });
+
+  it('clears the dropped session before it opens the next one', async () => {
+    const { portal, sessions, clientOf } = await setupPortal();
+    await clientOf().call('post', {});
+    let initializesAtClear: readonly number[] = [];
+    const store: SessionStore = {
+      ...sessions,
+      clear: async () => {
+        await delay(20, null);
+        initializesAtClear = [...initializesAtClear, portal.requestsOf('initialize').length];
+        await sessions.clear();
+      },
+    };
+    portal.answerNext('tools/call', status(404));
+    expect(await clientOf({ store }).call('post', {})).toEqual({ ok: true, value: { called: 'bot2ch_post' } });
+    expect(initializesAtClear).toEqual([1]);
+    expect(await sessions.load()).toBe(toolCalls(portal)[2]?.sessionID);
+  });
+
+  it('shares one deadline across refresh, initialize and tools/call', async () => {
+    const { portal, clientOf } = await setupPortal(NOW);
+    portal.oauth.intercept('token', async (request, next) => {
+      await delay(120, request.signal);
+      return next();
+    });
+    portal.delayAnswers(120);
+    const startedAt = performance.now();
+    const result = await clientOf({ timeoutMS: 300 }).call('post', {});
+    const elapsed = performance.now() - startedAt;
+    expect(refreshes(portal)).toBe(1);
+    expect(result).toMatchObject({ ok: false, error: { kind: 'network' } });
+    expect(elapsed).toBeLessThan(450);
+    expect(toolCalls(portal)).toHaveLength(0);
+  });
+
+  it('passes the call deadline to the token source and every Portal request', async () => {
+    const { portal, clientOf } = await setupPortal(NOW);
+    await clientOf().call('post', {});
+    const [refresh] = portal.oauth.requestsTo('token');
+    const signals = portal.requests().map((request) => request.signal);
+    expect(new Set([refresh?.signal, ...signals]).size).toBe(1);
+    expect(refresh?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('never puts a token in an error', async () => {
+    const outcomes: unknown[] = [];
+    const run = async (arrange: (portal: FakePortal) => void, timeoutMS = 1000): Promise<readonly string[]> => {
+      const { portal, clientOf } = await setupPortal();
+      arrange(portal);
+      outcomes.push(await clientOf({ timeoutMS }).call('post', {}));
+      return portal.oauth.issued().flatMap((tokens) => [tokens.accessToken, tokens.refreshToken]);
+    };
+    const secrets = [
+      ...(await run((portal) => portal.rejectEveryToken())),
+      ...(await run((portal) => portal.keepDroppingSessions())),
+      ...(await run((portal) => portal.answerTool(() => ({ isError: true, value: { code: 'X' } })))),
+      ...(await run((portal) => portal.answerNext('tools/call', status(500)))),
+      ...(await run((portal) => portal.answerNext('initialize', new Response('{', { status: 200, headers: { 'mcp-session-id': 's' } })))),
+      ...(await run((portal) => portal.rejectToken(portal.oauth.issued()[0]?.accessToken ?? ''))),
+      ...(await run((portal) => portal.delayAnswers(100), 30)),
+    ];
+    expect(outcomes.filter((outcome) => isRecord(outcome) && outcome['ok'] === true)).toHaveLength(1);
+    const text = JSON.stringify(outcomes);
+    expect(secrets.length).toBeGreaterThan(0);
+    for (const secret of secrets) expect(text).not.toContain(secret);
+  });
+});
+
+describe('createMCPClient', () => {
+  it('calls the board directly without a portal_url', async () => {
+    const { seen, fetchFn } = respondWith(jsonRPC(textResult({ no: 1 })));
+    const home = await freshHome();
+    const client = createMCPClient(config, { home, dataDir: join(home, 'data'), fetchFn, timeoutMS: 1000, now: () => NOW });
+    expect(await client.call('post', {})).toEqual({ ok: true, value: { no: 1 } });
+    expect(seen.map((request) => request.url)).toEqual(['https://bbs.example.com/mcp']);
+    expect(new Headers(seen[0]?.init.headers).has('authorization')).toBe(false);
+  });
+
+  it('calls through the Portal with the login in home and the session in the data dir', async () => {
+    const portal = createFakePortal();
+    const seeded = portal.oauth.seed();
+    const home = await freshHome();
+    const dataDir = join(home, 'agent-data');
+    await savePortalAuth(authFileOf(home), authOf(seeded, NOW));
+    const client = createMCPClient({ ...config, portalURL: FAKE_PORTAL_URL, toolPrefix: 'x_' }, { home, dataDir, fetchFn: portal.fetchFn, timeoutMS: 1000, now: () => NOW });
+    expect(await client.call('post', {})).toEqual({ ok: true, value: { called: 'x_post' } });
+    expect(refreshes(portal)).toBe(1);
+    const [call] = toolCalls(portal);
+    expect(call?.token).toBe(portal.oauth.issued()[1]?.accessToken);
+    expect(JSON.parse(await readFile(join(dataDir, 'portal-session.json'), 'utf8'))).toEqual({ portalURL: FAKE_PORTAL_URL, clientID: seeded.clientID, sessionID: call?.sessionID });
+  });
+
+  it('gives the Portal call the timeoutMS deadline', async () => {
+    const portal = createFakePortal();
+    const home = await freshHome();
+    await savePortalAuth(authFileOf(home), authOf(portal.oauth.seed(), FRESH));
+    portal.delayAnswers(200);
+    const client = createMCPClient({ ...config, portalURL: FAKE_PORTAL_URL }, { home, dataDir: join(home, 'data'), fetchFn: portal.fetchFn, timeoutMS: 50, now: () => NOW });
+    expect(await client.call('post', {})).toMatchObject({ ok: false, error: { kind: 'network' } });
   });
 });
 

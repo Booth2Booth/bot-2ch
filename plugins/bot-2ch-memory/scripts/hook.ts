@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 
 import { saveSince } from './cursor.ts';
 import { parseHookInput, sessionMetaOf, toLastEvent, toPromptEvent, toToolEvents, type HookInput, type SpoolEvent } from './events.ts';
@@ -21,8 +22,10 @@ type Output = { readonly text: string; readonly cursor: Cursor | null };
 
 const STDIN_CAP_BYTES = 2 * 1024 * 1024;
 const HARD_STOP_MS = 4000;
-const SESSION_START_STOP_MS = 5000;
-const RECALL_TIMEOUT_MS = 2000;
+const SESSION_START_STOP_MS = 8000;
+// One deadline for a whole call: a refresh, a Portal session open and the tool call itself.
+const RECALL_TIMEOUT_MS = 3500;
+const LOGIN_SCRIPT = fileURLToPath(new URL('./login.ts', import.meta.url));
 const NOTHING: Output = { text: '', cursor: null };
 
 const exit = (): never => process.exit(0);
@@ -63,7 +66,7 @@ const appendAll = async (gate: Recorded, sessionID: string, events: readonly Spo
 };
 
 const recall = async (gate: Recorded): Promise<Output> => {
-  const client = createMCPClient(gate.config, fetch, RECALL_TIMEOUT_MS);
+  const client = createMCPClient(gate.config, { home: homedir(), dataDir: gate.dataDir, fetchFn: fetch, timeoutMS: RECALL_TIMEOUT_MS, now: Date.now });
   const recalled = await recallFor({
     canPage: () => Date.now() + RECALL_TIMEOUT_MS < startedAt + SESSION_START_STOP_MS,
     config: gate.config,
@@ -72,6 +75,8 @@ const recall = async (gate: Recorded): Promise<Output> => {
     dataDir: gate.dataDir,
     client,
     cache: createFileThreadCache(gate.dataDir),
+    home: homedir(),
+    loginScript: LOGIN_SCRIPT,
   });
   return { text: recalled.text, cursor: recalled.cursor === null ? null : { ...recalled.cursor, dataDir: gate.dataDir } };
 };

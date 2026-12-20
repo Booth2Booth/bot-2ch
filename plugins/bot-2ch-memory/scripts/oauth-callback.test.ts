@@ -1,0 +1,163 @@
+import { createServer } from 'node:http';
+import { connect } from 'node:net';
+
+import { describe, expect, it } from 'vitest';
+
+import { CALLBACK_PATH, listenForCallback, parseCallback, type CallbackError, type CallbackListener } from './oauth-callback.ts';
+import { err, ok, type Result } from './result.ts';
+
+const at = (query: string): URL => new URL(`http://127.0.0.1:4567/callback?${query}`);
+
+describe('parseCallback', () => {
+  const cases: readonly (readonly [string, string, Result<string, CallbackError>])[] = [
+    ['a code with the expected state', 'code=c-1&state=s-1', ok('c-1')],
+    ['a denied login', 'error=access_denied&state=s-1', err({ kind: 'denied', error: 'access_denied' })],
+    ['a code with another state', 'code=c-1&state=other', err({ kind: 'stateMismatch' })],
+    ['a longer state that starts the same', 'code=c-1&state=s-10', err({ kind: 'stateMismatch' })],
+    ['no state', 'code=c-1', err({ kind: 'stateMismatch' })],
+    ['a denial with another state', 'error=access_denied&state=other', err({ kind: 'stateMismatch' })],
+    ['no code', 'state=s-1', err({ kind: 'codeMissing' })],
+    ['an empty code', 'code=&state=s-1', err({ kind: 'codeMissing' })],
+  ];
+
+  it.each(cases)('%s', (_name, query, expected) => {
+    expect(parseCallback(at(query), 's-1')).toEqual(expected);
+  });
+
+  it('refuses an empty state even when none was expected', () => {
+    expect(parseCallback(at('code=c-1&state='), '')).toEqual(err({ kind: 'stateMismatch' }));
+  });
+});
+
+const listening = async (state: string, timeoutMS: number): Promise<CallbackListener> => {
+  const listener = await listenForCallback(state, timeoutMS);
+  if (!listener.ok) throw new Error(`listen failed: ${listener.error.kind}`);
+  return listener.value;
+};
+
+const portClosed = async (url: string): Promise<boolean> => {
+  try {
+    await fetch(url, { signal: AbortSignal.timeout(2_000) });
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+describe('listenForCallback', () => {
+  it('names a redirect URI on 127.0.0.1 with the callback path', async () => {
+    const listener = await listening('s-1', 5_000);
+    const url = new URL(listener.redirectURI);
+    listener.close();
+    expect(url.protocol).toBe('http:');
+    expect(url.hostname).toBe('127.0.0.1');
+    expect(url.pathname).toBe(CALLBACK_PATH);
+    expect(CALLBACK_PATH).toBe('/callback');
+    expect(Number(url.port)).toBeGreaterThan(0);
+  });
+
+  it('takes the code, answers a page without it, and closes the port', async () => {
+    const listener = await listening('s-1', 5_000);
+    const page = await fetch(`${listener.redirectURI}?code=secret-code-1&state=s-1`);
+    const body = await page.text();
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(page.headers.get('connection')).toBe('close');
+    expect(body).toContain('<h1>ログインしました</h1><p>bot-2ch-memory がログインを受け取りました。このタブは閉じてかまいません。</p>');
+    expect(body).not.toContain('secret-code-1');
+    expect(await listener.code).toEqual(ok('secret-code-1'));
+    expect(await portClosed(listener.redirectURI)).toBe(true);
+  });
+
+  it('lets other paths (a favicon) pass without ending the wait', async () => {
+    const listener = await listening('s-1', 5_000);
+    const favicon = await fetch(new URL('/favicon.ico', listener.redirectURI));
+    expect(favicon.status).toBe(404);
+    expect(await favicon.text()).toBe('');
+    await fetch(`${listener.redirectURI}?code=c-2&state=s-1`);
+    expect(await listener.code).toEqual(ok('c-2'));
+  });
+
+  it('ends on a wrong state with a failure page that holds no code, and closes the port', async () => {
+    const listener = await listening('s-1', 5_000);
+    const page = await fetch(`${listener.redirectURI}?code=forged-code&state=forged`);
+    const body = await page.text();
+    expect(page.status).toBe(400);
+    expect(body).toContain('<h1>ログインできませんでした</h1><p>bot-2ch-memory はこのログインを受け取りませんでした。ターミナルの表示を見てから、このタブを閉じてください。</p>');
+    expect(body).not.toContain('forged-code');
+    expect(await listener.code).toEqual(err({ kind: 'stateMismatch' }));
+    expect(await portClosed(listener.redirectURI)).toBe(true);
+  });
+
+  it('ends on a denial without echoing the error into the page', async () => {
+    const listener = await listening('s-1', 5_000);
+    const page = await fetch(`${listener.redirectURI}?error=%3Cscript%3E&state=s-1`);
+    expect(page.status).toBe(400);
+    expect(await page.text()).not.toContain('<script>');
+    expect(await listener.code).toEqual(err({ kind: 'denied', error: '<script>' }));
+    expect(await portClosed(listener.redirectURI)).toBe(true);
+  });
+
+  it('times out when no answer comes, and closes the port', async () => {
+    const listener = await listening('s-1', 50);
+    expect(await listener.code).toEqual(err({ kind: 'timeout' }));
+    expect(await portClosed(listener.redirectURI)).toBe(true);
+  });
+
+  it('keeps the first answer when the timeout fires later', async () => {
+    const listener = await listening('s-1', 100);
+    await fetch(`${listener.redirectURI}?code=c-3&state=s-1`);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(await listener.code).toEqual(ok('c-3'));
+  });
+
+  it('stops listening on close, and close may be called twice', async () => {
+    const listener = await listening('s-1', 5_000);
+    listener.close();
+    listener.close();
+    expect(await portClosed(listener.redirectURI)).toBe(true);
+  });
+
+  it('drops a connection whose request is still coming on close, so the process can exit', async () => {
+    const listener = await listening('s-1', 5_000);
+    const socket = connect(Number(new URL(listener.redirectURI).port), '127.0.0.1');
+    socket.on('error', () => undefined);
+    await new Promise((resolve) => socket.once('connect', resolve));
+    socket.write('GET /callback HTTP/1.1\r\nHost: 127.0.0.1\r\n');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const dropped = new Promise((resolve) => socket.once('close', resolve));
+    listener.close();
+    expect(await Promise.race([dropped.then(() => 'dropped'), new Promise((resolve) => setTimeout(() => resolve('still open'), 1_000))])).toBe('dropped');
+    socket.destroy();
+  });
+
+  it('clears its timer on close, so the process can exit', async () => {
+    const timers = (): number => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length;
+    const before = timers();
+    const listener = await listening('s-1', 60_000);
+    expect(timers()).toBe(before + 1);
+    listener.close();
+    expect(timers()).toBe(before);
+  });
+
+  it('clears its timer once the answer came', async () => {
+    const timers = (): number => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length;
+    const before = timers();
+    const listener = await listening('s-1', 60_000);
+    await fetch(`${listener.redirectURI}?code=c-4&state=s-1`);
+    await listener.code;
+    expect(timers()).toBe(before);
+  });
+});
+
+describe('listenForCallback on a busy port', () => {
+  it('is a listen error, not a throw', async () => {
+    const blocker = createServer();
+    await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve));
+    const address = blocker.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const listener = await listenForCallback('s-1', 5_000, port);
+    blocker.close();
+    expect(listener).toEqual(err({ kind: 'listen', message: expect.stringContaining('EADDRINUSE') }));
+  });
+});

@@ -19,7 +19,7 @@ const OFF: Gate = { kind: 'off' };
 
 const nonEmpty = (value: string | undefined): string | undefined => (value === '' ? undefined : value);
 
-const configDir = (home: string): string => join(home, '.config', 'bot-2ch');
+export const configDir = (home: string): string => join(home, '.config', 'bot-2ch');
 
 export const dataDirOf = (env: Env, home: string): string => nonEmpty(env['CLAUDE_PLUGIN_DATA']) ?? nonEmpty(env['PLUGIN_DATA']) ?? join(configDir(home), 'data');
 
@@ -34,7 +34,7 @@ export const parseConfigFile = (text: string): unknown => {
 // An agent that sends no source is starting a session all the same.
 export const isRecallSource = (source: string | undefined): boolean => source === undefined || RECALL_SOURCES.has(source);
 
-const readConfigFile = async (path: string): Promise<unknown> => {
+export const readConfigFile = async (path: string): Promise<unknown> => {
   const read = await fromPromise(readFile(path), String);
   return read.ok ? parseConfigFile(read.value.toString()) : {};
 };

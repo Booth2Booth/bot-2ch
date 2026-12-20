@@ -1,12 +1,17 @@
+import { createTokenSource, type CurrentToken, type TokenError, type TokenSource } from './access-token.ts';
 import type { MemoryConfig } from './config.ts';
+import { authFileOf } from './oauth-store.ts';
+import { driveCall, type CallEvent, type PendingEffect } from './portal-call.ts';
+import { createFileSessionStore, openSession, type SessionStore } from './portal-session.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
-import { isRecord } from './values.ts';
+import { isRecord, toIOError } from './values.ts';
 
 export type ToolError =
   | { readonly kind: 'http'; readonly status: number }
   | { readonly kind: 'network'; readonly message: string }
   | { readonly kind: 'tool'; readonly code: string; readonly body: unknown }
-  | { readonly kind: 'protocol'; readonly message: string };
+  | { readonly kind: 'protocol'; readonly message: string }
+  | { readonly kind: 'unauthorized'; readonly reason: 'notLoggedIn' | 'accessBlocked' };
 
 export type MCPClient = { readonly call: (name: string, args: object) => Promise<Result<unknown, ToolError>> };
 
@@ -27,7 +32,7 @@ const lastEventData = (text: string): string | undefined =>
     .map((line) => line.slice(5).trim())
     .at(-1);
 
-const readMessage = (contentType: string, text: string): Result<unknown, ToolError> => {
+export const readMessage = (contentType: string, text: string): Result<unknown, ToolError> => {
   if (!contentType.includes('text/event-stream')) return parseJSON(text);
   const data = lastEventData(text);
   return data === undefined ? err(protocol('no data in the event stream')) : parseJSON(data);
@@ -50,28 +55,133 @@ const toToolResult = (message: unknown): Result<unknown, ToolError> => {
   return err({ kind: 'tool', code, body: body.value });
 };
 
-const accessHeaders = (config: MemoryConfig): Record<string, string> =>
-  config.clientID !== null && config.clientSecret !== null ? { 'CF-Access-Client-Id': config.clientID, 'CF-Access-Client-Secret': config.clientSecret } : {};
+export const toNetworkError = (e: unknown): ToolError => ({ kind: 'network', message: e instanceof Error ? e.message : String(e) });
 
-const toNetworkError = (e: unknown): ToolError => ({ kind: 'network', message: e instanceof Error ? e.message : String(e) });
+const toolCallBody = (name: string, args: object): string => JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
 
-export const createMCPClient = (config: MemoryConfig, fetchFn: typeof fetch, timeoutMS: number): MCPClient => {
-  const send = async (name: string, args: object): Promise<Result<unknown, ToolError>> => {
-    const request = fetchFn(`${config.url}/mcp`, {
-      method: 'POST',
-      headers: { ...accessHeaders(config), 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
-      signal: AbortSignal.timeout(timeoutMS),
-    });
-    const response = await fromPromise(request, toNetworkError);
-    if (!response.ok) return response;
-    if (response.value.status !== 200) return err({ kind: 'http', status: response.value.status });
-    const text = await fromPromise(response.value.text(), toNetworkError);
-    if (!text.ok) return text;
-    const message = readMessage(response.value.headers.get('content-type') ?? '', text.value);
-    return message.ok ? toToolResult(message.value) : message;
+// redirect 'manual': a 3xx is answered, never followed (a Portal redirect would carry the bearer token).
+const postToolCall = (fetchFn: typeof fetch, url: string, headers: Readonly<Record<string, string>>, body: string, signal: AbortSignal): Promise<Result<Response, ToolError>> =>
+  fromPromise(
+    fetchFn(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, body, redirect: 'manual', signal }),
+    toNetworkError,
+  );
+
+const readToolAnswer = async (response: Response): Promise<Result<unknown, ToolError>> => {
+  const text = await fromPromise(response.text(), toNetworkError);
+  if (!text.ok) return text;
+  const message = readMessage(response.headers.get('content-type') ?? '', text.value);
+  return message.ok ? toToolResult(message.value) : message;
+};
+
+const isAccessAnswer = (status: number): boolean => status === 401 || status === 403 || (status >= 300 && status < 400);
+
+const directAnswer = async (response: Response): Promise<Result<unknown, ToolError>> => {
+  if (isAccessAnswer(response.status)) return err({ kind: 'unauthorized', reason: 'accessBlocked' });
+  if (response.status !== 200) return err({ kind: 'http', status: response.status });
+  return readToolAnswer(response);
+};
+
+/** bot-2ch's own /mcp, stateless and session-less. A 401 / 403 / 3xx there is Access in front of it. */
+export const createDirectClient = (boardURL: string, fetchFn: typeof fetch, timeoutMS: number): MCPClient => ({
+  call: async (name, args) => {
+    const response = await postToolCall(fetchFn, `${boardURL}/mcp`, {}, toolCallBody(name, args), AbortSignal.timeout(timeoutMS));
+    return response.ok ? directAnswer(response.value) : response;
+  },
+});
+
+type PortalDeps = {
+  readonly portalURL: string;
+  readonly toolPrefix: string;
+  readonly tokens: TokenSource;
+  readonly sessions: SessionStore;
+  readonly fetchFn: typeof fetch;
+  readonly timeoutMS: number;
+};
+
+const answered = (result: Result<unknown, ToolError>): CallEvent => ({ kind: 'answered', result });
+
+const failedTokenEvent = (error: TokenError): CallEvent => (error === 'network' ? { kind: 'refreshFailed' } : { kind: 'notLoggedIn' });
+
+const currentTokenEvent = (current: Result<CurrentToken, TokenError>): CallEvent =>
+  current.ok ? { kind: 'token', token: current.value.token, refreshed: current.value.refreshed } : failedTokenEvent(current.error);
+
+const renewedTokenEvent = (renewed: Result<string, TokenError>): CallEvent => (renewed.ok ? { kind: 'token', token: renewed.value, refreshed: true } : failedTokenEvent(renewed.error));
+
+const sessionEvent = (opened: Result<string, ToolError>): CallEvent => {
+  if (opened.ok) return { kind: 'session', sessionID: opened.value };
+  return opened.error.kind === 'unauthorized' ? { kind: 'unauthorizedAnswer' } : answered(opened);
+};
+
+const portalAnswer = async (response: Response): Promise<CallEvent> => {
+  if (response.status === 401) return { kind: 'unauthorizedAnswer' };
+  if (response.status === 404) return { kind: 'sessionMissing' };
+  if (response.status !== 200) return answered(err({ kind: 'http', status: response.status }));
+  return answered(await readToolAnswer(response));
+};
+
+// A session the store fails to save or clear still serves this call.
+const openAndSave = async (deps: PortalDeps, token: string, signal: AbortSignal): Promise<CallEvent> => {
+  const opened = await openSession({ portalURL: deps.portalURL, token, fetchFn: deps.fetchFn, timeoutMS: deps.timeoutMS, signal });
+  if (opened.ok) await fromPromise(deps.sessions.save(opened.value), toIOError);
+  return sessionEvent(opened);
+};
+
+const loadOrOpen = async (deps: PortalDeps, token: string, signal: AbortSignal): Promise<CallEvent> => {
+  const saved = await deps.sessions.load();
+  return saved === null ? openAndSave(deps, token, signal) : { kind: 'session', sessionID: saved };
+};
+
+const reopen = async (deps: PortalDeps, token: string, signal: AbortSignal): Promise<CallEvent> => {
+  await fromPromise(deps.sessions.clear(), toIOError);
+  return openAndSave(deps, token, signal);
+};
+
+const callTool = async (deps: PortalDeps, effect: PendingEffect & { readonly kind: 'call' }, body: string, signal: AbortSignal): Promise<CallEvent> => {
+  const headers = { authorization: `Bearer ${effect.token}`, 'mcp-session-id': effect.sessionID };
+  const response = await postToolCall(deps.fetchFn, deps.portalURL, headers, body, signal);
+  return response.ok ? portalAnswer(response.value) : answered(response);
+};
+
+const performer =
+  (deps: PortalDeps, body: string, signal: AbortSignal) =>
+  async (effect: PendingEffect): Promise<CallEvent> => {
+    switch (effect.kind) {
+      case 'getToken':
+        return currentTokenEvent(await deps.tokens.current(signal));
+      case 'renew':
+        return renewedTokenEvent(await deps.tokens.renew(effect.rejected, signal));
+      case 'loadOrOpenSession':
+        return loadOrOpen(deps, effect.token, signal);
+      case 'reopenSession':
+        return reopen(deps, effect.token, signal);
+      case 'call':
+        return callTool(deps, effect, body, signal);
+      default: {
+        const _exhaustive: never = effect;
+        return _exhaustive;
+      }
+    }
   };
-  return { call: send };
+
+/** The MCP Server Portal: bearer + a saved session; timeoutMS is one deadline for the whole call (portal-call.ts). */
+export const createPortalClient = (deps: PortalDeps): MCPClient => ({
+  call: (name, args) => driveCall(performer(deps, toolCallBody(`${deps.toolPrefix}${name}`, args), AbortSignal.timeout(deps.timeoutMS))),
+});
+
+type ClientDeps = { readonly home: string; readonly dataDir: string; readonly fetchFn: typeof fetch; readonly timeoutMS: number; readonly now: () => number };
+
+export const createMCPClient = (config: MemoryConfig, deps: ClientDeps): MCPClient => {
+  const { portalURL } = config;
+  if (portalURL === null) return createDirectClient(config.url, deps.fetchFn, deps.timeoutMS);
+  const tokens = createTokenSource({ file: authFileOf(deps.home), portalURL, fetchFn: deps.fetchFn, now: deps.now, timeoutMS: deps.timeoutMS });
+  return createPortalClient({
+    portalURL,
+    toolPrefix: config.toolPrefix,
+    tokens,
+    sessions: createFileSessionStore(deps.dataDir, portalURL, tokens.clientID),
+    fetchFn: deps.fetchFn,
+    timeoutMS: deps.timeoutMS,
+  });
 };
 
 export const isValidIdempotencyKey = (key: string): boolean => /^[!-~]{1,128}$/.test(key);

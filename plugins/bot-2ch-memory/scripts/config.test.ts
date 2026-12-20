@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { detectAgent, isRecorded, projectKey, resolveConfig } from './config.ts';
+import { detectAgent, isRecorded, loginPortalURL, projectKey, resolveConfig } from './config.ts';
 
 const base = { BOT2CH_URL: 'https://bbs.example.com' };
 
@@ -8,8 +8,6 @@ describe('resolveConfig', () => {
   it('reads each value from its environment variable alone', () => {
     const env = {
       ...base,
-      BOT2CH_CLIENT_ID: 'id',
-      BOT2CH_CLIENT_SECRET: 'fake-secret',
       BOT2CH_MEMORY_BOARD: 'b',
       BOT2CH_MEMORY_NAME: 'n',
       BOT2CH_MEMORY_SUMMARIZER: 'claude',
@@ -17,8 +15,8 @@ describe('resolveConfig', () => {
     };
     expect(resolveConfig(env, {}, 'codex')).toEqual({
       url: 'https://bbs.example.com',
-      clientID: 'id',
-      clientSecret: 'fake-secret',
+      portalURL: null,
+      toolPrefix: 'bot2ch_',
       board: 'b',
       name: 'n',
       summarizer: 'claude',
@@ -30,8 +28,6 @@ describe('resolveConfig', () => {
   it('reads each value from its plugin option alone', () => {
     const env = {
       CLAUDE_PLUGIN_OPTION_URL: 'https://bbs.example.com',
-      CLAUDE_PLUGIN_OPTION_CLIENT_ID: 'id',
-      CLAUDE_PLUGIN_OPTION_CLIENT_SECRET: 'fake-secret',
       CLAUDE_PLUGIN_OPTION_BOARD: 'b',
       CLAUDE_PLUGIN_OPTION_NAME: 'n',
       CLAUDE_PLUGIN_OPTION_SUMMARIZER: 'claude',
@@ -39,8 +35,8 @@ describe('resolveConfig', () => {
     };
     expect(resolveConfig(env, {}, 'codex')).toEqual({
       url: 'https://bbs.example.com',
-      clientID: 'id',
-      clientSecret: 'fake-secret',
+      portalURL: null,
+      toolPrefix: 'bot2ch_',
       board: 'b',
       name: 'n',
       summarizer: 'claude',
@@ -71,8 +67,8 @@ describe('resolveConfig', () => {
   it('fills defaults', () => {
     expect(resolveConfig(base, {}, 'codex')).toEqual({
       url: 'https://bbs.example.com',
-      clientID: null,
-      clientSecret: null,
+      portalURL: null,
+      toolPrefix: 'bot2ch_',
       board: 'agent-memory',
       name: 'codex',
       summarizer: 'none',
@@ -100,17 +96,42 @@ describe('resolveConfig', () => {
   });
 
   it('falls back to the file', () => {
-    const config = resolveConfig({}, { url: 'https://file.example.com', clientID: 'id', clientSecret: 's', secret: 'x', board: 'b', name: 'n' }, 'claude-code');
-    expect(config).toMatchObject({ url: 'https://file.example.com', clientID: 'id', clientSecret: 's', secret: 'x', board: 'b', name: 'n' });
+    const config = resolveConfig({}, { url: 'https://file.example.com', portalURL: 'https://p.example.com/mcp', toolPrefix: 'f_', secret: 'x', board: 'b', name: 'n' }, 'claude-code');
+    expect(config).toMatchObject({ url: 'https://file.example.com', portalURL: 'https://p.example.com/mcp', toolPrefix: 'f_', secret: 'x', board: 'b', name: 'n' });
   });
 
-  it('reads credentials from options', () => {
-    const config = resolveConfig(
-      { CLAUDE_PLUGIN_OPTION_URL: 'https://o.example.com', CLAUDE_PLUGIN_OPTION_CLIENT_ID: 'i', CLAUDE_PLUGIN_OPTION_CLIENT_SECRET: 's', CLAUDE_PLUGIN_OPTION_SECRET: 'x' },
-      {},
-      'claude-code',
-    );
-    expect(config).toMatchObject({ clientID: 'i', clientSecret: 's', secret: 'x' });
+  it('reads the trip secret from the plugin option', () => {
+    const config = resolveConfig({ CLAUDE_PLUGIN_OPTION_URL: 'https://o.example.com', CLAUDE_PLUGIN_OPTION_SECRET: 'x' }, {}, 'claude-code');
+    expect(config).toMatchObject({ secret: 'x' });
+  });
+
+  it('reads portal_url from the plugin option, then the env, then the file', () => {
+    const portal = 'https://portal.example.com/mcp';
+    expect(resolveConfig({ ...base, CLAUDE_PLUGIN_OPTION_PORTAL_URL: `${portal}/` }, {}, 'codex')?.portalURL).toBe(portal);
+    expect(resolveConfig({ ...base, BOT2CH_PORTAL_URL: `${portal}//` }, {}, 'codex')?.portalURL).toBe(portal);
+    expect(resolveConfig(base, { portalURL: `${portal}/` }, 'codex')?.portalURL).toBe(portal);
+    const env = { ...base, CLAUDE_PLUGIN_OPTION_PORTAL_URL: 'https://a.example.com/mcp', BOT2CH_PORTAL_URL: 'https://b.example.com/mcp' };
+    expect(resolveConfig(env, { portalURL: 'https://c.example.com/mcp' }, 'codex')?.portalURL).toBe('https://a.example.com/mcp');
+    expect(resolveConfig({ ...base, BOT2CH_PORTAL_URL: 'https://b.example.com/mcp' }, { portalURL: 'https://c.example.com/mcp' }, 'codex')?.portalURL).toBe('https://b.example.com/mcp');
+  });
+
+  it('defaults tool_prefix to bot2ch_ and lets every place override it', () => {
+    expect(resolveConfig(base, {}, 'codex')?.toolPrefix).toBe('bot2ch_');
+    expect(resolveConfig({ ...base, CLAUDE_PLUGIN_OPTION_TOOL_PREFIX: 'o_', BOT2CH_TOOL_PREFIX: 'e_' }, { toolPrefix: 'f_' }, 'codex')?.toolPrefix).toBe('o_');
+    expect(resolveConfig({ ...base, BOT2CH_TOOL_PREFIX: 'e_' }, { toolPrefix: 'f_' }, 'codex')?.toolPrefix).toBe('e_');
+    expect(resolveConfig(base, { toolPrefix: 'f_' }, 'codex')?.toolPrefix).toBe('f_');
+  });
+
+  it('leaves portalURL null without one, for the direct connection', () => {
+    expect(resolveConfig(base, {}, 'codex')?.portalURL).toBeNull();
+    expect(resolveConfig({ ...base, BOT2CH_PORTAL_URL: '' }, {}, 'codex')?.portalURL).toBeNull();
+  });
+
+  it('no longer reads the service token', () => {
+    const env = { ...base, BOT2CH_CLIENT_ID: 'id', BOT2CH_CLIENT_SECRET: 's', CLAUDE_PLUGIN_OPTION_CLIENT_ID: 'id' };
+    const config = resolveConfig(env, { clientID: 'id', clientSecret: 's' }, 'codex');
+    expect(config).not.toHaveProperty('clientID');
+    expect(config).not.toHaveProperty('clientSecret');
   });
 
   it('splits include on commas and trims', () => {
@@ -154,6 +175,25 @@ describe('resolveConfig', () => {
 
   it('ignores non-string file values', () => {
     expect(resolveConfig(base, { board: 5, secret: {} }, 'codex')).toMatchObject({ board: 'agent-memory', secret: null });
+  });
+});
+
+describe('loginPortalURL', () => {
+  const PORTAL = 'https://portal.example.com/mcp';
+  const cases: readonly (readonly [string, string | null, Readonly<Record<string, string>>, unknown, string | null])[] = [
+    ['the flag first', 'https://flag.example.com/mcp', { BOT2CH_PORTAL_URL: PORTAL }, { portalURL: 'https://file.example.com/mcp' }, 'https://flag.example.com/mcp'],
+    ['the environment next', null, { BOT2CH_PORTAL_URL: PORTAL }, { portalURL: 'https://file.example.com/mcp' }, PORTAL],
+    ['memory.json last, even with no board url', null, {}, { portalURL: PORTAL }, PORTAL],
+    ['an empty flag as absent', '', { BOT2CH_PORTAL_URL: PORTAL }, {}, PORTAL],
+    ['an empty variable as absent', null, { BOT2CH_PORTAL_URL: '' }, { portalURL: PORTAL }, PORTAL],
+    ['trailing slashes stripped, as the hook does', `${PORTAL}//`, {}, {}, PORTAL],
+    ['the plugin option ignored (only hooks see it)', null, { CLAUDE_PLUGIN_OPTION_PORTAL_URL: PORTAL }, {}, null],
+    ['a non-string file value as absent', null, {}, { portalURL: 1 }, null],
+    ['nothing anywhere', null, {}, {}, null],
+  ];
+
+  it.each(cases)('reads %s', (_name, flag, env, file, expected) => {
+    expect(loginPortalURL(flag, env, file)).toBe(expected);
   });
 });
 

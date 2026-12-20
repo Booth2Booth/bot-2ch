@@ -1,15 +1,34 @@
+import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { baseEnv, makeRepo, REPO_KEY, runHook, tempDir } from './hook.fixture.ts';
+import { authFileOf, savePortalAuth } from './oauth-store.ts';
+import { loginNotice } from './recall.ts';
+import { SECRET_NOTICE } from './session-start.ts';
 
 type Call = { readonly name: string; readonly args: Record<string, unknown> };
 type Stored = { readonly no: number; readonly author_display: string; readonly trip: string; readonly body: string };
 
 const TRIP = 'AbCdEfGhIj';
+
+const readJSON = (req: IncomingMessage): Promise<unknown> =>
+  new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.splice(chunks.length, 0, chunk));
+    req.on('end', () => resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))));
+  });
+
+const callOf = (message: unknown): Call => {
+  const params = Object(Reflect.get(Object(message), 'params'));
+  return { name: String(Reflect.get(params, 'name')), args: Object(Reflect.get(params, 'arguments')) };
+};
+
+const toolResult = (value: unknown): unknown => ({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: JSON.stringify(value) }] } });
 
 /** A stateful stand-in for the bot-2ch MCP endpoint: read_thread returns what post stored. */
 const fakeBoard = () => {
@@ -42,19 +61,60 @@ const fakeBoard = () => {
         return null;
     }
   };
-  const handle = (req: IncomingMessage, res: ServerResponse): void => {
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.splice(chunks.length, 0, chunk));
-    req.on('end', () => {
-      const message: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      const params = Object(Reflect.get(Object(message), 'params'));
-      const call: Call = { name: String(Reflect.get(params, 'name')), args: Object(Reflect.get(params, 'arguments')) };
-      calls.splice(calls.length, 0, call);
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: JSON.stringify(answer(call)) }] } }));
-    });
+  const record = (call: Call): unknown => {
+    calls.splice(calls.length, 0, call);
+    return answer(call);
   };
-  return { calls, posts, server: createServer(handle) };
+  const respond = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const message = await readJSON(req);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(toolResult(record(callOf(message)))));
+  };
+  const handle = (req: IncomingMessage, res: ServerResponse): void => {
+    void respond(req, res);
+  };
+  return { calls, posts, record, server: createServer(handle) };
+};
+
+type Board = ReturnType<typeof fakeBoard>;
+type PortalHit = { readonly method: string; readonly name: string | null };
+
+const PORTAL_TOKEN = `e2e-access-${randomUUID()}`;
+const PREFIX = 'bot2ch_';
+
+/** A stand-in for the MCP Server Portal: a bearer, sessions that outlive one hook process, and prefixed tool names. */
+const fakePortal = (board: Board) => {
+  const hits: PortalHit[] = [];
+  const sessions = new Set<string>();
+  const sse = (res: ServerResponse, message: unknown, headers: Readonly<Record<string, string>> = {}): void => {
+    res.writeHead(200, { 'content-type': 'text/event-stream', ...headers });
+    res.end(`event: message\ndata: ${JSON.stringify(message)}\n\n`);
+  };
+  const answer = (req: IncomingMessage, res: ServerResponse, message: unknown): void => {
+    const method = String(Reflect.get(Object(message), 'method'));
+    const sessionID = req.headers['mcp-session-id'];
+    const live = typeof sessionID === 'string' && sessions.has(sessionID);
+    hits.splice(hits.length, 0, { method, name: method === 'tools/call' ? callOf(message).name : null });
+    if (req.headers.authorization !== `Bearer ${PORTAL_TOKEN}`) return void res.writeHead(401).end();
+    if (method === 'initialize') {
+      const opened = `sess-${randomUUID()}`;
+      sessions.add(opened);
+      return sse(res, { jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-06-18', capabilities: {} } }, { 'mcp-session-id': opened });
+    }
+    if (!live) return void res.writeHead(404).end();
+    if (method === 'notifications/initialized') return void res.writeHead(202).end();
+    const call = callOf(message);
+    sse(res, toolResult(call.name.startsWith(PREFIX) ? board.record({ name: call.name.slice(PREFIX.length), args: call.args }) : null));
+  };
+  const respond = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    answer(req, res, await readJSON(req));
+  };
+  return {
+    hits,
+    server: createServer((req, res) => {
+      void respond(req, res);
+    }),
+  };
 };
 
 const listen = (server: Server): Promise<number> =>
@@ -153,4 +213,73 @@ describe('the hook end to end against a fake board', () => {
     const sent = board.fake.calls.filter((call) => call.name === 'post');
     expect(sent.map((call) => String(call.args['body']).split('\n').at(-1))).toEqual(['<sub>session 3c4d5e6f · claude-code · model-a</sub>']);
   });
+});
+
+const LOGIN_SCRIPT = fileURLToPath(new URL('./login.ts', import.meta.url));
+
+describe('the hook end to end through a fake Portal', () => {
+  const portal = { fake: fakePortal(fakeBoard()), port: 0 };
+  beforeEach(async () => {
+    portal.fake = fakePortal(board.fake);
+    portal.port = await listen(portal.fake.server);
+  });
+  afterEach(async () => {
+    await close(portal.fake.server);
+  });
+
+  const portalURL = (): string => `http://127.0.0.1:${portal.port}/mcp`;
+  const portalEnv = () => ({ ...env(), BOT2CH_PORTAL_URL: portalURL() });
+  const spoolNames = (): readonly string[] => (existsSync(join(dirs.data, 'spool')) ? readdirSync(join(dirs.data, 'spool')) : []);
+  const parked = (): boolean => spoolNames().some((name) => name.startsWith('pending-')) && noFlushInFlight();
+  const spoolText = (): string =>
+    spoolNames()
+      .map((name) => readFileSync(join(dirs.data, 'spool', name), 'utf8'))
+      .join('\n');
+  const login = () =>
+    savePortalAuth(authFileOf(dirs.home), {
+      resource: portalURL(),
+      issuer: 'http://127.0.0.1',
+      tokenEndpoint: 'http://127.0.0.1/token',
+      revocationEndpoint: null,
+      clientID: 'client-e2e',
+      accessToken: PORTAL_TOKEN,
+      refreshToken: null,
+      expiresAtMS: Date.now() + 24 * 60 * 60_000,
+    });
+
+  it('asks for a login, keeps the turn while logged out, and posts it through the Portal after the login', async () => {
+    const started = await runHook(event({ hook_event_name: 'SessionStart', source: 'startup' }), portalEnv());
+    expect(started).toEqual({ code: 0, stdout: `${loginNotice('notLoggedIn', LOGIN_SCRIPT, portalURL())}\n${SECRET_NOTICE}\n` });
+
+    const before = 'ログイン前の依頼';
+    expect(await runHook(event({ hook_event_name: 'UserPromptSubmit', prompt: before }), portalEnv())).toEqual({ code: 0, stdout: '' });
+    expect(await runHook(event({ hook_event_name: 'Stop', last_assistant_message: 'はい' }), portalEnv())).toEqual({ code: 0, stdout: '' });
+    expect(await waitFor(parked, Date.now() + SETTLE_MS)).toBe(true);
+    expect(portal.fake.hits).toEqual([]);
+    expect(board.fake.calls).toEqual([]);
+
+    expect(await login()).toEqual({ ok: true, value: undefined });
+    const after = 'ログイン後の依頼';
+    const transcript = join(dirs.data, 'transcript.jsonl');
+    writeFileSync(transcript, '');
+    expect(await runHook(event({ hook_event_name: 'UserPromptSubmit', prompt: after, transcript_path: transcript }), portalEnv())).toEqual({ code: 0, stdout: '' });
+    expect(spoolText()).toContain(after);
+    expect(spoolText()).not.toContain(PORTAL_TOKEN);
+    appendFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: join(dirs.repo, 'src', 'portal.ts') } }] } })}\n`);
+    expect(await runHook(event({ hook_event_name: 'Stop', last_assistant_message: 'はい', transcript_path: transcript }), portalEnv())).toEqual({ code: 0, stdout: '' });
+    expect(await waitFor(() => tripSaved() && noFlushInFlight() && spoolNames().length === 0, Date.now() + SETTLE_MS)).toBe(true);
+
+    expect(portal.fake.hits.filter((hit) => hit.method === 'tools/call').map((hit) => hit.name)).toContain('bot2ch_post');
+    const bodies = board.fake.calls.filter((call) => ['post', 'create_thread'].includes(call.name)).map((call) => String(call.args['body']));
+    expect(bodies.join('\n')).toContain(before);
+    expect(bodies.join('\n')).toContain(after);
+    expect(bodies.join('\n')).toContain('`src/portal.ts`');
+    expect(bodies.join('\n')).not.toContain(PORTAL_TOKEN);
+
+    const again = await runHook(event({ hook_event_name: 'SessionStart', source: 'startup' }), portalEnv());
+    expect(again.code).toBe(0);
+    expect(again.stdout).toContain(after);
+    expect(again.stdout).not.toContain('ログインしていません');
+    expect(again.stdout).not.toContain(PORTAL_TOKEN);
+  }, 60_000);
 });

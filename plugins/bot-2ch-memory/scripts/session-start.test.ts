@@ -6,19 +6,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MemoryConfig } from './config.ts';
 import { saveSince } from './cursor.ts';
 import { tempDir } from './hook.fixture.ts';
-import type { MCPClient } from './mcp.ts';
-import { ok } from './result.ts';
+import type { MCPClient, ToolError } from './mcp.ts';
+import { authFileOf, savePortalAuth } from './oauth-store.ts';
+import { loginNotice } from './recall.ts';
+import { err, ok, type Result } from './result.ts';
 import { fingerprintOf } from './identity.ts';
 import { recallFor, SECRET_NOTICE } from './session-start.ts';
 import type { ThreadCache, ThreadRef } from './thread.ts';
 
 const TRIP = 'AbCdEfGhIj';
+const LOGIN = '/plugin/scripts/login.ts';
+const PORTAL = 'https://portal.example.com/mcp';
 const KEY = 'example.com/o/r';
 
-const config = (secret: string | null): MemoryConfig => ({
+const config = (secret: string | null, portalURL: string | null = null): MemoryConfig => ({
   url: 'https://bbs.example.com',
-  clientID: null,
-  clientSecret: null,
+  portalURL,
+  toolPrefix: 'bot2ch_',
   board: 'agent-memory',
   name: 'claude-code',
   summarizer: 'none',
@@ -33,12 +37,14 @@ const fakeClient = (answers: Readonly<Record<string, unknown>>) => {
   return { client: { call }, call };
 };
 
-const dirs = { data: '' };
+const dirs = { data: '', home: '' };
 beforeEach(() => {
   dirs.data = tempDir('bot2ch-start-');
+  dirs.home = tempDir('bot2ch-start-home-');
 });
 afterEach(() => {
   rmSync(dirs.data, { recursive: true, force: true });
+  rmSync(dirs.home, { recursive: true, force: true });
 });
 
 const storeIdentity = (secret: string, trip: string | null): void =>
@@ -51,7 +57,17 @@ describe('recallFor', () => {
     storeIdentity('s3cr3t', TRIP);
     await saveSince(dirs.data, TRIP, 'c0');
     const { client, call } = fakeClient({ read_thread: POSTS, get_mentions: { mentions: [], next_since: 'c1' } });
-    const recalled = await recallFor({ canPage: () => true, agent: 'claude-code', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith({ threadID: 'th_1', part: 1 }) });
+    const recalled = await recallFor({
+      home: dirs.home,
+      loginScript: LOGIN,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config(null),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith({ threadID: 'th_1', part: 1 }),
+    });
     expect(call.mock.calls).toEqual([
       ['read_thread', { thread_id: 'th_1', tail: true, limit: 5 }],
       ['get_mentions', { trip: TRIP, since: 'c0' }],
@@ -63,23 +79,53 @@ describe('recallFor', () => {
 
   it('never looks a thread up at session start and skips mentions without a trip', async () => {
     const { client, call } = fakeClient({});
-    const recalled = await recallFor({ canPage: () => true, agent: 'claude-code', config: config('given'), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
+    const recalled = await recallFor({
+      home: dirs.home,
+      loginScript: LOGIN,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config('given'),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith(null),
+    });
     expect(call).not.toHaveBeenCalled();
     expect(recalled).toEqual({ text: '', cursor: null });
   });
 
   it('tells the user once that it made the secret', async () => {
     const { client } = fakeClient({});
-    const first = await recallFor({ canPage: () => true, agent: 'claude-code', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
+    const first = await recallFor({
+      home: dirs.home,
+      loginScript: LOGIN,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config(null),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith(null),
+    });
     expect(first.text).toBe(SECRET_NOTICE);
-    const second = await recallFor({ canPage: () => true, agent: 'claude-code', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
+    const second = await recallFor({
+      home: dirs.home,
+      loginScript: LOGIN,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config(null),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith(null),
+    });
     expect(second.text).toBe('');
   });
 
   it('reads only the trip of its own agent', async () => {
     storeIdentity('s3cr3t', TRIP);
     const { client, call } = fakeClient({ get_mentions: { mentions: [] } });
-    await recallFor({ canPage: () => true, agent: 'codex', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
+    await recallFor({ home: dirs.home, loginScript: LOGIN, canPage: () => true, agent: 'codex', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
     expect(call).not.toHaveBeenCalled();
   });
 
@@ -87,14 +133,34 @@ describe('recallFor', () => {
     storeIdentity('s3cr3t', TRIP);
     await saveSince(dirs.data, TRIP, 'c0');
     const { client } = fakeClient({ get_mentions: { mentions: [], next_since: 'c0' } });
-    const recalled = await recallFor({ canPage: () => true, agent: 'claude-code', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
+    const recalled = await recallFor({
+      home: dirs.home,
+      loginScript: LOGIN,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config(null),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith(null),
+    });
     expect(recalled.cursor).toBeNull();
   });
 
   it('keeps the cursor when the board gives none', async () => {
     storeIdentity('s3cr3t', TRIP);
     const { client, call } = fakeClient({ get_mentions: { mentions: [] } });
-    const recalled = await recallFor({ canPage: () => true, agent: 'claude-code', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
+    const recalled = await recallFor({
+      home: dirs.home,
+      loginScript: LOGIN,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config(null),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith(null),
+    });
     expect(call.mock.calls).toEqual([['get_mentions', { trip: TRIP }]]);
     expect(recalled.cursor).toBeNull();
   });
@@ -103,9 +169,125 @@ describe('recallFor', () => {
     const file = join(dirs.data, 'file');
     writeFileSync(file, '');
     const { client } = fakeClient({ read_thread: POSTS });
-    const recalled = await recallFor({ canPage: () => true, agent: 'claude-code', config: config(null), key: KEY, dataDir: file, client, cache: cacheWith({ threadID: 'th_1', part: 1 }) });
+    const recalled = await recallFor({
+      home: dirs.home,
+      loginScript: LOGIN,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config(null),
+      key: KEY,
+      dataDir: file,
+      client,
+      cache: cacheWith({ threadID: 'th_1', part: 1 }),
+    });
     expect(recalled.text).toContain('前回の作業');
     expect(recalled.text).not.toContain(SECRET_NOTICE);
+    expect(recalled.cursor).toBeNull();
+  });
+});
+
+const savedAuth = (resource: string) => ({
+  resource,
+  issuer: 'https://portal.example.com',
+  tokenEndpoint: 'https://portal.example.com/token',
+  revocationEndpoint: null,
+  clientID: 'client-1',
+  accessToken: 'at-1',
+  refreshToken: null,
+  expiresAtMS: null,
+});
+
+describe('recallFor: Portal login', () => {
+  const recall = (client: MCPClient, portalURL: string | null, ref: ThreadRef | null = { threadID: 'th_1', part: 1 }) =>
+    recallFor({ home: dirs.home, loginScript: LOGIN, canPage: () => true, agent: 'claude-code', config: config('given', portalURL), key: KEY, dataDir: dirs.data, client, cache: cacheWith(ref) });
+
+  it('tells the user to log in without a call when the Portal is set and portal.json is missing', async () => {
+    const { client, call } = fakeClient({ read_thread: POSTS });
+    const recalled = await recall(client, PORTAL);
+    expect(call).not.toHaveBeenCalled();
+    expect(recalled).toEqual({ text: loginNotice('notLoggedIn', LOGIN, PORTAL), cursor: null });
+    expect(recalled.text).toContain(`--portal-url '${PORTAL}'`);
+  });
+
+  it('adds the secret notice to the login notice when it just made the secret, still without a call', async () => {
+    const { client, call } = fakeClient({ read_thread: POSTS });
+    const recalled = await recallFor({
+      home: dirs.home,
+      loginScript: LOGIN,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config(null, PORTAL),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith(null),
+    });
+    expect(call).not.toHaveBeenCalled();
+    expect(recalled).toEqual({ text: `${loginNotice('notLoggedIn', LOGIN, PORTAL)}\n${SECRET_NOTICE}`, cursor: null });
+  });
+
+  it('gives only the login notice when the secret was made before', async () => {
+    storeIdentity('s3cr3t', TRIP);
+    const { client, call } = fakeClient({ read_thread: POSTS });
+    const recalled = await recallFor({
+      home: dirs.home,
+      loginScript: LOGIN,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config(null, PORTAL),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith(null),
+    });
+    expect(call).not.toHaveBeenCalled();
+    expect(recalled).toEqual({ text: loginNotice('notLoggedIn', LOGIN, PORTAL), cursor: null });
+  });
+
+  it('tells the user to log in when portal.json was saved for another Portal', async () => {
+    await savePortalAuth(authFileOf(dirs.home), savedAuth('https://other.example.com/mcp'));
+    const { client, call } = fakeClient({ read_thread: POSTS });
+    expect((await recall(client, PORTAL)).text).toBe(loginNotice('notLoggedIn', LOGIN, PORTAL));
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it('calls the board when portal.json is for this Portal, or when there is no Portal', async () => {
+    await savePortalAuth(authFileOf(dirs.home), savedAuth(PORTAL));
+    const viaPortal = fakeClient({ read_thread: POSTS });
+    expect((await recall(viaPortal.client, PORTAL)).text).toContain('前回の作業');
+    rmSync(authFileOf(dirs.home));
+    const direct = fakeClient({ read_thread: POSTS });
+    expect((await recall(direct.client, null)).text).toContain('前回の作業');
+  });
+
+  it('names this Portal in the notice when the Portal turns the saved login down', async () => {
+    await savePortalAuth(authFileOf(dirs.home), savedAuth(PORTAL));
+    const call = vi.fn<MCPClient['call']>(async () => err({ kind: 'unauthorized', reason: 'notLoggedIn' }));
+    const recalled = await recall({ call }, PORTAL);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(recalled).toEqual({ text: loginNotice('notLoggedIn', LOGIN, PORTAL), cursor: null });
+  });
+
+  it('adds the notice and saves no cursor when a call is unauthorized', async () => {
+    storeIdentity('s3cr3t', TRIP);
+    await saveSince(dirs.data, TRIP, 'c0');
+    const call = vi.fn<MCPClient['call']>(async (name, args): Promise<Result<unknown, ToolError>> => {
+      if (name === 'read_thread') return ok(POSTS);
+      return 'cursor' in args ? err({ kind: 'unauthorized', reason: 'accessBlocked' }) : ok({ mentions: [], next_cursor: 'mc1_a', next_since: 'c1' });
+    });
+    const recalled = await recallFor({
+      home: dirs.home,
+      loginScript: LOGIN,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config(null),
+      key: KEY,
+      dataDir: dirs.data,
+      client: { call },
+      cache: cacheWith({ threadID: 'th_1', part: 1 }),
+    });
+    expect(recalled.text).toContain(loginNotice('accessBlocked', LOGIN, null));
+    expect(recalled.text).toContain('前回の作業');
     expect(recalled.cursor).toBeNull();
   });
 });
