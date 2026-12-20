@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 // Plugin tests that start real child processes (node running hook.ts, sh running hooks.json, git): on a loaded machine one
 // spawn alone can take seconds, so they get their own project with a generous timeout, one file at a time (issue #23).
@@ -28,7 +28,7 @@ export default defineConfig({
           environment: 'node',
           setupFiles: ['plugins/vitest.setup.ts'],
           include: ['tests/**/*.{test,spec}.ts', 'scripts/**/*.{test,spec}.ts', 'plugins/**/*.{test,spec}.ts'],
-          exclude: ['**/node_modules/**', ...SPAWNING_TESTS],
+          exclude: [...configDefaults.exclude, ...SPAWNING_TESTS],
         },
       },
       {
