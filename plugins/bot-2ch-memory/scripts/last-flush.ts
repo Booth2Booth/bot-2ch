@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -28,7 +29,8 @@ export type FlushEnd =
   | { readonly kind: 'badArgs' }
   | { readonly kind: 'gateClosed'; readonly gate: Exclude<Gate, { readonly kind: 'recorded' }> }
   | { readonly kind: 'identityFailed'; readonly key: string; readonly error: IOError }
-  | { readonly kind: 'flushed'; readonly key: string; readonly outcomes: readonly FlushOutcome[]; readonly lastError: ToolError | null };
+  | { readonly kind: 'flushed'; readonly key: string; readonly outcomes: readonly FlushOutcome[]; readonly lastError: ToolError | null }
+  | { readonly kind: 'stopped'; readonly reason: string };
 
 type Summary = { readonly outcome: LastFlushOutcome; readonly reason: string; readonly key?: string; readonly posted?: number };
 
@@ -107,6 +109,8 @@ export const flushOutcomeOf = (end: FlushEnd): Summary => {
       return { outcome: 'identity-failed', reason: `identity: io ${end.error.code ?? 'unknown'}`, key: end.key };
     case 'flushed':
       return flushedOf(end);
+    case 'stopped':
+      return { outcome: 'failed', reason: reasonOf(`${end.reason}; ${RETRY}`) };
     default: {
       const _exhaustive: never = end;
       return _exhaustive;
@@ -157,6 +161,22 @@ const persist = async (dataDir: string, record: LastFlush): Promise<void> => {
   await writeFile(temp, serializeLastFlush(record), { mode: FILE_MODE });
   await rename(temp, file);
 };
+
+/** Why the child was stopped: the hard stop passes no value, an uncaught error is named by its name only. */
+export const stopReasonOf = (thrown: unknown, hardStop: boolean): string => {
+  if (hardStop) return 'hard stop';
+  return `uncaught: ${thrown instanceof Error ? thrown.name : typeof thrown}`;
+};
+
+// For a process that is about to exit: no await can run there, so the write is synchronous.
+export const writeLastFlushSync = (dataDir: string, record: LastFlush): Result<void, IOError> =>
+  fromThrowable(() => {
+    const file = lastFlushFileOf(dataDir);
+    const temp = `${file}.${randomUUID()}.tmp`;
+    mkdirSync(dataDir, { recursive: true, mode: DIR_MODE });
+    writeFileSync(temp, serializeLastFlush(record), { mode: FILE_MODE });
+    renameSync(temp, file);
+  }, toIOError);
 
 export const writeLastFlush = (dataDir: string, record: LastFlush): Promise<Result<void, IOError>> => fromPromise(persist(dataDir, record), toIOError);
 

@@ -1,11 +1,24 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { FlushOutcome } from './flush.ts';
-import { createFlushLog, flushOutcomeOf, lastFlushFileOf, lastFlushOf, readLastFlush, reasonOf, serializeLastFlush, writeLastFlush, type FlushEnd, type LastFlush } from './last-flush.ts';
+import {
+  createFlushLog,
+  flushOutcomeOf,
+  lastFlushFileOf,
+  lastFlushOf,
+  readLastFlush,
+  reasonOf,
+  serializeLastFlush,
+  stopReasonOf,
+  writeLastFlush,
+  writeLastFlushSync,
+  type FlushEnd,
+  type LastFlush,
+} from './last-flush.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
 import { err, ok } from './result.ts';
 
@@ -90,6 +103,21 @@ describe('flushOutcomeOf', () => {
     ['a failure the Portal denied', flushed([FAILED], { kind: 'unauthorized', reason: 'portalDenied' }), { outcome: 'unauthorized', reason: 'portalDenied', key: 'example.com/o/r', posted: 0 }],
   ])('%s', (_name, end, expected) => {
     expect(flushOutcomeOf(end)).toEqual(expected);
+  });
+});
+
+describe('the stopped child', () => {
+  it('is a failure whose batch waits, with the stop reason', () => {
+    expect(flushOutcomeOf({ kind: 'stopped', reason: 'hard stop' })).toStrictEqual({ outcome: 'failed', reason: 'hard stop; the batch waits for the next Stop' });
+  });
+
+  it.each<[string, unknown, boolean, string]>([
+    ['the hard stop', undefined, true, 'hard stop'],
+    ['an uncaught Error', new TypeError('secret text'), false, 'uncaught: TypeError'],
+    ['an uncaught non-Error', 'boom', false, 'uncaught: string'],
+    ['an uncaught undefined', undefined, false, 'uncaught: undefined'],
+  ])('names %s', (_name, thrown, hardStop, expected) => {
+    expect(stopReasonOf(thrown, hardStop)).toBe(expected);
   });
 });
 
@@ -197,10 +225,41 @@ describe('writeLastFlush', () => {
     expect(readFileSync(join(dirs.data, 'last-flush.json'), 'utf8')).toBe(serializeLastFlush(record));
   });
 
+  it('returns the error of a rename that fails', async () => {
+    dirs.data = mkdtempSync(join(tmpdir(), 'bot2ch-data-'));
+    mkdirSync(join(dirs.data, 'last-flush.json', 'taken'), { recursive: true });
+    expect(await writeLastFlush(dirs.data, record)).toMatchObject({ ok: false, error: { kind: 'io' } });
+  });
+
   it('returns an IO error when the data dir cannot be made', async () => {
     dirs.data = mkdtempSync(join(tmpdir(), 'bot2ch-data-'));
     writeFileSync(join(dirs.data, 'file'), '');
     expect(await writeLastFlush(join(dirs.data, 'file', 'data'), record)).toEqual(err({ kind: 'io', code: 'ENOTDIR' }));
+  });
+});
+
+describe('writeLastFlushSync', () => {
+  const dirs = { data: '' };
+  afterEach(() => {
+    rmSync(dirs.data, { recursive: true, force: true });
+  });
+  const record = lastFlushOf({ kind: 'stopped', reason: 'hard stop' }, new Date(0), 'abcdefghij');
+
+  it('writes the same private file as writeLastFlush, over the one before, and leaves no temp file', () => {
+    dirs.data = mkdtempSync(join(tmpdir(), 'bot2ch-data-'));
+    const nested = join(dirs.data, 'nested');
+    expect(writeLastFlushSync(nested, lastFlushOf({ kind: 'badArgs' }, new Date(0), undefined))).toEqual(ok(undefined));
+    expect(writeLastFlushSync(nested, record)).toEqual(ok(undefined));
+    expect(readFileSync(lastFlushFileOf(nested), 'utf8')).toBe(serializeLastFlush(record));
+    expect(statSync(lastFlushFileOf(nested)).mode & 0o777).toBe(0o600);
+    expect(statSync(nested).mode & 0o777).toBe(0o700);
+    expect(readdirSync(nested)).toEqual(['last-flush.json']);
+  });
+
+  it('returns an IO error instead of throwing when the data dir cannot be made', () => {
+    dirs.data = mkdtempSync(join(tmpdir(), 'bot2ch-data-'));
+    writeFileSync(join(dirs.data, 'file'), '');
+    expect(writeLastFlushSync(join(dirs.data, 'file', 'data'), record)).toEqual(err({ kind: 'io', code: 'ENOTDIR' }));
   });
 });
 

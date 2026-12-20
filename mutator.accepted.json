@@ -107,6 +107,10 @@
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
     "where": "plugins/bot-2ch-memory/scripts/oauth-callback.ts:54:88 { kind: 'listen', message: '127.0.0.1: no port' } -> {}"
   },
+  "15qyegim5ki": {
+    "reason": "never-default: FlushEnd is built only by flush-child.ts and createFlushLog; unreachable (moved from fkaqvrrjvz)",
+    "where": "plugins/bot-2ch-memory/scripts/last-flush.ts:114:14 { const _exhaustive: never = end; return _exhaustive; } -> {}"
+  },
   "160bzc5jbz4": {
     "reason": "equivalent: only tool errors have a code; for http/network/protocol errors code is undefined and is never BOARD_EXISTS",
     "where": "plugins/bot-2ch-memory/scripts/thread.ts:85:33 created.error.kind === 'tool' -> true"
@@ -1378,10 +1382,6 @@
   "fc5vv0a13r": {
     "reason": "equivalent: past the end head[at] is undefined !== 0xff, so the walk returns undefined either way",
     "where": "apps/web/src/server/services/attachment/image-size.ts:66:10 at + 1 -> at - 1"
-  },
-  "fkaqvrrjvz": {
-    "reason": "never-default: FlushEnd is built only by flush-child.ts and createFlushLog; unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/last-flush.ts:110:14 { const _exhaustive: never = end; return _exhaustive; } -> {}"
   },
   "fqi7u0pufj": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",

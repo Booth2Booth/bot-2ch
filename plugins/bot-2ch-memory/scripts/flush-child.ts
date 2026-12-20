@@ -4,7 +4,7 @@ import { flushBatches } from './flush-batches.ts';
 import { runFlush } from './flush.ts';
 import { authorFor, loadIdentity, saveTrip } from './identity.ts';
 import { createMCPClient } from './mcp.ts';
-import { createFlushLog, lastFlushOf, writeLastFlush, type FlushEnd } from './last-flush.ts';
+import { createFlushLog, lastFlushOf, stopReasonOf, writeLastFlush, writeLastFlushSync, type FlushEnd } from './last-flush.ts';
 import { dataDirOf, FLUSH_GIT_TIMEOUT_MS, loadGate, type Gate } from './runtime.ts';
 import { createFileThreadCache } from './spool.ts';
 import { createCommandRunner } from './summarize.ts';
@@ -15,16 +15,19 @@ const HARD_STOP_MS = 4 * 60_000;
 
 const startedAt = Date.now();
 const runner = createCommandRunner();
+const sessionArg = process.argv[2];
 
 const exit = (): never => process.exit(0);
-const stop = (): never => {
+// Best effort: a record that cannot be written must not keep a dying child alive.
+const stopWith = (reason: string): never => {
   runner.killAll();
+  writeLastFlushSync(dataDirOf(process.env, homedir()), lastFlushOf({ kind: 'stopped', reason }, new Date(), sessionArg));
   return exit();
 };
 
-process.on('uncaughtException', stop);
-process.on('unhandledRejection', stop);
-setTimeout(stop, HARD_STOP_MS).unref();
+process.on('uncaughtException', (thrown) => stopWith(stopReasonOf(thrown, false)));
+process.on('unhandledRejection', (thrown) => stopWith(stopReasonOf(thrown, false)));
+setTimeout(() => stopWith(stopReasonOf(undefined, true)), HARD_STOP_MS).unref();
 
 const flushRecorded = async (gate: Extract<Gate, { readonly kind: 'recorded' }>, sessionID: string): Promise<FlushEnd> => {
   const identity = await loadIdentity(gate.dataDir, gate.config.secret, gate.agent);
