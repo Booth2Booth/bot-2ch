@@ -51,6 +51,8 @@
 | refresh のあとに古い session を呼ぶ | `200`。session は token の refresh をまたいで使える |
 | 同じ refresh token から 2 つ並行に refresh | 2 つとも成功。そのあと保存された方からの refresh も成功し、呼び出しも通った。ロックは要らない（quint の `GRACE = true` の前提どおり） |
 
+0.4.2（#33）から、recall の各呼び出しには固定の 3.5 秒ではなく SessionStart の残り時間（8 秒の hard stop から 500 ms の余裕を引き、最低 1 秒。`scripts/recall-budget.ts`）を渡す。保存した session を Portal が捨てていたときの 404 → `initialize` の往復も、最初の呼び出しに収まる。
+
 ログイン直後の最初のセッションの開始では、recall が timeout して何も出ないことがある。fail-open なので hook は止まらず、次のセッションからは出る。受け入れる。Claude Code の `/bot-2ch-memory:login` で `${CLAUDE_PLUGIN_ROOT}` が展開されるかは、plugin をこの branch から入れたときに確かめる。
 
 ## 前提と制約

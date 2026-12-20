@@ -6,6 +6,7 @@ import { parseHookInput, sessionMetaOf, toLastEvent, toPromptEvent, toToolEvents
 import { spawnFlush } from './flush-spawn.ts';
 import { createMCPClient } from './mcp.ts';
 import { PROJECT_CACHE_MS } from './project-cache.ts';
+import { canPageAt, recallTimeoutMS, SESSION_START_STOP_MS } from './recall-budget.ts';
 import { notRecordedNotice } from './recall.ts';
 import { isRecallSource, loadGate, type Gate } from './runtime.ts';
 import { recallFor, type RecallOutput } from './session-start.ts';
@@ -22,12 +23,6 @@ type Output = { readonly text: string; readonly cursor: Cursor | null };
 
 const STDIN_CAP_BYTES = 2 * 1024 * 1024;
 const HARD_STOP_MS = 4000;
-const SESSION_START_STOP_MS = 8000;
-// A later recall call starts only while this much of the SessionStart is left.
-const RECALL_TIMEOUT_MS = 3500;
-// One call (a refresh, a Portal session open or reopen, the tool call) may use what is left, less a margin to print.
-const RECALL_MIN_MS = 1000;
-const STOP_MARGIN_MS = 500;
 const LOGIN_SCRIPT = fileURLToPath(new URL('./login.ts', import.meta.url));
 const NOTHING: Output = { text: '', cursor: null };
 
@@ -68,12 +63,10 @@ const appendAll = async (gate: Recorded, sessionID: string, events: readonly Spo
   await appendAll(gate, sessionID, rest);
 };
 
-const recallTimeoutMS = (): number => Math.max(RECALL_MIN_MS, startedAt + SESSION_START_STOP_MS - STOP_MARGIN_MS - Date.now());
-
 const recall = async (gate: Recorded): Promise<Output> => {
-  const client = createMCPClient(gate.config, { home: homedir(), dataDir: gate.dataDir, fetchFn: fetch, timeoutMS: recallTimeoutMS, now: Date.now });
+  const client = createMCPClient(gate.config, { home: homedir(), dataDir: gate.dataDir, fetchFn: fetch, timeoutMS: () => recallTimeoutMS(startedAt, Date.now()), now: Date.now });
   const recalled = await recallFor({
-    canPage: () => Date.now() + RECALL_TIMEOUT_MS < startedAt + SESSION_START_STOP_MS,
+    canPage: () => canPageAt(startedAt, Date.now()),
     config: gate.config,
     agent: gate.agent,
     key: gate.key,
