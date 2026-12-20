@@ -18,7 +18,7 @@ const OFF: Gate = { kind: 'off' };
 
 const nonEmpty = (value: string | undefined): string | undefined => (value === '' ? undefined : value);
 
-const configDir = (home: string): string => join(home, '.config', 'bot-2ch');
+export const configDir = (home: string): string => join(home, '.config', 'bot-2ch');
 
 export const dataDirOf = (env: Env, home: string): string => nonEmpty(env['CLAUDE_PLUGIN_DATA']) ?? nonEmpty(env['PLUGIN_DATA']) ?? join(configDir(home), 'data');
 

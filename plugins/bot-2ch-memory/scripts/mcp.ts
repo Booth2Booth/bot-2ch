@@ -50,16 +50,13 @@ const toToolResult = (message: unknown): Result<unknown, ToolError> => {
   return err({ kind: 'tool', code, body: body.value });
 };
 
-const accessHeaders = (config: MemoryConfig): Record<string, string> =>
-  config.clientID !== null && config.clientSecret !== null ? { 'CF-Access-Client-Id': config.clientID, 'CF-Access-Client-Secret': config.clientSecret } : {};
-
 const toNetworkError = (e: unknown): ToolError => ({ kind: 'network', message: e instanceof Error ? e.message : String(e) });
 
 export const createMCPClient = (config: MemoryConfig, fetchFn: typeof fetch, timeoutMS: number): MCPClient => {
   const send = async (name: string, args: object): Promise<Result<unknown, ToolError>> => {
     const request = fetchFn(`${config.url}/mcp`, {
       method: 'POST',
-      headers: { ...accessHeaders(config), 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
       signal: AbortSignal.timeout(timeoutMS),
     });

@@ -3,8 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { MemoryConfig } from './config.ts';
 import { createMCPClient, isKeyInUse, isValidIdempotencyKey, postedTrip, type ToolError } from './mcp.ts';
 
-const config: MemoryConfig = { url: 'https://bbs.example.com', clientID: 'id', clientSecret: 'secret', board: 'agent-memory', name: 'claude-code', summarizer: 'none', include: [], secret: null };
-const noAccess: MemoryConfig = { ...config, clientID: null, clientSecret: null };
+const config: MemoryConfig = { url: 'https://bbs.example.com', portalURL: null, toolPrefix: 'bot2ch_', board: 'agent-memory', name: 'claude-code', summarizer: 'none', include: [], secret: null };
 
 type Seen = { url: string; init: RequestInit };
 const respondWith = (response: Response | (() => Promise<Response>)) => {
@@ -19,7 +18,7 @@ const jsonRPC = (result: object, status = 200): Response => new Response(JSON.st
 const textResult = (value: unknown, isError = false): object => ({ isError, content: [{ type: 'text', text: JSON.stringify(value) }] });
 
 describe('createMCPClient', () => {
-  it('posts a tools/call to /mcp with the Access headers', async () => {
+  it('posts a tools/call to /mcp without credentials', async () => {
     const { seen, fetchFn } = respondWith(jsonRPC(textResult({ no: 1 })));
     const result = await createMCPClient(config, fetchFn, 1000).call('post', { body: 'x' });
     expect(result).toEqual({ ok: true, value: { no: 1 } });
@@ -28,17 +27,10 @@ describe('createMCPClient', () => {
     const headers = new Headers(seen[0]?.init.headers);
     expect(headers.get('accept')).toBe('application/json, text/event-stream');
     expect(headers.get('content-type')).toBe('application/json');
-    expect(headers.get('CF-Access-Client-Id')).toBe('id');
-    expect(headers.get('CF-Access-Client-Secret')).toBe('secret');
-    expect(JSON.parse(typeof seen[0]?.init.body === 'string' ? seen[0].init.body : '')).toMatchObject({ jsonrpc: '2.0', method: 'tools/call', params: { name: 'post', arguments: { body: 'x' } } });
-  });
-
-  it('omits the Access headers without a client ID and secret', async () => {
-    const { seen, fetchFn } = respondWith(jsonRPC(textResult({})));
-    await createMCPClient(noAccess, fetchFn, 1000).call('list_boards', {});
-    const headers = new Headers(seen[0]?.init.headers);
     expect(headers.has('CF-Access-Client-Id')).toBe(false);
     expect(headers.has('CF-Access-Client-Secret')).toBe(false);
+    expect(headers.has('authorization')).toBe(false);
+    expect(JSON.parse(typeof seen[0]?.init.body === 'string' ? seen[0].init.body : '')).toMatchObject({ jsonrpc: '2.0', method: 'tools/call', params: { name: 'post', arguments: { body: 'x' } } });
   });
 
   it('reads the last data line of an event stream', async () => {
@@ -134,25 +126,6 @@ describe('createMCPClient: what each failure says', () => {
   it('gives an isError body without a string code the code UNKNOWN', async () => {
     expect(await callWith(jsonRPC(textResult(null, true)))).toEqual({ ok: false, error: { kind: 'tool', code: 'UNKNOWN', body: null } });
     expect(await callWith(jsonRPC(textResult({ code: 5 }, true)))).toEqual({ ok: false, error: { kind: 'tool', code: 'UNKNOWN', body: { code: 5 } } });
-  });
-
-  it('sends the Access headers only when both the client ID and the secret are set', async () => {
-    const only = [
-      { ...config, clientSecret: null },
-      { ...config, clientID: null },
-    ];
-    const sent = await Promise.all(
-      only.map(async (half) => {
-        const { seen, fetchFn } = respondWith(jsonRPC(textResult({})));
-        await createMCPClient(half, fetchFn, 1000).call('list_boards', {});
-        const headers = new Headers(seen[0]?.init.headers);
-        return [headers.has('CF-Access-Client-Id'), headers.has('CF-Access-Client-Secret')];
-      }),
-    );
-    expect(sent).toEqual([
-      [false, false],
-      [false, false],
-    ]);
   });
 
   it('turns a thrown non-Error into its string', async () => {

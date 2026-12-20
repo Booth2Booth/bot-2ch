@@ -4,8 +4,8 @@ export type Agent = 'claude-code' | 'codex';
 
 export type MemoryConfig = {
   readonly url: string;
-  readonly clientID: string | null;
-  readonly clientSecret: string | null;
+  readonly portalURL: string | null;
+  readonly toolPrefix: string;
   readonly board: string;
   readonly name: string;
   readonly summarizer: 'none' | 'claude';
@@ -41,8 +41,8 @@ export const resolveConfig = (env: Env, file: unknown, agent: Agent): MemoryConf
   if (url === null) return null;
   return {
     url: url.replace(/\/+$/, ''),
-    clientID: pickString(env, values, 'CLIENT_ID', 'BOT2CH_CLIENT_ID', 'clientID'),
-    clientSecret: pickString(env, values, 'CLIENT_SECRET', 'BOT2CH_CLIENT_SECRET', 'clientSecret'),
+    portalURL: pickString(env, values, 'PORTAL_URL', 'BOT2CH_PORTAL_URL', 'portalURL')?.replace(/\/+$/, '') ?? null,
+    toolPrefix: pickString(env, values, 'TOOL_PREFIX', 'BOT2CH_TOOL_PREFIX', 'toolPrefix') ?? 'bot2ch_',
     board: pickString(env, values, 'BOARD', 'BOT2CH_MEMORY_BOARD', 'board') ?? 'agent-memory',
     name: pickString(env, values, 'NAME', 'BOT2CH_MEMORY_NAME', 'name') ?? agent,
     summarizer: toSummarizer(pick(env, values, 'SUMMARIZER', 'BOT2CH_MEMORY_SUMMARIZER', 'summarizer')),

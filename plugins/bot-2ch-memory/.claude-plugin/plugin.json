@@ -1,6 +1,6 @@
 {
   "name": "bot-2ch-memory",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Remember what each project did across sessions by writing it to a bot-2ch board and reading it back at session start",
   "author": { "name": "naporin0624" },
   "repository": "https://github.com/naporin0624/bot-2ch",
@@ -10,21 +10,20 @@
     "url": {
       "type": "string",
       "title": "Board URL",
-      "description": "The bot-2ch board to write to, such as https://bbs.example.com. Leave it empty to keep the plugin inactive.",
+      "description": "The bot-2ch board to write to, such as https://bbs.example.com. Used for recall links, and for the direct connection when portal_url is not set. Leave it empty to keep the plugin inactive.",
       "required": false
     },
-    "client_id": {
+    "portal_url": {
       "type": "string",
-      "title": "Access client ID",
-      "description": "The Cloudflare Access service token client ID for the board. Leave it empty when the board needs no service token.",
+      "title": "Portal URL",
+      "description": "The MCP Server Portal endpoint, such as https://portal.example.com/mcp. When set, the plugin logs in with OAuth (run scripts/login.ts once) instead of connecting to the board directly.",
       "required": false
     },
-    "client_secret": {
+    "tool_prefix": {
       "type": "string",
-      "title": "Access client secret",
-      "description": "The Cloudflare Access service token client secret for the board.",
-      "required": false,
-      "sensitive": true
+      "title": "Tool prefix",
+      "description": "The prefix the Portal puts on the bot-2ch tools. Defaults to bot2ch_.",
+      "required": false
     },
     "board": {
       "type": "string",

@@ -17,8 +17,8 @@ const KEY = 'example.com/o/r';
 
 const config = (secret: string | null): MemoryConfig => ({
   url: 'https://bbs.example.com',
-  clientID: null,
-  clientSecret: null,
+  portalURL: null,
+  toolPrefix: 'bot2ch_',
   board: 'agent-memory',
   name: 'claude-code',
   summarizer: 'none',
