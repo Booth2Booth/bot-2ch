@@ -100,12 +100,25 @@ describe('findUIFences', () => {
   });
 
   it('does not take a marker in the middle of a line as a list', () => {
-    expect(findUIFences('x - a\n  ```ui\n  {}\n  ```')).toHaveLength(1);
+    expect(findUIFences('x- a\n  ```ui\n  {}\n  ```')).toHaveLength(1);
   });
 
   it('puts the content of an empty item at the marker plus one', () => {
     expect(findUIFences('-\n  ```ui\n  {}\n  ```')).toEqual([]);
     expect(findUIFences('-\n ```ui\n {}\n ```')).toHaveLength(1);
+  });
+
+  it('ends a list at text that follows a blank line', () => {
+    expect(findUIFences('- a\n\ntext\n  ```ui\n  {}\n  ```')).toHaveLength(1);
+    expect(findUIFences('- a\n \ntext\n  ```ui\n  {}\n  ```')).toHaveLength(1);
+  });
+
+  it('keeps a lazy line after item content inside the list', () => {
+    expect(findUIFences('- a\n  b\nlazy\n  ```ui\n  {}\n  ```')).toEqual([]);
+  });
+
+  it('starts a new list at a marker even right after text', () => {
+    expect(findUIFences('1. a\n- b\n  ```ui\n  {}\n  ```')).toEqual([]);
   });
 
   it('keeps a lazy continuation line inside the list', () => {
