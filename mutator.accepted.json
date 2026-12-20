@@ -999,6 +999,10 @@
     "reason": "equivalent: any sentinel other than webm / matroska is treated the same (not a video)",
     "where": "packages/domain/src/attachment-kind.ts:93:32 '' -> 'Stryker was here!'"
   },
+  "av8g7smjvc": {
+    "reason": "equivalent: stepInHTML only runs outside a fence (open is undefined) with listOffset 0, which every HTML block start sets; {} leaves open/html/listOffset/afterText undefined, read as no fence, no HTML block, no list (undefined > 0 is false) and no paragraph, the same state as the literal",
+    "where": "packages/domain/src/ui-spec/fences.ts:131:89 { ...scan, html: undefined, afterText: false } -> {}"
+  },
   "awqyi48fnh": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:163:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
