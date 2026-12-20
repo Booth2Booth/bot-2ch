@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { LOGIN_TIMEOUT_MS, runLoginCommand, statusOf, type LoginDeps } from './login-command.ts';
+import { authorizationEndpointProblem, LOGIN_TIMEOUT_MS, runLoginCommand, statusOf, type LoginDeps } from './login-command.ts';
 import { createFakeOAuth, FAKE_ENDPOINTS, FAKE_ISSUER, FAKE_PORTAL_URL, type FakeOAuth } from './oauth.fixture.ts';
 import { listenForCallback, type CallbackError, type CallbackListener } from './oauth-callback.ts';
 import { authFileOf, savePortalAuth, type PortalAuth } from './oauth-store.ts';
@@ -225,13 +225,13 @@ describe('runLoginCommand: login', () => {
   });
 
   describe('a failed login leaves the earlier portal.json as it was and closes the port (Review Focus 5)', () => {
-    type Answer = (callback: URL, url: URL, oauth: FakeOAuth) => void;
+    type Answer = (callback: URL, url: URL, oauth: FakeOAuth) => Promise<Response> | null;
     const cases: readonly (readonly [string, Answer, number, string])[] = [
       [
         'a wrong state',
         (callback, url, oauth) => {
           callback.search = new URLSearchParams({ code: oauth.approve(url), state: 'forged' }).toString();
-          void fetch(callback);
+          return fetch(callback);
         },
         5_000,
         'bot-2ch-memory: ログインの応答が別の要求のものでした（state が一致しません）。もう一度 login を実行してください',
@@ -240,12 +240,12 @@ describe('runLoginCommand: login', () => {
         'a denial',
         (callback, url) => {
           callback.search = new URLSearchParams({ error: 'access_denied', state: url.searchParams.get('state') ?? '' }).toString();
-          void fetch(callback);
+          return fetch(callback);
         },
         5_000,
         'bot-2ch-memory: ログインが許可されませんでした（access_denied）',
       ],
-      ['no answer in time', () => undefined, 50, 'bot-2ch-memory: 5 分のうちにログインが終わりませんでした'],
+      ['no answer in time', () => null, 50, 'bot-2ch-memory: 5 分のうちにログインが終わりませんでした'],
     ];
 
     it.each(cases)('%s', async (_name, answer, timeoutMS, message) => {
@@ -253,6 +253,7 @@ describe('runLoginCommand: login', () => {
       const oauth = createFakeOAuth();
       const before = await saveAuth(home, seededAuth(oauth));
       let listeners: readonly CallbackListener[] = [];
+      let pages: readonly Promise<Response>[] = [];
       const h = harness(home, oauth, {
         argv: loginArgv,
         listen: async (state) => {
@@ -260,7 +261,10 @@ describe('runLoginCommand: login', () => {
           if (listener.ok) listeners = [...listeners, listener.value];
           return listener;
         },
-        openBrowser: (url) => answer(new URL(url.searchParams.get('redirect_uri') ?? ''), url, oauth),
+        openBrowser: (url) => {
+          const page = answer(new URL(url.searchParams.get('redirect_uri') ?? ''), url, oauth);
+          if (page !== null) pages = [...pages, page];
+        },
       });
 
       expect(await runLoginCommand(h.deps)).toBe(1);
@@ -271,6 +275,11 @@ describe('runLoginCommand: login', () => {
       expect(oauth.requestsTo('token')).toEqual([]);
       const redirectURI = listeners[0]?.redirectURI ?? '';
       await expect(fetch(redirectURI, { signal: AbortSignal.timeout(2_000) })).rejects.toThrow('fetch failed');
+      const [page] = pages;
+      if (page === undefined) return;
+      const response = await page;
+      expect(response.status).toBe(400);
+      expect(await response.text()).toContain('<h1>ログインできませんでした</h1>');
     });
   });
 
@@ -308,6 +317,31 @@ describe('runLoginCommand: login', () => {
     expect(h.printed()).toEqual([`bot-2ch-memory: Portal か認可サーバーに届きませんでした（${FAKE_ENDPOINTS.registration} answered 503）`]);
     expect(h.opened()).toEqual([]);
     expect(listener.close).toHaveBeenCalledOnce();
+  });
+
+  describe('an authorization endpoint it will not open', () => {
+    const cases: readonly (readonly [string, string, string])[] = [
+      ['javascript:', 'javascript:alert(1)', 'https ではない'],
+      ['file:', 'file:///etc/passwd', 'https ではない'],
+      ['a custom scheme', 'myapp://authorize', 'https ではない'],
+      ['plain http off loopback', 'http://team.cloudflareaccess.com/authorize', 'https ではない'],
+      ['not a URL', 'not a url', 'https ではない'],
+      ['another origin', 'https://evil.example.com/authorize', 'issuer と別の origin'],
+    ];
+
+    it.each(cases)('refuses %s before registering, listening or opening anything', async (_name, endpoint, reason) => {
+      const oauth = createFakeOAuth();
+      oauth.intercept('authorizationServerMetadata', async (_request, next) => Response.json({ ...Object(await (await next()).json()), authorization_endpoint: endpoint }));
+      const listener = fakeListen();
+      const h = harness(await freshHome(), oauth, { argv: loginArgv, listen: listener.listen });
+
+      expect(await runLoginCommand(h.deps)).toBe(1);
+
+      expect(h.printed()).toEqual([`bot-2ch-memory: 認可サーバーの authorization_endpoint が${reason}ので開きません`]);
+      expect(h.opened()).toEqual([]);
+      expect(listener.listen).not.toHaveBeenCalled();
+      expect(oauth.requestsTo('registration')).toEqual([]);
+    });
   });
 
   it('stops before listening when discovery fails', async () => {
@@ -381,6 +415,24 @@ describe('runLoginCommand: status', () => {
     const h = harness(home, oauth, { argv: statusArgv });
     expect(await runLoginCommand(h.deps)).toBe(0);
     expect(JSON.parse(h.output()[0] ?? '')).toEqual({ portalURL: FAKE_PORTAL_URL, loggedIn: false, hasRefreshToken: false });
+  });
+});
+
+describe('authorizationEndpointProblem', () => {
+  const ISSUER = 'https://team.cloudflareaccess.com';
+  const cases: readonly (readonly [string, string, string | null])[] = [
+    ['https://team.cloudflareaccess.com/cdn-cgi/access/oauth/authorization', ISSUER, null],
+    ['http://127.0.0.1:8787/authorize', 'http://127.0.0.1:8787', null],
+    ['http://localhost:8787/authorize', 'http://localhost:8787', null],
+    ['http://[::1]:8787/authorize', 'http://[::1]:8787', null],
+    ['http://portal.example.com/authorize', 'http://portal.example.com', 'https ではない'],
+    ['ws://127.0.0.1:8787/authorize', 'ws://127.0.0.1:8787', 'https ではない'],
+    ['https://team.cloudflareaccess.com:8443/authorize', ISSUER, 'issuer と別の origin'],
+    ['https://team.cloudflareaccess.com/authorize', 'not a url', 'issuer と別の origin'],
+  ];
+
+  it.each(cases)('%s under %s', (endpoint, issuer, expected) => {
+    expect(authorizationEndpointProblem(endpoint, issuer)).toBe(expected);
   });
 });
 

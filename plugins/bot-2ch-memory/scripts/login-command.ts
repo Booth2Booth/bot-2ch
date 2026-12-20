@@ -72,6 +72,17 @@ const callbackMessage = (error: CallbackError): string => {
   }
 };
 
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+const isOpenable = (url: URL): boolean => url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname));
+
+/** The endpoint comes from remote metadata and goes to the OS opener: https (http on loopback only) on the issuer's origin. */
+export const authorizationEndpointProblem = (endpoint: string, issuer: string): string | null => {
+  const url = URL.parse(endpoint);
+  if (url === null || !isOpenable(url)) return 'https ではない';
+  return url.origin === URL.parse(issuer)?.origin ? null : 'issuer と別の origin';
+};
+
 type Flow = { readonly deps: LoginDeps; readonly portalURL: string; readonly discovery: Discovery; readonly listener: CallbackListener; readonly state: string };
 
 /** Nothing is written until the tokens arrive, so a failed or abandoned login keeps the one before it. */
@@ -101,6 +112,8 @@ const authorize = async (flow: Flow): Promise<number> => {
 const login = async (deps: LoginDeps, portalURL: string): Promise<number> => {
   const d = await discover(portalURL, deps.fetchFn);
   if (!d.ok) return fail(deps, oauthMessage(d.error));
+  const problem = authorizationEndpointProblem(d.value.authorizationEndpoint, d.value.issuer);
+  if (problem !== null) return fail(deps, `認可サーバーの authorization_endpoint が${problem}ので開きません`);
   const state = randomBytes(32).toString('base64url');
   const listener = await deps.listen(state, LOGIN_TIMEOUT_MS);
   if (!listener.ok) return fail(deps, callbackMessage(listener.error));

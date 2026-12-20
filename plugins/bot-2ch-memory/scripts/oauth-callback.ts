@@ -42,8 +42,8 @@ const page = (title: string, line: string): string => `<!doctype html><meta char
 const DONE_PAGE = page('ログインしました', 'bot-2ch-memory がログインを受け取りました。このタブは閉じてかまいません。');
 const FAILED_PAGE = page('ログインできませんでした', 'bot-2ch-memory はこのログインを受け取りませんでした。ターミナルの表示を見てから、このタブを閉じてください。');
 
-const answer = (res: ServerResponse, status: number, body: string, sent: () => void): void => {
-  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', connection: 'close' }).end(body, sent);
+const answer = (res: ServerResponse, status: number, body: string): void => {
+  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', connection: 'close' }).end(body);
 };
 
 const startListening = (server: Server, port: number): Promise<Result<number, CallbackError>> =>
@@ -61,11 +61,14 @@ const onRequest =
   (expectedState: string, settle: Settle, close: () => void) =>
   (req: IncomingMessage, res: ServerResponse): void => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-    if (url.pathname !== CALLBACK_PATH) return answer(res, 404, '', () => undefined);
+    if (url.pathname !== CALLBACK_PATH) return answer(res, 404, '');
     const result = parseCallback(url, expectedState);
-    settle(result);
-    // Closed once the page is sent, so the browser still gets it.
-    return answer(res, result.ok ? 200 : 400, result.ok ? DONE_PAGE : FAILED_PAGE, close);
+    // Settled only once the page is out (or the browser left), so no caller's close() can cut the page.
+    res.once('close', () => {
+      close();
+      settle(result);
+    });
+    return answer(res, result.ok ? 200 : 400, result.ok ? DONE_PAGE : FAILED_PAGE);
   };
 
 const serve = (server: Server, redirectURI: string, expectedState: string, timeoutMS: number): CallbackListener => {
