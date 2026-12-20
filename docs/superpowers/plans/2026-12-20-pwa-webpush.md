@@ -42,7 +42,7 @@
 
 ### Task 3: migration と repository
 
-- `0011_push.sql`（設計書 §5）、drizzle の schema
+- `0012_push.sql`（設計書 §5。ui-spec の `0011_post_text_chars` の次）、drizzle の schema
 - `PushSubscriptionRepository`（upsert、principal 付きの delete、`listRecipients(excludePrincipal, limit)`、`markDelivered`、`markFailed` → 5 回で削除、`delete`）
 - `PushNotificationRepository`（idempotency で既存を返す、`countSince(principal, since)`、insert、7 日より古いものを消す）
 - テスト: Workers の vitest

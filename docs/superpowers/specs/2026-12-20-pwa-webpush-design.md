@@ -81,12 +81,15 @@ push_notifications(
 - 作り方: `pnpm exec tsx scripts/generate-vapid-keys.ts` が鍵の組を標準出力に出す（判断: 依存なしの WebCrypto）。設定は値を画面に出さずに:
 
 ```sh
-pnpm exec tsx scripts/generate-vapid-keys.ts > /tmp/vapid.json   # 作業後に消す
-jq -r .publicKey  /tmp/vapid.json | pnpm exec cf workers secrets update VAPID_PUBLIC_KEY  --profile "${BOT2CH_CF_PROFILE:?}"
-jq -r .privateKey /tmp/vapid.json | pnpm exec cf workers secrets update VAPID_PRIVATE_KEY --profile "${BOT2CH_CF_PROFILE:?}"
-printf 'mailto:<you>' | pnpm exec cf workers secrets update VAPID_SUBJECT --profile "${BOT2CH_CF_PROFILE:?}"
-rm /tmp/vapid.json
+# apps/web で env ファイルを読み込んでから。鍵はシェル変数にだけ置き、ファイルにも画面にも出さない
+KEYS="$(pnpm exec tsx ../../scripts/generate-vapid-keys.ts)"
+printf '%s' "$KEYS" | jq -jr .publicKey  | pnpm exec cf workers secrets update VAPID_PUBLIC_KEY  --profile "${BOT2CH_CF_PROFILE:?}"
+printf '%s' "$KEYS" | jq -jr .privateKey | pnpm exec cf workers secrets update VAPID_PRIVATE_KEY --profile "${BOT2CH_CF_PROFILE:?}"
+unset KEYS
+printf '%s' 'mailto:<連絡先>' | pnpm exec cf workers secrets update VAPID_SUBJECT --profile "${BOT2CH_CF_PROFILE:?}"
 ```
+
+`scripts/generate-vapid-keys.ts` は `{ publicKey, privateKey }` の JSON を 1 行だけ出す。`publicKey` は非圧縮の P-256 公開鍵（65 バイト）、`privateKey` は秘密鍵 d（32 バイト）で、どちらも padding 無しの base64url（`scripts/lib/vapid-keys.test.ts` が、この組で署名と検証ができることを確かめている）
 
 鍵を作り直すと、すべての購読が無効になる（ブラウザが新しい鍵で購読し直す必要がある）。
 
@@ -133,5 +136,5 @@ rm /tmp/vapid.json
 
 ## 12. 移行
 
-- migration は `0011_push`。ui-spec の branch にも `0011` があるので、先に merge された方に合わせて番号を振り直す
+- migration は `0012_push`。ui-spec の branch の `0011_post_text_chars` の上に当たる（この branch は ui-spec の branch の上に載せ直してある）
 - deploy の前に migration を当てる。そのあと VAPID の secret を設定する。Portal を同期し、bot は会話を開き直して新しい tool を使う

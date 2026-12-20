@@ -279,6 +279,10 @@
     "reason": "equivalent: the extractable flag of a WebCrypto key used only inside one function (HMAC, ECDH peer, AES-GCM, ES256 signing, ephemeral ECDH) never changes any output; the one key that leaves its function (importServerKeyPair) is pinned non-extractable by a test",
     "where": "apps/web/src/server/services/push/encrypt.ts:59:71 false -> true"
   },
+  "1hvy6pnqkis": {
+    "reason": "equivalent (performance only): without the limit findUIFences scans the whole body, still in linear time, and returns a superset whose length is also > fencesPerPost, so checkUIFences rejects with the same error; the limit itself is pinned by the findUIFences limit tests in fences.test.ts",
+    "where": "packages/domain/src/ui-spec/validate.ts:147:41 { limit: UI_LIMITS.fencesPerPost + 1 } -> {}"
+  },
   "1hwq11lt51e": {
     "reason": "equivalent: the dropped case label falls to the never-default, which returns its switched value, i.e. the same state the case returned",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:134:10 'finished' -> ''"
@@ -398,6 +402,10 @@
   "1npje5ylcji": {
     "reason": "equivalent: the 'fetched' case returns its input unchanged; without the label the never-default returns the same state",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:81:10 'fetched' -> ''"
+  },
+  "1nq33m514ud": {
+    "reason": "unreachable default: WebCrypto's JWK export of an extractable EC private key always carries d",
+    "where": "scripts/lib/vapid-keys.ts:14:15 '' -> 'Stryker was here!'"
   },
   "1nr6w2l3ove": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
