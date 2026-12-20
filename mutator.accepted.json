@@ -275,6 +275,10 @@
     "reason": "equivalent (performance only): without the limit findUIFences scans the whole body, still in linear time, and returns a superset whose length is also > fencesPerPost, so checkUIFences rejects with the same error; the limit itself is pinned by the findUIFences limit tests in fences.test.ts. (Reported once as detected by a RuntimeError under load, then survived again: timing, not a kill.)",
     "where": "packages/domain/src/ui-spec/validate.ts:151:41 { limit: UI_LIMITS.fencesPerPost + 1 } -> {}"
   },
+  "1hqnp2w17tl": {
+    "reason": "equivalent: the extractable flag of a WebCrypto key used only inside one function (HMAC, ECDH peer, AES-GCM, ES256 signing, ephemeral ECDH) never changes any output; the one key that leaves its function (importServerKeyPair) is pinned non-extractable by a test",
+    "where": "apps/web/src/server/services/push/encrypt.ts:59:71 false -> true"
+  },
   "1hwq11lt51e": {
     "reason": "equivalent: the dropped case label falls to the never-default, which returns its switched value, i.e. the same state the case returned",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:134:10 'finished' -> ''"
@@ -995,9 +999,17 @@
     "reason": "never-default: the effect comes from fx(state) in flush-machine.ts and isTerminal removed the other kinds; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/flush.ts:110:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
+  "97o5e6mq77": {
+    "reason": "equivalent: the extractable flag of a WebCrypto key used only inside one function (HMAC, ECDH peer, AES-GCM, ES256 signing, ephemeral ECDH) never changes any output; the one key that leaves its function (importServerKeyPair) is pinned non-extractable by a test",
+    "where": "apps/web/src/server/services/push/encrypt.ts:20:97 false -> true"
+  },
   "9bz5atyp4s": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/paging.ts:73:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "9ldftzjtpt": {
+    "reason": "equivalent: the extractable flag of a WebCrypto key used only inside one function (HMAC, ECDH peer, AES-GCM, ES256 signing, ephemeral ECDH) never changes any output; the one key that leaves its function (importServerKeyPair) is pinned non-extractable by a test",
+    "where": "apps/web/src/server/services/push/encrypt.ts:53:109 false -> true"
   },
   "ae5bqfn5o2": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
@@ -1166,6 +1178,10 @@
   "k4jxbxg0n4": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:27:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "k63xxdhm7": {
+    "reason": "equivalent: the extractable flag of a WebCrypto key used only inside one function (HMAC, ECDH peer, AES-GCM, ES256 signing, ephemeral ECDH) never changes any output; the one key that leaves its function (importServerKeyPair) is pinned non-extractable by a test",
+    "where": "apps/web/src/server/services/push/encrypt.ts:36:88 false -> true"
   },
   "kbcmmtj97z": {
     "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
@@ -1478,6 +1494,10 @@
   "zugdvylaga": {
     "reason": "equivalent: with a null trip, readSince(null) finds no own key and fetchRecall skips get_mentions, so since only feeds a call that is not made and the cursor stays null",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:25:17 trip === null -> false"
+  },
+  "zumq7m7bnv": {
+    "reason": "equivalent: the extractable flag of a WebCrypto key used only inside one function (HMAC, ECDH peer, AES-GCM, ES256 signing, ephemeral ECDH) never changes any output; the one key that leaves its function (importServerKeyPair) is pinned non-extractable by a test",
+    "where": "apps/web/src/server/services/push/vapid.ts:22:86 false -> true"
   },
   "zw79rr94ye": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
