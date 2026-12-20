@@ -268,6 +268,16 @@ describe('recallFor: Portal login', () => {
     expect(recalled).toEqual({ text: loginNotice('notLoggedIn', LOGIN, PORTAL), cursor: null });
   });
 
+  it('says the Portal denied the call and saves no cursor when the Portal answers 403', async () => {
+    storeIdentity('s3cr3t', TRIP);
+    await saveSince(dirs.data, TRIP, 'c0');
+    await savePortalAuth(authFileOf(dirs.home), savedAuth(PORTAL));
+    const call = vi.fn<MCPClient['call']>(async () => err({ kind: 'unauthorized', reason: 'portalDenied' }));
+    const recalled = await recall({ call }, PORTAL);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(recalled).toEqual({ text: loginNotice('portalDenied', LOGIN, PORTAL), cursor: null });
+  });
+
   it('adds the notice and saves no cursor when a call is unauthorized', async () => {
     storeIdentity('s3cr3t', TRIP);
     await saveSince(dirs.data, TRIP, 'c0');

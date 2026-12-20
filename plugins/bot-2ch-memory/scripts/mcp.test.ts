@@ -394,7 +394,24 @@ describe('createPortalClient', () => {
     expect(portal.requests()).toEqual([]);
   });
 
-  it.each([302, 403, 500])('reads a Portal %i as an http error, without following it', async (code) => {
+  it('reads a Portal 403 to tools/call as portalDenied, without a refresh', async () => {
+    const { portal, clientOf } = await setupPortal();
+    portal.answerNext('tools/call', status(403));
+    expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'unauthorized', reason: 'portalDenied' } });
+    expect(refreshes(portal)).toBe(0);
+    expect(toolCalls(portal)).toHaveLength(1);
+  });
+
+  it.each(['initialize', 'notifications/initialized'] as const)('reads a Portal 403 to %s as portalDenied, without a refresh', async (method) => {
+    const { portal, clientOf } = await setupPortal();
+    portal.answerNext(method, status(403));
+    expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'unauthorized', reason: 'portalDenied' } });
+    expect(refreshes(portal)).toBe(0);
+    expect(portal.requestsOf('initialize')).toHaveLength(1);
+    expect(toolCalls(portal)).toHaveLength(0);
+  });
+
+  it.each([302, 500])('reads a Portal %i as an http error, without following it', async (code) => {
     const { portal, clientOf } = await setupPortal();
     portal.answerNext('tools/call', status(code, { location: 'https://elsewhere.example.com/' }));
     expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'http', status: code } });
@@ -496,6 +513,7 @@ describe('createPortalClient', () => {
       ...(await run((portal) => portal.keepDroppingSessions())),
       ...(await run((portal) => portal.answerTool(() => ({ isError: true, value: { code: 'X' } })))),
       ...(await run((portal) => portal.answerNext('tools/call', status(500)))),
+      ...(await run((portal) => portal.answerNext('tools/call', status(403)))),
       ...(await run((portal) => portal.answerNext('initialize', new Response('{', { status: 200, headers: { 'mcp-session-id': 's' } })))),
       ...(await run((portal) => portal.rejectToken(portal.oauth.issued()[0]?.accessToken ?? ''))),
       ...(await run((portal) => portal.delayAnswers(100), 30)),

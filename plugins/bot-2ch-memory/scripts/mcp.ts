@@ -11,7 +11,7 @@ export type ToolError =
   | { readonly kind: 'network'; readonly message: string }
   | { readonly kind: 'tool'; readonly code: string; readonly body: unknown }
   | { readonly kind: 'protocol'; readonly message: string }
-  | { readonly kind: 'unauthorized'; readonly reason: 'notLoggedIn' | 'accessBlocked' };
+  | { readonly kind: 'unauthorized'; readonly reason: 'notLoggedIn' | 'accessBlocked' | 'portalDenied' };
 
 export type MCPClient = { readonly call: (name: string, args: object) => Promise<Result<unknown, ToolError>> };
 
@@ -107,13 +107,15 @@ const currentTokenEvent = (current: Result<CurrentToken, TokenError>): CallEvent
 
 const renewedTokenEvent = (renewed: Result<string, TokenError>): CallEvent => (renewed.ok ? { kind: 'token', token: renewed.value, refreshed: true } : failedTokenEvent(renewed.error));
 
+// Only a 401 is the token's fault; a 403 (portalDenied) is Access policy, which a refresh would not change.
 const sessionEvent = (opened: Result<string, ToolError>): CallEvent => {
   if (opened.ok) return { kind: 'session', sessionID: opened.value };
-  return opened.error.kind === 'unauthorized' ? { kind: 'unauthorizedAnswer' } : answered(opened);
+  return opened.error.kind === 'unauthorized' && opened.error.reason === 'notLoggedIn' ? { kind: 'unauthorizedAnswer' } : answered(opened);
 };
 
 const portalAnswer = async (response: Response): Promise<CallEvent> => {
   if (response.status === 401) return { kind: 'unauthorizedAnswer' };
+  if (response.status === 403) return answered(err({ kind: 'unauthorized', reason: 'portalDenied' }));
   if (response.status === 404) return { kind: 'sessionMissing' };
   if (response.status !== 200) return answered(err({ kind: 'http', status: response.status }));
   return answered(await readToolAnswer(response));

@@ -187,6 +187,11 @@ describe('openSession', () => {
     expect(await open(fakeFetch([initResponse('s'), new Response(null, { status: 401 })]).fetchFn)).toEqual(err({ kind: 'unauthorized', reason: 'notLoggedIn' }));
   });
 
+  it('maps a 403 to portalDenied, on initialize and on the initialized notification', async () => {
+    expect(await open(fakeFetch([new Response(null, { status: 403 })]).fetchFn)).toEqual(err({ kind: 'unauthorized', reason: 'portalDenied' }));
+    expect(await open(fakeFetch([initResponse('s'), new Response(null, { status: 403 })]).fetchFn)).toEqual(err({ kind: 'unauthorized', reason: 'portalDenied' }));
+  });
+
   it('maps another status to http', async () => {
     expect(await open(fakeFetch([new Response(null, { status: 503 })]).fetchFn)).toEqual(err({ kind: 'http', status: 503 }));
     expect(await open(fakeFetch([initResponse('s'), new Response(null, { status: 404 })]).fetchFn)).toEqual(err({ kind: 'http', status: 404 }));

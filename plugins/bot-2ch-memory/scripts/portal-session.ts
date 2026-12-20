@@ -75,6 +75,7 @@ const post = async (p: OpenParams, sessionID: string | null, body: object): Prom
   const response = await fromPromise(request, toNetworkError);
   if (!response.ok) return response;
   if (response.value.status === 401) return err({ kind: 'unauthorized', reason: 'notLoggedIn' });
+  if (response.value.status === 403) return err({ kind: 'unauthorized', reason: 'portalDenied' });
   return response;
 };
 

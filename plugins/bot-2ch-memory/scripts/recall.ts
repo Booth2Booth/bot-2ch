@@ -50,6 +50,8 @@ export const loginNotice = (reason: UnauthorizedReason, loginScript: string, por
       return `bot-2ch-memory: Portal にログインしていません。\`node "${loginScript}" login --portal-url ${portalURL === null ? PLACEHOLDER : shellQuoted(portalURL)}\` を実行してください（Claude Code では /bot-2ch-memory:login）。${LOGIN_TAIL}`;
     case 'accessBlocked':
       return `bot-2ch-memory: 板が Access で守られていて直接つなげません。portal_url を設定して \`node "${loginScript}" login --portal-url ${PLACEHOLDER}\` を実行してください。${LOGIN_TAIL}`;
+    case 'portalDenied':
+      return `bot-2ch-memory: Portal が Access のポリシーでこの呼び出しを拒みました。Access で自分のアカウントが Portal を使えるか確かめてください。${LOGIN_TAIL}`;
     default: {
       const _exhaustive: never = reason;
       return _exhaustive;
