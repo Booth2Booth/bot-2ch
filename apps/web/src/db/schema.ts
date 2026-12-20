@@ -62,6 +62,8 @@ export const posts = sqliteTable(
     bodyInline: text('body_inline'),
     bodyR2Key: text('body_r2_key'),
     bodyChars: integer('body_chars').notNull(),
+    textChars: integer('text_chars').notNull().default(0),
+    searchText: text('search_text'),
     excerpt: text('excerpt').notNull(),
     createdAt: integer('created_at').notNull(),
     deletedAt: integer('deleted_at'),
