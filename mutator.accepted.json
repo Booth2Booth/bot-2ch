@@ -247,6 +247,10 @@
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/cache.ts:64:14 { const _exhaustive: never = request; return _exhaustive; } -> {}"
   },
+  "1ed2qjfe7lt": {
+    "reason": "equivalent: an unparseable endpoint has no origin; signing a made-up origin only yields a failed ResultAsync no recipient looks up, and Map.get(null) is undefined, so the row fails the same way",
+    "where": "apps/web/src/server/services/push/deliver.ts:50:11 origin === null -> false"
+  },
   "1edfqo0d7er": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-sweep.ts:18:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
@@ -534,6 +538,10 @@
   "1sl39yojtpi": {
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:38:14 { const _exhaustive: never = change; return _exhaustive; } -> {}"
+  },
+  "1smvkg0wujl": {
+    "reason": "equivalent: an unparseable endpoint has no origin; signing a made-up origin only yields a failed ResultAsync no recipient looks up, and Map.get(null) is undefined, so the row fails the same way",
+    "where": "apps/web/src/server/services/push/deliver.ts:42:91 [] -> [\"Stryker was here!\"]"
   },
   "1tc59hwm7kn": {
     "reason": "never-default: the frame is built by classifyFrame in the Room DO (only 'ping' | 'other'), never taken raw from the WebSocket; unreachable",
