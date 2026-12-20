@@ -29,21 +29,28 @@ type BarModel = {
 };
 
 const LABEL_BUDGET = 7;
-const SUFFIXES = ['M', 'B', 'T'] as const;
+const SUFFIXES = [
+  ['K', 3],
+  ['M', 6],
+  ['B', 9],
+  ['T', 12],
+] as const;
 // `negative` leaves out the sign of a value that rounds to zero, so -0.001 reads 0.
 const GROUPED = [2, 1, 0].map((digits) => new Intl.NumberFormat('en-US', { maximumFractionDigits: digits, signDisplay: 'negative' }));
 
-const scaled = (value: number, power: number, suffix: string, digits: number): string => `${Number((value / 10 ** power).toFixed(digits))}${suffix}`;
+/** 1.2M for 1_234_567 at power 6, unless the rounded number reaches 1000 (that reads as the next suffix). */
+const scaled = (value: number, suffix: string, power: number, digits: number): readonly string[] => {
+  const rounded = Number((value / 10 ** power).toFixed(digits));
+  return Math.abs(rounded) < 1000 ? [`${rounded}${suffix}`] : [];
+};
 const exponents = (value: number): readonly string[] => [1, 0].map((digits) => value.toExponential(digits).replace('e+', 'e'));
 
-/** Labels from the most precise down: grouped below a million, then 1.2M / 3.4B / 5.6T, then exponent form. */
+/** Labels from the most precise down: grouped below a million, then K / M / B / T from the value's own size, then exponent form. */
 const labelCandidates = (value: number): readonly string[] => {
   const magnitude = Math.abs(value);
-  if (magnitude < 1_000_000) return [...GROUPED.map((format) => format.format(value)), scaled(value, 3, 'K', 1), scaled(value, 3, 'K', 0)];
-  const step = Math.floor(Math.log10(magnitude) / 3) - 2;
-  const suffix = SUFFIXES[step];
-  const power = 3 * (step + 2);
-  return suffix === undefined ? exponents(value) : [scaled(value, power, suffix, 1), scaled(value, power, suffix, 0), ...exponents(value)];
+  const grouped = magnitude < 1_000_000 ? GROUPED.map((format) => format.format(value)) : [];
+  const suffixed = SUFFIXES.filter(([, power]) => 10 ** (power + 3) > magnitude).flatMap(([suffix, power]) => [...scaled(value, suffix, power, 1), ...scaled(value, suffix, power, 0)]);
+  return [...grouped, ...suffixed, ...exponents(value)];
 };
 
 /** The most precise label of at most LABEL_BUDGET characters; the last candidate always fits. */
