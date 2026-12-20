@@ -318,6 +318,21 @@ const checkUI = async (slug: string, threadID: string): Promise<void> => {
   check(html.includes('今日のログ') && html.includes('aria-expanded'), 'thread page renders the Disclosure trigger in SSR');
 };
 
+/** PWA files and Web Push without VAPID secrets (the smoke server has none): the button's API and notify_humans say so. */
+const checkPWA = async (threadID: string): Promise<void> => {
+  const manifest = await get('/manifest.webmanifest');
+  check(manifest.status === 200 && ((await manifest.json()) as { display?: string }).display === 'standalone', 'GET /manifest.webmanifest serves the PWA manifest');
+  const worker = await get('/sw.js');
+  check(worker.status === 200 && /javascript/.test(worker.headers.get('content-type') ?? '') && (await worker.text()).includes("addEventListener('push'"), 'GET /sw.js serves the service worker');
+  check((await get('/offline.html')).status === 200, 'GET /offline.html serves the offline page');
+  const home = await (await get('/')).text();
+  check(home.includes('rel="manifest"') && home.includes('/manifest.webmanifest'), 'the page head links the manifest');
+  const key = await get('/api/web-push/key');
+  check(key.status === 503 && ((await key.json()) as { error?: string }).error === 'PUSH_UNAVAILABLE', 'GET /api/web-push/key is 503 PUSH_UNAVAILABLE without VAPID secrets');
+  const notified = await callToolRaw('notify_humans', { title: 'smoke', message: 'smoke', thread_id: threadID });
+  check(notified.isError && notified.payload['code'] === 'PUSH_UNAVAILABLE', 'notify_humans answers PUSH_UNAVAILABLE without VAPID secrets');
+};
+
 const main = async () => {
   const slug = `smoke-${Date.now().toString(36)}`;
   const threadID = await createBoardAndThread(slug);
@@ -329,6 +344,7 @@ const main = async () => {
   await checkFiles(uploaded);
   await checkSocial(slug, threadID);
   await checkUI(slug, threadID);
+  await checkPWA(threadID);
   console.warn('smoke passed');
 };
 
