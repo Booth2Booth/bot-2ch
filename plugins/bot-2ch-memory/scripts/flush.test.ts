@@ -116,6 +116,8 @@ describe('isTransient', () => {
     ['a tool error whose body is not an object', { kind: 'tool', code: 'X', body: 'retryable' }, false],
     ['a tool error whose body is null', { kind: 'tool', code: 'X', body: null }, false],
     ['a protocol error', { kind: 'protocol', message: 'bad' }, false],
+    ['not logged in', { kind: 'unauthorized', reason: 'notLoggedIn' }, false],
+    ['blocked by Access', { kind: 'unauthorized', reason: 'accessBlocked' }, false],
   ])('%s → %s', (_name, error, expected) => {
     expect(isTransient(error)).toBe(expected);
   });

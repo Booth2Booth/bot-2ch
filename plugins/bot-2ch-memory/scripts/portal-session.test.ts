@@ -1,0 +1,140 @@
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { createFileSessionStore, openSession } from './portal-session.ts';
+import { err, ok } from './result.ts';
+
+const PORTAL = 'https://portal.example.com/mcp';
+const TOKEN = 'access-token-1';
+
+let made: readonly string[] = [];
+const freshDir = async (): Promise<string> => {
+  const dir = await mkdtemp(join(tmpdir(), 'bot2ch-session-'));
+  made = [...made, dir];
+  return dir;
+};
+afterEach(async () => {
+  await Promise.all(made.map((dir) => rm(dir, { recursive: true, force: true })));
+  made = [];
+});
+
+describe('createFileSessionStore', () => {
+  it('loads what was saved', async () => {
+    const store = createFileSessionStore(await freshDir(), PORTAL);
+    await store.save('sess-1');
+    expect(await store.load()).toBe('sess-1');
+  });
+
+  it('loads null before anything was saved', async () => {
+    expect(await createFileSessionStore(await freshDir(), PORTAL).load()).toBeNull();
+  });
+
+  it('loads null for a store of another portal', async () => {
+    const dir = await freshDir();
+    await createFileSessionStore(dir, PORTAL).save('sess-1');
+    expect(await createFileSessionStore(dir, 'https://other.example.com/mcp').load()).toBeNull();
+  });
+
+  it.each(['not json', '{"portalURL":"https://portal.example.com/mcp"}', '{"portalURL":1,"sessionID":"x"}', 'null', '[]'])('loads null for a broken file: %s', async (text) => {
+    const dir = await freshDir();
+    await writeFile(join(dir, 'portal-session.json'), text);
+    expect(await createFileSessionStore(dir, PORTAL).load()).toBeNull();
+  });
+
+  it('clears, and clearing twice does not throw', async () => {
+    const store = createFileSessionStore(await freshDir(), PORTAL);
+    await store.save('sess-1');
+    await store.clear();
+    await store.clear();
+    expect(await store.load()).toBeNull();
+  });
+
+  it('leaves no temp file behind and keeps the last save', async () => {
+    const dir = await freshDir();
+    const store = createFileSessionStore(dir, PORTAL);
+    await store.save('sess-1');
+    await store.save('sess-2');
+    expect(await store.load()).toBe('sess-2');
+    expect(await readdir(dir)).toEqual(['portal-session.json']);
+  });
+});
+
+type Seen = { readonly body: Record<string, unknown>; readonly headers: Record<string, string> };
+
+const sseBody = (message: unknown): string => `event: message\nid: 1\ndata: ${JSON.stringify(message)}\n\n`;
+const initResult = { jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-06-18' } };
+
+const fakeFetch = (responses: readonly Response[]): { fetchFn: typeof fetch; seen: Seen[] } => {
+  const seen: Seen[] = [];
+  const fetchFn: typeof fetch = (input, init) => {
+    const headers = Object.fromEntries(new Headers(init?.headers).entries());
+    seen.push({ body: JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as Record<string, unknown>, headers });
+    const next = responses[seen.length - 1];
+    return Promise.resolve(next ?? new Response(null, { status: 500 }));
+  };
+  return { fetchFn, seen };
+};
+
+const initResponse = (sessionID: string | null): Response =>
+  new Response(sseBody(initResult), { status: 200, headers: { 'content-type': 'text/event-stream', ...(sessionID === null ? {} : { 'mcp-session-id': sessionID }) } });
+
+const open = (fetchFn: typeof fetch) => openSession({ portalURL: PORTAL, token: TOKEN, fetchFn, timeoutMS: 1000 });
+
+describe('openSession', () => {
+  it('sends initialize, then notifications/initialized with the session id and the bearer token', async () => {
+    const { fetchFn, seen } = fakeFetch([initResponse('sess-9'), new Response(null, { status: 202 })]);
+    expect(await open(fetchFn)).toEqual(ok('sess-9'));
+    const version = (JSON.parse(readFileSync(new URL('../.claude-plugin/plugin.json', import.meta.url), 'utf8')) as { version: string }).version;
+    expect(seen.map((s) => s.body['method'])).toEqual(['initialize', 'notifications/initialized']);
+    expect(seen[0]?.body).toEqual({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'bot-2ch-memory', version } },
+    });
+    expect(seen[1]?.body).toEqual({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    expect(seen[0]?.headers['authorization']).toBe(`Bearer ${TOKEN}`);
+    expect(seen[0]?.headers['mcp-session-id']).toBeUndefined();
+    expect(seen[1]?.headers['authorization']).toBe(`Bearer ${TOKEN}`);
+    expect(seen[1]?.headers['mcp-session-id']).toBe('sess-9');
+    expect(seen[1]?.headers['accept']).toBe('application/json, text/event-stream');
+  });
+
+  it('reads a plain JSON initialize response too', async () => {
+    const json = new Response(JSON.stringify(initResult), { status: 200, headers: { 'content-type': 'application/json', 'mcp-session-id': 's' } });
+    expect(await open(fakeFetch([json, new Response(null, { status: 202 })]).fetchFn)).toEqual(ok('s'));
+  });
+
+  it('maps a 401 to notLoggedIn', async () => {
+    expect(await open(fakeFetch([new Response(null, { status: 401 })]).fetchFn)).toEqual(err({ kind: 'unauthorized', reason: 'notLoggedIn' }));
+  });
+
+  it('maps a 401 on the initialized notification to notLoggedIn', async () => {
+    expect(await open(fakeFetch([initResponse('s'), new Response(null, { status: 401 })]).fetchFn)).toEqual(err({ kind: 'unauthorized', reason: 'notLoggedIn' }));
+  });
+
+  it('maps another status to http', async () => {
+    expect(await open(fakeFetch([new Response(null, { status: 503 })]).fetchFn)).toEqual(err({ kind: 'http', status: 503 }));
+    expect(await open(fakeFetch([initResponse('s'), new Response(null, { status: 404 })]).fetchFn)).toEqual(err({ kind: 'http', status: 404 }));
+  });
+
+  it('is a protocol error without a session id header', async () => {
+    const result = await open(fakeFetch([initResponse(null)]).fetchFn);
+    expect(result).toEqual(err({ kind: 'protocol', message: 'no mcp-session-id in the initialize response' }));
+  });
+
+  it('is a protocol error when the body is not a message', async () => {
+    const bad = new Response('nope', { status: 200, headers: { 'content-type': 'application/json', 'mcp-session-id': 's' } });
+    const result = await open(fakeFetch([bad]).fetchFn);
+    expect(result).toMatchObject({ ok: false, error: { kind: 'protocol' } });
+  });
+
+  it('is a network error when fetch throws, without the token in the message', async () => {
+    const fetchFn: typeof fetch = () => Promise.reject(new Error('reset'));
+    expect(await open(fetchFn)).toEqual(err({ kind: 'network', message: 'reset' }));
+  });
+});

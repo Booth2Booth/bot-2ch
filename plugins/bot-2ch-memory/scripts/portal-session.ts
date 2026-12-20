@@ -1,0 +1,104 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { readMessage, toNetworkError, type ToolError } from './mcp.ts';
+import { err, fromPromise, ok, type Result } from './result.ts';
+import { fieldOf, toIOError } from './values.ts';
+
+export type SessionStore = {
+  readonly load: () => Promise<string | null>;
+  readonly save: (sessionID: string) => Promise<void>;
+  readonly clear: () => Promise<void>;
+};
+
+// Kept equal to .claude-plugin/plugin.json by portal-session.test.ts.
+const CLIENT_VERSION = '0.3.0';
+const PROTOCOL_VERSION = '2025-06-18';
+const SESSION_FILE = 'portal-session.json';
+
+const parseSessionID = (text: string, portalURL: string): string | null => {
+  try {
+    const value: unknown = JSON.parse(text);
+    const sessionID = fieldOf(value, 'sessionID');
+    return fieldOf(value, 'portalURL') === portalURL && typeof sessionID === 'string' ? sessionID : null;
+  } catch {
+    return null;
+  }
+};
+
+// A unique temp renamed over the file: a reader never sees half of it.
+const persist = async (dataDir: string, file: string, body: string): Promise<void> => {
+  const temp = join(dataDir, `.portal-session-${randomUUID()}.tmp`);
+  await mkdir(dataDir, { recursive: true });
+  try {
+    await writeFile(temp, body);
+    await rename(temp, file);
+  } catch (e) {
+    await fromPromise(unlink(temp), toIOError);
+    throw e;
+  }
+};
+
+export const createFileSessionStore = (dataDir: string, portalURL: string): SessionStore => {
+  const file = join(dataDir, SESSION_FILE);
+  return {
+    load: async () => {
+      const read = await fromPromise(readFile(file, 'utf8'), toIOError);
+      return read.ok ? parseSessionID(read.value, portalURL) : null;
+    },
+    save: (sessionID) => persist(dataDir, file, JSON.stringify({ portalURL, sessionID })),
+    clear: async () => {
+      await fromPromise(unlink(file), toIOError);
+    },
+  };
+};
+
+type OpenParams = { readonly portalURL: string; readonly token: string; readonly fetchFn: typeof fetch; readonly timeoutMS: number };
+
+const post = async (p: OpenParams, sessionID: string | null, body: object): Promise<Result<Response, ToolError>> => {
+  const request = p.fetchFn(p.portalURL, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      authorization: `Bearer ${p.token}`,
+      ...(sessionID === null ? {} : { 'mcp-session-id': sessionID }),
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(p.timeoutMS),
+  });
+  const response = await fromPromise(request, toNetworkError);
+  if (!response.ok) return response;
+  if (response.value.status === 401) return err({ kind: 'unauthorized', reason: 'notLoggedIn' });
+  return response;
+};
+
+const isSuccess = (response: Response): boolean => response.status >= 200 && response.status < 300;
+
+const initializeBody = {
+  jsonrpc: '2.0',
+  id: 1,
+  method: 'initialize',
+  params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'bot-2ch-memory', version: CLIENT_VERSION } },
+};
+
+const initialize = async (p: OpenParams): Promise<Result<string, ToolError>> => {
+  const response = await post(p, null, initializeBody);
+  if (!response.ok) return response;
+  if (response.value.status !== 200) return err({ kind: 'http', status: response.value.status });
+  const text = await fromPromise(response.value.text(), toNetworkError);
+  if (!text.ok) return text;
+  const message = readMessage(response.value.headers.get('content-type') ?? '', text.value);
+  if (!message.ok) return message;
+  const sessionID = response.value.headers.get('mcp-session-id');
+  return sessionID === null || sessionID === '' ? err({ kind: 'protocol', message: 'no mcp-session-id in the initialize response' }) : ok(sessionID);
+};
+
+export const openSession = async (p: OpenParams): Promise<Result<string, ToolError>> => {
+  const sessionID = await initialize(p);
+  if (!sessionID.ok) return sessionID;
+  const ack = await post(p, sessionID.value, { jsonrpc: '2.0', method: 'notifications/initialized' });
+  if (!ack.ok) return ack;
+  return isSuccess(ack.value) ? sessionID : err({ kind: 'http', status: ack.value.status });
+};

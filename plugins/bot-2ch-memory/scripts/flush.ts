@@ -47,6 +47,7 @@ export const isTransient = (error: ToolError): boolean => {
     case 'tool':
       return error.code === 'RATE_LIMITED' || fieldOf(error.body, 'retryable') === true;
     case 'protocol':
+    case 'unauthorized':
       return false;
     default: {
       const _exhaustive: never = error;

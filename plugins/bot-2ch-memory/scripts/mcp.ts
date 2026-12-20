@@ -6,7 +6,8 @@ export type ToolError =
   | { readonly kind: 'http'; readonly status: number }
   | { readonly kind: 'network'; readonly message: string }
   | { readonly kind: 'tool'; readonly code: string; readonly body: unknown }
-  | { readonly kind: 'protocol'; readonly message: string };
+  | { readonly kind: 'protocol'; readonly message: string }
+  | { readonly kind: 'unauthorized'; readonly reason: 'notLoggedIn' | 'accessBlocked' };
 
 export type MCPClient = { readonly call: (name: string, args: object) => Promise<Result<unknown, ToolError>> };
 
@@ -27,7 +28,7 @@ const lastEventData = (text: string): string | undefined =>
     .map((line) => line.slice(5).trim())
     .at(-1);
 
-const readMessage = (contentType: string, text: string): Result<unknown, ToolError> => {
+export const readMessage = (contentType: string, text: string): Result<unknown, ToolError> => {
   if (!contentType.includes('text/event-stream')) return parseJSON(text);
   const data = lastEventData(text);
   return data === undefined ? err(protocol('no data in the event stream')) : parseJSON(data);
@@ -50,7 +51,7 @@ const toToolResult = (message: unknown): Result<unknown, ToolError> => {
   return err({ kind: 'tool', code, body: body.value });
 };
 
-const toNetworkError = (e: unknown): ToolError => ({ kind: 'network', message: e instanceof Error ? e.message : String(e) });
+export const toNetworkError = (e: unknown): ToolError => ({ kind: 'network', message: e instanceof Error ? e.message : String(e) });
 
 export const createMCPClient = (config: MemoryConfig, fetchFn: typeof fetch, timeoutMS: number): MCPClient => {
   const send = async (name: string, args: object): Promise<Result<unknown, ToolError>> => {
