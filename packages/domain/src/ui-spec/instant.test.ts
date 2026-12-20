@@ -16,7 +16,17 @@ describe('formatInstant', () => {
   });
 });
 
+describe('formatInstant on text that is not an instant', () => {
+  it.each(['not a time', 'x2026-12-20T00:00:00Z', '2026-12-20T00:00:00Zx', '2026-12-20T00:00:00'])('returns %s as it is', (text) => {
+    expect(formatInstant(text)).toBe(text);
+  });
+});
+
 describe('formatRange', () => {
+  it('is empty for no instants', () => {
+    expect(formatRange([])).toBe('');
+  });
+
   it('joins the earliest and the latest with an en dash', () => {
     expect(formatRange(['2026-12-20T10:00:00+09:00', '2026-12-20T00:00:00+09:00', '2026-12-20T23:55:00+09:00'])).toBe('2026-12-20 00:00 +09:00–2026-12-20 23:55 +09:00');
   });

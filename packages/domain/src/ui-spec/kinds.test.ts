@@ -7,7 +7,7 @@ import { groupKind } from './kinds/group';
 import { lineKind } from './kinds/line';
 import { statKind } from './kinds/stat';
 import { timelineKind } from './kinds/timeline';
-import { UI_KIND_BY_TYPE } from './ui-kinds';
+import { UI_KIND_BY_TYPE, type UIType } from './ui-kinds';
 import { UI_LIMITS, uiSpecShapeSchema, type UISpec } from './ui-spec';
 
 const KINDS: Readonly<Record<string, UIKind<string, z.ZodType>>> = UI_KIND_BY_TYPE;
@@ -18,6 +18,14 @@ const summarizeElement = (spec: UISpec, id: string): string => {
   if (element === undefined || kind === undefined) return '';
   const children = (element.children ?? []).map((child) => summarizeElement(spec, child));
   return kind.summarize(kind.props.parse(element.props), children);
+};
+
+const EXAMPLE_SUMMARY: Readonly<Record<UIType, string>> = {
+  Line: 'Line「室温」1 系列 / 3 点, 2026-12-20 00:00 +09:00–2026-12-20 00:10 +09:00',
+  Bar: 'Bar「勢い」2 本, 最大 雑談 312',
+  Timeline: 'Timeline「在宅」1 レーン / 2 区間, 2026-12-20 09:00 +09:00–2026-12-20 18:00 +09:00',
+  Stat: 'Stat 今日のレス: 312件 (+40)',
+  Group: 'Stat 今日のレス: 312件; Stat 今週のレス: 1840件',
 };
 
 const time = (minutes: number): string => {
@@ -78,6 +86,17 @@ describe.each(Object.values(UI_KIND_BY_TYPE))('$type', (kind) => {
 
   it('example の要約は空でない', () => {
     expect(summarizeElement(kind.example, kind.example.root)).not.toBe('');
+  });
+
+  it('example の要素はどれも既知の kind で、props が schema を通る', () => {
+    for (const element of Object.values(kind.example.elements)) {
+      const known = KINDS[element.type];
+      expect(known?.props.safeParse(element.props).success).toBe(true);
+    }
+  });
+
+  it('example の要約', () => {
+    expect(summarizeElement(kind.example, kind.example.root)).toBe(EXAMPLE_SUMMARY[kind.type]);
   });
 
   it('example は spec の形を通る', () => {
@@ -211,6 +230,14 @@ describe('schema limits', () => {
     ['offset が違っても同じ瞬間', timeline({ start: '2026-12-20T09:00:00+09:00', end: '2026-12-20T00:00:00Z' })],
   ])('%s は通る', (_name, { schema, value }) => {
     expect(schema.safeParse(value).success).toBe(true);
+  });
+
+  it('Timeline の end が start より前なら、問題は end の path に出る', () => {
+    const { schema, value } = timeline({ start: '2026-12-20T10:00:00+09:00', end: '2026-12-20T09:00:00+09:00' });
+    const result = schema.safeParse(value);
+    const issue = result.success ? undefined : result.error.issues[0];
+    expect(issue?.path).toEqual(['lanes', 0, 'spans', 0, 'end']);
+    expect(issue?.message).toBe('end must not be before start');
   });
 
   it('空の系列・点・棒・レーン・区間は落ちる', () => {
