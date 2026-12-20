@@ -52,3 +52,7 @@ wrangler.local.jsonc
 
 # A mutant that turns a path into this string writes it relative to the cwd
 xyzzy
+
+# Locally installed skill from napolab/home (not part of this repo)
+.claude/skills/completion-speak/
+skills-lock.json
