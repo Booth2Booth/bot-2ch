@@ -1,5 +1,6 @@
 import { PostNotFoundError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
-import { DEFAULT_READ_MAX_CHARS } from '@bot-2ch/domain/limits';
+import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { DEFAULT_READ_MAX_CHARS, servesWholeBody } from '@bot-2ch/domain/limits';
 import type { Post, PostNo, Principal, ThreadID, WriteOutcome } from '@bot-2ch/domain/model';
 import { decidePost, fromThread } from '@bot-2ch/domain/thread-lifecycle';
 import { snapOutOfFence } from '@bot-2ch/domain/ui-spec/fences';
@@ -12,6 +13,7 @@ import type { AppendOutcome, PostRecord, StoredBody } from '../../repositories/p
 import type { WriteGuard } from '../moderation/write-guard';
 import type { ChunkView, PostChunk, PostService, PostWriteError, ReadPostChunkInput } from '../types';
 import { loadText, prepareContent, stageBody, toNewPost } from './content';
+import { fitBody, toPost } from './post-view';
 import type { PreparedContent } from './content';
 import { checkAttachments, created, duplicate, lookupKey, mayBeOwnResend, notAgain, readWholePost, rejectAttachments, settleBody } from './writer';
 import type { WriteDeps } from './writer';
@@ -96,6 +98,10 @@ const requireVisible = (deps: WriteDeps, threadID: ThreadID, no: PostNo) =>
     .andThen((record) => (record.thread.state.kind === 'deleted' ? errAsync(new ThreadNotFoundError(threadID)) : okAsync(record)))
     .andThen(() => deps.posts.require(threadID, no));
 
+/** GET /api/threads/:id/posts/:no: the whole body, unless servesWholeBody refuses it (then the excerpt, unread). */
+const readServedPost = (deps: WriteDeps, record: PostRecord): ResultAsync<Post, StorageUnavailableError> =>
+  toPost(record, (state) => (servesWholeBody(state, Number.POSITIVE_INFINITY) ? loadText(state.body, deps.bodies) : okAsync(undefined)).map((text) => fitBody(state, text, Number.POSITIVE_INFINITY)));
+
 type VisibleRecord = PostRecord & { readonly state: Extract<PostRecord['state'], { kind: 'visible' }> };
 
 const requireVisibleState = (record: PostRecord): Result<VisibleRecord, PostNotFoundError> =>
@@ -117,7 +123,7 @@ export const createPostService = (deps: PostServiceDeps): PostService => ({
       .guard(principal)
       .andThen(() => prepareContent(input, deps.maxBodyBytes, deps.hmac))
       .andThen((content) => appendPost(deps, principal, input.threadID, content)),
-  get: (threadID, no) => requireVisible(deps, threadID, no).andThen((record) => readWholePost(deps, record.threadID, record.no)),
+  get: (threadID, no) => requireVisible(deps, threadID, no).andThen((record) => readServedPost(deps, record)),
   readChunk: (input, view = 'source') =>
     requireVisible(deps, input.threadID, input.no)
       .andThen(requireVisibleState)

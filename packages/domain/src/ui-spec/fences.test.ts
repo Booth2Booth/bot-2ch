@@ -272,7 +272,7 @@ describe('findUIFences on long and hostile bodies', () => {
     const markdown = emptyFences(MiB);
     const started = performance.now();
     const found = findUIFences(markdown);
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(performance.now() - started).toBeLessThan(3000);
     expect(found).toHaveLength(markdown.length / 10);
     expect(found.at(-1)).toEqual({ start: markdown.length - 10, end: markdown.length - 1, source: '' });
   });

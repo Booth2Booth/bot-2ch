@@ -12,7 +12,7 @@ import {
   ThreadNotFoundError,
   ValidationError,
 } from '@bot-2ch/domain/errors';
-import { DEFAULT_READ_MAX_CHARS } from '@bot-2ch/domain/limits';
+import { DEFAULT_READ_MAX_CHARS, MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
 import type { IdempotencyKey, PostNo } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
@@ -355,6 +355,26 @@ describe('post.get', () => {
     const { service } = setup();
 
     expect(await service.get(THREAD_ID, no(1))).toEqual(ok(visibleRecordAsPost(1, 'hello')));
+  });
+
+  it('serves a body over MAX_WHOLE_BODY_CHARS as its excerpt without reading it, however short its text', async () => {
+    const { service, deps } = setup();
+    const sized = (bodyChars: number): PostRecord => {
+      const record = visibleRecord(1, 'hello', THREAD_ID, 2);
+      return record.state.kind === 'visible' ? { ...record, state: { ...record.state, bodyChars, body: { kind: 'r2', key: 'bodies/x' } } } : record;
+    };
+    deps.posts.require.mockReturnValue(okAsync(sized(MAX_WHOLE_BODY_CHARS + 1)));
+
+    expect((await service.get(THREAD_ID, no(1))).map((post) => (post.state.kind === 'visible' ? post.state.body : undefined))).toEqual(
+      ok({ kind: 'truncated', excerpt: 'hel', chars: MAX_WHOLE_BODY_CHARS + 1, textChars: 2 }),
+    );
+    expect(deps.bodies.get).not.toHaveBeenCalled();
+
+    deps.posts.require.mockReturnValue(okAsync(sized(MAX_WHOLE_BODY_CHARS)));
+    deps.bodies.get.mockReturnValue(okAsync('whole'));
+    expect((await service.get(THREAD_ID, no(1))).map((post) => (post.state.kind === 'visible' ? post.state.body : undefined))).toEqual(
+      ok({ kind: 'full', markdown: 'whole', chars: MAX_WHOLE_BODY_CHARS, textChars: 2 }),
+    );
   });
 
   it('shows a deleted post as deleted', async () => {
