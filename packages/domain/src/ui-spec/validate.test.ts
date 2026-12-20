@@ -128,6 +128,14 @@ describe('parseUISpec', () => {
     expect(failure(source)).toEqual([{ path: 'elements', message: 'the root element must not be a child of another element' }]);
   });
 
+  it('props が null なら props の指摘になる', () => {
+    expect(failure(single({ type: 'Stat', props: null }))[0]?.path).toBe('elements.c.props');
+  });
+
+  it('children がちょうど 20 個なら個数の上限では止めない', () => {
+    expect(failure(repeated(UI_LIMITS.elementsPerSpec))).toEqual([{ path: 'elements.g.children', message: 'element "s" is referenced more than once' }]);
+  });
+
   it('root から辿れない循環は辿れない要素として止める', () => {
     const source = json({
       root: 'c',

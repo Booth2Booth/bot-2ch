@@ -58,6 +58,7 @@ const structureIssues = (spec: UISpec): readonly ValidationIssue[] =>
     .issues.filter(isRejected)
     .map(({ code, elementKey, message }) => issue(SPEC_ISSUE_PATH[code](elementKey), message));
 
+const childIDs = (element: UIElement): readonly string[] => element.children ?? [];
 const ELEMENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const max = UI_LIMITS.elementsPerSpec;
 
@@ -66,11 +67,11 @@ const sizeIssues = (spec: UISpec): readonly ValidationIssue[] => {
   if (Object.keys(spec.elements).length > max) return [issue('elements', `at most ${max} elements per spec`)];
   if (!Object.keys(spec.elements).every((key) => ELEMENT_ID.test(key))) return [issue('elements', 'element ids must match [A-Za-z0-9_-]{1,64}')];
   return Object.entries(spec.elements)
-    .filter(([, element]) => (element.children?.length ?? 0) > max)
+    .filter(([, element]) => childIDs(element).length > max)
     .map(([key]) => issue(`${atElement(key)}.children`, `at most ${max} children per element`));
 };
 
-const referencedIDs = (spec: UISpec): readonly string[] => Object.values(spec.elements).flatMap((element) => element.children ?? []);
+const referencedIDs = (spec: UISpec): readonly string[] => Object.values(spec.elements).flatMap(childIDs);
 
 // A tree rooted at `root`: every other element is referenced exactly once. This also rules out cycles (a cycle
 // is either through the root, or unreachable and reported as an orphan).
@@ -78,7 +79,7 @@ const treeIssues = (spec: UISpec): readonly ValidationIssue[] => {
   const referenced = referencedIDs(spec);
   const rootIssues = referenced.includes(spec.root) ? [issue('elements', 'the root element must not be a child of another element')] : [];
   const sharedIssues = Object.entries(spec.elements).flatMap(([key, element]) =>
-    [...new Set(element.children ?? [])]
+    [...new Set(childIDs(element))]
       .filter((child) => referenced.filter((id) => id === child).length > 1 && child !== spec.root)
       .map((child) => issue(`${atElement(key)}.children`, `element "${child}" is referenced more than once`)),
   );
