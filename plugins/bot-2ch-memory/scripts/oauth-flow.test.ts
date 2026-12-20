@@ -1,0 +1,404 @@
+import { createHash } from 'node:crypto';
+
+import { describe, expect, it } from 'vitest';
+
+import { createFakeOAuth, FAKE_ENDPOINTS, FAKE_ISSUER, FAKE_PORTAL_URL, FAKE_WELL_KNOWN_RESOURCE_URL, stall } from './oauth.fixture.ts';
+import { authorizationURL, createPKCEPair, discover, exchangeCode, refreshTokens, registerClient, revokeToken, toPortalAuth, type Discovery, type TokenSet } from './oauth-flow.ts';
+
+const REDIRECT_URI = 'http://127.0.0.1:43123/callback';
+
+const DISCOVERY: Discovery = {
+  issuer: FAKE_ISSUER,
+  authorizationEndpoint: FAKE_ENDPOINTS.authorization,
+  tokenEndpoint: FAKE_ENDPOINTS.token,
+  registrationEndpoint: FAKE_ENDPOINTS.registration,
+  revocationEndpoint: FAKE_ENDPOINTS.revocation,
+};
+
+const formOf = (body: string): Record<string, string> => Object.fromEntries(new URLSearchParams(body));
+
+const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const failing: typeof fetch = async () => {
+  throw new TypeError('connect refused');
+};
+
+describe('discover', () => {
+  it('follows resource_metadata from the 401 to the authorization server metadata', async () => {
+    const fake = createFakeOAuth({ resourceMetadataURL: 'https://portal.example.com/custom/metadata' });
+    expect(await discover(FAKE_PORTAL_URL, fake.fetchFn)).toEqual({ ok: true, value: DISCOVERY });
+    expect(fake.requests().map((request) => [request.method, request.url])).toEqual([
+      ['POST', FAKE_PORTAL_URL],
+      ['GET', 'https://portal.example.com/custom/metadata'],
+      ['GET', `${FAKE_ISSUER}/.well-known/oauth-authorization-server`],
+    ]);
+  });
+
+  it('probes the Portal without credentials', async () => {
+    const fake = createFakeOAuth();
+    await discover(FAKE_PORTAL_URL, fake.fetchFn);
+    const [probe] = fake.requestsTo('portal');
+    expect(probe?.headers.has('authorization')).toBe(false);
+    expect(probe?.headers.get('content-type')).toBe('application/json');
+    expect(probe?.headers.get('accept')).toBe('application/json, text/event-stream');
+    expect(probe?.body).toBe('{}');
+  });
+
+  it('asks for JSON metadata with GET', async () => {
+    const fake = createFakeOAuth();
+    await discover(FAKE_PORTAL_URL, fake.fetchFn);
+    const metadata = [...fake.requestsTo('resourceMetadata'), ...fake.requestsTo('authorizationServerMetadata')];
+    expect(metadata.map((request) => [request.method, request.headers.get('accept')])).toEqual([
+      ['GET', 'application/json'],
+      ['GET', 'application/json'],
+    ]);
+  });
+
+  it('falls back to the well-known path when the 401 has no WWW-Authenticate', async () => {
+    const fake = createFakeOAuth();
+    fake.intercept('portal', async () => new Response(null, { status: 401 }));
+    expect(await discover(FAKE_PORTAL_URL, fake.fetchFn)).toEqual({ ok: true, value: DISCOVERY });
+  });
+
+  it('drops the path for a Portal at the root of its origin', async () => {
+    let urls: readonly string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      urls = [...urls, input instanceof Request ? input.url : input.toString()];
+      return new Response(null, { status: 401 });
+    };
+    await discover('https://portal.example.com/', fetchFn);
+    expect(urls).toEqual(['https://portal.example.com/', 'https://portal.example.com/.well-known/oauth-protected-resource']);
+  });
+
+  it('strips a trailing slash from the authorization server', async () => {
+    const fake = createFakeOAuth();
+    fake.intercept('resourceMetadata', async () => json(200, { resource: FAKE_PORTAL_URL, authorization_servers: [`${FAKE_ISSUER}/`] }));
+    expect(await discover(FAKE_PORTAL_URL, fake.fetchFn)).toEqual({ ok: true, value: DISCOVERY });
+  });
+
+  it('falls back to the well-known path of the Portal URL without resource_metadata', async () => {
+    const fake = createFakeOAuth({ resourceMetadataHeader: false });
+    expect(await discover(FAKE_PORTAL_URL, fake.fetchFn)).toEqual({ ok: true, value: DISCOVERY });
+    expect(fake.requestsTo('resourceMetadata')[0]?.url).toBe(FAKE_WELL_KNOWN_RESOURCE_URL);
+  });
+
+  it('reads a missing revocation endpoint as null', async () => {
+    const fake = createFakeOAuth({ revocation: false });
+    expect(await discover(FAKE_PORTAL_URL, fake.fetchFn)).toEqual({ ok: true, value: { ...DISCOVERY, revocationEndpoint: null } });
+  });
+
+  it('gives every request a signal', async () => {
+    const fake = createFakeOAuth();
+    await discover(FAKE_PORTAL_URL, fake.fetchFn);
+    expect(fake.requests().map((request) => request.signal instanceof AbortSignal)).toEqual([true, true, true]);
+  });
+
+  const refusals: readonly (readonly [string, Parameters<typeof createFakeOAuth>[0], string])[] = [
+    ['no S256', { codeChallengeMethods: ['plain'] }, `${FAKE_ISSUER} does not support S256`],
+    ['no registration endpoint', { registration: false }, `${FAKE_ISSUER} has no registration endpoint`],
+    ['metadata for another resource', { resource: 'https://other.example.com/mcp' }, `the protected resource metadata is not for ${FAKE_PORTAL_URL}`],
+  ];
+  it.each(refusals)('rejects %s as a discovery error', async (_name, options, message) => {
+    const fake = createFakeOAuth(options);
+    expect(await discover(FAKE_PORTAL_URL, fake.fetchFn)).toEqual({ ok: false, error: { kind: 'discovery', message } });
+  });
+
+  const missingEndpoints: readonly string[] = ['authorization_endpoint', 'token_endpoint'];
+  it.each(missingEndpoints)('rejects authorization server metadata without %s', async (key) => {
+    const fake = createFakeOAuth();
+    fake.intercept('authorizationServerMetadata', async (_request, next) => {
+      const metadata = Object.fromEntries(Object.entries((await (await next()).json()) as object).filter(([name]) => name !== key));
+      return json(200, metadata);
+    });
+    expect(await discover(FAKE_PORTAL_URL, fake.fetchFn)).toEqual({ ok: false, error: { kind: 'discovery', message: `${FAKE_ISSUER} names no authorization or token endpoint` } });
+  });
+
+  const noServers: readonly (readonly [string, unknown])[] = [
+    ['an empty list', []],
+    ['a bare string', FAKE_ISSUER],
+    ['a non-string entry', [1]],
+  ];
+  it.each(noServers)('rejects authorization_servers as %s', async (_name, servers) => {
+    const fake = createFakeOAuth();
+    fake.intercept('resourceMetadata', async () => json(200, { resource: FAKE_PORTAL_URL, authorization_servers: servers }));
+    expect(await discover(FAKE_PORTAL_URL, fake.fetchFn)).toEqual({ ok: false, error: { kind: 'discovery', message: 'the protected resource metadata names no authorization server' } });
+  });
+
+  it('rejects authorization server metadata that is not JSON', async () => {
+    const fake = createFakeOAuth();
+    fake.intercept('authorizationServerMetadata', async () => new Response('<html>', { status: 200 }));
+    const url = `${FAKE_ISSUER}/.well-known/oauth-authorization-server`;
+    expect(await discover(FAKE_PORTAL_URL, fake.fetchFn)).toEqual({ ok: false, error: { kind: 'discovery', message: `${url} answered without JSON` } });
+  });
+
+  it('maps a body that breaks off to a network error', async () => {
+    const fake = createFakeOAuth();
+    const broken = new ReadableStream({
+      start: (controller) => {
+        controller.error(new TypeError('connection reset'));
+      },
+    });
+    fake.intercept('resourceMetadata', async () => new Response(broken, { status: 200 }));
+    expect(await discover(FAKE_PORTAL_URL, fake.fetchFn)).toEqual({ ok: false, error: { kind: 'network', message: 'connection reset' } });
+  });
+
+  it('stops at a probe that cannot be sent', async () => {
+    const fake = createFakeOAuth();
+    fake.intercept('portal', async () => {
+      throw new TypeError('probe refused');
+    });
+    expect(await discover(FAKE_PORTAL_URL, fake.fetchFn)).toEqual({ ok: false, error: { kind: 'network', message: 'probe refused' } });
+    expect(fake.requests()).toHaveLength(1);
+  });
+
+  it('reads a thrown non-Error as its string', async () => {
+    const fetchFn: typeof fetch = async () => {
+      // oxlint-disable-next-line no-throw-literal -- a fetch replacement can throw anything
+      throw 'boom';
+    };
+    expect(await discover(FAKE_PORTAL_URL, fetchFn)).toEqual({ ok: false, error: { kind: 'network', message: 'boom' } });
+  });
+
+  it('rejects a metadata answer other than 200', async () => {
+    const fake = createFakeOAuth();
+    fake.intercept('resourceMetadata', async () => new Response('gone', { status: 404 }));
+    expect(await discover(FAKE_PORTAL_URL, fake.fetchFn)).toEqual({ ok: false, error: { kind: 'discovery', message: `${FAKE_WELL_KNOWN_RESOURCE_URL} answered 404` } });
+  });
+
+  it('maps a fetch failure to a network error', async () => {
+    expect(await discover(FAKE_PORTAL_URL, failing)).toEqual({ ok: false, error: { kind: 'network', message: 'connect refused' } });
+  });
+
+  it('times out through the signal', async () => {
+    const fake = createFakeOAuth();
+    fake.intercept('authorizationServerMetadata', stall);
+    expect(await discover(FAKE_PORTAL_URL, fake.fetchFn, AbortSignal.timeout(20))).toMatchObject({ ok: false, error: { kind: 'network' } });
+  });
+});
+
+describe('registerClient', () => {
+  it('registers a public client for the redirect URI and returns its client_id', async () => {
+    const fake = createFakeOAuth();
+    const result = await registerClient(FAKE_ENDPOINTS.registration, REDIRECT_URI, fake.fetchFn);
+    expect(result).toEqual({ ok: true, value: fake.clients()[0] });
+    const [request] = fake.requestsTo('registration');
+    expect(request?.headers.get('content-type')).toBe('application/json');
+    expect(request?.headers.get('accept')).toBe('application/json');
+    expect(JSON.parse(request?.body ?? '')).toEqual({
+      client_name: 'bot-2ch-memory',
+      redirect_uris: [REDIRECT_URI],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    });
+    expect(request?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('maps a 400 to rejected with the error code', async () => {
+    const fake = createFakeOAuth();
+    fake.intercept('registration', async () => json(400, { error: 'invalid_redirect_uri' }));
+    expect(await registerClient(FAKE_ENDPOINTS.registration, REDIRECT_URI, fake.fetchFn)).toEqual({ ok: false, error: { kind: 'rejected', status: 400, error: 'invalid_redirect_uri' } });
+  });
+
+  it('reads a 2xx without client_id as a network error', async () => {
+    const fake = createFakeOAuth();
+    fake.intercept('registration', async () => json(201, {}));
+    const message = `${FAKE_ENDPOINTS.registration} answered without a client_id`;
+    expect(await registerClient(FAKE_ENDPOINTS.registration, REDIRECT_URI, fake.fetchFn)).toEqual({ ok: false, error: { kind: 'network', message } });
+  });
+
+  it('reads a 2xx that is not JSON as a network error', async () => {
+    const fake = createFakeOAuth();
+    fake.intercept('registration', async () => new Response('created', { status: 201 }));
+    const message = `${FAKE_ENDPOINTS.registration} answered without JSON`;
+    expect(await registerClient(FAKE_ENDPOINTS.registration, REDIRECT_URI, fake.fetchFn)).toEqual({ ok: false, error: { kind: 'network', message } });
+  });
+});
+
+describe('createPKCEPair', () => {
+  it('makes an S256 challenge of a long base64url verifier', () => {
+    const { verifier, challenge } = createPKCEPair();
+    expect(verifier).toMatch(/^[A-Za-z0-9_-]{43,128}$/);
+    expect(challenge).toBe(createHash('sha256').update(verifier).digest('base64url'));
+  });
+
+  it('makes a new verifier each time', () => {
+    expect(createPKCEPair().verifier).not.toBe(createPKCEPair().verifier);
+  });
+});
+
+describe('authorizationURL', () => {
+  it('asks for a code with S256, the state and the resource', () => {
+    const url = authorizationURL(DISCOVERY, { clientID: 'client-1', redirectURI: REDIRECT_URI, state: 'state-1', challenge: 'challenge-1', resource: FAKE_PORTAL_URL });
+    expect(`${url.origin}${url.pathname}`).toBe(FAKE_ENDPOINTS.authorization);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      response_type: 'code',
+      client_id: 'client-1',
+      redirect_uri: REDIRECT_URI,
+      state: 'state-1',
+      code_challenge: 'challenge-1',
+      code_challenge_method: 'S256',
+      resource: FAKE_PORTAL_URL,
+    });
+  });
+});
+
+const loginTokens = async (fake: ReturnType<typeof createFakeOAuth>): Promise<{ readonly clientID: string; readonly tokens: TokenSet }> => {
+  const registered = await registerClient(FAKE_ENDPOINTS.registration, REDIRECT_URI, fake.fetchFn);
+  const clientID = registered.ok ? registered.value : '';
+  const { verifier, challenge } = createPKCEPair();
+  const code = fake.approve(authorizationURL(DISCOVERY, { clientID, redirectURI: REDIRECT_URI, state: 's', challenge, resource: FAKE_PORTAL_URL }));
+  const exchanged = await exchangeCode(DISCOVERY, { clientID, redirectURI: REDIRECT_URI, code, verifier, resource: FAKE_PORTAL_URL }, fake.fetchFn);
+  return { clientID, tokens: exchanged.ok ? exchanged.value : { accessToken: '', refreshToken: null, expiresIn: null } };
+};
+
+describe('exchangeCode', () => {
+  it('trades the code and verifier for the tokens the server issued', async () => {
+    const fake = createFakeOAuth();
+    const { clientID, tokens } = await loginTokens(fake);
+    const [issued] = fake.issued();
+    expect(tokens).toEqual({ accessToken: issued?.accessToken, refreshToken: issued?.refreshToken, expiresIn: 900 });
+    const [request] = fake.requestsTo('token');
+    expect(request?.headers.get('content-type')).toBe('application/x-www-form-urlencoded');
+    expect(request?.headers.get('accept')).toBe('application/json');
+    expect(formOf(request?.body ?? '')).toMatchObject({ grant_type: 'authorization_code', client_id: clientID, redirect_uri: REDIRECT_URI, resource: FAKE_PORTAL_URL });
+    expect(request?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('maps a wrong verifier to rejected invalid_grant', async () => {
+    const fake = createFakeOAuth();
+    const registered = await registerClient(FAKE_ENDPOINTS.registration, REDIRECT_URI, fake.fetchFn);
+    const clientID = registered.ok ? registered.value : '';
+    const code = fake.approve(authorizationURL(DISCOVERY, { clientID, redirectURI: REDIRECT_URI, state: 's', challenge: createPKCEPair().challenge, resource: FAKE_PORTAL_URL }));
+    const result = await exchangeCode(DISCOVERY, { clientID, redirectURI: REDIRECT_URI, code, verifier: createPKCEPair().verifier, resource: FAKE_PORTAL_URL }, fake.fetchFn);
+    expect(result).toEqual({ ok: false, error: { kind: 'rejected', status: 400, error: 'invalid_grant' } });
+  });
+
+  it('maps a 4xx without a JSON error to rejected with a null error', async () => {
+    const fake = createFakeOAuth();
+    fake.intercept('token', async () => new Response('nope', { status: 401 }));
+    const result = await exchangeCode(DISCOVERY, { clientID: 'c', redirectURI: REDIRECT_URI, code: 'x', verifier: 'v', resource: FAKE_PORTAL_URL }, fake.fetchFn);
+    expect(result).toEqual({ ok: false, error: { kind: 'rejected', status: 401, error: null } });
+  });
+});
+
+describe('refreshTokens', () => {
+  it('sends the refresh grant with the resource and returns the rotated pair', async () => {
+    const fake = createFakeOAuth();
+    const seeded = fake.seed();
+    const result = await refreshTokens(FAKE_ENDPOINTS.token, { clientID: seeded.clientID, refreshToken: seeded.refreshToken, resource: FAKE_PORTAL_URL }, fake.fetchFn);
+    const rotated = fake.issued()[1];
+    expect(result).toEqual({ ok: true, value: { accessToken: rotated?.accessToken, refreshToken: rotated?.refreshToken, expiresIn: 900 } });
+    expect(rotated?.refreshToken).not.toBe(seeded.refreshToken);
+    expect(formOf(fake.requestsTo('token')[0]?.body ?? '')).toEqual({ grant_type: 'refresh_token', client_id: seeded.clientID, refresh_token: seeded.refreshToken, resource: FAKE_PORTAL_URL });
+  });
+
+  it('maps a rotated-out refresh token to rejected invalid_grant, without the token in the error', async () => {
+    const fake = createFakeOAuth();
+    const seeded = fake.seed();
+    const params = { clientID: seeded.clientID, refreshToken: seeded.refreshToken, resource: FAKE_PORTAL_URL };
+    await refreshTokens(FAKE_ENDPOINTS.token, params, fake.fetchFn);
+    const again = await refreshTokens(FAKE_ENDPOINTS.token, params, fake.fetchFn);
+    expect(again).toEqual({ ok: false, error: { kind: 'rejected', status: 400, error: 'invalid_grant' } });
+    expect(JSON.stringify(again)).not.toContain(seeded.refreshToken);
+  });
+
+  it('maps a 5xx to a network error, not a rejection', async () => {
+    const fake = createFakeOAuth();
+    const seeded = fake.seed();
+    fake.intercept('token', async () => json(503, { error: 'temporarily_unavailable' }));
+    const result = await refreshTokens(FAKE_ENDPOINTS.token, { clientID: seeded.clientID, refreshToken: seeded.refreshToken, resource: FAKE_PORTAL_URL }, fake.fetchFn);
+    expect(result).toEqual({ ok: false, error: { kind: 'network', message: `${FAKE_ENDPOINTS.token} answered 503` } });
+  });
+
+  it('reads a 200 without access_token as a network error, without the body in the message', async () => {
+    const fake = createFakeOAuth();
+    const seeded = fake.seed();
+    fake.intercept('token', async () => json(200, { token_type: 'bearer', refresh_token: 'refresh-in-body' }));
+    const result = await refreshTokens(FAKE_ENDPOINTS.token, { clientID: seeded.clientID, refreshToken: seeded.refreshToken, resource: FAKE_PORTAL_URL }, fake.fetchFn);
+    expect(result).toEqual({ ok: false, error: { kind: 'network', message: `${FAKE_ENDPOINTS.token} answered without an access_token` } });
+    expect(JSON.stringify(result)).not.toContain('refresh-in-body');
+    expect(JSON.stringify(result)).not.toContain(seeded.refreshToken);
+  });
+
+  it('reads a missing refresh_token and expires_in as null', async () => {
+    const fake = createFakeOAuth();
+    fake.intercept('token', async () => json(200, { access_token: 'access-only', token_type: 'bearer' }));
+    const result = await refreshTokens(FAKE_ENDPOINTS.token, { clientID: 'c', refreshToken: 'r', resource: FAKE_PORTAL_URL }, fake.fetchFn);
+    expect(result).toEqual({ ok: true, value: { accessToken: 'access-only', refreshToken: null, expiresIn: null } });
+  });
+
+  it('reads an expires_in that is not a number as null', async () => {
+    const fake = createFakeOAuth();
+    fake.intercept('token', async () => json(200, { access_token: 'access-only', expires_in: '900' }));
+    const result = await refreshTokens(FAKE_ENDPOINTS.token, { clientID: 'c', refreshToken: 'r', resource: FAKE_PORTAL_URL }, fake.fetchFn);
+    expect(result).toEqual({ ok: true, value: { accessToken: 'access-only', refreshToken: null, expiresIn: null } });
+  });
+
+  it('maps a redirect to a network error, not a rejection', async () => {
+    const fake = createFakeOAuth();
+    fake.intercept('token', async () => new Response(null, { status: 302, headers: { location: 'https://team.cloudflareaccess.com/login' } }));
+    const result = await refreshTokens(FAKE_ENDPOINTS.token, { clientID: 'c', refreshToken: 'r', resource: FAKE_PORTAL_URL }, fake.fetchFn);
+    expect(result).toEqual({ ok: false, error: { kind: 'network', message: `${FAKE_ENDPOINTS.token} answered 302` } });
+  });
+
+  it('maps a fetch failure to a network error without the refresh token', async () => {
+    const result = await refreshTokens(FAKE_ENDPOINTS.token, { clientID: 'c', refreshToken: 'refresh-secret', resource: FAKE_PORTAL_URL }, failing);
+    expect(result).toEqual({ ok: false, error: { kind: 'network', message: 'connect refused' } });
+  });
+
+  it('times out through the signal', async () => {
+    const fake = createFakeOAuth();
+    fake.intercept('token', stall);
+    const result = await refreshTokens(FAKE_ENDPOINTS.token, { clientID: 'c', refreshToken: 'r', resource: FAKE_PORTAL_URL }, fake.fetchFn, AbortSignal.timeout(20));
+    expect(result).toMatchObject({ ok: false, error: { kind: 'network' } });
+  });
+});
+
+describe('revokeToken', () => {
+  it('posts the token and client_id as a form', async () => {
+    const fake = createFakeOAuth();
+    const seeded = fake.seed();
+    expect(await revokeToken(FAKE_ENDPOINTS.revocation, { clientID: seeded.clientID, token: seeded.refreshToken }, fake.fetchFn)).toEqual({ ok: true, value: undefined });
+    expect(fake.revoked()).toEqual([seeded.refreshToken]);
+    const [request] = fake.requestsTo('revocation');
+    expect(request?.headers.get('content-type')).toBe('application/x-www-form-urlencoded');
+    expect(formOf(request?.body ?? '')).toEqual({ token: seeded.refreshToken, client_id: seeded.clientID });
+    expect(request?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('maps a fetch failure to a network error', async () => {
+    expect(await revokeToken(FAKE_ENDPOINTS.revocation, { clientID: 'c', token: 't' }, failing)).toEqual({ ok: false, error: { kind: 'network', message: 'connect refused' } });
+  });
+
+  it('maps a 500 to a network error and a 400 to rejected', async () => {
+    const fake = createFakeOAuth();
+    fake.intercept('revocation', async () => new Response('boom', { status: 500 }));
+    fake.intercept('revocation', async () => json(400, { error: 'invalid_request' }));
+    expect(await revokeToken(FAKE_ENDPOINTS.revocation, { clientID: 'c', token: 't' }, fake.fetchFn)).toEqual({
+      ok: false,
+      error: { kind: 'network', message: `${FAKE_ENDPOINTS.revocation} answered 500` },
+    });
+    expect(await revokeToken(FAKE_ENDPOINTS.revocation, { clientID: 'c', token: 't' }, fake.fetchFn)).toEqual({ ok: false, error: { kind: 'rejected', status: 400, error: 'invalid_request' } });
+  });
+});
+
+describe('toPortalAuth', () => {
+  it('keeps the endpoints, the client and the tokens, and counts the expiry from now', () => {
+    const tokens: TokenSet = { accessToken: 'a', refreshToken: 'r', expiresIn: 900 };
+    expect(toPortalAuth(DISCOVERY, 'client-1', FAKE_PORTAL_URL, tokens, 1_000)).toEqual({
+      resource: FAKE_PORTAL_URL,
+      issuer: FAKE_ISSUER,
+      tokenEndpoint: FAKE_ENDPOINTS.token,
+      revocationEndpoint: FAKE_ENDPOINTS.revocation,
+      clientID: 'client-1',
+      accessToken: 'a',
+      refreshToken: 'r',
+      expiresAtMS: 901_000,
+    });
+  });
+
+  it('leaves the expiry null without expires_in', () => {
+    expect(toPortalAuth(DISCOVERY, 'c', FAKE_PORTAL_URL, { accessToken: 'a', refreshToken: null, expiresIn: null }, 1_000)).toMatchObject({ refreshToken: null, expiresAtMS: null });
+  });
+});
