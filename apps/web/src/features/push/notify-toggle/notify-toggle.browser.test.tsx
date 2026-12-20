@@ -64,10 +64,45 @@ describe('NotifyToggle', () => {
     expect(container.querySelector('button')).toBeNull();
   });
 
-  it.each([
-    ['an iPhone tab', { support: () => 'needsInstall' as const }, 'ホーム画面に追加すると通知を受け取れます'],
-    ['refused permission', { permission: () => 'denied' as const }, '通知はブラウザの設定で止められています'],
-  ])('explains %s instead of a button', async (_name, overrides, text) => {
+  it('tells an iPhone reader, step by step, how to install the app to get notifications', async () => {
+    await render(<NotifyToggle makeDeps={() => deps({ support: () => 'needsInstall' })} />);
+    const disclosure = page.getByText('ホーム画面に追加すると通知を受け取れます');
+    await expect.element(disclosure).toBeVisible();
+    await userEvent.click(disclosure);
+    await expect.element(page.getByRole('list')).toBeVisible();
+    expect(
+      page
+        .getByRole('listitem')
+        .elements()
+        .map((item) => item.textContent),
+    ).toEqual(['Safari の「共有」ボタンを押す', '「ホーム画面に追加」を選ぶ', 'ホーム画面に追加した bot-2ch を開き、このボタンを押す']);
+    expect(page.getByRole('button', { name: '通知を受け取る' }).elements()).toHaveLength(0);
+  });
+
+  it('keeps focus on the button while it works, and ignores presses until it is done', async () => {
+    let finish: () => void = () => undefined;
+    const register = vi.fn<PushDeps['register']>(
+      async () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await render(<NotifyToggle makeDeps={() => deps({ register })} />);
+    const button = page.getByRole('button', { name: '通知を受け取る' });
+    await userEvent.click(button);
+    await expect.element(button).toHaveAttribute('aria-disabled', 'true');
+    await expect.element(button).toHaveFocus();
+    expect(button.element().closest('[aria-busy]')?.getAttribute('aria-busy')).toBe('true');
+    await userEvent.keyboard('{Enter}');
+    await vi.waitFor(() => expect(register).toHaveBeenCalledOnce());
+    finish();
+    await expect.element(button).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(button).not.toHaveAttribute('aria-disabled');
+    await expect.element(button).toHaveFocus();
+    expect(register).toHaveBeenCalledOnce();
+  });
+
+  it.each([['refused permission', { permission: () => 'denied' as const }, '通知はブラウザの設定で止められています']])('explains %s instead of a button', async (_name, overrides, text) => {
     await render(<NotifyToggle makeDeps={() => deps(overrides)} />);
     await expect.element(page.getByText(text)).toBeVisible();
     expect(page.getByRole('button').elements()).toHaveLength(0);
@@ -84,6 +119,14 @@ describe('NotifyToggle', () => {
     await render(<NotifyToggle makeDeps={() => deps({ register: async () => Promise.reject(new ApiError(409, 'PUSH_SUBSCRIPTION_LIMIT')) })} />);
     await userEvent.click(page.getByRole('button', { name: '通知を受け取る' }));
     await expect.element(page.getByRole('status')).toHaveTextContent('このアカウントで通知を受け取れる端末は 10 台までです。使っていない端末で通知を止めてください');
+  });
+
+  it('says the browser kept its subscription after turning notifications off', async () => {
+    const kept = { ...subscription, unsubscribe: async () => false };
+    await render(<NotifyToggle makeDeps={() => deps({ current: async () => kept })} />);
+    await userEvent.click(page.getByRole('button', { name: '通知を受け取る' }));
+    await expect.element(page.getByRole('status')).toHaveTextContent('この端末への通知は止めました（ブラウザに残った登録からは、通知は届きません）');
+    await expect.element(page.getByRole('button', { name: '通知を受け取る' })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('turns into a plain "denied" note when the prompt is refused', async () => {

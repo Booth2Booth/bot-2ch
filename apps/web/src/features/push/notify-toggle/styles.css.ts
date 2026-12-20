@@ -19,10 +19,22 @@ export const toggle = css({
   fontSize: 'sm',
   cursor: 'pointer',
   '&[data-selected]': { borderColor: 'bbs.link', color: 'bbs.link' },
-  '&[data-disabled]': { cursor: 'progress', opacity: '0.7' },
+  '&[aria-disabled="true"]': { cursor: 'progress', opacity: '0.7' },
 });
 
 export const note = css({
   color: 'text.secondary',
   fontSize: 'xs',
+});
+
+export const install = css({
+  fontSize: 'xs',
+  '& > summary': { cursor: 'pointer' },
+});
+
+export const steps = css({
+  marginBlockStart: '1',
+  paddingInlineStart: '5',
+  listStyleType: 'decimal',
+  color: 'text.secondary',
 });

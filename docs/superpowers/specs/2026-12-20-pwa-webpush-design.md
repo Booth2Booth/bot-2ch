@@ -120,10 +120,11 @@ printf '%s' 'mailto:<連絡先>' | pnpm exec cf workers secrets update VAPID_SUB
 ## 9. ブラウザ
 
 - **通知ボタン**（ヘッダー）: 閲覧専用の UI の例外。投稿の書き込みではなく、この端末の設定なので許す（管理者の板削除と同じ扱い）。react-aria-components の `ToggleButton`
+- 登録・解除の途中は `isDisabled` ではなく `aria-disabled` にする（`isDisabled` はフォーカスを外す）。押しても machine が無視するので、二重には走らない。途中であることは、ボタンを包む要素の `aria-busy` で伝える（react-aria-components の `ToggleButton` は `aria-busy` を DOM に渡さない）
 - 状態は有限オートマトン（rule state-machines.md）:
   `checking → unsupported | needsInstall | denied | off | on | failed`、`off → subscribing → on | failed`、`on → unsubscribing → off | failed`
   - `unsupported`: Service Worker か Push API が無い
-  - `needsInstall`: iOS / iPadOS の Safari で、ホーム画面から開いていない（Web Push は、インストールした PWA でしか使えない）
+  - `needsInstall`: iOS / iPadOS の Safari で、ホーム画面から開いていない（Web Push は、インストールした PWA でしか使えない）。`<details>` の中に手順を出す: 1. Safari の「共有」ボタンを押す 2. 「ホーム画面に追加」を選ぶ 3. ホーム画面に追加した bot-2ch を開き、このボタンを押す（review の指摘）
   - `denied`: 通知の許可が拒否されている。ブラウザの設定から変えるよう案内する
 - 購読の手順: ボタンを押す（user gesture）→ `Notification.requestPermission()` → `pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })` → サーバーに登録。**サーバーへの登録に失敗したら、ブラウザ側の購読も取り消す**（片方だけ購読が残らないように。specs/push-subscription.qnt）
 - 取り消しにも失敗したとき（`unsubscribe()` が throw するか `false` を返す）は、最初の失敗の理由をそのまま出し、この端末の「止めた」印を残す（下）

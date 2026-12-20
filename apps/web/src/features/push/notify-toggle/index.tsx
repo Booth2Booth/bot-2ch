@@ -23,31 +23,43 @@ const LABEL = '通知を受け取る';
 /** Pressed means notifications are on; the name stays the same (WAI-ARIA toggle button). */
 const pressedOf = (state: PushState): boolean => state.kind === 'on' || state.kind === 'unsubscribing' || (state.kind === 'failed' && state.from.kind === 'on');
 
+/** While busy the button stays focusable (aria-disabled, not isDisabled); the machine itself ignores presses then. */
 const busy = (state: PushState): boolean => state.kind === 'subscribing' || state.kind === 'unsubscribing';
 
 const Note = ({ children }: { readonly children: string }) => <p className={styles.note}>{children}</p>;
 
 const ToggleView = ({ state, onPress }: { readonly state: PushState; readonly onPress: () => void }) => (
-  <div className={styles.root}>
-    <ToggleButton className={styles.toggle} isSelected={pressedOf(state)} isDisabled={busy(state)} aria-busy={busy(state)} onChange={onPress}>
+  <div className={styles.root} aria-busy={busy(state)}>
+    <ToggleButton className={styles.toggle} isSelected={pressedOf(state)} aria-disabled={busy(state) || undefined} onChange={onPress}>
       {LABEL}
     </ToggleButton>
     <output className={styles.note}>{state.kind === 'failed' ? FAILURE_TEXT[state.reason] : ''}</output>
   </div>
 );
 
-/** The settled states that explain instead of offering a button. */
-const NOTES: Partial<Record<PushState['kind'], string>> = {
-  needsInstall: 'ホーム画面に追加すると通知を受け取れます',
-  denied: '通知はブラウザの設定で止められています',
-};
+const INSTALL_STEPS = ['Safari の「共有」ボタンを押す', '「ホーム画面に追加」を選ぶ', 'ホーム画面に追加した bot-2ch を開き、このボタンを押す'] as const;
+
+/** iOS / iPadOS offer Web Push only to a home-screen app, so the steps to install it sit behind the note. */
+const InstallSteps = () => (
+  <details className={styles.install}>
+    <summary className={styles.note}>ホーム画面に追加すると通知を受け取れます</summary>
+    <ol className={styles.steps}>
+      {INSTALL_STEPS.map((step) => (
+        <li key={step}>{step}</li>
+      ))}
+    </ol>
+  </details>
+);
+
+const DENIED = '通知はブラウザの設定で止められています';
 
 const HIDDEN: ReadonlySet<PushState['kind']> = new Set(['idle', 'checking', 'unsupported']);
 
 const View = ({ state, onPress }: { readonly state: PushState; readonly onPress: () => void }) => {
   if (HIDDEN.has(state.kind)) return null;
-  const note = NOTES[state.kind];
-  return note === undefined ? <ToggleView state={state} onPress={onPress} /> : <Note>{note}</Note>;
+  if (state.kind === 'needsInstall') return <InstallSteps />;
+  if (state.kind === 'denied') return <Note>{DENIED}</Note>;
+  return <ToggleView state={state} onPress={onPress} />;
 };
 
 /** This browser's Web Push setting (design §9): an exception to the read-only UI, like the admin board delete. */
