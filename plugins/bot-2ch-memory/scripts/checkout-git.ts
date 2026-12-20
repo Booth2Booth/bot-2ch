@@ -29,8 +29,17 @@ const readHeads = async (runGit: RunGit, root: string): Promise<Heads | null> =>
   return listing.ok && listing.value !== null ? headsOf(listing.value) : null;
 };
 
-// Exit 0 is an ancestor, 1 is not, 128 is a sha this clone does not know; only a failure to run git is an error.
-const ancestry = (outcome: GitOutcome): Result<boolean, null> => (typeof outcome.code === 'number' ? ok(outcome.code === 0) : err(null));
+// Exit 0 is an ancestor and 1 is not; any other exit (128: a sha this clone does not have) is no answer.
+const ancestry = (outcome: GitOutcome): Result<boolean, null> => {
+  if (outcome.code === 0) return ok(true);
+  return outcome.code === 1 ? ok(false) : err(null);
+};
+
+// A shallow clone lacks the history that tells whether a post is merged.
+const isShallow = async (runGit: RunGit, root: string): Promise<Result<boolean, null>> => {
+  const answer = gitOutput(await runGit(root, ['rev-parse', '--is-shallow-repository']));
+  return answer.ok ? ok(answer.value === 'true') : err(null);
+};
 
 // One sha at a time on the shared deadline; null as soon as one check cannot run.
 const readAncestors = async (runGit: RunGit, root: string, shas: readonly string[]): Promise<ReadonlySet<string> | null> => {
@@ -42,10 +51,12 @@ const readAncestors = async (runGit: RunGit, root: string, shas: readonly string
   return others === null || !answer.value ? others : new Set([first, ...others]);
 };
 
-/** What the checkout at root sees of the posts' checkouts; everything when HEAD is detached or git cannot answer in time. */
+/** What the checkout at root sees of the posts' checkouts; everything when HEAD is detached, the clone is shallow, or git cannot answer in time. */
 export const readView = async (root: string, checkouts: readonly Checkout[], timeoutMS: number): Promise<View> => {
   if (timeoutMS <= 0 || checkouts.every((checkout) => checkout.branch === null)) return ALL;
   const runGit = makeRunGit(Date.now() + timeoutMS);
+  const shallow = await isShallow(runGit, root);
+  if (!shallow.ok || shallow.value) return ALL;
   const heads = await readHeads(runGit, root);
   if (heads === null) return ALL;
   const shas = [...new Set(checkouts.filter((checkout) => isOtherLiveBranch(checkout, heads.current, heads.live)).map((checkout) => checkout.sha))];
