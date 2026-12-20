@@ -1,5 +1,15 @@
 import { defineConfig } from 'vitest/config';
 
+// Plugin tests that start real child processes (node running hook.ts, sh running hooks.json, git): on a loaded machine one
+// spawn alone can take seconds, so they get their own project with a generous timeout, one file at a time (issue #23).
+const SPAWNING_TESTS = [
+  'plugins/*/scripts/hook.test.ts',
+  'plugins/*/scripts/hook.e2e.test.ts',
+  'plugins/*/scripts/hooks-json.test.ts',
+  'plugins/bot-2ch-memory/scripts/node-runs-ts.test.ts',
+  'plugins/bot-2ch-memory/scripts/project.test.ts',
+];
+
 export default defineConfig({
   test: {
     coverage: {
@@ -17,6 +27,20 @@ export default defineConfig({
           environment: 'node',
           setupFiles: ['plugins/vitest.setup.ts'],
           include: ['tests/**/*.{test,spec}.ts', 'scripts/**/*.{test,spec}.ts', 'plugins/**/*.{test,spec}.ts'],
+          exclude: ['**/node_modules/**', ...SPAWNING_TESTS],
+        },
+      },
+      {
+        test: {
+          name: 'plugins-spawn',
+          environment: 'node',
+          setupFiles: ['plugins/vitest.setup.ts'],
+          include: SPAWNING_TESTS,
+          testTimeout: 30_000,
+          hookTimeout: 30_000,
+          fileParallelism: false,
+          // After every other project, so these child processes don't compete with the other test workers for CPU.
+          sequence: { groupOrder: 1 },
         },
       },
     ],

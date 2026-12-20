@@ -79,6 +79,9 @@ const waitFor = async (done: () => boolean, deadline: number): Promise<boolean> 
   return waitFor(done, deadline);
 };
 
+/** The flush runs in a detached child after Stop; under load starting it alone can take seconds (issue #23). */
+const SETTLE_MS = 20_000;
+
 const board = { fake: fakeBoard(), port: 0 };
 const dirs = { home: '', data: '', repo: '' };
 beforeEach(async () => {
@@ -110,7 +113,7 @@ describe('the hook end to end against a fake board', () => {
     expect(await runHook(edit, env())).toEqual({ code: 0, stdout: '' });
     expect(await runHook(event({ hook_event_name: 'Stop', last_assistant_message: '配線しました', model: 'opus-e2e' }), env())).toEqual({ code: 0, stdout: '' });
 
-    const settled = await waitFor(() => tripSaved() && noFlushInFlight(), Date.now() + 5000);
+    const settled = await waitFor(() => tripSaved() && noFlushInFlight(), Date.now() + SETTLE_MS);
     expect(settled).toBe(true);
     const sent = board.fake.calls.filter((call) => call.name === 'post');
     expect(sent).toHaveLength(1);
@@ -132,7 +135,7 @@ describe('the hook end to end against a fake board', () => {
     const session = (body: object): string => JSON.stringify({ session_id: '9f3c2b1e-4d5a-4c7b-8e2f-1a2b3c4d5e6f', cwd: dirs.repo, ...body });
     await runHook(session({ hook_event_name: 'UserPromptSubmit', prompt: 'model を覚える依頼', model: 'model-a' }), env());
     await runHook(session({ hook_event_name: 'Stop', last_assistant_message: 'はい' }), env());
-    expect(await waitFor(() => tripSaved() && noFlushInFlight(), Date.now() + 5000)).toBe(true);
+    expect(await waitFor(() => tripSaved() && noFlushInFlight(), Date.now() + SETTLE_MS)).toBe(true);
     const sent = board.fake.calls.filter((call) => call.name === 'post');
     expect(sent.map((call) => String(call.args['body']).split('\n').at(-1))).toEqual(['<sub>session 3c4d5e6f · claude-code · model-a</sub>']);
   });

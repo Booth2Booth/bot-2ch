@@ -38,11 +38,15 @@ describe('hook.ts fails open on whatever stdin brings', () => {
 
 describe('hook.ts stops on its own', () => {
   it('exits 0 within the 4 s bound when stdin never closes', async () => {
+    // Node's own start-up is measured on an input that ends at once, so the bound holds on a loaded machine (issue #23).
+    const startedEmpty = Date.now();
+    await runHook('', env());
+    const startUp = Date.now() - startedEmpty;
     const started = Date.now();
     expect(await runHook(null, env())).toEqual({ code: 0, stdout: '' });
     expect(Date.now() - started).toBeGreaterThanOrEqual(3900);
-    expect(Date.now() - started).toBeLessThan(4800);
-  }, 10_000);
+    expect(Date.now() - started).toBeLessThan(4000 + startUp + 800);
+  });
 });
 
 describe('hook.ts gates', () => {
