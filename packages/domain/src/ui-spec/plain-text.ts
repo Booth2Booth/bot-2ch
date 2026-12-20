@@ -23,7 +23,9 @@ const summarizeElement = (spec: UISpec, id: string): string => {
 
 export const summarizeUISpec = (spec: UISpec): string => summarizeElement(spec, spec.root);
 
-const replacementOf = ({ source }: UIFenceBlock): string => `[ui: ${parseUISpec(source).match(summarizeUISpec, () => BROKEN_SUMMARY)}]`;
+const oneLine = (summary: string): string => summary.replace(/\s+/g, ' ').trim();
+
+const replacementOf = ({ source }: UIFenceBlock): string => `[ui: ${oneLine(parseUISpec(source).match(summarizeUISpec, () => BROKEN_SUMMARY))}]`;
 
 export const toPlainText = (markdown: string): string => {
   const codePoints = Array.from(markdown);

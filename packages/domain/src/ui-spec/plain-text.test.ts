@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { findUIFences } from './fences';
 import { summarizeUISpec, textCharsOf, toPlainText } from './plain-text';
 import type { UISpec } from './ui-spec';
 
@@ -82,6 +83,29 @@ describe('toPlainText', () => {
   it('leaves a non-ui fence and a fence inside a list alone', () => {
     const body = `- item\n\n  ${'```ui'}\n  {}\n  ${'```'}\n`;
     expect(toPlainText(body)).toBe(body);
+  });
+});
+
+describe('toPlainText on labels with line breaks', () => {
+  it('keeps the replacement on one line so no fence is left', () => {
+    const out = toPlainText(fence({ root: 't', elements: { t: stat('a\n```ui\n{}\n```', 1) } }));
+    expect(out).toBe('[ui: Stat a ```ui {} ```: 1]');
+    expect(findUIFences(out)).toHaveLength(0);
+  });
+
+  it('collapses CRLF, U+2028, U+2029 and tabs, and trims the ends', () => {
+    const title = '\r\na\r\n\u2028b\u2029\tc\n';
+    const out = toPlainText(fence({ root: 'l', elements: { l: { type: 'Line', props: { title, series: [{ name: 's', points: [{ t: '2026-12-20T00:00:00+09:00', v: 1 }] }] } } } }));
+    expect(out).toMatch(/^\[ui: Line「 a b c 」1 系列/);
+    expect(out).not.toMatch(/[\r\n\u2028\u2029\t]/);
+  });
+
+  it('trims a summary that ends in whitespace', () => {
+    expect(toPlainText(fence({ root: 't', elements: { t: { type: 'Stat', props: { label: 'a', value: 1, unit: '\n' } } } }))).toBe('[ui: Stat a: 1]');
+  });
+
+  it('counts the collapsed text', () => {
+    expect(textCharsOf(fence({ root: 't', elements: { t: stat('a\n\nb', 1) } }))).toBe(Array.from('[ui: Stat a b: 1]').length);
   });
 });
 
