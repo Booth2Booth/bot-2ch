@@ -1,3 +1,4 @@
+import { MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
 import type { PostBody, PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { ok, okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
@@ -39,6 +40,16 @@ describe('fitBody', () => {
     expect(fitBody(fenced, 'abcd', 100)).toEqual({ kind: 'full', markdown: 'abcd', chars: 30_000, textChars: 100 });
     expect(fitBody(fenced, 'abcd', 99)).toEqual({ kind: 'truncated', excerpt: 'ab', chars: 30_000, textChars: 100 });
     expect(fitBody({ ...visible, bodyChars: 1, textChars: 100 }, 'abcd', 50)).toEqual({ kind: 'truncated', excerpt: 'ab', chars: 1, textChars: 100 });
+  });
+
+  it('serves a body over MAX_WHOLE_BODY_CHARS as its excerpt, however short its text', () => {
+    expect(fitBody({ ...visible, bodyChars: MAX_WHOLE_BODY_CHARS, textChars: 10 }, 'abcd', 20_000)).toEqual({ kind: 'full', markdown: 'abcd', chars: MAX_WHOLE_BODY_CHARS, textChars: 10 });
+    expect(fitBody({ ...visible, bodyChars: MAX_WHOLE_BODY_CHARS + 1, textChars: 10 }, 'abcd', Number.POSITIVE_INFINITY)).toEqual({
+      kind: 'truncated',
+      excerpt: 'ab',
+      chars: MAX_WHOLE_BODY_CHARS + 1,
+      textChars: 10,
+    });
   });
 });
 

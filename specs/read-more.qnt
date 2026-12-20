@@ -8,7 +8,7 @@
  * failure was already reported and a new request issued. The body is N characters; chunks are L long.
  *
  * Mirrors apps/web/src/features/markdown/read-more.ts 1:1 (the remote branch; a `full` body over the cap is
- * revealed locally and needs no fetch):
+ * revealed locally and needs no fetch, except one over MAX_WHOLE_BODY_CHARS, which starts here like a `truncated` one):
  *   ReadMore variants  <-> ReadMoreState (collapsed / loading{offset, request} / partial{nextOffset} / failed{offset} / complete)
  *   transition()       <-> transition(); fx() <-> fx() (loading + requested -> fetchChunk{offset})
  *   driverRun          <-> the driver: run fx, dispatch `issued`

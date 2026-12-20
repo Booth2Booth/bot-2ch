@@ -1,3 +1,4 @@
+import { MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
 import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
 import type { PostBody } from '@bot-2ch/domain/model';
 import { snapOutOfFence } from '@bot-2ch/domain/ui-spec/fences';
@@ -29,10 +30,16 @@ export type ReadMoreEvent =
 
 export type ReadMoreEffect = { readonly kind: 'fetchChunk'; readonly offset: number; readonly length: number } | { readonly kind: 'focusBody' };
 
+const initialOfFull = (body: Extract<PostBody, { kind: 'full' }>): ReadMoreState => {
+  // The server never sends a body this long whole on a read; one that arrives anyway is pulled in chunks too.
+  if (body.chars > MAX_WHOLE_BODY_CHARS) return { kind: 'collapsed', rest: { kind: 'remote' } };
+  return body.textChars > MAX_RENDER_CHARS ? { kind: 'collapsed', rest: { kind: 'local', markdown: body.markdown } } : { kind: 'complete', text: body.markdown, focus: 'none' };
+};
+
 export const initialReadMore = (body: PostBody): ReadMoreState => {
   switch (body.kind) {
     case 'full':
-      return body.textChars > MAX_RENDER_CHARS ? { kind: 'collapsed', rest: { kind: 'local', markdown: body.markdown } } : { kind: 'complete', text: body.markdown, focus: 'none' };
+      return initialOfFull(body);
     case 'truncated':
       return { kind: 'collapsed', rest: { kind: 'remote' } };
     default: {

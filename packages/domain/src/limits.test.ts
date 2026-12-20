@@ -10,11 +10,13 @@ import {
   MAX_ATTACHMENTS_PER_POST,
   MAX_BASE64_ATTACHMENT_BYTES,
   MAX_POSTS_PER_THREAD,
+  MAX_WHOLE_BODY_CHARS,
   REQUEST_SLACK_BYTES,
   checkBody,
   excerptOf,
   parseLimits,
   requestBodyLimit,
+  servesWholeBody,
   utf8ByteLength,
 } from './limits';
 
@@ -134,5 +136,20 @@ describe('requestBodyLimit', () => {
 
   it('defaults to the 5 MiB base64 cap', () => {
     expect(requestBodyLimit(DEFAULT_LIMITS)).toBe(MiB + Math.ceil((5 * MiB) / 3) * 4 + REQUEST_SLACK_BYTES);
+  });
+});
+
+describe('servesWholeBody', () => {
+  it('is a quarter of a mebi of code points', () => {
+    expect(MAX_WHOLE_BODY_CHARS).toBe(262_144);
+  });
+
+  it.each([
+    [{ bodyChars: 10, textChars: 5 }, 5, true],
+    [{ bodyChars: 10, textChars: 5 }, 4, false],
+    [{ bodyChars: 262_144, textChars: 5 }, 5, true],
+    [{ bodyChars: 262_145, textChars: 5 }, Number.POSITIVE_INFINITY, false],
+  ])('%j within max_chars %d → %s', (sizes, maxChars, whole) => {
+    expect(servesWholeBody(sizes, maxChars)).toBe(whole);
   });
 });

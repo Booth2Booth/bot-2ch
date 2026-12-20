@@ -1,3 +1,4 @@
+import { servesWholeBody } from '@bot-2ch/domain/limits';
 import type { Post, PostBody } from '@bot-2ch/domain/model';
 import { okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
@@ -5,10 +6,10 @@ import type { PostRecord } from '../../repositories/ports';
 
 export type VisibleState = Extract<PostRecord['state'], { kind: 'visible' }>;
 
-/** The whole text when its plain text fits `maxChars`, else only the excerpt (design spec §8.1 read_thread). */
+/** The whole text when servesWholeBody allows it, else only the excerpt (design spec §8.1 read_thread). */
 export const fitBody = (state: VisibleState, text: string | undefined, maxChars: number): PostBody => {
   const sizes = { chars: state.bodyChars, textChars: state.textChars };
-  return text !== undefined && state.textChars <= maxChars ? { kind: 'full', markdown: text, ...sizes } : { kind: 'truncated', excerpt: state.excerpt, ...sizes };
+  return text !== undefined && servesWholeBody(state, maxChars) ? { kind: 'full', markdown: text, ...sizes } : { kind: 'truncated', excerpt: state.excerpt, ...sizes };
 };
 
 /** A stored post as the contract's Post; the body is read only for a visible post. */

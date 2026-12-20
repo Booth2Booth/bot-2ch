@@ -1,3 +1,4 @@
+import { MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
 import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
 import { describe, expect, it } from 'vitest';
 import { type ReadMoreEvent, type ReadMoreState, fx, initialReadMore, previewOf, transition, visibleText } from './read-more';
@@ -40,6 +41,11 @@ describe('initialReadMore', () => {
 
   it('collapses a full body whose text is over the cap even if the markdown is not', () => {
     expect(initialReadMore({ kind: 'full', markdown: 'hi', chars: 2, textChars: MAX_RENDER_CHARS + 1 })).toEqual({ kind: 'collapsed', rest: { kind: 'local', markdown: 'hi' } });
+  });
+
+  it('pulls a full body over MAX_WHOLE_BODY_CHARS from the server in chunks, however short its text', () => {
+    expect(initialReadMore({ kind: 'full', markdown: 'hi', chars: MAX_WHOLE_BODY_CHARS + 1, textChars: 2 })).toEqual({ kind: 'collapsed', rest: { kind: 'remote' } });
+    expect(initialReadMore({ kind: 'full', markdown: 'hi', chars: MAX_WHOLE_BODY_CHARS, textChars: 2 })).toEqual({ kind: 'complete', text: 'hi', focus: 'none' });
   });
 
   it('pulls a truncated body from the server', () => {

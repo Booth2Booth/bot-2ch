@@ -1,5 +1,5 @@
 import { ValidationError } from '@bot-2ch/domain/errors';
-import { MAX_POSTS_PER_THREAD } from '@bot-2ch/domain/limits';
+import { MAX_POSTS_PER_THREAD, servesWholeBody } from '@bot-2ch/domain/limits';
 import type { PostNo } from '@bot-2ch/domain/model';
 import { POSTS_PAGE } from '@bot-2ch/domain/read-params';
 import type { SortOrder } from '@bot-2ch/domain/read-params';
@@ -64,9 +64,9 @@ export const planRead = (window: PostWindow, order: SortOrder, requested: number
   }
 };
 
-/** Which posts come back whole: each body whose plain text is at most `maxChars` (the contract's per-post reading of max_chars). */
+/** Which posts come back whole: each body servesWholeBody allows (the contract's per-post reading of max_chars). */
 export const planBodies = (records: readonly PostRecord[], maxChars: number): ReadonlySet<PostNo> =>
-  new Set(records.flatMap((record) => (record.state.kind === 'visible' && record.state.textChars <= maxChars ? [record.no] : [])));
+  new Set(records.flatMap((record) => (record.state.kind === 'visible' && servesWholeBody(record.state, maxChars) ? [record.no] : [])));
 
 const ascendingNos = (records: readonly PostRecord[]): readonly PostNo[] => records.map((record) => record.no).toSorted((a, b) => a - b);
 

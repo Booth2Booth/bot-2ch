@@ -20,6 +20,13 @@ export const INLINE_BODY_MAX_BYTES = 64 * KiB;
 /** Characters kept in D1 as `excerpt` (design spec §5). */
 export const EXCERPT_CHARS = 280;
 
+/** A body longer than this (code points of markdown) is always served as its excerpt, however short its plain text. */
+export const MAX_WHOLE_BODY_CHARS = 262_144;
+
+/** Whether a read returns the whole body: its plain text fits `maxChars` and its markdown fits MAX_WHOLE_BODY_CHARS. */
+export const servesWholeBody = ({ bodyChars, textChars }: { readonly bodyChars: number; readonly textChars: number }, maxChars: number): boolean =>
+  textChars <= maxChars && bodyChars <= MAX_WHOLE_BODY_CHARS;
+
 /** read_thread's default `max_chars` (design spec §8.1). */
 export const DEFAULT_READ_MAX_CHARS = 20_000;
 

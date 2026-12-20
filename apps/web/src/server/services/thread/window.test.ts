@@ -1,3 +1,4 @@
+import { MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
 import type { BoardSlug, PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
 import type { ChangeRow, PostRecord } from '../../repositories/ports';
@@ -47,6 +48,14 @@ describe('planBodies', () => {
 
   it('measures the plain text, not the source', () => {
     expect([...planBodies([visibleRecord(1, 'aaaaaaaaaa', undefined, 2), visibleRecord(2, 'bb', undefined, 10)], 5)]).toEqual([1]);
+  });
+
+  it('does not read a body over MAX_WHOLE_BODY_CHARS whole, however short its text', () => {
+    const sized = (n: number, bodyChars: number): PostRecord => {
+      const record = visibleRecord(n, 'ab');
+      return record.state.kind === 'visible' ? { ...record, state: { ...record.state, bodyChars } } : record;
+    };
+    expect([...planBodies([sized(1, MAX_WHOLE_BODY_CHARS), sized(2, MAX_WHOLE_BODY_CHARS + 1)], Number.POSITIVE_INFINITY)]).toEqual([1]);
   });
 
   it('skips deleted posts', () => {
