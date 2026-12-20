@@ -9,6 +9,7 @@ const OPENING = /^ {0,3}(`{3,}|~{3,})(.*)/;
 const CLOSING = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 // A list whose content starts at column 4 or later cannot hold a fence indented 0-3, so only these markers matter.
 const LIST_ITEM = /^( {0,3})([-*+]|\d[.)])(?:([ \t]+)(?=\S)|[ \t]*$)/;
+const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const TRAILING_BREAK = /(\r\n|\n|\r)$/;
 
 const toLine = (found: RegExpExecArray): Line => {
@@ -35,7 +36,7 @@ const closesFence = (text: string, open: OpenFence): boolean => {
 /** Column where the content of a list item starting on this line begins. */
 const listContentOffset = (text: string): number | undefined => {
   const found = LIST_ITEM.exec(text);
-  if (found === null) return undefined;
+  if (found === null || THEMATIC_BREAK.test(text)) return undefined;
   const [, indent = '', marker = '', gap = ''] = found;
   const gapWidth = gap.length === 0 || gap.length > 4 ? 1 : gap.length;
   return indent.length + marker.length + gapWidth;
@@ -61,7 +62,7 @@ const stepInFence = (markdown: string, scan: Scan, open: OpenFence, line: Line):
 const continuesList = (scan: Scan, text: string): boolean => {
   if (scan.listOffset === 0) return false;
   if (indentOf(text) >= scan.listOffset) return true;
-  return scan.afterText && listContentOffset(text) === undefined && openingOf(text) === undefined;
+  return scan.afterText && listContentOffset(text) === undefined && openingOf(text) === undefined && !THEMATIC_BREAK.test(text);
 };
 
 const stepOutsideFence = (scan: Scan, line: Line): Scan => {

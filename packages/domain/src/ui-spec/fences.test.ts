@@ -103,6 +103,21 @@ describe('findUIFences', () => {
     expect(findUIFences('x- a\n  ```ui\n  {}\n  ```')).toHaveLength(1);
   });
 
+  it('does not take a thematic break as a list item', () => {
+    expect(findUIFences('* * *\n  ```ui\n  {}\n  ```')).toHaveLength(1);
+    expect(findUIFences('- - -\n  ```ui\n  {}\n  ```')).toHaveLength(1);
+    expect(findUIFences('-  -\t-  \n  ```ui\n  {}\n  ```')).toHaveLength(1);
+  });
+
+  it('ends a list at a thematic break instead of continuing it lazily', () => {
+    expect(findUIFences('* a\n* * *\n  ```ui\n  {}\n  ```')).toHaveLength(1);
+    expect(findUIFences('* a\n***\n  ```ui\n  {}\n  ```')).toHaveLength(1);
+  });
+
+  it('still takes two repeated markers as a list', () => {
+    expect(findUIFences('- -\n  ```ui\n  {}\n  ```')).toEqual([]);
+  });
+
   it('puts the content of an empty item at the marker plus one', () => {
     expect(findUIFences('-\n  ```ui\n  {}\n  ```')).toEqual([]);
     expect(findUIFences('-\n ```ui\n {}\n ```')).toHaveLength(1);
@@ -127,6 +142,12 @@ describe('findUIFences', () => {
 
   it('ends a quote-less list on a fence line that is not indented enough', () => {
     expect(findUIFences('- a\n ```ui\n {}\n ```')).toHaveLength(1);
+  });
+});
+
+describe('UI_FENCE_CASES', () => {
+  it.each(UI_FENCE_CASES)('draws no more than it finds in $name', ({ rendered, fences }) => {
+    expect(rendered).toBeLessThanOrEqual(fences);
   });
 });
 
