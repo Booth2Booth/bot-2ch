@@ -55,7 +55,7 @@ const toBlock = (markdown: string, open: OpenFence, closing: Line): UIFenceBlock
 const stepInFence = (markdown: string, scan: Scan, open: OpenFence, line: Line): Scan => {
   if (!closesFence(line.text, open)) return scan;
   const found = open.isUI ? [...scan.found, toBlock(markdown, open, line)] : scan.found;
-  return { open: undefined, listOffset: 0, afterText: false, found };
+  return { ...scan, open: undefined, listOffset: 0, found };
 };
 
 const continuesList = (scan: Scan, text: string): boolean => {
@@ -70,7 +70,7 @@ const stepOutsideFence = (scan: Scan, line: Line): Scan => {
   const item = listContentOffset(line.text);
   if (item !== undefined) return { open: undefined, listOffset: item, afterText: true, found: scan.found };
   const opening = openingOf(line.text);
-  return { open: opening === undefined ? undefined : { ...opening, line }, listOffset: 0, afterText: true, found: scan.found };
+  return { ...scan, open: opening === undefined ? undefined : { ...opening, line }, listOffset: 0 };
 };
 
 const step = (markdown: string, scan: Scan, line: Line): Scan => (scan.open === undefined ? stepOutsideFence(scan, line) : stepInFence(markdown, scan, scan.open, line));
