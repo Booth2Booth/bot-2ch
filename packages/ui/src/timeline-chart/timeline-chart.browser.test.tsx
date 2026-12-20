@@ -114,5 +114,7 @@ describe('TimelineChart', () => {
       expect(rect.right).toBeLessThanOrEqual(box.right + 0.5);
       expect(rect.bottom).toBeLessThanOrEqual(box.bottom + 0.5);
     }
+    const scale = box.width / (svg instanceof SVGSVGElement ? svg.viewBox.baseVal.width : 1);
+    expect(Number.parseFloat(getComputedStyle(ticks[0] ?? svg).fontSize) * scale).toBeGreaterThanOrEqual(11);
   });
 });

@@ -91,4 +91,13 @@ describe('timelineModel x label angle', () => {
     const radians = (60 * Math.PI) / 180;
     expect(turned.xTicks.every((tick) => tick.x - tick.label.length * 7 * Math.cos(radians) >= 0 && turned.xLabelY + tick.label.length * 7 * Math.sin(radians) <= turned.layout.height)).toBe(true);
   });
+
+  it.each([30, 45, 60, 90] as const)('never shifts the lanes at %s° because the 80-unit lane column exceeds the longest overhang', (angle) => {
+    const model = timelineModel({
+      timeZone: 'Asia/Tokyo',
+      lanes: [{ name: 'a', spans: [{ start: Date.UTC(2026, 11, 17, 15), end: Date.UTC(2026, 11, 17, 15) + 3 * 86_400_000 }] }],
+      xLabelAngle: angle,
+    });
+    expect(Math.min(...model.lanes.flatMap((lane) => lane.spans.map((span) => span.x)))).toBeCloseTo(80, 5);
+  });
 });

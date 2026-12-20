@@ -8,14 +8,14 @@ type Props = {
   readonly angle: number;
 };
 
-/** A time label under the x axis; a turned one hangs down-left from its tick. */
+/** A time label under the x axis; a turned one (end-anchored by angledTimeAxis) hangs down-left from its tick. */
 export const XTickLabel = ({ x, y, label, anchor, angle }: Props): React.JSX.Element =>
   angle === 0 ? (
     <text x={x} y={y} textAnchor={anchor} className={styles.tickText}>
       {label}
     </text>
   ) : (
-    <text x={x} y={y} textAnchor="end" dominantBaseline="middle" transform={`rotate(-${angle} ${x} ${y})`} className={styles.tickText}>
+    <text x={x} y={y} textAnchor={anchor} dominantBaseline="middle" transform={`rotate(-${angle} ${x} ${y})`} className={styles.tickText}>
       {label}
     </text>
   );
