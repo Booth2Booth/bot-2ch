@@ -160,6 +160,7 @@
 - 登録の body: `{ client_name: 'bot-2ch-memory', redirect_uris: [redirectURI], grant_types: ['authorization_code','refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }`
 - authorize と token の両方に `resource=<portalURL>` を付ける（spike で確かめた）
 - `renew(rejected)` と `current()` の refresh は、**送る直前にファイルを読み直す**。読み直した `accessToken` が `rejected`（または期限の近い古いもの）と違えば、refresh せずそれを返す。refresh が `rejected` なら `notLoggedIn`。network エラーも `notLoggedIn` にはせず、今の token を返す（呼び出し側の 401 で分かる）
+- **書く前にもう一度読む**: refresh の応答を保存する直前にファイルを読み直し、refresh を送る前に読んだ `accessToken` と違えば（別のプロセスの refresh や、user の logout / login が先に書いた）、自分の結果は捨ててファイルの方を使う。refresh のあいだに user がログインし直しても、新しいログインを古い token で上書きしないため（Task 1 の report の concern 2）。テスト: `it('drops its refresh when the file changed while refreshing')` — fake の token endpoint が応答を返す前にファイルを別の login の record に書き換える → ファイルはその record のまま、戻り値もその token
 
 - [ ] **Step 1: 失敗するテストを書く**（`oauth-flow.test.ts`、fake fetch で）
   - `discover`: `resource_metadata` のある 401 → metadata の URL を取りに行く。無い 401 → `https://portal.example.com/.well-known/oauth-protected-resource/mcp`。S256 が無い metadata → `discovery`
