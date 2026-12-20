@@ -171,6 +171,8 @@ export interface ThreadService {
 
 export type CreatePostInput = NewPostInput & { readonly threadID: ThreadID };
 
+export type ChunkView = 'source' | 'plain';
+
 export type ReadPostChunkInput = {
   readonly threadID: ThreadID;
   readonly no: PostNo;
@@ -193,7 +195,8 @@ export interface PostService {
   create(principal: Principal, input: CreatePostInput): ResultAsync<WriteOutcome<Post>, PostWriteError>;
   /** One post, e.g. the `>>N` popup. */
   get(threadID: ThreadID, no: PostNo): ResultAsync<Post, ThreadNotFoundError | PostNotFoundError | StorageUnavailableError>;
-  readChunk(input: ReadPostChunkInput): ResultAsync<PostChunk, ThreadNotFoundError | PostNotFoundError | ValidationError | StorageUnavailableError>;
+  /** `source` (REST) slices the original markdown, keeping a ui fence whole; `plain` (MCP) slices its plain text. */
+  readChunk(input: ReadPostChunkInput, view?: ChunkView): ResultAsync<PostChunk, ThreadNotFoundError | PostNotFoundError | ValidationError | StorageUnavailableError>;
 }
 
 // --- search: search / GET /api/search ---

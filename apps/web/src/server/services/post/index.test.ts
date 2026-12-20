@@ -34,14 +34,45 @@ const input = (fields: Partial<Parameters<ReturnType<typeof createPostService>['
 
 // The fake row says 'hello' (5 characters); the answer takes the text from the request and the count from the row.
 const createdPost = (n: number, text: string) => ({ kind: 'created', value: visibleRecordAsPost(n, text, 5) });
-const visibleRecordAsPost = (n: number, text: string, chars = Array.from(text).length) => ({
+const visibleRecordAsPost = (n: number, text: string, chars = Array.from(text).length, textChars = chars) => ({
   threadID: THREAD_ID,
   no: n,
   createdAt: NOW,
-  state: { kind: 'visible', author: { name: 'a', trip: null }, body: { kind: 'full', markdown: text, chars }, attachments: [], replyTo: [] },
+  state: { kind: 'visible', author: { name: 'a', trip: null }, body: { kind: 'full', markdown: text, chars, textChars }, attachments: [], replyTo: [] },
 });
 
+const FENCE = '```ui\n{"root":"t","elements":{"t":{"type":"Stat","props":{"label":"A","value":1}}}}\n```';
+const FENCE_CHARS = Array.from(FENCE).length;
+const FENCE_PLAIN = '[ui: Stat A: 1]';
+
 describe('post.create', () => {
+  it('refuses a broken ui fence without writing to R2 or D1', async () => {
+    const { service, deps } = setup();
+
+    const result = await service.create(ALICE, input({ body: '```ui\n{"root":\n```' }));
+
+    expect(result._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
+    expect(deps.bodies.put).not.toHaveBeenCalled();
+    expect(deps.posts.append).not.toHaveBeenCalled();
+  });
+
+  it('reports a body over the limit before looking at its fences', async () => {
+    const { service } = setup(undefined, 3);
+
+    expect(await service.create(ALICE, input({ body: '```ui\n{\n```' }))).toEqual(err(new BodyTooLargeError(11, 3)));
+  });
+
+  it('stores the plain text length and search text of a post with a ui fence', async () => {
+    const { service, deps } = setup();
+
+    await service.create(ALICE, input({ body: `a\n${FENCE}` }));
+
+    expect(deps.posts.append).toHaveBeenCalledWith(
+      THREAD_ID,
+      expect.objectContaining({ bodyChars: FENCE_CHARS + 2, textChars: 2 + FENCE_PLAIN.length, searchText: `a\n${FENCE_PLAIN}`, excerpt: `a\n${FENCE_PLAIN}` }),
+    );
+  });
+
   it('numbers the post with its content and answers it with the whole body', async () => {
     const { service, deps } = setup();
 
@@ -52,6 +83,8 @@ describe('post.create', () => {
       author: { name: '名無し', trip: null },
       body: { kind: 'inline', text: 'hi >>1' },
       bodyChars: 6,
+      textChars: 6,
+      searchText: null,
       excerpt: 'hi >>1',
       replyTo: [1],
       mentions: [],
@@ -287,7 +320,7 @@ describe('post.create', () => {
     const { service, deps } = setup();
     const record: PostRecord = {
       ...visibleRecord(4),
-      state: { ...(visibleRecord(4).state as Extract<PostRecord['state'], { kind: 'visible' }>), body: { kind: 'r2', key: 'bodies/z' }, bodyChars: 7 },
+      state: { ...(visibleRecord(4).state as Extract<PostRecord['state'], { kind: 'visible' }>), body: { kind: 'r2', key: 'bodies/z' }, bodyChars: 7, textChars: 7 },
     };
     deps.posts.findByKey.mockReturnValue(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(4) } }));
     deps.posts.require.mockReturnValue(okAsync(record));
@@ -355,8 +388,60 @@ describe('post.readChunk', () => {
   });
 });
 
+describe('post.readChunk views', () => {
+  const body = `ab\n${FENCE}\ncd`;
+  const read = async (view: 'source' | 'plain' | undefined, length: number) => {
+    const { service, deps } = setup();
+    deps.posts.require.mockReturnValue(okAsync(visibleRecord(1, body)));
+    return (await (view === undefined ? service.readChunk({ threadID: THREAD_ID, no: no(1), length }) : service.readChunk({ threadID: THREAD_ID, no: no(1), length }, view)))._unsafeUnwrap();
+  };
+
+  it('reads the original text by default and stretches the end out of a fence', async () => {
+    const chunk = await read(undefined, 10);
+
+    expect(chunk.text).toBe(`ab\n${FENCE}`);
+    expect(chunk.totalChars).toBe(Array.from(body).length);
+    expect(chunk.nextOffset).toBe(3 + FENCE_CHARS);
+  });
+
+  it('reads the plain text for the plain view and cuts it at the offset as given', async () => {
+    const chunk = await read('plain', 10);
+
+    expect(chunk.text).toBe(`ab\n${FENCE_PLAIN.slice(0, 7)}`);
+    expect(chunk.totalChars).toBe(Array.from(`ab\n${FENCE_PLAIN}\ncd`).length);
+    expect(chunk.nextOffset).toBe(10);
+  });
+});
+
 describe('chunkOf', () => {
   const base = { threadID: THREAD_ID, no: 1 as PostNo };
+
+  const fenced = `ab\n${FENCE}\ncd`;
+  const fenceStart = 3;
+  const fenceEnd = fenceStart + FENCE_CHARS;
+
+  it.each([
+    ['inside the fence', fenceStart + 5, fenceEnd],
+    ['just after the fence start', fenceStart + 1, fenceEnd],
+    ['just before the fence end', fenceEnd - 1, fenceEnd],
+  ])('moves an end %s to the fence end', (_name, end, expected) => {
+    expect(chunkOf({ ...base, length: end }, fenced, 'source').map((chunk) => chunk.nextOffset)).toEqual(ok(expected));
+  });
+
+  it.each([
+    ['at the fence start', fenceStart],
+    ['at the fence end', fenceEnd],
+  ])('leaves an end %s where it is', (_name, end) => {
+    expect(chunkOf({ ...base, length: end }, fenced, 'source').map((chunk) => chunk.nextOffset)).toEqual(ok(end));
+  });
+
+  it('ends the chunk at the text end when the fence runs to it', () => {
+    expect(chunkOf({ ...base, length: 5 }, FENCE, 'source')).toEqual(ok({ ...base, text: FENCE, offset: 0, totalChars: FENCE_CHARS, nextOffset: null }));
+  });
+
+  it('slices the plain text of the post for the plain view', () => {
+    expect(chunkOf({ ...base, offset: 1, length: 4 }, `a\n${FENCE}`, 'plain')).toEqual(ok({ ...base, text: '\n[ui', offset: 1, totalChars: 2 + FENCE_PLAIN.length, nextOffset: 5 }));
+  });
 
   it.each([
     [{}, 'a😀bc', { text: 'a😀bc', offset: 0, totalChars: 4, nextOffset: null }],
@@ -365,16 +450,16 @@ describe('chunkOf', () => {
     [{ offset: 4 }, 'a😀bc', { text: '', offset: 4, totalChars: 4, nextOffset: null }],
     [{ offset: 2, length: 5 }, 'a😀bc', { text: 'bc', offset: 2, totalChars: 4, nextOffset: null }],
   ])('%j of %s', (window, text, chunk) => {
-    expect(chunkOf({ ...base, ...window }, text)).toEqual(ok({ ...base, ...chunk }));
+    expect(chunkOf({ ...base, ...window }, text, 'source')).toEqual(ok({ ...base, ...chunk }));
   });
 
   it('reads DEFAULT_READ_MAX_CHARS by default', () => {
     const text = 'x'.repeat(DEFAULT_READ_MAX_CHARS + 1);
 
-    expect(chunkOf(base, text).map((chunk) => [chunk.text.length, chunk.nextOffset])).toEqual(ok([DEFAULT_READ_MAX_CHARS, DEFAULT_READ_MAX_CHARS]));
+    expect(chunkOf(base, text, 'source').map((chunk) => [chunk.text.length, chunk.nextOffset])).toEqual(ok([DEFAULT_READ_MAX_CHARS, DEFAULT_READ_MAX_CHARS]));
   });
 
   it('refuses an offset past the end', () => {
-    expect(chunkOf({ ...base, offset: 5 }, 'abcd')).toEqual(err(new ValidationError([{ path: 'offset', message: 'offset is past the end (4 characters)' }])));
+    expect(chunkOf({ ...base, offset: 5 }, 'abcd', 'source')).toEqual(err(new ValidationError([{ path: 'offset', message: 'offset is past the end (4 characters)' }])));
   });
 });

@@ -24,25 +24,25 @@ const failedStale: ReadMoreEvent = { kind: 'chunkFailed', offset: 0 };
 
 describe('initialReadMore', () => {
   it('shows a full body within the cap at once', () => {
-    expect(initialReadMore({ kind: 'full', markdown: 'hi', chars: 2 })).toEqual({ kind: 'complete', text: 'hi', focus: 'none' });
+    expect(initialReadMore({ kind: 'full', markdown: 'hi', chars: 2, textChars: 2 })).toEqual({ kind: 'complete', text: 'hi', focus: 'none' });
     const atCap = 'a'.repeat(MAX_RENDER_CHARS);
-    expect(initialReadMore({ kind: 'full', markdown: atCap, chars: MAX_RENDER_CHARS })).toEqual({ kind: 'complete', text: atCap, focus: 'none' });
+    expect(initialReadMore({ kind: 'full', markdown: atCap, chars: MAX_RENDER_CHARS, textChars: MAX_RENDER_CHARS })).toEqual({ kind: 'complete', text: atCap, focus: 'none' });
   });
 
   it('keeps the rest of a full body over the cap locally', () => {
-    expect(initialReadMore({ kind: 'full', markdown: long, chars: long.length })).toEqual({ kind: 'collapsed', rest: { kind: 'local', markdown: long } });
+    expect(initialReadMore({ kind: 'full', markdown: long, chars: long.length, textChars: long.length })).toEqual({ kind: 'collapsed', rest: { kind: 'local', markdown: long } });
   });
 
   it('pulls a truncated body from the server', () => {
-    expect(initialReadMore({ kind: 'truncated', excerpt: 'ex', chars: 50_000 })).toEqual({ kind: 'collapsed', rest: { kind: 'remote' } });
+    expect(initialReadMore({ kind: 'truncated', excerpt: 'ex', chars: 50_000, textChars: 50_000 })).toEqual({ kind: 'collapsed', rest: { kind: 'remote' } });
   });
 });
 
 describe('previewOf', () => {
   it('is the whole markdown within the cap, the first MAX_RENDER_CHARS over it, or the excerpt', () => {
-    expect(previewOf({ kind: 'full', markdown: 'hi', chars: 2 })).toBe('hi');
-    expect(previewOf({ kind: 'full', markdown: long, chars: long.length })).toBe(long.slice(0, MAX_RENDER_CHARS));
-    expect(previewOf({ kind: 'truncated', excerpt: 'ex', chars: 50_000 })).toBe('ex');
+    expect(previewOf({ kind: 'full', markdown: 'hi', chars: 2, textChars: 2 })).toBe('hi');
+    expect(previewOf({ kind: 'full', markdown: long, chars: long.length, textChars: long.length })).toBe(long.slice(0, MAX_RENDER_CHARS));
+    expect(previewOf({ kind: 'truncated', excerpt: 'ex', chars: 50_000, textChars: 50_000 })).toBe('ex');
   });
 });
 

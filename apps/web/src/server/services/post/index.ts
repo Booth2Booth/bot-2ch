@@ -2,13 +2,15 @@ import { PostNotFoundError, ThreadNotFoundError, ValidationError } from '@bot-2c
 import { DEFAULT_READ_MAX_CHARS } from '@bot-2ch/domain/limits';
 import type { Post, PostNo, Principal, ThreadID, WriteOutcome } from '@bot-2ch/domain/model';
 import { decidePost, fromThread } from '@bot-2ch/domain/thread-lifecycle';
+import { snapOutOfFence } from '@bot-2ch/domain/ui-spec/fences';
+import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
 import type { PostDecision } from '@bot-2ch/domain/thread-lifecycle';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import type { Result, ResultAsync } from 'neverthrow';
 import type { AppendOutcome, PostRecord, StoredBody } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
-import type { PostChunk, PostService, PostWriteError, ReadPostChunkInput } from '../types';
+import type { ChunkView, PostChunk, PostService, PostWriteError, ReadPostChunkInput } from '../types';
 import { loadText, prepareContent, stageBody, toNewPost } from './content';
 import type { PreparedContent } from './content';
 import { checkAttachments, created, duplicate, lookupKey, mayBeOwnResend, notAgain, readWholePost, rejectAttachments, settleBody } from './writer';
@@ -99,12 +101,13 @@ type VisibleRecord = PostRecord & { readonly state: Extract<PostRecord['state'],
 const requireVisibleState = (record: PostRecord): Result<VisibleRecord, PostNotFoundError> =>
   record.state.kind === 'visible' ? ok({ ...record, state: record.state }) : err(new PostNotFoundError(record.threadID, record.no));
 
-/** Code-point slice [offset, offset + length) of the whole body. */
-export const chunkOf = (input: ReadPostChunkInput, text: string): Result<PostChunk, ValidationError> => {
+/** Code-point slice [offset, offset + length) of the body; the end moves out of a ui fence (the plain text has none, so only `source` is affected). */
+export const chunkOf = (input: ReadPostChunkInput, markdown: string, view: ChunkView): Result<PostChunk, ValidationError> => {
+  const text = view === 'plain' ? toPlainText(markdown) : markdown;
   const chars = Array.from(text);
   const offset = input.offset ?? 0;
   if (offset > chars.length) return err(new ValidationError([{ path: 'offset', message: `offset is past the end (${chars.length} characters)` }]));
-  const end = Math.min(chars.length, offset + (input.length ?? DEFAULT_READ_MAX_CHARS));
+  const end = snapOutOfFence(text, Math.min(chars.length, offset + (input.length ?? DEFAULT_READ_MAX_CHARS)), 'after');
   return ok({ threadID: input.threadID, no: input.no, text: chars.slice(offset, end).join(''), offset, totalChars: chars.length, nextOffset: end < chars.length ? end : null });
 };
 
@@ -115,9 +118,9 @@ export const createPostService = (deps: PostServiceDeps): PostService => ({
       .andThen(() => prepareContent(input, deps.maxBodyBytes, deps.hmac))
       .andThen((content) => appendPost(deps, principal, input.threadID, content)),
   get: (threadID, no) => requireVisible(deps, threadID, no).andThen((record) => readWholePost(deps, record.threadID, record.no)),
-  readChunk: (input) =>
+  readChunk: (input, view = 'source') =>
     requireVisible(deps, input.threadID, input.no)
       .andThen(requireVisibleState)
       .andThen((record) => loadText(record.state.body, deps.bodies))
-      .andThen((text) => chunkOf(input, text)),
+      .andThen((text) => chunkOf(input, text, view)),
 });

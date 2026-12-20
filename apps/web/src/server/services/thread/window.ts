@@ -64,9 +64,9 @@ export const planRead = (window: PostWindow, order: SortOrder, requested: number
   }
 };
 
-/** Which posts come back whole: each body of at most `maxChars` (the contract's per-post reading of max_chars). */
+/** Which posts come back whole: each body whose plain text is at most `maxChars` (the contract's per-post reading of max_chars). */
 export const planBodies = (records: readonly PostRecord[], maxChars: number): ReadonlySet<PostNo> =>
-  new Set(records.flatMap((record) => (record.state.kind === 'visible' && record.state.bodyChars <= maxChars ? [record.no] : [])));
+  new Set(records.flatMap((record) => (record.state.kind === 'visible' && record.state.textChars <= maxChars ? [record.no] : [])));
 
 const ascendingNos = (records: readonly PostRecord[]): readonly PostNo[] => records.map((record) => record.no).toSorted((a, b) => a - b);
 

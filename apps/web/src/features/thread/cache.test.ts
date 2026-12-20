@@ -231,8 +231,8 @@ describe('replacePost', () => {
 describe('highlightAllowances', () => {
   const CODE = `\`\`\`ts\n${'x'.repeat(MAX_POST_CHARS)}\n\`\`\``;
   const withBody = (no: number, body: Extract<Post['state'], { kind: 'visible' }>['body']): Post => ({ ...visiblePost, no: no as PostNo, state: { ...visiblePost.state, body } as Post['state'] });
-  const full = (no: number): Post => withBody(no, { kind: 'full', markdown: CODE, chars: CODE.length });
-  const truncated = (no: number): Post => withBody(no, { kind: 'truncated', excerpt: CODE, chars: 30_000 });
+  const full = (no: number): Post => withBody(no, { kind: 'full', markdown: CODE, chars: CODE.length, textChars: CODE.length });
+  const truncated = (no: number): Post => withBody(no, { kind: 'truncated', excerpt: CODE, chars: 30_000, textChars: 30_000 });
   const deleted = (no: number): Post => ({ ...deletedPost, no: no as PostNo });
   const pageOf = (...posts: Post[]): ThreadPosts => ({ thread, posts, nextAfterNo: null, nextBeforeNo: null });
 

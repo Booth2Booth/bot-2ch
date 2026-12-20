@@ -13,8 +13,10 @@ import { attachmentColumnsOf, toAttachmentRecord } from './rows';
 
 type Statement = D1PreparedStatement;
 
-const insertPostSQL = (noExpr: string) => `INSERT INTO posts (thread_id, no, seq, author_name, author_trip, principal, idempotency_key, body_inline, body_r2_key, body_chars, excerpt, created_at)
-  SELECT id, ${noExpr}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM posts), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
+const insertPostSQL = (
+  noExpr: string,
+) => `INSERT INTO posts (thread_id, no, seq, author_name, author_trip, principal, idempotency_key, body_inline, body_r2_key, body_chars, excerpt, created_at, text_chars, search_text)
+  SELECT id, ${noExpr}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM posts), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12
   FROM threads WHERE id = ?1 AND changes() = 1 RETURNING no`;
 
 const bodyColumns = (body: StoredBody): readonly [string | null, string | null] => {
@@ -31,7 +33,21 @@ const bodyColumns = (body: StoredBody): readonly [string | null, string | null] 
 };
 
 const insertPost = (d1: D1Database, threadID: ThreadID, post: NewPost, noExpr: string): Statement =>
-  d1.prepare(insertPostSQL(noExpr)).bind(threadID, post.author.name, post.author.trip, post.principal, post.idempotencyKey ?? null, ...bodyColumns(post.body), post.bodyChars, post.excerpt, post.now);
+  d1
+    .prepare(insertPostSQL(noExpr))
+    .bind(
+      threadID,
+      post.author.name,
+      post.author.trip,
+      post.principal,
+      post.idempotencyKey ?? null,
+      ...bodyColumns(post.body),
+      post.bodyChars,
+      post.excerpt,
+      post.now,
+      post.textChars,
+      post.searchText,
+    );
 
 /** Rows a follow-up statement is expected to write; the next one is gated on it through changes(). */
 type FollowUp = { readonly statement: Statement; readonly writes: number };
@@ -158,13 +174,14 @@ type PostRow = {
   readonly body_inline: string | null;
   readonly body_r2_key: string | null;
   readonly body_chars: number;
+  readonly text_chars: number;
   readonly excerpt: string;
   readonly created_at: number;
   readonly deleted_at: number | null;
   readonly deleted_reason: string | null;
 };
 
-const POST_COLUMNS = 'thread_id, no, author_name, author_trip, body_inline, body_r2_key, body_chars, excerpt, created_at, deleted_at, deleted_reason';
+const POST_COLUMNS = 'thread_id, no, author_name, author_trip, body_inline, body_r2_key, body_chars, text_chars, excerpt, created_at, deleted_at, deleted_reason';
 
 const storedBody = (row: PostRow): StoredBody => (row.body_r2_key === null ? { kind: 'inline', text: row.body_inline ?? '' } : { kind: 'r2', key: row.body_r2_key });
 
@@ -179,6 +196,7 @@ const toPostRecord = (row: PostRow, attachments: readonly AttachmentRecord[], re
       author,
       body: storedBody(row),
       bodyChars: row.body_chars,
+      textChars: row.text_chars,
       excerpt: row.excerpt,
       attachments: attachments.flatMap((record) => (record.attachment === undefined ? [] : [record.attachment])),
       replyTo,

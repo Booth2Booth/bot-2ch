@@ -7,7 +7,7 @@ import { authorDisplay, toWireAttachment, toWireBoard, toWireChunk, toWireHit, t
 const truncatedPost: Post = {
   ...visiblePost,
   no: no(3),
-  state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'truncated', excerpt: 'long…', chars: 90_000 }, attachments: [], replyTo: [] },
+  state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'truncated', excerpt: 'long…', chars: 90_000, textChars: 90_000 }, attachments: [], replyTo: [] },
 };
 
 describe('authorDisplay', () => {

@@ -21,6 +21,8 @@ const newPost = (text: string, now: number): NewPost => ({
   author: { name: '名無し', trip: null },
   body: { kind: 'inline', text },
   bodyChars: text.length,
+  textChars: text.length,
+  searchText: null,
   excerpt: text,
   replyTo: [],
   mentions: [],

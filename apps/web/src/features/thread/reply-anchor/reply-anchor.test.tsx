@@ -122,7 +122,10 @@ describe('ReplyAnchor preview', () => {
   it('highlights at most MAX_PREVIEW_CHARS of the previewed post', async () => {
     const block = `\`\`\`ts\n${`${'x'.repeat(99)}\n`.repeat(MAX_PREVIEW_CHARS / 100 - 1)}\`\`\``;
     const markdown = `${block}\n\n${block}`;
-    renderAnchor({ ...visiblePost, state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown, chars: markdown.length }, attachments: [], replyTo: [] } });
+    renderAnchor({
+      ...visiblePost,
+      state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown, chars: markdown.length, textChars: markdown.length }, attachments: [], replyTo: [] },
+    });
     fireEvent.click(screen.getByRole('button', { name: '>>5' }));
     const dialog = await screen.findByRole('dialog');
     expect([...dialog.querySelectorAll('pre code')].map((code) => code.querySelector('span') !== null)).toEqual([true, false]);

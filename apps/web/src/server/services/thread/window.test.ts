@@ -45,6 +45,10 @@ describe('planBodies', () => {
     expect([...planBodies([visibleRecord(1, '😀😀')], 1)]).toEqual([]);
   });
 
+  it('measures the plain text, not the source', () => {
+    expect([...planBodies([visibleRecord(1, 'aaaaaaaaaa', undefined, 2), visibleRecord(2, 'bb', undefined, 10)], 5)]).toEqual([1]);
+  });
+
   it('skips deleted posts', () => {
     expect([...planBodies([deleted(1), visibleRecord(2, 'ab')], 2)]).toEqual([2]);
   });

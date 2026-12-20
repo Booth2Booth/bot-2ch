@@ -25,7 +25,7 @@ export const visiblePost: Post = {
   state: {
     kind: 'visible',
     author: { name: '名無し', trip: 'AbCdEfGhIj' as Trip },
-    body: { kind: 'full', markdown: 'hello >>2', chars: 9 },
+    body: { kind: 'full', markdown: 'hello >>2', chars: 9, textChars: 9 },
     attachments: [imageAttachment],
     replyTo: [no(2)],
   },

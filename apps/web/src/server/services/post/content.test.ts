@@ -2,6 +2,7 @@ import { BodyTooLargeError, StorageUnavailableError, ValidationError } from '@bo
 import { EXCERPT_CHARS, INLINE_BODY_MAX_BYTES } from '@bot-2ch/domain/limits';
 import type { AttachmentID, IdempotencyKey, Principal, Trip } from '@bot-2ch/domain/model';
 import { formatTrip } from '@bot-2ch/domain/trip';
+import { textCharsOf, toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { BodyStore } from '../../repositories/ports';
@@ -9,6 +10,8 @@ import { bodyKey, charCount, createTripHMAC, loadText, prepareContent, stageBody
 import type { PreparedContent } from './content';
 
 const hmac = async () => new Uint8Array(32).fill(7);
+const FENCE = '```ui\n{"root":"t","elements":{"t":{"type":"Stat","props":{"label":"A","value":1}}}}\n```';
+const FENCE_PLAIN = '[ui: Stat A: 1]';
 const A1 = '01JFZ8Y3X5K7M9N0P1Q2R3S4A1' as AttachmentID;
 
 const bodies = (overrides: Partial<BodyStore> = {}): BodyStore => ({
@@ -32,6 +35,8 @@ describe('prepareContent', () => {
         text: '😀 >>2 and >>1',
         placement: 'inline',
         bodyChars: 13,
+        textChars: 13,
+        searchText: null,
         excerpt: '😀 >>2 and >>1',
         replyTo: [1, 2],
         mentions: [],
@@ -65,6 +70,71 @@ describe('prepareContent', () => {
     expect(await prepareContent({ author: '', body: 'abcd', attachmentIDs: [] }, 3, hmac)).toEqual(err(new BodyTooLargeError(4, 3)));
   });
 
+  it('rejects a broken ui fence with the path of the fence', async () => {
+    const result = await prepareContent({ author: 'a', body: 'x\n```ui\n{"root":\n```', attachmentIDs: [] }, 1000, hmac);
+
+    const error = result._unsafeUnwrapErr();
+    expect(error).toBeInstanceOf(ValidationError);
+    expect(error instanceof ValidationError ? error.issues[0]?.path : undefined).toMatch(/^body\.ui\[0\]/);
+  });
+
+  it('checks the size before the fences and the fences before the author', async () => {
+    const broken = '```ui\n{\n```';
+    const tooLarge = (await prepareContent({ author: '#x', body: broken, attachmentIDs: [] }, 3, hmac))._unsafeUnwrapErr();
+    const fenceError = (await prepareContent({ author: '#x', body: broken, attachmentIDs: [] }, 1000, hmac))._unsafeUnwrapErr();
+
+    expect(tooLarge).toBeInstanceOf(BodyTooLargeError);
+    expect(fenceError instanceof ValidationError ? fenceError.issues[0]?.path : undefined).toMatch(/^body\.ui\[0\]/);
+  });
+
+  describe('with a ui fence', () => {
+    const body = `${FENCE}\n>>1 @◆abcdefghij`;
+    const prepare = (text: string = body) => prepareContent({ author: 'a', body: text, attachmentIDs: [] }, 100_000, hmac);
+
+    it('puts the summary, not the JSON, in the excerpt and counts the plain text', async () => {
+      const content = (await prepare())._unsafeUnwrap();
+
+      expect(content.excerpt).toBe(`[ui: Stat A: 1]\n>>1 @◆abcdefghij`);
+      expect(content.excerpt).not.toContain('elements');
+      expect(content.textChars).toBe(textCharsOf(body));
+      expect(content.bodyChars).toBe(charCount(body));
+      expect(content.text).toBe(body);
+      expect(content.searchText).toBe(toPlainText(body));
+    });
+
+    it('reads replies and mentions from the plain text, not from inside the fence JSON', async () => {
+      const inside = FENCE.replace('"value":1', '"value":1,"unit":"","note":">>1 @◆abcdefghij"');
+      const content = (await prepare(inside))._unsafeUnwrap();
+
+      expect(content.replyTo).toEqual([]);
+      expect(content.mentions).toEqual([]);
+      expect((await prepare())._unsafeUnwrap().replyTo).toEqual([1]);
+      expect((await prepare())._unsafeUnwrap().mentions).toEqual(['abcdefghij']);
+    });
+
+    it('cuts the search text at 8192 code points, not UTF-16 units', async () => {
+      const content = (await prepare(`${FENCE}\n${'😀'.repeat(9000)}`))._unsafeUnwrap();
+
+      expect(Array.from(content.searchText ?? '')).toHaveLength(8192);
+      expect(content.searchText?.startsWith(FENCE_PLAIN)).toBe(true);
+    });
+
+    it('keeps a search text of exactly 8192 code points whole', async () => {
+      const filler = '😀'.repeat(8192 - FENCE_PLAIN.length - 1);
+      const content = (await prepare(`${FENCE}\n${filler}`))._unsafeUnwrap();
+
+      expect(Array.from(content.searchText ?? '')).toHaveLength(8192);
+      expect(content.searchText).toBe(`${FENCE_PLAIN}\n${filler}`);
+    });
+  });
+
+  it('leaves the search text out for a body without a ui fence', async () => {
+    const content = (await prepareContent({ author: 'a', body: '```ts\nconst a = 1\n```', attachmentIDs: [] }, 1000, hmac))._unsafeUnwrap();
+
+    expect(content.searchText).toBeNull();
+    expect(content.textChars).toBe(content.bodyChars);
+  });
+
   it('rejects an empty author name', async () => {
     expect((await prepareContent({ author: '#x', body: 'b', attachmentIDs: [] }, 10, hmac))._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
   });
@@ -75,6 +145,8 @@ const content = (placement: 'inline' | 'r2', extra: Partial<PreparedContent> = {
   text: 'long text',
   placement,
   bodyChars: 9,
+  textChars: 7,
+  searchText: 'searchable',
   excerpt: 'long',
   replyTo: [],
   mentions: [],
@@ -111,6 +183,8 @@ describe('toNewPost', () => {
       author: { name: 'a', trip: null },
       body: { kind: 'inline', text: 'x' },
       bodyChars: 9,
+      textChars: 7,
+      searchText: 'searchable',
       excerpt: 'long',
       replyTo: [],
       mentions: ['AbCdEfGhIj'],

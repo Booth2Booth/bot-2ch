@@ -67,7 +67,9 @@ export const readWholePost = (deps: WriteDeps, threadID: ThreadID, no: PostNo, t
     .require(threadID, no)
     .mapErr((cause) => (cause instanceof StorageUnavailableError ? cause : new StorageUnavailableError({ cause })))
     .andThen((record) =>
-      toPost(record, (state) => (text === undefined ? loadText(state.body, deps.bodies) : okAsync(text)).map((markdown): PostBody => ({ kind: 'full', markdown, chars: state.bodyChars }))),
+      toPost(record, (state) =>
+        (text === undefined ? loadText(state.body, deps.bodies) : okAsync(text)).map((markdown): PostBody => ({ kind: 'full', markdown, chars: state.bodyChars, textChars: state.textChars })),
+      ),
     );
 
 /** Drives body-object.ts for a staged body: a committed one stays, a failed one is deleted after the response. */

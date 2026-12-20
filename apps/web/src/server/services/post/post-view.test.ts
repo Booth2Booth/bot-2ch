@@ -11,6 +11,7 @@ const visible = {
   author: { name: 'a', trip: null },
   body: { kind: 'inline' as const, text: 'abcd' },
   bodyChars: 4,
+  textChars: 4,
   excerpt: 'ab',
   attachments: [],
   replyTo: [1 as PostNo],
@@ -20,20 +21,29 @@ const record = (state: PostRecord['state']): PostRecord => ({ threadID: 'T' as T
 
 describe('fitBody', () => {
   it.each([
-    [4, { kind: 'full', markdown: 'abcd', chars: 4 }],
-    [5, { kind: 'full', markdown: 'abcd', chars: 4 }],
-    [3, { kind: 'truncated', excerpt: 'ab', chars: 4 }],
+    [4, { kind: 'full', markdown: 'abcd', chars: 4, textChars: 4 }],
+    [5, { kind: 'full', markdown: 'abcd', chars: 4, textChars: 4 }],
+    [3, { kind: 'truncated', excerpt: 'ab', chars: 4, textChars: 4 }],
   ])('max %d → %j', (maxChars, body) => {
     expect(fitBody(visible, 'abcd', maxChars)).toEqual(body);
   });
 
   it('falls back to the excerpt when the text was not loaded', () => {
-    expect(fitBody(visible, undefined, 100)).toEqual({ kind: 'truncated', excerpt: 'ab', chars: 4 });
+    expect(fitBody(visible, undefined, 100)).toEqual({ kind: 'truncated', excerpt: 'ab', chars: 4, textChars: 4 });
+  });
+
+  it('decides by the plain text length, not the source length', () => {
+    const fenced = { ...visible, bodyChars: 30_000, textChars: 100 };
+
+    expect(fitBody(fenced, 'abcd', 20_000)).toEqual({ kind: 'full', markdown: 'abcd', chars: 30_000, textChars: 100 });
+    expect(fitBody(fenced, 'abcd', 100)).toEqual({ kind: 'full', markdown: 'abcd', chars: 30_000, textChars: 100 });
+    expect(fitBody(fenced, 'abcd', 99)).toEqual({ kind: 'truncated', excerpt: 'ab', chars: 30_000, textChars: 100 });
+    expect(fitBody({ ...visible, bodyChars: 1, textChars: 100 }, 'abcd', 50)).toEqual({ kind: 'truncated', excerpt: 'ab', chars: 1, textChars: 100 });
   });
 });
 
 describe('toPost', () => {
-  const body = { kind: 'full' as const, markdown: 'abcd', chars: 4 };
+  const body = { kind: 'full' as const, markdown: 'abcd', chars: 4, textChars: 4 };
 
   it('maps a visible record with the body read for it', async () => {
     expect(await toPost(record(visible), (state) => okAsync({ ...body, chars: state.bodyChars }))).toEqual(

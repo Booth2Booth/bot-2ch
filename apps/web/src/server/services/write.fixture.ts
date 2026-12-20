@@ -40,11 +40,11 @@ export const thread = (fields: Partial<Thread> = {}): Thread => ({
 
 export const threadRecord = (fields: Partial<Thread> = {}, purge: ThreadRecord['purge'] = 'requested'): ThreadRecord => ({ thread: thread(fields), purge });
 
-export const visibleRecord = (n: number, text = 'hello', threadID: ThreadID = THREAD_ID): PostRecord => ({
+export const visibleRecord = (n: number, text = 'hello', threadID: ThreadID = THREAD_ID, textChars = Array.from(text).length): PostRecord => ({
   threadID,
   no: no(n),
   createdAt: NOW,
-  state: { kind: 'visible', author: { name: 'a', trip: null }, body: { kind: 'inline', text }, bodyChars: Array.from(text).length, excerpt: text.slice(0, 3), attachments: [], replyTo: [] },
+  state: { kind: 'visible', author: { name: 'a', trip: null }, body: { kind: 'inline', text }, bodyChars: Array.from(text).length, textChars, excerpt: text.slice(0, 3), attachments: [], replyTo: [] },
 });
 
 export const pendingAttachment = (id: AttachmentID = A1, by: Principal = ALICE, expiresAt = NOW + 1): AttachmentRecord => ({

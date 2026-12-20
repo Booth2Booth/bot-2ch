@@ -19,6 +19,8 @@ const newPost = (fields: Partial<NewPost> = {}): NewPost => ({
   author: { name: '名無し', trip: null },
   body: { kind: 'inline', text: 'hello' },
   bodyChars: 5,
+  textChars: 5,
+  searchText: null,
   excerpt: 'hello',
   replyTo: [],
   mentions: [],

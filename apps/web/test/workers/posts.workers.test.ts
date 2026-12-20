@@ -20,6 +20,8 @@ const newPost = (fields: Partial<NewPost> = {}): NewPost => ({
   author: { name: '名無し', trip: null },
   body: { kind: 'inline', text: 'hello' },
   bodyChars: 5,
+  textChars: 5,
+  searchText: null,
   excerpt: 'hello',
   replyTo: [],
   mentions: [],
@@ -160,6 +162,34 @@ describe('append (numbering batch)', () => {
   });
 });
 
+describe('full text index of ui fences', () => {
+  const match = async (query: string) => (await env.DB.prepare('SELECT no FROM posts_fts WHERE posts_fts MATCH ?').bind(query).all<{ no: number }>()).results.map((row) => row.no);
+  const fenced = '```ui\n{"root":"t","elements":{"t":{"type":"Stat","props":{"label":"売上高","value":1}}}}\n```';
+
+  it('indexes the summary of a post with a ui fence and not the JSON keys', async () => {
+    await seedThread(THREAD);
+    await posts.append(THREAD, newPost({ body: { kind: 'inline', text: fenced }, bodyChars: 90, textChars: 15, searchText: '[ui: Stat 売上高: 1]' }));
+
+    expect(await match('売上高')).toEqual([1]);
+    expect(await match('elements')).toEqual([]);
+  });
+
+  it('still indexes the body of a post without a ui fence', async () => {
+    await seedThread(THREAD);
+    await posts.append(THREAD, newPost({ body: { kind: 'inline', text: '今日の雑談スレです' } }));
+
+    expect(await match('雑談ス')).toEqual([1]);
+  });
+
+  it('stores text_chars and search_text', async () => {
+    await seedThread(THREAD);
+    await posts.append(THREAD, newPost({ textChars: 3, searchText: 'abc' }));
+
+    expect(await env.DB.prepare('SELECT text_chars, search_text FROM posts').first()).toEqual({ text_chars: 3, search_text: 'abc' });
+    expect((await posts.require(THREAD, no(1))).map((record) => (record.state.kind === 'visible' ? record.state.textChars : undefined))).toEqual(ok(3));
+  });
+});
+
 describe('createThread', () => {
   const thread = (fields: Partial<NewPost> = {}) => ({ id: THREAD, board: SLUG, title: 'スレ', post: newPost(fields) });
 
@@ -220,7 +250,7 @@ describe('reading posts', () => {
 
   it('reads a visible post with its inline body', async () => {
     expect((await posts.require(THREAD, no(3))).map((record) => record.state)).toEqual(
-      ok({ kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'inline', text: 'three' }, bodyChars: 5, excerpt: 'hello', attachments: [], replyTo: [] }),
+      ok({ kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'inline', text: 'three' }, bodyChars: 5, textChars: 5, excerpt: 'hello', attachments: [], replyTo: [] }),
     );
   });
 

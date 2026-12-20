@@ -114,7 +114,18 @@ describe('attachment repository', () => {
     await seedThread(THREAD);
     for (const id of [A1, A2, A3]) await seedAttachment(id);
     const posts = createPostRepository(db);
-    const post = { principal: ALICE, author: { name: 'a', trip: null }, body: { kind: 'inline' as const, text: 'x' }, bodyChars: 1, excerpt: 'x', replyTo: [], mentions: [], now: NOW };
+    const post = {
+      principal: ALICE,
+      author: { name: 'a', trip: null },
+      body: { kind: 'inline' as const, text: 'x' },
+      bodyChars: 1,
+      textChars: 1,
+      searchText: null,
+      excerpt: 'x',
+      replyTo: [],
+      mentions: [],
+      now: NOW,
+    };
     await posts.append(THREAD, { ...post, attachmentIDs: [A2, A1] });
     await posts.append(THREAD, { ...post, attachmentIDs: [A3] });
 
@@ -161,6 +172,8 @@ describe('body store', () => {
       author: { name: 'a', trip: null },
       body: { kind: 'r2', key: 'bodies/used' },
       bodyChars: 1,
+      textChars: 1,
+      searchText: null,
       excerpt: 'x',
       replyTo: [],
       mentions: [],

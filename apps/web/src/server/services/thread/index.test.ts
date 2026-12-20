@@ -33,11 +33,11 @@ const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
   return { ...world, boards, updates, service };
 };
 
-const wholePost = (n: number, text: string, chars = 5, threadID = THREAD_ID) => ({
+const wholePost = (n: number, text: string, chars = 5, threadID = THREAD_ID, textChars = chars) => ({
   threadID,
   no: n,
   createdAt: NOW,
-  state: { kind: 'visible', author: { name: 'a', trip: null }, body: { kind: 'full', markdown: text, chars }, attachments: [], replyTo: [] },
+  state: { kind: 'visible', author: { name: 'a', trip: null }, body: { kind: 'full', markdown: text, chars, textChars }, attachments: [], replyTo: [] },
 });
 
 describe('thread.list', () => {
@@ -127,6 +127,8 @@ describe('thread.create', () => {
         author: { name: 'a', trip: null },
         body: { kind: 'inline', text: 'first' },
         bodyChars: 5,
+        textChars: 5,
+        searchText: null,
         excerpt: 'first',
         replyTo: [],
         mentions: [],
@@ -136,6 +138,16 @@ describe('thread.create', () => {
       },
     });
     expect(deps.posts.require).toHaveBeenCalledWith('ID1', 1);
+  });
+
+  it('refuses a broken ui fence in the first post and writes nothing', async () => {
+    const { service, deps } = setup();
+
+    const result = await service.create(ALICE, input({ body: '```ui\n{\n```' }));
+
+    expect(result._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
+    expect(deps.bodies.put).not.toHaveBeenCalled();
+    expect(deps.posts.createThread).not.toHaveBeenCalled();
   });
 
   it('answers a resend with the thread whose post 1 holds the key', async () => {
@@ -277,7 +289,7 @@ describe('thread.create', () => {
 describe('thread.read', () => {
   const r2Record = (n: number, chars: number): PostRecord => {
     const base = visibleRecord(n);
-    return base.state.kind === 'visible' ? { ...base, state: { ...base.state, body: { kind: 'r2', key: `bodies/${n}` }, bodyChars: chars, excerpt: 'exc' } } : base;
+    return base.state.kind === 'visible' ? { ...base, state: { ...base.state, body: { kind: 'r2', key: `bodies/${n}` }, bodyChars: chars, textChars: chars, excerpt: 'exc' } } : base;
   };
 
   it('reads the window, loading only the bodies that fit max_chars', async () => {
@@ -292,8 +304,8 @@ describe('thread.read', () => {
     expect(result.map((posts) => [posts.posts.map((post) => (post.state.kind === 'visible' ? post.state.body : undefined)), posts.nextAfterNo])).toEqual(
       ok([
         [
-          { kind: 'full', markdown: 'from r2', chars: 7 },
-          { kind: 'truncated', excerpt: 'exc', chars: 11 },
+          { kind: 'full', markdown: 'from r2', chars: 7, textChars: 7 },
+          { kind: 'truncated', excerpt: 'exc', chars: 11, textChars: 11 },
         ],
         4,
       ]),

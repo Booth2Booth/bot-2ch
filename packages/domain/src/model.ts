@@ -57,8 +57,13 @@ export type Author = {
   readonly trip: Trip | null;
 };
 
-/** Body as read: whole markdown, or only the excerpt when it exceeds the caller's `max_chars`. */
-export type PostBody = { readonly kind: 'full'; readonly markdown: string; readonly chars: number } | { readonly kind: 'truncated'; readonly excerpt: string; readonly chars: number };
+/**
+ * Body as read: whole markdown, or only the excerpt when its plain text exceeds the caller's `max_chars`.
+ * `chars` counts the original markdown; `textChars` counts its plain text (a ui fence as its one-line summary).
+ */
+export type PostBody =
+  | { readonly kind: 'full'; readonly markdown: string; readonly chars: number; readonly textChars: number }
+  | { readonly kind: 'truncated'; readonly excerpt: string; readonly chars: number; readonly textChars: number };
 
 export type PostState =
   | {

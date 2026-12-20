@@ -5,6 +5,9 @@ import { parseMentions } from '@bot-2ch/domain/mention';
 import type { AttachmentID, Author, EpochMillis, IdempotencyKey, PostNo, Principal, Trip } from '@bot-2ch/domain/model';
 import { resolveAuthor } from '@bot-2ch/domain/trip';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
+import { findUIFences } from '@bot-2ch/domain/ui-spec/fences';
+import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
+import { checkUIFences } from '@bot-2ch/domain/ui-spec/validate';
 import { okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import type { BodyStore, NewPost, StoredBody } from '../../repositories/ports';
@@ -17,6 +20,10 @@ export type PreparedContent = {
   readonly placement: 'inline' | 'r2';
   /** Code points, the unit of max_chars and read_post offsets. */
   readonly bodyChars: number;
+  /** Code points of the plain text (a ui fence as its summary), the unit of max_chars on reads. */
+  readonly textChars: number;
+  /** The first SEARCH_TEXT_CHARS of the plain text when the body has a ui fence, else null. */
+  readonly searchText: string | null;
   readonly excerpt: string;
   readonly replyTo: readonly PostNo[];
   readonly mentions: readonly Trip[];
@@ -24,27 +31,37 @@ export type PreparedContent = {
   readonly idempotencyKey?: IdempotencyKey;
 };
 
+const SEARCH_TEXT_CHARS = 8192;
+
+/** Only a body with a ui fence needs its own search text; the others are indexed from the body as before. */
+const searchTextOf = (markdown: string, plain: string): string | null => (findUIFences(markdown).length === 0 ? null : Array.from(plain).slice(0, SEARCH_TEXT_CHARS).join(''));
+
 export const charCount = (text: string): number => Array.from(text).length;
 
 /** Long bodies live under bodies/{ulid}; the key is independent of the post number (design spec §5). */
 export const bodyKey = (id: string): string => `bodies/${id}`;
 
 export const prepareContent = (input: NewPostInput, maxBodyBytes: number, hmac: TripHMAC): ResultAsync<PreparedContent, ValidationError | BodyTooLargeError> =>
-  checkBody(input.body, maxBodyBytes).asyncAndThen((placement) =>
-    resolveAuthor(input.author, hmac).map(
-      (author): PreparedContent => ({
-        author,
-        text: input.body,
-        placement: placement.storage,
-        bodyChars: charCount(input.body),
-        excerpt: excerptOf(input.body),
-        replyTo: parseReplyRefs(input.body),
-        mentions: parseMentions(input.body, author.trip),
-        attachmentIDs: input.attachmentIDs,
-        ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
-      }),
-    ),
-  );
+  checkBody(input.body, maxBodyBytes)
+    .andThen((placement) => checkUIFences(input.body).map(() => placement))
+    .asyncAndThen((placement) => {
+      const plain = toPlainText(input.body);
+      return resolveAuthor(input.author, hmac).map(
+        (author): PreparedContent => ({
+          author,
+          text: input.body,
+          placement: placement.storage,
+          bodyChars: charCount(input.body),
+          textChars: charCount(plain),
+          searchText: searchTextOf(input.body, plain),
+          excerpt: excerptOf(plain),
+          replyTo: parseReplyRefs(plain),
+          mentions: parseMentions(plain, author.trip),
+          attachmentIDs: input.attachmentIDs,
+          ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+        }),
+      );
+    });
 
 /** Inline bodies stay in memory; long ones are PUT to R2 under a fresh key first. */
 export const stageBody = (content: PreparedContent, bodies: BodyStore, newID: () => string): ResultAsync<StoredBody, StorageUnavailableError> => {
@@ -58,6 +75,8 @@ export const toNewPost = (content: PreparedContent, body: StoredBody, principal:
   author: content.author,
   body,
   bodyChars: content.bodyChars,
+  textChars: content.textChars,
+  searchText: content.searchText,
   excerpt: content.excerpt,
   replyTo: content.replyTo,
   mentions: content.mentions,

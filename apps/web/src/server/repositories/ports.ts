@@ -56,6 +56,10 @@ export type NewPost = {
   readonly idempotencyKey?: IdempotencyKey;
   readonly body: StoredBody;
   readonly bodyChars: number;
+  /** Code points of the plain text of the body (a ui fence as its summary). */
+  readonly textChars: number;
+  /** The plain text indexed for search when the body has a ui fence; null falls back to the body (the posts_fts trigger). */
+  readonly searchText: string | null;
   readonly excerpt: string;
   readonly replyTo: readonly PostNo[];
   /** Distinct trips (domain `parseMentions`), written in the numbering batch. */
@@ -94,6 +98,7 @@ export type PostRecord = {
         readonly author: Author;
         readonly body: StoredBody;
         readonly bodyChars: number;
+        readonly textChars: number;
         readonly excerpt: string;
         readonly attachments: readonly Attachment[];
         readonly replyTo: readonly PostNo[];

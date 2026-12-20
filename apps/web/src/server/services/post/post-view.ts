@@ -5,9 +5,11 @@ import type { PostRecord } from '../../repositories/ports';
 
 export type VisibleState = Extract<PostRecord['state'], { kind: 'visible' }>;
 
-/** The whole text when it fits `maxChars`, else only the excerpt (design spec §8.1 read_thread). */
-export const fitBody = (state: VisibleState, text: string | undefined, maxChars: number): PostBody =>
-  text !== undefined && state.bodyChars <= maxChars ? { kind: 'full', markdown: text, chars: state.bodyChars } : { kind: 'truncated', excerpt: state.excerpt, chars: state.bodyChars };
+/** The whole text when its plain text fits `maxChars`, else only the excerpt (design spec §8.1 read_thread). */
+export const fitBody = (state: VisibleState, text: string | undefined, maxChars: number): PostBody => {
+  const sizes = { chars: state.bodyChars, textChars: state.textChars };
+  return text !== undefined && state.textChars <= maxChars ? { kind: 'full', markdown: text, ...sizes } : { kind: 'truncated', excerpt: state.excerpt, ...sizes };
+};
 
 /** A stored post as the contract's Post; the body is read only for a visible post. */
 export const toPost = <E>(record: PostRecord, bodyOf: (state: VisibleState) => ResultAsync<PostBody, E>): ResultAsync<Post, E> => {
