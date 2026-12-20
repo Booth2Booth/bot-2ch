@@ -40,6 +40,10 @@ describe('formatRange', () => {
     expect(formatRange(['2026-12-20T00:00:00+09:00', '2026-12-20T00:00:00+09:00'])).toBe('2026-12-20 00:00 +09:00');
   });
 
+  it('keeps the first spelling when spellings of one instant tie', () => {
+    expect(formatRange(['2026-12-20T09:00:00+09:00', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z'])).toBe('2026-12-20 09:00 +09:00');
+  });
+
   it('prints one time for one input', () => {
     expect(formatRange(['2026-12-20T00:00:00Z'])).toBe('2026-12-20 00:00 +00:00');
   });

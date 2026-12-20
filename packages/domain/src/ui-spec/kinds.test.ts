@@ -140,6 +140,11 @@ describe('summaries', () => {
     ).toBe('Bar「勢い」2 本, 最大 雑談 312');
   });
 
+  it('Line と Bar の example は unit を持つ', () => {
+    expect(lineKind.example.elements.chart?.props).toMatchObject({ unit: '℃' });
+    expect(barKind.example.elements.chart?.props).toMatchObject({ unit: '件' });
+  });
+
   it('Bar の最大は同値なら先の棒', () => {
     expect(
       barKind.summarize(

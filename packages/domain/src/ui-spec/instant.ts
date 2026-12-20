@@ -8,9 +8,9 @@ export const formatInstant = (iso: string): string => {
 };
 
 export const formatRange = (isos: readonly string[]): string => {
-  const sorted = isos.toSorted((a, b) => Date.parse(a) - Date.parse(b));
-  const first = sorted[0];
-  const last = sorted.at(-1);
-  if (first === undefined || last === undefined) return '';
-  return first === last ? formatInstant(first) : `${formatInstant(first)}–${formatInstant(last)}`;
+  const [head, ...rest] = isos;
+  if (head === undefined) return '';
+  const earliest = rest.reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a), head);
+  const latest = rest.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a), head);
+  return earliest === latest ? formatInstant(earliest) : `${formatInstant(earliest)}–${formatInstant(latest)}`;
 };
