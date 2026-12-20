@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import type { Place, SpoolEvent } from './events.ts';
 import { fromPromise, fromThrowable } from './result.ts';
-import { readToolEventsSince } from './transcript.ts';
+import { readToolEventsSince, type TranscriptRead } from './transcript.ts';
 import { fieldOf, sha16 } from './values.ts';
 
 const DIR_MODE = 0o700;
@@ -44,14 +44,25 @@ export const markTurnStart = async (dataDir: string, sessionID: string, transcri
   await saveOffset(dataDir, sessionID, await sizeOf(transcriptPath));
 };
 
+/** Bounds one Stop's reading, and so its time; a turn past it goes on at the next Stop. Real turns reach 22 MiB. */
+export const MAX_TURN_BYTES = 64 * 1024 * 1024;
+
+const readUpTo = async (path: string, offset: number, place: Place, budget: number): Promise<TranscriptRead> => {
+  const read = await readToolEventsSince(path, offset, place);
+  const used = read.nextOffset - offset;
+  if (used <= 0 || used >= budget) return read;
+  const rest = await readUpTo(path, read.nextOffset, place, budget - used);
+  return rest.nextOffset === 0 ? read : { events: [...read.events, ...rest.events], nextOffset: rest.nextOffset };
+};
+
 /** At Stop: the tool calls written since the cursor, which then moves past them. Without a cursor, none. */
-export const takeTurnTools = async (dataDir: string, sessionID: string, transcriptPath: string, place: Place): Promise<readonly SpoolEvent[]> => {
+export const takeTurnTools = async (dataDir: string, sessionID: string, transcriptPath: string, place: Place, maxBytes = MAX_TURN_BYTES): Promise<readonly SpoolEvent[]> => {
   const offset = await readOffset(dataDir, sessionID);
   if (offset === null) {
     await saveOffset(dataDir, sessionID, await sizeOf(transcriptPath));
     return [];
   }
-  const read = await readToolEventsSince(transcriptPath, offset, place);
+  const read = await readUpTo(transcriptPath, offset, place, maxBytes);
   await saveOffset(dataDir, sessionID, read.nextOffset);
   return read.events;
 };
