@@ -17,7 +17,7 @@ The user's request to deploy is the confirmation CLAUDE.md asks for. Deploying a
 
 ## 2. Load the deployment values
 
-Every deployment-specific value lives in `apps/web/.env.deploy.local` **in the main checkout** (the directory that holds `.git`; from a worktree, `cd "$(git rev-parse --path-format=absolute --git-common-dir)/.."`). It is gitignored, so worktrees do not have it. It holds `BOT2CH_CF_PROFILE` (the `cf` auth profile of the reference account), `BOT2CH_PRIVATE_HOSTS` (the domains `pnpm check:deployment-values` must never find in a tracked file), `CLOUDFLARE_ACCOUNT_ID`, all `BOT2CH_*` (D1 id, buckets, domains, admins, rate-limit namespaces), the smoke service token, and the Access ids.
+Every deployment-specific value lives in `apps/web/.env.deploy.local` **in the main checkout** (the directory that holds `.git`; from a worktree, `cd "$(git rev-parse --path-format=absolute --git-common-dir)/.."`). It is gitignored, so worktrees do not have it. It holds `BOT2CH_CF_PROFILE` (the `cf` auth profile of the reference account), `BOT2CH_PRIVATE_HOSTS` (the domains `pnpm check:deployment-values` must never find in a tracked file), `CLOUDFLARE_ACCOUNT_ID`, all `BOT2CH_*` (D1 id, buckets, domains, admins, rate-limit namespaces, and the byte limits `BOT2CH_MAX_ATTACHMENT_BYTES` and `BOT2CH_STORAGE_QUOTA_BYTES`; unset means 50 MiB and 50 GiB, a malformed one fails the build), the smoke service token, and the Access ids.
 
 ```sh
 cd "$(git rev-parse --path-format=absolute --git-common-dir)/../apps/web"

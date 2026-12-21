@@ -1,6 +1,10 @@
+import { parseLimits } from '@bot-2ch/domain/limits';
+import { Result, err } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 
-import { environmentForMode, LOCAL_D1_ID, readDeployment } from './deployment';
+import { environmentForMode, LOCAL_D1_ID, MalformedDeploymentValueError, readDeployment } from './deployment';
+
+const attempt = <T>(read: () => T) => Result.fromThrowable(read)();
 
 describe('readDeployment', () => {
   it('falls back to the generic names and the local D1 id when nothing is set', () => {
@@ -62,6 +66,43 @@ describe('readDeployment', () => {
       r2AccountID: 'r2-account',
       maxAttachmentBytes: '4096',
       storageQuotaBytes: '8192',
+    });
+  });
+
+  describe('the byte limits fail the build when malformed, so the Worker never falls back to the defaults', () => {
+    it('trims a limit and treats whitespace alone as unset', () => {
+      expect(readDeployment({ BOT2CH_MAX_ATTACHMENT_BYTES: ' 4096 ', BOT2CH_STORAGE_QUOTA_BYTES: '  ' })).toMatchObject({ maxAttachmentBytes: '4096', storageQuotaBytes: '53687091200' });
+    });
+
+    it.each([['abc'], ['0'], ['-1'], ['1.5'], ['012'], ['20GiB'], ['1e3'], ['9007199254740992']])('refuses %s, naming the variable and not the value', (bad) => {
+      const read = () => readDeployment({ BOT2CH_MAX_ATTACHMENT_BYTES: bad });
+
+      expect(read).toThrow(new MalformedDeploymentValueError(['BOT2CH_MAX_ATTACHMENT_BYTES']));
+      expect(read).not.toThrow(bad);
+    });
+
+    it('names every malformed limit at once', () => {
+      expect(() => readDeployment({ BOT2CH_MAX_ATTACHMENT_BYTES: 'x', BOT2CH_STORAGE_QUOTA_BYTES: 'y' })).toThrow(
+        'BOT2CH_MAX_ATTACHMENT_BYTES, BOT2CH_STORAGE_QUOTA_BYTES must be positive integers (bytes)',
+      );
+    });
+
+    it('throws a named error that carries the variable names', () => {
+      const thrown = attempt(() => readDeployment({ BOT2CH_STORAGE_QUOTA_BYTES: 'y' })).mapErr((error) => (error instanceof MalformedDeploymentValueError ? [error.name, error.names] : error));
+
+      expect(thrown).toEqual(err(['MalformedDeploymentValueError', ['BOT2CH_STORAGE_QUOTA_BYTES']]));
+    });
+
+    it('refuses a malformed quota alone', () => {
+      expect(() => readDeployment({ BOT2CH_STORAGE_QUOTA_BYTES: '50GiB' })).toThrow(new MalformedDeploymentValueError(['BOT2CH_STORAGE_QUOTA_BYTES']));
+    });
+
+    // The Worker reads the same text with parseLimits: what the build lets through, the Worker parses to the same bytes.
+    it.each([['1'], ['4096'], ['21474836480'], ['9007199254740991'], ['abc'], ['0'], ['012'], ['1e3'], ['9007199254740992'], [' 4096 '], ['  ']])('agrees with the Worker on %j', (raw) => {
+      const atRuntime = parseLimits({ MAX_ATTACHMENT_BYTES: raw, STORAGE_QUOTA_BYTES: raw }).map((limits) => [limits.maxAttachmentBytes, limits.storageQuotaBytes]);
+      const atBuild = attempt(() => readDeployment({ BOT2CH_MAX_ATTACHMENT_BYTES: raw, BOT2CH_STORAGE_QUOTA_BYTES: raw }));
+
+      expect(atBuild.map((deployment) => [Number(deployment.maxAttachmentBytes), Number(deployment.storageQuotaBytes)]).unwrapOr('refused')).toEqual(atRuntime.unwrapOr('refused'));
     });
   });
 
