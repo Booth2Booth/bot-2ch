@@ -19,6 +19,7 @@ const CORE = [
   'flush-machine.ts',
   'flush.ts',
   'identity.ts',
+  'last-flush.ts',
   'mcp.ts',
   'oauth-flow.ts',
   'oauth-store.ts',

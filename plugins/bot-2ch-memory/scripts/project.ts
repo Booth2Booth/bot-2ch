@@ -24,11 +24,11 @@ const DEFAULT_TIMEOUT_MS = 1500;
 
 const POSITIVE_INTEGER = /^[1-9][0-9]*$/;
 
-/** The git deadline: BOT2CH_MEMORY_GIT_TIMEOUT_MS when it is a positive integer, else the 1.5 s default. */
-export const gitTimeoutOf = (env: Readonly<Record<string, string | undefined>>): number => {
+/** The git deadline: BOT2CH_MEMORY_GIT_TIMEOUT_MS when it is a positive integer, else the caller's fallback (1.5 s by default). */
+export const gitTimeoutOf = (env: Readonly<Record<string, string | undefined>>, fallback: number = DEFAULT_TIMEOUT_MS): number => {
   const raw = env['BOT2CH_MEMORY_GIT_TIMEOUT_MS'] ?? '';
   const value = Number(raw);
-  return POSITIVE_INTEGER.test(raw) && Number.isSafeInteger(value) ? value : DEFAULT_TIMEOUT_MS;
+  return POSITIVE_INTEGER.test(raw) && Number.isSafeInteger(value) ? value : fallback;
 };
 
 // Room left after git for what the hook still writes before its hard stop.
@@ -46,7 +46,7 @@ export const makeRunGit =
   async (cwd, args) =>
     io.run(['git', ...args], { cwd, timeoutMS: Math.max(1, deadline - io.now()), withoutEnv: REPOSITORY_ENV });
 
-const gitError = (args: readonly string[], error: RunError): ProjectError => ({ kind: 'git', message: error.kind === 'timeout' ? `git ${args.join(' ')} timed out` : error.message });
+const gitError = (args: readonly string[], error: RunError): ProjectError => ({ kind: 'git', message: error.kind === 'timeout' ? `timed out: git ${args.join(' ')}` : error.message });
 
 // A non-zero exit (not a repo, no origin) is an answer; only a failure to run git is an error.
 export const gitOutput = (args: readonly string[], outcome: GitOutcome): Result<string | null, ProjectError> => {

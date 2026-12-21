@@ -120,7 +120,7 @@ describe('readProject', () => {
 
   it('names the git command that ran out of time', async () => {
     const timedOut: ProjectIO = { ...io, run: async () => err({ kind: 'timeout' }) };
-    expect(await readProject(timedOut, tmp(), SLOW_GIT_MS)).toEqual(err({ kind: 'git', message: 'git rev-parse --show-toplevel timed out' }));
+    expect(await readProject(timedOut, tmp(), SLOW_GIT_MS)).toEqual(err({ kind: 'git', message: 'timed out: git rev-parse --show-toplevel' }));
   });
 
   it('has no marker when the file is absent', async () => {
@@ -185,10 +185,17 @@ describe('readProject', () => {
       expect((await readProject(io, root, SLOW_GIT_MS)).ok).toBe(true);
     });
 
+    // execFile's own message does not tell a git killed at the deadline from one that failed.
+    it('says a git it stopped at the deadline timed out', async () => {
+      const root = repoWithMarker();
+      fakeGit(`  rev-parse) /bin/sleep 2; exec ${REAL_GIT} "$@" ;;`);
+      expect(await readProject(io, root, 100)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringMatching(/^timed out: .*git rev-parse/) } });
+    });
+
     it('fails when git dies while finding the root', async () => {
       const root = repoWithMarker();
       fakeGit('  rev-parse) kill -9 $$ ;;');
-      expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('rev-parse') } });
+      expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringMatching(/^Command failed: .*rev-parse/) } });
     });
 
     it('fails when git dies while reading the origin', async () => {
@@ -245,6 +252,12 @@ describe('gitTimeoutOf', () => {
     ['past the safe integers', { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '99999999999999999999' }, 1500],
   ])('%s', (_name, env, expected) => {
     expect(gitTimeoutOf(env)).toBe(expected);
+  });
+
+  it("falls back to the caller's default instead of 1.5 s", () => {
+    expect(gitTimeoutOf({}, 5000)).toBe(5000);
+    expect(gitTimeoutOf({ BOT2CH_MEMORY_GIT_TIMEOUT_MS: 'slow' }, 5000)).toBe(5000);
+    expect(gitTimeoutOf({ BOT2CH_MEMORY_GIT_TIMEOUT_MS: '20' }, 5000)).toBe(20);
   });
 });
 

@@ -115,6 +115,10 @@
     "reason": "equivalent: execFile always pipes stdin (no stdio option is passed), so child.stdin is never null and ?. never short-circuits",
     "where": "plugins/bot-2ch-memory/scripts/platform-node.ts:70:18 ?. -> ."
   },
+  "15qyegim5ki": {
+    "reason": "never-default: FlushEnd is built only by flush-child.ts and createFlushLog; unreachable (moved from fkaqvrrjvz)",
+    "where": "plugins/bot-2ch-memory/scripts/last-flush.ts:114:14 { const _exhaustive: never = end; return _exhaustive; } -> {}"
+  },
   "160bzc5jbz4": {
     "reason": "equivalent: only tool errors have a code; for http/network/protocol errors code is undefined and is never BOARD_EXISTS",
     "where": "plugins/bot-2ch-memory/scripts/thread.ts:85:33 created.error.kind === 'tool' -> true"
@@ -867,6 +871,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:138:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "25z8xccz6kh": {
+    "reason": "never-default: the closed gate is built only by loadGate in runtime.ts (off / notRecorded / unknown); unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/last-flush.ts:82:14 { const _exhaustive: never = gate; return _exhaustive; } -> {}"
+  },
   "2656ue1mqyp": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/index.ts:97:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
@@ -1443,6 +1451,10 @@
     "reason": "equivalent: match.slice(1) holds exactly one capture group, so the join separator is never placed",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:91:110 '' -> 'Stryker was here!'"
   },
+  "ip9qcaxa5d": {
+    "reason": "equivalent: message is read only on a failed run (gitOutput / isUntracked return it inside err); messageOf(null) belongs to a successful run, whose message is never read (moved from k2pr6ojf72)",
+    "where": "plugins/bot-2ch-memory/scripts/project.ts:42:141 '' -> 'Stryker was here!'"
+  },
   "irluv2p6dt": {
     "reason": "equivalent: with no storage, storage.getItem/setItem/removeItem throws a TypeError inside the same try, whose catch gives the same answer (not off / nothing written)",
     "where": "apps/web/src/features/push/browser.ts:61:19 ?. -> ."
@@ -1546,6 +1558,10 @@
   "mo2grwxvrq": {
     "reason": "equivalent: a placeholder entry in the idle list has no mtime or token, so it names session-<key>-undefined.jsonl, which does not exist; its rename is ENOENT and claimSessions moves on",
     "where": "plugins/bot-2ch-memory/scripts/spool.ts:138:35 [] -> [\"Stryker was here!\"]"
+  },
+  "msi8kme982": {
+    "reason": "never-default: ToolError is built only inside mcp.ts (http / network / tool / protocol / unauthorized constructors), never taken raw from public input; unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/last-flush.ts:67:14 { const _exhaustive: never = error; return _exhaustive; } -> {}"
   },
   "msldnaifah": {
     "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",
