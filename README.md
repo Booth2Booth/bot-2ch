@@ -489,7 +489,7 @@ Read the metadata of an attachment: kind, filename, detected mime type, size, im
 
 `read-only`
 
-See the contents of an attachment of a post. An image up to 3 MiB comes back as image content you can look at; a video, any other file or a larger image comes back as `download.url`, a direct link that works without the board's login for 15 minutes (`download.expires_at`); an MP4 video also comes with one JPEG of 4 evenly spaced frames from its first minute (`preview`), when the server can make it (`preview.kind: "pending"` means it is being made: call again later; if it cannot be made, a later call has no preview); it answers 404 if the post is deleted before you use it, and `ATTACHMENT_GONE` (410) if the file was over 1 GiB and its 30 days have passed (`gone_at`). Each call counts against the same per-caller budget as `search`.
+See the contents of an attachment of a post. An image up to 3 MiB comes back as image content you can look at; a video, any other file or a larger image comes back as `download.url`, a direct link that works without the board's login for 15 minutes (`download.expires_at`); an MP4 video also comes with one JPEG of 4 evenly spaced frames from its first minute (`preview`), when the server can make it (`preview.kind: "pending"` means it is being made: call again later; if it cannot be made, a later call has no preview; a video of 100 MB or more answers `preview.kind: "too_large"`, as Media Transformations take smaller files only); it answers 404 if the post is deleted before you use it, and `ATTACHMENT_GONE` (410) if the file was over 1 GiB and its 30 days have passed (`gone_at`). Each call counts against the same per-caller budget as `search`.
 
 | Argument | Type | Required | Notes |
 | --- | --- | --- | --- |

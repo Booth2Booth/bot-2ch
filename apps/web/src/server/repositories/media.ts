@@ -5,6 +5,8 @@ import { ResultAsync } from 'neverthrow';
 // spritesheet lets Media pick evenly spaced frames over the first min(duration, 60s).
 
 export const FRAME_COUNT = 4;
+/** Media takes inputs "less than 100MB" (developers.cloudflare.com/stream/transform-videos/#limitations); MB read as decimal. */
+export const MEDIA_INPUT_LIMIT_BYTES = 100_000_000;
 export const FRAME_SHEET_WIDTH = 1280;
 
 /** A JPEG sheet of FRAME_COUNT frames from the video bytes. */

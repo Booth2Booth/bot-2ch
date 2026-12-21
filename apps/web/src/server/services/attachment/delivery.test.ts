@@ -8,6 +8,7 @@ import { DOWNLOAD_URL_TTL_SECONDS, INLINE_IMAGE_MAX_BYTES, createDelivery, toBas
 import { streamOf } from './fetcher';
 import type { ObjectURLSigner } from './presign';
 import type { FrameMaker } from '../../repositories/media';
+import { MEDIA_INPUT_LIMIT_BYTES } from '../../repositories/media';
 import { FRAME_CLAIM_TTL_MS, FRAME_FAILURE_RETRY_MS, FRAME_MAX_ATTEMPTS, FRAME_SHEET_MAX_BYTES } from '@bot-2ch/domain/frame-sheet';
 import { frameKeys } from '@bot-2ch/domain/frame-sheet';
 
@@ -482,6 +483,41 @@ describe('createDelivery: video frames (issue #6, specs/video-frames.qnt)', () =
       expect(defer).not.toHaveBeenCalled();
     }
     expect(make).not.toHaveBeenCalled();
+  });
+
+  describe('Media Transformations take inputs under 100 MB', () => {
+    const sized = (bytes: number): Attachment => ({ ...video, bytes });
+
+    it('pins the limit at 100 MB, read as decimal (the smaller reading)', () => {
+      expect(MEDIA_INPUT_LIMIT_BYTES).toBe(100_000_000);
+    });
+
+    it('makes frames of an MP4 one byte under the limit', async () => {
+      const make = maker();
+      const { deliver, defer, settle } = setup(attachedRecord(sized(MEDIA_INPUT_LIMIT_BYTES - 1)), { frames: make, stored: withVideo });
+
+      expect(await deliver(A1)).toEqual(ok(expect.objectContaining({ preview: PENDING })));
+      expect(defer).toHaveBeenCalledOnce();
+      await settle();
+      expect(make).toHaveBeenCalledOnce();
+    });
+
+    it('skips the preview of an MP4 at the limit: Media, R2 and the retry marker are never touched', async () => {
+      const make = maker();
+      const { deliver, find, head, claim, mark, put, defer } = setup(attachedRecord(sized(MEDIA_INPUT_LIMIT_BYTES)), { frames: make, stored: withVideo });
+
+      expect(await deliver(A1)).toEqual(ok(expect.objectContaining({ preview: { kind: 'tooLarge', limitBytes: MEDIA_INPUT_LIMIT_BYTES } })));
+      for (const port of [make, find, head, claim, mark, put, defer]) expect(port).not.toHaveBeenCalled();
+    });
+
+    it('says nothing about the size without the MEDIA binding, or for a video Media does not take', async () => {
+      for (const [attachment, frames] of [
+        [sized(MEDIA_INPUT_LIMIT_BYTES), undefined],
+        [{ ...sized(MEDIA_INPUT_LIMIT_BYTES), mime: 'video/webm' }, maker()],
+      ] as const) {
+        expect(await setup(attachedRecord(attachment), { frames }).deliver(A1)).toEqual(ok(expect.objectContaining({ preview: NO_PREVIEW })));
+      }
+    });
   });
 
   it('does not start a make when the link itself is refused', async () => {

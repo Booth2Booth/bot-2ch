@@ -406,6 +406,30 @@ describe('fetch_attachment', () => {
     ]);
   });
 
+  it('says a video too large for Media gets no frames, with the limit and why', async () => {
+    const deliver = vi.fn<AttachmentService['deliver']>(() =>
+      okAsync({ kind: 'link', attachment: videoAttachment, url: 'https://r2.example/files/v?sig', expiresAt: 1_700_000_900_000, preview: { kind: 'tooLarge', limitBytes: 100_000_000 } }),
+    );
+
+    const { result } = await callFetch(deliver);
+
+    expect(result?.content).toEqual([
+      {
+        type: 'text',
+        text: JSON.stringify({
+          ...toWireAttachment(videoAttachment),
+          delivery: 'link',
+          download: { url: 'https://r2.example/files/v?sig', expires_at: '2023-11-15T07:28:20.000+09:00' },
+          preview: {
+            kind: 'too_large',
+            limit_bytes: 100_000_000,
+            hint: 'No frames for a video of 100000000 bytes or more: Media Transformations take smaller files only. Download it from `download.url` to watch it.',
+          },
+        }),
+      },
+    ]);
+  });
+
   it('adds the frame sheet of a video as JPEG image content next to the link', async () => {
     const deliver = vi.fn<AttachmentService['deliver']>(() =>
       okAsync({ kind: 'link', attachment: videoAttachment, url: 'https://r2.example/files/v?sig', expiresAt: 1_700_000_900_000, preview: { kind: 'frames', count: 4, data: 'c2hlZXQ=' } }),

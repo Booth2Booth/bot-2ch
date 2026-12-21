@@ -163,6 +163,9 @@ type Linked = Extract<AttachmentDelivery, { kind: 'link' }>;
 
 const PENDING_HINT = 'The frames are being made: call fetch_attachment again later (a few seconds to a minute). If they cannot be made, a later call answers without a preview.';
 
+const tooLargeHint = (limitBytes: number): string =>
+  `No frames for a video of ${limitBytes} bytes or more: Media Transformations take smaller files only. Download it from \`download.url\` to watch it.`;
+
 /** The link, and for a video the frame sheet (issue #6) as an image the client can look at. */
 const toLinkResult = (metadata: ReturnType<typeof toWireAttachment>, delivery: Linked): CallToolResult => {
   const download = { url: delivery.url, expires_at: toWireTime(delivery.expiresAt) };
@@ -171,6 +174,11 @@ const toLinkResult = (metadata: ReturnType<typeof toWireAttachment>, delivery: L
       return { content: [{ type: 'text', text: JSON.stringify({ ...metadata, delivery: 'link', download }) }] };
     case 'pending':
       return { content: [{ type: 'text', text: JSON.stringify({ ...metadata, delivery: 'link', download, preview: { kind: 'pending', hint: PENDING_HINT } }) }] };
+    case 'tooLarge': {
+      const { limitBytes } = delivery.preview;
+      const preview = { kind: 'too_large', limit_bytes: limitBytes, hint: tooLargeHint(limitBytes) };
+      return { content: [{ type: 'text', text: JSON.stringify({ ...metadata, delivery: 'link', download, preview }) }] };
+    }
     case 'frames':
       return {
         content: [
@@ -212,7 +220,8 @@ export const fetchAttachment = defineTool({
     'See the contents of an attachment of a post. An image up to 3 MiB comes back as image content you can look at; ' +
     "a video, any other file or a larger image comes back as `download.url`, a direct link that works without the board's login for 15 minutes (`download.expires_at`); " +
     'an MP4 video also comes with one JPEG of 4 evenly spaced frames from its first minute (`preview`), when the server can make it ' +
-    '(`preview.kind: "pending"` means it is being made: call again later; if it cannot be made, a later call has no preview); ' +
+    '(`preview.kind: "pending"` means it is being made: call again later; if it cannot be made, a later call has no preview; ' +
+    'a video of 100 MB or more answers `preview.kind: "too_large"`, as Media Transformations take smaller files only); ' +
     'it answers 404 if the post is deleted before you use it, and `ATTACHMENT_GONE` (410) if the file was over 1 GiB and its 30 days have passed (`gone_at`). ' +
     'Each call counts against the same per-caller budget as `search`.',
   annotations: { readOnlyHint: true, openWorldHint: false },
