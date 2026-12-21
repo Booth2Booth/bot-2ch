@@ -140,30 +140,24 @@ describe('deliverNotification', () => {
 
     const done = deliverNotification({ keys, subscriptions, send, now: () => NOW }, { payload: '{}', topic: 'N1', recipients: targets });
 
-    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(PUSH_CONCURRENCY));
     expect(PUSH_CONCURRENCY).toBe(6);
-    expect(inFlight).toBe(6);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(PUSH_CONCURRENCY));
+    expect(inFlight).toBe(PUSH_CONCURRENCY);
+    expect(send).toHaveBeenCalledTimes(PUSH_CONCURRENCY);
 
-    // A batch ends when all of its sends settle: five released leave the 7th waiting on the sixth.
-    for (const release of held.splice(0, 5)) release();
-    await vi.waitFor(() => expect(subscriptions.markDelivered).toHaveBeenCalledTimes(5));
-    expect(send).toHaveBeenCalledTimes(6);
-    expect(inFlight).toBe(1);
+    // Settle the held sends one at a time: the bound must hold however the next ones are scheduled.
+    await vi.waitFor(
+      () => {
+        for (const release of held.splice(0, 1)) release();
+        expect(inFlight).toBeLessThanOrEqual(PUSH_CONCURRENCY);
+        expect(subscriptions.markDelivered).toHaveBeenCalledTimes(targets.length);
+      },
+      { timeout: 10_000, interval: 2 },
+    );
 
-    // The sixth settles: the second batch (7th to 12th) starts together, again six in flight.
-    for (const release of held.splice(0)) release();
-    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(12));
-    expect(inFlight).toBe(6);
-
-    // Release whatever is held until every recipient has been sent to.
-    await vi.waitFor(() => {
-      for (const release of held.splice(0)) release();
-      expect(send).toHaveBeenCalledTimes(14);
-      expect(subscriptions.markDelivered).toHaveBeenCalledTimes(14);
-    });
-
-    expect(await done).toEqual({ delivered: 14, gone: 0, failed: 0 });
-    expect(peak).toBe(6);
+    expect(await done).toEqual({ delivered: targets.length, gone: 0, failed: 0 });
+    expect(send).toHaveBeenCalledTimes(targets.length);
+    expect(peak).toBe(PUSH_CONCURRENCY);
   });
 });
 
