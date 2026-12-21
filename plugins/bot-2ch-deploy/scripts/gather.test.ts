@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -85,26 +85,73 @@ describe('gatherFacts', () => {
   });
 });
 
+const POSIX = { platform: 'linux', pathExt: undefined } as const;
+
 describe('onPATH', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bot2ch-path-'));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, 'mise'), '');
 
   it('finds a file in any PATH directory', () => {
-    expect(onPATH(`/nonexistent/bot2ch:${dir}`, 'mise')).toBe(true);
+    expect(onPATH(`/nonexistent/bot2ch:${dir}`, 'mise', POSIX)).toBe(true);
   });
 
   it('is false when no directory has it, or PATH is unset', () => {
-    expect(onPATH(`/nonexistent/bot2ch:${dir}`, 'pnpm')).toBe(false);
+    expect(onPATH(`/nonexistent/bot2ch:${dir}`, 'pnpm', POSIX)).toBe(false);
     mkdirSync(join(process.cwd(), 'Stryker was here!'), { recursive: true });
     writeFileSync(join(process.cwd(), 'Stryker was here!', 'mise'), '');
-    expect(onPATH(undefined, 'mise')).toBe(false);
-    expect(onPATH('', 'mise')).toBe(false);
+    expect(onPATH(undefined, 'mise', POSIX)).toBe(false);
+    expect(onPATH('', 'mise', POSIX)).toBe(false);
   });
 
   it('does not read an empty PATH entry as the current directory', () => {
     writeFileSync(join(process.cwd(), 'mise'), '');
-    expect(onPATH(':', 'mise')).toBe(false);
+    expect(onPATH(':', 'mise', POSIX)).toBe(false);
+  });
+});
+
+describe('onPATH on Windows', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bot2ch-winpath-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'mise.EXE'), '');
+  writeFileSync(join(dir, 'pnpm.CMD'), '');
+  writeFileSync(join(dir, 'low.exe'), '');
+  writeFileSync(join(dir, 'bare'), '');
+  const win = (pathExt: string | undefined) => ({ platform: 'win32', pathExt });
+
+  it('tries each PATHEXT extension after the bare name', () => {
+    expect(onPATH(dir, 'mise', win('.COM;.EXE;.BAT;.CMD'))).toBe(true);
+    expect(onPATH(dir, 'pnpm', win('.COM;.EXE;.BAT;.CMD'))).toBe(true);
+    expect(onPATH(dir, 'bare', win('.EXE'))).toBe(true);
+  });
+
+  it('accepts lowercase extensions and skips empty entries', () => {
+    expect(onPATH(dir, 'low', win('.com;;.exe;'))).toBe(true);
+    expect(onPATH(dir, 'mise', win(';;'))).toBe(false);
+    expect(onPATH(dir, 'mise', win(''))).toBe(false);
+  });
+
+  it('strips the double quotes around a PATH entry', () => {
+    expect(onPATH(`"${dir}"`, 'mise', win('.EXE'))).toBe(true);
+    expect(onPATH(`"${dir}`, 'mise', win('.EXE'))).toBe(false);
+    expect(onPATH(`${dirname(dir)}/"${basename(dir)}"`, 'mise', win('.EXE'))).toBe(false);
+    expect(onPATH(`"${dirname(dir)}"/${basename(dir)}`, 'mise', win('.EXE'))).toBe(false);
+  });
+
+  it('falls back to the default PATHEXT when it is unset', () => {
+    expect(onPATH(dir, 'mise', win(undefined))).toBe(true);
+    expect(onPATH(dir, 'pnpm', win(undefined))).toBe(true);
+  });
+
+  it('does not try a missing extension', () => {
+    expect(onPATH(dir, 'mise', win('.CMD'))).toBe(false);
+    expect(onPATH(dir, 'nothing', win('.EXE;.CMD'))).toBe(false);
+  });
+
+  it('leaves other platforms looking up the bare name only', () => {
+    expect(onPATH(dir, 'mise', { platform: 'linux', pathExt: '.EXE' })).toBe(false);
+    expect(onPATH(dir, 'mise', { platform: 'darwin', pathExt: '.EXE' })).toBe(false);
+    expect(onPATH(dir, 'bare', { platform: 'linux', pathExt: '.EXE' })).toBe(true);
   });
 });
 
@@ -112,11 +159,18 @@ describe('createProbe', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bot2ch-probe-'));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, 'mise'), '');
+  writeFileSync(join(dir, 'xyz-only.XYZ'), '');
 
   it('looks tools up on the PATH it is given', () => {
     const probe = createProbe({ PATH: dir });
     expect(probe.onPATH('mise')).toBe(true);
     expect(probe.onPATH('pnpm')).toBe(false);
+  });
+
+  it('passes the platform and PATHEXT through', () => {
+    const probe = createProbe({ PATH: dir, PATHEXT: '.XYZ' }, 'win32');
+    expect(probe.onPATH('xyz-only')).toBe(true);
+    expect(createProbe({ PATH: dir, PATHEXT: '.XYZ' }, 'linux').onPATH('xyz-only')).toBe(false);
   });
 
   it('reads files and checks existence without throwing', () => {
