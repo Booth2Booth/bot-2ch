@@ -1,6 +1,6 @@
 import { dirName } from './path.ts';
 import type { FileOptions, HttpFetch, HttpReply, Platform, PlatformFS, RunProcess } from './platform.ts';
-import { err, ok } from './result.ts';
+import { err, fromPromise, ok } from './result.ts';
 import { fieldOf } from './values.ts';
 
 // `claude plugin validate` reads `$` the engine's way: spelled `$.noun.method(...)` at each call, followed past an import
@@ -9,13 +9,12 @@ import { fieldOf } from './values.ts';
 /** The part of a mod's `$` this plugin uses, written here: the engine's own types are not visible to the repo's tsgo. */
 export interface ModHost {
   readonly fs: {
-    readonly read: (path: string, options: { readonly as: 'bytes' }) => Promise<{ readonly base64: string }>;
+    readonly read: (path: string, options: { readonly as: 'bytes'; readonly offset?: number; readonly length?: number }) => Promise<{ readonly base64: string }>;
     readonly write: (path: string, text: string) => Promise<void>;
     readonly rename: (from: string, to: string) => Promise<void>;
     readonly remove: (path: string) => Promise<void>;
     readonly list: (path: string) => Promise<readonly { readonly name: string }[]>;
-    /** 2.1.353 tells no mode; a host that does lets private files be written. */
-    readonly stat: (path: string) => Promise<{ readonly size: number; readonly mtimeMs: number; readonly mode?: number }>;
+    readonly stat: (path: string) => Promise<{ readonly size: number; readonly mtimeMs: number }>;
   };
   readonly http: {
     readonly fetch: (
@@ -33,40 +32,41 @@ export interface ModHost {
   readonly env: { readonly get: (name: string) => Promise<string | undefined> };
 }
 
-export type DirPrivacy = 'private' | 'open' | 'unknown';
-
 const WINDOWS_PATH = /^[A-Za-z]:[\\/]/;
 
-const isOwnerOnly = (mode: number): boolean => (mode & 0o077) === 0;
-
-/**
- * Whether only the owner can reach into dir. A Windows path counts as private: POSIX modes do not apply there and the
- * profile directory's ACL keeps it the user's. A missing directory, or a host that tells no mode, is unknown.
- */
-// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
-export async function dirPrivacy(host: ModHost, dir: string): Promise<DirPrivacy> {
-  if (WINDOWS_PATH.test(dir)) return 'private';
-  try {
-    const { mode } = await host.fs.stat(dir);
-    if (mode === undefined) return 'unknown';
-    return isOwnerOnly(mode) ? 'private' : 'open';
-  } catch {
-    return 'unknown';
-  }
-}
-
 /** A file Node writes owner-only (0600): identity, the Portal login, the spool. */
-const isPrivateFile = (options: FileOptions | undefined): boolean => options?.mode !== undefined && isOwnerOnly(options.mode);
+const isPrivateFile = (options: FileOptions | undefined): boolean => options?.mode !== undefined && (options.mode & 0o077) === 0;
 
-// $.fs.write takes no mode and makes missing directories, so a private file goes only where nobody else can read it.
+/** Whether a directory is the owner's alone, asked once per directory for one platform. */
+export type PrivateDirs = (dir: string) => Promise<boolean>;
+
+// $ tells no mode and has no chmod, so chmod 700 runs once: exit 0 is private. A missing directory fails it, and the mod never makes one.
+// A Windows path counts as private: POSIX modes do not apply there and the profile directory's ACL keeps it the user's.
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
-async function ensurePrivateDir(host: ModHost, path: string): Promise<void> {
-  const dir = dirName(path);
-  if ((await dirPrivacy(host, dir)) !== 'private') throw coded(`${dir} is not known to be the owner's alone`, 'EINSECURE');
+function modPrivateDirs(host: ModHost): PrivateDirs {
+  let asked: ReadonlyMap<string, Promise<boolean>> = new Map();
+  const chmod = async (dir: string): Promise<boolean> => {
+    const answer = await fromPromise(host.process.run(['chmod', '700', dir]), String);
+    return answer.ok && answer.value.exitCode === 0;
+  };
+  return async (dir) => {
+    if (WINDOWS_PATH.test(dir)) return true;
+    const known = asked.get(dir) ?? chmod(dir);
+    asked = new Map([...asked, [dir, known]]);
+    return known;
+  };
 }
+
+const ensurePrivateDir = async (privateDir: PrivateDirs, path: string): Promise<void> => {
+  const dir = dirName(path);
+  if (!(await privateDir(dir))) throw coded(`${dir} is not known to be the owner's alone`, 'EINSECURE');
+};
 
 /** What one `$.fs.read` copies at most. */
 export const MAX_READ_BYTES = 4 * 1024 * 1024;
+
+/** What a ranged read gathers at most: the 64 MiB one Stop reads of a transcript. */
+export const MAX_RANGED_BYTES = 64 * 1024 * 1024;
 
 /** The variables the config and the git deadline read, and the two a home directory comes from. */
 export const MOD_ENV_NAMES = [
@@ -119,7 +119,25 @@ const textOf = (data: string | Uint8Array): string => (typeof data === 'string' 
 
 const isMissing = (e: unknown): boolean => fieldOf(e, 'code') === 'ENOENT';
 
-// A read the host refuses without an errno is told apart from a broken file by its size.
+// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
+async function readRange(host: ModHost, path: string, offset: number): Promise<Uint8Array> {
+  return fromBase64((await mapped(async () => host.fs.read(path, { as: 'bytes', offset, length: MAX_READ_BYTES }))).base64);
+}
+
+// One 4 MiB range after another; the ranges together are the file.
+// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
+async function readRanges(host: ModHost, path: string, size: number): Promise<Uint8Array> {
+  const offsets = Array.from({ length: Math.ceil(size / MAX_READ_BYTES) }, (_, i) => i * MAX_READ_BYTES);
+  const parts = await offsets.reduce<Promise<readonly Uint8Array[]>>(async (read, offset) => [...(await read), await readRange(host, path, offset)], Promise.resolve([]));
+  const whole = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
+  parts.reduce((at, part) => {
+    whole.set(part, at);
+    return at + part.length;
+  }, 0);
+  return whole;
+}
+
+// A read the host refuses without an errno is told apart from a broken file by its size: past 4 MiB it is read in ranges.
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
 async function readBytes(host: ModHost, path: string): Promise<Uint8Array> {
   try {
@@ -128,7 +146,9 @@ async function readBytes(host: ModHost, path: string): Promise<Uint8Array> {
     const error = withCode(e);
     if (hasCode(error)) throw error;
     const { size } = await mapped(async () => host.fs.stat(path));
-    throw size > MAX_READ_BYTES ? coded(messageOf(e), 'EFBIG') : e;
+    if (size <= MAX_READ_BYTES) throw e;
+    if (size > MAX_RANGED_BYTES) throw coded(messageOf(e), 'EFBIG');
+    return readRanges(host, path, size);
   }
 }
 
@@ -153,11 +173,11 @@ const settle = async (previous: Promise<void> | undefined): Promise<void> => {
 
 /** $.fs has no append: each one is a read → write, and those to one path wait for each other. */
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
-function modAppend(host: ModHost): PlatformFS['append'] {
+function modAppend(host: ModHost, privateDir: PrivateDirs): PlatformFS['append'] {
   let tails: ReadonlyMap<string, Promise<void>> = new Map();
   const appendAfter = async (previous: Promise<void> | undefined, path: string, text: string, options: FileOptions | undefined): Promise<void> => {
     await settle(previous);
-    if (isPrivateFile(options)) await ensurePrivateDir(host, path);
+    if (isPrivateFile(options)) await ensurePrivateDir(privateDir, path);
     const before = await readTextOrEmpty(host, path);
     await mapped(async () => host.fs.write(path, before + text));
   };
@@ -169,20 +189,20 @@ function modAppend(host: ModHost): PlatformFS['append'] {
 }
 
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
-function modFS(host: ModHost): PlatformFS {
+function modFS(host: ModHost, privateDir: PrivateDirs): PlatformFS {
   const write = async (path: string, data: string | Uint8Array, options?: FileOptions): Promise<void> => {
-    if (isPrivateFile(options)) await ensurePrivateDir(host, path);
+    if (isPrivateFile(options)) await ensurePrivateDir(privateDir, path);
     await mapped(async () => host.fs.write(path, textOf(data)));
   };
   // Only the spool is cut or restamped, and it is written owner-only.
   const rewrite = async (path: string, data: Uint8Array): Promise<void> => {
-    await ensurePrivateDir(host, path);
+    await ensurePrivateDir(privateDir, path);
     await mapped(async () => host.fs.write(path, textOf(data)));
   };
   return {
     read: async (path) => readBytes(host, path),
     write,
-    append: modAppend(host),
+    append: modAppend(host, privateDir),
     rename: async (from, to) => mapped(async () => host.fs.rename(from, to)),
     remove: async (path) => mapped(async () => host.fs.remove(path)),
     removeTree: notSupported,
@@ -282,12 +302,17 @@ const envGetter =
   (name: string): string | undefined =>
     Object.hasOwn(env, name) ? Reflect.get(env, name) : undefined;
 
+/** A mod's Platform, and the check the gate makes of the data dir before anything is recorded. */
+export type ModPlatform = Platform & { readonly privateDir: PrivateDirs };
+
 /** The Platform on a mod's `$`. The env is read once here: the core reads it synchronously. */
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
-export async function createModPlatform(host: ModHost): Promise<Platform> {
+export async function createModPlatform(host: ModHost): Promise<ModPlatform> {
   const env = await readModEnv(host);
+  const privateDir = modPrivateDirs(host);
   return {
-    fs: modFS(host),
+    privateDir,
+    fs: modFS(host, privateDir),
     http: { fetch: modFetch(host) },
     process: { run: modRun(host) },
     clock: { now: Date.now },
