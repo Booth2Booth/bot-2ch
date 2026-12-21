@@ -11,7 +11,10 @@
  *   QUEUE_WHILE_BUSY  <-> true: a request during a run is queued; false: it is dropped (bug instance)
  *   phase             <-> ModFlushState kind (idle / gating / flushing / logging)
  *   queued            <-> the state's queued request (none / the latest request)
- *   request           <-> the 'requested' event; gate / flush / log <-> 'gated' / 'flushed' / 'logged'
+ *   running           <-> the state's work ('due' false / 'running' true): the driver starts a busy state's effect once,
+ *                         then 'started' marks it running, so a request queued meanwhile starts no second one
+ *   request           <-> the 'requested' event; start <-> 'started'; gate / flush / log <-> 'gated' / 'flushed' / 'logged'
+ *   launches          <-> how many effects the driver started for the current phase (fx answers one only while due)
  *   requested/started <-> the numbers of the latest request and of the latest request a run started for
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
@@ -32,17 +35,21 @@ module memoryModFlush {
   var queued: int
   var requested: int
   var started: int
+  var running: bool
+  var launches: int
 
   action init = all {
     phase' = Idle,
     queued' = 0,
     requested' = 0,
     started' = 0,
+    running' = false,
+    launches' = 0,
   }
 
   pure def isBusy(p: Phase): bool = p != Idle
 
-  // transition(state, requested): idle starts a run; a busy one queues the request (or drops it in the bug).
+  // transition(state, requested): idle starts a run; a busy one queues the request (or drops it in the bug), its work as it was.
   action request = all {
     requested < MAX_REQUESTS,
     requested' = requested + 1,
@@ -50,34 +57,59 @@ module memoryModFlush {
       phase' = phase,
       queued' = if (QUEUE_WHILE_BUSY) requested + 1 else queued,
       started' = started,
+      running' = running,
+      launches' = launches,
     } else all {
       phase' = Gating,
       queued' = queued,
       started' = requested + 1,
+      running' = false,
+      launches' = 0,
     },
+  }
+
+  // started: the driver ran fx's effect for a due busy state, which is now running.
+  action start = all {
+    isBusy(phase),
+    not(running),
+    running' = true,
+    launches' = launches + 1,
+    phase' = phase,
+    queued' = queued,
+    requested' = requested,
+    started' = started,
   }
 
   // gated: a recorded gate flushes; any other gate goes straight to its record.
   action gate = all {
     phase == Gating,
+    running,
     nondet recorded = Set(true, false).oneOf()
     phase' = if (recorded) Flushing else Logging,
     queued' = queued,
     requested' = requested,
     started' = started,
+    running' = false,
+    launches' = 0,
   }
 
   action flush = all {
     phase == Flushing,
+    running,
     phase' = Logging,
     queued' = queued,
     requested' = requested,
     started' = started,
+    running' = false,
+    launches' = 0,
   }
 
   // logged: the queued request starts the next run, else the scheduler is idle.
   action log = all {
     phase == Logging,
+    running,
+    running' = false,
+    launches' = 0,
     if (queued > 0) all {
       phase' = Gating,
       started' = queued,
@@ -89,7 +121,7 @@ module memoryModFlush {
     requested' = requested,
   }
 
-  action step = any { request, gate, flush, log }
+  action step = any { request, start, gate, flush, log }
 
   /** Once the scheduler is idle, a run has started for the latest request: none was lost. */
   val noLostRequest = phase == Idle implies started == requested
@@ -97,7 +129,10 @@ module memoryModFlush {
   /** Only a busy scheduler queues, and only a request newer than the run it waits behind. */
   val queueOnlyWhileBusy = queued > 0 implies (isBusy(phase) and queued > started)
 
-  val safety = noLostRequest and queueOnlyWhileBusy
+  /** Each phase's effect starts at most once, however many requests come in while it runs. */
+  val oneEffectPerPhase = launches <= 1
+
+  val safety = noLostRequest and queueOnlyWhileBusy and oneEffectPerPhase
 
   /** Witness: some trace queues a request behind a running flush. */
   val neverQueued = queued == 0

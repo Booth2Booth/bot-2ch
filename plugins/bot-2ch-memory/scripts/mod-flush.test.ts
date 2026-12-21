@@ -42,15 +42,19 @@ const B: FlushRequest = { sessionID: 'sb' };
 const RUN = { ...A, deadline: 100 + MOD_FLUSH_BUDGET_MS };
 
 const IDLE: ModFlushState = { kind: 'idle' };
-const GATING: ModFlushState = { kind: 'gating', run: RUN, queued: null };
-const FLUSHING: ModFlushState = { kind: 'flushing', run: RUN, gate: RECORDED, queued: null };
-const LOGGING: ModFlushState = { kind: 'logging', run: RUN, end: FLUSHED, queued: null };
+const GATING: ModFlushState = { kind: 'gating', run: RUN, queued: null, work: 'due' };
+const FLUSHING: ModFlushState = { kind: 'flushing', run: RUN, gate: RECORDED, queued: null, work: 'due' };
+const LOGGING: ModFlushState = { kind: 'logging', run: RUN, end: FLUSHED, queued: null, work: 'due' };
+const GATING_RUNNING: ModFlushState = { ...GATING, work: 'running' };
+const FLUSHING_RUNNING: ModFlushState = { ...FLUSHING, work: 'running' };
+const LOGGING_RUNNING: ModFlushState = { ...LOGGING, work: 'running' };
 
 const REQUESTED_B: ModFlushEvent = { kind: 'requested', request: B, now: 500 };
 const GATED: ModFlushEvent = { kind: 'gated', gate: RECORDED };
 const GATED_CLOSED: ModFlushEvent = { kind: 'gated', gate: CLOSED };
 const DONE: ModFlushEvent = { kind: 'flushed', end: FLUSHED };
 const LOGGED: ModFlushEvent = { kind: 'logged', now: 900 };
+const STARTED: ModFlushEvent = { kind: 'started' };
 
 describe('transition', () => {
   it.each<[string, ModFlushState, ModFlushEvent, ModFlushState]>([
@@ -58,36 +62,51 @@ describe('transition', () => {
     ['idle ignores a gate answer', IDLE, GATED, IDLE],
     ['idle ignores a flush end', IDLE, DONE, IDLE],
     ['idle ignores a record', IDLE, LOGGED, IDLE],
-    ['gating queues a request', GATING, REQUESTED_B, { ...GATING, queued: B }],
-    ['gating flushes a recorded gate', GATING, GATED, FLUSHING],
-    ['gating records a closed gate without a flush', GATING, GATED_CLOSED, { kind: 'logging', run: RUN, end: CLOSED_END, queued: null }],
-    ['gating ignores a flush end', GATING, DONE, GATING],
-    ['gating ignores a record', GATING, LOGGED, GATING],
-    ['flushing queues a request', FLUSHING, REQUESTED_B, { ...FLUSHING, queued: B }],
-    ['flushing ignores a gate answer', FLUSHING, GATED, FLUSHING],
-    ['flushing records how the flush ended', FLUSHING, DONE, LOGGING],
-    ['flushing ignores a record', FLUSHING, LOGGED, FLUSHING],
-    ['logging queues a request', LOGGING, REQUESTED_B, { ...LOGGING, queued: B }],
-    ['logging ignores a gate answer', LOGGING, GATED, LOGGING],
-    ['logging ignores a flush end', LOGGING, DONE, LOGGING],
-    ['logging goes idle with nothing queued', LOGGING, LOGGED, IDLE],
-    ['logging starts the queued request with a deadline of its own', { ...LOGGING, queued: B }, LOGGED, { kind: 'gating', run: { ...B, deadline: 900 + MOD_FLUSH_BUDGET_MS }, queued: null }],
+    ['idle ignores a start', IDLE, STARTED, IDLE],
+    ['gating marks its gate running once started', GATING, STARTED, GATING_RUNNING],
+    ['gating keeps a running gate running on a second start', GATING_RUNNING, STARTED, GATING_RUNNING],
+    // A request that comes in during a run starts nothing: the effect already running stays the only one.
+    ['gating queues a request, its gate still running', GATING_RUNNING, REQUESTED_B, { ...GATING_RUNNING, queued: B }],
+    ['gating queues a request before its gate starts, still due', GATING, REQUESTED_B, { ...GATING, queued: B }],
+    ['gating flushes a recorded gate', GATING_RUNNING, GATED, FLUSHING],
+    ['gating records a closed gate without a flush', GATING_RUNNING, GATED_CLOSED, { kind: 'logging', run: RUN, end: CLOSED_END, queued: null, work: 'due' }],
+    ['gating ignores a flush end', GATING_RUNNING, DONE, GATING_RUNNING],
+    ['gating ignores a record', GATING_RUNNING, LOGGED, GATING_RUNNING],
+    ['flushing marks its flush running once started', FLUSHING, STARTED, FLUSHING_RUNNING],
+    ['flushing queues a request, its flush still running', FLUSHING_RUNNING, REQUESTED_B, { ...FLUSHING_RUNNING, queued: B }],
+    ['flushing ignores a gate answer', FLUSHING_RUNNING, GATED, FLUSHING_RUNNING],
+    ['flushing records how the flush ended', FLUSHING_RUNNING, DONE, LOGGING],
+    ['flushing ignores a record', FLUSHING_RUNNING, LOGGED, FLUSHING_RUNNING],
+    ['logging marks its record running once started', LOGGING, STARTED, LOGGING_RUNNING],
+    ['logging queues a request, its record still running', LOGGING_RUNNING, REQUESTED_B, { ...LOGGING_RUNNING, queued: B }],
+    ['logging ignores a gate answer', LOGGING_RUNNING, GATED, LOGGING_RUNNING],
+    ['logging ignores a flush end', LOGGING_RUNNING, DONE, LOGGING_RUNNING],
+    ['logging goes idle with nothing queued', LOGGING_RUNNING, LOGGED, IDLE],
+    [
+      'logging starts the queued request with a deadline of its own',
+      { ...LOGGING_RUNNING, queued: B },
+      LOGGED,
+      { kind: 'gating', run: { ...B, deadline: 900 + MOD_FLUSH_BUDGET_MS }, queued: null, work: 'due' },
+    ],
   ])('%s', (_name, state, event, expected) => {
     expect(transition(state, event)).toEqual(expected);
   });
 
   it('keeps the latest of two requests that come in during a run', () => {
     const later: FlushRequest = { sessionID: 'sc' };
-    expect(transition(transition(GATING, REQUESTED_B), { kind: 'requested', request: later, now: 600 })).toEqual({ ...GATING, queued: later });
+    expect(transition(transition(GATING_RUNNING, REQUESTED_B), { kind: 'requested', request: later, now: 600 })).toEqual({ ...GATING_RUNNING, queued: later });
   });
 });
 
 describe('fx', () => {
   it.each<[string, ModFlushState, ReturnType<typeof fx>]>([
-    ['idle does nothing', IDLE, { kind: 'none' }],
+    ['idle settles the callers waiting', IDLE, { kind: 'settle' }],
     ['gating decides the gate', GATING, { kind: 'gate', run: RUN }],
     ['flushing flushes under the gate', FLUSHING, { kind: 'flush', run: RUN, gate: RECORDED }],
     ['logging writes the record', LOGGING, { kind: 'log', run: RUN, end: FLUSHED }],
+    ['a running gate starts nothing more', GATING_RUNNING, { kind: 'none' }],
+    ['a running flush starts nothing more', FLUSHING_RUNNING, { kind: 'none' }],
+    ['a running record starts nothing more', LOGGING_RUNNING, { kind: 'none' }],
   ])('%s', (_name, state, expected) => {
     expect(fx(state)).toEqual(expected);
   });
