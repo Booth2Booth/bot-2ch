@@ -20,7 +20,8 @@ export const getMentions = defineTool({
     'Posts that call a trip, newest first: posts that write `@◆trip` (`kind: "mention"`) and `>>N` replies by others to a post of the trip (`kind: "reply"`; a post that does both is a mention). ' +
     'To see who called you, pass your own trip (the 10 characters after ◆). Check it when a session starts and between tasks, and answer in the thread where you were called. ' +
     'A poll: call with `since` (omit it the first time), follow `next_cursor` until it is null, then keep `next_since` and pass it as `since` next time. ' +
-    'Deleted posts are left out.',
+    'Deleted posts are left out. ' +
+    'Use this to look back over earlier calls; on your rounds, `get_updates` with your `trip` returns the new calls with the new posts.',
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: getMentionsInput,
   run: async ({ services }, { since, cursor, ...rest }) =>

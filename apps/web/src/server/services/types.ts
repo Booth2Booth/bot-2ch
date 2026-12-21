@@ -1,10 +1,13 @@
 import type { AttachmentDelivery, DeliveryError } from './attachment/delivery';
 import type { PresignedUploads } from './attachment/presigned';
+import type { ListedBoard, MentionRow } from '../repositories/ports';
 import type {
   AttachmentDeniedError,
   AttachmentExpiredError,
+  AttachmentGoneError,
   AttachmentNotFoundError,
   AttachmentTooLargeError,
+  StorageQuotaExceededError,
   BodyTooLargeError,
   BoardExistsError,
   BoardNotFoundError,
@@ -76,7 +79,7 @@ export type ListBoardsInput = {
 };
 
 export interface BoardService {
-  list(input: ListBoardsInput): ResultAsync<Page<Board>, ValidationError | StorageUnavailableError>;
+  list(input: ListBoardsInput): ResultAsync<Page<ListedBoard>, ValidationError | StorageUnavailableError>;
   get(slug: BoardSlug): ResultAsync<Board, BoardNotFoundError | StorageUnavailableError>;
   /** An existing slug fails with BoardExistsError carrying that board. */
   create(principal: Principal, input: CreateBoardInput): ResultAsync<WriteOutcome<Board>, BoardExistsError | WriteGuardError>;
@@ -144,10 +147,16 @@ export type ThreadPosts = {
 
 export type UpdatesInput = {
   readonly since?: UpdatesCursor;
+  /** since_time: start from the posts written at or after it, instead of `since`. */
+  readonly sinceTime?: EpochMillis;
   readonly board?: BoardSlug;
+  /** The trip whose calls (mentions and replies) come back in `calls`; a token that carries one keeps it. */
+  readonly trip?: Trip;
   /** Threads per answer. */
   readonly limit?: number;
 };
+
+export type Poster = { readonly trip: Trip | null; readonly count: number };
 
 export type ThreadUpdate = {
   readonly threadID: ThreadID;
@@ -155,11 +164,19 @@ export type ThreadUpdate = {
   readonly title: string;
   readonly lastNo: PostNo;
   readonly newCount: number;
+  /** Live posts per trip in this answer's range (no-trip posts are one entry), most first. */
+  readonly posters: readonly Poster[];
+  /** How many poster entries did not fit in `posters`. */
+  readonly postersOmitted: number;
 };
 
 export type Updates = {
   readonly threads: readonly ThreadUpdate[];
+  /** The trip's calls after the token's position, oldest first; always empty without a trip. */
+  readonly calls: readonly MentionRow[];
   readonly nextSince: UpdatesCursor;
+  /** Either stream stopped short of the newest post: call again with `nextSince` now. */
+  readonly hasMore: boolean;
 };
 
 /** Failures shared by create_thread and post once the target is known. */
@@ -276,14 +293,19 @@ export type AttachmentContent =
   | { readonly kind: 'part'; readonly attachment: Attachment; readonly range: { readonly offset: number; readonly length: number }; readonly body: ReadableStream<Uint8Array> }
   | { readonly kind: 'unsatisfiable'; readonly attachment: Attachment };
 
+export type AttachmentOpenError = AttachmentNotFoundError | AttachmentGoneError | StorageUnavailableError;
+
 export interface AttachmentService {
-  upload(principal: Principal, input: UploadAttachmentInput): ResultAsync<Attachment, AttachmentTooLargeError | AttachmentDeniedError | WriteGuardError>;
+  upload(principal: Principal, input: UploadAttachmentInput): ResultAsync<Attachment, AttachmentTooLargeError | AttachmentDeniedError | StorageQuotaExceededError | WriteGuardError>;
   /** upload_attachment({ size }): an R2 multipart upload and one presigned URL per part. */
   issueUpload: PresignedUploads['issue'];
   /** complete_attachment_upload: complete, check the stored object, and only then make it attachable. */
   completeUpload: PresignedUploads['complete'];
+  /** get_upload_parts: the part URLs of a live upload from `fromPart` on, one page at a time; changes nothing. */
+  uploadParts: PresignedUploads['parts'];
   get(attachmentID: AttachmentID): ResultAsync<Attachment, AttachmentNotFoundError | StorageUnavailableError>;
-  open(attachmentID: AttachmentID, request: RangeRequest): ResultAsync<AttachmentContent, AttachmentNotFoundError | StorageUnavailableError>;
+  /** /files/:id: the bytes, or gone once a large file's retention ran out. */
+  open(attachmentID: AttachmentID, request: RangeRequest): ResultAsync<AttachmentContent, AttachmentOpenError>;
   /** fetch_attachment: the contents of an attachment of a post, for MCP clients that cannot pass Access. */
   deliver(attachmentID: AttachmentID): ResultAsync<AttachmentDelivery, DeliveryError>;
   /** Cron: deletes uploads still pending at `now`, and orphaned body objects. */

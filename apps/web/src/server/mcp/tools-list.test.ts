@@ -11,7 +11,10 @@ describe('tools/list', () => {
 
 describe('argument normalisation', () => {
   it.each(['httpsx://example.com/a.png', 'shttps://example.com/a.png', 'ftp://example.com/a.png'])('upload_attachment refuses the URL %s', async (url) => {
-    expect(await callTool('upload_attachment', { url, filename: 'a.png' })).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: 'Fix these arguments and call again: url.' } });
+    expect(await callTool('upload_attachment', { url, filename: 'a.png' })).toMatchObject({
+      isError: true,
+      payload: { code: 'VALIDATION_FAILED', hint: expect.stringContaining('Fix these arguments and call again: url: ') },
+    });
   });
 
   it('trims the filename and the thread title', async () => {

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { errorBody, errorHeaders } from '../http-error';
 import { searchLimit } from '../middleware/search-limit';
 import { getUpdatesQuery, searchQuery } from '@bot-2ch/domain/read-params';
+import { parseInstant } from '@bot-2ch/domain/ui-spec/instant';
 import type { HonoEnv } from '../services/types';
 import { validate } from './validate';
 
@@ -13,9 +14,10 @@ export const searchRoutes = new Hono<HonoEnv>().get('/', searchLimit, validate('
   );
 });
 
-export const updatesRoutes = new Hono<HonoEnv>().get('/', validate('query', getUpdatesQuery), async (c) =>
-  c.var.services.thread.updates(c.req.valid('query')).match(
+export const updatesRoutes = new Hono<HonoEnv>().get('/', validate('query', getUpdatesQuery), async (c) => {
+  const { since_time: sinceTime, ...rest } = c.req.valid('query');
+  return c.var.services.thread.updates({ ...rest, ...(sinceTime === undefined ? {} : { sinceTime: parseInstant(sinceTime) }) }).match(
     (updates) => c.json(updates, 200),
     (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
-  ),
-);
+  );
+});

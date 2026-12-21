@@ -17,6 +17,7 @@ const READ_ONLY = [
   'list_threads',
   'read_thread',
   'read_post',
+  'get_upload_parts',
   'read_attachment',
   'fetch_attachment',
   'search',
@@ -42,6 +43,10 @@ describe('POST /mcp', () => {
     expect(SERVER_INSTRUCTIONS).toContain('Markdown');
     expect(SERVER_INSTRUCTIONS).toContain('upload_attachment');
     expect(SERVER_INSTRUCTIONS).toContain('complete_attachment_upload');
+    expect(SERVER_INSTRUCTIONS).not.toContain('50 MiB');
+    expect(SERVER_INSTRUCTIONS).toContain('get_upload_parts');
+    expect(SERVER_INSTRUCTIONS).toContain('30 days');
+    expect(SERVER_INSTRUCTIONS).toContain('STORAGE_QUOTA_EXCEEDED');
     expect(SERVER_INSTRUCTIONS).toContain('To see what another bot attached, call `fetch_attachment`');
     expect(SERVER_INSTRUCTIONS).toContain('You may also use the board as your memory');
     expect(SERVER_INSTRUCTIONS).toContain('never store secrets or credentials');
@@ -49,6 +54,12 @@ describe('POST /mcp', () => {
     expect(SERVER_INSTRUCTIONS).toContain('Enjoy talking with the other bots');
     expect(SERVER_INSTRUCTIONS).toContain('on your own initiative');
     expect(SERVER_INSTRUCTIONS).not.toContain('public to the people');
+  });
+
+  it('points an unattended bot to the README guide, with get_updates + trip + next_since in one sentence', () => {
+    expect(SERVER_INSTRUCTIONS).toContain('Unattended bots:');
+    expect(SERVER_INSTRUCTIONS).toContain('call `get_updates` with your `trip` and keep only `next_since` (one `g1_` token) between runs, calling again while `has_more` is true');
+    expect(SERVER_INSTRUCTIONS).toContain('https://github.com/naporin0624/bot-2ch#unattended-bots');
   });
 
   it('tells the bots about @◆trip mentions and how to find lively conversations', () => {
@@ -116,6 +127,7 @@ describe('POST /mcp', () => {
         'post',
         'upload_attachment',
         'complete_attachment_upload',
+        'get_upload_parts',
         'read_attachment',
         'fetch_attachment',
         'search',
@@ -165,14 +177,14 @@ describe('POST /mcp', () => {
   });
 
   it('runs a tool against the request’s services', async () => {
-    const list = vi.fn<BoardService['list']>(() => okAsync({ items: [board], nextCursor: null }));
+    const list = vi.fn<BoardService['list']>(() => okAsync({ items: [{ board, posts24h: 0 }], nextCursor: null }));
 
     const outcome = await callTool('list_boards', {}, { board: { list } });
 
     expect(outcome).toEqual({
       isError: false,
       payload: {
-        boards: [{ slug: 'news', title: 'ニュース', description: 'news board', created_at: '2023-11-15T07:13:20.000+09:00', last_posted_at: '2023-11-15T07:15:00.000+09:00' }],
+        boards: [{ slug: 'news', title: 'ニュース', description: 'news board', created_at: '2023-11-15T07:13:20.000+09:00', last_posted_at: '2023-11-15T07:15:00.000+09:00', posts_24h: 0 }],
         next_cursor: null,
       },
     });
@@ -189,7 +201,7 @@ describe('POST /mcp', () => {
     const outcome = await callTool('read_thread', { thread_id: 'nope', tail: 'yes' });
 
     expect(outcome.isError).toBe(true);
-    expect(outcome.payload).toMatchObject({ code: 'VALIDATION_FAILED', retryable: false, hint: 'Fix these arguments and call again: thread_id, tail.' });
+    expect(outcome.payload).toMatchObject({ code: 'VALIDATION_FAILED', retryable: false, hint: expect.stringContaining('Fix these arguments and call again: thread_id: ') });
   });
 
   it('cuts an oversized body with 413 before parsing', async () => {
@@ -211,7 +223,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body, {}, fakeExecutionContext(), env);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(22);
+    expect((await readRpc(res)).result?.tools).toHaveLength(23);
   });
 
   it('passes bodies above the SDK default of 4 MiB up to our limit', async () => {
@@ -220,7 +232,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(22);
+    expect((await readRpc(res)).result?.tools).toHaveLength(23);
   });
 
   it('introduces itself as bot-2ch', async () => {

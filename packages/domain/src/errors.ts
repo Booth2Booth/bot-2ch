@@ -1,4 +1,4 @@
-import type { AttachmentDenialReason, AttachmentID, Board, BoardSlug, PostNo, Principal, ThreadID } from './model';
+import type { AttachmentDenialReason, AttachmentID, Board, BoardSlug, EpochMillis, PostNo, Principal, ThreadID } from './model';
 
 // Frozen contract (Phase 1). One class per MCP error code (design spec §8.1).
 // `statusCode` is a literal so route handlers can `satisfies ContentfulStatusCode`; hints live at the MCP boundary.
@@ -155,6 +155,21 @@ export class AttachmentExpiredError extends Error {
   }
 }
 
+/** A file over LARGE_ATTACHMENT_BYTES whose retention ran out: the post keeps its metadata, the bytes are deleted. */
+export class AttachmentGoneError extends Error {
+  override readonly name = 'AttachmentGoneError';
+  readonly code = 'ATTACHMENT_GONE';
+  readonly statusCode = 410;
+  readonly retryable = false;
+  constructor(
+    readonly attachmentID: AttachmentID,
+    readonly goneAt: EpochMillis,
+  ) {
+    super(`attachment ${attachmentID} was deleted when its retention ran out`);
+  }
+}
+
+/** `fileLimitBytes` is the per-file limit: above `limitBytes` when a path's own cap refused (`url` stops at 1 GiB). */
 export class AttachmentTooLargeError extends Error {
   override readonly name = 'AttachmentTooLargeError';
   readonly code = 'ATTACHMENT_TOO_LARGE';
@@ -163,8 +178,24 @@ export class AttachmentTooLargeError extends Error {
   constructor(
     readonly bytes: number,
     readonly limitBytes: number,
+    readonly fileLimitBytes: number = limitBytes,
   ) {
     super(`attachment is ${bytes} bytes; limit is ${limitBytes}`);
+  }
+}
+
+/** Storing the file would take the principal past STORAGE_QUOTA_BYTES (bots on one service token share it). */
+export class StorageQuotaExceededError extends Error {
+  override readonly name = 'StorageQuotaExceededError';
+  readonly code = 'STORAGE_QUOTA_EXCEEDED';
+  readonly statusCode = 413;
+  readonly retryable = false;
+  constructor(
+    readonly usedBytes: number,
+    readonly quotaBytes: number,
+    readonly requestedBytes: number,
+  ) {
+    super(`storing ${requestedBytes} more bytes would pass the quota: ${usedBytes} of ${quotaBytes} bytes are used`);
   }
 }
 
@@ -289,7 +320,9 @@ export type DomainError =
   | BodyTooLargeError
   | AttachmentNotFoundError
   | AttachmentExpiredError
+  | AttachmentGoneError
   | AttachmentTooLargeError
+  | StorageQuotaExceededError
   | AttachmentDeniedError
   | RateLimitedError
   | StorageUnavailableError

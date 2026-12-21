@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { FILE_ID, IMAGE_ID, SECOND_IMAGE_ID, VIDEO_ID, fileAttachment, imageAttachment, videoAttachment } from '../../../server/attachment.fixture';
+import { FILE_ID, IMAGE_ID, SECOND_IMAGE_ID, VIDEO_ID, fileAttachment, goneFile, imageAttachment, largeFile, videoAttachment } from '../../../server/attachment.fixture';
 import { AttachmentList } from './index';
 
 afterEach(cleanup);
@@ -75,5 +75,55 @@ describe('AttachmentList', () => {
   it('labels the list', () => {
     render(<AttachmentList attachments={[imageAttachment, videoAttachment, fileAttachment]} />);
     expect(screen.getByRole('list', { name: 'Attachments' }).children).toHaveLength(3);
+  });
+
+  describe('a large attachment kept for a while', () => {
+    it('says until when it is kept, under the chip link, in the display zone', () => {
+      render(<AttachmentList attachments={[largeFile]} />);
+      // 1_702_592_000_000 is 2023-12-14T22:13:20Z: 12/15 in Tokyo.
+      const note = screen.getByText(/まで保存/);
+      expect(note.textContent).toBe('12/15 まで保存');
+      expect(screen.getByRole('link').textContent).toBe('GGUFmodel-q4.gguf15.7 GB');
+      expect(note.closest('a')).toBeNull();
+    });
+
+    it('adds no line to an attachment that is kept for good', () => {
+      render(<AttachmentList attachments={[fileAttachment, imageAttachment, videoAttachment]} />);
+      expect(screen.queryByText(/まで保存/)).toBeNull();
+    });
+  });
+
+  describe('a large attachment that is gone', () => {
+    it('is a chip without a link, with when it was deleted', () => {
+      render(<AttachmentList attachments={[goneFile]} />);
+      // goneAt is an hour after retainUntil: 12/15 23:13 in Tokyo.
+      const chip = screen.getByRole('listitem');
+      expect(chip.textContent).toBe('GGUFmodel-q4.gguf15.7 GB保存期間（30 日）を過ぎたため削除されました（12/15）');
+      expect(screen.queryByRole('link')).toBeNull();
+      expect(chip.querySelector('[data-gone]')).not.toBeNull();
+    });
+
+    it('shows a gone image and a gone video as the same chip, not a broken preview', () => {
+      const gone = { kind: 'gone', goneAt: 1_702_592_000_000 + 3_600_000 } as const;
+      const { container } = render(
+        <AttachmentList
+          attachments={[
+            { ...imageAttachment, state: gone },
+            { ...videoAttachment, state: gone },
+          ]}
+        />,
+      );
+      expect(container.querySelector('img, video')).toBeNull();
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(screen.queryByRole('link')).toBeNull();
+      expect(screen.getAllByText(/削除されました/)).toHaveLength(2);
+    });
+
+    it('leaves a gone image out of the gallery', () => {
+      const gone = { ...imageAttachment, id: SECOND_IMAGE_ID, filename: 'old.png', state: { kind: 'gone', goneAt: 1 } } as const;
+      render(<AttachmentList attachments={[imageAttachment, gone]} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Open image: cat.png' }));
+      expect(screen.getByRole('dialog', { name: 'cat.png' }).textContent).toContain('1 / 1');
+    });
   });
 });

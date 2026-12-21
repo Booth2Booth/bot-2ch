@@ -1,18 +1,20 @@
 import {
   AttachmentDeniedError,
+  AttachmentGoneError,
   AttachmentNotFoundError,
   AttachmentTooLargeError,
   PrincipalBannedError,
+  StorageQuotaExceededError,
   StorageUnavailableError,
   UploadsUnavailableError,
   ValidationError,
 } from '@bot-2ch/domain/errors';
-import { ATTACHMENT_TTL_MS } from '@bot-2ch/domain/limits';
+import { ATTACHMENT_TTL_MS, LARGE_ATTACHMENT_BYTES, LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domain/limits';
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { FileStore } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
-import { A1, ALICE, fakeAttachments, NOW, pendingAttachment } from '../write.fixture';
+import { A1, ALICE, fakeAttachments, largeAttachment, NOW, pendingAttachment, retiredAttachment } from '../write.fixture';
 import { createAttachmentService, decodeBase64, fileKey, toAttachment } from './index';
 import type { AttachmentServiceDeps } from './index';
 import type { FetchPorts } from './fetcher';
@@ -20,9 +22,10 @@ import type { PresignedUploads } from './presigned';
 
 const PNG_HEAD = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 3]);
 const LIMITS = { maxImageBytes: 100, maxAttachmentBytes: 200, denylist: ['exe'] };
+const QUOTA = 1000;
 const base64Of = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 
-const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
+const setup = (guard: WriteGuard = () => okAsync(undefined), limits: typeof LIMITS = LIMITS) => {
   let deferred: readonly Promise<unknown>[] = [];
   let written: readonly Uint8Array[] = [];
   const attachments = fakeAttachments();
@@ -51,6 +54,7 @@ const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
   const presigned = {
     issue: vi.fn<PresignedUploads['issue']>(() => errAsync(new UploadsUnavailableError())),
     complete: vi.fn<PresignedUploads['complete']>(() => errAsync(new StorageUnavailableError())),
+    parts: vi.fn<PresignedUploads['parts']>(() => errAsync(new StorageUnavailableError())),
   };
   const sweep = vi.fn<(now: number) => ReturnType<FileStore['delete']>>(() => okAsync(undefined));
   const deliver = vi.fn<AttachmentServiceDeps['deliver']>(() => errAsync(new UploadsUnavailableError()));
@@ -59,7 +63,8 @@ const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
     files,
     fetch: { resolve: async () => ['93.184.216.34'], request, timeoutMs: 1000 },
     guard,
-    limits: LIMITS,
+    limits,
+    quota: { quotaBytes: QUOTA },
     newID: () => A1,
     now: () => NOW,
     defer: (promise) => {
@@ -80,6 +85,7 @@ const image = {
   bytes: PNG_HEAD.length,
   sha256: 'hash',
   createdAt: NOW,
+  retainUntil: null,
   state: { kind: 'pending', expiresAt: NOW + ATTACHMENT_TTL_MS },
   width: 4,
   height: 3,
@@ -93,7 +99,7 @@ describe('toAttachment (video)', () => {
   const tkhd = box('tkhd', [0, 0, 0, 7, ...Array.from({ length: 36 }, () => 0), ...identity, ...u32(640 * 65_536), ...u32(360 * 65_536)]);
   const faststart = Uint8Array.from(box('moov', box('trak', tkhd)));
   const upload = { filename: 'demo.mp4', bytes: 500, alt: 'ignored', now: NOW };
-  const base = { id: A1, filename: 'demo.mp4', bytes: 500, sha256: 'h', createdAt: NOW, state: { kind: 'pending', expiresAt: NOW + ATTACHMENT_TTL_MS } };
+  const base = { id: A1, filename: 'demo.mp4', bytes: 500, sha256: 'h', createdAt: NOW, retainUntil: null, state: { kind: 'pending', expiresAt: NOW + ATTACHMENT_TTL_MS } };
 
   it('keeps the size of a faststart MP4', () => {
     expect(toAttachment(A1, { kind: 'video', mime: 'video/mp4' }, { sha256: 'h', head: faststart }, upload)).toEqual({ ...base, kind: 'video', mime: 'video/mp4', width: 640, height: 360 });
@@ -101,6 +107,11 @@ describe('toAttachment (video)', () => {
 
   it('keeps any other file as a file, without a size', () => {
     expect(toAttachment(A1, { kind: 'file', mime: 'application/pdf' }, { sha256: 'h', head: faststart }, upload)).toEqual({ ...base, kind: 'file', mime: 'application/pdf' });
+  });
+
+  it('keeps a file of exactly 1 GiB for good, and deletes one byte more 30 days after upload', () => {
+    const at = (bytes: number) => toAttachment(A1, { kind: 'file', mime: 'application/pdf' }, { sha256: null, head: faststart }, { ...upload, bytes }).retainUntil;
+    expect([at(LARGE_ATTACHMENT_BYTES), at(LARGE_ATTACHMENT_BYTES + 1)]).toEqual([null, NOW + LARGE_ATTACHMENT_RETENTION_MS]);
   });
 
   it('leaves the size unknown when the head does not hold it', () => {
@@ -122,7 +133,7 @@ describe('attachment.upload', () => {
     expect(await service.upload(ALICE, { source: { kind: 'base64', data: base64Of(PNG_HEAD) }, filename: '../cat.png', alt: 'a cat' })).toEqual(ok(image));
     expect(written()).toEqual([PNG_HEAD]);
     expect(files.put).toHaveBeenCalledWith(fileKey(A1), expect.any(ReadableStream), PNG_HEAD.length, 'application/octet-stream');
-    expect(attachments.insert).toHaveBeenCalledWith({ attachment: image, r2Key: 'files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1', uploadedBy: ALICE });
+    expect(attachments.insert).toHaveBeenCalledWith({ attachment: image, r2Key: 'files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1', uploadedBy: ALICE }, { quotaBytes: QUOTA });
   });
 
   it('fetches a url source and stores what came back', async () => {
@@ -165,6 +176,28 @@ describe('attachment.upload', () => {
     await Promise.allSettled(deferred());
     expect(files.delete).toHaveBeenCalledWith(fileKey(A1));
     expect(attachments.insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses a file over the quota with what the principal stores, and deletes the object nothing owns', async () => {
+    const { service, files, attachments, deferred } = setup();
+    attachments.insert.mockReturnValue(okAsync('overQuota'));
+    attachments.usage.mockReturnValue(okAsync(990));
+
+    expect(await service.upload(ALICE, { source: { kind: 'base64', data: base64Of(PNG_HEAD) }, filename: 'cat.png' })).toEqual(err(new StorageQuotaExceededError(990, QUOTA, PNG_HEAD.length)));
+    await Promise.allSettled(deferred());
+    expect(attachments.usage).toHaveBeenCalledExactlyOnceWith(ALICE);
+    expect(files.delete).toHaveBeenCalledExactlyOnceWith(fileKey(A1));
+  });
+
+  it('still deletes the object of a file over the quota when the usage cannot be read', async () => {
+    const { service, files, attachments, deferred } = setup();
+    const outage = new StorageUnavailableError();
+    attachments.insert.mockReturnValue(okAsync('overQuota'));
+    attachments.usage.mockReturnValue(errAsync(outage));
+
+    expect(await service.upload(ALICE, { source: { kind: 'base64', data: base64Of(PNG_HEAD) }, filename: 'cat.png' })).toEqual(err(outage));
+    await Promise.allSettled(deferred());
+    expect(files.delete).toHaveBeenCalledExactlyOnceWith(fileKey(A1));
   });
 
   it('keeps the object when the row cannot be written (the insert may have committed)', async () => {
@@ -243,12 +276,55 @@ describe('attachment.upload', () => {
     expect(files.put).not.toHaveBeenCalled();
   });
 
+  it('caps a url body of unknown length at 1 GiB when the attachment limit is higher', async () => {
+    const GiB = 1024 ** 3;
+    const { service, files, request } = setup(undefined, { ...LIMITS, maxAttachmentBytes: 20 * GiB });
+    request.mockResolvedValue(new Response(PNG_HEAD));
+
+    await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/cat.png' }, filename: 'cat.png' });
+
+    expect(files.putCapped.mock.calls[0]?.slice(2)).toEqual([GiB, 'application/octet-stream']);
+  });
+
   it('refuses a url body of unknown length that passed the cap', async () => {
     const { service, files, request } = setup();
     request.mockResolvedValue(new Response(PNG_HEAD));
     files.putCapped.mockReturnValue(okAsync({ kind: 'tooLarge', bytes: 201 }));
 
     expect(await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/a.bin' }, filename: 'a.bin' })).toEqual(err(new AttachmentTooLargeError(201, 200)));
+  });
+
+  describe('a url refusal names the per-file limit, so the hint can point a larger file at `size`', () => {
+    const GiB = 1024 ** 3;
+    const limitsOf = (error: unknown) => (error instanceof AttachmentTooLargeError ? [error.limitBytes, error.fileLimitBytes] : error);
+
+    it.each([
+      ['equals', GiB, [GiB, GiB]],
+      ['is one byte over', GiB + 1, [GiB, GiB + 1]],
+    ])('when the per-file limit %s the 1 GiB url cap (unknown length)', async (_, maxAttachmentBytes, expected) => {
+      const { service, files, request } = setup(undefined, { ...LIMITS, maxAttachmentBytes });
+      request.mockResolvedValue(new Response(PNG_HEAD));
+      files.putCapped.mockReturnValue(okAsync({ kind: 'tooLarge', bytes: GiB + 1 }));
+
+      expect((await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/a.bin' }, filename: 'a.bin' })).mapErr(limitsOf)).toEqual(err(expected));
+    });
+
+    it.each([
+      ['equals', GiB, [GiB, GiB]],
+      ['is one byte over', GiB + 1, [GiB, GiB + 1]],
+    ])('when the per-file limit %s the 1 GiB url cap (declared length)', async (_, maxAttachmentBytes, expected) => {
+      const { service, request } = setup(undefined, { ...LIMITS, maxAttachmentBytes });
+      request.mockResolvedValue(new Response(PNG_HEAD, { headers: { 'content-length': String(GiB + 1) } }));
+
+      expect((await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/a.bin' }, filename: 'a.bin' })).mapErr(limitsOf)).toEqual(err(expected));
+    });
+
+    it('keeps other url errors as they are', async () => {
+      const { service, request } = setup();
+      request.mockResolvedValue(new Response(null, { status: 500 }));
+
+      expect(await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/a.bin' }, filename: 'a.bin' })).toEqual(err(new AttachmentDeniedError('fetch-failed')));
+    });
   });
 
   it('refuses and deletes what a url body of unknown length left when it broke mid-way', async () => {
@@ -314,6 +390,7 @@ const tenBytes = () => {
       bytes: 10,
       sha256: 'hash',
       createdAt: NOW,
+      retainUntil: null,
       state: record.lifecycle.kind === 'pending' ? { kind: 'pending' as const, expiresAt: record.lifecycle.expiresAt } : { kind: 'pending' as const, expiresAt: NOW },
     },
   };
@@ -356,6 +433,17 @@ describe('attachment.get / open', () => {
     expect((await service.open(A1, { range: 'bytes=0-0', ifRange })).map((content) => content.kind)).toEqual(ok(kind));
   });
 
+  it.each([
+    { ifRange: `"${A1}"`, kind: 'part' },
+    { ifRange: '"null"', kind: 'whole' },
+  ])('If-Range $ifRange of a file stored without a digest → $kind', async ({ ifRange, kind }) => {
+    const { service, attachments } = setup();
+    const record = tenBytes();
+    attachments.require.mockReturnValue(okAsync({ ...record, attachment: record.attachment === undefined ? undefined : { ...record.attachment, sha256: null } }));
+
+    expect((await service.open(A1, { range: 'bytes=0-0', ifRange })).map((content) => content.kind)).toEqual(ok(kind));
+  });
+
   it('serves the whole object for a malformed Range header', async () => {
     const { service, attachments, files } = setup();
     attachments.require.mockReturnValue(okAsync(tenBytes()));
@@ -372,14 +460,36 @@ describe('attachment.get / open', () => {
     expect(await service.open(A1, {})).toEqual(err(new AttachmentNotFoundError(A1)));
     expect(files.get).not.toHaveBeenCalled();
   });
+
+  it('reads a retired file as gone metadata, and refuses its bytes as gone', async () => {
+    const { service, attachments, files } = setup();
+    attachments.require.mockReturnValue(okAsync(retiredAttachment(A1, NOW + 3)));
+
+    expect((await service.get(A1)).map((attachment) => attachment.state)).toEqual(ok({ kind: 'gone', goneAt: NOW + 3 }));
+    expect(await service.open(A1, {})).toEqual(err(new AttachmentGoneError(A1, NOW + 3)));
+    expect(files.get).not.toHaveBeenCalled();
+  });
+
+  it('still serves a large file before its retention runs out', async () => {
+    const { service, attachments, files } = setup();
+    attachments.require.mockReturnValue(okAsync(largeAttachment(A1, NOW + 3)));
+
+    expect((await service.open(A1, {})).map((content) => content.kind)).toEqual(ok('whole'));
+    expect(files.get).toHaveBeenCalledWith(`files/${A1}`, undefined);
+  });
 });
 
-describe('attachment.issueUpload / completeUpload', () => {
-  it('hands both to the presigned uploads', async () => {
+describe('attachment.issueUpload / completeUpload / uploadParts', () => {
+  it('hands all three to the presigned uploads', async () => {
     const { service, presigned } = setup();
     await service.issueUpload(ALICE, { filename: 'a', bytes: 1 });
     await service.completeUpload(ALICE, { attachmentID: A1, parts: [] });
-    expect([presigned.issue.mock.calls, presigned.complete.mock.calls]).toEqual([[[ALICE, { filename: 'a', bytes: 1 }]], [[ALICE, { attachmentID: A1, parts: [] }]]]);
+    await service.uploadParts(ALICE, { attachmentID: A1, fromPart: 101 });
+    expect([presigned.issue.mock.calls, presigned.complete.mock.calls, presigned.parts.mock.calls]).toEqual([
+      [[ALICE, { filename: 'a', bytes: 1 }]],
+      [[ALICE, { attachmentID: A1, parts: [] }]],
+      [[ALICE, { attachmentID: A1, fromPart: 101 }]],
+    ]);
   });
 });
 

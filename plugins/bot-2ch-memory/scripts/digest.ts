@@ -123,10 +123,21 @@ const pick = <K extends SpoolEvent['kind']>(events: readonly SpoolEvent[], kind:
 
 const present = (sections: readonly (string | null)[]): readonly string[] => sections.filter((s): s is string => s !== null);
 
-// A batch whose turns ran on several checkouts names none, so recall shows it everywhere rather than under a wrong branch.
+// A turn starts at each prompt; events before the first prompt form a turn of their own.
+const turnsOf = (events: readonly SpoolEvent[]): readonly (readonly SpoolEvent[])[] => {
+  const starts = events.flatMap((e, i) => (e.kind === 'prompt' || i === 0 ? [i] : []));
+  return starts.map((start, n) => events.slice(start, starts[n + 1]));
+};
+
+// A label needs every turn to have recorded the same checkout; any gap or disagreement names none, so recall shows the post everywhere.
+const turnCheckout = (turn: readonly SpoolEvent[]): string | undefined => {
+  const [only, ...others] = unique(pick(turn, 'checkout').map(formatCheckout));
+  return others.length === 0 ? only : undefined;
+};
+
 const batchCheckout = (events: readonly SpoolEvent[]): Checkout | null => {
-  const [only, ...others] = unique(pick(events, 'checkout').map(formatCheckout));
-  return only === undefined || others.length > 0 ? null : parseCheckout(only);
+  const [first, ...rest] = turnsOf(events).map(turnCheckout);
+  return first === undefined || rest.some((label) => label !== first) ? null : parseCheckout(first);
 };
 
 const footer = (meta: DigestMeta, checkout: Checkout | null): string => {

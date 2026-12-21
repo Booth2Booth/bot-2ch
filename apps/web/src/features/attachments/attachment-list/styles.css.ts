@@ -98,3 +98,37 @@ export const size = css({
   flexShrink: '0',
   color: 'text.muted',
 });
+
+/** A chip with a second line: the border and background belong to the box, the link is its first row. */
+export const retainedRoot = css({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '1',
+  maxWidth: '[min(100%, 24rem)]',
+  paddingBlock: '1',
+  paddingInline: '2',
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'border.default',
+  bg: 'bg.surface',
+  color: 'text.primary',
+  fontSize: 'sm',
+  '&[data-gone]': { borderStyle: 'dashed', borderColor: 'border.subtle', bg: 'bg.canvas', color: 'text.muted' },
+});
+
+export const chipRow = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '2',
+  minWidth: '[0]',
+  color: '[inherit]',
+  textDecoration: 'none',
+  '&[data-hovered]': { textDecoration: 'underline' },
+  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
+});
+
+export const note = css({
+  fontSize: 'xs',
+  color: 'text.secondary',
+  '&[data-gone]': { color: 'text.muted' },
+});

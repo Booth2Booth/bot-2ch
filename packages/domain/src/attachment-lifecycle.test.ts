@@ -12,22 +12,33 @@ const owner = 'bot@example.test' as Principal;
 const stranger = 'other@example.test' as Principal;
 const id = (n: number): AttachmentID => `01J00000000000000000000AT${n}` as AttachmentID;
 
-const pending: AttachmentLifecycle = { kind: 'pending', expiresAt, uploadedBy: owner };
-const attached: AttachmentLifecycle = { kind: 'attached', attachedAt: t0 + 10 };
+const retainUntil = t0 + 5000;
+const pending: AttachmentLifecycle = { kind: 'pending', expiresAt, uploadedBy: owner, retainUntil: null };
+const largePending: AttachmentLifecycle = { kind: 'pending', expiresAt, uploadedBy: owner, retainUntil };
+const attached: AttachmentLifecycle = { kind: 'attached', attachedAt: t0 + 10, retainUntil: null };
+const largeAttached: AttachmentLifecycle = { kind: 'attached', attachedAt: t0 + 10, retainUntil };
 const swept = (object: ObjectMark = 'requested'): AttachmentLifecycle => ({ kind: 'swept', object });
 const deleted = (object: ObjectMark = 'requested', deletedAt = t0 + 20): AttachmentLifecycle => ({ kind: 'deleted', deletedAt, object });
+const retired = (object: ObjectMark = 'requested', retiredAt = retainUntil): AttachmentLifecycle => ({ kind: 'retired', retiredAt, object });
 
 const objectDeleted: AttachmentEvent = { kind: 'objectDeleted' };
 
 describe('transition', () => {
   it.each<{ name: string; state: AttachmentLifecycle; event: AttachmentEvent; expected: AttachmentLifecycle }>([
-    { name: 'pending + attach before expiry', state: pending, event: { kind: 'attach', now: expiresAt - 1 }, expected: { kind: 'attached', attachedAt: expiresAt - 1 } },
+    { name: 'pending + attach before expiry', state: pending, event: { kind: 'attach', now: expiresAt - 1 }, expected: { kind: 'attached', attachedAt: expiresAt - 1, retainUntil: null } },
     { name: 'pending + sweep at expiry', state: pending, event: { kind: 'sweep', now: expiresAt }, expected: swept() },
     { name: 'pending + sweep after expiry', state: pending, event: { kind: 'sweep', now: expiresAt + 1 }, expected: swept() },
     { name: 'pending + delete', state: pending, event: { kind: 'delete', at: t0 + 5 }, expected: deleted('requested', t0 + 5) },
     { name: 'attached + delete', state: attached, event: { kind: 'delete', at: t0 + 5 }, expected: deleted('requested', t0 + 5) },
     { name: 'swept (requested) + objectDeleted', state: swept(), event: objectDeleted, expected: swept('done') },
     { name: 'deleted (requested) + objectDeleted', state: deleted(), event: objectDeleted, expected: deleted('done') },
+    { name: 'large pending + attach keeps retainUntil', state: largePending, event: { kind: 'attach', now: t0 + 10 }, expected: largeAttached },
+    { name: 'large attached + retire at retainUntil', state: largeAttached, event: { kind: 'retire', now: retainUntil }, expected: retired('requested', retainUntil) },
+    { name: 'large attached + retire after retainUntil', state: largeAttached, event: { kind: 'retire', now: retainUntil + 7 }, expected: retired('requested', retainUntil + 7) },
+    { name: 'large attached + delete', state: largeAttached, event: { kind: 'delete', at: t0 + 5 }, expected: deleted('requested', t0 + 5) },
+    { name: 'retired (requested) + objectDeleted', state: retired(), event: objectDeleted, expected: retired('done') },
+    { name: 'retired (requested) + delete: moderation wins, the delete is still owed', state: retired(), event: { kind: 'delete', at: t0 + 99 }, expected: deleted('requested', t0 + 99) },
+    { name: 'retired (done) + delete: moderation wins, the object is already gone', state: retired('done'), event: { kind: 'delete', at: t0 + 99 }, expected: deleted('done', t0 + 99) },
   ])('$name', ({ state, event, expected }) => {
     expect(transition(state, event)).toStrictEqual(expected);
   });
@@ -47,6 +58,16 @@ describe('transition', () => {
     { name: 'deleted + sweep', state: deleted(), event: { kind: 'sweep', now: expiresAt } },
     { name: 'deleted + delete keeps the first deletedAt', state: deleted(), event: { kind: 'delete', at: t0 + 99 } },
     { name: 'deleted (done) + objectDeleted', state: deleted('done'), event: objectDeleted },
+    { name: 'pending + retire (the sweep takes an unattached upload)', state: largePending, event: { kind: 'retire', now: retainUntil + 1 } },
+    { name: 'small pending + retire', state: pending, event: { kind: 'retire', now: retainUntil + 1 } },
+    { name: 'large attached + retire just before retainUntil', state: largeAttached, event: { kind: 'retire', now: retainUntil - 1 } },
+    { name: 'small attached + retire (kept for good)', state: attached, event: { kind: 'retire', now: Number.MAX_SAFE_INTEGER } },
+    { name: 'swept + retire', state: swept(), event: { kind: 'retire', now: retainUntil } },
+    { name: 'deleted + retire', state: deleted(), event: { kind: 'retire', now: retainUntil } },
+    { name: 'retired + attach', state: retired(), event: { kind: 'attach', now: t0 } },
+    { name: 'retired + sweep', state: retired(), event: { kind: 'sweep', now: expiresAt } },
+    { name: 'retired + retire keeps the first retiredAt', state: retired(), event: { kind: 'retire', now: retainUntil + 99 } },
+    { name: 'retired (done) + objectDeleted', state: retired('done'), event: objectDeleted },
   ])('$name returns the same state', ({ state, event }) => {
     expect(transition(state, event)).toBe(state);
   });
@@ -60,6 +81,8 @@ describe('fx', () => {
     { name: 'swept, object done', state: swept('done'), expected: [] },
     { name: 'deleted, object requested', state: deleted(), expected: [{ kind: 'deleteObject' }] },
     { name: 'deleted, object done', state: deleted('done'), expected: [] },
+    { name: 'retired, object requested', state: retired(), expected: [{ kind: 'deleteObject' }] },
+    { name: 'retired, object done', state: retired('done'), expected: [] },
   ])('$name', ({ state, expected }) => {
     expect(fx(state)).toStrictEqual(expected);
   });
@@ -67,21 +90,28 @@ describe('fx', () => {
 
 describe('uploaded', () => {
   it('expires after the default TTL (24h)', () => {
-    expect(uploaded(t0, owner)).toStrictEqual({ kind: 'pending', expiresAt: t0 + 24 * 60 * 60 * 1000, uploadedBy: owner });
+    expect(uploaded(t0, owner)).toStrictEqual({ kind: 'pending', expiresAt: t0 + 24 * 60 * 60 * 1000, uploadedBy: owner, retainUntil: null });
     expect(ATTACHMENT_TTL_MS).toBe(86_400_000);
   });
 
   it('takes a TTL', () => {
-    expect(uploaded(t0, owner, 5)).toStrictEqual({ kind: 'pending', expiresAt: t0 + 5, uploadedBy: owner });
+    expect(uploaded(t0, owner, 5)).toStrictEqual({ kind: 'pending', expiresAt: t0 + 5, uploadedBy: owner, retainUntil: null });
+  });
+
+  it('takes the retain_until of a large file', () => {
+    expect(uploaded(t0, owner, 5, retainUntil)).toStrictEqual({ kind: 'pending', expiresAt: t0 + 5, uploadedBy: owner, retainUntil });
   });
 });
 
 describe('fromAttachmentState', () => {
-  it.each<{ state: AttachmentState; expected: AttachmentLifecycle }>([
-    { state: { kind: 'pending', expiresAt }, expected: pending },
-    { state: { kind: 'attached', attachedAt: t0 + 10 }, expected: attached },
-  ])('$state.kind', ({ state, expected }) => {
-    expect(fromAttachmentState(state, owner)).toStrictEqual(expected);
+  it.each<{ state: AttachmentState; retain: number | null; expected: AttachmentLifecycle }>([
+    { state: { kind: 'pending', expiresAt }, retain: null, expected: pending },
+    { state: { kind: 'pending', expiresAt }, retain: retainUntil, expected: largePending },
+    { state: { kind: 'attached', attachedAt: t0 + 10 }, retain: null, expected: attached },
+    { state: { kind: 'attached', attachedAt: t0 + 10 }, retain: retainUntil, expected: largeAttached },
+    { state: { kind: 'gone', goneAt: retainUntil }, retain: retainUntil, expected: retired('requested', retainUntil) },
+  ])('$state.kind (retain $retain)', ({ state, retain, expected }) => {
+    expect(fromAttachmentState(state, owner, retain)).toStrictEqual(expected);
   });
 });
 
@@ -95,7 +125,8 @@ describe('checkAttachable', () => {
     [id(6), attached],
     [id(7), swept()],
     [id(8), deleted()],
-    [id(9), { kind: 'pending', expiresAt: t0, uploadedBy: owner }],
+    [id(9), { kind: 'pending', expiresAt: t0, uploadedBy: owner, retainUntil: null }],
+    [id(10), retired()],
   ]);
   const lookup = (attachmentID: AttachmentID): AttachmentLifecycle | undefined => states.get(attachmentID);
   const now = t0 + 1;
@@ -113,6 +144,7 @@ describe('checkAttachable', () => {
     { name: 'an unknown id', ids: [id(1), id(42)], expected: err(new AttachmentNotFoundError(id(42))) },
     { name: 'a swept upload is gone', ids: [id(7)], expected: err(new AttachmentNotFoundError(id(7))) },
     { name: 'a deleted upload is gone', ids: [id(8)], expected: err(new AttachmentNotFoundError(id(8))) },
+    { name: 'a retired upload is gone', ids: [id(10)], expected: err(new AttachmentNotFoundError(id(10))) },
     { name: 'an upload already attached elsewhere', ids: [id(6)], expected: err(new AttachmentDeniedError('already-attached')) },
     { name: 'an expired upload', ids: [id(9)], expected: err(new AttachmentExpiredError(id(9))) },
   ])('$name', ({ ids, expected }) => {

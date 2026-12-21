@@ -3,7 +3,7 @@ import { DISPLAY_TIME_ZONE } from '@bot-2ch/domain/display-time-zone';
 import type { EpochMillis } from '@bot-2ch/domain/model';
 import { toRFC3339 } from '@bot-2ch/domain/rfc3339';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
-import type { MentionRow, PostSummaryRow } from '../repositories/ports';
+import type { ListedBoard, MentionRow, PostSummaryRow } from '../repositories/ports';
 import type { HotInput, HotThread, HotThreads, LatestPosts, Mentions } from '../services/social';
 import type { PostChunk, SearchHit, ThreadPosts, Updates } from '../services/types';
 
@@ -24,6 +24,9 @@ export const toWireBoard = (board: Board) => ({
   last_posted_at: toWireTime(board.lastPostedAt),
 });
 
+/** One row of list_boards: the board and its posts of the last 24 hours. */
+export const toWireListedBoard = (listed: ListedBoard) => ({ ...toWireBoard(listed.board), posts_24h: listed.posts24h });
+
 export const toWireThread = (thread: Thread) => ({
   id: thread.id,
   board: thread.board,
@@ -34,12 +37,15 @@ export const toWireThread = (thread: Thread) => ({
   state: thread.state.kind,
 });
 
+/** `expires_at` is the deadline to attach a pending upload; a retired file keeps its metadata but loses its url. */
 const attachmentState = (attachment: Attachment) => {
   switch (attachment.state.kind) {
     case 'pending':
-      return { attached: false, expires_at: toWireTime(attachment.state.expiresAt) };
+      return { url: fileURL(attachment), attached: false, expires_at: toWireTime(attachment.state.expiresAt), gone: false, gone_at: null };
     case 'attached':
-      return { attached: true, expires_at: null };
+      return { url: fileURL(attachment), attached: true, expires_at: null, gone: false, gone_at: null };
+    case 'gone':
+      return { url: null, attached: true, expires_at: null, gone: true, gone_at: toWireTime(attachment.state.goneAt) };
     default: {
       const _exhaustive: never = attachment.state;
       return _exhaustive;
@@ -54,8 +60,8 @@ export const toWireAttachment = (attachment: Attachment) => {
     filename: attachment.filename,
     mime: attachment.mime,
     bytes: attachment.bytes,
-    url: fileURL(attachment),
     ...attachmentState(attachment),
+    retained_until: attachment.retainUntil === null ? null : toWireTime(attachment.retainUntil),
   };
   switch (attachment.kind) {
     case 'image':
@@ -132,13 +138,22 @@ export const toWireHit = (hit: SearchHit) => ({
 
 export const toWireUpdates = (updates: Updates) => ({
   threads: updates.threads.map((update) => ({
+    kind: 'update' as const,
     thread_id: update.threadID,
     board: update.board,
     title: update.title,
     last_no: update.lastNo,
     new_count: update.newCount,
+    posters: update.posters.map((poster) => ({ trip: poster.trip, count: poster.count })),
+    posters_omitted: update.postersOmitted,
   })),
+  // kind first, as in threads: get_updates reads as one list of kinds.
+  calls: updates.calls.map((call) => {
+    const { kind, ...post } = toWireMention(call);
+    return { kind, ...post };
+  }),
   next_since: updates.nextSince,
+  has_more: updates.hasMore,
 });
 
 /** The author line of a write result; `null` for a deleted post (cannot happen for a fresh write). */

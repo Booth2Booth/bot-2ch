@@ -110,10 +110,20 @@ export const attachments = sqliteTable(
     deletedAt: integer('deleted_at'),
     /** R2 dropped the object of a swept or deleted upload (`object: done`). */
     objectDeletedAt: integer('object_deleted_at'),
+    /** A file over 1 GiB is deleted at this time (created_at + 30 days); null keeps it for good. */
+    retainUntil: integer('retain_until'),
+    /** The retention ran out and the file was retired (attachment-lifecycle `retired`). */
+    retiredAt: integer('retired_at'),
   },
   (table) => [
     index('attachments_pending_idx').on(table.attachedAt, table.createdAt),
     index('attachments_object_idx').on(table.objectDeletedAt, table.sweptAt, table.deletedAt),
+    // The storage quota sums a principal's stored bytes from this index alone (covering).
+    index('attachments_principal_idx').on(table.uploadedByPrincipal, table.objectDeletedAt, table.bytes),
+    // Only rows the retire stage can still take: a deleted or swept large file leaves it, so no run walks past them.
+    index('attachments_retain_idx')
+      .on(table.retainUntil)
+      .where(sql`${table.retainUntil} IS NOT NULL AND ${table.retiredAt} IS NULL AND ${table.deletedAt} IS NULL AND ${table.sweptAt} IS NULL`),
     check('attachments_kind', sql`${table.kind} IN ('image', 'file')`),
     check('attachments_image_size', sql`${table.kind} = 'file' OR (${table.width} IS NOT NULL AND ${table.height} IS NOT NULL)`),
   ],
@@ -151,6 +161,8 @@ export const attachmentUploads = sqliteTable(
   (table) => [
     index('attachment_uploads_expiry_idx').on(table.verifiedAt, table.rejectedAt, table.expiredAt, table.expiresAt),
     index('attachment_uploads_cleanup_idx').on(table.cleanedAt, table.rejectedAt, table.expiredAt),
+    // The storage quota sums a principal's open reservations from this index alone (covering).
+    index('attachment_uploads_principal_idx').on(table.uploadedByPrincipal, table.verifiedAt, table.cleanedAt, table.bytes),
     check('attachment_uploads_bytes', sql`${table.bytes} > 0`),
     check('attachment_uploads_rejection', sql`(${table.rejectedAt} IS NULL) = (${table.rejection} IS NULL)`),
   ],

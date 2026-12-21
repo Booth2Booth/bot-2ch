@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { COMPLETE_LEASE_MS, UPLOAD_SESSION_TTL_MS } from '@bot-2ch/domain/attachment-upload';
-import { AttachmentDeniedError, AttachmentNotFoundError, UploadInProgressError, ValidationError } from '@bot-2ch/domain/errors';
+import { AttachmentDeniedError, AttachmentExpiredError, AttachmentNotFoundError, StorageQuotaExceededError, UploadInProgressError, ValidationError } from '@bot-2ch/domain/errors';
 import type { AttachmentID } from '@bot-2ch/domain/model';
 import { err, ok, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -8,29 +8,43 @@ import { createAttachmentRepository } from '../../src/server/repositories/attach
 import { createUploadObjects } from '../../src/server/repositories/upload-objects';
 import { createUploadRepository } from '../../src/server/repositories/uploads';
 import { createPresignedUploads } from '../../src/server/services/attachment/presigned';
-import { ALICE, NOW, resetDB } from './seed';
+import { ALICE, BOB, NOW, resetDB, seedAttachment } from './seed';
 
 // The presigned upload driver against real D1 and R2 (miniflare). The bot's presigned PUTs are played through the
 // binding's uploadPart (miniflare serves no S3 endpoint); everything after that is the production path.
 
 const MiB = 1024 * 1024;
+const GiB = 1024 * MiB;
 const MP4_HEAD = [0, 0, 0, 16, ...Array.from('ftypisom', (char) => char.charCodeAt(0)), 0, 0, 2, 0];
 
 let ids = 0;
 let clock = NOW;
 let deferred: readonly Promise<unknown>[] = [];
 
-const setup = async () => {
-  const db = await resetDB();
+type Options = { readonly quotaBytes?: number; readonly maxAttachmentBytes?: number };
+
+/** The driver over `db`; `created` lists every multipart upload it opened (one that was never recorded included). */
+const build = (db: Awaited<ReturnType<typeof resetDB>>, options: Options = {}) => {
   const uploads = createUploadRepository(db);
   const attachments = createAttachmentRepository(db);
+  const r2 = createUploadObjects(env.FILES);
+  let created: readonly { readonly key: string; readonly uploadID: string }[] = [];
+  const objects = {
+    ...r2,
+    create: (key: string) =>
+      r2.create(key).map((uploadID) => {
+        created = [...created, { key, uploadID }];
+        return uploadID;
+      }),
+  };
   const service = createPresignedUploads({
     uploads,
-    objects: createUploadObjects(env.FILES),
+    objects,
     attachments,
     signer: async (part) => `https://r2.example/${part.key}?partNumber=${part.partNumber}&uploadId=${encodeURIComponent(part.uploadID)}`,
     guard: () => okAsync(undefined),
-    limits: { maxImageBytes: 50 * MiB, maxAttachmentBytes: 50 * MiB, denylist: ['exe'] },
+    limits: { maxImageBytes: 50 * MiB, maxAttachmentBytes: options.maxAttachmentBytes ?? 50 * MiB, denylist: ['exe'] },
+    quota: { quotaBytes: options.quotaBytes ?? 50 * GiB },
     newID: () => {
       ids = ids + 1;
       return `01JFZ8Y3X5K7M9N0P1Q2R3S${String(ids).padStart(3, '0')}`;
@@ -40,7 +54,12 @@ const setup = async () => {
       deferred = [...deferred, promise];
     },
   });
-  return { service, uploads, attachments };
+  return { service, uploads, attachments, created: () => created };
+};
+
+const setup = async (options: Options = {}) => {
+  const db = await resetDB();
+  return { ...build(db, options), db };
 };
 
 const settle = async (): Promise<void> => {
@@ -163,6 +182,96 @@ describe('presigned upload (real D1 + R2)', () => {
   });
 });
 
+/** The multipart upload was aborted: it takes no more parts. */
+const expectAborted = async (upload: { readonly key: string; readonly uploadID: string } | undefined) => {
+  await expect(env.FILES.resumeMultipartUpload(upload?.key ?? '', upload?.uploadID ?? '').uploadPart(1, new Uint8Array([1]))).rejects.toThrow(/does not exist/);
+};
+
+describe('storage quota at upload start and complete (real D1 + R2)', () => {
+  it('admits a session that fills the quota exactly, refuses 1 B more and aborts its multipart upload', async () => {
+    const { service, created } = await setup({ quotaBytes: 1000 });
+    await seedAttachment('01JFZ8Y3X5K7M9N0P1Q2R3S900', { bytes: 400 });
+    // another principal's files do not count against ALICE
+    await seedAttachment('01JFZ8Y3X5K7M9N0P1Q2R3S901', { bytes: 900, by: BOB });
+
+    expect((await service.issue(ALICE, { filename: 'a.mp4', bytes: 600 })).isOk()).toBe(true);
+    expect(await service.issue(ALICE, { filename: 'b.mp4', bytes: 1 })).toEqual(err(new StorageQuotaExceededError(1000, 1000, 1)));
+    await settle();
+    const [admitted, refused] = created();
+    await expectAborted(refused);
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM attachment_uploads').first('n')).toBe(1);
+    // the admitted one is untouched: it still takes parts
+    expect((await env.FILES.resumeMultipartUpload(admitted?.key ?? '', admitted?.uploadID ?? '').uploadPart(1, new Uint8Array([1]))).partNumber).toBe(1);
+  });
+
+  // Prior usage of 11 GiB under the default 50 GiB quota: one 20 GiB session fits (31), two do not (51).
+  it('of two 20 GiB sessions opened at once, admits exactly one', async () => {
+    const { service, created } = await setup({ maxAttachmentBytes: 20 * GiB });
+    await seedAttachment('01JFZ8Y3X5K7M9N0P1Q2R3S900', { bytes: 11 * GiB });
+
+    const both = await Promise.all([service.issue(ALICE, { filename: 'a.gguf', bytes: 20 * GiB }), service.issue(ALICE, { filename: 'b.gguf', bytes: 20 * GiB })]);
+
+    expect(both.filter((result) => result.isOk())).toHaveLength(1);
+    expect(both.flatMap((result) => (result.isErr() ? [result.error] : []))).toEqual([new StorageQuotaExceededError(31 * GiB, 50 * GiB, 20 * GiB)]);
+    expect(await env.DB.prepare('SELECT COALESCE(SUM(bytes), 0) AS n FROM attachment_uploads').first('n')).toBe(20 * GiB);
+    await settle();
+    // created() is in the order R2 answered, not the order of the calls: the refused one is the key no session holds.
+    const admittedKey = `files/${both.flatMap((result) => (result.isOk() ? [result.value.attachmentID] : []))[0] ?? ''}`;
+    await expectAborted(created().find((upload) => upload.key !== admittedKey));
+  });
+
+  it('rejects a complete once the quota was lowered below what the file needs, deletes the object and keeps answering it', async () => {
+    const { service, db } = await setup({ quotaBytes: 2000 });
+    const issued = (await service.issue(ALICE, { filename: 'demo.mp4', bytes: 1000 }))._unsafeUnwrap();
+    const key = `files/${issued.attachmentID}`;
+    const etags = await putParts(key, await uploadIDOf(issued.attachmentID), issued.parts);
+    await seedAttachment('01JFZ8Y3X5K7M9N0P1Q2R3S900', { bytes: 500 });
+    const lowered = build(db, { quotaBytes: 1499 });
+
+    expect(await lowered.service.complete(ALICE, { attachmentID: issued.attachmentID, parts: etags })).toEqual(err(new StorageQuotaExceededError(500, 1499, 1000)));
+    await settle();
+    expect(await env.FILES.head(key)).toBeNull();
+    expect(await lowered.attachments.require(issued.attachmentID)).toEqual(err(new AttachmentNotFoundError(issued.attachmentID)));
+    expect(await env.DB.prepare('SELECT rejected_at, cleaned_at FROM attachment_uploads WHERE id = ?').bind(issued.attachmentID).first()).toEqual({ rejected_at: NOW, cleaned_at: NOW });
+    expect(await lowered.service.complete(ALICE, { attachmentID: issued.attachmentID, parts: etags })).toEqual(err(new StorageQuotaExceededError(500, 1499, 1000)));
+  });
+
+  it('completes when the lowered quota still holds the file exactly (its own reservation not counted twice)', async () => {
+    const { service, db } = await setup({ quotaBytes: 2000 });
+    const issued = (await service.issue(ALICE, { filename: 'demo.mp4', bytes: 1000 }))._unsafeUnwrap();
+    const etags = await putParts(`files/${issued.attachmentID}`, await uploadIDOf(issued.attachmentID), issued.parts);
+    await seedAttachment('01JFZ8Y3X5K7M9N0P1Q2R3S900', { bytes: 500 });
+
+    expect((await build(db, { quotaBytes: 1500 }).service.complete(ALICE, { attachmentID: issued.attachmentID, parts: etags })).map((attachment) => attachment.bytes)).toEqual(ok(1000));
+  });
+});
+
+describe('part URL pages (real D1)', () => {
+  it('signs the first 100 of 320 parts, then any page again from the row, until the session ends', async () => {
+    const { service } = await setup({ maxAttachmentBytes: 20 * GiB });
+    const issued = (await service.issue(ALICE, { filename: 'model.gguf', bytes: 20 * GiB }))._unsafeUnwrap();
+    expect([issued.partCount, issued.parts.length, issued.parts.at(-1)?.partNumber, issued.nextPart]).toEqual([320, 100, 100, 101]);
+    const uploadID = encodeURIComponent(await uploadIDOf(issued.attachmentID));
+
+    clock = NOW + 60 * 60 * 1000;
+    const page = async (fromPart: number) => (await service.parts(ALICE, { attachmentID: issued.attachmentID, fromPart }))._unsafeUnwrap();
+    const pages = [await page(101), await page(201), await page(301), await page(101)];
+    expect(pages.map((page) => [page.parts[0]?.partNumber, page.parts.length, page.nextPart, page.expiresAt])).toEqual([
+      [101, 100, 201, issued.expiresAt],
+      [201, 100, 301, issued.expiresAt],
+      [301, 20, null, issued.expiresAt],
+      [101, 100, 201, issued.expiresAt],
+    ]);
+    expect(pages[2]?.parts[19]?.url).toBe(`https://r2.example/files/${issued.attachmentID}?partNumber=320&uploadId=${uploadID}`);
+
+    expect(await service.parts(ALICE, { attachmentID: issued.attachmentID, fromPart: 321 })).toEqual(err(new ValidationError([{ path: 'from_part', message: 'give a part number from 1 to 320' }])));
+    expect(await service.parts(BOB, { attachmentID: issued.attachmentID, fromPart: 1 })).toEqual(err(new AttachmentNotFoundError(issued.attachmentID)));
+    clock = issued.expiresAt;
+    expect(await service.parts(ALICE, { attachmentID: issued.attachmentID, fromPart: 1 })).toEqual(err(new AttachmentExpiredError(issued.attachmentID)));
+    expect(await env.DB.prepare('SELECT expired_at FROM attachment_uploads WHERE id = ?').bind(issued.attachmentID).first('expired_at')).toBeNull();
+  });
+});
+
 describe('upload objects (R2 binding)', () => {
   it('reads the size, the first bytes and the SHA-256 of a stored object, and aborts a finished upload quietly', async () => {
     const objects = createUploadObjects(env.FILES);
@@ -183,7 +292,7 @@ describe('upload repository listings (real D1)', () => {
   const EXP = NOW + UPLOAD_SESSION_TTL_MS;
   const idOf = (n: number) => `01JFZ8Y3X5K7M9N0P1Q2R3S${String(900 + n)}` as AttachmentID;
   const insert = (uploads: ReturnType<typeof createUploadRepository>, id: AttachmentID, createdAt: number) =>
-    uploads.insert({ id, r2Key: `files/${id}`, uploadID: `u-${id}`, filename: 'demo.mp4', bytes: 1, alt: undefined, uploadedBy: ALICE, createdAt, expiresAt: EXP });
+    uploads.insert({ id, r2Key: `files/${id}`, uploadID: `u-${id}`, filename: 'demo.mp4', bytes: 1, alt: undefined, uploadedBy: ALICE, createdAt, expiresAt: EXP }, { quotaBytes: 50 * GiB });
   const ids = (records: readonly { readonly id: AttachmentID }[]) => records.map((record) => record.id);
 
   it('lists a claimed session past its expiry only once its lease ran out', async () => {

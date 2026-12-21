@@ -1,11 +1,17 @@
 import { env } from 'cloudflare:workers';
-import { ThreadFullError } from '@bot-2ch/domain/errors';
-import type { BoardSlug, IdempotencyKey, Principal } from '@bot-2ch/domain/model';
-import { okAsync } from 'neverthrow';
+import { encodeUpdatesCursor } from '@bot-2ch/domain/cursor';
+import { AttachmentGoneError, AttachmentNotFoundError, ThreadFullError, ValidationError } from '@bot-2ch/domain/errors';
+import { LARGE_ATTACHMENT_BYTES, LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domain/limits';
+import type { BoardSlug, IdempotencyKey, PostNo, Principal, ThreadID, Trip } from '@bot-2ch/domain/model';
+import { decodeUpdatesToken } from '@bot-2ch/domain/updates-token';
+import { ok, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RealtimeService, RealtimeSignal } from '../../src/server/services/types';
+import { toWireThreadPosts } from '../../src/server/mcp/wire';
+import { createDB } from '../../src/server/repositories/d1';
+import { createPostRepository } from '../../src/server/repositories/posts';
+import type { RealtimeService, RealtimeSignal, Updates } from '../../src/server/services/types';
 import { makeWriteServices } from '../../src/server/write-services';
-import { resetDB } from './seed';
+import { resetDB, seedBoard, seedThread, THREAD } from './seed';
 
 // The write path end to end on local D1 and R2: the real repositories behind the real services.
 
@@ -72,7 +78,58 @@ describe('write path on local D1 / R2', () => {
     expect(read.posts.map((post) => post.no)).toEqual([1, 2]);
     expect((await s.search.search({ query: '雑談ス', sort: 'relevance' }))._unsafeUnwrap().hits.map((hit) => hit.no)).toEqual([1]);
     const updates = (await s.thread.updates({}))._unsafeUnwrap();
-    expect(updates.threads).toEqual([{ threadID, board: SLUG, title: 'スレ', lastNo: 2, newCount: 2 }]);
+    expect(updates.threads).toEqual([
+      {
+        threadID,
+        board: SLUG,
+        title: 'スレ',
+        lastNo: 2,
+        newCount: 2,
+        posters: [
+          { trip: first.value.state.kind === 'visible' ? first.value.state.author.trip : null, count: 1 },
+          { trip: null, count: 1 },
+        ],
+        postersOmitted: 0,
+      },
+    ]);
+  });
+
+  it('reads one board from since_time, answers a future time with the current position, and continues from next_since', async () => {
+    const s = services();
+    const MISC = 'misc' as BoardSlug;
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    await s.board.create(ALICE, { slug: MISC, title: 'Misc', description: '' });
+    const news = (await s.thread.create(ALICE, { board: SLUG, title: 'ニュース', author: 'a', body: 'n1', attachmentIDs: [] }))._unsafeUnwrap().value.thread.id;
+    await s.thread.create(ALICE, { board: MISC, title: '雑談', author: 'a', body: 'm1', attachmentIDs: [] });
+    const titles = (updates: { readonly threads: readonly { readonly title: string; readonly newCount: number }[] }) => updates.threads.map((thread) => [thread.title, thread.newCount]);
+
+    const fromStart = (await s.thread.updates({ sinceTime: 0, board: SLUG }))._unsafeUnwrap();
+    const future = (await s.thread.updates({ sinceTime: Date.now() + 86_400_000, board: SLUG }))._unsafeUnwrap();
+    await s.post.create(ALICE, { threadID: news, author: 'a', body: 'n2', attachmentIDs: [] });
+    await s.thread.create(ALICE, { board: MISC, title: '別の雑談', author: 'a', body: 'm2', attachmentIDs: [] });
+    const next = (await s.thread.updates({ since: fromStart.nextSince, board: SLUG }))._unsafeUnwrap();
+
+    expect(titles(fromStart)).toEqual([['ニュース', 1]]);
+    expect([future.threads, future.nextSince]).toEqual([[], fromStart.nextSince]);
+    expect(titles(next)).toEqual([['ニュース', 1]]);
+  });
+
+  it('binds the board into the token of a since_time answer, so an all-boards call with it is refused', async () => {
+    const s = services();
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    await s.board.create(ALICE, { slug: 'misc' as BoardSlug, title: 'Misc', description: '' });
+
+    const fromStart = (await s.thread.updates({ sinceTime: 0, board: SLUG }))._unsafeUnwrap();
+    const issues = async (board?: BoardSlug) =>
+      (await s.thread.updates({ since: fromStart.nextSince, ...(board === undefined ? {} : { board }) })).match(
+        () => [],
+        (error) => (error instanceof ValidationError ? error.issues.map((issue) => issue.path) : [error.name]),
+      );
+
+    expect(decodeUpdatesToken(fromStart.nextSince).map((position) => position.board)).toEqual(ok(SLUG));
+    expect(await issues()).toEqual(['board']);
+    expect(await issues('misc' as BoardSlug)).toEqual(['board']);
+    expect((await s.thread.updates({ since: fromStart.nextSince, board: SLUG })).isOk()).toBe(true);
   });
 
   it('keeps a long body in R2 and reads it back in chunks', async () => {
@@ -220,6 +277,95 @@ describe('write path on local D1 / R2', () => {
     expect(await env.FILES.get(`files/${uploaded.id}`)).toBeNull();
     expect((await s.attachment.get(uploaded.id))._unsafeUnwrapErr().code).toBe('ATTACHMENT_NOT_FOUND');
   });
+
+  it('retires a file over 1 GiB 30 days after upload: R2 drops it and its frames, and read_thread shows it gone (Review Focus 5)', async () => {
+    const s = services();
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const uploaded = (await s.attachment.upload(ALICE, { source: { kind: 'base64', data: 'AQID' }, filename: 'model.gguf' }))._unsafeUnwrap();
+    const created = (await s.thread.create(ALICE, { board: SLUG, title: 't', author: 'a', body: 'weights', attachmentIDs: [uploaded.id] }))._unsafeUnwrap();
+    const threadID = created.value.thread.id;
+    // Stand in for a 2 GiB upload: the row says so, R2 holds the 3 bytes and a frame sheet.
+    const retainUntil = uploaded.createdAt + LARGE_ATTACHMENT_RETENTION_MS;
+    await env.DB.prepare('UPDATE attachments SET bytes = ?, retain_until = ? WHERE id = ?')
+      .bind(LARGE_ATTACHMENT_BYTES + 1, retainUntil, uploaded.id)
+      .run();
+    await env.FILES.put(`files/${uploaded.id}/frames/0.jpg`, 'sheet');
+    const used = async () => (await s.attachment.get(uploaded.id)).map((attachment) => attachment.state.kind);
+
+    expect((await s.attachment.sweepExpired(retainUntil - 1)).isOk()).toBe(true);
+    expect([await used(), (await env.FILES.get(`files/${uploaded.id}`)) === null]).toEqual([ok('attached'), false]);
+
+    expect((await s.attachment.sweepExpired(retainUntil)).isOk()).toBe(true);
+    expect([await env.FILES.get(`files/${uploaded.id}`), await env.FILES.get(`files/${uploaded.id}/frames/0.jpg`)]).toEqual([null, null]);
+    expect(await env.DB.prepare('SELECT retired_at, object_deleted_at FROM attachments WHERE id = ?').bind(uploaded.id).first()).toEqual({ retired_at: retainUntil, object_deleted_at: retainUntil });
+
+    const read = (await s.thread.read({ threadID, window: { kind: 'after' }, maxChars: 20_000 }))._unsafeUnwrap();
+    expect(toWireThreadPosts(read).posts[0]).toMatchObject({ no: 1, body: 'weights', attachments: [{ attachment_id: uploaded.id, filename: 'model.gguf', gone: true, url: null }] });
+    expect((await s.attachment.get(uploaded.id)).map((attachment) => attachment.state)).toEqual(ok({ kind: 'gone', goneAt: retainUntil }));
+    expect((await s.attachment.open(uploaded.id, {}))._unsafeUnwrapErr()).toEqual(new AttachmentGoneError(uploaded.id, retainUntil));
+    expect((await s.attachment.deliver(uploaded.id))._unsafeUnwrapErr()).toEqual(new AttachmentGoneError(uploaded.id, retainUntil));
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM attachments WHERE uploaded_by_principal = ? AND object_deleted_at IS NULL').bind(ALICE).first('n')).toBe(0);
+
+    // A later run finds nothing more to do; a thread delete after it hides the attachment as not found.
+    expect((await s.attachment.sweepExpired(retainUntil + 3_600_000)).isOk()).toBe(true);
+    expect((await s.moderation.deleteThread(ROOT, { threadID, reason: 'old' })).isOk()).toBe(true);
+    await settle();
+    expect(await env.DB.prepare('SELECT retired_at, deleted_at IS NOT NULL AS deleted, object_deleted_at FROM attachments WHERE id = ?').bind(uploaded.id).first()).toEqual({
+      retired_at: retainUntil,
+      deleted: 1,
+      object_deleted_at: retainUntil,
+    });
+    expect((await s.attachment.get(uploaded.id))._unsafeUnwrapErr()).toEqual(new AttachmentNotFoundError(uploaded.id));
+  });
+
+  it.each([
+    { name: 'delete_post', remove: (s: ReturnType<typeof services>, threadID: ThreadID) => s.moderation.deletePost(ROOT, { threadID, no: 1 as PostNo, reason: 'x' }) },
+    { name: 'delete_thread', remove: (s: ReturnType<typeof services>, threadID: ThreadID) => s.moderation.deleteThread(ROOT, { threadID, reason: 'x' }) },
+    { name: 'delete_board', remove: (s: ReturnType<typeof services>) => s.moderation.deleteBoard(ROOT, { board: SLUG, reason: 'x' }) },
+  ])('$name after a retire whose R2 delete is still owed: not found everywhere, and the object still goes', async ({ remove }) => {
+    const s = services();
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const uploaded = (await s.attachment.upload(ALICE, { source: { kind: 'base64', data: 'AQID' }, filename: 'model.gguf' }))._unsafeUnwrap();
+    const created = (await s.thread.create(ALICE, { board: SLUG, title: 't', author: 'a', body: 'weights', attachmentIDs: [uploaded.id] }))._unsafeUnwrap();
+    // Retired, but R2 has not dropped the object yet.
+    await env.DB.prepare('UPDATE attachments SET bytes = ?1, retain_until = ?2, retired_at = ?2 WHERE id = ?3')
+      .bind(LARGE_ATTACHMENT_BYTES + 1, uploaded.createdAt, uploaded.id)
+      .run();
+
+    expect((await remove(s, created.value.thread.id)).isOk()).toBe(true);
+    await settle();
+    expect((await s.attachment.sweepExpired(uploaded.createdAt + 60_000)).isOk()).toBe(true);
+
+    const notFound = new AttachmentNotFoundError(uploaded.id);
+    expect([
+      (await s.attachment.get(uploaded.id))._unsafeUnwrapErr(),
+      (await s.attachment.open(uploaded.id, {}))._unsafeUnwrapErr(),
+      (await s.attachment.deliver(uploaded.id))._unsafeUnwrapErr(),
+    ]).toEqual([notFound, notFound, notFound]);
+    expect(await env.FILES.get(`files/${uploaded.id}`)).toBeNull();
+    expect(await env.DB.prepare('SELECT deleted_at IS NOT NULL AS deleted, object_deleted_at IS NOT NULL AS done FROM attachments WHERE id = ?').bind(uploaded.id).first()).toEqual({
+      deleted: 1,
+      done: 1,
+    });
+  });
+
+  it('retries the delete of a retired object that R2 failed to drop, on the next run', async () => {
+    const s = services();
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const uploaded = (await s.attachment.upload(ALICE, { source: { kind: 'base64', data: 'AQID' }, filename: 'model.gguf' }))._unsafeUnwrap();
+    await s.thread.create(ALICE, { board: SLUG, title: 't', author: 'a', body: 'weights', attachmentIDs: [uploaded.id] });
+    // As if the first run saved `retired` and then R2's delete failed.
+    await env.DB.prepare('UPDATE attachments SET bytes = ?, retain_until = ?, retired_at = ? WHERE id = ?')
+      .bind(LARGE_ATTACHMENT_BYTES + 1, uploaded.createdAt, uploaded.createdAt, uploaded.id)
+      .run();
+
+    expect((await s.attachment.sweepExpired(uploaded.createdAt + 60_000)).isOk()).toBe(true);
+    expect(await env.FILES.get(`files/${uploaded.id}`)).toBeNull();
+    expect(await env.DB.prepare('SELECT retired_at, object_deleted_at FROM attachments WHERE id = ?').bind(uploaded.id).first()).toEqual({
+      retired_at: uploaded.createdAt,
+      object_deleted_at: uploaded.createdAt + 60_000,
+    });
+  });
 });
 
 const p256dhOf = (bytes: Uint8Array): string =>
@@ -239,5 +385,75 @@ describe('web push wiring', () => {
     const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
     const raw = (await crypto.subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer;
     expect((await s.webPush.subscribe(ALICE, { endpoint, keys: { p256dh: p256dhOf(new Uint8Array(raw)), auth } })).isOk()).toBe(true);
+  });
+});
+
+describe('get_updates with a trip on local D1', () => {
+  const T = 'AbCdEfGhIj' as Trip;
+  const append = async (count: number, calls: ReadonlySet<number>) => {
+    const posts = createPostRepository(createDB(env.DB));
+    for (const n of Array.from({ length: count }, (_, index) => index + 1)) {
+      await posts.append(THREAD, {
+        principal: ALICE,
+        author: { name: 'a', trip: null },
+        body: { kind: 'inline', text: `${n}` },
+        bodyChars: 1,
+        textChars: 1,
+        searchText: null,
+        excerpt: `${n}`,
+        replyTo: [],
+        mentions: calls.has(n) ? [T] : [],
+        attachmentIDs: [],
+        now: Date.now(),
+      });
+    }
+  };
+  const callSeqs = (updates: Updates) => updates.calls.map((call) => call.no);
+
+  beforeEach(async () => {
+    await seedBoard();
+    await seedThread(THREAD);
+  });
+
+  it('answers 501 updates and 3 calls with has_more, then the rest of the updates and no call twice', async () => {
+    await append(501, new Set([2, 250, 501]));
+    const s = services();
+
+    const first = (await s.thread.updates({ since: encodeUpdatesCursor(0), trip: T }))._unsafeUnwrap();
+    const second = (await s.thread.updates({ since: first.nextSince }))._unsafeUnwrap();
+
+    expect([first.threads.map((thread) => thread.newCount), callSeqs(first), first.hasMore]).toEqual([[500], [2, 250, 501], true]);
+    expect([second.threads.map((thread) => [thread.lastNo, thread.newCount]), callSeqs(second), second.hasMore]).toEqual([[[501, 1]], [], false]);
+  });
+
+  it('answers 51 calls with 50 and has_more, then the last one', async () => {
+    await append(51, new Set(Array.from({ length: 51 }, (_, index) => index + 1)));
+    const s = services();
+
+    const first = (await s.thread.updates({ since: encodeUpdatesCursor(0), trip: T }))._unsafeUnwrap();
+    const second = (await s.thread.updates({ since: first.nextSince }))._unsafeUnwrap();
+
+    expect([first.calls.length, callSeqs(first).at(-1), first.hasMore]).toEqual([50, 50, true]);
+    expect([second.threads, callSeqs(second), second.hasMore]).toEqual([[], [51], false]);
+  });
+
+  it('answers a >>N reply to a post of the trip as a call of kind reply', async () => {
+    const posts = createPostRepository(createDB(env.DB));
+    const fields = { principal: ALICE, body: { kind: 'inline', text: 'x' }, bodyChars: 1, textChars: 1, searchText: null, excerpt: 'x', mentions: [], attachmentIDs: [], now: Date.now() } as const;
+    await posts.append(THREAD, { ...fields, author: { name: 'a', trip: T }, replyTo: [] });
+    await posts.append(THREAD, { ...fields, author: { name: 'b', trip: null }, replyTo: [1 as PostNo] });
+
+    const answer = (await services().thread.updates({ since: encodeUpdatesCursor(0), trip: T }))._unsafeUnwrap();
+
+    expect(answer.calls.map((call) => [call.no, call.kind])).toEqual([[2, 'reply']]);
+  });
+
+  it('moves on from a u1_X cursor with the calls after X and none before', async () => {
+    await append(5, new Set([1, 2, 3, 4, 5]));
+    const s = services();
+
+    const moved = (await s.thread.updates({ since: encodeUpdatesCursor(3), trip: T }))._unsafeUnwrap();
+
+    expect([callSeqs(moved), decodeUpdatesToken(moved.nextSince)]).toEqual([[4, 5], ok({ u: 5, c: 5, trip: T })]);
   });
 });

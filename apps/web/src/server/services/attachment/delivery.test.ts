@@ -1,4 +1,4 @@
-import { AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableError } from '@bot-2ch/domain/errors';
+import { AttachmentGoneError, AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableError } from '@bot-2ch/domain/errors';
 import type { Attachment } from '@bot-2ch/domain/model';
 import { ResultAsync, err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import { DOWNLOAD_URL_TTL_SECONDS, INLINE_IMAGE_MAX_BYTES, createDelivery, toBas
 import { streamOf } from './fetcher';
 import type { ObjectURLSigner } from './presign';
 import type { FrameMaker } from '../../repositories/media';
+import { MEDIA_INPUT_LIMIT_BYTES } from '../../repositories/media';
 import { FRAME_CLAIM_TTL_MS, FRAME_FAILURE_RETRY_MS, FRAME_MAX_ATTEMPTS, FRAME_SHEET_MAX_BYTES } from '@bot-2ch/domain/frame-sheet';
 import { frameKeys } from '@bot-2ch/domain/frame-sheet';
 
@@ -19,6 +20,7 @@ const image = (bytes: number): Attachment => ({
   bytes,
   sha256: 's',
   createdAt: NOW,
+  retainUntil: null,
   state: { kind: 'attached', attachedAt: NOW },
   width: 2,
   height: 2,
@@ -32,12 +34,13 @@ const video: Attachment = {
   bytes: 10,
   sha256: 's',
   createdAt: NOW,
+  retainUntil: null,
   state: { kind: 'attached', attachedAt: NOW },
   width: null,
   height: null,
 };
 
-const attachedRecord = (attachment: Attachment): AttachmentRecord => ({ id: A1, r2Key: `files/${A1}`, lifecycle: { kind: 'attached', attachedAt: NOW }, attachment });
+const attachedRecord = (attachment: Attachment): AttachmentRecord => ({ id: A1, r2Key: `files/${A1}`, lifecycle: { kind: 'attached', attachedAt: NOW, retainUntil: null }, attachment });
 
 const fakeSigner: ObjectURLSigner = async ({ key, expiresInSeconds }) => `https://r2.example/${key}?ttl=${expiresInSeconds}`;
 
@@ -141,9 +144,9 @@ describe('createDelivery', () => {
   });
 
   it.each([
-    { name: 'pending', record: { id: A1, r2Key: 'k', lifecycle: { kind: 'pending' as const, expiresAt: NOW + 1, uploadedBy: 'alice' }, attachment: video } },
+    { name: 'pending', record: { id: A1, r2Key: 'k', lifecycle: { kind: 'pending' as const, expiresAt: NOW + 1, uploadedBy: 'alice', retainUntil: null }, attachment: video } },
     { name: 'deleted', record: { id: A1, r2Key: 'k', lifecycle: { kind: 'deleted' as const, deletedAt: NOW, object: 'requested' as const }, attachment: undefined } },
-    { name: 'attached without a wire value', record: { id: A1, r2Key: 'k', lifecycle: { kind: 'attached' as const, attachedAt: NOW }, attachment: undefined } },
+    { name: 'attached without a wire value', record: { id: A1, r2Key: 'k', lifecycle: { kind: 'attached' as const, attachedAt: NOW, retainUntil: null }, attachment: undefined } },
     { name: 'swept', record: { id: A1, r2Key: 'k', lifecycle: { kind: 'swept' as const, object: 'done' as const }, attachment: undefined } },
   ])('answers not found for a $name attachment (only attached ones are visible)', async ({ record }) => {
     expect(await setup(record as AttachmentRecord).deliver(A1)).toEqual(err(new AttachmentNotFoundError(A1)));
@@ -151,6 +154,25 @@ describe('createDelivery', () => {
 
   it('answers not found for an unknown id', async () => {
     expect(await setup(undefined).deliver(A1)).toEqual(err(new AttachmentNotFoundError(A1)));
+  });
+
+  it('answers gone, with when, for a file whose retention ran out: nothing is read or signed', async () => {
+    const goneAt = NOW + 9;
+    const retired: AttachmentRecord = {
+      id: A1,
+      r2Key: `files/${A1}`,
+      lifecycle: { kind: 'retired', retiredAt: goneAt, object: 'done' },
+      attachment: { ...video, retainUntil: NOW + 5, state: { kind: 'gone', goneAt } },
+    };
+    const signer = vi.fn<ObjectURLSigner>(fakeSigner);
+    const { deliver, get, find } = setup(retired, { signer });
+    expect(await deliver(A1)).toEqual(err(new AttachmentGoneError(A1, goneAt)));
+    expect([get.mock.calls, find.mock.calls, signer.mock.calls]).toEqual([[], [], []]);
+  });
+
+  it('answers gone while R2 still has to drop the retired object', async () => {
+    const retired: AttachmentRecord = { id: A1, r2Key: 'k', lifecycle: { kind: 'retired', retiredAt: NOW, object: 'requested' }, attachment: undefined };
+    expect(await setup(retired).deliver(A1)).toEqual(err(new AttachmentGoneError(A1, NOW)));
   });
 
   it('passes a storage failure through', async () => {
@@ -461,6 +483,41 @@ describe('createDelivery: video frames (issue #6, specs/video-frames.qnt)', () =
       expect(defer).not.toHaveBeenCalled();
     }
     expect(make).not.toHaveBeenCalled();
+  });
+
+  describe('Media Transformations take inputs under 100 MB', () => {
+    const sized = (bytes: number): Attachment => ({ ...video, bytes });
+
+    it('pins the limit at 100 MB, read as decimal (the smaller reading)', () => {
+      expect(MEDIA_INPUT_LIMIT_BYTES).toBe(100_000_000);
+    });
+
+    it('makes frames of an MP4 one byte under the limit', async () => {
+      const make = maker();
+      const { deliver, defer, settle } = setup(attachedRecord(sized(MEDIA_INPUT_LIMIT_BYTES - 1)), { frames: make, stored: withVideo });
+
+      expect(await deliver(A1)).toEqual(ok(expect.objectContaining({ preview: PENDING })));
+      expect(defer).toHaveBeenCalledOnce();
+      await settle();
+      expect(make).toHaveBeenCalledOnce();
+    });
+
+    it('skips the preview of an MP4 at the limit: Media, R2 and the retry marker are never touched', async () => {
+      const make = maker();
+      const { deliver, find, head, claim, mark, put, defer } = setup(attachedRecord(sized(MEDIA_INPUT_LIMIT_BYTES)), { frames: make, stored: withVideo });
+
+      expect(await deliver(A1)).toEqual(ok(expect.objectContaining({ preview: { kind: 'tooLarge', limitBytes: MEDIA_INPUT_LIMIT_BYTES } })));
+      for (const port of [make, find, head, claim, mark, put, defer]) expect(port).not.toHaveBeenCalled();
+    });
+
+    it('says nothing about the size without the MEDIA binding, or for a video Media does not take', async () => {
+      for (const [attachment, frames] of [
+        [sized(MEDIA_INPUT_LIMIT_BYTES), undefined],
+        [{ ...sized(MEDIA_INPUT_LIMIT_BYTES), mime: 'video/webm' }, maker()],
+      ] as const) {
+        expect(await setup(attachedRecord(attachment), { frames }).deliver(A1)).toEqual(ok(expect.objectContaining({ preview: NO_PREVIEW })));
+      }
+    });
   });
 
   it('does not start a make when the link itself is refused', async () => {

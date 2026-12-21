@@ -13,7 +13,12 @@
  *
  * Presigned multipart uploads (specs/attachment-upload.qnt) make their object at CompleteMultipartUpload, and R2 may
  * date it from when the multipart upload was created: up to SESSION_SPAN (the session TTL plus the complete lease;
- * no claim starts at or past the expiry, attachment-upload.qnt claimsBeforeExpiry) before it exists. The row follows within UPLOAD_DEADLINE of the completion, so the grace must outlast both.
+ * no claim starts at or past the expiry, attachment-upload.qnt claimsBeforeExpiry) before it exists. The row follows
+ * within UPLOAD_DEADLINE of the completion, so the grace must cover both: GRACE >= SESSION_SPAN + UPLOAD_DEADLINE.
+ * A session lasts up to 12 hours (uploadSessionTTL: 10 hours 15 minutes for 20 GiB, the cap from 24 GiB), so FILE_SWEEP_GRACE_MS is exactly
+ * MAX_UPLOAD_SESSION_TTL_MS + COMPLETE_LEASE_MS + UPLOAD_DEADLINE_MS (the 1 hour is the upload deadline, not a margin).
+ * `correct` models that long session at the bound; `bugGraceOneTickShort` is one tick under it; `bugGraceOfOneHour`
+ * keeps the old 1-hour grace (3 ticks, enough when SESSION_SPAN was 1) against it.
  *
  * Mirrors file-object.ts 1:1:
  *   Obj variants                      <-> FileObject (staged / owned / orphaned{object})
@@ -23,17 +28,22 @@
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
  *   mise exec -- quint typecheck specs/file-object.qnt
- *   mise exec -- quint run specs/file-object.qnt --main=correct --invariant=safety --max-samples 10000 --max-steps 30            # holds
+ *   mise exec -- quint run specs/file-object.qnt --main=correct --invariant=safety --max-samples 30000 --max-steps 50            # holds
  *   mise exec -- quint run specs/file-object.qnt --main=bugNoGrace --invariant=ownedObjectsExist --max-samples 10000             # violated (bug instance)
  *   mise exec -- quint run specs/file-object.qnt --main=bugGraceIgnoresSessions --invariant=ownedObjectsExist --max-samples 100000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/file-object.qnt --main=bugGraceOfOneHour --invariant=ownedObjectsExist --max-samples 100000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/file-object.qnt --main=bugGraceOneTickShort --invariant=ownedObjectsExist --max-samples 100000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/file-object.qnt --main=correct --invariant=neverMultipart --max-samples 10000                   # violated by design (witness)
- *   mise exec -- quint run specs/file-object.qnt --main=correct --invariant=neverSwept --max-samples 10000                       # violated by design (witness)
+ *   mise exec -- quint run specs/file-object.qnt --main=correct --invariant=neverLongMultipartOwned --max-samples 10000 --max-steps 50 # violated by design (witness)
+ *   mise exec -- quint run specs/file-object.qnt --main=correct --invariant=neverSwept --max-samples 10000 --max-steps 50         # violated by design (witness)
  *   mise exec -- quint run specs/file-object.qnt --main=correct --invariant=neverCompensated --max-samples 10000                 # violated by design (witness)
  *   mise exec -- quint run specs/file-object.qnt --main=correct --invariant=neverOwned --max-samples 10000                       # violated by design (witness)
  */
 module fileObject {
   /** Ticks a sweep waits after the PUT before an unowned object counts as orphaned. */
   const SWEEP_GRACE: int
+  /** How much earlier than its completion R2 may date a multipart object (longest session TTL + lease). */
+  const SESSION_SPAN: int
 
   type Mark = Requested | Done
   type Obj = Staged(int) | Owned | Orphaned(Mark)
@@ -41,9 +51,7 @@ module fileObject {
   pure val IDS = Set(1, 2, 3)
   /** An upload inserts its row within this many ticks of its PUT, or never. */
   pure val UPLOAD_DEADLINE = 2
-  /** How much earlier than its completion R2 may date a multipart object (session TTL + lease). */
-  pure val SESSION_SPAN = 1
-  pure val MAX_CLOCK = 8
+  pure val MAX_CLOCK = SWEEP_GRACE + SESSION_SPAN + UPLOAD_DEADLINE + 2
 
   var obj: int -> Obj
   /** Ghost: when the object was PUT (R2's `uploaded`). */
@@ -56,6 +64,8 @@ module fileObject {
   var sweeping: Set[int]
   /** Ghost: some object came from CompleteMultipartUpload. */
   var multipart: bool
+  /** Ghost: multipart objects R2 dated SESSION_SPAN before their completion (the longest session). */
+  var longSession: Set[int]
   var clock: int
 
   // --- transition() ---
@@ -89,6 +99,7 @@ module fileObject {
     owned' = Map(),
     sweeping' = Set(),
     multipart' = false,
+    longSession' = Set(),
     clock' = 0,
   }
 
@@ -104,7 +115,7 @@ module fileObject {
       putAt' = putAt.put(id, clock),
       inR2' = inR2.put(id, true),
       owned' = owned.put(id, false),
-      sweeping' = sweeping, multipart' = multipart, clock' = clock,
+      sweeping' = sweeping, multipart' = multipart, longSession' = longSession, clock' = clock,
     }
   }
 
@@ -120,6 +131,7 @@ module fileObject {
       inR2' = inR2.put(id, true),
       owned' = owned.put(id, false),
       multipart' = true,
+      longSession' = if (age == SESSION_SPAN) longSession.union(Set(id)) else longSession,
       sweeping' = sweeping, clock' = clock,
     }
   }
@@ -131,7 +143,7 @@ module fileObject {
     all {
       obj' = obj.set(id, transitionOwned(obj.get(id))),
       owned' = owned.set(id, true),
-      putAt' = putAt, inR2' = inR2, sweeping' = sweeping, multipart' = multipart, clock' = clock,
+      putAt' = putAt, inR2' = inR2, sweeping' = sweeping, multipart' = multipart, longSession' = longSession, clock' = clock,
     }
   }
 
@@ -141,7 +153,7 @@ module fileObject {
     nondet id = obj.keys().filter(i => isStaged(obj.get(i))).oneOf()
     all {
       obj' = obj.set(id, transitionRefused(obj.get(id))),
-      unchangedGhosts, sweeping' = sweeping, multipart' = multipart, clock' = clock,
+      unchangedGhosts, sweeping' = sweeping, multipart' = multipart, longSession' = longSession, clock' = clock,
     }
   }
 
@@ -153,7 +165,7 @@ module fileObject {
     all {
       if (ok) all { obj' = obj.set(id, transitionObjectDeleted(obj.get(id))), inR2' = inR2.set(id, false) }
       else all { obj' = obj, inR2' = inR2 },
-      putAt' = putAt, owned' = owned, sweeping' = sweeping, multipart' = multipart, clock' = clock,
+      putAt' = putAt, owned' = owned, sweeping' = sweeping, multipart' = multipart, longSession' = longSession, clock' = clock,
     }
   }
 
@@ -163,7 +175,7 @@ module fileObject {
     nondet id = obj.keys().filter(i => sweepable(i)).oneOf()
     all {
       sweeping' = sweeping.union(Set(id)),
-      obj' = obj, unchangedGhosts, multipart' = multipart, clock' = clock,
+      obj' = obj, unchangedGhosts, multipart' = multipart, longSession' = longSession, clock' = clock,
     }
   }
 
@@ -174,13 +186,13 @@ module fileObject {
     all {
       inR2' = inR2.set(id, false),
       sweeping' = sweeping.exclude(Set(id)),
-      obj' = obj, putAt' = putAt, owned' = owned, multipart' = multipart, clock' = clock,
+      obj' = obj, putAt' = putAt, owned' = owned, multipart' = multipart, longSession' = longSession, clock' = clock,
     }
   }
 
   action tick = all {
     clock < MAX_CLOCK,
-    multipart' = multipart,
+    multipart' = multipart, longSession' = longSession,
     clock' = clock + 1,
     obj' = obj, unchangedGhosts, sweeping' = sweeping,
   }
@@ -200,17 +212,30 @@ module fileObject {
   val neverCompensated = obj.keys().forall(id => obj.get(id) != Orphaned(Done))
   val neverOwned = obj.keys().forall(id => not(owned.get(id)))
   val neverMultipart = not(multipart and obj.keys().exists(id => owned.get(id)))
+  /** A multipart object dated a whole SESSION_SPAN back gets its row and survives past the grace. */
+  val neverLongMultipartOwned = not(longSession.exists(id => owned.get(id) and inR2.get(id) and clock - putAt.get(id) >= SWEEP_GRACE))
 }
 
+/** The longest session (SESSION_SPAN 4) and the code's grace: 4 + 2, the session span plus the upload deadline. */
 module correct {
-  import fileObject(SWEEP_GRACE = 3).*
+  import fileObject(SWEEP_GRACE = 6, SESSION_SPAN = 4).*
+}
+
+/** One tick under SESSION_SPAN + UPLOAD_DEADLINE: a row that lands at the deadline finds its object swept. */
+module bugGraceOneTickShort {
+  import fileObject(SWEEP_GRACE = 5, SESSION_SPAN = 4).*
+}
+
+/** The old 1-hour grace (enough while SESSION_SPAN was 1) against the 12-hour session. */
+module bugGraceOfOneHour {
+  import fileObject(SWEEP_GRACE = 3, SESSION_SPAN = 4).*
 }
 
 /** A grace that covers a request but not a presigned session (R2 dates the object from the session's start). */
 module bugGraceIgnoresSessions {
-  import fileObject(SWEEP_GRACE = 2).*
+  import fileObject(SWEEP_GRACE = 2, SESSION_SPAN = 1).*
 }
 
 module bugNoGrace {
-  import fileObject(SWEEP_GRACE = 0).*
+  import fileObject(SWEEP_GRACE = 0, SESSION_SPAN = 1).*
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fileAttachment, imageAttachment, videoAttachment } from '../attachment.fixture';
-import { encodeRFC5987, fileHeaders, partialHeaders, unsatisfiableHeaders } from './headers';
+import { encodeRFC5987, fileHeaders, goneHeaders, partialHeaders, unsatisfiableHeaders } from './headers';
 
 describe('encodeRFC5987', () => {
   it.each([
@@ -61,6 +61,12 @@ describe('fileHeaders', () => {
   });
 });
 
+describe('fileHeaders of a file over 1 GiB (no digest)', () => {
+  it('tags it with its attachment id, cached the same', () => {
+    expect(fileHeaders({ ...videoAttachment, sha256: null })).toEqual({ ...fileHeaders(videoAttachment), ETag: `"${videoAttachment.id}"` });
+  });
+});
+
 describe('partialHeaders (206)', () => {
   it.each([
     { offset: 0, length: 1, range: 'bytes 0-0/40055603' },
@@ -75,6 +81,17 @@ describe('unsatisfiableHeaders (416)', () => {
   it('names the size and keeps the file sandboxed', () => {
     expect(unsatisfiableHeaders(videoAttachment)).toEqual({
       'Content-Range': 'bytes */40055603',
+      'Accept-Ranges': 'bytes',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "sandbox; default-src 'none'",
+      'Cross-Origin-Resource-Policy': 'same-origin',
+    });
+  });
+});
+
+describe('goneHeaders (410)', () => {
+  it('keeps the guard headers and names no file', () => {
+    expect(goneHeaders()).toEqual({
       'Accept-Ranges': 'bytes',
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "sandbox; default-src 'none'",

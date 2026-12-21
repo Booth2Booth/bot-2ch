@@ -29,6 +29,7 @@ const storageCalls: readonly Call[] = [
   ['attachment.upload', () => unimplementedServices.attachment.upload(principal, { source: { kind: 'base64', data: '' }, filename: 'a' })],
   ['attachment.issueUpload', () => unimplementedServices.attachment.issueUpload(principal, { filename: 'a', bytes: 1 })],
   ['attachment.completeUpload', () => unimplementedServices.attachment.completeUpload(principal, { attachmentID, parts: [] })],
+  ['attachment.uploadParts', () => unimplementedServices.attachment.uploadParts(principal, { attachmentID, fromPart: 1 })],
   ['attachment.get', () => unimplementedServices.attachment.get(attachmentID)],
   ['attachment.open', () => unimplementedServices.attachment.open(attachmentID, {})],
   ['attachment.deliver', () => unimplementedServices.attachment.deliver(attachmentID)],

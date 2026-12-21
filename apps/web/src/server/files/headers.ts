@@ -1,3 +1,4 @@
+import { entityTagOf } from '@bot-2ch/domain/entity-tag';
 import type { Attachment } from '@bot-2ch/domain/model';
 
 /** A lone surrogate makes encodeURIComponent throw; it becomes U+FFFD instead. */
@@ -36,7 +37,7 @@ export const fileHeaders = (attachment: Attachment): Record<string, string> => (
   'Content-Disposition': disposition(attachment),
   ...GUARD_HEADERS,
   'Cache-Control': 'private, max-age=31536000, immutable',
-  ETag: `"${attachment.sha256}"`,
+  ETag: entityTagOf(attachment),
 });
 
 export type ServedRange = { readonly offset: number; readonly length: number };
@@ -47,6 +48,9 @@ export const partialHeaders = (attachment: Attachment, range: ServedRange): Reco
   'Content-Length': String(range.length),
   'Content-Range': `bytes ${range.offset}-${range.offset + range.length - 1}/${attachment.bytes}`,
 });
+
+/** 410 Gone: a file over 1 GiB whose retention ran out (no body, no attachment headers). */
+export const goneHeaders = (): Record<string, string> => ({ ...GUARD_HEADERS });
 
 /** 416 Range Not Satisfiable: the range starts past the end. */
 export const unsatisfiableHeaders = (attachment: Attachment): Record<string, string> => ({
