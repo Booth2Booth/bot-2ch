@@ -3,7 +3,17 @@ import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { SLUG, THREAD_ID, board, thread, visiblePost } from '../../server/domain.fixture';
 import { ApiError, type ApiFetch, createApiClient } from './client';
-import { boardQueryKey, boardQueryOptions, retryUnlessNotFound, viewerQueryOptions, postQueryOptions, searchQueryOptions, threadListQueryOptions, threadPostsQueryOptions } from './queries';
+import {
+  boardQueryKey,
+  boardQueryOptions,
+  retryUnlessNotFound,
+  viewerQueryOptions,
+  postQueryOptions,
+  searchQueryOptions,
+  threadListQueryOptions,
+  threadPostsQueryOptions,
+  threadShareQueryOptions,
+} from './queries';
 
 const urlText = (input: RequestInfo | URL | undefined): string => (input instanceof Request ? input.url : String(input instanceof URL ? input.href : input));
 
@@ -68,6 +78,17 @@ describe('query options', () => {
     expect(options.staleTime).toBe(Number.POSITIVE_INFINITY);
     expect(await queryClient.fetchQuery(options)).toEqual({ pages: [page], pageParams: [{ kind: 'head' }] });
     expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000`]);
+  });
+
+  it('reads the share of a thread fresh each time, without retrying', async () => {
+    const { client, urls, queryClient } = setup({ share: { url: 'https://share.example/s/t' } });
+    const options = threadShareQueryOptions(client, THREAD_ID);
+    expect(options.queryKey).toEqual(['thread', THREAD_ID, 'share']);
+    expect(options.staleTime).toBe(0);
+    expect(options.retry).toBe(false);
+    expect(await queryClient.fetchQuery(options)).toEqual({ url: 'https://share.example/s/t' });
+    await queryClient.fetchQuery(options);
+    expect(urls()).toEqual([`/api/threads/${THREAD_ID}/share`, `/api/threads/${THREAD_ID}/share`]);
   });
 
   it('load one post and search results', async () => {

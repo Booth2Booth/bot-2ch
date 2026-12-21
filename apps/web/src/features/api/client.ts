@@ -3,7 +3,7 @@ import { hc } from 'hono/client';
 import { z } from 'zod';
 import type { AppType } from '../../server/app';
 import { CSRF_HEADER } from '../../server/csrf-header';
-import type { PostChunk, SearchHit, ThreadPosts } from '../../server/services/types';
+import type { PostChunk, SearchHit, ShareLink, ThreadPosts } from '../../server/services/types';
 
 // Typed REST client for the read-only UI (design spec §3.1 /api/*). The fetch is injected: the browser's
 // fetch, or during SSR the in-process one that server.ts passes through the Start request context.
@@ -136,6 +136,39 @@ export const getThread = async (client: ApiClient, threadID: ThreadID): Promise<
   switch (response.status) {
     case 200:
       return response.json();
+    default:
+      throw await failure(response);
+  }
+};
+
+/** The thread's live public link, or null; 503 SHARE_UNAVAILABLE when the deployment has no share host. */
+export const getThreadShare = async (client: ApiClient, threadID: ThreadID): Promise<ShareLink | null> => {
+  const response = await client.api.threads[':id'].share.$get({ param: { id: threadID } });
+  switch (response.status) {
+    case 200:
+      return (await response.json()).share;
+    default:
+      throw await failure(response);
+  }
+};
+
+/** Answers the live share when there already is one, so a retry after a lost answer gets the same URL. */
+export const publishThreadShare = async (client: ApiClient, threadID: ThreadID): Promise<ShareLink> => {
+  const response = await client.api.threads[':id'].share.$post({ param: { id: threadID }, json: {} }, { headers: { [CSRF_HEADER]: '1' } });
+  switch (response.status) {
+    case 200:
+      return (await response.json()).share;
+    default:
+      throw await failure(response);
+  }
+};
+
+/** Idempotent. The route takes no body, but the same-origin check still wants the JSON content type. */
+export const revokeThreadShare = async (client: ApiClient, threadID: ThreadID): Promise<void> => {
+  const response = await client.api.threads[':id'].share.$delete({ param: { id: threadID } }, { headers: { [CSRF_HEADER]: '1', 'content-type': 'application/json' } });
+  switch (response.status) {
+    case 200:
+      return;
     default:
       throw await failure(response);
   }

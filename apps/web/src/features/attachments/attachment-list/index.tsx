@@ -5,18 +5,18 @@ import type { GalleryImage } from '@bot-2ch/ui/image-gallery';
 import { memo, useMemo } from 'react';
 import { Link } from 'react-aria-components';
 import { fileKindLabel, formatBytes, formatMonthDay, isoOf } from '../../format';
+import { type ViewPolicy, useViewPolicy } from '../../share/view-policy';
 import * as styles from './styles.css';
 
-const fileURL = (attachment: Attachment): string => `/files/${attachment.id}`;
+// The file URL (/files/:id, or the share host's) is not a route: a file downloads and the original image opens in a
+// new tab, so the router never takes them.
 
-// /files/:id is not a route: a file downloads and the original image opens in a new tab, so the router never takes them.
-
-const toGalleryImage = (image: ImageAttachment): GalleryImage => ({
+const toGalleryImage = (image: ImageAttachment, fileURL: ViewPolicy['fileURL']): GalleryImage => ({
   id: image.id,
-  src: fileURL(image),
+  src: fileURL(image.id),
   alt: image.alt ?? undefined,
   filename: image.filename,
-  originalHref: fileURL(image),
+  originalHref: fileURL(image.id),
   width: image.width,
   height: image.height,
 });
@@ -69,16 +69,20 @@ const GoneItem = ({ attachment }: { readonly attachment: Attachment }) => (
 );
 
 /** Inline image that opens the post's gallery; width / height reserve its box before it loads (no layout shift). */
-const ImageItem = ({ image }: { readonly image: ImageAttachment }) => (
-  <li className={styles.item}>
-    <ImageGalleryTrigger className={styles.imageButton} imageID={image.id} aria-label={`Open image: ${image.filename}`}>
-      <img className={styles.image} src={fileURL(image)} alt={image.alt ?? ''} width={image.width} height={image.height} loading="lazy" decoding="async" />
-    </ImageGalleryTrigger>
-  </li>
-);
+const ImageItem = ({ image }: { readonly image: ImageAttachment }) => {
+  const { fileURL } = useViewPolicy();
+  return (
+    <li className={styles.item}>
+      <ImageGalleryTrigger className={styles.imageButton} imageID={image.id} aria-label={`Open image: ${image.filename}`}>
+        <img className={styles.image} src={fileURL(image.id)} alt={image.alt ?? ''} width={image.width} height={image.height} loading="lazy" decoding="async" />
+      </ImageGalleryTrigger>
+    </li>
+  );
+};
 
 /** Player, then the file as a download link; width / height (when the upload held them) reserve the box. */
 const VideoItem = ({ video }: { readonly video: VideoAttachment }) => {
+  const { fileURL } = useViewPolicy();
   const label = `${video.filename} (${formatBytes(video.bytes)})`;
   return (
     <li className={styles.item}>
@@ -86,7 +90,7 @@ const VideoItem = ({ video }: { readonly video: VideoAttachment }) => {
         {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- uploads carry no caption file; the board cannot author one */}
         <video
           className={styles.video}
-          src={fileURL(video)}
+          src={fileURL(video.id)}
           controls
           preload="metadata"
           playsInline
@@ -95,7 +99,7 @@ const VideoItem = ({ video }: { readonly video: VideoAttachment }) => {
           aria-label={`Video: ${video.filename}`}
         />
         <figcaption className={styles.videoCaption}>
-          <Link className={styles.videoDownload} href={fileURL(video)} download={video.filename} aria-label={`Download: ${label}`}>
+          <Link className={styles.videoDownload} href={fileURL(video.id)} download={video.filename} aria-label={`Download: ${label}`}>
             {label}
             <span aria-hidden="true">⬇</span>
           </Link>
@@ -106,23 +110,25 @@ const VideoItem = ({ video }: { readonly video: VideoAttachment }) => {
 };
 
 /** Download chip: /files/:id answers files with Content-Disposition: attachment. */
-const FileItem = ({ file }: { readonly file: FileAttachment }) =>
-  file.retainUntil === null ? (
+const FileItem = ({ file }: { readonly file: FileAttachment }) => {
+  const { fileURL } = useViewPolicy();
+  return file.retainUntil === null ? (
     <li className={styles.item}>
-      <Link className={styles.chip} href={fileURL(file)} download={file.filename}>
+      <Link className={styles.chip} href={fileURL(file.id)} download={file.filename}>
         <ChipLabel attachment={file} />
       </Link>
     </li>
   ) : (
     <li className={styles.item}>
       <div className={styles.retainedRoot}>
-        <Link className={styles.chipRow} href={fileURL(file)} download={file.filename}>
+        <Link className={styles.chipRow} href={fileURL(file.id)} download={file.filename}>
           <ChipLabel attachment={file} />
         </Link>
         <RetentionNote attachment={file} />
       </div>
     </li>
   );
+};
 
 const AttachmentItem = ({ attachment }: { readonly attachment: Attachment }) => {
   if (isGone(attachment)) return <GoneItem attachment={attachment} />;
@@ -142,7 +148,8 @@ const AttachmentItem = ({ attachment }: { readonly attachment: Attachment }) => 
 
 /** A post's attachments (design spec §5): images and videos inline, other files as download chips. The post's images form one gallery. */
 export const AttachmentList = memo(({ attachments }: { readonly attachments: readonly Attachment[] }) => {
-  const images = useMemo(() => attachments.filter(isLiveImage).map(toGalleryImage), [attachments]);
+  const { fileURL } = useViewPolicy();
+  const images = useMemo(() => attachments.filter(isLiveImage).map((image) => toGalleryImage(image, fileURL)), [attachments, fileURL]);
   if (attachments.length === 0) return null;
   return (
     <ImageGalleryProvider images={images}>

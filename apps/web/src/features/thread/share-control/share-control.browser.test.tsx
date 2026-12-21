@@ -1,0 +1,131 @@
+import type { PostNo } from '@bot-2ch/domain/model';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Suspense } from 'react';
+import { RouterProvider } from 'react-aria-components';
+import { afterEach, describe, expect, it } from 'vitest';
+import { page as browser, userEvent, type Locator } from 'vitest/browser';
+import { render } from 'vitest-browser-react';
+import { THREAD_ID, thread, visiblePost } from '../../../server/domain.fixture';
+import type { ThreadPosts } from '../../../server/services/types';
+import '../../../styles.css';
+import { ApiClientProvider } from '../../api/api-context';
+import { createApiClient } from '../../api/client';
+import { routerHref, routerNavigate } from '../../route/router-href';
+import { threadPostsKey, type ThreadPostsData } from '../cache';
+import { ThreadView } from '../thread-view';
+
+// The publish control in the real thread header (Panda stylesheet, Chromium and WebKit): a phone-width row, the
+// confirm dialog over the fixed Latest button, and where focus goes when one set of buttons replaces the other.
+
+const URL_ = 'https://share.example/s/token';
+const LONG_TITLE = '長いスレタイ'.repeat(6);
+
+const json = (body: unknown): Response => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+
+const head: ThreadPosts = {
+  thread: { ...thread, title: LONG_TITLE, postCount: 1 },
+  posts: [{ ...visiblePost, no: 1 as PostNo }],
+  nextAfterNo: null,
+  nextBeforeNo: null,
+};
+
+const useHref = (href: string): string => routerHref(href, (to) => `/news/abc/${to}`);
+const navigate = async (href: string): Promise<void> =>
+  routerNavigate(href, async (to) => {
+    throw new Error(`unexpected route change to ${to}`);
+  });
+
+/** A share endpoint that remembers publish and revoke, starting from `initial`. */
+const setup = async (initial: string | null) => {
+  let share = initial;
+  const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!url.endsWith('/share')) return json(head);
+    if (init?.method === 'POST') share = URL_;
+    if (init?.method === 'DELETE') share = null;
+    return json({ share: share === null ? null : { url: share } });
+  };
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const data: ThreadPostsData = { pages: [head], pageParams: [{ kind: 'head' }] };
+  queryClient.setQueryData(threadPostsKey(THREAD_ID), data);
+  await render(
+    <RouterProvider navigate={navigate} useHref={useHref}>
+      <QueryClientProvider client={queryClient}>
+        <ApiClientProvider client={createApiClient(fetch)}>
+          <Suspense>
+            <ThreadView threadID={THREAD_ID} />
+          </Suspense>
+        </ApiClientProvider>
+      </QueryClientProvider>
+    </RouterProvider>,
+  );
+};
+
+// WebKit under Playwright sometimes drops a pointer click on the test frame: focus + Enter reaches the control directly.
+const press = async (control: Locator): Promise<void> => {
+  await expect.element(control).toBeVisible();
+  control.element().focus();
+  await userEvent.keyboard('{Enter}');
+};
+
+/** The computed z-index, `auto` (or an invalid value the browser dropped) as 0. */
+const zOf = (element: Element): number => {
+  const value = Number(getComputedStyle(element).zIndex);
+  return Number.isNaN(value) ? 0 : value;
+};
+
+/** The fixed scrim the dialog sits in (react-aria's ModalOverlay). */
+const overlayOf = (element: Element): Element | null => {
+  const parent = element.parentElement;
+  if (parent === null || getComputedStyle(parent).position === 'fixed') return parent;
+  return overlayOf(parent);
+};
+
+afterEach(async () => {
+  await browser.viewport(1280, 800);
+});
+
+describe('ShareControl in the thread header', () => {
+  it('fits a phone-width header: the row wraps, the title keeps its width, nothing scrolls sideways', async () => {
+    await browser.viewport(360, 740);
+    await setup(URL_);
+
+    await expect.element(browser.getByRole('button', { name: '公開をやめる' })).toBeVisible();
+    await expect.element(browser.getByText('公開中')).toBeVisible();
+    const title = browser.getByRole('heading', { level: 1 }).element().getBoundingClientRect();
+    expect(title.width).toBeGreaterThan(200);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
+    for (const name of ['共有', '公開URLをコピー', '公開をやめる']) {
+      expect(browser.getByRole('button', { name }).element().getBoundingClientRect().right).toBeLessThanOrEqual(360);
+    }
+  });
+
+  it('hands the focus to 公開URLをコピー once the thread is published', async () => {
+    await setup(null);
+
+    await press(browser.getByRole('button', { name: '外部に公開' }));
+
+    await expect.element(browser.getByRole('button', { name: '公開URLをコピー' })).toHaveFocus();
+  });
+
+  it('covers Latest with the dialog, focuses キャンセル, and hands the focus to 外部に公開 after the revoke', async () => {
+    await setup(URL_);
+
+    await press(browser.getByRole('button', { name: '公開をやめる' }));
+    const dialog = browser.getByRole('alertdialog');
+    await expect.element(dialog).toBeVisible();
+    await expect.element(browser.getByRole('button', { name: 'キャンセル' })).toHaveFocus();
+    const latest = document.querySelector('button[aria-label="Latest"]')?.getBoundingClientRect();
+    const top = latest === undefined ? null : document.elementFromPoint(latest.x + latest.width / 2, latest.y + latest.height / 2);
+    expect(top?.closest('button[aria-label="Latest"]')).toBeNull();
+    // Above Latest in any layout, not only in this one: the scrim's z-index outranks the fixed button's.
+    const scrim = overlayOf(dialog.element());
+    const latestButton = document.querySelector('button[aria-label="Latest"]');
+    expect(scrim === null ? Number.NaN : zOf(scrim)).toBeGreaterThan(latestButton === null ? Number.NaN : zOf(latestButton));
+
+    await press(dialog.getByRole('button', { name: '公開をやめる' }));
+
+    await expect.element(browser.getByRole('button', { name: '外部に公開' })).toHaveFocus();
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  });
+});

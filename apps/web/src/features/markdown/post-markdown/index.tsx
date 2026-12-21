@@ -1,5 +1,6 @@
 import { LINK_REL } from '@bot-2ch/domain/markdown-policy';
-import type { Attachment, ImageAttachment, PostNo } from '@bot-2ch/domain/model';
+import type { Attachment, AttachmentID, ImageAttachment, PostNo } from '@bot-2ch/domain/model';
+import { attachmentIDSchema } from '@bot-2ch/domain/schemas';
 import { type ComponentProps, type ComponentType, type ReactNode, Suspense, memo, useMemo } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { Link } from 'react-aria-components';
@@ -15,6 +16,7 @@ import { remarkFootnotesAsText } from '../footnotes';
 import { prepareMarkdown } from '../pre-parse';
 import { remarkRawHTMLAsText } from '../raw-html';
 import { remarkMentions, tripPagePath } from '../mention-link';
+import { useViewPolicy } from '../../share/view-policy';
 import { remarkReplyAnchors } from '../reply-anchor';
 import { sanitizeSchema } from '../sanitize-schema';
 import { UIPostProvider } from '../../../ui-spec/post-context';
@@ -61,17 +63,28 @@ const replyNoOf = (value: unknown): PostNo | undefined => (typeof value === 'num
 
 const mentionTripOf = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 
-/** `@◆trip`: a link to the trip's page (its posts and the posts that mention it). */
-const MentionLink = ({ trip, children }: { readonly trip: string; readonly children: ReactNode }) => (
-  <Link className={styles.mention} href={tripPagePath(trip)}>
-    {children}
-  </Link>
-);
+/** `@◆trip`: a link to the trip's page (its posts and the posts that mention it), or plain text where there is none. */
+const MentionLink = ({ trip, children }: { readonly trip: string; readonly children: ReactNode }) => {
+  const { tripLinks } = useViewPolicy();
+  if (!tripLinks) return <span>{children}</span>;
+  return (
+    <Link className={styles.mention} href={tripPagePath(trip)}>
+      {children}
+    </Link>
+  );
+};
 
 type LinkProps = ComponentProps<'a'> & { readonly node?: { readonly properties?: Readonly<Record<string, unknown>> } };
 
+/** A link to `/files/<ULID>` goes where this page serves files (the share page has its own path); others as written. */
+const linkHref = (href: string, fileURL: (id: AttachmentID) => string): string => {
+  const parsed = attachmentIDSchema.safeParse(attachmentIDOf(href));
+  return parsed.success ? fileURL(parsed.data) : href;
+};
+
 const createLink = (Anchor: ReplyAnchorComponent) => {
   const Link = ({ node, href, children }: LinkProps) => {
+    const { fileURL } = useViewPolicy();
     const no = replyNoOf(node?.properties?.['dataReplyNo']);
     if (no !== undefined) return <Anchor no={no}>{children}</Anchor>;
     const trip = mentionTripOf(node?.properties?.['dataMentionTrip']);
@@ -79,7 +92,7 @@ const createLink = (Anchor: ReplyAnchorComponent) => {
     // A URL the policy dropped leaves the text without a link.
     if (href === undefined || href === '') return <span>{children}</span>;
     return (
-      <a className={styles.link} href={href} rel={LINK_REL}>
+      <a className={styles.link} href={linkHref(href, fileURL)} rel={LINK_REL}>
         {children}
       </a>
     );
@@ -89,18 +102,11 @@ const createLink = (Anchor: ReplyAnchorComponent) => {
 
 const createImage = (images: ReadonlyMap<string, ImageAttachment>) => {
   const Image = ({ src, alt }: ComponentProps<'img'>) => {
+    const { fileURL } = useViewPolicy();
     const image = typeof src === 'string' ? images.get(attachmentIDOf(src) ?? '') : undefined;
     if (image === undefined) return null;
     return (
-      <img
-        className={styles.image}
-        src={`/files/${image.id}`}
-        alt={alt === undefined || alt === '' ? (image.alt ?? '') : alt}
-        width={image.width}
-        height={image.height}
-        loading="lazy"
-        decoding="async"
-      />
+      <img className={styles.image} src={fileURL(image.id)} alt={alt === undefined || alt === '' ? (image.alt ?? '') : alt} width={image.width} height={image.height} loading="lazy" decoding="async" />
     );
   };
   return Image;

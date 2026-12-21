@@ -9,6 +9,7 @@ import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
 import { type Driver, createDriver } from '../../automaton/driver';
 import { countOf, noRange } from '../../format';
 import { useThreadStream } from '../../realtime-port';
+import { useViewPolicy } from '../../share/view-policy';
 import { postElementID, postNoOfHash } from '../../markdown/reply-anchor';
 import {
   type Gap,
@@ -32,6 +33,7 @@ import { PostItem } from '../post-item';
 import { ReadingProgress } from '../reading-progress';
 import { ReplyAnchor } from '../reply-anchor';
 import { ShareButton } from '../share-button';
+import { PublishActions, PublishBadge, type ShareControl, useShareControl } from '../share-control';
 import { ThreadProvider } from '../thread-context';
 import { type Place, createPlace } from './place';
 import { LatestIcon } from '../../../components/icon';
@@ -443,32 +445,72 @@ const GapMarker = ({ index, gap, state, onRead, onApproach }: GapMarkerProps) =>
   );
 };
 
+type HeaderRowProps = {
+  readonly thread: Thread | undefined;
+  readonly awaitingLatest: boolean;
+  readonly onLatest: () => void;
+  /** The public link control; absent where the page cannot publish (the share page). */
+  readonly control?: ShareControl;
+};
+
+/** The title (with ■公開中 while public), Latest, 共有 and the publish buttons. */
+const HeaderRow = ({ thread, awaitingLatest, onLatest, control }: HeaderRowProps) => (
+  <div className={styles.headerRow}>
+    <div className={styles.titleRoot}>
+      <h1 className={styles.title} id="thread-title">
+        {thread?.title ?? ''}
+      </h1>
+      {control === undefined ? null : <PublishBadge state={control.state} />}
+    </div>
+    {/* First in the tab order at the top of the thread; drawn in the bottom corner, where a thumb reaches. */}
+    <Button className={styles.latest} onPress={onLatest} isPending={awaitingLatest} aria-label="Latest" lang="en">
+      <LatestIcon />
+    </Button>
+    <div className={styles.headerActions}>
+      <ShareButton title={thread?.title ?? ''} />
+      {control === undefined ? null : <PublishActions state={control.state} dispatch={control.dispatch} />}
+    </div>
+  </div>
+);
+
+/** The row with the public link control: its own component, so the share page never reads the share status. */
+const PublishableHeaderRow = ({ threadID, ...row }: Omit<HeaderRowProps, 'control'> & { readonly threadID: ThreadID }) => {
+  const control = useShareControl(threadID);
+  return <HeaderRow {...row} control={control} />;
+};
+
 type ThreadHeaderProps = {
+  readonly threadID: ThreadID;
   readonly thread: Thread | undefined;
   readonly awaitingLatest: boolean;
   readonly paging: paging.PagingState;
   readonly onLatest: () => void;
 };
 
-/** The title with Latest and 共有, the thread's state, and a failed read of Latest or a jump. */
-const ThreadHeader = ({ thread, awaitingLatest, paging: pagingState, onLatest }: ThreadHeaderProps) => (
-  <header className={styles.header}>
-    <div className={styles.headerRow}>
-      <h1 className={styles.title} id="thread-title">
-        {thread?.title ?? ''}
-      </h1>
-      {/* First in the tab order at the top of the thread; drawn in the bottom corner, where a thumb reaches. */}
-      <Button className={styles.latest} onPress={onLatest} isPending={awaitingLatest} aria-label="Latest" lang="en">
-        <LatestIcon />
-      </Button>
-      <ShareButton title={thread?.title ?? ''} />
-    </div>
-    {thread === undefined ? null : <ThreadNotice thread={thread} />}
-    <output className={styles.headerStatus} lang="en">
-      {headerFailure(paging.failedRequest(pagingState))}
-    </output>
-  </header>
-);
+/** The title with Latest, 共有 and the publish control, the thread's state, and a failed read of Latest or a jump. */
+const ThreadHeader = ({ threadID, thread, awaitingLatest, paging: pagingState, onLatest }: ThreadHeaderProps) => {
+  const { publishControls } = useViewPolicy();
+  return (
+    <header className={styles.header}>
+      {publishControls ? (
+        // Keyed by the thread: the control's automaton holds the share of one thread.
+        <PublishableHeaderRow key={threadID} threadID={threadID} thread={thread} awaitingLatest={awaitingLatest} onLatest={onLatest} />
+      ) : (
+        <HeaderRow thread={thread} awaitingLatest={awaitingLatest} onLatest={onLatest} />
+      )}
+      {thread === undefined ? null : <ThreadNotice thread={thread} />}
+      <output className={styles.headerStatus} lang="en">
+        {headerFailure(paging.failedRequest(pagingState))}
+      </output>
+    </header>
+  );
+};
+
+/** Follows the thread's new posts (the stream writes them into the view's cache); draws nothing. */
+const ThreadStream = ({ threadID, start }: { readonly threadID: ThreadID; readonly start: number }) => {
+  useThreadStream(threadID, start);
+  return null;
+};
 
 /** A thread (design spec §9): oldest post first from >>1, gaps read on request or while scrolling down, new posts followed at the end or counted. */
 export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
@@ -477,7 +519,7 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
   const { data } = useSuspenseQuery(threadPostsQueryOptions(client, threadID));
   // The thread's end when the page opened: the stream pulls everything after it, and the badge counts from it.
   const [start] = useState(() => endOf(data, latestThread(data)?.postCount ?? 0));
-  useThreadStream(threadID, start);
+  const { live } = useViewPolicy();
   const end = endOf(data, start);
   const posts = useMemo(() => flattenPosts(data), [data]);
   const items = useMemo(() => threadItems(posts, end), [posts, end]);
@@ -489,10 +531,11 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
 
   return (
     <ThreadProvider threadID={threadID} jumpToPost={view.jumpToPost}>
+      {live ? <ThreadStream threadID={threadID} start={start} /> : null}
       <LinkNoticeProvider>
         <article className={styles.root} aria-labelledby="thread-title" data-scroll-anchoring="manual">
           <ReadingProgress list={view.list} total={end} />
-          <ThreadHeader thread={thread} awaitingLatest={view.awaitingLatest} paging={view.paging} onLatest={view.jumpLatest} />
+          <ThreadHeader threadID={threadID} thread={thread} awaitingLatest={view.awaitingLatest} paging={view.paging} onLatest={view.jumpLatest} />
           <ol ref={view.list} className={styles.posts}>
             {items.map((item) =>
               item.kind === 'post' ? (
@@ -507,7 +550,8 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
             )}
           </ol>
           <div ref={view.endRef} className={styles.end} />
-          <NewPostsBadge unread={view.unread} onJump={view.jumpUnread} />
+          {/* Without live updates nothing arrives to count; a read of Latest is not news. */}
+          {live ? <NewPostsBadge unread={view.unread} onJump={view.jumpUnread} /> : null}
         </article>
       </LinkNoticeProvider>
     </ThreadProvider>

@@ -1,0 +1,189 @@
+import type { ThreadID } from '@bot-2ch/domain/model';
+import { useQueryClient } from '@tanstack/react-query';
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Button, Dialog, DialogTrigger, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { useApiClient } from '../../api/api-context';
+import { publishThreadShare, revokeThreadShare } from '../../api/client';
+import { threadShareQueryOptions } from '../../api/queries';
+import { useReportLink } from '../link-notice';
+import { copyLink, linkDepsOf } from '../share';
+import type { ShareControlEvent, ShareControlState } from './machine';
+import { createShareControl } from './run';
+import * as styles from './styles.css';
+
+/** What the header shows: nothing (loading, no share host), the publish button, or the public link's controls. */
+type Mode = 'hidden' | 'private' | 'public';
+
+// oxlint-disable-next-line complexity -- one case label per state kind
+const modeOf = (state: ShareControlState): Mode => {
+  switch (state.kind) {
+    case 'idle':
+    case 'loading':
+    case 'unavailable':
+      return 'hidden';
+    case 'private':
+    case 'publishing':
+      return 'private';
+    case 'public':
+    case 'confirming':
+    case 'revoking':
+      return 'public';
+    case 'failed':
+      return state.retry.kind === 'publish' ? 'private' : 'public';
+    default: {
+      const _exhaustive: never = state;
+      return _exhaustive;
+    }
+  }
+};
+
+// oxlint-disable-next-line complexity -- one case label per state kind
+const urlOf = (state: ShareControlState): string | undefined => {
+  switch (state.kind) {
+    case 'public':
+    case 'confirming':
+    case 'revoking':
+      return state.url;
+    case 'failed':
+      return state.retry.kind === 'revoke' ? state.retry.url : undefined;
+    case 'idle':
+    case 'loading':
+    case 'unavailable':
+    case 'private':
+    case 'publishing':
+      return undefined;
+    default: {
+      const _exhaustive: never = state;
+      return _exhaustive;
+    }
+  }
+};
+
+const isDialogOpen = (state: ShareControlState): boolean => state.kind === 'confirming' || state.kind === 'revoking' || (state.kind === 'failed' && state.retry.kind === 'revoke');
+
+export type ShareControl = { readonly state: ShareControlState; readonly dispatch: (event: ShareControlEvent) => void };
+
+/** The thread's public link automaton, with the three requests bound to the thread. Key the caller by the thread. */
+export const useShareControl = (threadID: ThreadID): ShareControl => {
+  const client = useApiClient();
+  const queryClient = useQueryClient();
+  const [driver] = useState(() =>
+    createShareControl({
+      load: async () => queryClient.fetchQuery(threadShareQueryOptions(client, threadID)),
+      publish: async () => publishThreadShare(client, threadID),
+      revoke: async () => revokeThreadShare(client, threadID),
+    }),
+  );
+  const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
+  useEffect(() => {
+    // USEEFFECT_JUSTIFICATION: the share status is read only after hydration (the server render shows no control);
+    // a second `mounted` (StrictMode) is ignored by the automaton.
+    driver.dispatch({ kind: 'mounted' });
+  }, [driver]);
+  return useMemo(() => ({ state, dispatch: driver.dispatch }), [state, driver]);
+};
+
+/** ■公開中 beside the title while the thread has a live public link. */
+export const PublishBadge = ({ state }: { readonly state: ShareControlState }) => (modeOf(state) === 'public' ? <span className={styles.badge}>公開中</span> : null);
+
+/** The control that had focus is replaced by the other mode's: hand the focus to the new one. */
+const useFocusAcrossModes = (mode: Mode): RefObject<HTMLButtonElement | null> => {
+  const primary = useRef<HTMLButtonElement>(null);
+  const previous = useRef(mode);
+  useEffect(() => {
+    // USEEFFECT_JUSTIFICATION: imperative DOM focus, for when the button that had it (外部に公開 or the dialog's) is gone
+    if (previous.current !== 'hidden' && previous.current !== mode && document.activeElement === document.body) primary.current?.focus();
+    previous.current = mode;
+  }, [mode]);
+  return primary;
+};
+
+const PUBLISH_FAILED = '公開できませんでした。もう一度押してください';
+const REVOKE_FAILED = '公開をやめられませんでした。もう一度押してください';
+
+type ModeProps = { readonly state: ShareControlState; readonly dispatch: (event: ShareControlEvent) => void; readonly primary: RefObject<HTMLButtonElement | null> };
+
+const PrivateActions = ({ state, dispatch, primary }: ModeProps) => {
+  const handlePublish = useCallback(() => dispatch({ kind: 'pressed', button: 'publish' }), [dispatch]);
+  return (
+    <>
+      <Button ref={primary} className={styles.button} onPress={handlePublish} isPending={state.kind === 'publishing'}>
+        外部に公開
+      </Button>
+      {state.kind === 'failed' ? (
+        <p role="alert" className={styles.error}>
+          {PUBLISH_FAILED}
+        </p>
+      ) : null}
+    </>
+  );
+};
+
+const CopyButton = ({ url, primary }: { readonly url: string; readonly primary: RefObject<HTMLButtonElement | null> }) => {
+  const report = useReportLink();
+  // Nothing is awaited before writeText: it needs the press's user activation.
+  const handlePress = useCallback(async () => {
+    report(await copyLink(linkDepsOf(navigator, window), url));
+  }, [report, url]);
+  return (
+    <Button ref={primary} className={styles.button} onPress={handlePress}>
+      公開URLをコピー
+    </Button>
+  );
+};
+
+const RevokeDialog = ({ state, dispatch }: Omit<ModeProps, 'primary'>) => {
+  const isPending = state.kind === 'revoking';
+  const handleOpenChange = useCallback((isOpen: boolean) => dispatch(isOpen ? { kind: 'pressed', button: 'revoke' } : { kind: 'pressed', button: 'cancel' }), [dispatch]);
+  const handleCancel = useCallback(() => dispatch({ kind: 'pressed', button: 'cancel' }), [dispatch]);
+  const handleConfirm = useCallback(() => dispatch({ kind: 'pressed', button: 'confirm' }), [dispatch]);
+  return (
+    <DialogTrigger isOpen={isDialogOpen(state)} onOpenChange={handleOpenChange}>
+      <Button className={styles.button}>公開をやめる</Button>
+      <ModalOverlay className={styles.overlay} isDismissable={!isPending} isKeyboardDismissDisabled={isPending}>
+        <Modal className={styles.modal}>
+          <Dialog role="alertdialog" className={styles.dialog}>
+            <Heading slot="title" className={styles.dialogTitle}>
+              公開をやめますか
+            </Heading>
+            <p className={styles.description}>公開をやめると、この URL は二度と開けなくなります。もう一度公開すると新しい URL になります。</p>
+            {state.kind === 'failed' ? (
+              <p role="alert" className={styles.dialogError}>
+                {REVOKE_FAILED}
+              </p>
+            ) : null}
+            <div className={styles.dialogActions}>
+              {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- an irreversible confirmation focuses the least destructive action (WAI-ARIA APG alertdialog) */}
+              <Button className={styles.cancel} onPress={handleCancel} isDisabled={isPending} autoFocus>
+                キャンセル
+              </Button>
+              <Button className={styles.confirm} onPress={handleConfirm} isPending={isPending}>
+                公開をやめる
+              </Button>
+            </div>
+          </Dialog>
+        </Modal>
+      </ModalOverlay>
+    </DialogTrigger>
+  );
+};
+
+/** 外部に公開, or 公開URLをコピー and 公開をやめる (behind a confirm); nothing until the status is read or without a share host. */
+export const PublishActions = ({ state, dispatch }: ShareControl) => {
+  const mode = modeOf(state);
+  const primary = useFocusAcrossModes(mode);
+  const url = urlOf(state);
+  if (mode === 'hidden') return null;
+  return (
+    <div className={styles.root}>
+      {mode === 'private' || url === undefined ? (
+        <PrivateActions state={state} dispatch={dispatch} primary={primary} />
+      ) : (
+        <>
+          <CopyButton url={url} primary={primary} />
+          <RevokeDialog state={state} dispatch={dispatch} />
+        </>
+      )}
+    </div>
+  );
+};

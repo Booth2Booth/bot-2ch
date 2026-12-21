@@ -55,6 +55,8 @@ const setup = async (pages: readonly ThreadPosts[], ...reads: readonly (ThreadPo
   let rangeReads: readonly string[] = [];
   const fetch = async (input: RequestInfo | URL): Promise<Response> => {
     const url = String(input instanceof Request ? input.url : input);
+    // No share host: the publish control stays hidden and takes no range answer.
+    if (url.endsWith('/share')) return new Response(JSON.stringify({ error: 'SHARE_UNAVAILABLE' }), { status: 503 });
     const no = singlePostNo(url);
     if (no !== undefined) {
       const found = posts.find((one) => one.no === no);

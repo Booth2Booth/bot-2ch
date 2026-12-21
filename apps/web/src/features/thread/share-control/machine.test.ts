@@ -1,0 +1,141 @@
+import { describe, expect, it } from 'vitest';
+import { type ShareControlEvent, type ShareControlState, fx, initialShareControl, transition } from './machine';
+
+const url = 'https://share.example/s/token';
+const other = 'https://share.example/s/other';
+
+const idle: ShareControlState = { kind: 'idle' };
+const loading: ShareControlState = { kind: 'loading', request: 'requested' };
+const loadSent: ShareControlState = { kind: 'loading', request: 'sent' };
+const unavailable: ShareControlState = { kind: 'unavailable' };
+const unshared: ShareControlState = { kind: 'private' };
+const publishing: ShareControlState = { kind: 'publishing', request: 'requested' };
+const publishSent: ShareControlState = { kind: 'publishing', request: 'sent' };
+const shared: ShareControlState = { kind: 'public', url };
+const confirming: ShareControlState = { kind: 'confirming', url };
+const revoking: ShareControlState = { kind: 'revoking', url, request: 'requested' };
+const revokeSent: ShareControlState = { kind: 'revoking', url, request: 'sent' };
+const publishFailed: ShareControlState = { kind: 'failed', retry: { kind: 'publish' } };
+const revokeFailed: ShareControlState = { kind: 'failed', retry: { kind: 'revoke', url } };
+
+const STATES: readonly (readonly [string, ShareControlState])[] = [
+  ['idle', idle],
+  ['loading requested', loading],
+  ['loading sent', loadSent],
+  ['unavailable', unavailable],
+  ['private', unshared],
+  ['publishing requested', publishing],
+  ['publishing sent', publishSent],
+  ['public', shared],
+  ['confirming', confirming],
+  ['revoking requested', revoking],
+  ['revoking sent', revokeSent],
+  ['failed publish', publishFailed],
+  ['failed revoke', revokeFailed],
+];
+
+const EVENTS: readonly (readonly [string, ShareControlEvent])[] = [
+  ['mounted', { kind: 'mounted' }],
+  ['issued', { kind: 'issued' }],
+  ['loaded private', { kind: 'answered', answer: { kind: 'loaded', url: null } }],
+  ['loaded public', { kind: 'answered', answer: { kind: 'loaded', url: other } }],
+  ['loadFailed', { kind: 'answered', answer: { kind: 'loadFailed' } }],
+  ['published', { kind: 'answered', answer: { kind: 'published', url: other } }],
+  ['revoked', { kind: 'answered', answer: { kind: 'revoked' } }],
+  ['rejected unavailable', { kind: 'answered', answer: { kind: 'rejected', failure: 'unavailable' } }],
+  ['rejected failed', { kind: 'answered', answer: { kind: 'rejected', failure: 'failed' } }],
+  ['publishPressed', { kind: 'pressed', button: 'publish' }],
+  ['revokePressed', { kind: 'pressed', button: 'revoke' }],
+  ['confirmed', { kind: 'pressed', button: 'confirm' }],
+  ['cancelled', { kind: 'pressed', button: 'cancel' }],
+];
+
+/** Every (state, event) that moves; any pair not listed keeps the state as it is. */
+const MOVES: Readonly<Record<string, ShareControlState>> = {
+  'idle + mounted': loading,
+
+  'loading requested + issued': loadSent,
+  'loading requested + loaded private': unshared,
+  'loading requested + loaded public': { kind: 'public', url: other },
+  'loading requested + loadFailed': unavailable,
+  'loading sent + loaded private': unshared,
+  'loading sent + loaded public': { kind: 'public', url: other },
+  'loading sent + loadFailed': unavailable,
+
+  'private + publishPressed': publishing,
+
+  'publishing requested + issued': publishSent,
+  'publishing requested + published': { kind: 'public', url: other },
+  'publishing requested + rejected unavailable': unavailable,
+  'publishing requested + rejected failed': publishFailed,
+  'publishing sent + published': { kind: 'public', url: other },
+  'publishing sent + rejected unavailable': unavailable,
+  'publishing sent + rejected failed': publishFailed,
+
+  'public + revokePressed': confirming,
+
+  'confirming + cancelled': shared,
+  'confirming + confirmed': revoking,
+
+  'revoking requested + issued': revokeSent,
+  'revoking requested + revoked': unshared,
+  'revoking requested + rejected unavailable': unavailable,
+  'revoking requested + rejected failed': revokeFailed,
+  'revoking sent + revoked': unshared,
+  'revoking sent + rejected unavailable': unavailable,
+  'revoking sent + rejected failed': revokeFailed,
+
+  'failed publish + publishPressed': publishing,
+
+  'failed revoke + confirmed': revoking,
+  'failed revoke + cancelled': shared,
+};
+
+const TABLE = STATES.flatMap(([stateName, state]) =>
+  EVENTS.map(([eventName, event]) => {
+    const name = `${stateName} + ${eventName}`;
+    return [name, state, event, MOVES[name]] as const;
+  }),
+);
+
+describe('initialShareControl', () => {
+  it('starts idle: nothing is read before the page hydrates', () => {
+    expect(initialShareControl).toEqual(idle);
+  });
+});
+
+describe('transition', () => {
+  it('lists only pairs that exist', () => {
+    const names = new Set(TABLE.map(([name]) => name));
+    expect(Object.keys(MOVES).filter((name) => !names.has(name))).toEqual([]);
+  });
+
+  it.each(TABLE.filter(([, , , expected]) => expected !== undefined))('%s', (_name, state, event, expected) => {
+    expect(transition(state, event)).toEqual(expected);
+  });
+
+  // An ignored event returns the very same state, so the driver's subscribers see no change.
+  it.each(TABLE.filter(([, , , expected]) => expected === undefined))('%s: ignored', (_name, state, event) => {
+    expect(transition(state, event)).toBe(state);
+  });
+});
+
+describe('fx', () => {
+  it.each<[string, ShareControlState, readonly unknown[]]>([
+    ['idle', idle, []],
+    ['loading requested: read the share', loading, [{ kind: 'load' }]],
+    ['loading sent', loadSent, []],
+    ['unavailable', unavailable, []],
+    ['private', unshared, []],
+    ['publishing requested: publish', publishing, [{ kind: 'publish' }]],
+    ['publishing sent', publishSent, []],
+    ['public', shared, []],
+    ['confirming', confirming, []],
+    ['revoking requested: revoke', revoking, [{ kind: 'revoke' }]],
+    ['revoking sent', revokeSent, []],
+    ['failed publish', publishFailed, []],
+    ['failed revoke', revokeFailed, []],
+  ])('%s', (_name, state, expected) => {
+    expect(fx(state)).toEqual(expected);
+  });
+});
