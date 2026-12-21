@@ -6,7 +6,7 @@ import type { MCPClient } from './mcp.ts';
 import type { PlatformFS } from './platform.ts';
 import { authFileOf, isUsableFor, loadPortalAuth } from './oauth-store.ts';
 import { checkoutsOf, fetchRecall, legacyTokenNotice, loginNotice, renderRecall, visiblePosts, type CanPage, type Recalled } from './recall.ts';
-import type { ThreadCache } from './thread.ts';
+import { findThread, type ThreadCache } from './thread.ts';
 
 export const SECRET_NOTICE = 'trip の secret を自動で作りました。他のマシンでも同じ◆にするには secret を設定してください。';
 
@@ -40,7 +40,15 @@ const loginNoticesOf = (deps: RecallDeps, recalled: Recalled): readonly string[]
 // Shown with or without a call: a first session with no thread and no trip calls nothing.
 const legacyNoticesOf = (deps: RecallDeps): readonly string[] => (deps.config.legacyServiceToken && deps.config.portalURL === null ? [legacyTokenNotice(deps.loginScript)] : []);
 
-// The thread comes from the cache only: a session start never creates one.
+// threads.json is missing on a new machine: the board is listed as the flush lists it, and nothing is made. Only an open part is cached.
+const threadIDOf = async (deps: RecallDeps): Promise<string | null> => {
+  const cached = await deps.cache.get(deps.key);
+  if (cached !== null) return cached.threadID;
+  const found = await findThread(deps.client, deps.config.board, deps.key);
+  if (found?.open === true) await deps.cache.set(deps.key, { threadID: found.threadID, part: found.part });
+  return found?.threadID ?? null;
+};
+
 export const recallFor = async (deps: RecallDeps): Promise<RecallOutput> => {
   const identity = await loadIdentity(deps.fs, deps.dataDir, deps.config.secret, deps.agent);
   const secretNotices = identity.ok && identity.value.generated ? [SECRET_NOTICE] : [];
@@ -48,7 +56,7 @@ export const recallFor = async (deps: RecallDeps): Promise<RecallOutput> => {
   if (await isLoggedOut(deps.fs, portalURL, deps.home)) return { text: [loginNotice('notLoggedIn', deps.loginScript, portalURL), ...secretNotices].join('\n'), cursor: null };
   const trip = identity.ok ? identity.value.trip : null;
   const since = trip === null ? null : await readSince(deps.fs, deps.dataDir, trip);
-  const recalled = await fetchRecall(deps.canPage, deps.client, (await deps.cache.get(deps.key))?.threadID ?? null, trip, since);
+  const recalled = await fetchRecall(deps.canPage, deps.client, await threadIDOf(deps), trip, since);
   const view = await deps.viewOf(checkoutsOf(recalled.posts));
   const text = renderRecall({
     posts: visiblePosts(recalled.posts, view),

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { isValidIdempotencyKey, type MCPClient, type ToolError } from './mcp.ts';
 import { err, ok, type Result } from './result.ts';
-import { ensureThread, nextPartTitle, type ThreadCache, type ThreadRef } from './thread.ts';
+import { ensureThread, findThread, nextPartTitle, type ThreadCache, type ThreadRef } from './thread.ts';
 
 type Call = { name: string; args: Record<string, unknown> };
 const sha16 = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16);
@@ -55,6 +55,31 @@ const created = (threadID: string) => ok({ thread_id: threadID, no: 1, trip: nul
 describe('nextPartTitle', () => {
   it('names the part', () => {
     expect(nextPartTitle('o/r', 2)).toBe('memory: o/r Part2');
+  });
+});
+
+// A new machine has no threads.json: the recall looks the thread up as the flush does, and never makes one.
+describe('findThread', () => {
+  it('lists the board as the flush does and answers the newest part, open or not', async () => {
+    const threads = [thread('memory: o/r', 'T1', 'full'), thread('memory: o/r Part2', 'T2'), thread('memory: o/r-fork', 'X1')];
+    const { calls, client } = fakeClient(() => ok({ threads, next_cursor: null }));
+    expect(await findThread(client, 'agent-memory', KEY)).toEqual({ threadID: 'T2', part: 2, open: true });
+    expect(calls).toEqual([{ name: 'list_threads', args: { board: 'agent-memory', query: 'memory: o/r', sort: 'new', direction: 'desc', limit: 50 } }]);
+  });
+
+  it('answers a full newest part as not open: it is read, not posted to', async () => {
+    const { client } = fakeClient(() => ok({ threads: [thread('memory: o/r', 'T1'), thread('memory: o/r Part2', 'T2', 'full')], next_cursor: null }));
+    expect(await findThread(client, 'b', KEY)).toEqual({ threadID: 'T2', part: 2, open: false });
+  });
+
+  it.each<[string, Result<unknown, ToolError>]>([
+    ['no thread for the key', ok({ threads: [thread('memory: other', 'X1')], next_cursor: null })],
+    ['a listing that fails', err({ kind: 'network', message: 'down' })],
+    ['a missing board, which it does not make', err({ kind: 'tool', code: 'BOARD_NOT_FOUND', body: null })],
+    ['an answer with no threads array', ok({})],
+  ])('answers null for %s, with list_threads its only call', async (_name, answer) => {
+    const { calls, client } = fakeClient(() => answer);
+    expect([await findThread(client, 'b', KEY), calls.map((call) => call.name)]).toEqual([null, ['list_threads']]);
   });
 });
 
