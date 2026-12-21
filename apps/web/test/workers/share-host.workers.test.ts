@@ -1,0 +1,70 @@
+import { env } from 'cloudflare:workers';
+import type { BoardSlug, Principal } from '@bot-2ch/domain/model';
+import { UnauthorizedError } from '@bot-2ch/domain/errors';
+import { errAsync, okAsync } from 'neverthrow';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../../src/server/app';
+import { createHostDispatch } from '../../src/server/dispatch-host';
+import type { MakeServices, RealtimeService } from '../../src/server/services/types';
+import { createShareApp } from '../../src/server/share-app';
+import { makeWriteServices } from '../../src/server/write-services';
+import { resetDB } from './seed';
+
+// The share host end to end: publish with the real services on local D1, read through the host dispatcher, revoke.
+
+const ALICE = 'alice@example.com' as Principal;
+const SLUG = 'news' as BoardSlug;
+const SHARE_HOST = 'share.example.test';
+
+const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined, props: {} } as unknown as ExecutionContext;
+const realtime: RealtimeService = { notify: () => okAsync(undefined), connect: () => okAsync(new Response(null)) };
+
+const shareEnv = {
+  ...env,
+  ENVIRONMENT: 'production',
+  SHARE_HOST,
+  TRIP_PEPPER: 'test-pepper',
+  ADMIN_PRINCIPALS: '',
+  MAX_BODY_BYTES: '',
+  MAX_IMAGE_BYTES: '',
+  MAX_ATTACHMENT_BYTES: '',
+  ATTACHMENT_DENYLIST: '',
+  RATE_LIMITER: { limit: async () => ({ success: true }) },
+  SHARE_RATE_LIMITER: { limit: async () => ({ success: true }) },
+} as Env;
+
+const makeServices: MakeServices = (bindings, executionCtx) => ({ ...makeWriteServices(bindings, executionCtx, realtime), realtime });
+
+const renderPage = () => new Response('page');
+const fetch = createHostDispatch({
+  app: createApp(makeServices, { verifyAccessToken: () => errAsync(new UnauthorizedError()), print: () => undefined, renderPage }),
+  shareApp: createShareApp(makeServices, { print: () => undefined, renderPage }),
+});
+
+const get = async (url: string) => fetch(new Request(url), shareEnv, ctx);
+
+beforeEach(async () => {
+  await resetDB();
+});
+
+describe('the share host on local D1', () => {
+  it('serves the published thread’s posts, and the same 404 as an unknown token once revoked', async () => {
+    const s = makeServices(shareEnv, ctx);
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const threadID = (await s.thread.create(ALICE, { board: SLUG, title: 'スレ', author: '名無し', body: '公開するスレ', attachmentIDs: [] }))._unsafeUnwrap().value.thread.id;
+    await s.post.create(ALICE, { threadID, author: '名無し', body: '二つめ', attachmentIDs: [] });
+    const url = (await s.share.publish(threadID, ALICE))._unsafeUnwrap().url;
+
+    const res = await get(`${url}/api/posts?limit=50&max_chars=20000`);
+    const body: { readonly thread: { readonly id: string }; readonly posts: readonly { readonly no: number }[] } = await res.json();
+
+    expect([res.status, res.headers.get('x-robots-tag'), body.thread.id, body.posts.map((post) => post.no)]).toEqual([200, 'noindex, nofollow', threadID, [1, 2]]);
+    expect((await get(`https://bbs.example.test/api/threads/${threadID}/posts`)).status).toBe(401);
+
+    await s.share.revoke(threadID);
+    const revoked = await get(`${url}/api/posts`);
+    const unknown = await get(`https://${SHARE_HOST}/s/${'A'.repeat(43)}/api/posts`);
+
+    expect([revoked.status, await revoked.text()]).toEqual([404, await unknown.text()]);
+  });
+});

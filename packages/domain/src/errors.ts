@@ -305,6 +305,28 @@ export class NotificationKeyInUseError extends Error {
   }
 }
 
+/** The share host's one 404: an unknown token, a revoked share, a deleted thread or board all read the same, and the token is never echoed. */
+export class ShareNotFoundError extends Error {
+  override readonly name = 'ShareNotFoundError';
+  readonly code = 'SHARE_NOT_FOUND';
+  readonly statusCode = 404;
+  readonly retryable = false;
+  constructor() {
+    super('share not found');
+  }
+}
+
+/** Publishing a thread when no share host (SHARE_HOST) is configured. */
+export class ShareUnavailableError extends Error {
+  override readonly name = 'ShareUnavailableError';
+  readonly code = 'SHARE_UNAVAILABLE';
+  readonly statusCode = 503;
+  readonly retryable = false;
+  constructor() {
+    super('public sharing is not configured');
+  }
+}
+
 export type DomainError =
   | ValidationError
   | IdempotencyKeyInUseError
@@ -332,6 +354,8 @@ export type DomainError =
   | PushUnavailableError
   | PushEndpointTakenError
   | PushSubscriptionLimitError
-  | NotificationKeyInUseError;
+  | NotificationKeyInUseError
+  | ShareNotFoundError
+  | ShareUnavailableError;
 
 export type DomainErrorCode = DomainError['code'];

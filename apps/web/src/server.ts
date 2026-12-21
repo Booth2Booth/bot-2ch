@@ -2,9 +2,11 @@ import handler from '@tanstack/react-start/server-entry';
 import type { ApiFetch } from './features/api/client';
 import { createInProcessApiFetch } from './features/api/server-fetch';
 import { createApp, defaultAppDeps, type RenderPage } from './server/app';
+import { createHostDispatch } from './server/dispatch-host';
 import { createRateLimit } from './server/repositories/rate-limit';
 import { runScheduled } from './server/scheduled';
 import { makeRealtimeService } from './server/services/realtime';
+import { createShareApp } from './server/share-app';
 import type { MakeServices } from './server/services/types';
 import { makeWriteServices } from './server/write-services';
 
@@ -20,10 +22,13 @@ const makeServices: MakeServices = (env, ctx) => {
 const renderPage: RenderPage = async (request, dispatchAPI) => handler.fetch(request, { context: { apiFetch: createInProcessApiFetch(request, dispatchAPI) } });
 
 // Once per isolate: the Access JWKS cache lives as long as the isolate.
-const app = createApp(makeServices, defaultAppDeps(renderPage));
+const appDeps = defaultAppDeps(renderPage);
+const app = createApp(makeServices, appDeps);
+// The public share host (SHARE_HOST): no Access, one shared thread per link.
+const shareApp = createShareApp(makeServices, { print: appDeps.print, renderPage });
 
 export default {
-  fetch: app.fetch,
+  fetch: createHostDispatch({ app, shareApp }),
   scheduled: async (controller, env, ctx) => {
     ctx.waitUntil(runScheduled(makeServices(env, ctx), controller.scheduledTime));
   },

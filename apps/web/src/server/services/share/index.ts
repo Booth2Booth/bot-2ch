@@ -1,0 +1,66 @@
+import { ShareNotFoundError, ShareUnavailableError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
+import type { EpochMillis, Principal, ThreadID } from '@bot-2ch/domain/model';
+import { encodeShareToken, SHARE_TOKEN_BYTES, shareTokenSchema } from '@bot-2ch/domain/share-token';
+import type { ShareToken } from '@bot-2ch/domain/share-token';
+import { err, errAsync, ok, okAsync } from 'neverthrow';
+import type { Result, ResultAsync } from 'neverthrow';
+import type { ShareRepository, ThreadRepository } from '../../repositories/ports';
+import type { ShareLink, ShareService } from '../types';
+
+// Public read-only links of threads (specs/thread-share.qnt): one live share per thread, a fresh token per publish.
+
+export type ShareServiceDeps = {
+  /** The share host's hostname; undefined when the deployment has none. */
+  readonly shareHost: string | undefined;
+  readonly shares: ShareRepository;
+  readonly threads: Pick<ThreadRepository, 'require'>;
+  readonly now: () => EpochMillis;
+  readonly randomBytes: (length: number) => Uint8Array;
+};
+
+/** SHARE_HOST is optional: read it by name, blank meaning unset. */
+export const shareHostOf = (env: object): string | undefined => {
+  const value: unknown = Reflect.get(env, 'SHARE_HOST');
+  const host = typeof value === 'string' ? value.trim() : '';
+  return host === '' ? undefined : host;
+};
+
+const requireHost = (host: string | undefined): Result<string, ShareUnavailableError> => (host === undefined ? err(new ShareUnavailableError()) : ok(host));
+
+const requireLive = (deps: ShareServiceDeps, threadID: ThreadID): ResultAsync<void, ThreadNotFoundError | StorageUnavailableError> =>
+  deps.threads.require(threadID).andThen((record) => (record.thread.state.kind === 'deleted' ? errAsync(new ThreadNotFoundError(threadID)) : okAsync(undefined)));
+
+const linkOf = (host: string, token: ShareToken): ShareLink => ({ url: `https://${host}/s/${token}` });
+
+const freshToken = (deps: ShareServiceDeps): Result<ShareToken, StorageUnavailableError> =>
+  encodeShareToken(deps.randomBytes(SHARE_TOKEN_BYTES)).mapErr((cause) => new StorageUnavailableError({ cause }));
+
+/** Inserts a new share; the batch's reread answers the live token, which is a concurrent publish's when that one won. */
+const insertShare = (deps: ShareServiceDeps, threadID: ThreadID, principal: Principal): ResultAsync<ShareToken, StorageUnavailableError> =>
+  freshToken(deps)
+    .asyncAndThen((token) => deps.shares.insert({ token, threadID, createdByPrincipal: principal, createdAt: deps.now() }))
+    .andThen((live) => (live === null ? errAsync(new StorageUnavailableError({ cause: new Error('no live share after publishing') })) : okAsync(live)));
+
+export const createShareService = (deps: ShareServiceDeps): ShareService => ({
+  status: (threadID) =>
+    requireHost(deps.shareHost).asyncAndThen((host) =>
+      requireLive(deps, threadID)
+        .andThen(() => deps.shares.liveOf(threadID))
+        .map((token) => (token === null ? null : linkOf(host, token))),
+    ),
+  publish: (threadID, principal) =>
+    requireHost(deps.shareHost).asyncAndThen((host) =>
+      requireLive(deps, threadID)
+        .andThen(() => deps.shares.liveOf(threadID))
+        .andThen((live) => (live === null ? insertShare(deps, threadID, principal) : okAsync(live)))
+        .map((token) => linkOf(host, token)),
+    ),
+  revoke: (threadID) => deps.shares.revoke(threadID, deps.now()),
+  resolve: (token) => {
+    const parsed = shareTokenSchema.safeParse(token);
+    if (!parsed.success) return errAsync(new ShareNotFoundError());
+    return deps.shares.resolve(parsed.data).andThen((threadID) => (threadID === null ? errAsync(new ShareNotFoundError()) : okAsync(threadID)));
+  },
+  requireAttachment: (threadID, attachmentID) => deps.shares.ownsAttachment(threadID, attachmentID).andThen((owned) => (owned ? okAsync(undefined) : errAsync(new ShareNotFoundError()))),
+  urlOf: (token) => requireHost(deps.shareHost).map((host) => linkOf(host, token).url),
+});

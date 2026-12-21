@@ -1,10 +1,15 @@
-import { PostNotFoundError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
+import { PostNotFoundError, ShareUnavailableError, StorageUnavailableError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
+import { Hono } from 'hono';
 import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { requestApp } from '../app.fixture';
 import { deletedPost, no, thread, THREAD_ID, visiblePost } from '../domain.fixture';
 import { CHART_BODY, chartPost } from '../ui-fence.fixture';
-import type { PostService, ThreadService } from '../services/types';
+import { CSRF_HEADER } from '../csrf-header';
+import { fakeEnv, fakeExecutionContext } from '../env.fixture';
+import { fakeServices } from '../services/fake.fixture';
+import type { HonoEnv, PostService, ShareService, ThreadService } from '../services/types';
+import { threadRoutes } from './threads';
 
 const base = `/api/threads/${THREAD_ID}`;
 
@@ -163,5 +168,151 @@ describe('GET /api/threads/:id/posts/:no/chunk', () => {
     const res = await requestApp(`${base}/posts/1/chunk?offset=-1`);
 
     expect(res.status).toBe(400);
+  });
+});
+
+describe('/api/threads/:id/share (the public link, from the page)', () => {
+  const ORIGIN = 'http://localhost';
+  const headers = { origin: ORIGIN, [CSRF_HEADER]: '1', 'content-type': 'application/json' };
+  const URL = 'https://share.example.test/s/AAAA';
+  const send = (method: 'POST' | 'DELETE', requestHeaders: Record<string, string> = headers): RequestInit => ({ method, headers: requestHeaders, body: '{}' });
+  const csrfRefusals: readonly [string, Record<string, string>][] = [
+    ['no Origin', { [CSRF_HEADER]: '1', 'content-type': 'application/json' }],
+    ['another Origin', { ...headers, origin: 'https://evil.example' }],
+    ['no custom header', { origin: ORIGIN, 'content-type': 'application/json' }],
+    ['a form body', { ...headers, 'content-type': 'application/x-www-form-urlencoded' }],
+  ];
+
+  /** The routes without accessAuth's principal: what an unauthenticated request would reach. */
+  const withoutPrincipal = async (init: RequestInit, share: Partial<ShareService>) =>
+    new Hono<HonoEnv>()
+      .use(async (c, next) => {
+        c.set('services', fakeServices({ share }));
+        c.set('principal', null);
+        await next();
+      })
+      .route('/api/threads', threadRoutes)
+      .request(`${base}/share`, init, fakeEnv(), fakeExecutionContext());
+
+  describe('GET', () => {
+    it('answers the live share, never cached', async () => {
+      const status = vi.fn<ShareService['status']>(() => okAsync({ url: URL }));
+
+      const res = await requestApp(`${base}/share`, { share: { status } });
+
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('private, no-store');
+      expect(await res.json()).toEqual({ share: { url: URL } });
+      expect(status).toHaveBeenCalledWith(THREAD_ID);
+    });
+
+    it('answers null for a private thread', async () => {
+      const res = await requestApp(`${base}/share`, { share: { status: () => okAsync(null) } });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ share: null });
+    });
+
+    it.each<[string, ThreadNotFoundError | ShareUnavailableError | StorageUnavailableError, number]>([
+      ['a missing thread', new ThreadNotFoundError(THREAD_ID), 404],
+      ['no share host', new ShareUnavailableError(), 503],
+      ['storage down', new StorageUnavailableError(), 503],
+    ])('maps %s, never cached', async (_name, error, code) => {
+      const res = await requestApp(`${base}/share`, { share: { status: () => errAsync(error) } });
+
+      expect(res.status).toBe(code);
+      expect(res.headers.get('cache-control')).toBe('private, no-store');
+      expect(await res.json()).toEqual({ error: error.code });
+    });
+
+    it('rejects a malformed thread id before the service', async () => {
+      const status = vi.fn<ShareService['status']>(() => okAsync(null));
+
+      const res = await requestApp('/api/threads/nope/share', { share: { status } });
+
+      expect(res.status).toBe(400);
+      expect(status).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST', () => {
+    it('publishes as the verified principal', async () => {
+      const publish = vi.fn<ShareService['publish']>(() => okAsync({ url: URL }));
+
+      const res = await requestApp(`${base}/share`, { share: { publish } }, send('POST'));
+
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('private, no-store');
+      expect(await res.json()).toEqual({ share: { url: URL } });
+      expect(publish).toHaveBeenCalledWith(THREAD_ID, 'dev@localhost');
+    });
+
+    it.each(csrfRefusals)('refuses a request with %s before the service', async (_name, requestHeaders) => {
+      const publish = vi.fn<ShareService['publish']>(() => okAsync({ url: URL }));
+
+      const res = await requestApp(`${base}/share`, { share: { publish } }, send('POST', requestHeaders));
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'FORBIDDEN' });
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('is 401 without a principal', async () => {
+      const publish = vi.fn<ShareService['publish']>(() => okAsync({ url: URL }));
+
+      const res = await withoutPrincipal(send('POST'), { publish });
+
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: 'UNAUTHORIZED' });
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, ThreadNotFoundError | ShareUnavailableError, number]>([
+      ['a deleted thread', new ThreadNotFoundError(THREAD_ID), 404],
+      ['no share host', new ShareUnavailableError(), 503],
+    ])('maps %s', async (_name, error, code) => {
+      const res = await requestApp(`${base}/share`, { share: { publish: () => errAsync(error) } }, send('POST'));
+
+      expect(res.status).toBe(code);
+      expect(await res.json()).toEqual({ error: error.code });
+    });
+  });
+
+  describe('DELETE', () => {
+    it('revokes and answers no share', async () => {
+      const revoke = vi.fn<ShareService['revoke']>(() => okAsync(undefined));
+
+      const res = await requestApp(`${base}/share`, { share: { revoke } }, send('DELETE'));
+
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('private, no-store');
+      expect(await res.json()).toEqual({ share: null });
+      expect(revoke).toHaveBeenCalledWith(THREAD_ID);
+    });
+
+    it.each(csrfRefusals)('refuses a request with %s before the service', async (_name, requestHeaders) => {
+      const revoke = vi.fn<ShareService['revoke']>(() => okAsync(undefined));
+
+      const res = await requestApp(`${base}/share`, { share: { revoke } }, send('DELETE', requestHeaders));
+
+      expect(res.status).toBe(403);
+      expect(revoke).not.toHaveBeenCalled();
+    });
+
+    it('is 401 without a principal', async () => {
+      const revoke = vi.fn<ShareService['revoke']>(() => okAsync(undefined));
+
+      const res = await withoutPrincipal(send('DELETE'), { revoke });
+
+      expect(res.status).toBe(401);
+      expect(revoke).not.toHaveBeenCalled();
+    });
+
+    it('maps a storage failure to 503', async () => {
+      const res = await requestApp(`${base}/share`, { share: { revoke: () => errAsync(new StorageUnavailableError()) } }, send('DELETE'));
+
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: 'STORAGE_UNAVAILABLE' });
+    });
   });
 });

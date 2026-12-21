@@ -1,0 +1,467 @@
+import { AttachmentGoneError, PostNotFoundError, ShareNotFoundError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
+import type { EpochMillis, PostNo } from '@bot-2ch/domain/model';
+import { errAsync, okAsync } from 'neverthrow';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { requestApp } from './app.fixture';
+import type { DispatchAPI, RenderPage } from './app';
+import { IMAGE_ID, imageAttachment, LARGE_GONE_AT } from './attachment.fixture';
+import { THREAD_ID, thread, visiblePost } from './domain.fixture';
+import { fakeEnv, fakeExecutionContext } from './env.fixture';
+import { createShareApp } from './share-app';
+import { fakeServices, type ServiceOverrides } from './services/fake.fixture';
+import type { AttachmentService, PostService, ShareService, ThreadService } from './services/types';
+
+const TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE';
+const OTHER_TOKEN = 'b'.repeat(43);
+const HOST = 'https://share.example.test';
+const NOT_FOUND = { error: 'NOT_FOUND' };
+const head = { thread, posts: [visiblePost], nextAfterNo: null, nextBeforeNo: null };
+
+const stream = (text: string) => new Response(text).body ?? new ReadableStream<Uint8Array>();
+
+type Limit = (options: RateLimitOptions) => Promise<RateLimitOutcome>;
+
+/** Services that would answer every read, so a 404 proves the route was never reached. */
+const readable = () => ({
+  resolve: vi.fn<ShareService['resolve']>(() => okAsync(THREAD_ID)),
+  requireAttachment: vi.fn<ShareService['requireAttachment']>(() => okAsync(undefined)),
+  read: vi.fn<ThreadService['read']>(() => okAsync(head)),
+  getThread: vi.fn<ThreadService['get']>(() => okAsync(thread)),
+  getPost: vi.fn<PostService['get']>(() => okAsync(visiblePost)),
+  readChunk: vi.fn<PostService['readChunk']>(() => okAsync({ threadID: THREAD_ID, no: visiblePost.no, offset: 0, text: 'x', totalChars: 1, nextOffset: null })),
+  open: vi.fn<AttachmentService['open']>(() => okAsync({ kind: 'whole' as const, attachment: imageAttachment, body: stream('png') })),
+});
+
+type Fakes = ReturnType<typeof readable>;
+
+const servicesOf = (fakes: Fakes, overrides: ServiceOverrides = {}) =>
+  fakeServices({
+    share: { resolve: fakes.resolve, requireAttachment: fakes.requireAttachment },
+    thread: { read: fakes.read, get: fakes.getThread },
+    post: { get: fakes.getPost, readChunk: fakes.readChunk },
+    attachment: { open: fakes.open },
+    ...overrides,
+  });
+
+const setup = (options: { readonly overrides?: ServiceOverrides; readonly limit?: Limit; readonly renderPage?: RenderPage } = {}) => {
+  const fakes = readable();
+  const print = vi.fn<(line: string) => void>();
+  const renderPage = vi.fn<RenderPage>(options.renderPage ?? (() => new Response('<html>shared</html>', { headers: { 'content-type': 'text/html' } })));
+  const limit = vi.fn<Limit>(options.limit ?? (async () => ({ success: true })));
+  const app = createShareApp(() => servicesOf(fakes, options.overrides), { print, renderPage });
+  const env = fakeEnv({ SHARE_HOST: 'share.example.test', SHARE_RATE_LIMITER: { limit } });
+  const request = (path: string, init: RequestInit = {}) => app.fetch(new Request(`${HOST}${path}`, init), env, fakeExecutionContext());
+  return { fakes, print, renderPage, limit, request };
+};
+
+const untouched = (fakes: Fakes) => Object.values(fakes).every((fake) => fake.mock.calls.length === 0);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('createShareApp: only the share routes exist', () => {
+  it.each([
+    '/',
+    '/api/boards',
+    `/api/threads/${THREAD_ID}/posts`,
+    `/api/threads/${THREAD_ID}`,
+    '/api/viewer',
+    '/mcp',
+    `/ws/threads/${THREAD_ID}`,
+    `/files/${IMAGE_ID}`,
+    '/hot',
+    '/search',
+    '/trips/x',
+    `/news/${THREAD_ID}`,
+    `/s/${TOKEN}/api/boards`,
+    `/s/${TOKEN}/api/threads/${THREAD_ID}/posts`,
+    `/s/${TOKEN}/`,
+    `/s/${TOKEN}/api`,
+    '/s',
+    '/sw.js',
+  ])('answers %s with the JSON 404, before any service or the renderer', async (path) => {
+    const { fakes, renderPage, request } = setup();
+
+    const res = await request(path);
+
+    expect([res.status, await res.json()]).toEqual([404, NOT_FOUND]);
+    expect(renderPage).not.toHaveBeenCalled();
+    expect(untouched(fakes)).toBe(true);
+  });
+
+  it.each([
+    ['POST', `/s/${TOKEN}/api/posts`],
+    ['PUT', `/s/${TOKEN}/api/posts`],
+    ['DELETE', `/s/${TOKEN}/api/posts/1`],
+    ['POST', `/s/${TOKEN}`],
+    ['POST', '/mcp'],
+  ])('answers %s %s with the JSON 404', async (method, path) => {
+    const { fakes, renderPage, request } = setup();
+
+    const res = await request(path, { method, body: '{}', headers: { 'content-type': 'application/json' } });
+
+    expect([res.status, await res.json()]).toEqual([404, NOT_FOUND]);
+    expect(renderPage).not.toHaveBeenCalled();
+    expect(untouched(fakes)).toBe(true);
+  });
+});
+
+describe('GET /s/:token/api/posts', () => {
+  const query = '?limit=50&max_chars=20000';
+
+  it('reads the shared thread with the same query and JSON as the thread route', async () => {
+    const { fakes, request } = setup();
+    const mainRead = vi.fn<ThreadService['read']>(() => okAsync(head));
+
+    const res = await request(`/s/${TOKEN}/api/posts${query}`);
+    const main = await requestApp(`/api/threads/${THREAD_ID}/posts${query}`, { thread: { read: mainRead } });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(await main.json());
+    expect(fakes.resolve).toHaveBeenCalledWith(TOKEN);
+    expect(fakes.read.mock.calls).toEqual(mainRead.mock.calls);
+  });
+
+  it.each(['?after=3&until=9', '?tail=1&limit=10', '?order=desc&before=20'])('passes the window %s on like the thread route', async (search) => {
+    const { fakes, request } = setup();
+    const mainRead = vi.fn<ThreadService['read']>(() => okAsync(head));
+
+    await request(`/s/${TOKEN}/api/posts${search}`);
+    await requestApp(`/api/threads/${THREAD_ID}/posts${search}`, { thread: { read: mainRead } });
+
+    expect(fakes.read.mock.calls).toEqual(mainRead.mock.calls);
+  });
+
+  it('refuses a malformed query like the thread route', async () => {
+    const { request } = setup();
+
+    const res = await request(`/s/${TOKEN}/api/posts?limit=0`);
+    const main = await requestApp(`/api/threads/${THREAD_ID}/posts?limit=0`);
+
+    expect([res.status, await res.json()]).toEqual([main.status, await main.json()]);
+  });
+
+  it('answers HEAD', async () => {
+    const { request } = setup();
+
+    expect((await request(`/s/${TOKEN}/api/posts`, { method: 'HEAD' })).status).toBe(200);
+  });
+
+  it.each([
+    ['an unknown or revoked token', { share: { resolve: () => errAsync(new ShareNotFoundError()) } }],
+    ['a thread deleted after the token resolved', { thread: { read: () => errAsync(new ThreadNotFoundError(THREAD_ID)) } }],
+  ])('answers %s with the same 404 as an unknown path', async (_name, overrides: ServiceOverrides) => {
+    const { request } = setup({ overrides });
+
+    const res = await request(`/s/${TOKEN}/api/posts`);
+    const unknownPath = await request('/nope');
+
+    expect([res.status, await res.text()]).toEqual([404, await unknownPath.text()]);
+  });
+
+  it('passes a storage failure on as 503', async () => {
+    const { request } = setup({ overrides: { share: { resolve: () => errAsync(new StorageUnavailableError()) } } });
+
+    const res = await request(`/s/${TOKEN}/api/posts`);
+
+    expect([res.status, await res.json()]).toEqual([503, { error: 'STORAGE_UNAVAILABLE' }]);
+  });
+});
+
+describe('GET /s/:token/api/posts/:no and /chunk', () => {
+  it('reads one post of the shared thread', async () => {
+    const { fakes, request } = setup();
+
+    const res = await request(`/s/${TOKEN}/api/posts/1`);
+
+    expect([res.status, await res.json()]).toEqual([200, visiblePost]);
+    expect(fakes.getPost).toHaveBeenCalledWith(THREAD_ID, 1);
+  });
+
+  it('reads a chunk of a post with the thread route’s query', async () => {
+    const { fakes, request } = setup();
+
+    const res = await request(`/s/${TOKEN}/api/posts/1/chunk?offset=5&length=10`);
+
+    expect(res.status).toBe(200);
+    expect(fakes.readChunk).toHaveBeenCalledWith({ threadID: THREAD_ID, no: 1, offset: 5, length: 10 });
+  });
+
+  it('keeps a missing post a POST_NOT_FOUND inside a live share', async () => {
+    const { request } = setup({ overrides: { post: { get: () => errAsync(new PostNotFoundError(THREAD_ID, 9 as PostNo)) } } });
+
+    const res = await request(`/s/${TOKEN}/api/posts/9`);
+
+    expect([res.status, await res.json()]).toEqual([404, { error: 'POST_NOT_FOUND' }]);
+  });
+
+  it.each([`/s/${TOKEN}/api/posts/1`, `/s/${TOKEN}/api/posts/1/chunk`])('answers %s of an unknown token with the 404 and reads nothing', async (path) => {
+    const { fakes, request } = setup({ overrides: { share: { resolve: () => errAsync(new ShareNotFoundError()) } } });
+
+    const res = await request(path);
+
+    expect([res.status, await res.json()]).toEqual([404, NOT_FOUND]);
+    expect(fakes.getPost).not.toHaveBeenCalled();
+    expect(fakes.readChunk).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /s/:token/files/:id', () => {
+  it('serves an attachment of the shared thread, cached for five minutes', async () => {
+    const { fakes, request } = setup();
+
+    const res = await request(`/s/${TOKEN}/files/${IMAGE_ID}`);
+
+    expect([res.status, await res.text(), res.headers.get('content-type'), res.headers.get('cache-control')]).toEqual([200, 'png', 'image/png', 'private, max-age=300']);
+    expect(fakes.requireAttachment).toHaveBeenCalledWith(THREAD_ID, IMAGE_ID);
+    expect(fakes.open).toHaveBeenCalledWith(IMAGE_ID, {});
+  });
+
+  it('serves one range', async () => {
+    const { request } = setup({
+      overrides: { attachment: { open: () => okAsync({ kind: 'part' as const, attachment: imageAttachment, body: stream('pn'), range: { offset: 0, length: 2 } }) } },
+    });
+
+    const res = await request(`/s/${TOKEN}/files/${IMAGE_ID}`, { headers: { range: 'bytes=0-1', 'if-range': '"etag"' } });
+
+    expect([res.status, res.headers.get('content-range'), res.headers.get('cache-control')]).toEqual([206, `bytes 0-1/${imageAttachment.bytes}`, 'private, max-age=300']);
+  });
+
+  it('does not cache a range past the end (416)', async () => {
+    const { request } = setup({ overrides: { attachment: { open: () => okAsync({ kind: 'unsatisfiable' as const, attachment: imageAttachment }) } } });
+
+    const res = await request(`/s/${TOKEN}/files/${IMAGE_ID}`, { headers: { range: 'bytes=999999-' } });
+
+    expect([res.status, res.headers.get('cache-control')]).toEqual([416, 'no-store']);
+  });
+
+  it('passes Range and If-Range to the attachment service', async () => {
+    const { fakes, request } = setup();
+
+    await request(`/s/${TOKEN}/files/${IMAGE_ID}`, { headers: { range: 'bytes=0-1', 'if-range': '"etag"' } });
+
+    expect(fakes.open).toHaveBeenCalledWith(IMAGE_ID, { range: 'bytes=0-1', ifRange: '"etag"' });
+  });
+
+  it('answers an attachment of another thread with the 404, without opening it', async () => {
+    const { fakes, request } = setup({ overrides: { share: { resolve: () => okAsync(THREAD_ID), requireAttachment: () => errAsync(new ShareNotFoundError()) } } });
+
+    const res = await request(`/s/${TOKEN}/files/${IMAGE_ID}`);
+
+    expect([res.status, await res.json()]).toEqual([404, NOT_FOUND]);
+    expect(fakes.open).not.toHaveBeenCalled();
+  });
+
+  it('answers an unknown token with the 404, without checking the attachment', async () => {
+    const { fakes, request } = setup({ overrides: { share: { resolve: () => errAsync(new ShareNotFoundError()) } } });
+
+    const res = await request(`/s/${TOKEN}/files/${IMAGE_ID}`);
+
+    expect([res.status, await res.json()]).toEqual([404, NOT_FOUND]);
+    expect(fakes.requireAttachment).not.toHaveBeenCalled();
+  });
+
+  it('answers a retired file with 410 and no body', async () => {
+    const { request } = setup({ overrides: { attachment: { open: () => errAsync(new AttachmentGoneError(IMAGE_ID, LARGE_GONE_AT as EpochMillis)) } } });
+
+    const res = await request(`/s/${TOKEN}/files/${IMAGE_ID}`);
+
+    expect([res.status, await res.text(), res.headers.get('cache-control')]).toEqual([410, '', 'no-store']);
+  });
+});
+
+describe('GET /s/:token (the page)', () => {
+  it('renders the page with the request', async () => {
+    const { renderPage, request } = setup();
+
+    const res = await request(`/s/${TOKEN}`);
+
+    expect([res.status, await res.text()]).toEqual([200, '<html>shared</html>']);
+    expect(renderPage.mock.calls[0]?.[0].url).toBe(`${HOST}/s/${TOKEN}`);
+  });
+
+  const dispatchOf = async (): Promise<{ readonly dispatch: DispatchAPI; readonly fakes: Fakes; readonly limit: ReturnType<typeof setup>['limit'] }> => {
+    const { renderPage, request, fakes, limit } = setup();
+    await request(`/s/${TOKEN}`, { headers: { 'cf-connecting-ip': '203.0.113.7' } });
+    const dispatch = renderPage.mock.calls[0]?.[1];
+    if (dispatch === undefined) throw new Error('renderPage was not called');
+    return { dispatch, fakes, limit };
+  };
+
+  it('lets SSR read its own token’s API in process, without spending the limit again', async () => {
+    const { dispatch, fakes, limit } = await dispatchOf();
+
+    const res = await dispatch(new Request(`${HOST}/s/${TOKEN}/api/posts?limit=50`));
+
+    expect([res.status, await res.json()]).toEqual([200, head]);
+    expect(fakes.resolve).toHaveBeenCalledWith(TOKEN);
+    expect(limit.mock.calls).toEqual([[{ key: 'share:203.0.113.7' }]]);
+  });
+
+  it.each([
+    ['another token', `/s/${OTHER_TOKEN}/api/posts`, 'GET'],
+    ['the page itself', `/s/${TOKEN}`, 'GET'],
+    ['a file', `/s/${TOKEN}/files/${IMAGE_ID}`, 'GET'],
+    ['the main API', `/api/threads/${THREAD_ID}/posts`, 'GET'],
+    ['a token prefix', `/s/${TOKEN.slice(0, 20)}/api/posts`, 'GET'],
+    ['a write', `/s/${TOKEN}/api/posts`, 'POST'],
+  ])('refuses %s from SSR with the JSON 404', async (_name, path, method) => {
+    const { dispatch, fakes } = await dispatchOf();
+
+    const res = await dispatch(new Request(`${HOST}${path}`, { method }));
+
+    expect([res.status, await res.json()]).toEqual([404, NOT_FOUND]);
+    expect(fakes.resolve).not.toHaveBeenCalled();
+  });
+});
+
+describe('headers on every share-host answer', () => {
+  const shareHeadersOf = (res: Response) => [res.headers.get('x-robots-tag'), res.headers.get('referrer-policy'), res.headers.get('cache-control')];
+  const expected = (cacheControl: string) => ['noindex, nofollow', 'no-referrer', cacheControl];
+
+  it.each([
+    ['the page', `/s/${TOKEN}`],
+    ['the posts', `/s/${TOKEN}/api/posts`],
+    ['a 404', '/api/boards'],
+  ])('sends them with %s, uncached', async (_name, path) => {
+    const { request } = setup();
+
+    expect(shareHeadersOf(await request(path))).toEqual(expected('no-store'));
+  });
+
+  it('sends them with a page whose headers are immutable (a redirect)', async () => {
+    const { request } = setup({ renderPage: () => Response.redirect(`${HOST}/s/${TOKEN}`, 307) });
+
+    const res = await request(`/s/${TOKEN}`);
+
+    expect([res.status, ...shareHeadersOf(res)]).toEqual([307, ...expected('no-store')]);
+  });
+
+  it('keeps the cache control a route set', async () => {
+    const { request } = setup();
+
+    expect(shareHeadersOf(await request(`/s/${TOKEN}/files/${IMAGE_ID}`))).toEqual(expected('private, max-age=300'));
+  });
+
+  it('sends them with a 429', async () => {
+    const { request } = setup({ limit: async () => ({ success: false }) });
+
+    expect(shareHeadersOf(await request(`/s/${TOKEN}`))).toEqual(expected('no-store'));
+  });
+
+  it('sends them with a thrown 500', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { request } = setup({
+      overrides: {
+        share: {
+          resolve: () => {
+            throw new Error('boom');
+          },
+        },
+      },
+    });
+
+    const res = await request(`/s/${TOKEN}/api/posts`);
+
+    expect([res.status, await res.json()]).toEqual([500, { error: 'INTERNAL' }]);
+    expect(shareHeadersOf(res)).toEqual(expected('no-store'));
+  });
+
+  it('sends them when building the services throws', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const app = createShareApp(
+      () => {
+        throw new Error('no bindings');
+      },
+      { print: () => undefined, renderPage: () => new Response('page') },
+    );
+
+    const res = await app.fetch(new Request(`${HOST}/s/${TOKEN}`), fakeEnv({ SHARE_RATE_LIMITER: { limit: async () => ({ success: true }) } }), fakeExecutionContext());
+
+    expect([res.status, ...shareHeadersOf(res)]).toEqual([500, ...expected('no-store')]);
+  });
+
+  it('sends them when the page renderer throws', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { request } = setup({
+      renderPage: () => {
+        throw new Error('boom');
+      },
+    });
+
+    const res = await request(`/s/${TOKEN}`);
+
+    expect(res.status).toBe(500);
+    expect(shareHeadersOf(res)).toEqual(expected('no-store'));
+  });
+});
+
+describe('the rate limit by client IP', () => {
+  it('spends the client IP’s bucket', async () => {
+    const { limit, request } = setup();
+
+    await request(`/s/${TOKEN}`, { headers: { 'cf-connecting-ip': '198.51.100.4' } });
+
+    expect(limit.mock.calls).toEqual([[{ key: 'share:198.51.100.4' }]]);
+  });
+
+  it.each([
+    ['no client IP', {}],
+    ['an empty client IP', { 'cf-connecting-ip': '' }],
+  ])('shares one bucket for %s', async (_name, headers: Record<string, string>) => {
+    const { limit, request } = setup();
+
+    await request('/nope', { headers });
+
+    expect(limit.mock.calls).toEqual([[{ key: 'share:unknown' }]]);
+  });
+
+  it('counts unknown paths too, so probing tokens spends the bucket', async () => {
+    const { limit, request } = setup();
+
+    await request('/api/boards');
+
+    expect(limit).toHaveBeenCalledOnce();
+  });
+
+  it('answers 429 with Retry-After once the IP is over its limit, before any service', async () => {
+    const { fakes, renderPage, request } = setup({ limit: async () => ({ success: false }) });
+
+    const res = await request(`/s/${TOKEN}/api/posts`);
+
+    expect([res.status, await res.json(), res.headers.get('retry-after')]).toEqual([429, { error: 'RATE_LIMITED' }, '60']);
+    expect(untouched(fakes)).toBe(true);
+    expect(renderPage).not.toHaveBeenCalled();
+  });
+
+  it('lets the request through, logged, when the limiter fails', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { request } = setup({ limit: async () => Promise.reject(new Error('limiter down')) });
+
+    const res = await request(`/s/${TOKEN}/api/posts`);
+
+    expect(res.status).toBe(200);
+    expect(error).toHaveBeenCalledWith('[share] rate limit unavailable', expect.anything());
+  });
+});
+
+describe('the request log', () => {
+  it.each([`/s/${TOKEN}`, `/s/${TOKEN}/api/posts?after=1`, `/s/${TOKEN}/files/${IMAGE_ID}`])('never prints the token of %s', async (path) => {
+    const { print, request } = setup();
+
+    await request(path);
+
+    expect(print).toHaveBeenCalledOnce();
+    expect(print.mock.calls[0]?.[0]).toMatch(/^GET \/s\/\*\*\*/);
+    expect(print.mock.calls[0]?.[0]).not.toContain(TOKEN);
+  });
+
+  it('prints the status of a refused request', async () => {
+    const { print, request } = setup({ limit: async () => ({ success: false }) });
+
+    await request(`/s/${TOKEN}`);
+
+    expect(print.mock.calls[0]?.[0]).toMatch(/^GET \/s\/\*\*\* -> 429 \d+ms$/);
+  });
+});

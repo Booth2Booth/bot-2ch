@@ -17,19 +17,26 @@ const shouldSummarize = (request: Request): boolean => {
   return request.method === 'POST' && new URL(request.url).pathname === '/mcp' && length > 0 && length <= SUMMARY_MAX_BYTES;
 };
 
-const describeRequest = async (request: Request): Promise<string> => {
-  const head = `${request.method} ${new URL(request.url).pathname}`;
+const describeRequest = async (request: Request, maskPath: (pathname: string) => string): Promise<string> => {
+  const head = `${request.method} ${maskPath(new URL(request.url).pathname)}`;
   if (!shouldSummarize(request)) return head;
   const summary = summarizeMcpRequest(parseJSON(await request.clone().text()));
   return summary === '' ? head : `${head} ${summary}`;
 };
 
+export type RequestLogOptions = {
+  /** Rewrites the logged path, e.g. to keep a share token out of the log. */
+  readonly maskPath?: (pathname: string) => string;
+};
+
+const keepPath = (pathname: string): string => pathname;
+
 /** Request log whose MCP line carries the tool and the masked author, never the body or the trip secret. */
 export const requestLog =
-  (print: (line: string) => void): MiddlewareHandler =>
+  (print: (line: string) => void, { maskPath = keepPath }: RequestLogOptions = {}): MiddlewareHandler =>
   async (c, next) => {
     const started = Date.now();
-    const line = await describeRequest(c.req.raw);
+    const line = await describeRequest(c.req.raw, maskPath);
     await next();
     print(`${line} -> ${c.res.status} ${Date.now() - started}ms`);
   };

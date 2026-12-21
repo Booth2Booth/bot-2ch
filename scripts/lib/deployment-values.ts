@@ -16,8 +16,8 @@ const ACCESS_TEAM = /(?<![a-z0-9<>-])([a-z0-9-]+)\.cloudflareaccess\.com/gi;
 const WORKERS_DEV = /(?<![a-z0-9<>.-])[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev/gi;
 /** A wrangler route: a host (a JSON-schema `pattern` is a regex and starts with `^`). */
 const ROUTE_HOST = /"pattern"\s*:\s*"((?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^"]*)?)"/gi;
-/** cloudflare.config.ts `domains` and the BOT2CH_DOMAINS variable that feeds it (the first host is enough to flag the line). */
-const CUSTOM_DOMAIN = /(?:BOT2CH_DOMAINS\s*=\s*["']?|domains\s*:\s*\[\s*["'])((?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+)/gi;
+/** cloudflare.config.ts `domains` and the BOT2CH_DOMAINS / BOT2CH_SHARE_DOMAIN variables that feed it (the first host is enough to flag the line). */
+const CUSTOM_DOMAIN = /(?:BOT2CH_(?:SHARE_DOMAIN|DOMAINS)\s*=\s*["']?|domains\s*:\s*\[\s*["'])((?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+)/gi;
 /** An all-zero UUID (version and variant digits aside) is a placeholder, such as the local D1 id. */
 const PLACEHOLDER_UUID = /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i;
 /** The R2 S3 endpoint of one account (its id, or a bucket under it). */

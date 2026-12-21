@@ -1,0 +1,78 @@
+import { AttachmentGoneError, AttachmentNotFoundError, ShareNotFoundError, ThreadNotFoundError, type DomainError } from '@bot-2ch/domain/errors';
+import { attachmentIDSchema, queryPostNoSchema } from '@bot-2ch/domain/schemas';
+import { Hono, type Context } from 'hono';
+import { z } from 'zod';
+import { goneHeaders } from '../files/headers';
+import { errorBody, errorHeaders } from '../http-error';
+import type { HonoEnv } from '../services/types';
+import { rangeRequest, toResponse } from './files';
+import { chunkQuery, postsQuery, readThreadPosts } from './threads';
+import { validate } from './validate';
+
+// The share host's reads (docs/superpowers/plans/2026-12-21-public-share.md): the token names the thread, and the
+// answers are the thread routes'. The token is never validated here: share.resolve does it, so a malformed one is the
+// same 404 as an unknown or revoked one.
+
+/** Every miss on the share host: an unknown path, token, thread or attachment. */
+export const SHARE_NOT_FOUND = { error: 'NOT_FOUND' } as const;
+
+/** Attachments of a share may be cached briefly: a revoked share stops serving them within five minutes. */
+const SHARE_FILE_CACHE = 'private, max-age=300';
+
+type ShareMiss = ShareNotFoundError | ThreadNotFoundError | AttachmentNotFoundError;
+
+const isShareMiss = (error: DomainError): error is ShareMiss => error instanceof ShareNotFoundError || error instanceof ThreadNotFoundError || error instanceof AttachmentNotFoundError;
+
+const shareError = <E extends DomainError>(c: Context<HonoEnv>, error: E) => (isShareMiss(error) ? c.json(SHARE_NOT_FOUND, 404) : c.json(errorBody(error), error.statusCode, errorHeaders(error)));
+
+const noParam = z.object({ no: queryPostNoSchema });
+
+/** Only the file itself (200, 206) is cached; a 416 falls back to the share host's no-store. */
+const withFileCache = (res: Response): Response => {
+  if (res.ok) res.headers.set('Cache-Control', SHARE_FILE_CACHE);
+  return res;
+};
+
+/** `/s/:token/api/*`: the only paths the share page's SSR may reach in process. */
+export const shareAPIRoutes = new Hono<HonoEnv>()
+  .get('/s/:token/api/posts', validate('query', postsQuery), async (c) =>
+    c.var.services.share
+      .resolve(c.req.param('token'))
+      .andThen((threadID) => readThreadPosts(c.var.services.thread, threadID, c.req.valid('query')))
+      .match(
+        (posts) => c.json(posts, 200),
+        (error) => shareError(c, error),
+      ),
+  )
+  .get('/s/:token/api/posts/:no', validate('param', noParam), async (c) =>
+    c.var.services.share
+      .resolve(c.req.param('token'))
+      .andThen((threadID) => c.var.services.post.get(threadID, c.req.valid('param').no))
+      .match(
+        (post) => c.json(post, 200),
+        (error) => shareError(c, error),
+      ),
+  )
+  .get('/s/:token/api/posts/:no/chunk', validate('param', noParam), validate('query', chunkQuery), async (c) =>
+    c.var.services.share
+      .resolve(c.req.param('token'))
+      .andThen((threadID) => c.var.services.post.readChunk({ threadID, no: c.req.valid('param').no, ...c.req.valid('query') }))
+      .match(
+        (chunk) => c.json(chunk, 200),
+        (error) => shareError(c, error),
+      ),
+  );
+
+/** `/s/:token/files/:id`: only an attachment of a post of the shared thread. */
+export const shareFileRoutes = new Hono<HonoEnv>().get('/s/:token/files/:id', validate('param', z.object({ id: attachmentIDSchema })), async (c) => {
+  const { id } = c.req.valid('param');
+  const { share, attachment } = c.var.services;
+  return share
+    .resolve(c.req.param('token'))
+    .andThen((threadID) => share.requireAttachment(threadID, id))
+    .andThen(() => attachment.open(id, rangeRequest(c.req.header('range'), c.req.header('if-range'))))
+    .match(
+      (content) => withFileCache(toResponse(content)),
+      (error) => (error instanceof AttachmentGoneError ? c.body(null, 410, goneHeaders()) : shareError(c, error)),
+    );
+});
