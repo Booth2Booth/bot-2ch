@@ -104,6 +104,12 @@ describe('GET /files/:id of a retired file (real D1)', () => {
     const res = await get();
     expect([res.status, await res.text(), res.headers.get('content-type'), res.headers.get('x-content-type-options')]).toEqual([410, '', null, 'nosniff']);
   });
+
+  it('answers 404 once moderation deleted the post of a retired file (moderation wins)', async () => {
+    await env.DB.prepare('UPDATE attachments SET attached_at = ?1, retain_until = ?1, retired_at = ?1, object_deleted_at = ?1, deleted_at = ?1 WHERE id = ?2').bind(NOW, VIDEO).run();
+    const res = await get();
+    expect([res.status, await res.json()]).toEqual([404, { error: 'ATTACHMENT_NOT_FOUND' }]);
+  });
 });
 
 describe('GET /files/:id caching (real D1 + R2)', () => {

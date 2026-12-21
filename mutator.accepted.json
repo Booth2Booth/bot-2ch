@@ -1399,6 +1399,10 @@
     "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:30:114 trip !== null && next !== null -> (trip !== null || next !== null)"
   },
+  "i23t0wloau": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row and the event is built by the service / sweeper, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/attachment-lifecycle.ts:104:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "i76esz03wx": {
     "reason": "equivalent: fetch never yields a status below 200 (Response rejects it), so the lower bound of the 2xx check cannot be exercised",
     "where": "plugins/bot-2ch-memory/scripts/portal-session.ts:79:52 response.status >= 200 -> true"

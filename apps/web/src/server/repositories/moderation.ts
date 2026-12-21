@@ -27,7 +27,7 @@ const deletePost: Method<'deletePost'> = (d1) => (threadID, no, reason, now) =>
       d1.prepare('UPDATE posts SET deleted_at = ?3, deleted_reason = ?4 WHERE thread_id = ?1 AND no = ?2 AND deleted_at IS NULL RETURNING no').bind(threadID, no, now, reason),
       d1
         .prepare(
-          `UPDATE attachments SET deleted_at = ?3 WHERE deleted_at IS NULL AND swept_at IS NULL AND retired_at IS NULL AND changes() = 1
+          `UPDATE attachments SET deleted_at = ?3 WHERE deleted_at IS NULL AND swept_at IS NULL AND changes() = 1
                AND id IN (SELECT attachment_id FROM post_attachments WHERE thread_id = ?1 AND no = ?2)`,
         )
         .bind(threadID, no, now),
@@ -41,7 +41,7 @@ const deleteThread: Method<'deleteThread'> = (d1) => (threadID, reason, now) =>
       d1.prepare('UPDATE threads SET deleted_at = ?2, deleted_reason = ?3 WHERE id = ?1 AND deleted_at IS NULL RETURNING id').bind(threadID, now, reason),
       d1
         .prepare(
-          `UPDATE attachments SET deleted_at = ?2 WHERE deleted_at IS NULL AND swept_at IS NULL AND retired_at IS NULL AND changes() = 1
+          `UPDATE attachments SET deleted_at = ?2 WHERE deleted_at IS NULL AND swept_at IS NULL AND changes() = 1
                AND id IN (SELECT attachment_id FROM post_attachments WHERE thread_id = ?1)`,
         )
         .bind(threadID, now),
@@ -56,7 +56,7 @@ const deleteBoard: Method<'deleteBoard'> = (d1) => (board, reason, now) =>
       // The threads this batch deleted are the board's threads with deleted_at = now.
       d1
         .prepare(
-          `UPDATE attachments SET deleted_at = ?2 WHERE deleted_at IS NULL AND swept_at IS NULL AND retired_at IS NULL
+          `UPDATE attachments SET deleted_at = ?2 WHERE deleted_at IS NULL AND swept_at IS NULL
                AND id IN (SELECT pa.attachment_id FROM post_attachments pa JOIN threads t ON t.id = pa.thread_id WHERE t.board_slug = ?1 AND t.deleted_at = ?2)`,
         )
         .bind(board, now),

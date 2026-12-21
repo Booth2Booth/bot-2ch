@@ -12,8 +12,9 @@
  * marker `Requested` until R2 really dropped the object (deleteObject can fail; the Cron retries requested rows).
  * A file over LARGE_ATTACHMENT_BYTES gets retainUntil = upload time + RETENTION at its INSERT; once an attached one
  * passes it, the Cron's retire stage moves it to `retired` (object requested), which the post keeps showing as gone.
- * A pending one is left to the sweep (TTL < RETENTION, so the sweep always comes first). TTL and the clock are small
- * integers.
+ * A pending one is left to the sweep (TTL < RETENTION, so the sweep always comes first). Moderation wins over
+ * retention: deleting a retired one moves it to `deleted`, keeping its object marker (a requested delete is still owed).
+ * TTL and the clock are small integers.
  *
  * Mirrors attachment-lifecycle.ts 1:1:
  *   Att variants                                     <-> AttachmentLifecycle (pending{uploadedBy, retainUntil} / attached{retainUntil} / swept{object} / deleted{object} / retired{object})
@@ -42,6 +43,7 @@
  *   mise exec -- quint run specs/attachment-lifecycle.qnt --main=correct --invariant=neverObjectGone --max-samples 10000                           # violated by design (witness)
  *   mise exec -- quint run specs/attachment-lifecycle.qnt --main=correct --invariant=neverRetired --max-samples 10000                              # violated by design (witness)
  *   mise exec -- quint run specs/attachment-lifecycle.qnt --main=correct --invariant=neverRetiredObjectDone --max-samples 30000 --max-steps 30    # violated by design (witness)
+ *   mise exec -- quint run specs/attachment-lifecycle.qnt --main=correct --invariant=neverDeletedAfterRetire --max-samples 30000 --max-steps 30   # violated by design (witness)
  */
 module attachmentLifecycle {
   /** false models a sweep that deletes by age alone, without looking at the state. */
@@ -90,6 +92,8 @@ module attachmentLifecycle {
   var wasAttached: int -> bool
   /** Ghost: whether R2 really dropped the object. */
   var objectGone: int -> bool
+  /** Ghost: whether the attachment was ever retired (for the moderation-after-retire witness). */
+  var wasRetired: int -> bool
   /** Attachments of each created post (set once, when the post is written). */
   var postAtts: int -> Set[int]
   /** Ghost: the principal of each created post. */
@@ -129,7 +133,7 @@ module attachmentLifecycle {
     | Attached(_) => Deleted({ at: at, object: initialObject })
     | Swept(_) => a
     | Deleted(_) => a
-    | Retired(_) => a
+    | Retired(r) => Deleted({ at: at, object: r.object })
   }
 
   pure def transitionRetire(a: Att, now: int): Att = match a {
@@ -175,7 +179,7 @@ module attachmentLifecycle {
 
   pure def isRetired(a: Att): bool = match a { | Retired(_) => true | _ => false }
 
-  action unchangedGhosts = all { uploader' = uploader, retainOf' = retainOf, objectGone' = objectGone }
+  action unchangedGhosts = all { uploader' = uploader, retainOf' = retainOf, objectGone' = objectGone, wasRetired' = wasRetired }
   action unchangedPosts = all { postAtts' = postAtts, postBy' = postBy, wasAttached' = wasAttached }
 
   action init = all {
@@ -184,6 +188,7 @@ module attachmentLifecycle {
     retainOf' = Map(),
     wasAttached' = Map(),
     objectGone' = Map(),
+    wasRetired' = Map(),
     postAtts' = Map(),
     postBy' = Map(),
     checked' = Set(),
@@ -204,6 +209,7 @@ module attachmentLifecycle {
       retainOf' = retainOf.put(id, retain),
       wasAttached' = wasAttached.put(id, false),
       objectGone' = objectGone.put(id, false),
+      wasRetired' = wasRetired.put(id, false),
       postAtts' = postAtts, postBy' = postBy, checked' = checked, lastRejected' = lastRejected, clock' = clock,
     }
   }
@@ -268,9 +274,11 @@ module attachmentLifecycle {
   action retire = all {
     att.keys() != Set(),
     nondet id = att.keys().oneOf()
+    val after = transitionRetire(att.get(id), clock)
     all {
-      att' = att.set(id, transitionRetire(att.get(id), clock)),
-      unchangedGhosts, unchangedPosts, checked' = checked, lastRejected' = lastRejected, clock' = clock,
+      att' = att.set(id, after),
+      wasRetired' = wasRetired.set(id, wasRetired.get(id) or isRetired(after)),
+      uploader' = uploader, retainOf' = retainOf, objectGone' = objectGone, unchangedPosts, checked' = checked, lastRejected' = lastRejected, clock' = clock,
     }
   }
 
@@ -284,7 +292,7 @@ module attachmentLifecycle {
         att' = att.set(id, transitionObjectDeleted(att.get(id))),
         objectGone' = objectGone.set(id, true),
       } else all { att' = att, objectGone' = objectGone },
-      uploader' = uploader, retainOf' = retainOf, unchangedPosts, checked' = checked, lastRejected' = lastRejected, clock' = clock,
+      uploader' = uploader, retainOf' = retainOf, wasRetired' = wasRetired, unchangedPosts, checked' = checked, lastRejected' = lastRejected, clock' = clock,
     }
   }
 
@@ -328,6 +336,8 @@ module attachmentLifecycle {
   val neverCommitRejected = not(lastRejected)
   val neverObjectGone = att.keys().forall(id => not(objectGone.get(id)))
   val neverRetired = att.keys().forall(id => not(isRetired(att.get(id))))
+  /** Moderation after retention: a retired attachment whose post was deleted is shown as deleted (not found). */
+  val neverDeletedAfterRetire = att.keys().forall(id => not(wasRetired.get(id) and match att.get(id) { | Deleted(_) => true | _ => false }))
   val neverRetiredObjectDone = att.keys().forall(id => not(isRetired(att.get(id)) and objectGone.get(id)))
 }
 

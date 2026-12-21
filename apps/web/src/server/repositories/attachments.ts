@@ -25,9 +25,15 @@ const saveStatement = (d1: D1Database, id: AttachmentID, lifecycle: AttachmentLi
         ? d1.prepare(`UPDATE attachments SET swept_at = ?2 WHERE id = ?1 AND attached_at IS NULL AND ${LIVE} RETURNING id`).bind(id, now)
         : d1.prepare('UPDATE attachments SET object_deleted_at = ?2 WHERE id = ?1 AND swept_at IS NOT NULL AND object_deleted_at IS NULL RETURNING id').bind(id, now);
     case 'deleted':
+      // Moderation wins over retention: a retired row is deleted too, keeping its object mark.
       return lifecycle.object === 'requested'
-        ? d1.prepare(`UPDATE attachments SET deleted_at = ?2 WHERE id = ?1 AND ${LIVE} RETURNING id`).bind(id, lifecycle.deletedAt)
-        : d1.prepare('UPDATE attachments SET object_deleted_at = ?2 WHERE id = ?1 AND deleted_at IS NOT NULL AND object_deleted_at IS NULL RETURNING id').bind(id, now);
+        ? d1.prepare('UPDATE attachments SET deleted_at = ?2 WHERE id = ?1 AND swept_at IS NULL AND deleted_at IS NULL AND object_deleted_at IS NULL RETURNING id').bind(id, lifecycle.deletedAt)
+        : d1
+            .prepare(
+              `UPDATE attachments SET deleted_at = COALESCE(deleted_at, ?2), object_deleted_at = COALESCE(object_deleted_at, ?3) WHERE id = ?1 AND swept_at IS NULL
+                 AND ((deleted_at IS NOT NULL AND object_deleted_at IS NULL) OR (retired_at IS NOT NULL AND object_deleted_at IS NOT NULL AND deleted_at IS NULL)) RETURNING id`,
+            )
+            .bind(id, lifecycle.deletedAt, now);
     case 'retired':
       // Only an attached row whose retain_until passed retires (the guard repeats transition's).
       return lifecycle.object === 'requested'

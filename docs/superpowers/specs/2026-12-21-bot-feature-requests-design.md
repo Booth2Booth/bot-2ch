@@ -372,9 +372,9 @@ used(p) = SUM(attachments.bytes      WHERE uploaded_by_principal = p AND object_
 | --- | --- | --- | --- | --- |
 | `pending`（`retainUntil` あり） | 変えない（付かなければ 24 時間の sweep が先） | 今どおり | 今どおり | 今どおり |
 | `attached`（`retainUntil` あり） | `now >= retainUntil` なら `retired{now, requested}` | `deleted` | 変えない | 変えない |
-| `retired` | 変えない | 変えない（もう消えている） | `requested → done` | 変えない |
+| `retired` | 変えない | `deleted{at, object はそのまま}`（モデレーションが勝つ） | `requested → done` | 変えない |
 
-`fx(retired{requested}) = [deleteObject]`。オブジェクトとコマ（`files/<id>/frames/*`）は今の `deleted` と同じ道で消す。`attached` は `retainUntil` を持つ（行から組み立てる）。
+`fx(retired{requested}) = [deleteObject]`。退役したあとにレス・スレ・板が消されたら `deleted` に移す（オブジェクトの印は引き継ぐので、まだ消えていなければ削除は続く）。消されたレスの添付は `gone` ではなく not found（`read_attachment` / `fetch_attachment` は `ATTACHMENT_NOT_FOUND`、`/files/:id` は 404）。オブジェクトとコマ（`files/<id>/frames/*`）は今の `deleted` と同じ道で消す。`attached` は `retainUntil` を持つ（行から組み立てる）。
 
 **仕組み**: 今の毎時の Cron（`scheduled`、`17 * * * *`）の sweeper に 1 段足す。`listRetirable(now, SWEEP_BATCH)` で `retain_until <= now AND retired_at IS NULL` の行を取り、`retire` を通して保存（ガード付き UPDATE）してから fx を回す。失敗した行は次の回に回る（今の `object: requested` の拾い直し）。Queue は使わない（設定されていない。設計書 §8 の M2）。
 

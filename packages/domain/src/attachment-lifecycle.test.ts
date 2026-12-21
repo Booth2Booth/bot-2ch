@@ -37,6 +37,8 @@ describe('transition', () => {
     { name: 'large attached + retire after retainUntil', state: largeAttached, event: { kind: 'retire', now: retainUntil + 7 }, expected: retired('requested', retainUntil + 7) },
     { name: 'large attached + delete', state: largeAttached, event: { kind: 'delete', at: t0 + 5 }, expected: deleted('requested', t0 + 5) },
     { name: 'retired (requested) + objectDeleted', state: retired(), event: objectDeleted, expected: retired('done') },
+    { name: 'retired (requested) + delete: moderation wins, the delete is still owed', state: retired(), event: { kind: 'delete', at: t0 + 99 }, expected: deleted('requested', t0 + 99) },
+    { name: 'retired (done) + delete: moderation wins, the object is already gone', state: retired('done'), event: { kind: 'delete', at: t0 + 99 }, expected: deleted('done', t0 + 99) },
   ])('$name', ({ state, event, expected }) => {
     expect(transition(state, event)).toStrictEqual(expected);
   });
@@ -64,7 +66,6 @@ describe('transition', () => {
     { name: 'deleted + retire', state: deleted(), event: { kind: 'retire', now: retainUntil } },
     { name: 'retired + attach', state: retired(), event: { kind: 'attach', now: t0 } },
     { name: 'retired + sweep', state: retired(), event: { kind: 'sweep', now: expiresAt } },
-    { name: 'retired + delete (already gone)', state: retired(), event: { kind: 'delete', at: t0 + 99 } },
     { name: 'retired + retire keeps the first retiredAt', state: retired(), event: { kind: 'retire', now: retainUntil + 99 } },
     { name: 'retired (done) + objectDeleted', state: retired('done'), event: objectDeleted },
   ])('$name returns the same state', ({ state, event }) => {

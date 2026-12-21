@@ -327,18 +327,40 @@ describe('retention: retiring files over 1 GiB (design §7.6)', () => {
     expect((await attachments.lookup([ID(1)])).map((records) => records.map((record) => record.attachment?.state.kind))).toEqual(ok(['gone']));
   });
 
-  it('keeps the first end: a moderation delete does not overwrite a retired row', async () => {
+  it('lets moderation win over retention: a retired row moves to deleted, keeping its object mark', async () => {
     await seedAttachment(ID(1), { attachedAt: 1, retainUntil: NOW, retiredAt: NOW });
+    await seedAttachment(ID(2), { attachedAt: 1, retainUntil: NOW, retiredAt: NOW, objectDeletedAt: NOW });
 
-    expect(await attachments.save(ID(1), { kind: 'deleted', deletedAt: NOW + 1, object: 'requested' }, NOW + 1)).toEqual(ok(false));
-    expect(await env.DB.prepare('SELECT deleted_at FROM attachments WHERE id = ?').bind(ID(1)).first('deleted_at')).toBeNull();
+    expect(await attachments.save(ID(1), { kind: 'deleted', deletedAt: NOW + 1, object: 'requested' }, NOW + 1)).toEqual(ok(true));
+    expect(await attachments.save(ID(2), { kind: 'deleted', deletedAt: NOW + 1, object: 'done' }, NOW + 1)).toEqual(ok(true));
+    expect(await attachments.save(ID(2), { kind: 'deleted', deletedAt: NOW + 2, object: 'done' }, NOW + 2)).toEqual(ok(false));
+    expect((await env.DB.prepare('SELECT id, deleted_at, object_deleted_at FROM attachments ORDER BY id').all()).results).toEqual([
+      { id: ID(1), deleted_at: NOW + 1, object_deleted_at: null },
+      { id: ID(2), deleted_at: NOW + 1, object_deleted_at: NOW },
+    ]);
+    expect((await attachments.lookup([ID(1), ID(2)])).map((records) => records.map((record) => [record.lifecycle, record.attachment]))).toEqual(
+      ok([
+        [{ kind: 'deleted', deletedAt: NOW + 1, object: 'requested' }, undefined],
+        [{ kind: 'deleted', deletedAt: NOW + 1, object: 'done' }, undefined],
+      ]),
+    );
+    expect(await ids(attachments.listObjectRequested(10))).toEqual(ok([ID(1)]));
+  });
+
+  it('never marks a live row deleted-and-done without its delete', async () => {
+    await seedAttachment(ID(1), { attachedAt: 1 });
+    await seedAttachment(ID(2), { attachedAt: 1, retainUntil: NOW, retiredAt: NOW });
+
+    expect(await attachments.save(ID(1), { kind: 'deleted', deletedAt: NOW, object: 'done' }, NOW)).toEqual(ok(false));
+    expect(await attachments.save(ID(2), { kind: 'deleted', deletedAt: NOW, object: 'done' }, NOW)).toEqual(ok(false));
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM attachments WHERE deleted_at IS NOT NULL OR object_deleted_at IS NOT NULL').first('n')).toBe(0);
   });
 
   it.each([
     { name: 'delete_post', remove: () => createModerationRepository(db).deletePost(THREAD, 1 as PostNo, 'x', NOW + 1) },
     { name: 'delete_thread', remove: () => createModerationRepository(db).deleteThread(THREAD, 'x', NOW + 1) },
     { name: 'delete_board', remove: () => createModerationRepository(db).deleteBoard(SLUG, 'x', NOW + 1) },
-  ])('$name marks the live attachments of what it deletes, but not a retired one', async ({ remove }) => {
+  ])('$name marks the attachments of what it deletes, a retired one included (moderation wins)', async ({ remove }) => {
     await seedBoard();
     await seedThread(THREAD);
     await seedAttachment(ID(1));
@@ -361,7 +383,7 @@ describe('retention: retiring files over 1 GiB (design §7.6)', () => {
     expect((await remove()).isOk()).toBe(true);
     expect((await env.DB.prepare('SELECT id, deleted_at FROM attachments ORDER BY id').all()).results).toEqual([
       { id: ID(1), deleted_at: NOW + 1 },
-      { id: ID(2), deleted_at: null },
+      { id: ID(2), deleted_at: NOW + 1 },
     ]);
   });
 

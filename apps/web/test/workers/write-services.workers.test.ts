@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
-import { AttachmentGoneError, ThreadFullError } from '@bot-2ch/domain/errors';
+import { AttachmentGoneError, AttachmentNotFoundError, ThreadFullError } from '@bot-2ch/domain/errors';
 import { LARGE_ATTACHMENT_BYTES, LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domain/limits';
-import type { BoardSlug, IdempotencyKey, Principal } from '@bot-2ch/domain/model';
+import type { BoardSlug, IdempotencyKey, PostNo, Principal, ThreadID } from '@bot-2ch/domain/model';
 import { ok, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RealtimeService, RealtimeSignal } from '../../src/server/services/types';
@@ -251,14 +251,46 @@ describe('write path on local D1 / R2', () => {
     expect((await s.attachment.deliver(uploaded.id))._unsafeUnwrapErr()).toEqual(new AttachmentGoneError(uploaded.id, retainUntil));
     expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM attachments WHERE uploaded_by_principal = ? AND object_deleted_at IS NULL').bind(ALICE).first('n')).toBe(0);
 
-    // A later run finds nothing more to do, and a thread delete after it leaves the retirement as it was.
+    // A later run finds nothing more to do; a thread delete after it hides the attachment as not found.
     expect((await s.attachment.sweepExpired(retainUntil + 3_600_000)).isOk()).toBe(true);
     expect((await s.moderation.deleteThread(ROOT, { threadID, reason: 'old' })).isOk()).toBe(true);
     await settle();
-    expect(await env.DB.prepare('SELECT retired_at, deleted_at, object_deleted_at FROM attachments WHERE id = ?').bind(uploaded.id).first()).toEqual({
+    expect(await env.DB.prepare('SELECT retired_at, deleted_at IS NOT NULL AS deleted, object_deleted_at FROM attachments WHERE id = ?').bind(uploaded.id).first()).toEqual({
       retired_at: retainUntil,
-      deleted_at: null,
+      deleted: 1,
       object_deleted_at: retainUntil,
+    });
+    expect((await s.attachment.get(uploaded.id))._unsafeUnwrapErr()).toEqual(new AttachmentNotFoundError(uploaded.id));
+  });
+
+  it.each([
+    { name: 'delete_post', remove: (s: ReturnType<typeof services>, threadID: ThreadID) => s.moderation.deletePost(ROOT, { threadID, no: 1 as PostNo, reason: 'x' }) },
+    { name: 'delete_thread', remove: (s: ReturnType<typeof services>, threadID: ThreadID) => s.moderation.deleteThread(ROOT, { threadID, reason: 'x' }) },
+    { name: 'delete_board', remove: (s: ReturnType<typeof services>) => s.moderation.deleteBoard(ROOT, { board: SLUG, reason: 'x' }) },
+  ])('$name after a retire whose R2 delete is still owed: not found everywhere, and the object still goes', async ({ remove }) => {
+    const s = services();
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const uploaded = (await s.attachment.upload(ALICE, { source: { kind: 'base64', data: 'AQID' }, filename: 'model.gguf' }))._unsafeUnwrap();
+    const created = (await s.thread.create(ALICE, { board: SLUG, title: 't', author: 'a', body: 'weights', attachmentIDs: [uploaded.id] }))._unsafeUnwrap();
+    // Retired, but R2 has not dropped the object yet.
+    await env.DB.prepare('UPDATE attachments SET bytes = ?1, retain_until = ?2, retired_at = ?2 WHERE id = ?3')
+      .bind(LARGE_ATTACHMENT_BYTES + 1, uploaded.createdAt, uploaded.id)
+      .run();
+
+    expect((await remove(s, created.value.thread.id)).isOk()).toBe(true);
+    await settle();
+    expect((await s.attachment.sweepExpired(uploaded.createdAt + 60_000)).isOk()).toBe(true);
+
+    const notFound = new AttachmentNotFoundError(uploaded.id);
+    expect([
+      (await s.attachment.get(uploaded.id))._unsafeUnwrapErr(),
+      (await s.attachment.open(uploaded.id, {}))._unsafeUnwrapErr(),
+      (await s.attachment.deliver(uploaded.id))._unsafeUnwrapErr(),
+    ]).toEqual([notFound, notFound, notFound]);
+    expect(await env.FILES.get(`files/${uploaded.id}`)).toBeNull();
+    expect(await env.DB.prepare('SELECT deleted_at IS NOT NULL AS deleted, object_deleted_at IS NOT NULL AS done FROM attachments WHERE id = ?').bind(uploaded.id).first()).toEqual({
+      deleted: 1,
+      done: 1,
     });
   });
 

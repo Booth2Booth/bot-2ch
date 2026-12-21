@@ -74,13 +74,31 @@ const onAttached = (state: Extract<AttachmentLifecycle, { kind: 'attached' }>, e
   }
 };
 
-const onGone = (state: Extract<AttachmentLifecycle, { kind: 'swept' | 'deleted' | 'retired' }>, event: AttachmentEvent): AttachmentLifecycle => {
+const onGone = (state: Extract<AttachmentLifecycle, { kind: 'swept' | 'deleted' }>, event: AttachmentEvent): AttachmentLifecycle => {
   switch (event.kind) {
     case 'attach':
     case 'sweep':
     case 'delete':
     case 'retire':
       return state;
+    case 'objectDeleted':
+      return state.object === 'requested' ? { ...state, object: 'done' } : state;
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
+  }
+};
+
+/** Moderation wins over retention: a deleted post's attachment is not found, not gone. The object mark carries over. */
+const onRetired = (state: Extract<AttachmentLifecycle, { kind: 'retired' }>, event: AttachmentEvent): AttachmentLifecycle => {
+  switch (event.kind) {
+    case 'attach':
+    case 'sweep':
+    case 'retire':
+      return state;
+    case 'delete':
+      return { kind: 'deleted', deletedAt: event.at, object: state.object };
     case 'objectDeleted':
       return state.object === 'requested' ? { ...state, object: 'done' } : state;
     default: {
@@ -98,8 +116,9 @@ export const transition = (state: AttachmentLifecycle, event: AttachmentEvent): 
       return onAttached(state, event);
     case 'swept':
     case 'deleted':
-    case 'retired':
       return onGone(state, event);
+    case 'retired':
+      return onRetired(state, event);
     default: {
       const _exhaustive: never = state;
       return _exhaustive;
