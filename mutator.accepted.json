@@ -1451,10 +1451,6 @@
     "reason": "equivalent: match.slice(1) holds exactly one capture group, so the join separator is never placed",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:91:110 '' -> 'Stryker was here!'"
   },
-  "ip9qcaxa5d": {
-    "reason": "equivalent: message is read only on a failed run (gitOutput / isUntracked return it inside err); messageOf(null) belongs to a successful run, whose message is never read (moved from k2pr6ojf72)",
-    "where": "plugins/bot-2ch-memory/scripts/project.ts:42:141 '' -> 'Stryker was here!'"
-  },
   "irluv2p6dt": {
     "reason": "equivalent: with no storage, storage.getItem/setItem/removeItem throws a TypeError inside the same try, whose catch gives the same answer (not off / nothing written)",
     "where": "apps/web/src/features/push/browser.ts:61:19 ?. -> ."
