@@ -9,6 +9,9 @@ import { fieldOf, isRecord, toIOError, type IOError } from './values.ts';
 
 export type LastFlushOutcome = 'posted' | 'empty' | 'failed' | 'not-recorded' | 'gate-off' | 'git-failed' | 'insecure-dir' | 'identity-failed' | 'bad-args' | 'unauthorized';
 
+/** Who wrote a record: Codex's flush child, or Claude Code's mod. */
+export type LastFlushWriter = 'flush-child' | 'mod';
+
 /** One line in <dataDir>/last-flush.json; a reader keeps an outcome or a writer it does not know. */
 export type LastFlush = {
   readonly v: 1;
@@ -38,7 +41,6 @@ export type FlushLog = {
   readonly endOf: (key: string) => FlushEnd;
 };
 
-const WRITER = 'flush-child';
 const REASON_MAX = 200;
 const SESSION_LENGTH = 8;
 const RETRY = 'the batch waits for the next Stop';
@@ -117,12 +119,12 @@ export const flushOutcomeOf = (end: FlushEnd): Summary => {
   }
 };
 
-export const lastFlushOf = (end: FlushEnd, at: Date, sessionID: string | undefined): LastFlush => {
+export const lastFlushOf = (end: FlushEnd, at: Date, sessionID: string | undefined, writer: LastFlushWriter): LastFlush => {
   const { outcome, reason, key, posted } = flushOutcomeOf(end);
   return {
     v: 1,
     at: at.toISOString(),
-    writer: WRITER,
+    writer,
     outcome,
     reason,
     ...(key === undefined ? {} : { key }),

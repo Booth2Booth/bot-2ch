@@ -23,7 +23,7 @@ const exit = (): never => process.exit(0);
 // Best effort: a record that cannot be written must not keep a dying child alive.
 const stopWith = (reason: string): never => {
   runner.killAll();
-  writeLastFlushSync(dataDirOf(process.env, homedir()), lastFlushOf({ kind: 'stopped', reason }, new Date(), sessionArg));
+  writeLastFlushSync(dataDirOf(process.env, homedir()), lastFlushOf({ kind: 'stopped', reason }, new Date(), sessionArg, 'flush-child'));
   return exit();
 };
 
@@ -68,7 +68,7 @@ const flushIn = async (sessionID: string, cwd: string): Promise<FlushEnd> => {
 const main = async (): Promise<void> => {
   const [sessionID, cwd] = process.argv.slice(2);
   const end = sessionID === undefined || cwd === undefined ? { kind: 'badArgs' as const } : await flushIn(sessionID, cwd);
-  await writeLastFlush(nodeFS, dataDirOf(process.env, homedir()), lastFlushOf(end, new Date(), sessionID));
+  await writeLastFlush(nodeFS, dataDirOf(process.env, homedir()), lastFlushOf(end, new Date(), sessionID, 'flush-child'));
 };
 
 await main();

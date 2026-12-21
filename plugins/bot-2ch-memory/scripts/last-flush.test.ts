@@ -130,8 +130,12 @@ describe('the stopped child', () => {
 describe('lastFlushOf', () => {
   const at = new Date('2026-12-21T01:02:03.004Z');
 
+  it('names the writer it is given: the mod writes its own records', () => {
+    expect(lastFlushOf({ kind: 'badArgs' }, new Date(0), 's1', 'mod').writer).toBe('mod');
+  });
+
   it('stamps the record with the version, the time, the writer and the first 8 characters of the session', () => {
-    expect(lastFlushOf(flushed([POSTED]), at, '1a2b3c4d5e6f')).toEqual({
+    expect(lastFlushOf(flushed([POSTED]), at, '1a2b3c4d5e6f', 'flush-child')).toEqual({
       v: 1,
       at: '2026-12-21T01:02:03.004Z',
       writer: 'flush-child',
@@ -144,22 +148,28 @@ describe('lastFlushOf', () => {
   });
 
   it('leaves out the session, the key and the count when there are none', () => {
-    expect(lastFlushOf({ kind: 'badArgs' }, at, undefined)).toStrictEqual({ v: 1, at: '2026-12-21T01:02:03.004Z', writer: 'flush-child', outcome: 'bad-args', reason: 'missing session id or cwd' });
-    expect(lastFlushOf({ kind: 'badArgs' }, at, '')).not.toHaveProperty('session');
+    expect(lastFlushOf({ kind: 'badArgs' }, at, undefined, 'flush-child')).toStrictEqual({
+      v: 1,
+      at: '2026-12-21T01:02:03.004Z',
+      writer: 'flush-child',
+      outcome: 'bad-args',
+      reason: 'missing session id or cwd',
+    });
+    expect(lastFlushOf({ kind: 'badArgs' }, at, '', 'flush-child')).not.toHaveProperty('session');
   });
 
   it('keeps a session shorter than 8 characters whole', () => {
-    expect(lastFlushOf({ kind: 'badArgs' }, at, 's1').session).toBe('s1');
+    expect(lastFlushOf({ kind: 'badArgs' }, at, 's1', 'flush-child').session).toBe('s1');
   });
 });
 
 describe('serializeLastFlush', () => {
   it('writes one JSON line in the agreed order, with the optional fields only when known', () => {
-    const record = lastFlushOf(flushed([POSTED]), new Date('2026-12-21T01:02:03.004Z'), 'abcdefghij');
+    const record = lastFlushOf(flushed([POSTED]), new Date('2026-12-21T01:02:03.004Z'), 'abcdefghij', 'flush-child');
     expect(serializeLastFlush(record)).toBe(
       '{"v":1,"at":"2026-12-21T01:02:03.004Z","writer":"flush-child","outcome":"posted","reason":"1 batch(es) posted","key":"example.com/o/r","session":"abcdefgh","posted":1}\n',
     );
-    expect(serializeLastFlush(lastFlushOf({ kind: 'gateClosed', gate: { kind: 'off' } }, new Date(0), undefined))).toBe(
+    expect(serializeLastFlush(lastFlushOf({ kind: 'gateClosed', gate: { kind: 'off' } }, new Date(0), undefined, 'flush-child'))).toBe(
       '{"v":1,"at":"1970-01-01T00:00:00.000Z","writer":"flush-child","outcome":"gate-off","reason":"memory is off: no board URL, or BOT2CH_MEMORY_DISABLED=1"}\n',
     );
   });
@@ -212,7 +222,7 @@ describe('writeLastFlush', () => {
   afterEach(() => {
     rmSync(dirs.data, { recursive: true, force: true });
   });
-  const record = lastFlushOf({ kind: 'badArgs' }, new Date(0), undefined);
+  const record = lastFlushOf({ kind: 'badArgs' }, new Date(0), undefined, 'flush-child');
 
   it('writes last-flush.json under the data dir, private, and leaves no temp file', async () => {
     dirs.data = join(mkdtempSync(join(tmpdir(), 'bot2ch-data-')), 'nested');
@@ -249,12 +259,12 @@ describe('writeLastFlushSync', () => {
   afterEach(() => {
     rmSync(dirs.data, { recursive: true, force: true });
   });
-  const record = lastFlushOf({ kind: 'stopped', reason: 'hard stop' }, new Date(0), 'abcdefghij');
+  const record = lastFlushOf({ kind: 'stopped', reason: 'hard stop' }, new Date(0), 'abcdefghij', 'flush-child');
 
   it('writes the same private file as writeLastFlush, over the one before, and leaves no temp file', () => {
     dirs.data = mkdtempSync(join(tmpdir(), 'bot2ch-data-'));
     const nested = join(dirs.data, 'nested');
-    expect(writeLastFlushSync(nested, lastFlushOf({ kind: 'badArgs' }, new Date(0), undefined))).toEqual(ok(undefined));
+    expect(writeLastFlushSync(nested, lastFlushOf({ kind: 'badArgs' }, new Date(0), undefined, 'flush-child'))).toEqual(ok(undefined));
     expect(writeLastFlushSync(nested, record)).toEqual(ok(undefined));
     expect(readFileSync(lastFlushFileOf(nested), 'utf8')).toBe(serializeLastFlush(record));
     expect(statSync(lastFlushFileOf(nested)).mode & 0o777).toBe(0o600);
