@@ -2,9 +2,10 @@ import type { Post, PostNo, Thread } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Suspense } from 'react';
 import { RouterProvider } from 'react-aria-components';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page as browser, userEvent, type Locator } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
+import { FakeSocket } from '../../../realtime/fake-socket.fixture';
 import { THREAD_ID, thread, visiblePost } from '../../../server/domain.fixture';
 import type { ThreadPosts } from '../../../server/services/types';
 import '../../../styles.css';
@@ -151,7 +152,25 @@ const inViewport = (element: HTMLElement): boolean => {
   return box.top >= 0 && box.bottom <= window.innerHeight;
 };
 
+// The vitest server never answers /ws: a real socket stays connecting, and WebKit holds the next file's connection
+// behind it (#72). The live view still runs; its room is a socket the test owns.
+let dialed: readonly FakeSocket[] = [];
+
+/** Stands in for the global WebSocket; the stream driver only adds listeners and closes. */
+class StandInSocket extends FakeSocket {
+  constructor(url: string | URL) {
+    super(String(url));
+    dialed = [...dialed, this];
+  }
+}
+
+beforeEach(() => {
+  dialed = [];
+  vi.stubGlobal('WebSocket', StandInSocket);
+});
+
 afterEach(async () => {
+  vi.unstubAllGlobals();
   window.history.replaceState(null, '', window.location.pathname);
   await scrollToY(0);
 });
@@ -170,6 +189,12 @@ const withRef = (loaded: ThreadPosts, no: number, ref: number): ThreadPosts => (
 });
 
 describe('ThreadView in a browser', () => {
+  it('dials the thread room through the stand-in socket, never the test server', async () => {
+    await setup([page(range(1, 3))]);
+
+    await expect.poll(() => dialed.map((socket) => new URL(socket.url).pathname)).toEqual([`/ws/threads/${THREAD_ID}`]);
+  });
+
   it('shows the reading progress by post number, out of the thread end, across a gap', async () => {
     // Posts 1-40 and 61-80 of 80: the gap 41-60 sits between them.
     await setup([page(range(1, 40), 80), page(range(61, 80), 80)]);
