@@ -169,6 +169,6 @@ describe('whatsNew', () => {
     const { meta } = await env.DB.prepare(UPDATES_SQL).bind(0, SLUG, 500, null, null).all();
 
     // The profile §5.4 keeps (seq order first, the board filtered per row): about 2 rows per post after u on any board.
-    expect(meta.rows_read).toBe(403);
+    expect(meta.rows_read).toBeLessThanOrEqual(2 * 201 + 10);
   });
 });

@@ -1,5 +1,5 @@
 import { err, ok } from 'neverthrow';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ValidationError } from './errors';
 import type { BoardSlug, Trip } from './model';
 import { decodeUpdatesToken, encodeUpdatesToken } from './updates-token';
@@ -78,5 +78,17 @@ describe('decodeUpdatesToken', () => {
     ['t with a character outside base64url', token('{"v":1,"u":1,"c":1,"t":"AbCdEfGhI+"}')],
   ])('refuses %s', (_name, raw) => {
     expect(decodeUpdatesToken(raw)).toEqual(invalid);
+  });
+});
+
+describe('decodeUpdatesToken on a runtime whose atob reads only the base64 alphabet', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('hands atob the standard alphabet: - and _ mapped back to + and /', () => {
+    const atobSpy = vi.spyOn(globalThis, 'atob');
+    // A valid position never has these sextets; the point is what atob is given, whatever the token then means.
+    decodeUpdatesToken(token('{"v":1,"u":0,"c":0,"x":"?~?~?~>>>"}'));
+
+    expect(atobSpy.mock.calls).toEqual([['eyJ2IjoxLCJ1IjowLCJjIjowLCJ4IjoiP34/fj9+Pj4+In0']]);
   });
 });

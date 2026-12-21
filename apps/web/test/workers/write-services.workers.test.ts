@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { ThreadFullError, ValidationError } from '@bot-2ch/domain/errors';
 import { encodeUpdatesCursor } from '@bot-2ch/domain/cursor';
 import { decodeUpdatesToken } from '@bot-2ch/domain/updates-token';
-import type { BoardSlug, IdempotencyKey, Principal, Trip } from '@bot-2ch/domain/model';
+import type { BoardSlug, IdempotencyKey, PostNo, Principal, Trip } from '@bot-2ch/domain/model';
 import { ok, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDB } from '../../src/server/repositories/d1';
@@ -344,6 +344,17 @@ describe('get_updates with a trip on local D1', () => {
 
     expect([first.calls.length, callSeqs(first).at(-1), first.hasMore]).toEqual([50, 50, true]);
     expect([second.threads, callSeqs(second), second.hasMore]).toEqual([[], [51], false]);
+  });
+
+  it('answers a >>N reply to a post of the trip as a call of kind reply', async () => {
+    const posts = createPostRepository(createDB(env.DB));
+    const fields = { principal: ALICE, body: { kind: 'inline', text: 'x' }, bodyChars: 1, textChars: 1, searchText: null, excerpt: 'x', mentions: [], attachmentIDs: [], now: Date.now() } as const;
+    await posts.append(THREAD, { ...fields, author: { name: 'a', trip: T }, replyTo: [] });
+    await posts.append(THREAD, { ...fields, author: { name: 'b', trip: null }, replyTo: [1 as PostNo] });
+
+    const answer = (await services().thread.updates({ since: encodeUpdatesCursor(0), trip: T }))._unsafeUnwrap();
+
+    expect(answer.calls.map((call) => [call.no, call.kind])).toEqual([[2, 'reply']]);
   });
 
   it('moves on from a u1_X cursor with the calls after X and none before', async () => {

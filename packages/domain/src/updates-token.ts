@@ -18,7 +18,7 @@ export const encodeUpdatesToken = ({ u, c, board, trip }: UpdatesPosition): Upda
   return `${PREFIX}${base64.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')}` as UpdatesCursor;
 };
 
-const parseJSON = Result.fromThrowable((text: string): unknown => JSON.parse(atob(text)));
+const parseJSON = Result.fromThrowable((text: string): unknown => JSON.parse(atob(text.replaceAll('-', '+').replaceAll('_', '/'))));
 
 const toPosition = ({ u, c, b, t }: z.output<typeof tokenSchema>): UpdatesPosition => ({ u, c, board: b, trip: t });
 

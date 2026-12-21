@@ -152,13 +152,13 @@ SELECT b.slug, b.title, b.description, b.created_at AS createdAt, b.last_posted_
 `seq` は commit の順（`specs/mentions.qnt` の前提）で、`created_at` は書いた Worker の時計。厳密に同じ順ではない。そこで次のように決める（判断）。
 
 ```sql
-SELECT seq FROM posts INDEXED BY posts_created_idx WHERE created_at >= ?t ORDER BY created_at LIMIT 1
+SELECT seq FROM posts INDEXED BY posts_created_idx WHERE created_at >= ?t ORDER BY created_at, seq LIMIT 1
 ```
 
 - 開始位置 = その `seq - 1`（そのレスから読む）。行が無ければ `maxSeq`（空）
-- `posts_created_idx` を前から 1 行読んで本表を 1 回引くだけなので、新しい index は要らない（読む行は 2）
+- 同じ `created_at` のレスが並ぶときは `seq` の小さい方を取る（`ORDER BY created_at, seq`）。この文は別の問い合わせにせず、行を読む文（`UPDATES_SQL` と `CALLS_SQL`）の中のスカラー副問い合わせ（`START_SQL`）に入れる。開始位置と行が同じ D1 batch の同じスナップショットから来て、別の lookup 文は無い
+- 読む行は、`posts_created_idx` を前から読んだ同じ `created_at` の組の分（通常 1〜数行）と、その 1 行の本表。新しい index は要らない
 - 時計のずれの分（同じ数 ms の中に書かれたレス）は境目で入ったり外れたりしうる。説明に「おおよそその時刻から」と書く
-- 同じ D1 batch で `changesSince` まで読む（開始位置と行が同じスナップショットになる）
 
 ### カーソル（#49 のトークン）との関係
 
