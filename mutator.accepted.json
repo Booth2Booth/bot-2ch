@@ -939,10 +939,6 @@
     "reason": "equivalent: fromThread 'full' returns {kind:'full'}; without the label the never-default returns thread.state, the same {kind:'full'} value",
     "where": "packages/domain/src/thread-lifecycle.ts:132:10 'full' -> ''"
   },
-  "28drzcgmrj6": {
-    "reason": "equivalent: the recursive call queues the rest on the same spool path before it returns, and modAppend runs a path's appends in order; every caller awaits a later append to that path (appendMeta) or has one event only, so the lines (and any unspooled note) are in place before the hook resolves (re-keyed from 1x4r5gab24t)",
-    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:71:3 await appendAll(platform, unspooled, gate, sessionID, rest) -> appendAll(platform, unspooled, gate, sessionID, rest)"
-  },
   "28hdinx1xk9": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:157:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"

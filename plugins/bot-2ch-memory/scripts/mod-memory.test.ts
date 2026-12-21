@@ -37,6 +37,8 @@ type Setup = {
   readonly onFetch?: () => void;
   /** The first posts the board refuses with a 503. */
   readonly failPosts?: number;
+  /** What each git run waits for before it answers. */
+  readonly gitHeld?: Promise<void>;
 };
 
 // Each host fs call takes a tick, as the host's do, so a write the hook does not await is not on disk when it resolves.
@@ -98,6 +100,7 @@ const setUp = (setup: Setup = {}) => {
         runs.push({ argv: argv.join(' '), timeoutMs: init?.timeoutMs });
         // chmod 700 fails on a directory that is not there, as it does on disk.
         if (argv[0] === 'chmod') return { exitCode: files.isDir(argv[2] ?? '') ? 0 : 1, stdout: '', stderr: '' };
+        await setup.gitHeld;
         // ls-files --error-unmatch: exit 1 is an untracked marker; any other git read is not answered.
         return { exitCode: argv.includes('ls-files') ? 1 : 128, stdout: '', stderr: '' };
       },
@@ -144,6 +147,19 @@ const setUp = (setup: Setup = {}) => {
   const lastFlush = () => readLastFlush(files.text(`${DATA}/last-flush.json`) ?? '');
   const posts = (): readonly string[] => board.calls.filter((call) => call.name === 'post').map((call) => String(call.args['body']));
   return { memory, files, board, runs, summaries, waited, settle, spool, spoolText, lastFlush, posts, session };
+};
+
+// Git that answers only once released, so a test can ask again while a gate waits for it.
+const heldGit = (): { readonly held: Promise<void>; readonly release: () => void } => {
+  let release = (): void => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { held, release: () => release() };
+};
+
+const untilGitRuns = async (runs: readonly Run[]): Promise<void> => {
+  for (let wait = 0; wait < 100 && !runs.some((run) => run.argv.includes('ls-files')); wait = wait + 1) await later();
 };
 
 const editCall = { tool: 'Edit', file_path: `${ROOT}/src/wired.ts`, old_string: 'a', new_string: 'b' };
@@ -312,6 +328,12 @@ describe('createModMemory, the spool', () => {
     expect([spoolText().includes('wire the mod'), spoolText().includes('and test it')]).toEqual([true, true]);
   });
 
+  it('has every file of a patch that edits several on disk by the time toolCall resolves', async () => {
+    const { memory, spoolText } = setUp();
+    await memory.toolCall({ tool: 'apply_patch', input: '*** Update File: src/a.ts\n*** Update File: src/b.ts\n*** Add File: src/c.ts\n' });
+    expect([spoolText().includes('src/a.ts'), spoolText().includes('src/b.ts'), spoolText().includes('src/c.ts')]).toEqual([true, true, true]);
+  });
+
   it('has the answer, the checkout and the model on disk by the time turnComplete resolves, before the flush', async () => {
     const { memory, spoolText } = setUp();
     await memory.promptSubmit({ text: 'wire the mod' });
@@ -361,6 +383,31 @@ describe('createModMemory, the spool', () => {
     await memory.turnComplete(turn);
     await settle();
     expect([first, lsFiles()]).toEqual([2, 4]);
+  });
+
+  // A session start shares a gate ask still under way: the engine may ask from two hooks a few ms apart.
+  it('runs the marker git once when a session start comes while a prompt context still waits for git', async () => {
+    const git = heldGit();
+    const { memory, runs } = setUp({ gitHeld: git.held });
+    const context = memory.promptContext(CORE);
+    await untilGitRuns(runs);
+    const start = memory.sessionStart();
+    await later();
+    git.release();
+    await Promise.all([context, start]);
+    expect(runs.filter((run) => run.argv.includes('ls-files')).length).toBe(1);
+  });
+
+  it('runs the marker git once for two session starts while the first still waits for git', async () => {
+    const git = heldGit();
+    const { memory, runs } = setUp({ gitHeld: git.held });
+    const first = memory.sessionStart();
+    await untilGitRuns(runs);
+    const second = memory.sessionStart();
+    await later();
+    git.release();
+    await Promise.all([first, second]);
+    expect(runs.filter((run) => run.argv.includes('ls-files')).length).toBe(1);
   });
 
   it('keeps the main turn gate when a subagent turn ends inside it', async () => {

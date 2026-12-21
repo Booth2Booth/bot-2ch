@@ -43,7 +43,7 @@ export type ModMemory = {
   readonly turnComplete: (e: ModTurn) => Promise<void>;
 };
 
-type Cached = { readonly gate: Promise<Gate>; readonly at: number };
+type Cached = { readonly gate: Promise<Gate>; readonly at: number; readonly isSettled: () => boolean };
 
 const LOGIN_SCRIPT_FALLBACK = 'scripts/login.ts';
 
@@ -226,13 +226,21 @@ function keep(host: ModMemoryHost, options: Options): Kept {
     const root = await host.session.root();
     const cached = gates.get(root);
     if (cached !== undefined && Date.now() - cached.at < PROJECT_CACHE_MS) return cached.gate;
-    const gate = (async () => modGate(host, await platform(), options))();
-    gates = new Map([...gates, [root, { gate, at: Date.now() }]]);
+    let settled = false;
+    const gate = (async () => {
+      try {
+        return await modGate(host, await platform(), options);
+      } finally {
+        settled = true;
+      }
+    })();
+    gates = new Map([...gates, [root, { gate, at: Date.now(), isSettled: () => settled }]]);
     return gate;
   };
   const unspooled = createUnspooledNote();
+  // An ask still waiting for git is as fresh as a new one: a session start that comes meanwhile shares it.
   const endTurn = (): void => {
-    gates = new Map();
+    gates = new Map([...gates].filter(([, cached]) => !cached.isSettled()));
   };
   return { platform, gateOf, endTurn, unspooled, flusher: createFlusher(host, platform, options, unspooled) };
 }

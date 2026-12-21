@@ -9,43 +9,48 @@ const toBase64 = (text: string): string => btoa(Array.from(new TextEncoder().enc
 
 const parentOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 
+// Windows' `claude plugin test` hands the $.fs hooks native paths (C:\work\repo) for the POSIX ones the mod named.
+const keyOf = (path: string): string => path.replace(/^[A-Za-z]:(?=[\\/])/, '').replaceAll('\\', '/');
+
 /** Files in memory, keyed by their absolute path; a directory is one of dirs or any prefix of a file, as $.fs.write makes the parents. */
 export const createMemoryFiles = (seed: Readonly<Record<string, string>> = {}, dirs: readonly string[] = []) => {
-  const files = new Map<string, File>(Object.entries(seed).map(([path, text]) => [path, { text, mtimeMs: Date.now() }]));
+  const files = new Map<string, File>(Object.entries(seed).map(([path, text]) => [keyOf(path), { text, mtimeMs: Date.now() }]));
   const fileAt = (call: string, path: string): File => {
-    const file = files.get(path);
+    const file = files.get(keyOf(path));
     if (file === undefined) throw hooksError(call, path, 'ENOENT');
     return file;
   };
-  const isDir = (path: string): boolean => dirs.includes(path) || [...files.keys()].some((name) => name.startsWith(`${path}/`));
+  const isDir = (path: string): boolean => dirs.includes(keyOf(path)) || [...files.keys()].some((name) => name.startsWith(`${keyOf(path)}/`));
   return {
     read: (path: string): { readonly base64: string } => ({ base64: toBase64(fileAt('read', path).text) }),
     // mtime is the wall clock, as on disk: the spool tells an idle session's file by its age.
     write: (path: string, text: string): void => {
-      files.set(path, { text, mtimeMs: Date.now() });
+      files.set(keyOf(path), { text, mtimeMs: Date.now() });
     },
     rename: (from: string, to: string): void => {
-      files.set(to, fileAt('rename', from));
-      files.delete(from);
+      files.set(keyOf(to), fileAt('rename', from));
+      files.delete(keyOf(from));
     },
     remove: (path: string): void => {
       fileAt('remove', path);
-      files.delete(path);
+      files.delete(keyOf(path));
     },
-    list: (dir: string): readonly { readonly name: string; readonly kind: 'file' | 'dir' }[] => {
+    list: (native: string): readonly { readonly name: string; readonly kind: 'file' | 'dir' }[] => {
+      const dir = keyOf(native);
       if (!isDir(dir)) throw hooksError('list', dir, 'ENOENT');
       const names = new Set([...files.keys()].filter((name) => name.startsWith(`${dir}/`)).map((name) => name.slice(dir.length + 1).split('/')[0] ?? ''));
       return [...names].map((name) => ({ name, kind: files.has(`${dir}/${name}`) ? 'file' : 'dir' }));
     },
-    stat: (path: string): { readonly size: number; readonly mtimeMs: number; readonly realPath: string } => {
+    stat: (native: string): { readonly size: number; readonly mtimeMs: number; readonly realPath: string } => {
+      const path = keyOf(native);
       const file = files.get(path);
       if (file !== undefined) return { size: new TextEncoder().encode(file.text).length, mtimeMs: file.mtimeMs, realPath: path };
       if (isDir(path)) return { size: 0, mtimeMs: 1, realPath: path };
-      throw hooksError('stat', path, 'ENOENT');
+      throw hooksError('stat', native, 'ENOENT');
     },
-    text: (path: string): string | undefined => files.get(path)?.text,
+    text: (path: string): string | undefined => files.get(keyOf(path))?.text,
     paths: (): readonly string[] => [...files.keys()].sort(),
-    has: (path: string): boolean => files.has(path),
+    has: (path: string): boolean => files.has(keyOf(path)),
     isDir,
     dirOf: parentOf,
   };
