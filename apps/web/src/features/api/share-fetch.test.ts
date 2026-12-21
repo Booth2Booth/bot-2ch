@@ -70,6 +70,7 @@ describe('createShareApiFetch: everything else is a 404 that never leaves the pa
     '/api/threads//posts',
     '/api/threads/a%2Fb/posts',
     '/api/threads/x/posts/../../../boards',
+    '/x/api/threads/x/posts',
     '/api/web-push/key',
     '/files/01JFZ8Y3X5K7M9N0P1Q2R3S4TA',
     '/mcp',

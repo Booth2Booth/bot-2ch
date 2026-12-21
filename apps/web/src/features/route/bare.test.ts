@@ -10,6 +10,7 @@ describe('isBare', () => {
     [[{ staticData: {} }, { staticData: { bare: false } }], false],
     // Only the deepest match decides: a page under a bare layout would say so itself.
     [[{ staticData: { bare: true } }, { staticData: {} }], false],
+    [[{ staticData: {} }, { staticData: { bare: true } }, { staticData: {} }], false],
   ])('%o → %s', (matches, expected) => {
     expect(isBare(matches)).toBe(expected);
   });
