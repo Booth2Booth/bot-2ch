@@ -7,7 +7,7 @@ thread heading and a ⋯ menu with 「このレスのリンクをコピー」 to
 
 - URL = `location.origin + location.pathname` (hash and search dropped), read in the press handler. A post's URL adds
   `#res-N` (`postElementID`, the anchor `useHashJump` already reads). No router hooks: the view's tests mount no router.
-- Thread: `navigator.share({ title, url })` when it exists; otherwise `navigator.clipboard.writeText(url)`. An
+- Thread: `navigator.share({ title, url })` when it exists and the primary pointer is coarse (phones share, PCs copy); otherwise `navigator.clipboard.writeText(url)`. An
   `AbortError` from share is the reader cancelling: nothing is shown. Any other share error falls back to the clipboard.
 - Post: always the clipboard (the item says コピー).
 - One polite `<output>` per thread shows 「コピーしました」 or 「コピーできませんでした」 for 3 s. A provider holds the
