@@ -12,10 +12,12 @@ const CHECKOUT_SEGMENT = 3;
 
 export const isSHA = (text: string): boolean => SHA.test(text);
 
-export const formatCheckout = (checkout: Checkout): string => `${checkout.branch ?? ''}@${checkout.sha}`;
+/** `branch@sha`, or the sha alone on a detached HEAD. */
+export const formatCheckout = (checkout: Checkout): string => (checkout.branch === null ? checkout.sha : `${checkout.branch}@${checkout.sha}`);
 
-// A branch may hold an @, a sha never does: the last @ splits them.
+// A branch may hold an @, a sha never does: the last @ splits them. Detached is the sha alone, or `@sha` as earlier versions wrote it.
 export const parseCheckout = (segment: string): Checkout | null => {
+  if (isSHA(segment)) return { branch: null, sha: segment };
   const at = segment.lastIndexOf('@');
   const sha = segment.slice(at + 1);
   if (at < 0 || !isSHA(sha)) return null;
