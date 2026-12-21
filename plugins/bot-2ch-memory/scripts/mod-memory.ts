@@ -7,7 +7,7 @@ import { authorFor, loadIdentity, saveTrip } from './identity.ts';
 import { createFlushLog, lastFlushOf, writeLastFlush, type FlushEnd } from './last-flush.ts';
 import { createMCPClient } from './mcp.ts';
 import { checkoutEventsOf, editPathOf, placeOf, promptEventsOf, toolCallEventsOf, turnRecordOf, type ModPrompt, type ModToolCall, type ModTurn } from './mod-events.ts';
-import { budgetedClient, createModFlusher, gitTimeoutLeft, MOD_BATCH_WINDOW_MS, MOD_FLUSH_BUDGET_MS, summaryMSLeft, type FlushRun, type ModFlusher } from './mod-flush.ts';
+import { budgetedClient, createModFlusher, MOD_BATCH_WINDOW_MS, MOD_FLUSH_BUDGET_MS, summaryMSLeft, type FlushRun, type ModFlusher } from './mod-flush.ts';
 import { modGate } from './mod-gate.ts';
 import { modSummarizer, type ModModelHost } from './mod-summarize.ts';
 import { joinPath } from './path.ts';
@@ -17,7 +17,7 @@ import { gitBudgetOf } from './project.ts';
 import { canPageAt, recallTimeoutMS, SESSION_START_STOP_MS } from './recall-budget.ts';
 import { recallContext, type ContextBlock } from './recall-context.ts';
 import { fromPromise } from './result.ts';
-import type { Gate } from './runtime.ts';
+import { FLUSH_GIT_TIMEOUT_MS, type Gate } from './runtime.ts';
 import { recallFor, type RecallOutput } from './session-start.ts';
 import { appendEvent, appendMeta, createFileThreadCache } from './spool.ts';
 
@@ -121,7 +121,8 @@ function createFlusher(host: ModMemoryHost, platform: () => Promise<ModPlatform>
   return createModFlusher({
     now: Date.now,
     // Decided again before posting: a cached gate may be stale, and an opt-out must keep the turn off the board.
-    gate: async (run) => modGate(host, await platform(), options, { gitTimeoutMS: gitTimeoutLeft(run.deadline - Date.now()) }),
+    // The gate opens each run, so its 5 s of git always fit the run's budget.
+    gate: async () => modGate(host, await platform(), options, { gitTimeoutMS: FLUSH_GIT_TIMEOUT_MS }),
     flush: async (run, gate) => flushRecorded(host, await platform(), run, gate),
     log: async (run, end) => {
       const dataDir = await modDataDir(host);
@@ -187,9 +188,8 @@ async function completeTurn(host: ModMemoryHost, kept: Kept, e: ModTurn): Promis
   const checkout = checkoutEventsOf(await host.vcs.detect({ path: gate.root }));
   await appendAll(ready, gate, sessionID, [...checkout, ...turn.events]);
   await appendMeta(ready.fs, gate.dataDir, gate.key, { sessionID, agent: gate.agent, model: turn.model });
-  const request = { sessionID, root: await host.session.root() };
   // Started after the hook returns; a headless run waits for it (and any flush queued behind it) up to 30 s.
-  host.session.waitUntil(new Promise<void>((resolve) => host.clock.after(0, () => void (async () => resolve(await kept.flusher.request(request)))())));
+  host.session.waitUntil(new Promise<void>((resolve) => host.clock.after(0, () => resolve(kept.flusher.request({ sessionID })))));
 }
 
 // Like the Node hooks: session start and the recall ask afresh, the other events may use an answer up to PROJECT_CACHE_MS old.

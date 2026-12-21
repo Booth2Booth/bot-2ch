@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createHash, randomBytes } from 'node:crypto';
 
@@ -109,5 +109,35 @@ describe('timeoutSignal', () => {
       [false, true, 'TimeoutError'],
       [false, true, 'TimeoutError'],
     ]);
+  });
+
+  it('keeps the native TimeoutError where the runtime has AbortSignal.timeout', async () => {
+    const signal = timeoutSignal(5);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(signal.reason).toBeInstanceOf(DOMException);
+  });
+
+  it('says the operation timed out when it falls back to a timer', async () => {
+    const native = Reflect.get(AbortSignal, 'timeout');
+    Reflect.set(AbortSignal, 'timeout', undefined);
+    try {
+      const signal = timeoutSignal(5);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(Reflect.get(Object(signal.reason), 'message')).toBe('The operation timed out.');
+    } finally {
+      Reflect.set(AbortSignal, 'timeout', native);
+    }
+  });
+
+  it('gives a signal that never aborts where there is neither AbortSignal.timeout nor a timer', () => {
+    const native = Reflect.get(AbortSignal, 'timeout');
+    Reflect.set(AbortSignal, 'timeout', undefined);
+    vi.stubGlobal('setTimeout', undefined);
+    try {
+      expect(timeoutSignal(5).aborted).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      Reflect.set(AbortSignal, 'timeout', native);
+    }
   });
 });

@@ -8,7 +8,6 @@ import {
   budgetedClient,
   createModFlusher,
   fx,
-  gitTimeoutLeft,
   MIN_CALL_MS,
   MOD_FLUSH_BUDGET_MS,
   POST_RESERVE_MS,
@@ -38,8 +37,8 @@ const CLOSED: Gate = { kind: 'notRecorded', key: 'example.com/o/r' };
 const FLUSHED: FlushEnd = { kind: 'flushed', key: 'example.com/o/r', outcomes: [{ kind: 'posted', trip: null }], lastError: null };
 const CLOSED_END: FlushEnd = { kind: 'gateClosed', gate: { kind: 'notRecorded', key: 'example.com/o/r' } };
 
-const A: FlushRequest = { sessionID: 'sa', root: '/r' };
-const B: FlushRequest = { sessionID: 'sb', root: '/r' };
+const A: FlushRequest = { sessionID: 'sa' };
+const B: FlushRequest = { sessionID: 'sb' };
 const RUN = { ...A, deadline: 100 + MOD_FLUSH_BUDGET_MS };
 
 const IDLE: ModFlushState = { kind: 'idle' };
@@ -78,7 +77,7 @@ describe('transition', () => {
   });
 
   it('keeps the latest of two requests that come in during a run', () => {
-    const later: FlushRequest = { sessionID: 'sc', root: '/r' };
+    const later: FlushRequest = { sessionID: 'sc' };
     expect(transition(transition(GATING, REQUESTED_B), { kind: 'requested', request: later, now: 600 })).toEqual({ ...GATING, queued: later });
   });
 });
@@ -98,16 +97,6 @@ describe('the budget', () => {
   // $.session.waitUntil holds a headless run for at most 30 s; the restore and the record need the rest.
   it('ends a flush well inside the 30 s a headless run waits', () => {
     expect([MOD_FLUSH_BUDGET_MS, POST_RESERVE_MS, MIN_CALL_MS, MOD_BATCH_WINDOW_MS]).toEqual([26_000, 6_000, 1_000, 20_000]);
-  });
-
-  it.each<[number, number]>([
-    [26_000, 5000],
-    [5001, 5000],
-    [3000, 3000],
-    [0, 0],
-    [-5, 0],
-  ])('gives the gate git at most 5 s of the %i ms left: %i', (left, expected) => {
-    expect(gitTimeoutLeft(left)).toBe(expected);
   });
 
   it.each<[number, number]>([
@@ -232,5 +221,37 @@ describe('createModFlusher', () => {
   it('settles even when the record cannot be written', async () => {
     const flusher = createModFlusher({ now: () => 0, gate: async () => CLOSED, flush: async () => FLUSHED, log: async () => Promise.reject(new Error('EINSECURE')) });
     await expect(flusher.request(A)).resolves.toBeUndefined();
+  });
+
+  it.each<[string, unknown, string]>([
+    ['an Error by its message', new Error('git died'), 'git died'],
+    ['anything else by its text', 'no git', 'no git'],
+  ])('names a gate that threw %s', async (_name, thrown, reason) => {
+    const logged: FlushEnd[] = [];
+    const flusher = createModFlusher({
+      now: () => 0,
+      gate: async () => Promise.reject(thrown),
+      flush: async () => FLUSHED,
+      log: async (_run, end) => {
+        logged.push(end);
+      },
+    });
+    await flusher.request(A);
+    expect(logged).toEqual([{ kind: 'gateClosed', gate: { kind: 'unknown', reason } }]);
+  });
+
+  it('settles a request only once its record is written', async () => {
+    const written: string[] = [];
+    const flusher = createModFlusher({
+      now: () => 0,
+      gate: async () => CLOSED,
+      flush: async () => FLUSHED,
+      log: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        written.push('record');
+      },
+    });
+    await flusher.request(A);
+    expect(written).toEqual(['record']);
   });
 });

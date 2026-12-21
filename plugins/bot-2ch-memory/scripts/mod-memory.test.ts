@@ -4,7 +4,9 @@ import { readLastFlush } from './last-flush.ts';
 import { createFakeBoard, createMemoryFiles, type FakeBoard, type MemoryFiles } from './mod-host.fixture.ts';
 import { createModMemory, type ModMemoryHost } from './mod-memory.ts';
 import { MOD_FLUSH_BUDGET_MS } from './mod-flush.ts';
+import { PROJECT_CACHE_MS } from './project-cache.ts';
 import { RECALL_BLOCK_NAME } from './recall-context.ts';
+import { loginNotice } from './recall.ts';
 
 const ROOT = '/work/repo';
 const DATA = '/data';
@@ -19,46 +21,84 @@ type Setup = {
   /** What $.model.complete does before it answers; the summary it answers is always 要約. */
   readonly onSummary?: (timeoutMs: number) => void;
   readonly failWrites?: boolean;
+  /** A write to a path that holds this text is refused (EACCES). */
+  readonly failWritesOf?: string;
+  readonly env?: Readonly<Record<string, string>>;
+  readonly hookEnv?: Readonly<Record<string, string>>;
+  /** How long the board takes to answer, in real milliseconds. */
+  readonly boardDelayMS?: number;
+  /** What $.fs.stat answers as realPath with { resolve: true }. */
+  readonly realPaths?: Readonly<Record<string, string>>;
+  /** Run at each $.session.root(), before it answers. */
+  readonly onRoot?: () => void;
+  /** Run at each board call, before it answers. */
+  readonly onFetch?: () => void;
+  /** The first posts the board refuses with a 503. */
+  readonly failPosts?: number;
 };
+
+type Run = { readonly argv: string; readonly timeoutMs: number | undefined };
 
 const setUp = (setup: Setup = {}) => {
   const files: MemoryFiles = createMemoryFiles(setup.marker === false ? { [`${ROOT}/README.md`]: '' } : { [`${ROOT}/.bot2ch-memory`]: '' });
   const board: FakeBoard = createFakeBoard();
   const timers: (() => void)[] = [];
   const waited: Promise<unknown>[] = [];
-  const runs: string[] = [];
+  const runs: Run[] = [];
   const summaries: number[] = [];
+  const session = { id: 'sess-1' };
+  const refused = { posts: setup.failPosts ?? 0 };
+  const env: Readonly<Record<string, string>> = { HOME, ...setup.env };
   const host: ModMemoryHost = {
     fs: {
       read: async (path) => files.read(path),
       write: async (path, text) => {
-        if (setup.failWrites === true) throw new Error('HooksError: write failed: EACCES');
+        if (setup.failWrites === true || (setup.failWritesOf !== undefined && path.includes(setup.failWritesOf))) throw new Error('HooksError: write failed: EACCES');
         files.write(path, text);
       },
       rename: async (from, to) => files.rename(from, to),
       remove: async (path) => files.remove(path),
       list: async (path) => files.list(path),
-      stat: async (path) => files.stat(path),
+      stat: async (path: string, options?: { readonly resolve: true }) => {
+        const realPath = setup.realPaths?.[path];
+        return options?.resolve === true && realPath !== undefined ? { size: 0, mtimeMs: 1, realPath } : files.stat(path);
+      },
     },
-    http: { fetch: async (_url, init) => board.respond(init.body ?? '') },
+    http: {
+      fetch: async (_url, init) => {
+        await new Promise((resolve) => setTimeout(resolve, setup.boardDelayMS ?? 0));
+        setup.onFetch?.();
+        const isPost = (init.body ?? '').includes('"name":"post"');
+        if (isPost && refused.posts > 0) {
+          refused.posts = refused.posts - 1;
+          return { status: 503, ok: false, headers: {}, text: '' };
+        }
+        return board.respond(init.body ?? '');
+      },
+    },
     process: {
-      run: async (argv) => {
-        runs.push(argv.join(' '));
+      run: async (argv, init) => {
+        runs.push({ argv: argv.join(' '), timeoutMs: init?.timeoutMs });
         if (argv[0] === 'chmod') return { exitCode: 0, stdout: '', stderr: '' };
         // ls-files --error-unmatch: exit 1 is an untracked marker; any other git read is not answered.
         return { exitCode: argv.includes('ls-files') ? 1 : 128, stdout: '', stderr: '' };
       },
-      hookEnv: async () => ({ CLAUDE_PLUGIN_DATA: DATA, CLAUDE_PLUGIN_ROOT: '/plugin' }),
+      hookEnv: async () => setup.hookEnv ?? { CLAUDE_PLUGIN_DATA: DATA, CLAUDE_PLUGIN_ROOT: '/plugin' },
     },
-    env: { get: async (name) => (name === 'HOME' ? HOME : undefined) },
+    env: { get: async (name) => env[name] },
     session: {
-      root: async () => ROOT,
-      id: async () => 'sess-1',
+      root: async () => {
+        setup.onRoot?.();
+        return ROOT;
+      },
+      id: async () => session.id,
       waitUntil: (work) => {
         waited.push(work);
       },
     },
-    vcs: { detect: async () => ({ vcs: 'git', root: ROOT, mainRoot: null, revision: SHA, branch: 'trunk', remote: 'git@github.com:owner/repo.git' }) },
+    vcs: {
+      detect: async ({ path }) => (path === ROOT ? { vcs: 'git', root: ROOT, mainRoot: null, revision: SHA, branch: 'trunk', remote: 'git@github.com:owner/repo.git' } : null),
+    },
     clock: {
       after: (_ms, fn) => {
         timers.push(fn);
@@ -77,12 +117,18 @@ const setUp = (setup: Setup = {}) => {
   const settle = async (): Promise<void> => {
     timers.splice(0).forEach((fn) => fn());
     await Promise.all(waited.splice(0));
-    await new Promise((resolve) => setTimeout(resolve, 0));
   };
   const spool = (): readonly string[] => files.paths().filter((path) => path.startsWith(`${DATA}/spool/`));
+  const spoolText = (): string =>
+    spool()
+      .map((path) => files.text(path) ?? '')
+      .join('');
   const lastFlush = () => readLastFlush(files.text(`${DATA}/last-flush.json`) ?? '');
-  return { memory, files, board, runs, summaries, waited, settle, spool, lastFlush };
+  const posts = (): readonly string[] => board.calls.filter((call) => call.name === 'post').map((call) => String(call.args['body']));
+  return { memory, files, board, runs, summaries, waited, settle, spool, spoolText, lastFlush, posts, session };
 };
+
+const tick = async (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 const editCall = { tool: 'Edit', file_path: `${ROOT}/src/wired.ts`, old_string: 'a', new_string: 'b' };
 const turn = { answer: 'wired it', usage: { model: 'claude-test-1' } };
@@ -193,6 +239,7 @@ describe('createModMemory, the recall', () => {
     const cursorFiles = (): readonly string[] => files.paths().filter((path) => path.endsWith('/mentions.json'));
     const before = cursorFiles();
     await settle();
+    await tick();
     expect([before, cursorFiles().length]).toEqual([[], 1]);
   });
 
@@ -205,5 +252,168 @@ describe('createModMemory, the recall', () => {
   it('answers the core blocks untouched when the recall throws', async () => {
     const { memory } = setUp({ failWrites: true });
     expect(await memory.promptContext(CORE)).toEqual(expect.arrayContaining(CORE));
+  });
+});
+
+describe('createModMemory, the spool', () => {
+  it('has a prompt on disk by the time promptSubmit resolves', async () => {
+    const { memory, spoolText } = setUp();
+    await memory.promptSubmit({ text: 'wire the mod' });
+    await memory.promptSubmit({ text: 'and test it' });
+    expect([spoolText().includes('wire the mod'), spoolText().includes('and test it')]).toEqual([true, true]);
+  });
+
+  it('has the answer, the checkout and the model on disk by the time turnComplete resolves, before the flush', async () => {
+    const { memory, spoolText } = setUp();
+    await memory.promptSubmit({ text: 'wire the mod' });
+    await memory.turnComplete(turn);
+    expect([spoolText().includes('wired it'), spoolText().includes(SHA), spoolText().includes('claude-test-1')]).toEqual([true, true, true]);
+  });
+
+  it('shows an edit made through a symlink relative to the root, as the Node hook does', async () => {
+    const { memory, settle, posts } = setUp({ realPaths: { '/elsewhere/link/wired.ts': `${ROOT}/src/wired.ts` } });
+    await memory.promptSubmit({ text: 'wire the mod' });
+    await memory.toolCall({ ...editCall, file_path: '/elsewhere/link/wired.ts' });
+    await memory.turnComplete(turn);
+    await settle();
+    expect(posts()[0]).toContain('`src/wired.ts`');
+  });
+
+  it('keeps the gate a session start decided for the events that follow', async () => {
+    const { memory, files, spool } = setUp();
+    await memory.sessionStart();
+    files.remove(`${ROOT}/.bot2ch-memory`);
+    await memory.promptSubmit({ text: 'wire the mod' });
+    expect(spool()).toHaveLength(1);
+  });
+
+  it('decides the gate afresh at a session start, whatever the turns cached', async () => {
+    const { memory, files, spool } = setUp();
+    await memory.promptSubmit({ text: 'recorded' });
+    files.remove(`${ROOT}/.bot2ch-memory`);
+    await memory.sessionStart();
+    await memory.promptSubmit({ text: 'not recorded' });
+    expect(spool().map((path) => files.text(path)?.includes('not recorded'))).toEqual([false]);
+  });
+
+  it('asks again once the gate is PROJECT_CACHE_MS old', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(1_000_000);
+    const { memory, files, spool } = setUp();
+    await memory.sessionStart();
+    files.remove(`${ROOT}/.bot2ch-memory`);
+    vi.setSystemTime(1_000_000 + PROJECT_CACHE_MS - 1);
+    await memory.promptSubmit({ text: 'cached' });
+    vi.setSystemTime(1_000_000 + PROJECT_CACHE_MS);
+    await memory.promptSubmit({ text: 'asked again' });
+    expect(spool().length === 1 && files.text(spool()[0] ?? '')?.includes('asked again')).toBe(false);
+  });
+
+  it('records nothing and posts nothing when the identity cannot be read, and says why', async () => {
+    const { memory, settle, posts, lastFlush } = setUp({ failWritesOf: 'identity' });
+    await memory.promptSubmit({ text: 'wire the mod' });
+    await memory.turnComplete(turn);
+    await settle();
+    expect([posts(), lastFlush()?.outcome]).toEqual([[], 'identity-failed']);
+  });
+});
+
+describe('createModMemory, the flush budget', () => {
+  it('gives each board call what the budget leaves, at least 1 ms, so a slow board still answers inside it', async () => {
+    const { memory, settle, posts } = setUp({ boardDelayMS: 20 });
+    await memory.promptSubmit({ text: 'wire the mod' });
+    await memory.turnComplete(turn);
+    await settle();
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('gives the gate before the flush 5 s of git, more than a hook gets', async () => {
+    const { memory, settle, runs } = setUp();
+    await memory.promptSubmit({ text: 'wire the mod' });
+    await memory.turnComplete(turn);
+    runs.length = 0;
+    await settle();
+    expect(runs.filter((run) => run.argv.includes('ls-files')).map((run) => run.timeoutMs)).toEqual([5000]);
+  });
+
+  it('starts no second batch once the batch window has passed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(1_000_000);
+    const { memory, settle, posts, session } = setUp({ options: { ...OPTIONS, summarizer: 'claude' }, onSummary: (timeoutMs) => vi.setSystemTime(Date.now() + timeoutMs), failPosts: 3 });
+    await memory.promptSubmit({ text: 'the turn that waits' });
+    await memory.turnComplete(turn);
+    await settle();
+    session.id = 'sess-2';
+    await memory.promptSubmit({ text: 'the turn after it' });
+    await memory.turnComplete(turn);
+    await settle();
+    expect(posts()).toHaveLength(1);
+  });
+});
+
+describe('createModMemory, the recall details', () => {
+  const portal = { ...OPTIONS, portal_url: 'https://portal.example.com/mcp' };
+
+  it('names the login script under the plugin root when asking for a login', async () => {
+    const { memory } = setUp({ options: portal });
+    const blocks = await memory.promptContext(CORE);
+    expect(blocks.at(-1)?.text).toContain(loginNotice('notLoggedIn', '/plugin/scripts/login.ts', 'https://portal.example.com/mcp'));
+  });
+
+  it.each([
+    ['no CLAUDE_PLUGIN_ROOT', { CLAUDE_PLUGIN_DATA: DATA }],
+    ['an empty CLAUDE_PLUGIN_ROOT', { CLAUDE_PLUGIN_DATA: DATA, CLAUDE_PLUGIN_ROOT: '' }],
+  ])('names scripts/login.ts with %s', async (_name, hookEnv) => {
+    const { memory } = setUp({ options: portal, hookEnv });
+    const blocks = await memory.promptContext(CORE);
+    expect(blocks.at(-1)?.text).toContain(loginNotice('notLoggedIn', 'scripts/login.ts', 'https://portal.example.com/mcp'));
+  });
+
+  it('asks git which posts the checkout sees within BOT2CH_MEMORY_GIT_TIMEOUT_MS', async () => {
+    const { memory, settle, runs } = setUp({ env: { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '700' } });
+    await memory.promptSubmit({ text: 'wire the mod' });
+    await memory.turnComplete(turn);
+    await settle();
+    runs.length = 0;
+    await memory.promptContext(CORE);
+    const views = runs.filter((run) => !run.argv.includes('ls-files') && run.argv.startsWith('git'));
+    expect([views.length > 0, views.every((run) => (run.timeoutMs ?? 0) > 0 && (run.timeoutMs ?? 0) <= 700)]).toEqual([true, true]);
+  });
+
+  it('asks git nothing more once the recall has spent its 8 s on the board', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(1_000_000);
+    const slow = setUp({ onFetch: () => vi.setSystemTime(Date.now() + 4000) });
+    await slow.memory.promptSubmit({ text: 'wire the mod' });
+    await slow.memory.turnComplete(turn);
+    await slow.settle();
+    slow.runs.length = 0;
+    await slow.memory.promptContext(CORE);
+    expect(slow.runs.filter((run) => !run.argv.includes('ls-files') && run.argv.startsWith('git'))).toEqual([]);
+  });
+
+  it('decides the recall gate afresh, not from the one the turns cached', async () => {
+    const { memory, files } = setUp();
+    await memory.promptSubmit({ text: 'wire the mod' });
+    files.remove(`${ROOT}/.bot2ch-memory`);
+    const blocks = await memory.promptContext(CORE);
+    expect(blocks.at(-1)?.text).toContain('は記録していません');
+  });
+
+  it('saves no cursor on a first recall, with no trip yet', async () => {
+    const { memory, files, settle } = setUp();
+    await memory.promptContext(CORE);
+    await settle();
+    await tick();
+    expect(files.paths().filter((path) => path.endsWith('/mentions.json'))).toEqual([]);
+  });
+
+  it('answers the core blocks as they came when the session cannot be read', async () => {
+    const { memory } = setUp({
+      onRoot: () => {
+        throw new Error('no session');
+      },
+    });
+    expect(await memory.promptContext(CORE)).toEqual(CORE);
   });
 });

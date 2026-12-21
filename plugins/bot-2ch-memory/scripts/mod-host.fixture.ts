@@ -11,8 +11,7 @@ const parentOf = (path: string): string => path.slice(0, Math.max(0, path.lastIn
 
 /** Files in memory, keyed by their absolute path; a directory is any prefix of one. */
 export const createMemoryFiles = (seed: Readonly<Record<string, string>> = {}) => {
-  const files = new Map<string, File>(Object.entries(seed).map(([path, text]) => [path, { text, mtimeMs: 1 }]));
-  let clock = 1;
+  const files = new Map<string, File>(Object.entries(seed).map(([path, text]) => [path, { text, mtimeMs: Date.now() }]));
   const fileAt = (call: string, path: string): File => {
     const file = files.get(path);
     if (file === undefined) throw hooksError(call, path, 'ENOENT');
@@ -21,9 +20,9 @@ export const createMemoryFiles = (seed: Readonly<Record<string, string>> = {}) =
   const isDir = (path: string): boolean => [...files.keys()].some((name) => name.startsWith(`${path}/`));
   return {
     read: (path: string): { readonly base64: string } => ({ base64: toBase64(fileAt('read', path).text) }),
+    // mtime is the wall clock, as on disk: the spool tells an idle session's file by its age.
     write: (path: string, text: string): void => {
-      clock = clock + 1;
-      files.set(path, { text, mtimeMs: clock });
+      files.set(path, { text, mtimeMs: Date.now() });
     },
     rename: (from: string, to: string): void => {
       files.set(to, fileAt('rename', from));

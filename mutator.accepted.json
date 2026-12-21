@@ -87,6 +87,10 @@
     "reason": "equivalent: the replacement holds no separator, so it only lengthens the last segment, which dirName cuts off at the last separator anyway ('/a/b/' and '/a/bStryker was here!' both give '/a'; a bare name stays '.')",
     "where": "plugins/bot-2ch-memory/scripts/path.ts:14:42 '' -> 'Stryker was here!'"
   },
+  "14p9tni8fn5": {
+    "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
+    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:186:7 gate === null || turn === null -> false"
+  },
   "14q4mjjues8": {
     "reason": "equivalent: a dropped label of the grouped unsupported/needsInstall/denied case falls to the never-default, which returns the probe result itself, the same { kind } object the case builds",
     "where": "apps/web/src/features/push/machine.ts:50:10 'needsInstall' -> ''"
@@ -174,6 +178,10 @@
   "17pf5eli5tc": {
     "reason": "never-default: sort is the hook argument the board route takes from validateSearch / threadSortSchema (z.enum); not reachable unvalidated",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:13:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
+  },
+  "17x84hs8p4s": {
+    "reason": "equivalent: the meta append awaited right after goes to the same spool file, and modAppend runs appends to a path in order, so the turn's lines are written before turnComplete resolves",
+    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:189:3 await appendAll(ready, gate, sessionID, [...checkout, ...tu… -> appendAll(ready, gate, sessionID, [...checkout, ...turn.eve…"
   },
   "184eok6q2kp": {
     "reason": "equivalent: with no records the bound is undefined, and undefined < postCount / undefined > 1 are both false, so the answer is null either way; the check only narrows the type",
@@ -311,6 +319,10 @@
     "reason": "equivalent: dropped/browserDropped answer only through truthiness, so an emptied catch (undefined) reads as false, and a missing await returns the promise from the async function, which adopts it",
     "where": "apps/web/src/features/push/run.ts:136:34 await dropped(existing) -> dropped(existing)"
   },
+  "1fwmncp778s": {
+    "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:124:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "1gcjlykoq21": {
     "reason": "equivalent: without the guard index -1 reads head[1], the EBML magic byte 0x45, whose top bit is clear, so the result is '' anyway",
     "where": "packages/domain/src/attachment-kind.ts:90:7 index < 0 -> false"
@@ -327,6 +339,10 @@
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
     "where": "plugins/bot-2ch-memory/scripts/oauth-callback.ts:54:115 '127.0.0.1: no port' -> ''"
   },
+  "1gpgrcgc5wv": {
+    "reason": "equivalent: recallContext returns a cursor only for a recorded gate, so cursor !== null already implies gate.kind === 'recorded'",
+    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:177:26 gate.kind === 'recorded' -> true"
+  },
   "1gpxidxjs5t": {
     "reason": "equivalent: undefined > maxBytes is false, so an unknown length is never refused here either way",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:31:14 response.length !== undefined -> true"
@@ -338,6 +354,10 @@
   "1gxz0u2wy7i": {
     "reason": "equivalent: an undefined var becomes the fallback either way, since any non-digit string fails the digits-only check just like the empty string",
     "where": "apps/web/src/server/limits.ts:17:34 '' -> 'Stryker was here!'"
+  },
+  "1h3bxoyf7yv": {
+    "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
+    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:186:7 gate === null -> false"
   },
   "1hahltnzqov": {
     "reason": "equivalent: the content-type fallback only has to not contain text/event-stream, which neither '' nor the mutant does",
@@ -370,6 +390,10 @@
   "1i47fu4hh2n": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/writer.ts:81:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
+  },
+  "1icf3ipi85l": {
+    "reason": "equivalent: a stat without realPath maps the path to undefined, and placeOf's realPath falls back to the path itself (?? path), the same as no entry",
+    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:140:21 stat.value.realPath !== undefined -> true"
   },
   "1igcdr1ym70": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
@@ -651,6 +675,10 @@
     "reason": "never-default: the switched outcome comes from the domain's pushOutcomeOf or the repository's typed insert result, never from public input; the exhaustive default is unreachable",
     "where": "apps/web/src/server/services/push/deliver.ts:51:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
   },
+  "1x4r5gab24t": {
+    "reason": "equivalent: every event of one call goes to the same spool file, and modAppend runs appends to a path in order; the caller awaits the meta append that follows on that file, so the lines are written before the hook resolves",
+    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:53:3 await appendAll(platform, gate, sessionID, rest) -> appendAll(platform, gate, sessionID, rest)"
+  },
   "1x6qcs4cyyn": {
     "reason": "equivalent: a number that fails to parse stays undefined, and isPageOf compares it (undefined <= now / >= until - window are false), so decodeHotCursor rejects the cursor either way; the === undefined checks only narrow the type",
     "where": "packages/domain/src/hot-cursor.ts:74:10 lastPostedAt === undefined -> false"
@@ -679,6 +707,10 @@
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of ACCESS_TEAM / ROUTE_HOST / EMAIL is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/deployment-values.ts:49:62 '' -> 'Stryker was here!'"
   },
+  "1z3gkgpo6z0": {
+    "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
+    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:164:7 gate === null -> false"
+  },
   "1z5dhhsiplw": {
     "reason": "equivalent: createMcpHandler treats every legacy value except reject as the stateless fallback (server dist index.mjs)",
     "where": "apps/web/src/server/mcp/route.ts:15:15 'stateless' -> ''"
@@ -691,14 +723,6 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/thread/window.ts:22:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
   },
-  "1zn076xhur9": {
-    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
-    "where": "packages/domain/src/attachment-lifecycle.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
-  "1znmunin9d0": {
-    "reason": "equivalent: an un-awaited chmod / unlink still runs on the libuv pool in submission order; only a read racing it could tell, and no deterministic test can observe that",
-    "where": "plugins/bot-2ch-memory/scripts/oauth-store.ts:89:5 await fromPromise(unlink(temp), toIOError) -> fromPromise(unlink(temp), toIOError)"
-  },
   "1zwf30u1qvg": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:57:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -710,6 +734,10 @@
   "1zxvpwlzhfi": {
     "reason": "never-default: GateStep comes only from GATE_STEPS via gateSteps in scripts/push-gate.ts; no public input reaches fixedCommand",
     "where": "scripts/lib/push-gate.ts:61:14 { const unknownStep: never = step; throw new Error(`unknown… -> {}"
+  },
+  "200yrz6uggl": {
+    "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
+    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:186:24 turn === null -> false"
   },
   "20d75og6vzo": {
     "reason": "equivalent on V8: Date.parse in node, workerd and Chromium reads an RFC 3339 date-time in either case (t/z or T/Z), so upper- and lower-casing give the same instant; the upper-casing in parseInstant is for engines whose Date.parse may refuse a lowercase t/z",
@@ -726,6 +754,10 @@
   "20momey3429": {
     "reason": "equivalent: a failed read carries no value, TextDecoder.decode(undefined) is '' and the parser reads '' as the empty value it returns for a missing file (identity: EMPTY)",
     "where": "plugins/bot-2ch-memory/scripts/identity.ts:60:10 file.ok -> true"
+  },
+  "20mqqckhu41": {
+    "reason": "equivalent: isSHA(null) is false (RegExp.test reads null as the text 'null'), so a null revision adds no checkout either way",
+    "where": "plugins/bot-2ch-memory/scripts/mod-events.ts:42:34 detected.revision === null -> false"
   },
   "20p1hlnuf8x": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
@@ -790,6 +822,10 @@
   "245tm1k0rxm": {
     "reason": "capture group 4 ([^#]*) always participates in a match, so rest is never undefined; the ?? '' only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/spec-commands.ts:36:26 '' -> 'Stryker was here!'"
+  },
+  "24gkjf10b48": {
+    "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:179:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
   "24knppwlep6": {
     "reason": "equivalent: an empty catch block also returns undefined, the same value as 'return undefined'",
@@ -906,6 +942,10 @@
   "2897c5zz4z8": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:30:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "28ayl8zzt4": {
+    "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:91:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "28bc0bct9qe": {
     "reason": "equivalent: fromThread 'full' returns {kind:'full'}; without the label the never-default returns thread.state, the same {kind:'full'} value",
@@ -1063,6 +1103,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/room.ts:91:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "2gglpx7rupi": {
+    "reason": "equivalent: with no edit path the stat of null rejects inside fromPromise and realPathsOf answers {}, as the early return does",
+    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:138:7 path === null -> false"
+  },
   "2gic5etifkr": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/post-view.ts:21:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -1078,6 +1122,10 @@
   "2my19opp48": {
     "reason": "equivalent: sameSegment is only called for i < outer.length after inner.length > outer.length is checked, so inner[i] is never undefined and ?. never short-circuits",
     "where": "plugins/bot-2ch-memory/scripts/path.ts:31:148 ?. -> ."
+  },
+  "2phqk126w0": {
+    "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:75:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "2q35rqgs68": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -1115,6 +1163,10 @@
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/follow.ts:185:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "4b2vtjf4j7": {
+    "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
+    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:158:10 gate.kind === 'recorded' -> true"
+  },
   "4di9v3702j": {
     "reason": "never-default: PostBody comes from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
     "where": "apps/web/src/features/markdown/read-more.ts:47:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
@@ -1142,6 +1194,10 @@
   "61dns87oi4": {
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/once.ts:73:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "66p717a1xk": {
+    "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:141:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "68j2omm06n": {
     "reason": "equivalent: git check-ref-format forbids spaces and * in branch names, so a for-each-ref line holds a space or * only as its %(HEAD) prefix; removing the first such character anywhere removes the same one",
@@ -1307,6 +1363,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:88:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "e98u78cn0v": {
+    "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:59:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "ei7rj5gefn": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:100:10 'queued' -> ''"
@@ -1411,6 +1471,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:57:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "jc7guln4gw": {
+    "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
+    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:186:7 gate === null || turn === null -> (gate === null && turn === null)"
+  },
   "jqct470xcg": {
     "reason": "equivalent: [^']* is greedy over everything but a quote, so an unterminated value already runs to the end without the $ alternative",
     "where": "plugins/bot-2ch-memory/scripts/redact.ts:15:21 /(--(?:token|password|passwd|secret|api-key|apikey|access-k… -> /(--(?:token|password|passwd|secret|api-key|apikey|access-k…"
@@ -1462,6 +1526,10 @@
   "l5sho7nxyg": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/image-size.ts:95:14 { const _exhaustive: never = mime; return _exhaustive; } -> {}"
+  },
+  "l72ddudc9v": {
+    "reason": "equivalent: the data dir is null only when the gate is off, and writeLastFlush with a null dir rejects inside its own fromPromise, so nothing is written either way",
+    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:129:11 dataDir !== null -> true"
   },
   "lgmh4wts4h": {
     "reason": "equivalent: the error value of fromPromise is never read, only ok is checked",
@@ -1570,6 +1638,10 @@
   "p4diyahcsc": {
     "reason": "equivalent: PLACEHOLDER_UUID only tests match[1] of RESOURCE_UUID, which is always exactly one 36-character UUID, and the pattern itself is 36 characters, so dropping ^ or $ cannot change the result",
     "where": "scripts/lib/deployment-values.ts:23:26 /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i -> /0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i"
+  },
+  "painqmmw9b": {
+    "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:107:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "pvn4r9ekdh": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
@@ -1691,6 +1763,10 @@
     "reason": "never-default: the pre-parser's fence state and line reading are built only by its own classify / step, never taken from input; unreachable",
     "where": "apps/web/src/features/markdown/pre-parse.ts:133:14 { const _exhaustive: never = read; return _exhaustive; } -> {}"
   },
+  "vk2xx8rvfn": {
+    "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
+    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:185:16 gate === null -> false"
+  },
   "vvc2lms0h9": {
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",
     "where": "apps/web/src/features/format.ts:41:150 '' -> 'Stryker was here!'"
@@ -1751,13 +1827,13 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/index.ts:55:14 { const _exhaustive: never = source; return _exhaustive; } -> {}"
   },
-  "yauadepv7b": {
-    "reason": "equivalent: post() already answers every 3xx as portalDenied (isPortalDenied), so the initialized ack never reaches isSuccess with status 300",
-    "where": "plugins/bot-2ch-memory/scripts/portal-session.ts:80:79 response.status < 300 -> response.status <= 300"
-  },
   "y85xnc1ov4": {
     "reason": "never-default: record.lifecycle is built only by toLifecycle from a zod-parsed D1 row (rows.ts), never taken from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/delivery.ts:53:14 { const _exhaustive: never = record.lifecycle; return _exha… -> {}"
+  },
+  "yauadepv7b": {
+    "reason": "equivalent: post() already answers every 3xx as portalDenied (isPortalDenied), so the initialized ack never reaches isSuccess with status 300",
+    "where": "plugins/bot-2ch-memory/scripts/portal-session.ts:80:79 response.status < 300 -> response.status <= 300"
   },
   "ydqhkrdjlf": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",

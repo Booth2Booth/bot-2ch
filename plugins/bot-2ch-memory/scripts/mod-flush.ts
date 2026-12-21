@@ -1,12 +1,12 @@
 import { stopReasonOf, type FlushEnd } from './last-flush.ts';
 import type { MCPClient } from './mcp.ts';
 import { err, fromPromise } from './result.ts';
-import { FLUSH_GIT_TIMEOUT_MS, type Gate } from './runtime.ts';
+import type { Gate } from './runtime.ts';
 
 type Recorded = Extract<Gate, { readonly kind: 'recorded' }>;
 
-/** What a main-loop turn asks for: the session that spooled it and the checkout its gate is decided in. */
-export type FlushRequest = { readonly sessionID: string; readonly root: string };
+/** What a main-loop turn asks for: the session that spooled it, whose spool the flush claims first. */
+export type FlushRequest = { readonly sessionID: string };
 
 /** A request being run, and the time by which it must be done. */
 export type FlushRun = FlushRequest & { readonly deadline: number };
@@ -38,8 +38,6 @@ export const POST_RESERVE_MS = 6000;
 export const MIN_CALL_MS = 1000;
 /** No batch starts once the reserve is all that is left. */
 export const MOD_BATCH_WINDOW_MS = MOD_FLUSH_BUDGET_MS - POST_RESERVE_MS;
-
-export const gitTimeoutLeft = (msLeft: number): number => Math.max(0, Math.min(FLUSH_GIT_TIMEOUT_MS, msLeft));
 
 export const summaryMSLeft = (msLeft: number): number => msLeft - POST_RESERVE_MS;
 
