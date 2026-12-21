@@ -85,7 +85,7 @@ describe('recallFor', () => {
   });
 
   it('looks the thread up when none is cached, making none, and skips mentions without a trip', async () => {
-    const { client, call } = fakeClient({});
+    const { client, call } = fakeClient({ list_threads: { threads: [] } });
     const recalled = await recallFor({
       fs: nodeFS,
       home: dirs.home,
