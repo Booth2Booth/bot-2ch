@@ -414,6 +414,8 @@ describe('createModMemory, the flush budget', () => {
   });
 
   it('gives the gate before the flush 5 s of git, more than a hook gets', async () => {
+    // A still clock: the deadline is counted from now, and a millisecond between the two reads would take one off.
+    vi.useFakeTimers({ toFake: ['Date'] });
     const { memory, settle, runs } = setUp();
     await memory.promptSubmit({ text: 'wire the mod' });
     await memory.turnComplete(turn);
