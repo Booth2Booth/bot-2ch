@@ -1,0 +1,226 @@
+import { readView } from './checkout-git.ts';
+import { saveSince } from './cursor.ts';
+import type { SpoolEvent } from './events.ts';
+import { flushBatches } from './flush-batches.ts';
+import { runFlush } from './flush.ts';
+import { authorFor, loadIdentity, saveTrip } from './identity.ts';
+import { createFlushLog, lastFlushOf, writeLastFlush, type FlushEnd } from './last-flush.ts';
+import { createMCPClient } from './mcp.ts';
+import { checkoutEventsOf, editPathOf, placeOf, promptEventsOf, toolCallEventsOf, turnRecordOf, type ModPrompt, type ModToolCall, type ModTurn } from './mod-events.ts';
+import { budgetedClient, createModFlusher, gitTimeoutLeft, MOD_BATCH_WINDOW_MS, MOD_FLUSH_BUDGET_MS, summaryMSLeft, type FlushRun, type ModFlusher } from './mod-flush.ts';
+import { modGate } from './mod-gate.ts';
+import { modSummarizer, type ModModelHost } from './mod-summarize.ts';
+import { joinPath } from './path.ts';
+import { createModPlatform, modDataDir, type ModHost, type ModPlatform } from './platform-mod.ts';
+import { PROJECT_CACHE_MS } from './project-cache.ts';
+import { gitBudgetOf } from './project.ts';
+import { canPageAt, recallTimeoutMS, SESSION_START_STOP_MS } from './recall-budget.ts';
+import { recallContext, type ContextBlock } from './recall-context.ts';
+import { fromPromise } from './result.ts';
+import type { Gate } from './runtime.ts';
+import { recallFor, type RecallOutput } from './session-start.ts';
+import { appendEvent, appendMeta, createFileThreadCache } from './spool.ts';
+
+type Recorded = Extract<Gate, { readonly kind: 'recorded' }>;
+
+type Options = Readonly<Record<string, unknown>>;
+
+/** The part of a mod's `$` the memory uses, beyond what the platform and the gate read. */
+export type ModMemoryHost = ModHost &
+  ModModelHost & {
+    readonly session: ModHost['session'] & { readonly id: () => Promise<string>; readonly waitUntil: (work: Promise<unknown>) => void };
+    readonly clock: { readonly after: (ms: number, fn: () => void) => unknown };
+    readonly fs: ModHost['fs'] & { readonly stat: (path: string, options?: { readonly resolve: true }) => Promise<{ readonly size: number; readonly mtimeMs: number; readonly realPath?: string }> };
+  };
+
+/** What each hook of mod.ts hands on; every one fails open, so a hook always goes on to next(e). */
+export type ModMemory = {
+  readonly sessionStart: () => Promise<void>;
+  readonly promptContext: (blocks: readonly ContextBlock[]) => Promise<readonly ContextBlock[]>;
+  readonly promptSubmit: (e: ModPrompt) => Promise<void>;
+  readonly toolCall: (e: ModToolCall) => Promise<void>;
+  readonly turnComplete: (e: ModTurn) => Promise<void>;
+};
+
+type Cached = { readonly gate: Promise<Gate>; readonly at: number };
+
+const LOGIN_SCRIPT_FALLBACK = 'scripts/login.ts';
+
+const appendAll = async (platform: ModPlatform, gate: Recorded, sessionID: string, events: readonly SpoolEvent[]): Promise<void> => {
+  const [first, ...rest] = events;
+  if (first === undefined) return;
+  await appendEvent(platform.fs, gate.dataDir, sessionID, gate.key, first);
+  await appendAll(platform, gate, sessionID, rest);
+};
+
+const gitEnvOf = (platform: ModPlatform): Readonly<Record<string, string | undefined>> => ({ BOT2CH_MEMORY_GIT_TIMEOUT_MS: platform.env.get('BOT2CH_MEMORY_GIT_TIMEOUT_MS') });
+
+// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
+async function loginScriptOf(host: ModMemoryHost): Promise<string> {
+  const root = (await host.process.hookEnv())['CLAUDE_PLUGIN_ROOT'];
+  return root === undefined || root === '' ? LOGIN_SCRIPT_FALLBACK : joinPath(root, 'scripts', 'login.ts');
+}
+
+// The same 8 s the SessionStart hook had, counted from when prompt.context started: a slow board holds the first reply no longer.
+// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
+async function recallOf(host: ModMemoryHost, platform: ModPlatform, gate: Recorded, startedAt: number): Promise<RecallOutput> {
+  const now = platform.clock.now;
+  const io = { run: platform.process.run, now };
+  const client = createMCPClient(gate.config, { fs: platform.fs, home: platform.home, dataDir: gate.dataDir, fetchFn: platform.http.fetch, timeoutMS: () => recallTimeoutMS(startedAt, now()), now });
+  return recallFor({
+    fs: platform.fs,
+    canPage: () => canPageAt(startedAt, now()),
+    viewOf: async (checkouts) => readView(io, gate.root, checkouts, gitBudgetOf(gitEnvOf(platform), startedAt + SESSION_START_STOP_MS - now())),
+    config: gate.config,
+    agent: gate.agent,
+    key: gate.key,
+    dataDir: gate.dataDir,
+    client,
+    cache: createFileThreadCache(platform.fs, gate.dataDir),
+    home: platform.home,
+    loginScript: await loginScriptOf(host),
+  });
+}
+
+// Every call, the summary and the batch window run out by the run's deadline.
+// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
+async function flushRecorded(host: ModMemoryHost, platform: ModPlatform, run: FlushRun, gate: Recorded): Promise<FlushEnd> {
+  const now = platform.clock.now;
+  const msLeft = (): number => run.deadline - now();
+  const identity = await loadIdentity(platform.fs, gate.dataDir, gate.config.secret, gate.agent);
+  if (!identity.ok) return { kind: 'identityFailed', key: gate.key, error: identity.error };
+  const log = createFlushLog();
+  const client = createMCPClient(gate.config, { fs: platform.fs, home: platform.home, dataDir: gate.dataDir, fetchFn: platform.http.fetch, timeoutMS: () => Math.max(1, msLeft()), now });
+  const deps = {
+    fs: platform.fs,
+    dataDir: gate.dataDir,
+    sessionID: run.sessionID,
+    client: log.watch(budgetedClient(client, msLeft)),
+    board: gate.config.board,
+    author: authorFor(gate.config.name, identity.value.secret, gate.agent),
+    key: gate.key,
+    cache: createFileThreadCache(platform.fs, gate.dataDir),
+    agent: gate.agent,
+    home: platform.home,
+    summarizer: gate.config.summarizer,
+    summarize: modSummarizer(host, () => summaryMSLeft(msLeft())),
+    now,
+  };
+  await flushBatches({
+    flush: log.track(async () => runFlush(deps)),
+    saveTrip: async (trip) => saveTrip(platform.fs, gate.dataDir, identity.value.secret, gate.agent, trip),
+    now,
+    startedAt: run.deadline - MOD_FLUSH_BUDGET_MS,
+    windowMS: MOD_BATCH_WINDOW_MS,
+  });
+  return log.endOf(gate.key);
+}
+
+// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
+function createFlusher(host: ModMemoryHost, platform: () => Promise<ModPlatform>, options: Options): ModFlusher {
+  return createModFlusher({
+    now: Date.now,
+    // Decided again before posting: a cached gate may be stale, and an opt-out must keep the turn off the board.
+    gate: async (run) => modGate(host, await platform(), options, { gitTimeoutMS: gitTimeoutLeft(run.deadline - Date.now()) }),
+    flush: async (run, gate) => flushRecorded(host, await platform(), run, gate),
+    log: async (run, end) => {
+      const dataDir = await modDataDir(host);
+      if (dataDir !== null) await writeLastFlush((await platform()).fs, dataDir, lastFlushOf(end, new Date(), run.sessionID, 'mod'));
+    },
+  });
+}
+
+// A symlinked path is shown relative to the root as the Node hook shows it; a mod has no synchronous realpath.
+// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
+async function realPathsOf(host: ModMemoryHost, e: ModToolCall): Promise<Readonly<Record<string, string>>> {
+  const path = editPathOf(e);
+  if (path === null) return {};
+  const stat = await fromPromise(host.fs.stat(path, { resolve: true }), String);
+  return stat.ok && stat.value.realPath !== undefined ? { [path]: stat.value.realPath } : {};
+}
+
+// Fail-open: whatever recording meets, the hook goes on.
+const quietly = async <T>(work: () => Promise<T>, fallback: T): Promise<T> => {
+  const done = await fromPromise(work(), String);
+  return done.ok ? done.value : fallback;
+};
+
+/** What one module instance keeps between hooks: its platform, the gate per session root, and the flush scheduler. */
+type Kept = {
+  readonly platform: () => Promise<ModPlatform>;
+  readonly gateOf: (fresh: boolean) => Promise<Gate>;
+  readonly flusher: ModFlusher;
+};
+
+const recordedOf = async (kept: Kept): Promise<Recorded | null> => {
+  const gate = await kept.gateOf(false);
+  return gate.kind === 'recorded' ? gate : null;
+};
+
+// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
+async function record(host: ModMemoryHost, kept: Kept, events: (gate: Recorded, platform: ModPlatform) => Promise<readonly SpoolEvent[]>): Promise<void> {
+  const gate = await recordedOf(kept);
+  if (gate === null) return;
+  const ready = await kept.platform();
+  await appendAll(ready, gate, await host.session.id(), await events(gate, ready));
+}
+
+// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
+async function answerContext(host: ModMemoryHost, kept: Kept, blocks: readonly ContextBlock[]): Promise<readonly ContextBlock[]> {
+  const ready = await kept.platform();
+  const startedAt = ready.clock.now();
+  const gate = await kept.gateOf(true);
+  const answer = await recallContext(blocks, gate, async (recorded) => recallOf(host, ready, recorded, startedAt));
+  const { cursor } = answer;
+  // After the answer, as the hook saved it only once printed: a cut-off answer does not skip mentions.
+  if (cursor !== null && gate.kind === 'recorded') host.clock.after(0, () => void saveSince(ready.fs, gate.dataDir, cursor.trip, cursor.since));
+  return answer.blocks;
+}
+
+// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
+async function completeTurn(host: ModMemoryHost, kept: Kept, e: ModTurn): Promise<void> {
+  const ready = await kept.platform();
+  const gate = await recordedOf(kept);
+  const turn = gate === null ? null : turnRecordOf(e, placeOf(gate.root, ready.home, {}));
+  if (gate === null || turn === null) return;
+  const sessionID = await host.session.id();
+  const checkout = checkoutEventsOf(await host.vcs.detect({ path: gate.root }));
+  await appendAll(ready, gate, sessionID, [...checkout, ...turn.events]);
+  await appendMeta(ready.fs, gate.dataDir, gate.key, { sessionID, agent: gate.agent, model: turn.model });
+  const request = { sessionID, root: await host.session.root() };
+  // Started after the hook returns; a headless run waits for it (and any flush queued behind it) up to 30 s.
+  host.session.waitUntil(new Promise<void>((resolve) => host.clock.after(0, () => void (async () => resolve(await kept.flusher.request(request)))())));
+}
+
+// Like the Node hooks: session start and the recall ask afresh, the other events may use an answer up to PROJECT_CACHE_MS old.
+// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
+function keep(host: ModMemoryHost, options: Options): Kept {
+  let platformOnce: Promise<ModPlatform> | null = null;
+  let gates: ReadonlyMap<string, Cached> = new Map();
+  const platform = async (): Promise<ModPlatform> => {
+    platformOnce ??= createModPlatform(host);
+    return platformOnce;
+  };
+  const gateOf = async (fresh: boolean): Promise<Gate> => {
+    const root = await host.session.root();
+    const cached = gates.get(root);
+    if (!fresh && cached !== undefined && Date.now() - cached.at < PROJECT_CACHE_MS) return cached.gate;
+    const gate = (async () => modGate(host, await platform(), options))();
+    gates = new Map([...gates, [root, { gate, at: Date.now() }]]);
+    return gate;
+  };
+  return { platform, gateOf, flusher: createFlusher(host, platform, options) };
+}
+
+/** The memory of one module instance; $ is read at each call through host. */
+// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
+export function createModMemory(host: ModMemoryHost, options: Options): ModMemory {
+  const kept = keep(host, options);
+  return {
+    sessionStart: async () => quietly(async () => void (await kept.gateOf(true)), undefined),
+    promptContext: async (blocks) => quietly(async () => answerContext(host, kept, blocks), blocks),
+    promptSubmit: async (e) => quietly(async () => record(host, kept, async (gate, ready) => promptEventsOf(e, placeOf(gate.root, ready.home, {}))), undefined),
+    toolCall: async (e) => quietly(async () => record(host, kept, async (gate, ready) => toolCallEventsOf(e, placeOf(gate.root, ready.home, await realPathsOf(host, e)))), undefined),
+    turnComplete: async (e) => quietly(async () => completeTurn(host, kept, e), undefined),
+  };
+}

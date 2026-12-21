@@ -1,0 +1,98 @@
+// No node:* here: the `claude plugin test` kit imports this file too.
+
+type File = { readonly text: string; readonly mtimeMs: number };
+
+/** A host fs error as `$.fs` words it: the errno only in the message. */
+export const hooksError = (call: string, path: string, code: string): Error => new Error(`HooksError: bot-2ch-memory: $.fs.${call}(${path}) failed: ${code}`);
+
+const toBase64 = (text: string): string => btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join(''));
+
+const parentOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+
+/** Files in memory, keyed by their absolute path; a directory is any prefix of one. */
+export const createMemoryFiles = (seed: Readonly<Record<string, string>> = {}) => {
+  const files = new Map<string, File>(Object.entries(seed).map(([path, text]) => [path, { text, mtimeMs: 1 }]));
+  let clock = 1;
+  const fileAt = (call: string, path: string): File => {
+    const file = files.get(path);
+    if (file === undefined) throw hooksError(call, path, 'ENOENT');
+    return file;
+  };
+  const isDir = (path: string): boolean => [...files.keys()].some((name) => name.startsWith(`${path}/`));
+  return {
+    read: (path: string): { readonly base64: string } => ({ base64: toBase64(fileAt('read', path).text) }),
+    write: (path: string, text: string): void => {
+      clock = clock + 1;
+      files.set(path, { text, mtimeMs: clock });
+    },
+    rename: (from: string, to: string): void => {
+      files.set(to, fileAt('rename', from));
+      files.delete(from);
+    },
+    remove: (path: string): void => {
+      fileAt('remove', path);
+      files.delete(path);
+    },
+    list: (dir: string): readonly { readonly name: string; readonly kind: 'file' | 'dir' }[] => {
+      if (!isDir(dir)) throw hooksError('list', dir, 'ENOENT');
+      const names = new Set([...files.keys()].filter((name) => name.startsWith(`${dir}/`)).map((name) => name.slice(dir.length + 1).split('/')[0] ?? ''));
+      return [...names].map((name) => ({ name, kind: files.has(`${dir}/${name}`) ? 'file' : 'dir' }));
+    },
+    stat: (path: string): { readonly size: number; readonly mtimeMs: number; readonly realPath: string } => {
+      const file = files.get(path);
+      if (file !== undefined) return { size: new TextEncoder().encode(file.text).length, mtimeMs: file.mtimeMs, realPath: path };
+      if (isDir(path)) return { size: 0, mtimeMs: 1, realPath: path };
+      throw hooksError('stat', path, 'ENOENT');
+    },
+    text: (path: string): string | undefined => files.get(path)?.text,
+    paths: (): readonly string[] => [...files.keys()].sort(),
+    has: (path: string): boolean => files.has(path),
+    dirOf: parentOf,
+  };
+};
+
+export type MemoryFiles = ReturnType<typeof createMemoryFiles>;
+
+export type BoardCall = { readonly name: string; readonly args: Readonly<Record<string, unknown>> };
+
+export const FAKE_TRIP = 'R0yyqJzG5O';
+
+/** A stateful stand-in for the bot-2ch MCP endpoint behind `$.http.fetch`: read_thread returns what post stored. */
+export const createFakeBoard = () => {
+  const calls: BoardCall[] = [];
+  const posts: { readonly no: number; readonly author_display: string; readonly trip: string; readonly body: string }[] = [];
+  const threads: { readonly id: string; readonly title: string; readonly state: string }[] = [];
+  const store = (args: Readonly<Record<string, unknown>>): number => {
+    posts.splice(posts.length, 0, { no: posts.length + 1, author_display: String(args['author']).split('#')[0] ?? '', trip: FAKE_TRIP, body: String(args['body']) });
+    return posts.length;
+  };
+  const answer = (call: BoardCall): unknown => {
+    switch (call.name) {
+      case 'list_threads':
+        return { threads };
+      case 'create_board':
+        return { slug: call.args['board'] };
+      case 'create_thread':
+        threads.splice(threads.length, 0, { id: 'th_1', title: String(call.args['title']), state: 'open' });
+        return { thread_id: 'th_1', no: store(call.args), trip: FAKE_TRIP };
+      case 'post':
+        return { no: store(call.args), trip: FAKE_TRIP };
+      case 'read_thread':
+        return { posts };
+      case 'get_mentions':
+        return { mentions: [], next_since: 'cursor-1' };
+      default:
+        return null;
+    }
+  };
+  const respond = (body: string): { readonly status: number; readonly ok: boolean; readonly headers: Record<string, string>; readonly text: string } => {
+    const params = Object(Reflect.get(Object(JSON.parse(body)), 'params'));
+    const call: BoardCall = { name: String(Reflect.get(params, 'name')), args: Object(Reflect.get(params, 'arguments')) };
+    calls.splice(calls.length, 0, call);
+    const text = JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: JSON.stringify(answer(call)) }] } });
+    return { status: 200, ok: true, headers: { 'content-type': 'application/json' }, text };
+  };
+  return { calls, posts, respond };
+};
+
+export type FakeBoard = ReturnType<typeof createFakeBoard>;
