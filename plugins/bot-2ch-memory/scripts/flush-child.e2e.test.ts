@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { nodeFS } from './platform-node.ts';
-import { baseEnv, makeRepo, REPO_KEY, tempDir } from './hook.fixture.ts';
+import { baseEnv, exitProbe, makeRepo, REPO_KEY, tempDir } from './hook.fixture.ts';
 import { lastFlushFileOf, readLastFlush } from './last-flush.ts';
 import { appendEvent, claim, restore } from './spool.ts';
 
@@ -44,7 +44,8 @@ const parkBatch = async (): Promise<void> => {
 };
 
 describe('flush-child.ts leaves a record of how it ended', () => {
-  it('writes git-failed and leaves the pending batch alone when git runs past its deadline', async () => {
+  // The child finds git on PATH, where Windows starts only an .exe, never this /bin/sh script (#59).
+  it.skipIf(process.platform === 'win32')('writes git-failed and leaves the pending batch alone when git runs past its deadline', async () => {
     await parkBatch();
     const parked = spoolNames();
     expect(parked).toEqual([expect.stringMatching(/^pending-/)]);
@@ -59,8 +60,11 @@ describe('flush-child.ts leaves a record of how it ended', () => {
   it('writes failed with the error kind and puts the batch back when the board is unreachable', async () => {
     await parkBatch();
     const env = { ...baseEnv(dirs.home, dirs.data), BOT2CH_URL: DEAD_URL, BOT2CH_MEMORY_GIT_TIMEOUT_MS: '20000' };
-    expect(await runChild(['session-1234', dirs.repo], env)).toBe(0);
+    const probe = exitProbe(dirs.home);
+    expect(await runChild(['session-1234', dirs.repo], { ...env, ...probe.env })).toBe(0);
     expect(lastFlush()).toMatchObject({ outcome: 'failed', reason: expect.stringMatching(/^network; /), key: REPO_KEY, posted: 0 });
+    // A run that ends on its own lets the loop drain: Windows aborts a process.exit made while fetch's handles close.
+    expect(probe.exits()).toBe(0);
     expect(spoolNames()).toEqual([expect.stringMatching(/^pending-/)]);
   });
 

@@ -10,6 +10,9 @@ import { recordingFS } from './platform.fixture.ts';
 import { authFileOf, EXPIRY_MARGIN_MS, isUsableFor, loadPortalAuth, needsRefresh, parsePortalAuth, removePortalAuth, savePortalAuth, type PortalAuth } from './oauth-store.ts';
 
 const PORTAL = 'https://portal.example.com/mcp';
+// Windows has no POSIX modes: chmod there only sets or clears read-only.
+const isPOSIX = process.platform !== 'win32';
+
 const FULL: PortalAuth = {
   resource: PORTAL,
   issuer: 'https://example.cloudflareaccess.com',
@@ -63,14 +66,20 @@ describe('parsePortalAuth', () => {
 });
 
 describe('savePortalAuth / loadPortalAuth / removePortalAuth', () => {
-  it('round-trips with private modes and leaves no temp file', async () => {
+  it('round-trips and leaves no temp file', async () => {
     const dir = await freshDir();
     const file = join(dir, 'auth', 'portal.json');
     expect((await savePortalAuth(nodeFS, file, FULL)).ok).toBe(true);
     expect(await loadPortalAuth(nodeFS, file)).toEqual(FULL);
+    expect(await readdir(join(dir, 'auth'))).toEqual(['portal.json']);
+  });
+
+  it.runIf(isPOSIX)('saves with private modes: the file 0600, its dir 0700', async () => {
+    const dir = await freshDir();
+    const file = join(dir, 'auth', 'portal.json');
+    await savePortalAuth(nodeFS, file, FULL);
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(statSync(join(dir, 'auth')).mode & 0o777).toBe(0o700);
-    expect(await readdir(join(dir, 'auth'))).toEqual(['portal.json']);
   });
 
   it('overwrites an earlier save', async () => {
@@ -109,7 +118,7 @@ describe('savePortalAuth / loadPortalAuth / removePortalAuth', () => {
     expect(saved.error.message).not.toContain('refresh-1');
   });
 
-  it('tightens an existing auth dir that was looser', async () => {
+  it.runIf(isPOSIX)('tightens an existing auth dir that was looser', async () => {
     const dir = await freshDir();
     await mkdir(join(dir, 'auth'), { mode: 0o755 });
     await chmod(join(dir, 'auth'), 0o755);

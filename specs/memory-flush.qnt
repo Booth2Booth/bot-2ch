@@ -3,7 +3,8 @@
  * The memory plugin's flush (agent plugins design spec §8.4; plugins/bot-2ch-memory/scripts/flush-machine.ts).
  *
  * Hooks append turn events to a spool file per session. Each Stop spawns a detached flush process, so two flushes
- * can run at once. A flush claims by renaming a file to flushing-<batchID> (only one rename can win), in this order
+ * can run at once. A flush claims by renaming a file to flushing-<batchID> (only one claim wins; module spoolClaim
+ * below checks that at the level of the file system calls, where on Windows two renames can both succeed), in this order
  * (spool.ts claim): its own session's spool (a new batchID), else a parked batch (its batchID), else the spool of an
  * idle session (a new batchID). It resolves the memory thread and posts the batch with idempotency_key = "mem-" + batchID.
  * A flush that holds its batch for STALE_FLUSH_MS is taken to have crashed: reclaim parks that batch while its
@@ -46,6 +47,16 @@
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverStaleReclaimed --max-samples 10000 --max-steps 30 # violated by design (witness)
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverSharedHold --max-samples 10000 --max-steps 30   # violated by design (witness)
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverIdleTaken --max-samples 10000 --max-steps 30    # violated by design (witness)
+ *   mise exec -- quint run specs/memory-flush.qnt --main=claimWindows --invariant=safety --max-samples 50000 --max-steps 20         # holds
+ *   mise exec -- quint run specs/memory-flush.qnt --main=claimWindows --invariant=exclusiveClaim --max-samples 50000 --max-steps 20 # violated by design (witness: the residual after a broken lock)
+ *   mise exec -- quint run specs/memory-flush.qnt --main=claimPOSIX --invariant=exclusiveClaim --max-samples 50000 --max-steps 20   # holds
+ *   mise exec -- quint run specs/memory-flush.qnt --main=claimPOSIX --invariant=noLoss --max-samples 50000 --max-steps 20           # holds
+ *   mise exec -- quint run specs/memory-flush.qnt --main=claimRenameOnlyPOSIX --invariant=exclusiveClaim --max-samples 50000 --max-steps 20 # holds
+ *   mise exec -- quint run specs/memory-flush.qnt --main=claimBugRenameOnly --invariant=exclusiveUnlessBroken --max-samples 10000 --max-steps 20 # violated (bug instance)
+ *   mise exec -- quint run specs/memory-flush.qnt --main=claimBugRenameOnly --invariant=noLoss --max-samples 50000 --max-steps 20   # holds
+ *   mise exec -- quint run specs/memory-flush.qnt --main=claimWindows --invariant=neverGot --max-samples 10000 --max-steps 20       # violated by design (witness)
+ *   mise exec -- quint run specs/memory-flush.qnt --main=claimWindows --invariant=neverBroken --max-samples 10000 --max-steps 20    # violated by design (witness)
+ *   mise exec -- quint run specs/memory-flush.qnt --main=claimWindows --invariant=neverGotAfterBreak --max-samples 10000 --max-steps 20 # violated by design (witness)
  */
 module memoryFlush {
   /** true models a claim that copies the spool and clears it only after posting, instead of renaming it. */
@@ -374,4 +385,149 @@ module flushBugCopy {
 
 module flushBugNewID {
   import memoryFlush(CLAIM_BY_COPY = false, RESTORE_KEEPS_ID = false).*
+}
+
+/**
+ * The claim of one spool file by concurrent claimers (spool.ts claimFile), at the level of the file system calls.
+ * With WINDOWS_RENAME a rename opens the source when it starts and moves that file, wherever it is by then, when it
+ * ends (MoveFileExW): two renames of one source can both succeed, the later one moving the file the earlier one took
+ * (issue #55). So it resolves (resolve) and moves (move) in two steps; without it, rename is one step. A claimer owns
+ * the batch when its read finds the file at its own target. With LOCKED, a claimer first creates `<source>.lock`
+ * exclusively, renames only after that, and removes the lock path before it reads. A lock is stale when it is older
+ * than STALE_FLUSH_MS, whether its holder crashed or is only suspended (a laptop asleep mid-rename): time is
+ * abstracted, so any held lock may be found stale. The claimer that finds it removes whatever lock is there then,
+ * and takes nothing.
+ *
+ * Residual (Windows only): when a lock is broken while its holder is still inside its rename, the holder's late move
+ * and the next claimer's rename can both succeed, and both read the batch: the turn is posted twice, never lost.
+ * exclusiveUnlessBroken states that bound; exclusiveClaim itself holds without WINDOWS_RENAME.
+ *
+ *   LOCKED          <-> true: PlatformFS.createExclusive is there (the Node platform); false: the rename-only claim
+ *   WINDOWS_RENAME  <-> rename as MoveFileExW does it (two steps); false: POSIX rename(2), one step
+ *   Claimer         <-> claimFile's steps: lock / rename (resolve + move) / release / read
+ *   Got             <-> claimFile answered the batch; Skipped <-> it answered null (no source, or the lock is busy)
+ */
+module spoolClaim {
+  const LOCKED: bool
+  const WINDOWS_RENAME: bool
+
+  pure val CLAIMERS = Set("a", "b", "c")
+
+  type Claimer = Start | Locked | Resolved | Moved | Released | Breaking | Got | Missed | Skipped | Crashed
+  /** Where the one spool file is: still at the source, or at the target of the claimer whose rename moved it last. */
+  type Loc = AtSource | AtTarget(str)
+
+  var loc: Loc
+  /** The claimer whose create made the `<source>.lock` there now, "" when there is none. */
+  var lock: str
+  var claimers: str -> Claimer
+  var breaks: int
+
+  action init = all { loc' = AtSource, lock' = "", claimers' = CLAIMERS.mapBy(_ => Start), breaks' = 0 }
+
+  def at(c: str): Claimer = claimers.get(c)
+  /** fs.remove(lockPath) removes whatever lock is at the path, not only the caller's own. */
+  val unlocked: str = if (LOCKED) "" else lock
+
+  /** createExclusive(`<source>.lock`): one creator wins; EEXIST is busy, or stale when the lock is old (any held lock may be). */
+  action takeLock(c: str): bool = all {
+    at(c) == Start,
+    if (not(LOCKED)) all { claimers' = claimers.set(c, Locked), lock' = lock }
+    else if (lock == "") all { claimers' = claimers.set(c, Locked), lock' = c }
+    else nondet old = Set(true, false).oneOf()
+    all { claimers' = claimers.set(c, if (old) Breaking else Skipped), lock' = lock },
+    loc' = loc,
+    breaks' = breaks,
+  }
+
+  /** A stale lock is removed (stat, then remove: whatever lock is there by then), and this claim takes nothing. */
+  action breakLock(c: str): bool = all {
+    at(c) == Breaking,
+    claimers' = claimers.set(c, Skipped),
+    lock' = "",
+    loc' = loc,
+    breaks' = breaks + 1,
+  }
+
+  /** rename starts: it finds the source (and, with one-step rename, moves it), or fails ENOENT (released, nothing to claim). */
+  action resolve(c: str): bool = all {
+    at(c) == Locked,
+    if (loc != AtSource) all { claimers' = claimers.set(c, Skipped), lock' = unlocked, loc' = loc }
+    else if (WINDOWS_RENAME) all { claimers' = claimers.set(c, Resolved), lock' = lock, loc' = loc }
+    else all { claimers' = claimers.set(c, Moved), lock' = lock, loc' = AtTarget(c) },
+    breaks' = breaks,
+  }
+
+  /** A two-step rename ends: the file it found moves to this claimer's target, from wherever it is now. */
+  action move(c: str): bool = all {
+    at(c) == Resolved,
+    loc' = AtTarget(c),
+    claimers' = claimers.set(c, Moved),
+    lock' = lock,
+    breaks' = breaks,
+  }
+
+  action release(c: str): bool = all {
+    at(c) == Moved,
+    claimers' = claimers.set(c, Released),
+    lock' = unlocked,
+    loc' = loc,
+    breaks' = breaks,
+  }
+
+  action read(c: str): bool = all {
+    at(c) == Released,
+    claimers' = claimers.set(c, if (loc == AtTarget(c)) Got else Missed),
+    lock' = lock,
+    loc' = loc,
+    breaks' = breaks,
+  }
+
+  /** A claimer dies inside the claim, leaving its lock behind. */
+  action crash(c: str): bool = all {
+    Set(Locked, Resolved, Moved).contains(at(c)),
+    claimers' = claimers.set(c, Crashed),
+    lock' = lock,
+    loc' = loc,
+    breaks' = breaks,
+  }
+
+  action step = nondet c = CLAIMERS.oneOf() any { takeLock(c), breakLock(c), resolve(c), move(c), release(c), read(c), crash(c) }
+
+  /** Two concurrent claims never both get the same lines. */
+  val exclusiveClaim = CLAIMERS.forall(p => CLAIMERS.forall(q => p == q or not(at(p) == Got and at(q) == Got)))
+  /** With the lock, two claims get the same lines only after a lock was broken: the residual, a duplicate post. */
+  val exclusiveUnlessBroken = exclusiveClaim or breaks > 0
+  /** The batch is never lost: it is at the source, or at the target of a claimer that got it, crashed, or has yet to read. */
+  val noLoss = match loc {
+    | AtSource => true
+    | AtTarget(c) => not(Set(Missed, Skipped).contains(at(c)))
+  }
+  val safety = exclusiveUnlessBroken and noLoss
+
+  // --- reachability witnesses (violated by design) ---
+  val neverGot = CLAIMERS.forall(c => at(c) != Got)
+  val neverBroken = breaks == 0
+  /** A lock was broken and the batch was still claimed afterwards. */
+  val neverGotAfterBreak = not(breaks > 0 and CLAIMERS.exists(c => at(c) == Got))
+}
+
+/** The Node platform on Windows: the lock, and the residual after a broken lock. */
+module claimWindows {
+  import spoolClaim(LOCKED = true, WINDOWS_RENAME = true).*
+}
+
+/** The Node platform on POSIX: a broken lock is harmless, since a rename that finds its source also moves it. */
+module claimPOSIX {
+  import spoolClaim(LOCKED = true, WINDOWS_RENAME = false).*
+}
+
+/** The old claim on Windows (and the mod's today, across processes): rename is the only lock. */
+module claimBugRenameOnly {
+  import spoolClaim(LOCKED = false, WINDOWS_RENAME = true).*
+}
+
+/** The old claim on POSIX, which was right there. */
+module claimRenameOnlyPOSIX {
+  import spoolClaim(LOCKED = false, WINDOWS_RENAME = false).*
 }

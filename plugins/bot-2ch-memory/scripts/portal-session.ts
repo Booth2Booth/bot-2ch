@@ -1,4 +1,5 @@
 import { isPortalDenied, readMessage, toNetworkError, type ToolError } from './mcp.ts';
+import { dropBody } from './http-reply.ts';
 import { joinPath } from './path.ts';
 import type { HttpFetch, HttpReply, PlatformFS } from './platform.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
@@ -57,6 +58,12 @@ export const createFileSessionStore = (fs: PlatformFS, dataDir: string, portalUR
 /** A signal replaces the timeoutMS deadline, so one call can share one deadline across its steps. */
 type OpenParams = { readonly portalURL: string; readonly token: string; readonly fetchFn: HttpFetch; readonly timeoutMS: number; readonly signal?: AbortSignal };
 
+/** A 401 is the token's fault; a 403 or a redirect is Access policy. */
+const refusalOf = (status: number): ToolError | null => {
+  if (status === 401) return { kind: 'unauthorized', reason: 'notLoggedIn' };
+  return isPortalDenied(status) ? { kind: 'unauthorized', reason: 'portalDenied' } : null;
+};
+
 const post = async (p: OpenParams, sessionID: string | null, body: object): Promise<Result<HttpReply, ToolError>> => {
   const request = p.fetchFn(p.portalURL, {
     method: 'POST',
@@ -72,9 +79,10 @@ const post = async (p: OpenParams, sessionID: string | null, body: object): Prom
   });
   const response = await fromPromise(request, toNetworkError);
   if (!response.ok) return response;
-  if (response.value.status === 401) return err({ kind: 'unauthorized', reason: 'notLoggedIn' });
-  if (isPortalDenied(response.value.status)) return err({ kind: 'unauthorized', reason: 'portalDenied' });
-  return response;
+  const refusal = refusalOf(response.value.status);
+  if (refusal === null) return response;
+  dropBody(response.value);
+  return err(refusal);
 };
 
 const isSuccess = (response: HttpReply): boolean => response.status >= 200 && response.status < 300;
@@ -89,7 +97,10 @@ const initializeBody = {
 const initialize = async (p: OpenParams): Promise<Result<string, ToolError>> => {
   const response = await post(p, null, initializeBody);
   if (!response.ok) return response;
-  if (response.value.status !== 200) return err({ kind: 'http', status: response.value.status });
+  if (response.value.status !== 200) {
+    dropBody(response.value);
+    return err({ kind: 'http', status: response.value.status });
+  }
   const text = await fromPromise(response.value.text(), toNetworkError);
   if (!text.ok) return text;
   const message = readMessage(response.value.headers.get('content-type') ?? '', text.value);
@@ -103,5 +114,7 @@ export const openSession = async (p: OpenParams): Promise<Result<string, ToolErr
   if (!sessionID.ok) return sessionID;
   const ack = await post(p, sessionID.value, { jsonrpc: '2.0', method: 'notifications/initialized' });
   if (!ack.ok) return ack;
+  // The acknowledgement's body says nothing the session needs.
+  dropBody(ack.value);
   return isSuccess(ack.value) ? sessionID : err({ kind: 'http', status: ack.value.status });
 };

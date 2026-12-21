@@ -1,8 +1,8 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const HOOK_PATH = fileURLToPath(new URL('./hook.ts', import.meta.url));
 
@@ -16,7 +16,8 @@ const ignore = (): void => undefined;
 
 // Only what the hook needs: this session's CLAUDE_PLUGIN_*, BOT2CH_* or GIT_DIR must not reach it.
 /** Codex's env: only Codex runs hook.ts, which it knows by PLUGIN_ROOT. */
-export const baseEnv = (home: string, dataDir: string): Env => ({ PATH: process.env['PATH'] ?? '', HOME: home, PLUGIN_ROOT: PLUGIN_ROOT, PLUGIN_DATA: dataDir });
+// os.homedir() reads USERPROFILE on Windows, not HOME: without it the child would read the real user's config.
+export const baseEnv = (home: string, dataDir: string): Env => ({ PATH: process.env['PATH'] ?? '', HOME: home, USERPROFILE: home, PLUGIN_ROOT: PLUGIN_ROOT, PLUGIN_DATA: dataDir });
 
 /** stdin null leaves the pipe open, as an agent that never closes it would. */
 export const runHook = (stdin: string | Buffer | null, env: Env): Promise<HookRun> =>
@@ -31,7 +32,39 @@ export const runHook = (stdin: string | Buffer | null, env: Env): Promise<HookRu
     if (stdin !== null) child.stdin.end(stdin);
   });
 
-export const tempDir = (prefix: string): string => mkdtempSync(join(tmpdir(), prefix));
+// native: on Windows tmpdir() may be an 8.3 short name (NAPOCH~1), while git answers the long one.
+/**
+ * NODE_OPTIONS that make a Node child log each process.exit it makes. On Windows, a process.exit while fetch's handles
+ * are still closing aborts Node (libuv async.c assertion, 0xC0000409), so a run must end by letting the loop drain.
+ */
+export const exitProbe = (dir: string): { readonly env: Env; readonly exits: () => number } => {
+  const log = join(dir, 'exits.log');
+  const probe = join(dir, 'exit-probe.mjs');
+  writeFileSync(
+    probe,
+    `import { appendFileSync } from 'node:fs';\nconst exit = process.exit.bind(process);\nprocess.exit = (code) => { appendFileSync(${JSON.stringify(log)}, 'exit\\n'); return exit(code); };\n`,
+  );
+  return { env: { NODE_OPTIONS: `--import "${pathToFileURL(probe).href}"` }, exits: () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').length - 1 : 0) };
+};
+
+/** NODE_OPTIONS that start a child with a timer that never ends, as a handle a run left open would. */
+export const lingerProbe = (dir: string): Env => {
+  const probe = join(dir, 'linger-probe.mjs');
+  writeFileSync(probe, 'setInterval(() => undefined, 60_000);\n');
+  return { NODE_OPTIONS: `--import "${pathToFileURL(probe).href}"` };
+};
+
+/** A run whose reader closes the pipe at once, as a host that stopped reading does: the child's write meets EPIPE. */
+export const runHookUnread = (stdin: string, env: Env): Promise<number | null> =>
+  new Promise((resolve) => {
+    const child = spawn(process.execPath, [HOOK_PATH], { env, stdio: ['pipe', 'pipe', 'ignore'] });
+    child.stdout.destroy();
+    child.stdin.on('error', ignore);
+    child.on('close', (code) => resolve(code));
+    child.stdin.end(stdin);
+  });
+
+export const tempDir = (prefix: string): string => mkdtempSync(join(realpathSync.native(tmpdir()), prefix));
 
 const git = (cwd: string, args: readonly string[]): void => {
   execFileSync('git', [...args], { cwd, env: { PATH: process.env['PATH'] ?? '', HOME: cwd }, stdio: 'ignore' });

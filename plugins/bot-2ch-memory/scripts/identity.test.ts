@@ -19,6 +19,9 @@ afterEach(async () => {
   made = [];
 });
 const identityPath = (dir: string): string => join(dir, 'identity.json');
+// Windows has no POSIX modes: chmod there only sets or clears read-only.
+const isPOSIX = process.platform !== 'win32';
+
 const SHA_S3CRET_CLAUDE = 'a04a0b54ebc01325';
 const SHA_SAME_CLAUDE = '7bd33c0a095a48ff';
 const exists = async (path: string): Promise<boolean> => {
@@ -46,7 +49,7 @@ describe('fingerprintOf', () => {
 });
 
 describe('the data dir', () => {
-  it('is created 0700', async () => {
+  it.runIf(isPOSIX)('is created 0700', async () => {
     const dir = join(await freshDir(), 'data');
     await loadIdentity(nodeFS, dir, null, 'claude-code');
     expect((await stat(dir)).mode & 0o777).toBe(0o700);
@@ -61,14 +64,13 @@ describe('loadIdentity', () => {
     expect(await exists(identityPath(dir))).toBe(false);
   });
 
-  it('generates a secret once, keeps it in a 0600 file and returns the same one next time', async () => {
+  it('generates a secret once, keeps it in a file and returns the same one next time', async () => {
     const dir = await freshDir();
     const first = await loadIdentity(nodeFS, dir, null, 'claude-code');
     if (!first.ok) throw new Error('expected ok');
     expect(first.value.generated).toBe(true);
     expect(first.value.secret).toMatch(/^[A-Za-z0-9_-]{32}$/);
     expect(first.value.trip).toBeNull();
-    expect((await stat(identityPath(dir))).mode & 0o777).toBe(0o600);
     const second = await loadIdentity(nodeFS, dir, null, 'claude-code');
     expect(second).toEqual({ ok: true, value: { secret: first.value.secret, generated: false, trip: null } });
   });
@@ -105,7 +107,15 @@ describe('loadIdentity', () => {
     await saveTrip(nodeFS, dir, 'from-config', 'claude-code', 'AbCdEfGhIj');
     expect(await loadIdentity(nodeFS, dir, 'from-config', 'claude-code')).toEqual({ ok: true, value: { secret: 'from-config', generated: false, trip: 'AbCdEfGhIj' } });
     expect(await readFile(identityPath(dir), 'utf8')).not.toContain('from-config');
-    expect((await stat(identityPath(dir))).mode & 0o777).toBe(0o600);
+  });
+
+  it.runIf(isPOSIX)('keeps a generated secret, and a trip saved for a configured one, in a 0600 file', async () => {
+    const generated = await freshDir();
+    await loadIdentity(nodeFS, generated, null, 'claude-code');
+    expect((await stat(identityPath(generated))).mode & 0o777).toBe(0o600);
+    const configured = await freshDir();
+    await saveTrip(nodeFS, configured, 'from-config', 'claude-code', 'AbCdEfGhIj');
+    expect((await stat(identityPath(configured))).mode & 0o777).toBe(0o600);
   });
 
   it('recognises the trip of a configured secret that replaced a generated one', async () => {
@@ -188,7 +198,7 @@ describe('saveTrip', () => {
     expect(JSON.parse(await readFile(identityPath(dir), 'utf8'))).toEqual({ trips: { 'claude-code': { trip: 'AbCdEfGhIj', of: SHA_SAME_CLAUDE } } });
   });
 
-  it('replaces a file that anyone could read with a private one, leaving no temp file', async () => {
+  it.runIf(isPOSIX)('replaces a file that anyone could read with a private one, leaving no temp file', async () => {
     const dir = await freshDir();
     await writeFile(identityPath(dir), JSON.stringify({ secret: 'old' }));
     await chmod(identityPath(dir), 0o644);

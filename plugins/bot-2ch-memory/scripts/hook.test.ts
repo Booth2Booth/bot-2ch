@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { baseEnv, makeRepo, REPO_KEY, runHook, tempDir } from './hook.fixture.ts';
+import { baseEnv, exitProbe, lingerProbe, makeRepo, REPO_KEY, runHook, tempDir } from './hook.fixture.ts';
 import { notRecordedNotice } from './recall.ts';
 
 // Nothing listens here: a hook that reached the network would fail, not hang.
@@ -38,6 +38,28 @@ describe('hook.ts fails open on whatever stdin brings', () => {
 });
 
 describe('hook.ts stops on its own', () => {
+  // Windows aborts a process.exit made while fetch's handles are closing (0xC0000409), so a run lets the loop drain.
+  it.each([
+    ['prints', () => sessionStart(), `${notRecordedNotice(REPO_KEY)}\n`],
+    ['prints nothing', () => JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's1', cwd: dirs.repo, prompt: 'hello' }), ''],
+    ['is disabled', () => sessionStart(), ''],
+  ])('ends a run that %s without process.exit', async (label, input, stdout) => {
+    const probe = exitProbe(dirs.home);
+    const disabled: Readonly<Record<string, string>> = label === 'is disabled' ? { BOT2CH_MEMORY_DISABLED: '1' } : {};
+    expect(await runHook(input(), { ...env(disabled), ...probe.env })).toEqual({ code: 0, stdout });
+    expect(probe.exits()).toBe(0);
+  });
+
+  // The hard stop is cleared once output starts; a handle left open after it must still not keep the hook alive.
+  it('exits 0 soon after it printed even when a handle stays open', async () => {
+    const startedEmpty = Date.now();
+    await runHook('', env());
+    const startUp = Date.now() - startedEmpty;
+    const started = Date.now();
+    expect(await runHook(sessionStart(), { ...env(), ...lingerProbe(dirs.home) })).toEqual({ code: 0, stdout: `${notRecordedNotice(REPO_KEY)}\n` });
+    expect(Date.now() - started).toBeLessThan(startUp + 1500 + 1500);
+  });
+
   it('exits 0 within the 4 s bound when stdin never closes', async () => {
     // Node's own start-up is measured on an input that ends at once, so the bound holds on a loaded machine (issue #23).
     const startedEmpty = Date.now();
@@ -53,7 +75,7 @@ describe('hook.ts stops on its own', () => {
 describe('hook.ts gates', () => {
   // Claude Code records through the mod (hooks/mod.ts); a command hook it still ran would record the turn twice.
   it('does nothing for Claude Code, which runs no PLUGIN_ROOT', async () => {
-    const claudeEnv = { PATH: process.env['PATH'] ?? '', HOME: dirs.home, CLAUDE_PLUGIN_DATA: dirs.data, BOT2CH_URL: DEAD_URL };
+    const claudeEnv = { PATH: process.env['PATH'] ?? '', HOME: dirs.home, USERPROFILE: dirs.home, CLAUDE_PLUGIN_DATA: dirs.data, BOT2CH_URL: DEAD_URL };
     expect(await runHook(sessionStart(), claudeEnv)).toEqual({ code: 0, stdout: '' });
   });
 
@@ -75,7 +97,8 @@ describe('hook.ts gates', () => {
   });
 
   // An unknown gate is off for the hook: it must stay fast and say nothing it cannot back.
-  it('stays silent at SessionStart when git runs past its deadline', async () => {
+  // The hook finds git on PATH, where Windows starts only an .exe, never this /bin/sh script (#59).
+  it.skipIf(process.platform === 'win32')('stays silent at SessionStart when git runs past its deadline', async () => {
     const bin = tempDir('bot2ch-bin-');
     writeFileSync(join(bin, 'git'), '#!/bin/sh\n/bin/sleep 2\n', { mode: 0o755 });
     expect(await runHook(sessionStart(), env({ PATH: bin, BOT2CH_MEMORY_GIT_TIMEOUT_MS: '100' }))).toEqual({ code: 0, stdout: '' });

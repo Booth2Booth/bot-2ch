@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, normalize } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -29,6 +29,9 @@ const flushed = (outcomes: readonly FlushOutcome[], lastError: ToolError | null 
 
 const POSTED: FlushOutcome = { kind: 'posted', trip: null };
 const FAILED: FlushOutcome = { kind: 'failed' };
+
+// Windows has no POSIX modes: chmod there only sets or clears read-only.
+const isPOSIX = process.platform !== 'win32';
 
 describe('reasonOf', () => {
   it('folds whitespace and newlines into single spaces and trims the ends', () => {
@@ -271,11 +274,17 @@ describe('writeLastFlush', () => {
   it('writes last-flush.json under the data dir, private, and leaves no temp file', async () => {
     dirs.data = join(mkdtempSync(join(tmpdir(), 'bot2ch-data-')), 'nested');
     expect(await writeLastFlush(nodeFS, dirs.data, record)).toEqual(ok(undefined));
-    expect(lastFlushFileOf(dirs.data)).toBe(join(dirs.data, 'last-flush.json'));
+    // Joined with '/', which Windows reads as a backslash too.
+    expect(normalize(lastFlushFileOf(dirs.data))).toBe(join(dirs.data, 'last-flush.json'));
     expect(readFileSync(join(dirs.data, 'last-flush.json'), 'utf8')).toBe(serializeLastFlush(record));
+    expect(readdirSync(dirs.data)).toEqual(['last-flush.json']);
+  });
+
+  it.runIf(isPOSIX)('writes last-flush.json 0600 in a data dir it makes 0700', async () => {
+    dirs.data = join(mkdtempSync(join(tmpdir(), 'bot2ch-data-')), 'nested');
+    await writeLastFlush(nodeFS, dirs.data, record);
     expect(statSync(join(dirs.data, 'last-flush.json')).mode & 0o777).toBe(0o600);
     expect(statSync(dirs.data).mode & 0o777).toBe(0o700);
-    expect(readdirSync(dirs.data)).toEqual(['last-flush.json']);
   });
 
   it('overwrites the record of the run before', async () => {
@@ -311,9 +320,15 @@ describe('writeLastFlushSync', () => {
     expect(writeLastFlushSync(nested, lastFlushOf({ kind: 'badArgs' }, new Date(0), undefined, 'flush-child'))).toEqual(ok(undefined));
     expect(writeLastFlushSync(nested, record)).toEqual(ok(undefined));
     expect(readFileSync(lastFlushFileOf(nested), 'utf8')).toBe(serializeLastFlush(record));
+    expect(readdirSync(nested)).toEqual(['last-flush.json']);
+  });
+
+  it.runIf(isPOSIX)('writes the file 0600 in a data dir it makes 0700, as writeLastFlush does', () => {
+    dirs.data = mkdtempSync(join(tmpdir(), 'bot2ch-data-'));
+    const nested = join(dirs.data, 'nested');
+    writeLastFlushSync(nested, record);
     expect(statSync(lastFlushFileOf(nested)).mode & 0o777).toBe(0o600);
     expect(statSync(nested).mode & 0o777).toBe(0o700);
-    expect(readdirSync(nested)).toEqual(['last-flush.json']);
   });
 
   it('returns an IO error instead of throwing when the data dir cannot be made', () => {

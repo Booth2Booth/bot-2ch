@@ -19,12 +19,13 @@ const startedAt = Date.now();
 const runner = createNodeProcess();
 const sessionArg = process.argv[2];
 
-const exit = (): never => process.exit(0);
+// Only a stop forces the exit. A run that ends lets the event loop drain: on Windows a process.exit made while fetch's
+// handles are still closing aborts Node (0xC0000409).
 // Best effort: a record that cannot be written must not keep a dying child alive.
 const stopWith = (reason: string): never => {
   runner.killAll();
   writeLastFlushSync(dataDirOf(process.env, homedir()), lastFlushOf({ kind: 'stopped', reason }, new Date(), sessionArg, 'flush-child'));
-  return exit();
+  return process.exit(0);
 };
 
 process.on('uncaughtException', (thrown) => stopWith(stopReasonOf(thrown, false)));
@@ -72,5 +73,5 @@ const main = async (): Promise<void> => {
   await writeLastFlush(nodeFS, dataDirOf(process.env, homedir()), lastFlushOf(end, new Date(), sessionID, 'flush-child'));
 };
 
+process.exitCode = 0;
 await main();
-exit();

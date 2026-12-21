@@ -20,6 +20,7 @@ const CORE = [
   'flush-batches.ts',
   'flush-machine.ts',
   'flush.ts',
+  'http-reply.ts',
   'identity.ts',
   'last-flush.ts',
   'mcp.ts',

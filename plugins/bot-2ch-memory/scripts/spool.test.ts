@@ -1,11 +1,12 @@
 import { appendFileSync, chmodSync, existsSync, statSync, symlinkSync, utimesSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, normalize } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { nodeFS } from './platform-node.ts';
-import { failingFS } from './platform.fixture.ts';
+import { failingFS, recordingFS } from './platform.fixture.ts';
+import { windowsLikeFS } from './windows-fs.fixture.ts';
 import type { SpoolEvent } from './events.ts';
 import { isValidIdempotencyKey } from './mcp.ts';
 import { err, ok } from './result.ts';
@@ -21,6 +22,9 @@ afterEach(() => {
 
 const spoolFiles = (): string[] => (existsSync(join(dataDir, 'spool')) ? readdirSync(join(dataDir, 'spool')).sort() : []);
 const at = (ms: number) => () => ms;
+// Windows has no POSIX modes: chmod there only sets or clears read-only.
+const isPOSIX = process.platform !== 'win32';
+
 const KEY = 'o/r';
 // sha256('o/r') in hex, first 16 characters
 const PENDING = 'pending-964584196b5c2751-';
@@ -51,13 +55,13 @@ describe('appendEvent', () => {
     expect(readFileSync(join(nested, 'spool', `${SESSION}s1.jsonl`), 'utf8')).toBe(`${JSON.stringify(prompt)}\n`);
   });
 
-  it('creates the thread cache data dir 0700', async () => {
+  it.runIf(isPOSIX)('creates the thread cache data dir 0700', async () => {
     const nested = join(dataDir, 'cache');
     await createFileThreadCache(nodeFS, nested).set('o/r', { threadID: 'th_1', part: 1 });
     expect(statSync(nested).mode & 0o777).toBe(0o700);
   });
 
-  it('keeps the spool private: the data and spool dirs 0700, the spool file 0600', async () => {
+  it.runIf(isPOSIX)('keeps the spool private: the data and spool dirs 0700, the spool file 0600', async () => {
     const nested = join(dataDir, 'data');
     await appendEvent(nodeFS, nested, 's1', 'o/r', { kind: 'prompt', text: 'p' });
     const mode = (path: string): number => statSync(path).mode & 0o777;
@@ -421,7 +425,7 @@ describe('claim', () => {
     expect(existsSync(join(dataDir, 'spool', `${SESSION}s1.jsonl`))).toBe(true);
   });
 
-  it('fails as a value when the spool dir cannot be listed', async () => {
+  it.runIf(isPOSIX)('fails as a value when the spool dir cannot be listed', async () => {
     writeSpool(`${PENDING}a-1.jsonl`, [JSON.stringify(prompt)]);
     chmodSync(join(dataDir, 'spool'), 0o300);
     try {
@@ -440,6 +444,172 @@ describe('claim', () => {
     mkdirSync(join(dataDir, 'spool', `${SESSION}s1.jsonl`), { recursive: true });
     expect(await claim(nodeFS, dataDir, 's1', KEY, at(4))).toMatchObject({ ok: false, error: { kind: 'io' } });
     expect(spoolFiles()).toEqual([`${PENDING}s1-4.jsonl`]);
+  });
+});
+
+// A rename that started on a file another rename already moved still succeeds on Windows (#55).
+describe('claim where a rename is no lock', () => {
+  const DIR = '/data';
+  // Spooled at 0; from then on the clock reads the claims' now, so a lock a claim creates is as old as the claim.
+  const spooled = async (sessions: readonly string[], claimAt: number) => {
+    let time = 0;
+    const windows = windowsLikeFS(() => time);
+    for (const session of sessions) await appendEvent(windows.fs, DIR, session, KEY, session === 'b' ? edit : prompt);
+    time = claimAt;
+    return windows;
+  };
+  const kinds = (results: readonly Awaited<ReturnType<typeof claim>>[]): readonly unknown[] => results.map((result) => (result.ok ? (result.value?.events[0]?.kind ?? null) : 'error'));
+
+  it('gives the own session spool to only one of two concurrent claims', async () => {
+    const { fs } = await spooled(['s1'], 1000);
+    const first = claim(fs, DIR, 's1', KEY, at(1000));
+    const second = claim(fs, DIR, 's1', KEY, at(1001));
+    expect(kinds([await first, await second])).toEqual(['prompt', null]);
+  });
+
+  it('gives each of two concurrent claims its own idle session spool', async () => {
+    const windows = await spooled(['a', 'b'], STALE_FLUSH_MS + 1);
+    const now = at(STALE_FLUSH_MS + 1);
+    const first = claim(windows.fs, DIR, 's9', KEY, now);
+    const second = claim(windows.fs, DIR, 's9', KEY, now);
+    expect(kinds([await first, await second]).toSorted((x, y) => String(x).localeCompare(String(y)))).toEqual(['edit', 'prompt']);
+    // The loser found the winner's lock busy, not stale: each lock is removed once, by its holder.
+    expect(windows.removed().toSorted()).toEqual(['a', 'b', 's9'].map((session) => `${DIR}/spool/${SESSION}${session}.jsonl.lock`));
+  });
+
+  it('leaves no lock behind once both claims are done', async () => {
+    const windows = await spooled(['s1'], 1000);
+    const first = claim(windows.fs, DIR, 's1', KEY, at(1000));
+    const second = claim(windows.fs, DIR, 's1', KEY, at(1001));
+    await first;
+    await second;
+    expect(windows.names()).toEqual([`${DIR}/spool/${FLUSHING}s1-1000.jsonl`]);
+  });
+
+  it('claims by rename alone on a platform without createExclusive', async () => {
+    const { fs } = await spooled(['s1'], 1000);
+    const { createExclusive: _none, ...renameOnly } = fs;
+    expect(await claim(renameOnly, DIR, 's1', KEY, at(1000))).toEqual(ok(batch('s1-1000', [prompt])));
+    expect(await claim(renameOnly, DIR, 's1', KEY, at(1001))).toEqual(ok(null));
+  });
+});
+
+// A pending delete clears in moments; an EPERM on a spool that has waited longer than STALE_FLUSH_MS is a real refusal (#67).
+describe('the claim lock refused with EPERM', () => {
+  const DIR = '/data';
+  const refusing = async (code: string, spooledAt: number) => {
+    const windows = windowsLikeFS(() => spooledAt);
+    await appendEvent(windows.fs, DIR, 's1', KEY, prompt);
+    const refuse = async (): Promise<never> => Promise.reject(Object.assign(new Error(`${code}: createExclusive`), { code }));
+    return { ...windows, fs: { ...windows.fs, createExclusive: refuse } };
+  };
+
+  it('fails the claim once the spool has waited longer than STALE_FLUSH_MS, and leaves the spool', async () => {
+    const { fs, names } = await refusing('EPERM', 0);
+    expect(await claim(fs, DIR, 's1', KEY, at(STALE_FLUSH_MS + 1))).toEqual(err({ kind: 'io', code: 'EPERM' }));
+    expect(names()).toEqual([`${DIR}/spool/${SESSION}s1.jsonl`]);
+  });
+
+  it('reads it as busy while the spool is no older than STALE_FLUSH_MS', async () => {
+    const { fs } = await refusing('EPERM', 1000);
+    expect(await claim(fs, DIR, 's1', KEY, at(1000 + STALE_FLUSH_MS))).toEqual(ok(null));
+  });
+
+  it('reads EBUSY as busy however old the spool is', async () => {
+    const { fs } = await refusing('EBUSY', 0);
+    expect(await claim(fs, DIR, 's1', KEY, at(10 * STALE_FLUSH_MS))).toEqual(ok(null));
+  });
+});
+
+describe('the claim lock', () => {
+  const LOCK = `${SESSION}s1.jsonl.lock`;
+  const lockAt = (mtimeMS: number): void => {
+    writeSpool(LOCK, []);
+    ageFile(LOCK, mtimeMS);
+  };
+
+  it('leaves no lock when there was nothing to claim', async () => {
+    mkdirSync(join(dataDir, 'spool'));
+    expect(await claim(nodeFS, dataDir, 's1', KEY, at(1000))).toEqual(ok(null));
+    expect(spoolFiles()).toEqual([]);
+  });
+
+  it('leaves no lock when the rename fails', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    mkdirSync(join(dataDir, 'spool', `${FLUSHING}s1-1.jsonl`, 'child'), { recursive: true });
+    expect(await claim(nodeFS, dataDir, 's1', KEY, at(1))).toMatchObject({ ok: false, error: { kind: 'io' } });
+    expect(spoolFiles()).toEqual([`${FLUSHING}s1-1.jsonl`, `${SESSION}s1.jsonl`]);
+  });
+
+  it('leaves a spool another claim holds the lock of, and takes nothing', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    lockAt(1000);
+    expect(await claim(nodeFS, dataDir, 's1', KEY, at(1010))).toEqual(ok(null));
+    expect(spoolFiles()).toEqual([`${SESSION}s1.jsonl`, LOCK]);
+  });
+
+  it('breaks the lock of a claim that crashed, and claims the spool the next time', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    lockAt(1000);
+    const later = 1000 + STALE_FLUSH_MS + 1;
+    expect(await claim(nodeFS, dataDir, 's1', KEY, at(later))).toEqual(ok(null));
+    expect(spoolFiles()).toEqual([`${SESSION}s1.jsonl`]);
+    expect(await claim(nodeFS, dataDir, 's1', KEY, at(later))).toEqual(ok(batch(`s1-${later}`, [prompt])));
+  });
+
+  it('keeps a lock exactly STALE_FLUSH_MS old', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    lockAt(1000);
+    expect(await claim(nodeFS, dataDir, 's1', KEY, at(1000 + STALE_FLUSH_MS))).toEqual(ok(null));
+    expect(spoolFiles()).toEqual([`${SESSION}s1.jsonl`, LOCK]);
+  });
+
+  it('fails as a value when the lock cannot be created, and leaves the spool', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    expect(await claim(failingFS('createExclusive', 'EACCES'), dataDir, 's1', KEY, at(1))).toEqual(err({ kind: 'io', code: 'EACCES' }));
+    expect(spoolFiles()).toEqual([`${SESSION}s1.jsonl`]);
+  });
+
+  it('creates the lock owner-only next to the spool it guards', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    const createExclusive = vi.fn<NonNullable<typeof nodeFS.createExclusive>>(async () => undefined);
+    await claim({ ...nodeFS, createExclusive }, dataDir, 's1', KEY, at(1));
+    // The spool joins with '/', which Windows reads as a backslash too.
+    expect(createExclusive.mock.calls.map(([path, options]) => [normalize(path), options])).toEqual([[join(dataDir, 'spool', LOCK), { mode: 0o600 }]]);
+  });
+
+  it('removes the lock before it reads the batch', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    const { fs, settled } = recordingFS(new Set(['remove']));
+    expect(await claim(fs, dataDir, 's1', KEY, at(1))).toEqual(ok(batch('s1-1', [prompt])));
+    expect(settled().indexOf('remove')).toBeGreaterThan(settled().indexOf('rename'));
+    expect(settled().indexOf('remove')).toBeLessThan(settled().indexOf('read'));
+  });
+
+  it('removes the lock only once the rename is done', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    const { fs, settled } = recordingFS(new Set(['rename']));
+    await claim(fs, dataDir, 's1', KEY, at(1));
+    expect(settled().indexOf('remove')).toBeGreaterThan(settled().indexOf('rename'));
+  });
+
+  it('has removed a stale lock by the time it answers', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    lockAt(1000);
+    const { fs, settled } = recordingFS(new Set(['remove']));
+    expect(await claim(fs, dataDir, 's1', KEY, at(1000 + STALE_FLUSH_MS + 1))).toEqual(ok(null));
+    expect(settled()).toContain('remove');
+  });
+
+  // Windows answers EPERM for a create of a lock whose delete is still pending, and EBUSY while another process holds it.
+  it.each(['EPERM', 'EBUSY'])('reads %s from the lock create as busy: takes nothing, leaves the spool', async (code) => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    expect(await claim(failingFS('createExclusive', code), dataDir, 's1', KEY, at(1))).toEqual(ok(null));
+    expect(spoolFiles()).toEqual([`${SESSION}s1.jsonl`]);
+  });
+
+  it('takes nothing where the lock has no directory to go in', async () => {
+    expect(await claim(failingFS('createExclusive', 'ENOENT'), dataDir, 's1', KEY, at(1))).toEqual(ok(null));
   });
 });
 
@@ -476,8 +646,15 @@ describe('restore and discard', () => {
     expect(await discard(nodeFS, dataDir, 's1-1', KEY, rescue([prompt], 's2'))).toEqual(ok(undefined));
     expect(spoolFiles()).toEqual([`${SESSION}s2.jsonl`]);
     expect(readSpool(`${SESSION}s2.jsonl`)).toBe(lines([edit]));
-    expect(statSync(join(dataDir, 'spool', `${SESSION}s2.jsonl`)).mode & 0o777).toBe(0o600);
     expect(await claim(nodeFS, dataDir, 's2', KEY, at(2))).toEqual(ok(batch('s2-2', [edit])));
+  });
+
+  it.runIf(isPOSIX)('discard writes the moved lines to a session spool only its owner may read', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    await claim(nodeFS, dataDir, 's1', KEY, at(1));
+    appendFileSync(join(dataDir, 'spool', `${FLUSHING}s1-1.jsonl`), lines([edit]));
+    await discard(nodeFS, dataDir, 's1-1', KEY, rescue([prompt], 's2'));
+    expect(statSync(join(dataDir, 'spool', `${SESSION}s2.jsonl`)).mode & 0o777).toBe(0o600);
   });
 
   it('discard keeps the batch when the late lines cannot be saved', async () => {
@@ -500,7 +677,7 @@ describe('restore and discard', () => {
     expect(await claim(nodeFS, dataDir, 's1', KEY, at(3))).toEqual(ok(batch('s1-1', [prompt])));
   });
 
-  it('discard keeps a batch it cannot read', async () => {
+  it.runIf(isPOSIX)('discard keeps a batch it cannot read', async () => {
     await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
     await claim(nodeFS, dataDir, 's1', KEY, at(1));
     const file = join(dataDir, 'spool', `${FLUSHING}s1-1.jsonl`);
@@ -513,7 +690,7 @@ describe('restore and discard', () => {
     }
   });
 
-  it('restore keeps the batch in flight when it cannot cut the late lines off', async () => {
+  it.runIf(isPOSIX)('restore keeps the batch in flight when it cannot cut the late lines off', async () => {
     await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
     await claim(nodeFS, dataDir, 's1', KEY, at(1));
     const file = join(dataDir, 'spool', `${FLUSHING}s1-1.jsonl`);

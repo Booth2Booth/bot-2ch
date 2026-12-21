@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { nodeFS } from './platform-node.ts';
 import { recordingFS } from './platform.fixture.ts';
+import { settlingFetch } from './http-reply.fixture.ts';
+import type { HttpFetch } from './platform.ts';
 import { createFileSessionStore, openSession } from './portal-session.ts';
 import { err, ok } from './result.ts';
 
@@ -145,6 +147,25 @@ const initResponse = (sessionID: string | null): Response =>
 const open = (fetchFn: typeof fetch) => openSession({ portalURL: PORTAL, token: TOKEN, fetchFn, timeoutMS: 1000 });
 
 describe('openSession', () => {
+  // An answer dropped unread is cancelled, so no half-read socket outlives the hook's run (#59).
+  it('cancels the body of the initialized acknowledgement, which it never reads', async () => {
+    const ack = settlingFetch(202);
+    let calls = 0;
+    const fetchFn: HttpFetch = async (url, init) => {
+      calls = calls + 1;
+      return calls === 1 ? initResponse('sess-9') : ack.fetchFn(url, init);
+    };
+    expect(await openSession({ portalURL: PORTAL, token: TOKEN, fetchFn, timeoutMS: 1000 })).toEqual(ok('sess-9'));
+    expect({ answers: ack.answers(), unsettled: ack.unsettled() }).toEqual({ answers: 1, unsettled: 0 });
+  });
+
+  it.each([200, 202, 401, 403, 500])('reads or cancels every answer of %i', async (status) => {
+    const answers = settlingFetch(status);
+    await openSession({ portalURL: PORTAL, token: TOKEN, fetchFn: answers.fetchFn, timeoutMS: 1000 });
+    expect(answers.answers()).toBeGreaterThan(0);
+    expect(answers.unsettled()).toBe(0);
+  });
+
   it('sends initialize, then notifications/initialized with the session id and the bearer token', async () => {
     const { fetchFn, seen } = fakeFetch([initResponse('sess-9'), new Response(null, { status: 202 })]);
     expect(await open(fetchFn)).toEqual(ok('sess-9'));

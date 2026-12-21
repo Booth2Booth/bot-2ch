@@ -23,6 +23,7 @@ export const recordingFS = (slow: ReadonlySet<Call>): { readonly fs: PlatformFS;
     write: wrap('write', nodeFS.write),
     append: wrap('append', nodeFS.append),
     rename: wrap('rename', nodeFS.rename),
+    ...(nodeFS.createExclusive === undefined ? {} : { createExclusive: wrap('createExclusive', nodeFS.createExclusive) }),
     remove: wrap('remove', nodeFS.remove),
     removeTree: wrap('removeTree', nodeFS.removeTree),
     list: wrap('list', nodeFS.list),

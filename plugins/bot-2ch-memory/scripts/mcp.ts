@@ -2,6 +2,7 @@ import { createTokenSource, type CurrentToken, type TokenError, type TokenSource
 import type { MemoryConfig } from './config.ts';
 import { authFileOf } from './oauth-store.ts';
 import { driveCall, type CallEvent, type PendingEffect } from './portal-call.ts';
+import { dropBody } from './http-reply.ts';
 import type { HttpFetch, HttpReply, PlatformFS } from './platform.ts';
 import { createFileSessionStore, openSession, type SessionStore } from './portal-session.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
@@ -86,10 +87,12 @@ const isAccessAnswer = (status: number): boolean => status === 401 || status ===
 /** Behind the Portal, a 403 or a redirect to the Access login is Access policy refusing a valid login. */
 export const isPortalDenied = (status: number): boolean => status === 403 || isRedirect(status);
 
+const directError = (status: number): ToolError => (isAccessAnswer(status) ? { kind: 'unauthorized', reason: 'accessBlocked' } : { kind: 'http', status });
+
 const directAnswer = async (response: HttpReply): Promise<Result<unknown, ToolError>> => {
-  if (isAccessAnswer(response.status)) return err({ kind: 'unauthorized', reason: 'accessBlocked' });
-  if (response.status !== 200) return err({ kind: 'http', status: response.status });
-  return readToolAnswer(response);
+  if (response.status === 200) return readToolAnswer(response);
+  dropBody(response);
+  return err(directError(response.status));
 };
 
 /** bot-2ch's own /mcp, stateless and session-less. A 401 / 403 / 3xx there is Access in front of it. */
@@ -124,12 +127,16 @@ const sessionEvent = (opened: Result<string, ToolError>): CallEvent => {
   return opened.error.kind === 'unauthorized' && opened.error.reason === 'notLoggedIn' ? { kind: 'unauthorizedAnswer' } : answered(opened);
 };
 
+const portalRefusal = (status: number): CallEvent => {
+  if (status === 401) return { kind: 'unauthorizedAnswer' };
+  if (isPortalDenied(status)) return answered(err({ kind: 'unauthorized', reason: 'portalDenied' }));
+  return status === 404 ? { kind: 'sessionMissing' } : answered(err({ kind: 'http', status }));
+};
+
 const portalAnswer = async (response: HttpReply): Promise<CallEvent> => {
-  if (response.status === 401) return { kind: 'unauthorizedAnswer' };
-  if (isPortalDenied(response.status)) return answered(err({ kind: 'unauthorized', reason: 'portalDenied' }));
-  if (response.status === 404) return { kind: 'sessionMissing' };
-  if (response.status !== 200) return answered(err({ kind: 'http', status: response.status }));
-  return answered(await readToolAnswer(response));
+  if (response.status === 200) return answered(await readToolAnswer(response));
+  dropBody(response);
+  return portalRefusal(response.status);
 };
 
 // A session the store fails to save or clear still serves this call.

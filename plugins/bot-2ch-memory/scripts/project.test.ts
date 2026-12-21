@@ -1,10 +1,12 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createFakeGit, FAIL, exitWith, onCommand, overflow, sleepMS, type GitCase } from './fake-git.fixture.ts';
+import { toSlashes } from './path.ts';
 import { createNodeProcess, nodeFS } from './platform-node.ts';
 import { gitBudgetOf, gitTimeoutOf, readProject, type ProjectIO } from './project.ts';
 import { err } from './result.ts';
@@ -15,14 +17,16 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...actual, execFile: vi.fn<typeof actual.execFile>(actual.execFile) };
 });
 
-const io: ProjectIO = { run: createNodeProcess().run, fs: nodeFS, now: Date.now };
+const fake = createFakeGit(createNodeProcess().run);
+const io: ProjectIO = { run: fake.run, fs: nodeFS, now: Date.now };
 
 /** Generous deadline for cases that are not about the deadline: on a loaded machine one git start alone can exceed the 1.5 s default (issue #23). */
 const SLOW_GIT_MS = 15_000;
 
 const dirs: string[] = [];
 const tmp = (): string => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bot2ch-project-')));
+  // native: on Windows tmpdir() may be an 8.3 short name (NAPOCH~1), while git answers the long one.
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'bot2ch-project-')));
   dirs.push(dir);
   return dir;
 };
@@ -32,9 +36,16 @@ const git = (cwd: string, ...args: string[]): void => {
 };
 
 afterEach(() => {
+  fake.reset();
   vi.unstubAllEnvs();
   dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
 });
+
+// git answers its root with '/' on Windows too, and the cwd outside git as it was given: compare both with '/'.
+const readSlashed = async (...args: Parameters<typeof readProject>): ReturnType<typeof readProject> => {
+  const read = await readProject(...args);
+  return read.ok ? { ...read, value: { ...read.value, root: toSlashes(read.value.root) } } : read;
+};
 
 describe('readProject', () => {
   // Each variable aimed so that, if git honoured it, the cwd's repository would read differently.
@@ -62,7 +73,7 @@ describe('readProject', () => {
     git(root, 'remote', 'add', 'origin', 'git@example.com:o/r.git');
     writeFileSync(join(root, '.bot2ch-memory'), '');
     vi.stubEnv(name, elsewhereFor(name, elsewhere));
-    expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: 'example.com/o/r', root, hasMarker: true } });
+    expect(await readSlashed(io, root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: 'example.com/o/r', root: toSlashes(root), hasMarker: true } });
   });
 
   it('reads the root, the key and the marker from a subdirectory', async () => {
@@ -72,7 +83,7 @@ describe('readProject', () => {
     writeFileSync(join(root, '.bot2ch-memory'), '');
     const sub = join(root, 'a', 'b');
     mkdirSync(sub, { recursive: true });
-    expect(await readProject(io, sub, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: 'example.com/o/r', root, hasMarker: true } });
+    expect(await readSlashed(io, sub, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: 'example.com/o/r', root: toSlashes(root), hasMarker: true } });
   });
 
   // The hook runs readProject on every event: on Windows each git must start without a console window.
@@ -93,7 +104,7 @@ describe('readProject', () => {
     writeFileSync(join(root, '.bot2ch-memory'), '');
     git(root, 'add', '.bot2ch-memory');
     git(root, '-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'marker');
-    expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
+    expect(await readSlashed(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
   });
 
   // macOS and Windows clone onto a case-insensitive disk: the committed file answers to .bot2ch-memory there too.
@@ -103,7 +114,7 @@ describe('readProject', () => {
     writeFileSync(join(root, '.Bot2ch-Memory'), '');
     git(root, 'add', '.Bot2ch-Memory');
     git(root, '-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'marker');
-    expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
+    expect(await readSlashed(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
   });
 
   it.each(['GIT_LITERAL_PATHSPECS', 'GIT_GLOB_PATHSPECS', 'GIT_NOGLOB_PATHSPECS', 'GIT_ICASE_PATHSPECS'])('still sees a committed marker when %s=1 is inherited', async (name) => {
@@ -113,7 +124,7 @@ describe('readProject', () => {
     git(root, 'add', '.bot2ch-memory');
     git(root, '-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'marker');
     vi.stubEnv(name, '1');
-    expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
+    expect(await readSlashed(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
   });
 
   it('fails closed on a literal-pathspec setting that reaches git anyway', async () => {
@@ -136,14 +147,14 @@ describe('readProject', () => {
     git(root, 'add', '.Bot2ch-Memory');
     git(root, '-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'marker');
     vi.stubEnv('GIT_LITERAL_PATHSPECS', '1');
-    expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
+    expect(await readSlashed(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
   });
 
   it('opts in only for a file named exactly .bot2ch-memory', async () => {
     const root = tmp();
     git(root, 'init', '-q');
     writeFileSync(join(root, '.BOT2CH-MEMORY'), '');
-    expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
+    expect(await readSlashed(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
   });
 
   it('ignores a marker that is only staged', async () => {
@@ -151,7 +162,7 @@ describe('readProject', () => {
     git(root, 'init', '-q');
     writeFileSync(join(root, '.bot2ch-memory'), '');
     git(root, 'add', '.bot2ch-memory');
-    expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
+    expect(await readSlashed(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
   });
 
   it('fails closed when git cannot read the index', async () => {
@@ -159,7 +170,7 @@ describe('readProject', () => {
     git(root, 'init', '-q');
     writeFileSync(join(root, '.bot2ch-memory'), '');
     writeFileSync(join(root, '.git', 'index'), 'garbage');
-    expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ value: { hasMarker: false } });
+    expect(await readSlashed(io, root, SLOW_GIT_MS)).toMatchObject({ value: { hasMarker: false } });
   });
 
   it('returns an error once the shared deadline has passed', async () => {
@@ -177,20 +188,20 @@ describe('readProject', () => {
     const root = tmp();
     git(root, 'init', '-q');
     git(root, 'remote', 'add', 'origin', 'https://example.com/o/r');
-    expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: 'example.com/o/r', root, hasMarker: false } });
+    expect(await readSlashed(io, root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: 'example.com/o/r', root: toSlashes(root), hasMarker: false } });
   });
 
   it('uses the directory name when there is no origin', async () => {
     const root = tmp();
     git(root, 'init', '-q');
-    const result = await readProject(io, root, SLOW_GIT_MS);
-    expect(result).toEqual({ ok: true, value: { key: root.split('/').pop(), root, hasMarker: false } });
+    const result = await readSlashed(io, root, SLOW_GIT_MS);
+    expect(result).toEqual({ ok: true, value: { key: basename(root), root: toSlashes(root), hasMarker: false } });
   });
 
   it('uses cwd as the root outside a git repository, where a marker does not count', async () => {
     const dir = tmp();
     writeFileSync(join(dir, '.bot2ch-memory'), '');
-    expect(await readProject(io, dir, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: dir.split('/').pop(), root: dir, hasMarker: false } });
+    expect(await readSlashed(io, dir, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: basename(dir), root: toSlashes(dir), hasMarker: false } });
   });
 
   it('ignores a committed marker when git refuses the repository as owned by someone else', async () => {
@@ -203,7 +214,7 @@ describe('readProject', () => {
     vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1');
     vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
     vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
-    expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: root.split('/').pop(), root, hasMarker: false } });
+    expect(await readSlashed(io, root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: basename(root), root: toSlashes(root), hasMarker: false } });
   });
 
   it('returns an error when the cwd does not exist', async () => {
@@ -211,14 +222,8 @@ describe('readProject', () => {
   });
 
   describe('with a git that misbehaves', () => {
-    const REAL_GIT = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-
-    // A git on a PATH of its own: it runs the real one, except for the command a case names.
-    const fakeGit = (cases: string): void => {
-      const bin = tmp();
-      writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$1" in\n${cases}\nesac\nexec ${REAL_GIT} "$@"\n`, { mode: 0o755 });
-      vi.stubEnv('PATH', bin);
-    };
+    // A git that runs the real one, except for the command a case names.
+    const fakeGit = (...cases: readonly GitCase[]): void => fake.use(tmp(), cases);
 
     const repoWithMarker = (): string => {
       const root = tmp();
@@ -230,7 +235,7 @@ describe('readProject', () => {
 
     it('keeps the 1.5 s default deadline: a git that takes 2 s fails by default and passes with a longer deadline', async () => {
       const root = repoWithMarker();
-      fakeGit(`  rev-parse) /bin/sleep 2; exec ${REAL_GIT} "$@" ;;`);
+      fakeGit(onCommand('rev-parse', sleepMS(2000)));
       expect((await readProject(io, root)).ok).toBe(false);
       expect((await readProject(io, root, SLOW_GIT_MS)).ok).toBe(true);
     });
@@ -238,50 +243,50 @@ describe('readProject', () => {
     // execFile's own message does not tell a git killed at the deadline from one that failed.
     it('says a git it stopped at the deadline timed out', async () => {
       const root = repoWithMarker();
-      fakeGit(`  rev-parse) /bin/sleep 2; exec ${REAL_GIT} "$@" ;;`);
+      fakeGit(onCommand('rev-parse', sleepMS(2000)));
       expect(await readProject(io, root, 100)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringMatching(/^timed out: .*git rev-parse/) } });
     });
 
     it('fails when git dies while finding the root', async () => {
       const root = repoWithMarker();
-      fakeGit('  rev-parse) kill -9 $$ ;;');
+      fakeGit(onCommand('rev-parse', FAIL));
       expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringMatching(/^Command failed: .*rev-parse/) } });
     });
 
     it('fails when git dies while reading the origin', async () => {
       const root = repoWithMarker();
-      fakeGit('  remote) kill -9 $$ ;;');
+      fakeGit(onCommand('remote', FAIL));
       expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('remote get-url origin') } });
     });
 
     it('fails when git dies while checking the marker', async () => {
       const root = repoWithMarker();
-      fakeGit('  --icase-pathspecs) kill -9 $$ ;;');
+      fakeGit(onCommand('--icase-pathspecs', FAIL));
       expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('ls-files') } });
     });
 
     it('fails when the marker check overflows the output buffer', async () => {
       const root = repoWithMarker();
-      fakeGit('  --icase-pathspecs) /usr/bin/head -c 2000000 /dev/zero; exit 0 ;;');
+      fakeGit(onCommand('--icase-pathspecs', overflow(2_000_000)));
       expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('maxBuffer') } });
     });
 
     it('reads no origin from a failing command that still prints', async () => {
       const root = repoWithMarker();
-      fakeGit('  remote) echo git@example.com:x/y.git; exit 2 ;;');
-      expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: root.split('/').pop(), root, hasMarker: true } });
+      fakeGit(onCommand('remote', exitWith(2, 'git@example.com:x/y.git\n')));
+      expect(await readSlashed(io, root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: basename(root), root: toSlashes(root), hasMarker: true } });
     });
 
     it('ignores the marker outside git even when ls-files would call it untracked', async () => {
       const root = repoWithMarker();
-      fakeGit('  rev-parse) exit 128 ;;\n  --icase-pathspecs) exit 1 ;;');
-      expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { root, hasMarker: false } });
+      fakeGit(onCommand('rev-parse', exitWith(128)), onCommand('--icase-pathspecs', exitWith(1)));
+      expect(await readSlashed(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { root: toSlashes(root), hasMarker: false } });
     });
 
     it('reads an empty answer as none', async () => {
       const root = repoWithMarker();
-      fakeGit('  rev-parse) exit 0 ;;');
-      expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { root } });
+      fakeGit(onCommand('rev-parse', exitWith(0)));
+      expect(await readSlashed(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { root: toSlashes(root) } });
     });
   });
 });

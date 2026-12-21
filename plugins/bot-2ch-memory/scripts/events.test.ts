@@ -345,7 +345,7 @@ describe('paths on the board', () => {
   });
 
   it('reads a file through a symlinked path against the real root', () => {
-    const real = realpathSync(mkdtempSync(join(tmpdir(), 'bot2ch-place-')));
+    const real = realpathSync.native(mkdtempSync(join(tmpdir(), 'bot2ch-place-')));
     dirs.push(real);
     mkdirSync(join(real, 'repo', 'src'), { recursive: true });
     writeFileSync(join(real, 'repo', 'src', 'a.ts'), '');
@@ -374,7 +374,7 @@ describe('paths on the board', () => {
   });
 
   it('reads a symlinked file by the file it points to', () => {
-    const real = realpathSync(mkdtempSync(join(tmpdir(), 'bot2ch-place-')));
+    const real = realpathSync.native(mkdtempSync(join(tmpdir(), 'bot2ch-place-')));
     dirs.push(real);
     mkdirSync(join(real, 'repo', 'src'), { recursive: true });
     mkdirSync(join(real, 'elsewhere'));

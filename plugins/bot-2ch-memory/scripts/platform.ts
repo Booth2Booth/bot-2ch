@@ -10,8 +10,16 @@ export interface PlatformFS {
   /** Writes the whole file; the parent directory must exist. */
   readonly write: (path: string, data: string | Uint8Array, options?: FileOptions) => Promise<void>;
   readonly append: (path: string, data: string | Uint8Array, options?: FileOptions) => Promise<void>;
-  /** One step: the target is replaced, and a missing source rejects. */
+  /**
+   * One step: the target is replaced, and a missing source rejects. On Windows two renames of one source can both
+   * succeed (the later one moves the file the earlier one took), so a rename is no lock: see createExclusive.
+   */
   readonly rename: (from: string, to: string) => Promise<void>;
+  /**
+   * Creates an empty file only when nothing is at the path. Of concurrent creates of one path, from any process,
+   * exactly one resolves; the others reject EEXIST. A missing parent rejects ENOENT. Without it, the spool claim is rename alone.
+   */
+  readonly createExclusive?: (path: string, options?: FileOptions) => Promise<void>;
   /** Rejects ENOENT when the file is missing. */
   readonly remove: (path: string) => Promise<void>;
   /** A directory and everything in it; a missing one is not an error. */
@@ -42,6 +50,8 @@ export interface HttpReply {
   readonly ok: boolean;
   readonly headers: { readonly get: (name: string) => string | null };
   readonly text: () => Promise<string>;
+  /** fetch's Response has one: an answer dropped unread is cancelled through it. */
+  readonly body?: { readonly cancel: () => Promise<void> } | null;
 }
 
 /** The global fetch is one. */

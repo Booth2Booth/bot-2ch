@@ -83,6 +83,10 @@
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of RESOURCE_UUID / CUSTOM_DOMAIN is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/deployment-values.ts:55:52 '' -> 'Stryker was here!'"
   },
+  "146taa0sjwq": {
+    "reason": "equivalent: without ?. a missing body throws a TypeError inside the same try, which swallows it as it swallows a failed cancel; dropBody answers nothing either way",
+    "where": "plugins/bot-2ch-memory/scripts/http-reply.ts:6:21 ?. -> ."
+  },
   "14m6hxfz1s2": {
     "reason": "equivalent: the replacement holds no separator, so it only lengthens the last segment, which dirName cuts off at the last separator anyway ('/a/b/' and '/a/bStryker was here!' both give '/a'; a bare name stays '.'); it looked killed only while the 5 s gate test was flaky",
     "where": "plugins/bot-2ch-memory/scripts/path.ts:14:42 '' -> 'Stryker was here!'"
@@ -1431,6 +1435,10 @@
     "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:30:114 trip !== null && next !== null -> (trip !== null || next !== null)"
   },
+  "hthvqjq16x": {
+    "reason": "never-default: the Lock is built only by takeLock / breakIfStale in spool.ts (go / skip / failed), never from input; unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/spool.ts:182:14 { const _exhaustive: never = lock; return _exhaustive; } -> {}"
+  },
   "i23t0wloau": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row and the event is built by the service / sweeper, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:104:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -1726,6 +1734,10 @@
   "ugrtllvwa9": {
     "reason": "equivalent: inside pendingDeleteOf's / pendingList's try/catch, the mutant throws where the original does not, and the catch returns the same [] / no-op",
     "where": "apps/web/src/features/push/browser.ts:75:12 Array.isArray(value) -> true"
+  },
+  "uss9rlj0er": {
+    "reason": "equivalent: portalAnswer is async, so the Promise readToolAnswer returns is flattened when driveCall awaits the event; answered() only wraps it, and nothing reads result before that await",
+    "where": "plugins/bot-2ch-memory/scripts/mcp.ts:137:48 await readToolAnswer(response) -> readToolAnswer(response)"
   },
   "uztqmddavy": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
