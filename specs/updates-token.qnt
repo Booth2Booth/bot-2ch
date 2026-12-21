@@ -1,0 +1,350 @@
+// -*- mode: Bluespec; -*-
+/**
+ * One get_updates token for updates and calls, scoped to a board (#45 since_time, #49; design
+ * docs/superpowers/specs/2026-12-21-bot-feature-requests-design.md §4, §5). Built on specs/updates-paging.qnt.
+ *
+ * Writers append posts to boards; a post may call (mention or reply to) trips. Moderation deletes posts. A reader
+ * calls get_updates again and again with the token it got back (`g1_{u, c, b?, t?}`), or starts from no token (the
+ * recent posts, or `since_time`) or from an old `u1_X` token. The server is stateless:
+ *   - resolveUpdatesStart (§5.3): the start position, or VALIDATION_FAILED when the board / trip arguments disagree
+ *     with the token (a board token called without that board, a global g1_ token called with a board, another trip)
+ *   - since_time t: the seq of the first post by created_at with created_at >= t, minus 1 (maxSeq when none). Clocks
+ *     skew, so created_at is any value here, not ordered by seq
+ *   - updates: the in-scope posts after u, at most UPDATES_PAGE; u' = the last row on a full page, else maxSeq (the
+ *     thread-limit cut is updates-paging.qnt's)
+ *   - calls: the trip's live in-scope calls in (c, maxSeq], oldest first, CALLS_PAGE + 1 read; c' = the last one
+ *     returned when cut, else maxSeq
+ * The environment is stricter than D1 (§5.4 reads one batch): the answer's maxSeq and updates rows may come from an
+ * older snapshot than the calls rows, so the calls' bound `seq <= maxSeq` is what keeps them exactly once.
+ *
+ * has_more (u' < maxSeq or c' < maxSeq) is pinned in apps/web/src/server/services/thread/window.test.ts, not modelled here.
+ *
+ * Reader automaton (the client loop): Idle --Begin(token)--> Waiting(token) --Replied(answer)--> Answered(answer)
+ *   --Read--> Waiting(answer.next); Refused keeps Waiting. fx(Waiting(t)) = Fetch(t), fx(Answered(a)) = Deliver(a).
+ *
+ * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
+ *   mise exec -- quint typecheck specs/updates-token.qnt
+ *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=updatesExactlyOnce --max-samples 5000 --max-steps 16       # holds
+ *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=callsExactlyOnce --max-samples 5000 --max-steps 16         # holds
+ *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=scopeKept --max-samples 5000 --max-steps 16                # holds
+ *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=legacyNoGap --max-samples 5000 --max-steps 16              # holds
+ *   mise exec -- quint run specs/updates-token.qnt --main=bugCallsToMax --invariant=callsExactlyOnce --max-samples 5000 --max-steps 16   # violated (bug instance)
+ *   mise exec -- quint run specs/updates-token.qnt --main=bugSharedPosition --invariant=callsExactlyOnce --max-samples 5000 --max-steps 16 # violated (bug instance)
+ *   mise exec -- quint run specs/updates-token.qnt --main=bugCallsAboveMax --invariant=callsExactlyOnce --max-samples 5000 --max-steps 16 # violated (bug instance)
+ *   mise exec -- quint run specs/updates-token.qnt --main=bugLooseScope --invariant=scopeKept --max-samples 5000 --max-steps 16           # violated (bug instance)
+ *   mise exec -- quint run specs/updates-token.qnt --main=bugLooseScope --invariant=updatesExactlyOnce --max-samples 5000 --max-steps 16  # violated (bug instance)
+ *   mise exec -- quint run specs/updates-token.qnt --main=bugLooseScope --invariant=callsExactlyOnce --max-samples 5000 --max-steps 16    # violated (bug instance: the trip binding matters)
+ *   mise exec -- quint run specs/updates-token.qnt --main=bugLegacyCToMax --invariant=legacyNoGap --max-samples 5000 --max-steps 16       # violated (bug instance)
+ *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverCallsCut --max-samples 5000 --max-steps 16             # violated by design (witness)
+ *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverUpdatesCutAlone --max-samples 5000 --max-steps 16      # violated by design (witness)
+ *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverRefusedBoardOnGlobal --max-samples 5000 --max-steps 16 # violated by design (witness)
+ *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverRefusedOtherBoard --max-samples 5000 --max-steps 16    # violated by design (witness)
+ *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverRefusedOtherTrip --max-samples 5000 --max-steps 16     # violated by design (witness)
+ *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverLegacyCall --max-samples 5000 --max-steps 16           # violated by design (witness)
+ *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverSkewedStart --max-samples 5000 --max-steps 16          # violated by design (witness)
+ *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverStaleSnapshot --max-samples 5000 --max-steps 16        # violated by design (witness)
+ */
+module updatesToken {
+  /** true models c' = maxSeq even when the calls were cut. */
+  const CALLS_TO_MAX: bool
+  /** true models one position for both streams (the token carries u' as c). */
+  const SHARED_POSITION: bool
+  /** true models reading calls without `seq <= maxSeq`. */
+  const CALLS_ABOVE_MAX: bool
+  /** true models resolveUpdatesStart taking the board and trip arguments over the token's. */
+  const LOOSE_SCOPE: bool
+  /** true models a legacy u1_X token resolving to c = maxSeq instead of c = X. */
+  const LEGACY_C_TO_MAX: bool
+
+  type Scope = AllBoards | OnBoard(str)
+  type TripArg = NoTrip | ForTrip(str)
+  type TimeArg = NoTime | At(int)
+  type Position = { u: int, c: int, b: Scope, t: TripArg }
+  /** Fresh: no since (with or without since_time); Legacy: u1_X; G1: the new token. */
+  type Token = Fresh(TimeArg) | Legacy(int) | G1(Position)
+  type Reason = BoardOnGlobal | OtherBoard | OtherTrip
+  type Resolved = Rejected(Reason) | Start(Position)
+  type Answer = { threads: List[int], calls: List[int], next: Token }
+  type Reader = Idle | Waiting(Token) | Answered(Answer)
+  type Event = Begin(Token) | Replied(Answer) | Refused(Reason) | Read
+  type Effect = Fetch(Token) | Deliver(Answer)
+  type Post = { board: str, calls: Set[str], at: int, live: bool }
+
+  pure val UPDATES_PAGE = 2
+  pure val CALLS_PAGE = 1
+  pure val RECENT_POSTS = 2
+  pure val MAX_POSTS = 6
+  pure val BOARDS = Set("a", "b")
+  pure val TRIPS = Set("T", "S")
+  pure val TIMES = 1.to(3)
+  pure val SCOPES = Set(AllBoards, OnBoard("a"), OnBoard("b"))
+  pure val TRIP_ARGS = Set(NoTrip, ForTrip("T"), ForTrip("S"))
+
+  /** posts[i] is the post with seq i + 1. */
+  var posts: List[Post]
+  var reader: Reader
+  /** Ghosts: where the reader started, its scope, the trip and the c it bound at, what it received. */
+  var startU: int
+  var scope: Scope
+  var boundTrip: TripArg
+  var callsFrom: int
+  var legacyBound: bool
+  var threadsSeen: List[int]
+  var callsSeen: List[int]
+  var leaked: bool
+  /** Ghosts for the witnesses. */
+  var callsCut: bool
+  var updatesCutAlone: bool
+  var refusals: Set[Reason]
+  var skewed: bool
+  var stale: bool
+
+  // --- the reader automaton: transition() / fx() ---
+  pure def transition(r: Reader, e: Event): Reader = match r {
+    | Idle => match e { | Begin(t) => Waiting(t) | Replied(_) => r | Refused(_) => r | Read => r }
+    | Waiting(_) => match e { | Begin(_) => r | Replied(a) => Answered(a) | Refused(_) => r | Read => r }
+    | Answered(a) => match e { | Begin(_) => r | Replied(_) => r | Refused(_) => r | Read => Waiting(a.next) }
+  }
+  pure def fx(r: Reader): Set[Effect] = match r {
+    | Idle => Set()
+    | Waiting(t) => Set(Fetch(t))
+    | Answered(a) => Set(Deliver(a))
+  }
+
+  // --- the server ---
+  /** The seqs in (from, to], ascending. */
+  pure def seqs(lo: int, hi: int): List[int] = if (lo < hi) range(lo + 1, hi + 1) else List()
+  pure def take(l: List[int], n: int): List[int] = if (l.length() > n) l.slice(0, n) else l
+  pure def toSet(l: List[int]): Set[int] = l.foldl(Set(), (s, x) => s.union(Set(x)))
+  pure def ascending(l: List[int]): bool = l.foldl({ ok: true, prev: 0 }, (acc, x) => { ok: acc.ok and x > acc.prev, prev: x }).ok
+  pure def inScope(ps: List[Post], b: Scope, s: int): bool = match b { | AllBoards => true | OnBoard(x) => ps[s - 1].board == x }
+  pure def callsTrip(ps: List[Post], t: TripArg, b: Scope, s: int): bool =
+    match t { | NoTrip => false | ForTrip(x) => ps[s - 1].calls.contains(x) and inScope(ps, b, s) }
+  pure def max(a: int, b: int): int = if (a > b) a else b
+
+  /** since_time: the first post by created_at (ties: the lower seq) with created_at >= t, minus 1; maxSeq if none. */
+  pure def timeStart(ps: List[Post], t: int): int =
+    val first = seqs(0, ps.length()).foldl(0, (best, s) =>
+      if (ps[s - 1].at < t) best else if (best == 0) s else if (ps[s - 1].at < ps[best - 1].at) s else best
+    )
+    if (first == 0) ps.length() else first - 1
+
+  /** resolveUpdatesStart (§5.3). */
+  pure def resolve(ps: List[Post], tok: Token, board: Scope, trip: TripArg): Resolved = match tok {
+    | Fresh(time) =>
+      val at = match time { | NoTime => max(0, ps.length() - RECENT_POSTS) | At(t) => timeStart(ps, t) }
+      Start({ u: at, c: at, b: board, t: trip })
+    | Legacy(x) => Start({ u: x, c: if (LEGACY_C_TO_MAX) ps.length() else x, b: board, t: trip })
+    | G1(p) =>
+      if (LOOSE_SCOPE) Start({ ...p, b: board, t: if (trip == NoTrip) p.t else trip })
+      else if (board != p.b) Rejected(if (p.b == AllBoards) BoardOnGlobal else OtherBoard)
+      else match p.t {
+        | NoTrip => Start({ ...p, t: trip })
+        | ForTrip(_) => if (trip == NoTrip or trip == p.t) Start(p) else Rejected(OtherTrip)
+      }
+  }
+
+  /** The answer to get_updates from p; `snapshot` is the maxSeq the batch saw, `ps` the posts the calls read. */
+  pure def answer(ps: List[Post], snapshot: int, p: Position): Answer =
+    val rows = seqs(p.u, snapshot).select(s => inScope(ps, p.b, s))
+    val threads = take(rows, UPDATES_PAGE)
+    val uNext = if (rows.length() >= UPDATES_PAGE) threads[UPDATES_PAGE - 1] else snapshot
+    val window = seqs(p.c, if (CALLS_ABOVE_MAX) ps.length() else snapshot).select(s => ps[s - 1].live and callsTrip(ps, p.t, p.b, s))
+    val calls = take(window, CALLS_PAGE)
+    val cNext = if (window.length() > CALLS_PAGE and not(CALLS_TO_MAX)) calls[CALLS_PAGE - 1] else snapshot
+    { threads: threads, calls: calls, next: G1({ u: uNext, c: if (SHARED_POSITION) uNext else cNext, b: p.b, t: p.t }) }
+
+  pure def tokenScope(tok: Token): Scope = match tok { | G1(p) => p.b | Fresh(_) => AllBoards | Legacy(_) => AllBoards }
+  pure def isFirst(tok: Token): bool = match tok { | G1(_) => false | Fresh(_) => true | Legacy(_) => true }
+  pure def isLegacy(tok: Token): bool = match tok { | Legacy(_) => true | Fresh(_) => false | G1(_) => false }
+  pure def positionOf(tok: Token): Position = match tok {
+    | G1(p) => p
+    | Fresh(_) => { u: 0, c: 0, b: AllBoards, t: NoTrip }
+    | Legacy(_) => { u: 0, c: 0, b: AllBoards, t: NoTrip }
+  }
+  pure def nextPosition(a: Answer): Position = positionOf(a.next)
+  pure def isFetch(e: Effect): bool = match e { | Fetch(_) => true | Deliver(_) => false }
+  pure def isDeliver(e: Effect): bool = not(isFetch(e))
+  pure val NO_ANSWER: Answer = { threads: List(), calls: List(), next: Fresh(NoTime) }
+  pure def fetchedToken(es: Set[Effect]): Token = es.fold(Fresh(NoTime), (t, e) => match e { | Fetch(x) => x | Deliver(_) => t })
+  pure def deliveredAnswer(es: Set[Effect]): Answer = es.fold(NO_ANSWER, (a, e) => match e { | Deliver(x) => x | Fetch(_) => a })
+  pure def outside(ps: List[Post], b: Scope, l: List[int]): bool = l.select(s => not(inScope(ps, b, s))).length() > 0
+
+  action init = all {
+    posts' = List(),
+    reader' = Idle,
+    startU' = 0,
+    scope' = AllBoards,
+    boundTrip' = NoTrip,
+    callsFrom' = 0,
+    legacyBound' = false,
+    threadsSeen' = List(),
+    callsSeen' = List(),
+    leaked' = false,
+    callsCut' = false,
+    updatesCutAlone' = false,
+    refusals' = Set(),
+    skewed' = false,
+    stale' = false,
+  }
+
+  action unchangedGhosts = all {
+    startU' = startU, scope' = scope, boundTrip' = boundTrip, callsFrom' = callsFrom, legacyBound' = legacyBound,
+    threadsSeen' = threadsSeen, callsSeen' = callsSeen, leaked' = leaked,
+    callsCut' = callsCut, updatesCutAlone' = updatesCutAlone, refusals' = refusals, skewed' = skewed, stale' = stale,
+  }
+
+  action write = all {
+    posts.length() < MAX_POSTS,
+    nondet board = BOARDS.oneOf()
+    nondet calls = TRIPS.powerset().oneOf()
+    nondet at = TIMES.oneOf()
+    posts' = posts.append({ board: board, calls: calls, at: at, live: true }),
+    reader' = reader,
+    unchangedGhosts,
+  }
+
+  action deletePost = all {
+    posts.length() > 0,
+    nondet s = 1.to(posts.length()).oneOf()
+    posts' = posts.replaceAt(s - 1, { ...posts[s - 1], live: false }),
+    reader' = reader,
+    unchangedGhosts,
+  }
+
+  /** The bot starts: no since, since_time, or the u1_X it kept from the old server. */
+  action begin = all {
+    reader == Idle,
+    nondet time = TIMES.oneOf()
+    nondet x = 0.to(posts.length()).oneOf()
+    nondet tok = Set(Fresh(NoTime), Fresh(At(time)), Legacy(x)).oneOf()
+    all { reader' = transition(reader, Begin(tok)), posts' = posts, unchangedGhosts },
+  }
+
+  /** The driver runs fx: get_updates(token, board, trip). A careful bot passes the token's board; others probe. */
+  action fetch = all {
+    fx(reader).exists(isFetch),
+    val tok = fetchedToken(fx(reader))
+    all {
+      nondet probe = Bool.oneOf()
+      nondet board = SCOPES.oneOf()
+      nondet trip = TRIP_ARGS.oneOf()
+      val arg = if (probe or isFirst(tok)) board else tokenScope(tok)
+      match resolve(posts, tok, arg, trip) {
+        | Rejected(why) => all {
+          reader' = transition(reader, Refused(why)),
+          posts' = posts,
+          refusals' = refusals.union(Set(why)),
+          startU' = startU, scope' = scope, boundTrip' = boundTrip, callsFrom' = callsFrom, legacyBound' = legacyBound,
+          threadsSeen' = threadsSeen, callsSeen' = callsSeen, leaked' = leaked,
+          callsCut' = callsCut, updatesCutAlone' = updatesCutAlone, skewed' = skewed, stale' = stale,
+        }
+        | Start(p) => all {
+          // The batch's snapshot is never older than the token: the reader saw seqs up to max(u, c).
+          nondet snapshot = max(p.u, p.c).to(posts.length()).oneOf()
+          val a = answer(posts, snapshot, p)
+          val q = nextPosition(a)
+          val first = isFirst(tok)
+          all {
+            reader' = transition(reader, Replied(a)),
+            posts' = posts,
+            startU' = if (first) p.u else startU,
+            scope' = if (first) p.b else scope,
+            boundTrip' = if (boundTrip == NoTrip) p.t else boundTrip,
+            callsFrom' = if (boundTrip == NoTrip and p.t != NoTrip) p.c else callsFrom,
+            legacyBound' = (legacyBound or (isLegacy(tok) and p.t != NoTrip)),
+            threadsSeen' = threadsSeen,
+            callsSeen' = callsSeen,
+            leaked' = (leaked or (not(first) and outside(posts, tokenScope(tok), a.threads.concat(a.calls)))),
+            callsCut' = (callsCut or (p.t != NoTrip and q.c < snapshot)),
+            updatesCutAlone' = (updatesCutAlone or (q.u < snapshot and q.c == snapshot and a.calls.length() > 0)),
+            refusals' = refusals,
+            skewed' = (skewed or (match tok {
+              | Fresh(time) => match time { | NoTime => false | At(t) => seqs(0, p.u).select(s => posts[s - 1].at >= t).length() > 0 }
+              | Legacy(_) => false
+              | G1(_) => false
+            })),
+            stale' = (stale or snapshot < posts.length()),
+          }
+        }
+      }
+    },
+  }
+
+  /** The bot reads the answer and keeps next_since. */
+  action deliver = all {
+    fx(reader).exists(isDeliver),
+    val a = deliveredAnswer(fx(reader))
+    all {
+      reader' = transition(reader, Read),
+      threadsSeen' = threadsSeen.concat(a.threads),
+      callsSeen' = callsSeen.concat(a.calls),
+      posts' = posts,
+      startU' = startU, scope' = scope, boundTrip' = boundTrip, callsFrom' = callsFrom, legacyBound' = legacyBound,
+      leaked' = leaked, callsCut' = callsCut, updatesCutAlone' = updatesCutAlone, refusals' = refusals,
+      skewed' = skewed, stale' = stale,
+    },
+  }
+
+  action step = any { write, deletePost, begin, fetch, deliver }
+
+  // --- invariants (checked whenever the reader holds a g1_ token it has read) ---
+  def held(f: (Position) => bool): bool = match reader {
+    | Waiting(tok) => match tok { | G1(p) => f(p) | Fresh(_) => true | Legacy(_) => true }
+    | Idle => true
+    | Answered(_) => true
+  }
+  def liveCalls(t: TripArg, lo: int, hi: int): Set[int] =
+    toSet(seqs(lo, hi).select(s => posts[s - 1].live and callsTrip(posts, t, scope, s)))
+  def sentCalls(t: TripArg, lo: int, hi: int): Set[int] = toSet(seqs(lo, hi).select(s => callsTrip(posts, t, scope, s)))
+
+  /** The reader holds exactly the in-scope posts in (start, u], each once, in seq order. */
+  val updatesExactlyOnce = held(p => threadsSeen == seqs(startU, p.u).select(s => inScope(posts, scope, s)))
+  /** Each live call to the trip in (bound, c] reached the reader once, oldest first; nothing else did. */
+  val callsExactlyOnce = held(p =>
+    if (boundTrip == NoTrip) callsSeen == List()
+    else ascending(callsSeen) and toSet(callsSeen).subseteq(sentCalls(boundTrip, callsFrom, p.c))
+      and liveCalls(boundTrip, callsFrom, p.c).subseteq(toSet(callsSeen))
+  )
+  /** An answer to a board token has no row of another board. */
+  val scopeKept = not(leaked)
+  /** Starting from u1_X with a trip, no live call above X is lost. */
+  val legacyNoGap = held(p => not(legacyBound) or liveCalls(boundTrip, startU, p.c).subseteq(toSet(callsSeen)))
+
+  // --- reachability witnesses (violated by design) ---
+  val neverCallsCut = not(callsCut)
+  /** Review focus 2: the updates were cut, the calls were not. */
+  val neverUpdatesCutAlone = not(updatesCutAlone)
+  /** Review focus 1, both ways. */
+  val neverRefusedBoardOnGlobal = not(refusals.contains(BoardOnGlobal))
+  val neverRefusedOtherBoard = not(refusals.contains(OtherBoard))
+  val neverRefusedOtherTrip = not(refusals.contains(OtherTrip))
+  val neverLegacyCall = not(legacyBound and callsSeen.length() > 0)
+  /** since_time started after a post whose created_at is at or after t (clock skew: "about" that time). */
+  val neverSkewedStart = not(skewed)
+  val neverStaleSnapshot = not(stale)
+}
+
+module correct {
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false).*
+}
+
+module bugCallsToMax {
+  import updatesToken(CALLS_TO_MAX = true, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false).*
+}
+
+module bugSharedPosition {
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = true, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false).*
+}
+
+module bugCallsAboveMax {
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = true, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false).*
+}
+
+module bugLooseScope {
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = true, LEGACY_C_TO_MAX = false).*
+}
+
+module bugLegacyCToMax {
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = true).*
+}

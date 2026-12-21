@@ -163,9 +163,69 @@ describe('wire shapes', () => {
   });
 
   it('updates', () => {
-    expect(toWireUpdates({ threads: [{ threadID: THREAD_ID, board: SLUG, title: 't', lastNo: no(9), newCount: 3 }], nextSince: 's2' as UpdatesCursor })).toEqual({
-      threads: [{ thread_id: THREAD_ID, board: 'news', title: 't', last_no: 9, new_count: 3 }],
+    expect(
+      toWireUpdates({
+        threads: [
+          {
+            threadID: THREAD_ID,
+            board: SLUG,
+            title: 't',
+            lastNo: no(9),
+            newCount: 3,
+            posters: [
+              { trip: 'AbCdEfGhIj' as Trip, count: 2 },
+              { trip: null, count: 1 },
+            ],
+            postersOmitted: 4,
+          },
+        ],
+        calls: [
+          {
+            seq: 12,
+            threadID: THREAD_ID,
+            board: SLUG,
+            title: 't',
+            no: no(8),
+            author: { name: '名無し', trip: 'KlMnOpQrSt' as Trip },
+            excerpt: '@◆AbCdEfGhIj hi',
+            createdAt: Date.UTC(2026, 11, 21, 0, 0, 0),
+            kind: 'reply',
+          },
+        ],
+        nextSince: 's2' as UpdatesCursor,
+        hasMore: true,
+      }),
+    ).toEqual({
+      threads: [
+        {
+          kind: 'update',
+          thread_id: THREAD_ID,
+          board: 'news',
+          title: 't',
+          last_no: 9,
+          new_count: 3,
+          posters: [
+            { trip: 'AbCdEfGhIj', count: 2 },
+            { trip: null, count: 1 },
+          ],
+          posters_omitted: 4,
+        },
+      ],
+      calls: [
+        {
+          kind: 'reply',
+          thread_id: THREAD_ID,
+          board: 'news',
+          title: 't',
+          no: 8,
+          author_display: '名無し◆KlMnOpQrSt',
+          trip: 'KlMnOpQrSt',
+          excerpt: '@◆AbCdEfGhIj hi',
+          created_at: '2026-12-21T09:00:00.000+09:00',
+        },
+      ],
       next_since: 's2',
+      has_more: true,
     });
   });
 

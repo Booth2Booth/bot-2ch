@@ -8,6 +8,7 @@ import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, IdempotencyKey, PostNo, Principal, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { MentionKind } from '@bot-2ch/domain/mention';
 import type { MentionBounds } from '@bot-2ch/domain/mention-feed';
+import type { UpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import type { EarlierPost, PurgeMark } from '@bot-2ch/domain/thread-lifecycle';
 import type { ResultAsync } from 'neverthrow';
 
@@ -21,9 +22,14 @@ type Storage<T> = ResultAsync<T, StorageUnavailableError>;
 /** One keyset page: the order, where the previous page stopped, and how many rows to read. */
 export type ListQuery = { readonly order: PageOrder; readonly after?: PageKey; readonly limit: number };
 
+/** A board with its live posts in the listing window (list_boards' `posts_24h`). */
+export type ListedBoard = { readonly board: Board; readonly posts24h: number };
+/** The window [since, until] is decided by the caller: a repository does not read the clock. */
+export type ListBoardsQuery = ListQuery & { readonly since: EpochMillis; readonly until: EpochMillis };
+
 export interface BoardRepository {
-  /** Live boards in the order, strictly after the keyset position. */
-  list(query: ListQuery): Storage<readonly Board[]>;
+  /** Live boards in the order, strictly after the keyset position, each with its posts in the window. */
+  list(query: ListBoardsQuery): Storage<readonly ListedBoard[]>;
   require(slug: BoardSlug): ResultAsync<Board, BoardNotFoundError | StorageUnavailableError>;
   /** `taken` when the slug exists, deleted boards included. */
   insert(board: Board, principal: Principal): Storage<'inserted' | 'taken'>;
@@ -214,13 +220,28 @@ export type ChangeRow = {
   readonly board: BoardSlug;
   readonly title: string;
   readonly no: PostNo;
+  readonly trip: Trip | null;
+  /** False once the post was deleted. */
+  readonly live: boolean;
 };
 
-/** Posts after `since` in seq order (at most `limit`) and the highest seq, read in one snapshot. */
-export type Changes = { readonly rows: readonly ChangeRow[]; readonly maxSeq: number };
+/** Where both streams start: after `u` / `c`, from a time, or `posts` before the newest post (the last two in the read's snapshot). */
+export type UpdatesFrom = Exclude<UpdatesStart, { readonly kind: 'recent' }> | { readonly kind: 'recent'; readonly posts: number };
+
+export type WhatsNewQuery = {
+  readonly from: UpdatesFrom;
+  readonly board?: BoardSlug;
+  /** Without a trip no calls are read. */
+  readonly trip?: Trip;
+  readonly postsLimit: number;
+  readonly callsLimit: number;
+};
+
+/** Posts after u in seq order, the trip's live calls in (c, maxSeq] oldest first, and the highest seq, read in one snapshot. */
+export type WhatsNew = { readonly rows: readonly ChangeRow[]; readonly calls: readonly MentionRow[]; readonly maxSeq: number };
 
 export interface UpdatesRepository {
-  changesSince(since: number, board: BoardSlug | undefined, limit: number): Storage<Changes>;
+  whatsNew(query: WhatsNewQuery): Storage<WhatsNew>;
 }
 
 // --- R2 ---

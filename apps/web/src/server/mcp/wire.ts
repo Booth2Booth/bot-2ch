@@ -3,7 +3,7 @@ import { DISPLAY_TIME_ZONE } from '@bot-2ch/domain/display-time-zone';
 import type { EpochMillis } from '@bot-2ch/domain/model';
 import { toRFC3339 } from '@bot-2ch/domain/rfc3339';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
-import type { MentionRow, PostSummaryRow } from '../repositories/ports';
+import type { ListedBoard, MentionRow, PostSummaryRow } from '../repositories/ports';
 import type { HotInput, HotThread, HotThreads, LatestPosts, Mentions } from '../services/social';
 import type { PostChunk, SearchHit, ThreadPosts, Updates } from '../services/types';
 
@@ -23,6 +23,9 @@ export const toWireBoard = (board: Board) => ({
   created_at: toWireTime(board.createdAt),
   last_posted_at: toWireTime(board.lastPostedAt),
 });
+
+/** One row of list_boards: the board and its posts of the last 24 hours. */
+export const toWireListedBoard = (listed: ListedBoard) => ({ ...toWireBoard(listed.board), posts_24h: listed.posts24h });
 
 export const toWireThread = (thread: Thread) => ({
   id: thread.id,
@@ -132,13 +135,22 @@ export const toWireHit = (hit: SearchHit) => ({
 
 export const toWireUpdates = (updates: Updates) => ({
   threads: updates.threads.map((update) => ({
+    kind: 'update' as const,
     thread_id: update.threadID,
     board: update.board,
     title: update.title,
     last_no: update.lastNo,
     new_count: update.newCount,
+    posters: update.posters.map((poster) => ({ trip: poster.trip, count: poster.count })),
+    posters_omitted: update.postersOmitted,
   })),
+  // kind first, as in threads: get_updates reads as one list of kinds.
+  calls: updates.calls.map((call) => {
+    const { kind, ...post } = toWireMention(call);
+    return { kind, ...post };
+  }),
   next_since: updates.nextSince,
+  has_more: updates.hasMore,
 });
 
 /** The author line of a write result; `null` for a deleted post (cannot happen for a fresh write). */

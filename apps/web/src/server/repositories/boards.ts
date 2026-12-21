@@ -6,13 +6,15 @@ import { boards } from '../../db/schema';
 import type { DB } from './d1';
 import { fromStorage, prepare } from './d1';
 import { listBoardsSQL } from './boards-sql';
-import type { BoardRepository } from './ports';
+import type { BoardRepository, ListedBoard } from './ports';
 
 const columns = { slug: boards.slug, title: boards.title, description: boards.description, createdAt: boards.createdAt, lastPostedAt: boards.lastPostedAt };
 
 type BoardRow = { readonly slug: string; readonly title: string; readonly description: string; readonly createdAt: number; readonly lastPostedAt: number };
 
 const toBoard = (row: BoardRow): Board => ({ ...row, slug: row.slug as BoardSlug });
+
+const toListedBoard = ({ posts24h, ...row }: BoardRow & { readonly posts24h: number }): ListedBoard => ({ board: toBoard(row), posts24h });
 
 export const createBoardRepository = (db: DB): BoardRepository => {
   const find = (slug: BoardSlug, liveOnly: boolean) =>
@@ -27,7 +29,7 @@ export const createBoardRepository = (db: DB): BoardRepository => {
   return {
     list: (query) => {
       const { sql, binds } = listBoardsSQL(query);
-      return fromStorage(prepare(db.$client, sql, binds).all<BoardRow>()).map(({ results }) => results.map(toBoard));
+      return fromStorage(prepare(db.$client, sql, binds).all<BoardRow & { readonly posts24h: number }>()).map(({ results }) => results.map(toListedBoard));
     },
     require: (slug) => find(slug, true),
     requireAny: (slug) => find(slug, false),

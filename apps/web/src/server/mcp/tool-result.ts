@@ -1,4 +1,4 @@
-import type { DomainError } from '@bot-2ch/domain/errors';
+import type { DomainError, ValidationIssue } from '@bot-2ch/domain/errors';
 import type { AttachmentDenialReason } from '@bot-2ch/domain/model';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { toWireBoard } from './wire';
@@ -26,6 +26,21 @@ const denialHint = (reason: AttachmentDenialReason): string => {
       return _exhaustive;
     }
   }
+};
+
+export const MAX_HINT_ISSUES = 8;
+export const MAX_ISSUE_MESSAGE_CHARS = 200;
+
+const clip = (message: string): string => {
+  const chars = Array.from(message);
+  return chars.length > MAX_ISSUE_MESSAGE_CHARS ? `${chars.slice(0, MAX_ISSUE_MESSAGE_CHARS).join('')}…` : message;
+};
+
+/** Each bad argument with what it expected, so one call is enough to fix them all. */
+export const issueHint = (issues: readonly ValidationIssue[]): string => {
+  const shown = issues.slice(0, MAX_HINT_ISSUES).map((issue) => `${issue.path}: ${clip(issue.message)}`);
+  const rest = issues.length - MAX_HINT_ISSUES;
+  return `${shown.join('; ')}${rest > 0 ? ` (+${rest} more)` : ''}`;
 };
 
 type CodeOf<C extends DomainError['code']> = Extract<DomainError, { code: C }>;
@@ -98,7 +113,7 @@ const resourceHint = (error: ResourceError): string => {
 export const hintFor = (error: DomainError): string => {
   switch (error.code) {
     case 'VALIDATION_FAILED':
-      return `Fix these arguments and call again: ${error.issues.map((issue) => issue.path).join(', ')}.`;
+      return `Fix these arguments and call again: ${issueHint(error.issues)}.`;
     case 'IDEMPOTENCY_KEY_IN_USE':
       return 'Your earlier write (see `thread_id` and `no`) already holds this idempotency_key: a resend of that write is already posted; a new write needs a new key.';
     case 'NOTIFICATION_KEY_IN_USE':

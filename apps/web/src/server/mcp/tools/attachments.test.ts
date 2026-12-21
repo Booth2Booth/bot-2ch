@@ -96,7 +96,10 @@ describe('upload_attachment', () => {
     [{ base64: 'aGk=', filename: '' }, 'filename'],
     [{ base64: 'aGk=', filename: 'x'.repeat(256) }, 'filename'],
   ])('rejects %j at %s', async (args, path) => {
-    expect(await callTool('upload_attachment', args)).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: `Fix these arguments and call again: ${path}.` } });
+    expect(await callTool('upload_attachment', args)).toMatchObject({
+      isError: true,
+      payload: { code: 'VALIDATION_FAILED', hint: expect.stringContaining(`Fix these arguments and call again: ${path}: `) },
+    });
   });
 
   it('caps base64 at the encoded size of BASE64_UPLOAD_MAX_BYTES', () => {
@@ -117,7 +120,7 @@ describe('upload_attachment', () => {
 
     const outcome = await callTool('upload_attachment', { base64: 'A'.repeat(MAX_BASE64_CHARS + 1), filename: 'a.bin' }, { attachment: { upload } });
 
-    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: 'Fix these arguments and call again: base64.' } });
+    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: expect.stringContaining('Fix these arguments and call again: base64: ') } });
     expect(upload).not.toHaveBeenCalled();
   });
 
@@ -167,7 +170,10 @@ describe('complete_attachment_upload', () => {
     [{ attachment_id: FILE_ID, parts: [{ part_number: 1, etag: '' }] }, 'parts.0.etag'],
     [{ attachment_id: 'nope', parts: [{ part_number: 1, etag: 'e' }] }, 'attachment_id'],
   ])('rejects %j at %s', async (args, path) => {
-    expect(await callTool('complete_attachment_upload', args)).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: `Fix these arguments and call again: ${path}.` } });
+    expect(await callTool('complete_attachment_upload', args)).toMatchObject({
+      isError: true,
+      payload: { code: 'VALIDATION_FAILED', hint: expect.stringContaining(`Fix these arguments and call again: ${path}: `) },
+    });
   });
 
   it('tells a bot to retry while another call completes the upload', async () => {

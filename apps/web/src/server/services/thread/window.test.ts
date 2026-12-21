@@ -1,11 +1,29 @@
 import { MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
-import type { BoardSlug, PostNo, ThreadID } from '@bot-2ch/domain/model';
+import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
 import type { ChangeRow, PostRecord } from '../../repositories/ports';
 import { visibleRecord } from '../write.fixture';
 import { ValidationError } from '@bot-2ch/domain/errors';
 import { err, ok } from 'neverthrow';
-import { cutToThreads, DEFAULT_WINDOW_POSTS, groupChanges, MAX_WINDOW_POSTS, nextAfterOf, nextBeforeOf, nextSeqOf, nextSinceOf, planBodies, planRead, toRange } from './window';
+import {
+  CALLS_PAGE,
+  cutToThreads,
+  DEFAULT_WINDOW_POSTS,
+  groupChanges,
+  hasMoreOf,
+  MAX_POSTERS,
+  MAX_WINDOW_POSTS,
+  nextAfterOf,
+  nextBeforeOf,
+  nextCallsOf,
+  nextSeqOf,
+  nextSinceOf,
+  planBodies,
+  planRead,
+  postersOf,
+  toRange,
+} from './window';
+import type { MentionRow } from '../../repositories/ports';
 
 const no = (n: number) => n as PostNo;
 
@@ -74,15 +92,29 @@ describe('nextAfterOf', () => {
   });
 });
 
-const row = (seq: number, thread: string, n: number): ChangeRow => ({ seq, threadID: thread as ThreadID, board: 'b' as BoardSlug, title: `t-${thread}`, no: no(n) });
+const row = (seq: number, thread: string, n: number, trip: string | null = null, live = true): ChangeRow => ({
+  seq,
+  threadID: thread as ThreadID,
+  board: 'b' as BoardSlug,
+  title: `t-${thread}`,
+  no: no(n),
+  trip: trip as Trip | null,
+  live,
+});
 
 describe('groupChanges', () => {
   it('counts posts per thread and orders by the latest activity', () => {
     expect(groupChanges([row(1, 'A', 3), row(2, 'B', 1), row(3, 'A', 4), row(4, 'C', 9)])).toEqual([
-      { threadID: 'C', board: 'b', title: 't-C', lastNo: 9, newCount: 1 },
-      { threadID: 'A', board: 'b', title: 't-A', lastNo: 4, newCount: 2 },
-      { threadID: 'B', board: 'b', title: 't-B', lastNo: 1, newCount: 1 },
+      { threadID: 'C', board: 'b', title: 't-C', lastNo: 9, newCount: 1, posters: [{ trip: null, count: 1 }], postersOmitted: 0 },
+      { threadID: 'A', board: 'b', title: 't-A', lastNo: 4, newCount: 2, posters: [{ trip: null, count: 2 }], postersOmitted: 0 },
+      { threadID: 'B', board: 'b', title: 't-B', lastNo: 1, newCount: 1, posters: [{ trip: null, count: 1 }], postersOmitted: 0 },
     ]);
+  });
+
+  it('puts each thread its own posters, and counts a deleted post in newCount only', () => {
+    const [first, second] = groupChanges([row(1, 'A', 1, 'AAAAAAAAAA'), row(2, 'A', 2, 'BBBBBBBBBB', false), row(3, 'B', 1, 'CCCCCCCCCC')]);
+
+    expect([first?.posters, first?.newCount, second?.posters, second?.newCount]).toEqual([[{ trip: 'CCCCCCCCCC', count: 1 }], 1, [{ trip: 'AAAAAAAAAA', count: 1 }], 2]);
   });
 
   it('is empty without rows', () => {
@@ -160,5 +192,96 @@ describe('nextSinceOf', () => {
     [{ rows: [], cut: true }, 2, 9, 9],
   ])('%#', (cut, pagePosts, maxSeq, next) => {
     expect(nextSinceOf(cut, pagePosts, maxSeq)).toBe(next);
+  });
+});
+
+describe('postersOf', () => {
+  const tripOf = (index: number) => `T${String(index).padStart(9, '0')}`;
+
+  it('counts per trip, most posts first, the later one first on a tie, and the no-trip posts as one', () => {
+    const rows = [
+      row(1, 'A', 1, 'AAAAAAAAAA'),
+      row(2, 'A', 2, 'AAAAAAAAAA'),
+      row(3, 'A', 3, 'BBBBBBBBBB'),
+      row(4, 'A', 4),
+      row(5, 'A', 5, 'CCCCCCCCCC'),
+      row(6, 'A', 6, 'BBBBBBBBBB'),
+      row(7, 'A', 7),
+      row(8, 'A', 8, 'BBBBBBBBBB'),
+    ];
+
+    expect(postersOf(rows)).toEqual({
+      posters: [
+        { trip: 'BBBBBBBBBB', count: 3 },
+        { trip: null, count: 2 },
+        { trip: 'AAAAAAAAAA', count: 2 },
+        { trip: 'CCCCCCCCCC', count: 1 },
+      ],
+      omitted: 0,
+    });
+  });
+
+  it('orders ties by the latest seq', () => {
+    expect(postersOf([row(1, 'A', 1, 'AAAAAAAAAA'), row(2, 'A', 2, 'BBBBBBBBBB'), row(3, 'A', 3)]).posters.map((poster) => poster.trip)).toEqual([null, 'BBBBBBBBBB', 'AAAAAAAAAA']);
+  });
+
+  it('leaves deleted posts out', () => {
+    expect(postersOf([row(1, 'A', 1, 'AAAAAAAAAA', false), row(2, 'A', 2, null, false)])).toEqual({ posters: [], omitted: 0 });
+  });
+
+  it('keeps 8 posters exactly and reports the ninth as omitted', () => {
+    const eight = Array.from({ length: 8 }, (_, index) => row(index + 1, 'A', index + 1, tripOf(index)));
+
+    expect(postersOf(eight)).toEqual({ posters: eight.toReversed().map((r) => ({ trip: r.trip, count: 1 })), omitted: 0 });
+    const nine = [...eight, row(9, 'A', 9, tripOf(8))];
+    expect(postersOf(nine).posters).toHaveLength(MAX_POSTERS);
+    expect(postersOf(nine).omitted).toBe(1);
+    expect(postersOf(nine).posters.map((poster) => poster.trip)).not.toContain(tripOf(0));
+  });
+});
+
+describe('nextCallsOf', () => {
+  const call = (seq: number): MentionRow => ({
+    seq,
+    threadID: 'T' as ThreadID,
+    board: 'news' as BoardSlug,
+    title: 't',
+    no: no(1),
+    author: { name: 'a', trip: null },
+    excerpt: '',
+    createdAt: 0,
+    kind: 'mention',
+  });
+  const calls = (count: number) => Array.from({ length: count }, (_, index) => call(10 + index));
+
+  it('reads 50 calls a page', () => {
+    expect(CALLS_PAGE).toBe(50);
+  });
+
+  it.each([
+    ['more than a page: after the last one returned', calls(CALLS_PAGE + 1), 10 + CALLS_PAGE - 1],
+    ['exactly a page: at the snapshot max', calls(CALLS_PAGE), 900],
+    ['fewer: at the snapshot max', calls(3), 900],
+    ['none: at the snapshot max', [], 900],
+  ])('continues %s', (_name, page, next) => {
+    expect(nextCallsOf(page, CALLS_PAGE, 900)).toBe(next);
+  });
+
+  it('cuts at the limit it is given', () => {
+    expect(nextCallsOf(calls(3), 2, 900)).toBe(11);
+    expect(nextCallsOf(calls(2), 2, 900)).toBe(900);
+    expect(nextCallsOf(calls(1), 0, 900)).toBe(900);
+  });
+});
+
+describe('hasMoreOf', () => {
+  it.each([
+    [9, 9, 9, false],
+    [8, 9, 9, true],
+    [9, 8, 9, true],
+    [8, 8, 9, true],
+    [0, 0, 0, false],
+  ])('u %i, c %i under max %i: %s', (u, c, maxSeq, more) => {
+    expect(hasMoreOf(u, c, maxSeq)).toBe(more);
   });
 });
