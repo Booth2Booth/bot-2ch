@@ -47,6 +47,23 @@ export const exitProbe = (dir: string): { readonly env: Env; readonly exits: () 
   return { env: { NODE_OPTIONS: `--import "${pathToFileURL(probe).href}"` }, exits: () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').length - 1 : 0) };
 };
 
+/** NODE_OPTIONS that start a child with a timer that never ends, as a handle a run left open would. */
+export const lingerProbe = (dir: string): Env => {
+  const probe = join(dir, 'linger-probe.mjs');
+  writeFileSync(probe, 'setInterval(() => undefined, 60_000);\n');
+  return { NODE_OPTIONS: `--import "${pathToFileURL(probe).href}"` };
+};
+
+/** A run whose reader closes the pipe at once, as a host that stopped reading does: the child's write meets EPIPE. */
+export const runHookUnread = (stdin: string, env: Env): Promise<number | null> =>
+  new Promise((resolve) => {
+    const child = spawn(process.execPath, [HOOK_PATH], { env, stdio: ['pipe', 'pipe', 'ignore'] });
+    child.stdout.destroy();
+    child.stdin.on('error', ignore);
+    child.on('close', (code) => resolve(code));
+    child.stdin.end(stdin);
+  });
+
 export const tempDir = (prefix: string): string => mkdtempSync(join(realpathSync.native(tmpdir()), prefix));
 
 const git = (cwd: string, args: readonly string[]): void => {

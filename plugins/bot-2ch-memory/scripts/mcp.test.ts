@@ -10,7 +10,9 @@ import type { MemoryConfig } from './config.ts';
 import { createDirectClient, createMCPClient, createPortalClient, isKeyInUse, isValidIdempotencyKey, postedTrip, type MCPClient, type ToolError } from './mcp.ts';
 import { FAKE_ENDPOINTS, FAKE_ISSUER, FAKE_PORTAL_URL, type IssuedTokens } from './oauth.fixture.ts';
 import { authFileOf, EXPIRY_MARGIN_MS, loadPortalAuth, savePortalAuth, type PortalAuth } from './oauth-store.ts';
+import { settlingFetch } from './http-reply.fixture.ts';
 import { createFakePortal, delay, type FakePortal } from './portal-mcp.fixture.ts';
+import { ok as okResult } from './result.ts';
 import { createFileSessionStore, type SessionStore } from './portal-session.ts';
 import { isRecord } from './values.ts';
 
@@ -38,6 +40,24 @@ const respondWith = (response: Response | (() => Promise<Response>)) => {
 };
 const jsonRPC = (result: object, status = 200): Response => new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result }), { status, headers: { 'content-type': 'application/json' } });
 const textResult = (value: unknown, isError = false): object => ({ isError, content: [{ type: 'text', text: JSON.stringify(value) }] });
+
+// An answer dropped unread is cancelled, so no half-read socket outlives the hook's run (#59).
+describe('answers the clients drop', () => {
+  it.each([401, 403, 302, 500])('reads or cancels a direct answer of %i', async (status) => {
+    const answers = settlingFetch(status);
+    await createDirectClient(BOARD, answers.fetchFn, 1000).call('post', {});
+    expect({ answers: answers.answers(), unsettled: answers.unsettled() }).toEqual({ answers: 1, unsettled: 0 });
+  });
+
+  it.each([401, 403, 302, 404, 500])('reads or cancels every Portal answer of %i', async (status) => {
+    const answers = settlingFetch(status);
+    const tokens: TokenSource = { current: async () => okResult({ token: 't', refreshed: false }), renew: async () => okResult('t2'), clientID: async () => 'client-1' };
+    const sessions: SessionStore = { load: async () => 'sess-1', save: async () => undefined, clear: async () => undefined };
+    await createPortalClient({ portalURL: FAKE_PORTAL_URL, toolPrefix: 'bot2ch_', tokens, sessions, fetchFn: answers.fetchFn, timeoutMS: 1000 }).call('post', {});
+    expect(answers.answers()).toBeGreaterThan(0);
+    expect(answers.unsettled()).toBe(0);
+  });
+});
 
 describe('createDirectClient', () => {
   it('posts a tools/call to /mcp without credentials', async () => {

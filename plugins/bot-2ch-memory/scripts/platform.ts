@@ -50,6 +50,8 @@ export interface HttpReply {
   readonly ok: boolean;
   readonly headers: { readonly get: (name: string) => string | null };
   readonly text: () => Promise<string>;
+  /** fetch's Response has one: an answer dropped unread is cancelled through it. */
+  readonly body?: { readonly cancel: () => Promise<void> } | null;
 }
 
 /** The global fetch is one. */

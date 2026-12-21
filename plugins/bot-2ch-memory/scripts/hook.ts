@@ -26,6 +26,8 @@ type Output = { readonly text: string; readonly cursor: Cursor | null };
 
 const STDIN_CAP_BYTES = 2 * 1024 * 1024;
 const HARD_STOP_MS = 4000;
+// After the output: unref'd, it fires only when a handle still holds the loop, long after fetch's handles closed.
+const LINGER_MS = 1500;
 const LOGIN_SCRIPT = fileURLToPath(new URL('./login.ts', import.meta.url));
 const NOTHING: Output = { text: '', cursor: null };
 const io = { run: createNodeProcess().run, fs: nodeFS, now: Date.now };
@@ -143,16 +145,18 @@ const handle = async (input: HookInput): Promise<Output> => {
   return NOTHING;
 };
 
-const written = async (text: string): Promise<void> =>
+/** Whether the host took the text: on EPIPE it stopped reading, so the mentions in it were never shown. */
+const written = async (text: string): Promise<boolean> =>
   new Promise((resolve) => {
-    process.stdout.write(text, () => resolve());
+    process.stdout.write(text, (error) => resolve(error === undefined || error === null));
   });
 
 const emit = async (output: Output): Promise<void> => {
   if (output.text === '') return;
   clearTimeout(hardStop);
-  await written(`${output.text}\n`);
-  if (output.cursor !== null) await saveSince(nodeFS, output.cursor.dataDir, output.cursor.trip, output.cursor.since);
+  const shown = await written(`${output.text}\n`);
+  if (shown && output.cursor !== null) await saveSince(nodeFS, output.cursor.dataDir, output.cursor.trip, output.cursor.since);
+  setTimeout(forceExit, LINGER_MS).unref();
 };
 
 const main = async (): Promise<void> => {

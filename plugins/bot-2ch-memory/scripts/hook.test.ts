@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { baseEnv, exitProbe, makeRepo, REPO_KEY, runHook, tempDir } from './hook.fixture.ts';
+import { baseEnv, exitProbe, lingerProbe, makeRepo, REPO_KEY, runHook, tempDir } from './hook.fixture.ts';
 import { notRecordedNotice } from './recall.ts';
 
 // Nothing listens here: a hook that reached the network would fail, not hang.
@@ -48,6 +48,16 @@ describe('hook.ts stops on its own', () => {
     const disabled: Readonly<Record<string, string>> = label === 'is disabled' ? { BOT2CH_MEMORY_DISABLED: '1' } : {};
     expect(await runHook(input(), { ...env(disabled), ...probe.env })).toEqual({ code: 0, stdout });
     expect(probe.exits()).toBe(0);
+  });
+
+  // The hard stop is cleared once output starts; a handle left open after it must still not keep the hook alive.
+  it('exits 0 soon after it printed even when a handle stays open', async () => {
+    const startedEmpty = Date.now();
+    await runHook('', env());
+    const startUp = Date.now() - startedEmpty;
+    const started = Date.now();
+    expect(await runHook(sessionStart(), { ...env(), ...lingerProbe(dirs.home) })).toEqual({ code: 0, stdout: `${notRecordedNotice(REPO_KEY)}\n` });
+    expect(Date.now() - started).toBeLessThan(startUp + 1500 + 1500);
   });
 
   it('exits 0 within the 4 s bound when stdin never closes', async () => {
