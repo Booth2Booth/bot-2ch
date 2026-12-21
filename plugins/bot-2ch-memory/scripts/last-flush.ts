@@ -67,7 +67,8 @@ const errorOf = (error: ToolError | null): string => {
     case 'tool':
       return `tool ${error.code}`;
     case 'unauthorized':
-      return error.reason;
+      // No credential reaches a board straight behind Access: what is missing is the Portal login.
+      return error.reason === 'accessBlocked' ? 'notLoggedIn' : error.reason;
     case 'network':
     case 'protocol':
       return error.kind;
