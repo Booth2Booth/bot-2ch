@@ -312,6 +312,12 @@ describe('createModMemory, the spool', () => {
     expect([spoolText().includes('wire the mod'), spoolText().includes('and test it')]).toEqual([true, true]);
   });
 
+  it('has every file of a patch that edits several on disk by the time toolCall resolves', async () => {
+    const { memory, spoolText } = setUp();
+    await memory.toolCall({ tool: 'apply_patch', input: '*** Update File: src/a.ts\n*** Update File: src/b.ts\n*** Add File: src/c.ts\n' });
+    expect([spoolText().includes('src/a.ts'), spoolText().includes('src/b.ts'), spoolText().includes('src/c.ts')]).toEqual([true, true, true]);
+  });
+
   it('has the answer, the checkout and the model on disk by the time turnComplete resolves, before the flush', async () => {
     const { memory, spoolText } = setUp();
     await memory.promptSubmit({ text: 'wire the mod' });
