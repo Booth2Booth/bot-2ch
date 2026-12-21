@@ -219,6 +219,18 @@ describe('createApp routing', () => {
     expect(verifyAccessToken).toHaveBeenCalledOnce();
     expect(print).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^GET \/news -> 200 \d+ms$/));
   });
+
+  it.each(['/s/AAAA', '/s/AAAA/api/thread', '/s/AAAA/files/f1'])('never prints the share token of %s', async (path) => {
+    const print = vi.fn<(line: string) => void>();
+    const verifyAccessToken = vi.fn<VerifyAccessToken>(() => okAsync({ email: 'bot@example.com' }));
+    const app = createApp(() => fakeServices(), { verifyAccessToken, print, renderPage: () => new Response('page') });
+
+    await app.request(path, { headers: { 'cf-access-jwt-assertion': 'tok' } }, fakeEnv(), fakeExecutionContext());
+
+    expect(print).toHaveBeenCalledOnce();
+    expect(print.mock.calls[0]?.[0]).toMatch(/^GET \/s\/\*\*\*/);
+    expect(print.mock.calls[0]?.[0]).not.toContain('AAAA');
+  });
 });
 
 describe('defaultAppDeps', () => {
