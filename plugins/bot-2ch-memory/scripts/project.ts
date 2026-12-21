@@ -36,8 +36,18 @@ const HOOK_MARGIN_MS = 500;
 /** The git deadline cut to the time the hook has left; at or below 0 there is no time for git. */
 export const gitBudgetOf = (env: Readonly<Record<string, string | undefined>>, msLeft: number): number => Math.min(gitTimeoutOf(env), msLeft - HOOK_MARGIN_MS);
 
-// An agent launched from a git hook inherits these; git must read the cwd's repository, not the hook's.
-const REPOSITORY_ENV: ReadonlySet<string> = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY']);
+// An agent launched from a git hook inherits these; git must read the cwd's repository, not the hook's, and read the marker's pathspec as written.
+const REPOSITORY_ENV: ReadonlySet<string> = new Set([
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_COMMON_DIR',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_LITERAL_PATHSPECS',
+  'GIT_GLOB_PATHSPECS',
+  'GIT_NOGLOB_PATHSPECS',
+  'GIT_ICASE_PATHSPECS',
+]);
 
 // Every call shares the one deadline, so the calls together never outlast it.
 export const makeRunGit =
@@ -61,8 +71,9 @@ const hasMarkerFile = async (fs: PlatformFS, root: string): Promise<boolean> => 
 };
 
 // Only exit 1 means "not tracked"; any other failure must not opt the user in. A tracked file in any case is repository content, not the opt-in.
+// --icase-pathspecs, not :(icase) magic: a literal-pathspec setting that slipped through then makes git exit 128 instead of missing the file.
 const isUntracked = async (runGit: RunGit, root: string): Promise<Result<boolean, ProjectError>> => {
-  const args = ['ls-files', '--error-unmatch', '--', `:(icase)${MARKER}`];
+  const args = ['--icase-pathspecs', 'ls-files', '--error-unmatch', '--', MARKER];
   const outcome = await runGit(root, args);
   return outcome.ok ? ok(outcome.value.exitCode === 1) : err(gitError(args, outcome.error));
 };

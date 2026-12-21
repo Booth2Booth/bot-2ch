@@ -106,6 +106,39 @@ describe('readProject', () => {
     expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
   });
 
+  it.each(['GIT_LITERAL_PATHSPECS', 'GIT_GLOB_PATHSPECS', 'GIT_NOGLOB_PATHSPECS', 'GIT_ICASE_PATHSPECS'])('still sees a committed marker when %s=1 is inherited', async (name) => {
+    const root = tmp();
+    git(root, 'init', '-q');
+    writeFileSync(join(root, '.bot2ch-memory'), '');
+    git(root, 'add', '.bot2ch-memory');
+    git(root, '-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'marker');
+    vi.stubEnv(name, '1');
+    expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
+  });
+
+  it('fails closed on a literal-pathspec setting that reaches git anyway', async () => {
+    const root = tmp();
+    git(root, 'init', '-q');
+    writeFileSync(join(root, '.bot2ch-memory'), '');
+    git(root, 'add', '.bot2ch-memory');
+    git(root, '-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'marker');
+    vi.stubEnv('GIT_LITERAL_PATHSPECS', '1');
+    // Under a git hook the runner inherits GIT_DIR too; only the pathspec setting may leak here.
+    ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY'].forEach((name) => vi.stubEnv(name, undefined));
+    const leaky: ProjectIO = { ...io, run: async (argv, init) => io.run(argv, { cwd: init.cwd, timeoutMS: init.timeoutMS }) };
+    expect(await readProject(leaky, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
+  });
+
+  it('still sees a marker committed in another case when GIT_LITERAL_PATHSPECS=1 is inherited', async () => {
+    const root = tmp();
+    git(root, 'init', '-q');
+    writeFileSync(join(root, '.Bot2ch-Memory'), '');
+    git(root, 'add', '.Bot2ch-Memory');
+    git(root, '-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'marker');
+    vi.stubEnv('GIT_LITERAL_PATHSPECS', '1');
+    expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
+  });
+
   it('opts in only for a file named exactly .bot2ch-memory', async () => {
     const root = tmp();
     git(root, 'init', '-q');
@@ -223,13 +256,13 @@ describe('readProject', () => {
 
     it('fails when git dies while checking the marker', async () => {
       const root = repoWithMarker();
-      fakeGit('  ls-files) kill -9 $$ ;;');
+      fakeGit('  --icase-pathspecs) kill -9 $$ ;;');
       expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('ls-files') } });
     });
 
     it('fails when the marker check overflows the output buffer', async () => {
       const root = repoWithMarker();
-      fakeGit('  ls-files) /usr/bin/head -c 2000000 /dev/zero; exit 0 ;;');
+      fakeGit('  --icase-pathspecs) /usr/bin/head -c 2000000 /dev/zero; exit 0 ;;');
       expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('maxBuffer') } });
     });
 
@@ -241,7 +274,7 @@ describe('readProject', () => {
 
     it('ignores the marker outside git even when ls-files would call it untracked', async () => {
       const root = repoWithMarker();
-      fakeGit('  rev-parse) exit 128 ;;\n  ls-files) exit 1 ;;');
+      fakeGit('  rev-parse) exit 128 ;;\n  --icase-pathspecs) exit 1 ;;');
       expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { root, hasMarker: false } });
     });
 

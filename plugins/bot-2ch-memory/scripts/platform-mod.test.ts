@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createModPlatform, MAX_RANGED_BYTES, MAX_READ_BYTES, modDataDir, MOD_ENV_NAMES, type ModHost } from './platform-mod.ts';
+import { makeRunGit } from './project.ts';
 import { err, ok } from './result.ts';
 
 type File = { readonly text: string; readonly mtimeMs: number };
@@ -448,6 +449,17 @@ describe('createModPlatform process', () => {
     expect(seen).toEqual([]);
   });
 
+  it.each(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_LITERAL_PATHSPECS', 'GIT_GLOB_PATHSPECS', 'GIT_NOGLOB_PATHSPECS', 'GIT_ICASE_PATHSPECS'])(
+    'starts no git of the gate while the host sets %s',
+    async (name) => {
+      const { host, calls } = fakeHost({}, { [name]: '1' });
+      const platform = await createModPlatform(host);
+      const runGit = makeRunGit({ run: platform.process.run, now: platform.clock.now }, Date.now() + 1500);
+      expect(await runGit('/r', ['ls-files'])).toEqual(err({ kind: 'failed', message: `${name} is set and a mod cannot drop it from git` }));
+      expect(calls.filter((call) => call.startsWith('run '))).toEqual([]);
+    },
+  );
+
   it('refuses to run when it cannot read a name it must drop', async () => {
     const { host } = fakeHost();
     const { process } = await createModPlatform(host);
@@ -500,7 +512,11 @@ describe('createModPlatform env, home and clock', () => {
         'BOT2CH_URL',
         'GIT_COMMON_DIR',
         'GIT_DIR',
+        'GIT_GLOB_PATHSPECS',
+        'GIT_ICASE_PATHSPECS',
         'GIT_INDEX_FILE',
+        'GIT_LITERAL_PATHSPECS',
+        'GIT_NOGLOB_PATHSPECS',
         'GIT_OBJECT_DIRECTORY',
         'GIT_WORK_TREE',
         'HOME',

@@ -160,7 +160,7 @@ describe('modGate', () => {
     placeMarker();
     const { host, platform, runs } = setUp({ env: { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '700' } });
     await modGate(host, platform, URL_OPTIONS);
-    expect(runs.map((run) => [run.argv, run.init.cwd, run.init.timeoutMS])).toEqual([[['git', 'ls-files', '--error-unmatch', '--', ':(icase).bot2ch-memory'], dirs.root, 700]]);
+    expect(runs.map((run) => [run.argv, run.init.cwd, run.init.timeoutMS])).toEqual([[['git', '--icase-pathspecs', 'ls-files', '--error-unmatch', '--', '.bot2ch-memory'], dirs.root, 700]]);
   });
 
   it('gives git the caller deadline when the env sets none', async () => {
@@ -204,7 +204,7 @@ describe('modGate', () => {
   it('does not know when git cannot run, so a flush leaves the spool alone', async () => {
     placeMarker();
     const { host, platform } = setUp({ git: err({ kind: 'timeout' }) });
-    expect(await modGate(host, platform, URL_OPTIONS)).toEqual({ kind: 'unknown', reason: 'timed out: git ls-files --error-unmatch -- :(icase).bot2ch-memory' });
+    expect(await modGate(host, platform, URL_OPTIONS)).toEqual({ kind: 'unknown', reason: 'timed out: git --icase-pathspecs ls-files --error-unmatch -- .bot2ch-memory' });
   });
 
   it('records a project the include globs name, without asking git', async () => {

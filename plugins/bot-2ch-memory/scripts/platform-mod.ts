@@ -89,6 +89,10 @@ export const MOD_ENV_NAMES = [
   'GIT_INDEX_FILE',
   'GIT_COMMON_DIR',
   'GIT_OBJECT_DIRECTORY',
+  'GIT_LITERAL_PATHSPECS',
+  'GIT_GLOB_PATHSPECS',
+  'GIT_NOGLOB_PATHSPECS',
+  'GIT_ICASE_PATHSPECS',
   'HOME',
   'USERPROFILE',
 ] as const;
@@ -311,6 +315,10 @@ async function readModEnv(host: ModHost): Promise<ModEnv> {
     GIT_INDEX_FILE: await host.env.get('GIT_INDEX_FILE'),
     GIT_COMMON_DIR: await host.env.get('GIT_COMMON_DIR'),
     GIT_OBJECT_DIRECTORY: await host.env.get('GIT_OBJECT_DIRECTORY'),
+    GIT_LITERAL_PATHSPECS: await host.env.get('GIT_LITERAL_PATHSPECS'),
+    GIT_GLOB_PATHSPECS: await host.env.get('GIT_GLOB_PATHSPECS'),
+    GIT_NOGLOB_PATHSPECS: await host.env.get('GIT_NOGLOB_PATHSPECS'),
+    GIT_ICASE_PATHSPECS: await host.env.get('GIT_ICASE_PATHSPECS'),
     HOME: await host.env.get('HOME'),
     USERPROFILE: await host.env.get('USERPROFILE'),
   };
