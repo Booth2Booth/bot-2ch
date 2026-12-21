@@ -1,4 +1,6 @@
+import { isSHA } from './checkout.ts';
 import { editedPathOf, FILE_EDIT_TOOLS, lastEventOf, promptEventOf, toolEventsFor, type Place, type SpoolEvent } from './events.ts';
+import type { VcsCheckout } from './platform-mod.ts';
 
 /** The part of a `prompt.submit` input the spool reads. */
 export type ModPrompt = { readonly text: string; readonly isMeta?: true; readonly command?: unknown };
@@ -33,4 +35,10 @@ export const editPathOf = (e: ModToolCall): string | null => (FILE_EDIT_TOOLS.ha
 export const turnRecordOf = (e: ModTurn, place: Place): TurnRecord | null => {
   if (e.agentId !== undefined) return null;
   return { events: [lastEventOf(e.answer, place) ?? []].flat(), model: e.usage?.model ?? null };
+};
+
+/** The turn's branch and commit from `$.vcs.detect`, which starts no git; nothing when it names no git commit. */
+export const checkoutEventsOf = (detected: VcsCheckout | null): readonly SpoolEvent[] => {
+  if (detected?.vcs !== 'git' || detected.revision === null || !isSHA(detected.revision)) return [];
+  return [{ kind: 'checkout', branch: detected.branch, sha: detected.revision }];
 };

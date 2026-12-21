@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { editPathOf, placeOf, promptEventsOf, toolCallEventsOf, turnRecordOf } from './mod-events.ts';
+import { checkoutEventsOf, editPathOf, placeOf, promptEventsOf, toolCallEventsOf, turnRecordOf } from './mod-events.ts';
 
 const place = placeOf('/work/repo', '/home/u', {});
 const token = 'ghp_' + 'a'.repeat(36);
@@ -95,5 +95,27 @@ describe('turnRecordOf', () => {
 
   it('records nothing for a subagent turn: its tool calls are already in the turn', () => {
     expect(turnRecordOf({ answer: 'report', agentId: 'a1', usage: { model: 'm' } }, place)).toBeNull();
+  });
+});
+
+describe('checkoutEventsOf', () => {
+  const SHA = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+  const detected = { vcs: 'git', root: '/work/repo', mainRoot: null, revision: SHA, branch: 'trunk', remote: null };
+
+  it('reads the branch and the commit from vcs.detect', () => {
+    expect(checkoutEventsOf(detected)).toEqual([{ kind: 'checkout', branch: 'trunk', sha: SHA }]);
+  });
+
+  it('keeps a detached HEAD as a checkout without a branch', () => {
+    expect(checkoutEventsOf({ ...detected, branch: null })).toEqual([{ kind: 'checkout', branch: null, sha: SHA }]);
+  });
+
+  it.each([
+    ['no checkout', null],
+    ['another version control system', { ...detected, vcs: 'hg' }],
+    ['no commit yet', { ...detected, revision: null }],
+    ['a revision that is not a git sha', { ...detected, revision: 'tip' }],
+  ])('adds nothing for %s', (_name, value) => {
+    expect(checkoutEventsOf(value)).toEqual([]);
   });
 });
