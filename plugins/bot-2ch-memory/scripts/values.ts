@@ -6,6 +6,9 @@ export type IOError = { readonly kind: 'io'; readonly code: string | null };
 export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Reads one field of a parsed value; primitives, null and undefined have none of ours. */
+/** A URL, or null for text that is none; a mod's types have no URL.parse. */
+export const parseURL = (text: string): URL | null => (URL.canParse(text) ? new URL(text) : null);
+
 export const fieldOf = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined);
 
 export const toIOError = (e: unknown): IOError => {

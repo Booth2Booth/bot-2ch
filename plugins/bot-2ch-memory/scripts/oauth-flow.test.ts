@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { createFakeOAuth, FAKE_ENDPOINTS, FAKE_ISSUER, FAKE_PORTAL_URL, FAKE_WELL_KNOWN_RESOURCE_URL, stall, type FakeOAuth } from './oauth.fixture.ts';
-import { authorizationURL, createPKCEPair, discover, exchangeCode, refreshTokens, registerClient, revokeToken, toPortalAuth, type Discovery, type TokenSet } from './oauth-flow.ts';
+import { authorizationURL, createPKCEPair, discover, endpointProblem, exchangeCode, refreshTokens, registerClient, revokeToken, toPortalAuth, type Discovery, type TokenSet } from './oauth-flow.ts';
 
 const REDIRECT_URI = 'http://127.0.0.1:43123/callback';
 
@@ -506,5 +506,37 @@ describe('toPortalAuth', () => {
 
   it('leaves the expiry null without expires_in', () => {
     expect(toPortalAuth(DISCOVERY, 'c', FAKE_PORTAL_URL, { accessToken: 'a', refreshToken: null, expiresIn: null }, 1_000)).toMatchObject({ refreshToken: null, expiresAtMS: null });
+  });
+});
+
+// The mod's types have no URL.parse: the checks must hold without it.
+describe('endpointProblem without URL.parse', () => {
+  it.each<[string, string, string | null]>([
+    ['https://issuer.example.com/token', 'https://issuer.example.com', null],
+    ['https://other.example.com/token', 'https://issuer.example.com', 'otherOrigin'],
+    ['http://issuer.example.com/token', 'https://issuer.example.com', 'insecure'],
+    ['not a url', 'https://issuer.example.com', 'insecure'],
+    ['https://issuer.example.com/token', 'not a url', 'otherOrigin'],
+  ])('%s under %s → %s', (endpoint, issuer, expected) => {
+    const parse = Reflect.get(URL, 'parse');
+    Reflect.deleteProperty(URL, 'parse');
+    try {
+      expect(endpointProblem(endpoint, issuer)).toBe(expected);
+    } finally {
+      Reflect.set(URL, 'parse', parse);
+    }
+  });
+
+  it('refuses a Portal URL that is not https before any request', async () => {
+    const parse = Reflect.get(URL, 'parse');
+    Reflect.deleteProperty(URL, 'parse');
+    try {
+      expect(await discover('http://portal.example.com/mcp', async () => Promise.reject(new Error('no request expected')))).toEqual({
+        ok: false,
+        error: { kind: 'discovery', message: 'http://portal.example.com/mcp is not https' },
+      });
+    } finally {
+      Reflect.set(URL, 'parse', parse);
+    }
   });
 });

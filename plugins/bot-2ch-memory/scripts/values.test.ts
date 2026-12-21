@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createHash, randomBytes } from 'node:crypto';
 
-import { base64url, fieldOf, isRecord, randomToken, sha16, toIOError } from './values.ts';
+import { base64url, fieldOf, isRecord, parseURL, randomToken, sha16, toIOError } from './values.ts';
 
 describe('isRecord', () => {
   it.each<[unknown, boolean]>([
@@ -71,5 +71,20 @@ describe('randomToken', () => {
     expect(tokens.every((token) => /^[A-Za-z0-9_-]+$/.test(token))).toBe(true);
     expect(tokens[0]).not.toBe(tokens[1]);
     expect(randomToken(32)).toHaveLength(43);
+  });
+});
+
+// A mod's types have no URL.parse, so the helper must not lean on it.
+describe('parseURL', () => {
+  it('reads a URL, and gives null for text that is none, without URL.parse', () => {
+    const parse = Reflect.get(URL, 'parse');
+    Reflect.deleteProperty(URL, 'parse');
+    try {
+      expect(parseURL('https://portal.example.com/mcp')?.href).toBe('https://portal.example.com/mcp');
+      expect(parseURL('not a url')).toBeNull();
+      expect(parseURL('')).toBeNull();
+    } finally {
+      Reflect.set(URL, 'parse', parse);
+    }
   });
 });

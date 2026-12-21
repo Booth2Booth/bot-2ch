@@ -2,7 +2,7 @@ import type { PortalAuth } from './oauth-store.ts';
 import type { HttpFetch, HttpReply, HttpRequest } from './platform.ts';
 import { err, fromPromise, fromThrowable, ok, type Result } from './result.ts';
 import { sha256 } from './sha256.ts';
-import { base64url, fieldOf, randomToken } from './values.ts';
+import { base64url, fieldOf, parseURL, randomToken } from './values.ts';
 
 /** Messages hold URLs, statuses and fetch's own error text only: never a request or response body. */
 export type OAuthError =
@@ -58,9 +58,9 @@ export type EndpointProblem = 'insecure' | 'otherOrigin';
 
 /** An endpoint from remote metadata: https (http on loopback only) on the issuer's origin. */
 export const endpointProblem = (endpoint: string, issuer: string): EndpointProblem | null => {
-  const url = URL.parse(endpoint);
+  const url = parseURL(endpoint);
   if (!isSecure(url)) return 'insecure';
-  return url.origin === URL.parse(issuer)?.origin ? null : 'otherOrigin';
+  return url.origin === parseURL(issuer)?.origin ? null : 'otherOrigin';
 };
 
 const resourceMetadataOf = (header: string | null): string | null => header?.match(/resource_metadata="([^"]+)"/)?.[1] ?? null;
@@ -112,7 +112,7 @@ const toDiscovery = (issuer: string, metadata: unknown): Result<Discovery, OAuth
 
 /** The Portal's 401 names its metadata; that names the authorization server, whose metadata names the endpoints. */
 export const discover = async (portalURL: string, fetchFn: HttpFetch, signal: AbortSignal = defaultSignal()): Promise<Result<Discovery, OAuthError>> => {
-  if (!isSecure(URL.parse(portalURL))) return err(discovery(`${portalURL} is not https`));
+  if (!isSecure(parseURL(portalURL))) return err(discovery(`${portalURL} is not https`));
   const metadataURL = await probeMetadataURL(portalURL, fetchFn, signal);
   if (!metadataURL.ok) return metadataURL;
   const resource = await getMetadata(fetchFn, metadataURL.value, signal);
