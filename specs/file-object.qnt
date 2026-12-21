@@ -15,7 +15,7 @@
  * date it from when the multipart upload was created: up to SESSION_SPAN (the session TTL plus the complete lease;
  * no claim starts at or past the expiry, attachment-upload.qnt claimsBeforeExpiry) before it exists. The row follows
  * within UPLOAD_DEADLINE of the completion, so the grace must cover both: GRACE >= SESSION_SPAN + UPLOAD_DEADLINE.
- * A session lasts up to 12 hours for a 20 GiB file (uploadSessionTTL), so FILE_SWEEP_GRACE_MS is exactly
+ * A session lasts up to 12 hours (uploadSessionTTL: 10 hours 15 minutes for 20 GiB, the cap from 24 GiB), so FILE_SWEEP_GRACE_MS is exactly
  * MAX_UPLOAD_SESSION_TTL_MS + COMPLETE_LEASE_MS + UPLOAD_DEADLINE_MS (the 1 hour is the upload deadline, not a margin).
  * `correct` models that long session at the bound; `bugGraceOneTickShort` is one tick under it; `bugGraceOfOneHour`
  * keeps the old 1-hour grace (3 ticks, enough when SESSION_SPAN was 1) against it.
