@@ -25,7 +25,7 @@ const SLOW_GIT_MS = 15_000;
 
 const dirs: string[] = [];
 const tmp = (): string => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bot2ch-checkout-')));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'bot2ch-checkout-')));
   dirs.push(dir);
   return dir;
 };
