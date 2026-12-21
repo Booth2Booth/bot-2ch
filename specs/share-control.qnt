@@ -299,9 +299,9 @@ module shareControl {
   val neverRevoked = not(revokeAnswered)
   /** A lost publish, a second press, and the share shown: the retry path. */
   val neverRetriedPublish = not(publishSent >= 2 and modeOf(ctl) == ModePublic)
-  /** The control hides on a 404 answer (the thread deleted under it), not only on a deployment without a share host. */
   /** A transient load failure, a focus, and a button again: the control comes back without a reload. */
   val neverRecoveredLoad = not(transientLoadFailed and modeOf(ctl) != Hidden)
+  /** The control hides on a 404 answer (the thread deleted under it), not only on a deployment without a share host. */
   val neverUnavailableAfterAnswer = not(unavailableAnswered and ctl == Unavailable and hostConfigured)
 }
 
