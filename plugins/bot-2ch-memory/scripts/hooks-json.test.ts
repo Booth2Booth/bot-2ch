@@ -43,8 +43,8 @@ describe('hooks/codex.json (Codex)', () => {
     expect(Object.keys(file.hooks).toSorted()).toEqual(['PostToolUse', 'SessionStart', 'Stop', 'UserPromptSubmit']);
   });
 
-  // Codex runs a command hook with sh -c; without node on PATH the hook must still exit 0, silently.
-  it.each(commands)('exits 0 and prints nothing without node: %s', (command) => {
+  // Codex runs a command hook with sh -c; without node on PATH the hook must still exit 0, silently. Windows has no /bin/sh.
+  it.skipIf(process.platform === 'win32').each(commands)('exits 0 and prints nothing without node: %s', (command) => {
     const empty = mkdtempSync(join(tmpdir(), 'bot2ch-nonode-'));
     dirs.push(empty);
     const run = spawnSync('/bin/sh', ['-c', command], { env: { PATH: empty, PLUGIN_ROOT, CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT }, input: '', encoding: 'utf8' });

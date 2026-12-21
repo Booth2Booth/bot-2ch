@@ -1,16 +1,17 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createFakeGit, onCommand, sleepMS } from './fake-git.fixture.ts';
 import { makeRepo, REPO_KEY, tempDir } from './hook.fixture.ts';
 import { createNodeProcess, nodeFS } from './platform-node.ts';
 import { PROJECT_CACHE_MS } from './project-cache.ts';
 import type { ProjectIO } from './project.ts';
 import { configFileOf, dataDirOf, isRecallSource, loadGate, parseConfigFile } from './runtime.ts';
 
-const io: ProjectIO = { run: createNodeProcess().run, fs: nodeFS, now: Date.now };
+const fake = createFakeGit(createNodeProcess().run);
+const io: ProjectIO = { run: fake.run, fs: nodeFS, now: Date.now };
 
 describe('dataDirOf', () => {
   it('prefers CLAUDE_PLUGIN_DATA, then PLUGIN_DATA, then ~/.config/bot-2ch/data', () => {
@@ -56,6 +57,7 @@ describe('loadGate', () => {
     dirs.home = tempDir('bot2ch-home-');
   });
   afterEach(() => {
+    fake.reset();
     vi.unstubAllEnvs();
     [dirs.home, dirs.repo].forEach((dir) => rmSync(dir, { recursive: true, force: true }));
   });
@@ -64,10 +66,8 @@ describe('loadGate', () => {
 
   // A git that takes 2 s on its first call only: the later calls of one read fit in what is left of the deadline.
   const slowGit = (): string => {
-    const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
     const bin = tempDir('bot2ch-bin-');
-    writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$1" in\n  rev-parse) /bin/sleep 2 ;;\nesac\nexec ${realGit} "$@"\n`, { mode: 0o755 });
-    vi.stubEnv('PATH', bin);
+    fake.use(bin, [onCommand('rev-parse', sleepMS(2000))]);
     return bin;
   };
 

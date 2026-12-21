@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readCheckout, readView } from './checkout-git.ts';
 import { isVisible, type Checkout, type View } from './checkout.ts';
+import { createFakeGit, DIE, exitWith, logTo, onCommand, when, type GitCase } from './fake-git.fixture.ts';
 import { createNodeProcess } from './platform-node.ts';
 import type { GitIO } from './project.ts';
 
@@ -16,7 +17,8 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...actual, execFile: vi.fn<typeof actual.execFile>(actual.execFile) };
 });
 
-const io: GitIO = { run: createNodeProcess().run, now: Date.now };
+const fake = createFakeGit(createNodeProcess().run);
+const io: GitIO = { run: fake.run, now: Date.now };
 
 /** Generous deadline for cases that are not about the deadline (issue #23). */
 const SLOW_GIT_MS = 15_000;
@@ -47,15 +49,11 @@ const repo = (): { readonly root: string; readonly first: string } => {
   return { root, first: commit(root, 'first') };
 };
 
-const REAL_GIT = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-
-/** Puts a real git that logs its arguments first on PATH; returns the lines it logged so far. */
+/** Runs git through a fake that logs its arguments first; returns the lines it logged so far. */
 const loggingGit = (): (() => readonly string[]) => {
   const log = join(tmp(), 'calls');
   writeFileSync(log, '');
-  const bin = tmp();
-  writeFileSync(join(bin, 'git'), `#!/bin/sh\necho "$*" >> ${log}\nexec ${REAL_GIT} "$@"\n`, { mode: 0o755 });
-  vi.stubEnv('PATH', bin);
+  fake.use(tmp(), [logTo(log)]);
   return () =>
     readFileSync(log, 'utf8')
       .split('\n')
@@ -63,6 +61,7 @@ const loggingGit = (): (() => readonly string[]) => {
 };
 
 afterEach(() => {
+  fake.reset();
   vi.unstubAllEnvs();
   dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
 });
@@ -116,45 +115,42 @@ describe('readCheckout', () => {
   });
 
   describe('with a git that misbehaves', () => {
-    const fakeGit = (cases: string): void => {
-      const bin = tmp();
-      writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$1" in\n${cases}\nesac\nexec ${REAL_GIT} "$@"\n`, { mode: 0o755 });
-      vi.stubEnv('PATH', bin);
-    };
+    // A git that runs the real one, except for the command a case names.
+    const fakeGit = (...cases: readonly GitCase[]): void => fake.use(tmp(), cases);
 
     it('has no checkout when rev-parse prints a sha but fails', async () => {
       const { root } = repo();
-      fakeGit('  rev-parse) echo abcdef0; exit 1 ;;');
+      fakeGit(onCommand('rev-parse', exitWith(1, 'abcdef0\n')));
       expect(await readCheckout(io, root, SLOW_GIT_MS)).toBeNull();
     });
 
     it('has no checkout when git dies while reading HEAD', async () => {
       const { root } = repo();
-      fakeGit('  rev-parse) kill -9 $$ ;;');
+      fakeGit(onCommand('rev-parse', DIE));
       expect(await readCheckout(io, root, SLOW_GIT_MS)).toBeNull();
     });
 
     it('has no checkout when HEAD is not a sha', async () => {
       const { root } = repo();
-      fakeGit('  rev-parse) echo HEAD; exit 0 ;;');
+      fakeGit(onCommand('rev-parse', exitWith(0, 'HEAD\n')));
       expect(await readCheckout(io, root, SLOW_GIT_MS)).toBeNull();
     });
 
     it('has no checkout when git dies while reading the branch', async () => {
       const { root } = repo();
-      fakeGit('  symbolic-ref) kill -9 $$ ;;');
+      fakeGit(onCommand('symbolic-ref', DIE));
       expect(await readCheckout(io, root, SLOW_GIT_MS)).toBeNull();
     });
 
     it('reads a branch git will not name as a detached HEAD', async () => {
       const { root, first } = repo();
-      fakeGit('  symbolic-ref) exit 1 ;;');
+      fakeGit(onCommand('symbolic-ref', exitWith(1)));
       expect(await readCheckout(io, root, SLOW_GIT_MS)).toEqual({ branch: null, sha: first });
     });
 
     it('reads the branch on a git older than 2.22, which has no branch --show-current', async () => {
       const { root, first } = repo();
-      fakeGit('  branch) exit 129 ;;');
+      fakeGit(onCommand('branch', exitWith(129)));
       expect(await readCheckout(io, root, SLOW_GIT_MS)).toEqual({ branch: 'main', sha: first });
     });
   });
@@ -268,11 +264,8 @@ describe('readView', () => {
   });
 
   describe('with a git that misbehaves', () => {
-    const fakeGit = (cases: string): void => {
-      const bin = tmp();
-      writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$1" in\n${cases}\nesac\nexec ${REAL_GIT} "$@"\n`, { mode: 0o755 });
-      vi.stubEnv('PATH', bin);
-    };
+    // A git that runs the real one, except for the command a case names.
+    const fakeGit = (...cases: readonly GitCase[]): void => fake.use(tmp(), cases);
 
     const branched = (): { readonly root: string; readonly open: string } => {
       const { root } = repo();
@@ -284,31 +277,31 @@ describe('readView', () => {
 
     it('shows everything when git dies while asking whether the clone is shallow', async () => {
       const { root, open } = branched();
-      fakeGit('  rev-parse) kill -9 $$ ;;');
+      fakeGit(onCommand('rev-parse', DIE));
       expect(await readView(io, root, [on('feat/open', open)], SLOW_GIT_MS)).toEqual({ kind: 'all' });
     });
 
     it('shows everything when an ancestor check fails', async () => {
       const { root, open } = branched();
-      fakeGit('  merge-base) exit 128 ;;');
+      fakeGit(onCommand('merge-base', exitWith(128)));
       expect(await readView(io, root, [on('feat/open', open)], SLOW_GIT_MS)).toEqual({ kind: 'all' });
     });
 
     it('shows everything when git dies while listing the branches', async () => {
       const { root, open } = branched();
-      fakeGit('  for-each-ref) kill -9 $$ ;;');
+      fakeGit(onCommand('for-each-ref', DIE));
       expect(await readView(io, root, [on('feat/open', open)], SLOW_GIT_MS)).toEqual({ kind: 'all' });
     });
 
     it('shows everything when git dies while checking an ancestor', async () => {
       const { root, open } = branched();
-      fakeGit('  merge-base) kill -9 $$ ;;');
+      fakeGit(onCommand('merge-base', DIE));
       expect(await readView(io, root, [on('feat/open', open)], SLOW_GIT_MS)).toEqual({ kind: 'all' });
     });
 
     it('shows everything when listing the branches fails', async () => {
       const { root, open } = branched();
-      fakeGit('  for-each-ref) echo "*main"; exit 128 ;;');
+      fakeGit(onCommand('for-each-ref', exitWith(128, '*main\n')));
       expect(await readView(io, root, [on('feat/open', open)], SLOW_GIT_MS)).toEqual({ kind: 'all' });
     });
 
@@ -316,15 +309,13 @@ describe('readView', () => {
       const { root, open } = branched();
       git(root, 'branch', 'feat/merged-in');
       const first = git(root, 'rev-parse', '--short', 'HEAD');
-      const bin = tmp();
-      writeFileSync(join(bin, 'git'), `#!/bin/sh\n[ "$1" = merge-base ] && [ "$3" = ${open} ] && kill -9 $$\nexec ${REAL_GIT} "$@"\n`, { mode: 0o755 });
-      vi.stubEnv('PATH', bin);
+      fakeGit(when(`args[0] === 'merge-base' && args[2] === ${JSON.stringify(open)}`, DIE));
       expect(await readView(io, root, [on('feat/merged-in', first), on('feat/open', open)], SLOW_GIT_MS)).toEqual({ kind: 'all' });
     });
 
     it('reads an ancestor check that exits 1 as not merged', async () => {
       const { root, open } = branched();
-      fakeGit('  merge-base) exit 1 ;;');
+      fakeGit(onCommand('merge-base', exitWith(1)));
       const view = await readView(io, root, [on('feat/open', open)], SLOW_GIT_MS);
       expect(view.kind).toBe('scoped');
       expect(isVisible(on('feat/open', open), view)).toBe(false);

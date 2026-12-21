@@ -21,6 +21,9 @@ afterEach(() => {
 
 const spoolFiles = (): string[] => (existsSync(join(dataDir, 'spool')) ? readdirSync(join(dataDir, 'spool')).sort() : []);
 const at = (ms: number) => () => ms;
+// Windows has no POSIX modes: chmod there only sets or clears read-only.
+const isPOSIX = process.platform !== 'win32';
+
 const KEY = 'o/r';
 // sha256('o/r') in hex, first 16 characters
 const PENDING = 'pending-964584196b5c2751-';
@@ -51,13 +54,13 @@ describe('appendEvent', () => {
     expect(readFileSync(join(nested, 'spool', `${SESSION}s1.jsonl`), 'utf8')).toBe(`${JSON.stringify(prompt)}\n`);
   });
 
-  it('creates the thread cache data dir 0700', async () => {
+  it.runIf(isPOSIX)('creates the thread cache data dir 0700', async () => {
     const nested = join(dataDir, 'cache');
     await createFileThreadCache(nodeFS, nested).set('o/r', { threadID: 'th_1', part: 1 });
     expect(statSync(nested).mode & 0o777).toBe(0o700);
   });
 
-  it('keeps the spool private: the data and spool dirs 0700, the spool file 0600', async () => {
+  it.runIf(isPOSIX)('keeps the spool private: the data and spool dirs 0700, the spool file 0600', async () => {
     const nested = join(dataDir, 'data');
     await appendEvent(nodeFS, nested, 's1', 'o/r', { kind: 'prompt', text: 'p' });
     const mode = (path: string): number => statSync(path).mode & 0o777;
@@ -421,7 +424,7 @@ describe('claim', () => {
     expect(existsSync(join(dataDir, 'spool', `${SESSION}s1.jsonl`))).toBe(true);
   });
 
-  it('fails as a value when the spool dir cannot be listed', async () => {
+  it.runIf(isPOSIX)('fails as a value when the spool dir cannot be listed', async () => {
     writeSpool(`${PENDING}a-1.jsonl`, [JSON.stringify(prompt)]);
     chmodSync(join(dataDir, 'spool'), 0o300);
     try {
@@ -476,8 +479,15 @@ describe('restore and discard', () => {
     expect(await discard(nodeFS, dataDir, 's1-1', KEY, rescue([prompt], 's2'))).toEqual(ok(undefined));
     expect(spoolFiles()).toEqual([`${SESSION}s2.jsonl`]);
     expect(readSpool(`${SESSION}s2.jsonl`)).toBe(lines([edit]));
-    expect(statSync(join(dataDir, 'spool', `${SESSION}s2.jsonl`)).mode & 0o777).toBe(0o600);
     expect(await claim(nodeFS, dataDir, 's2', KEY, at(2))).toEqual(ok(batch('s2-2', [edit])));
+  });
+
+  it.runIf(isPOSIX)('discard writes the moved lines to a session spool only its owner may read', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    await claim(nodeFS, dataDir, 's1', KEY, at(1));
+    appendFileSync(join(dataDir, 'spool', `${FLUSHING}s1-1.jsonl`), lines([edit]));
+    await discard(nodeFS, dataDir, 's1-1', KEY, rescue([prompt], 's2'));
+    expect(statSync(join(dataDir, 'spool', `${SESSION}s2.jsonl`)).mode & 0o777).toBe(0o600);
   });
 
   it('discard keeps the batch when the late lines cannot be saved', async () => {
@@ -500,7 +510,7 @@ describe('restore and discard', () => {
     expect(await claim(nodeFS, dataDir, 's1', KEY, at(3))).toEqual(ok(batch('s1-1', [prompt])));
   });
 
-  it('discard keeps a batch it cannot read', async () => {
+  it.runIf(isPOSIX)('discard keeps a batch it cannot read', async () => {
     await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
     await claim(nodeFS, dataDir, 's1', KEY, at(1));
     const file = join(dataDir, 'spool', `${FLUSHING}s1-1.jsonl`);
@@ -513,7 +523,7 @@ describe('restore and discard', () => {
     }
   });
 
-  it('restore keeps the batch in flight when it cannot cut the late lines off', async () => {
+  it.runIf(isPOSIX)('restore keeps the batch in flight when it cannot cut the late lines off', async () => {
     await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
     await claim(nodeFS, dataDir, 's1', KEY, at(1));
     const file = join(dataDir, 'spool', `${FLUSHING}s1-1.jsonl`);

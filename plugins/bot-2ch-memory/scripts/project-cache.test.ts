@@ -110,7 +110,7 @@ describe('readProjectCached', () => {
   });
 
   // The cache names the user's repositories: only the user may read it.
-  it('writes the cache file readable by its owner only', async () => {
+  it.runIf(isPOSIX)('writes the cache file readable by its owner only', async () => {
     await readProjectCached(nodeFS, dirs.data, '/repo/a', PROJECT_CACHE_MS, () => 1000, reader());
     expect(statSync(join(dirs.data, 'projects.json')).mode & 0o777).toBe(0o600);
   });

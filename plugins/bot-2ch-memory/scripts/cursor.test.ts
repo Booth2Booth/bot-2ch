@@ -17,6 +17,8 @@ afterEach(() => {
 });
 
 const file = (): string => join(dirs.data, 'mentions.json');
+// Windows has no POSIX modes: chmod there only sets or clears read-only.
+const isPOSIX = process.platform !== 'win32';
 
 describe('readSince', () => {
   it('is null before anything is saved', async () => {
@@ -44,10 +46,15 @@ describe('saveSince', () => {
     expect(JSON.parse(readFileSync(file(), 'utf8'))).toEqual({ AbCdEfGhIj: 'c3', ZyXwVuTsRq: 'c2' });
   });
 
-  it('creates the data dir 0700', async () => {
+  it('creates a missing data dir', async () => {
     const nested = join(dirs.data, 'a', 'b');
     expect(await saveSince(nodeFS, nested, 'AbCdEfGhIj', 'c1')).toEqual(ok(undefined));
     expect(await readSince(nodeFS, nested, 'AbCdEfGhIj')).toBe('c1');
+  });
+
+  it.runIf(isPOSIX)('creates the data dir 0700', async () => {
+    const nested = join(dirs.data, 'a', 'b');
+    await saveSince(nodeFS, nested, 'AbCdEfGhIj', 'c1');
     expect(statSync(nested).mode & 0o777).toBe(0o700);
   });
 

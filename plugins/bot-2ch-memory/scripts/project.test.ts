@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createFakeGit, DIE, exitWith, onCommand, overflow, sleepMS, type GitCase } from './fake-git.fixture.ts';
 import { createNodeProcess, nodeFS } from './platform-node.ts';
 import { gitBudgetOf, gitTimeoutOf, readProject, type ProjectIO } from './project.ts';
 import { err } from './result.ts';
@@ -15,7 +16,8 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...actual, execFile: vi.fn<typeof actual.execFile>(actual.execFile) };
 });
 
-const io: ProjectIO = { run: createNodeProcess().run, fs: nodeFS, now: Date.now };
+const fake = createFakeGit(createNodeProcess().run);
+const io: ProjectIO = { run: fake.run, fs: nodeFS, now: Date.now };
 
 /** Generous deadline for cases that are not about the deadline: on a loaded machine one git start alone can exceed the 1.5 s default (issue #23). */
 const SLOW_GIT_MS = 15_000;
@@ -32,6 +34,7 @@ const git = (cwd: string, ...args: string[]): void => {
 };
 
 afterEach(() => {
+  fake.reset();
   vi.unstubAllEnvs();
   dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
 });
@@ -211,14 +214,8 @@ describe('readProject', () => {
   });
 
   describe('with a git that misbehaves', () => {
-    const REAL_GIT = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-
-    // A git on a PATH of its own: it runs the real one, except for the command a case names.
-    const fakeGit = (cases: string): void => {
-      const bin = tmp();
-      writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$1" in\n${cases}\nesac\nexec ${REAL_GIT} "$@"\n`, { mode: 0o755 });
-      vi.stubEnv('PATH', bin);
-    };
+    // A git that runs the real one, except for the command a case names.
+    const fakeGit = (...cases: readonly GitCase[]): void => fake.use(tmp(), cases);
 
     const repoWithMarker = (): string => {
       const root = tmp();
@@ -230,7 +227,7 @@ describe('readProject', () => {
 
     it('keeps the 1.5 s default deadline: a git that takes 2 s fails by default and passes with a longer deadline', async () => {
       const root = repoWithMarker();
-      fakeGit(`  rev-parse) /bin/sleep 2; exec ${REAL_GIT} "$@" ;;`);
+      fakeGit(onCommand('rev-parse', sleepMS(2000)));
       expect((await readProject(io, root)).ok).toBe(false);
       expect((await readProject(io, root, SLOW_GIT_MS)).ok).toBe(true);
     });
@@ -238,49 +235,49 @@ describe('readProject', () => {
     // execFile's own message does not tell a git killed at the deadline from one that failed.
     it('says a git it stopped at the deadline timed out', async () => {
       const root = repoWithMarker();
-      fakeGit(`  rev-parse) /bin/sleep 2; exec ${REAL_GIT} "$@" ;;`);
+      fakeGit(onCommand('rev-parse', sleepMS(2000)));
       expect(await readProject(io, root, 100)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringMatching(/^timed out: .*git rev-parse/) } });
     });
 
     it('fails when git dies while finding the root', async () => {
       const root = repoWithMarker();
-      fakeGit('  rev-parse) kill -9 $$ ;;');
+      fakeGit(onCommand('rev-parse', DIE));
       expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringMatching(/^Command failed: .*rev-parse/) } });
     });
 
     it('fails when git dies while reading the origin', async () => {
       const root = repoWithMarker();
-      fakeGit('  remote) kill -9 $$ ;;');
+      fakeGit(onCommand('remote', DIE));
       expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('remote get-url origin') } });
     });
 
     it('fails when git dies while checking the marker', async () => {
       const root = repoWithMarker();
-      fakeGit('  --icase-pathspecs) kill -9 $$ ;;');
+      fakeGit(onCommand('--icase-pathspecs', DIE));
       expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('ls-files') } });
     });
 
     it('fails when the marker check overflows the output buffer', async () => {
       const root = repoWithMarker();
-      fakeGit('  --icase-pathspecs) /usr/bin/head -c 2000000 /dev/zero; exit 0 ;;');
+      fakeGit(onCommand('--icase-pathspecs', overflow(2_000_000)));
       expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('maxBuffer') } });
     });
 
     it('reads no origin from a failing command that still prints', async () => {
       const root = repoWithMarker();
-      fakeGit('  remote) echo git@example.com:x/y.git; exit 2 ;;');
+      fakeGit(onCommand('remote', exitWith(2, 'git@example.com:x/y.git\n')));
       expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: true, value: { key: root.split('/').pop(), root, hasMarker: true } });
     });
 
     it('ignores the marker outside git even when ls-files would call it untracked', async () => {
       const root = repoWithMarker();
-      fakeGit('  rev-parse) exit 128 ;;\n  --icase-pathspecs) exit 1 ;;');
+      fakeGit(onCommand('rev-parse', exitWith(128)), onCommand('--icase-pathspecs', exitWith(1)));
       expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { root, hasMarker: false } });
     });
 
     it('reads an empty answer as none', async () => {
       const root = repoWithMarker();
-      fakeGit('  rev-parse) exit 0 ;;');
+      fakeGit(onCommand('rev-parse', exitWith(0)));
       expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { root } });
     });
   });

@@ -44,7 +44,8 @@ const parkBatch = async (): Promise<void> => {
 };
 
 describe('flush-child.ts leaves a record of how it ended', () => {
-  it('writes git-failed and leaves the pending batch alone when git runs past its deadline', async () => {
+  // The child finds git on PATH, where Windows starts only an .exe, never this /bin/sh script (#59).
+  it.skipIf(process.platform === 'win32')('writes git-failed and leaves the pending batch alone when git runs past its deadline', async () => {
     await parkBatch();
     const parked = spoolNames();
     expect(parked).toEqual([expect.stringMatching(/^pending-/)]);

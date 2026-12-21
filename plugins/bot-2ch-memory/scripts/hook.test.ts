@@ -75,7 +75,8 @@ describe('hook.ts gates', () => {
   });
 
   // An unknown gate is off for the hook: it must stay fast and say nothing it cannot back.
-  it('stays silent at SessionStart when git runs past its deadline', async () => {
+  // The hook finds git on PATH, where Windows starts only an .exe, never this /bin/sh script (#59).
+  it.skipIf(process.platform === 'win32')('stays silent at SessionStart when git runs past its deadline', async () => {
     const bin = tempDir('bot2ch-bin-');
     writeFileSync(join(bin, 'git'), '#!/bin/sh\n/bin/sleep 2\n', { mode: 0o755 });
     expect(await runHook(sessionStart(), env({ PATH: bin, BOT2CH_MEMORY_GIT_TIMEOUT_MS: '100' }))).toEqual({ code: 0, stdout: '' });
