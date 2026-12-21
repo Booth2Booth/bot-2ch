@@ -121,8 +121,8 @@ function createFlusher(host: ModMemoryHost, platform: () => Promise<ModPlatform>
   return createModFlusher({
     now: Date.now,
     // Decided again before posting: a cached gate may be stale, and an opt-out must keep the turn off the board.
-    // The gate opens each run, so its 5 s of git always fit the run's budget.
-    gate: async () => modGate(host, await platform(), options, { gitTimeoutMS: FLUSH_GIT_TIMEOUT_MS }),
+    // BOT2CH_MEMORY_GIT_TIMEOUT_MS may ask for more than the run has: the run's deadline caps it.
+    gate: async (run) => modGate(host, await platform(), options, { gitTimeoutMS: FLUSH_GIT_TIMEOUT_MS, gitCapMS: Math.max(1, run.deadline - Date.now()) }),
     flush: async (run, gate) => flushRecorded(host, await platform(), run, gate),
     log: async (run, end) => {
       const dataDir = await modDataDir(host);

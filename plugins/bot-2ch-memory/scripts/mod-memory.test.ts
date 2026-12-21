@@ -37,6 +37,9 @@ type Setup = {
   readonly failPosts?: number;
 };
 
+// Each host fs call takes a tick, as the host's do, so a write the hook does not await is not on disk when it resolves.
+const later = async (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 1));
+
 type Run = { readonly argv: string; readonly timeoutMs: number | undefined };
 
 const setUp = (setup: Setup = {}) => {
@@ -51,13 +54,23 @@ const setUp = (setup: Setup = {}) => {
   const env: Readonly<Record<string, string>> = { HOME, ...setup.env };
   const host: ModMemoryHost = {
     fs: {
-      read: async (path) => files.read(path),
+      read: async (path) => {
+        await later();
+        return files.read(path);
+      },
       write: async (path, text) => {
+        await later();
         if (setup.failWrites === true || (setup.failWritesOf !== undefined && path.includes(setup.failWritesOf))) throw new Error('HooksError: write failed: EACCES');
         files.write(path, text);
       },
-      rename: async (from, to) => files.rename(from, to),
-      remove: async (path) => files.remove(path),
+      rename: async (from, to) => {
+        await later();
+        files.rename(from, to);
+      },
+      remove: async (path) => {
+        await later();
+        files.remove(path);
+      },
       list: async (path) => files.list(path),
       stat: async (path: string, options?: { readonly resolve: true }) => {
         const realPath = setup.realPaths?.[path];
@@ -127,8 +140,6 @@ const setUp = (setup: Setup = {}) => {
   const posts = (): readonly string[] => board.calls.filter((call) => call.name === 'post').map((call) => String(call.args['body']));
   return { memory, files, board, runs, summaries, waited, settle, spool, spoolText, lastFlush, posts, session };
 };
-
-const tick = async (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 const editCall = { tool: 'Edit', file_path: `${ROOT}/src/wired.ts`, old_string: 'a', new_string: 'b' };
 const turn = { answer: 'wired it', usage: { model: 'claude-test-1' } };
@@ -239,7 +250,7 @@ describe('createModMemory, the recall', () => {
     const cursorFiles = (): readonly string[] => files.paths().filter((path) => path.endsWith('/mentions.json'));
     const before = cursorFiles();
     await settle();
-    await tick();
+    for (let wait = 0; wait < 50 && cursorFiles().length === 0; wait = wait + 1) await later();
     expect([before, cursorFiles().length]).toEqual([[], 1]);
   });
 
@@ -336,6 +347,16 @@ describe('createModMemory, the flush budget', () => {
     expect(runs.filter((run) => run.argv.includes('ls-files')).map((run) => run.timeoutMs)).toEqual([5000]);
   });
 
+  it('keeps the git of the gate inside the flush budget when the env asks for longer', async () => {
+    const { memory, settle, runs } = setUp({ env: { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '60000' } });
+    await memory.promptSubmit({ text: 'wire the mod' });
+    await memory.turnComplete(turn);
+    runs.length = 0;
+    await settle();
+    const [gate] = runs.filter((run) => run.argv.includes('ls-files')).map((run) => run.timeoutMs ?? 0);
+    expect([gate !== undefined && gate > 25_000, gate !== undefined && gate <= MOD_FLUSH_BUDGET_MS]).toEqual([true, true]);
+  });
+
   it('starts no second batch once the batch window has passed', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(1_000_000);
@@ -404,7 +425,7 @@ describe('createModMemory, the recall details', () => {
     const { memory, files, settle } = setUp();
     await memory.promptContext(CORE);
     await settle();
-    await tick();
+    await new Promise((resolve) => setTimeout(resolve, 30));
     expect(files.paths().filter((path) => path.endsWith('/mentions.json'))).toEqual([]);
   });
 

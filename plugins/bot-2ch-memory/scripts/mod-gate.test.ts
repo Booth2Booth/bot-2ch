@@ -237,6 +237,15 @@ describe('modGate', () => {
     expect(runs.map((run) => run.init.timeoutMS)).toEqual([5000]);
   });
 
+  // The flush must end inside the time $.session.waitUntil gives it, whatever the env asks for.
+  it('keeps git under the cap it is given, even when the env asks for longer', async () => {
+    placeMarker();
+    const { host, platform, runs } = setUp({ env: { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '20000' } });
+    await modGate(host, platform, URL_OPTIONS, { gitTimeoutMS: 5000, gitCapMS: 3000 });
+    await modGate(host, platform, URL_OPTIONS, { gitTimeoutMS: 5000, gitCapMS: 30_000 });
+    expect(runs.map((run) => run.init.timeoutMS)).toEqual([3000, 20_000]);
+  });
+
   it('does not record a repository without the marker file, and asks git nothing', async () => {
     const { host, platform, runs } = setUp();
     expect(await modGate(host, platform, URL_OPTIONS)).toEqual({ kind: 'notRecorded', key: 'github.com/owner/repo' });

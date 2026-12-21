@@ -16,7 +16,8 @@ export type Gate =
   | { readonly kind: 'insecureDir'; readonly dir: string }
   | { readonly kind: 'recorded'; readonly config: MemoryConfig; readonly agent: Agent; readonly key: string; readonly root: string; readonly dataDir: string };
 
-export type GateOptions = { readonly gitTimeoutMS?: number };
+/** gitTimeoutMS is the deadline when the env sets none; gitCapMS bounds it whatever the env says (the mod's flush budget). */
+export type GateOptions = { readonly gitTimeoutMS?: number; readonly gitCapMS?: number };
 
 /** The flush child runs detached, so it can wait out a git slowed by a cold start (issue #38). */
 export const FLUSH_GIT_TIMEOUT_MS = 5000;

@@ -179,10 +179,6 @@
     "reason": "never-default: sort is the hook argument the board route takes from validateSearch / threadSortSchema (z.enum); not reachable unvalidated",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:13:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
   },
-  "17x84hs8p4s": {
-    "reason": "equivalent: the meta append awaited right after goes to the same spool file, and modAppend runs appends to a path in order, so the turn's lines are written before turnComplete resolves",
-    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:189:3 await appendAll(ready, gate, sessionID, [...checkout, ...tu… -> appendAll(ready, gate, sessionID, [...checkout, ...turn.eve…"
-  },
   "184eok6q2kp": {
     "reason": "equivalent: with no records the bound is undefined, and undefined < postCount / undefined > 1 are both false, so the answer is null either way; the check only narrows the type",
     "where": "apps/web/src/server/services/thread/window.ts:82:10 lowest !== undefined -> true"
@@ -676,7 +672,7 @@
     "where": "apps/web/src/server/services/push/deliver.ts:51:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
   },
   "1x4r5gab24t": {
-    "reason": "equivalent: every event of one call goes to the same spool file, and modAppend runs appends to a path in order; the caller awaits the meta append that follows on that file, so the lines are written before the hook resolves",
+    "reason": "equivalent: the recursive call queues the rest on the same spool path before it returns, and modAppend runs a path's appends in order; every caller awaits a later append to that path (appendMeta) or has one event only, so the lines are on disk before the hook resolves",
     "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:53:3 await appendAll(platform, gate, sessionID, rest) -> appendAll(platform, gate, sessionID, rest)"
   },
   "1x6qcs4cyyn": {
