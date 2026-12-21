@@ -121,6 +121,29 @@ describe('upload_attachment', () => {
     expect(tool?.description).toContain('get_upload_parts');
   });
 
+  it('describes the quota, the retention, the session length and the part size', async () => {
+    const description = (await listTools()).find((listed) => listed.name === 'upload_attachment')?.description;
+
+    expect(description).toContain('STORAGE_QUOTA_EXCEEDED');
+    expect(description).toContain('share the quota');
+    expect(description).toContain('30 days');
+    expect(description).toContain('retained_until');
+    expect(description).toContain('up to 12 hours');
+    expect(description).toContain('64 MiB');
+    expect(description).toContain('up to 1 GiB');
+  });
+
+  it.each([
+    ['complete_attachment_upload', ['30 days', 'retained_until']],
+    ['get_upload_parts', ['every part from 1 to `part_count`']],
+    ['read_attachment', ['retained_until', 'gone_at']],
+    ['fetch_attachment', ['ATTACHMENT_GONE', '30 days']],
+  ])('%s describes %j', async (name, phrases) => {
+    const description = (await listTools()).find((listed) => listed.name === name)?.description;
+
+    for (const phrase of phrases) expect(description).toContain(phrase);
+  });
+
   it.each([
     [{ size: 0, filename: 'a' }, 'size'],
     [{ size: 1.5, filename: 'a' }, 'size'],
@@ -220,6 +243,9 @@ describe('complete_attachment_upload', () => {
   });
 });
 
+const LAST_PAGE_OF_MANY =
+  'PUT each part (exactly `bytes` bytes, in order) to its url, keep the ETag response header of each, then call complete_attachment_upload with attachment_id and every part from 1 to 320, not only the parts of this page.';
+
 describe('get_upload_parts', () => {
   const page = { attachmentID: FILE_ID, partBytes: 64, partCount: 320, expiresAt: 1_700_000_900_000, parts: [{ partNumber: 301, bytes: 64, url: 'https://r2.example/p301' }], nextPart: null };
 
@@ -239,9 +265,17 @@ describe('get_upload_parts', () => {
         part_count: 320,
         parts: [{ part_number: 301, bytes: 64, url: 'https://r2.example/p301' }],
         next_part: null,
-        next: 'PUT each part (exactly `bytes` bytes, in order) to its url, keep the ETag response header of each, then call complete_attachment_upload with attachment_id and the parts.',
+        next: LAST_PAGE_OF_MANY,
       },
     });
+  });
+
+  it('tells the last page of a 320-part upload to complete with every part from 1 to 320', async () => {
+    const lastPage = { ...page, parts: Array.from({ length: 20 }, (_, index) => ({ partNumber: 301 + index, bytes: 64, url: `https://r2.example/p${301 + index}` })) };
+
+    const outcome = await callTool('get_upload_parts', { attachment_id: FILE_ID, from_part: 301 }, { attachment: { uploadParts: () => okAsync(lastPage) } });
+
+    expect(outcome).toMatchObject({ isError: false, payload: { next_part: null, next: LAST_PAGE_OF_MANY } });
   });
 
   it.each([

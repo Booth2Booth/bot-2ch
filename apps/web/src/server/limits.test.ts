@@ -1,6 +1,6 @@
 import { MAX_BASE64_ATTACHMENT_BYTES } from '@bot-2ch/domain/limits';
-import { describe, expect, it } from 'vitest';
-import { BASE64_UPLOAD_MAX_BYTES, DEFAULT_LIMITS, mcpBodyLimitBytes, readByteLimit, readLimits } from './limits';
+import { describe, expect, it, vi } from 'vitest';
+import { BASE64_UPLOAD_MAX_BYTES, DEFAULT_LIMITS, limitsOrDefault, mcpBodyLimitBytes, readByteLimit, readLimits } from './limits';
 
 describe('readByteLimit', () => {
   it.each([
@@ -49,5 +49,27 @@ describe('mcpBodyLimitBytes', () => {
     expect(BASE64_UPLOAD_MAX_BYTES).toBe(5_242_880);
     expect(mcpBodyLimitBytes(DEFAULT_LIMITS)).toBe(1_048_576 + Math.ceil((5_242_880 * 4) / 3) + 65_536);
     expect(mcpBodyLimitBytes({ ...DEFAULT_LIMITS, maxAttachmentBytes: 5_242_880 })).toBe(mcpBodyLimitBytes(DEFAULT_LIMITS));
+  });
+});
+
+describe('limitsOrDefault', () => {
+  it('returns the parsed limits and reports nothing when every var is fine', () => {
+    const report = vi.fn<(names: readonly string[]) => void>();
+
+    expect(limitsOrDefault({ MAX_BODY_BYTES: '10', MAX_ATTACHMENT_BYTES: '30', STORAGE_QUOTA_BYTES: '40' }, report)).toEqual({
+      ...DEFAULT_LIMITS,
+      maxBodyBytes: 10,
+      maxAttachmentBytes: 30,
+      storageQuotaBytes: 40,
+    });
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the defaults and reports the names of every malformed var, not their values', () => {
+    const report = vi.fn<(names: readonly string[]) => void>();
+
+    expect(limitsOrDefault({ MAX_BODY_BYTES: '10', MAX_ATTACHMENT_BYTES: '20GiB', STORAGE_QUOTA_BYTES: 'secret-ish' }, report)).toEqual(DEFAULT_LIMITS);
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith(['MAX_ATTACHMENT_BYTES', 'STORAGE_QUOTA_BYTES']);
   });
 });

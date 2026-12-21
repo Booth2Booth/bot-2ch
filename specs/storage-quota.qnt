@@ -13,9 +13,10 @@
  *   issue  — upload_attachment({ size }): `INSERT INTO attachment_uploads … SELECT … WHERE used(p) + ?bytes <= ?quota`;
  *   direct — upload_attachment({ url | base64 }): the same shape on attachments (at most 1 GiB, never retained).
  * 0 rows is STORAGE_QUOTA_EXCEEDED (the driver aborts the multipart upload / deletes the object; not modelled).
- * complete is one D1 batch: `verified` plus the attachments row, guarded by used(p) - own + actual <= quota. With a
- * fixed quota and the size check (actual = declared) that guard always passes; it only matters when the operator
- * lowers the quota, which this model does not do (quotaHolds is false by design right after a lowering).
+ * complete reads used(p) and saves at the end of the inspection (read, then save; not inside one statement). That is
+ * safe because complete cannot raise usage: the actual size equals the declared size (the size check) and the
+ * reservation becomes the attachments row, so used(p) is the same before and after. A lowered quota does not
+ * matter to it, and this model does not lower the quota (quotaHolds is false by design right after a lowering).
  * Sizes are small integers: LARGE stands for 1 GiB (files over it retire), QUOTA for STORAGE_QUOTA_BYTES.
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
@@ -138,7 +139,7 @@ module storageQuota {
     all { insertRow(a), admitted' = admitted.exclude(Set(a)), unchangedWitnesses },
   }
 
-  /** complete_attachment_upload's D1 batch: verified + the attachments row, or rejected (overQuota or bad bytes). */
+  /** complete_attachment_upload's save at the end of the inspection: verified + the attachments row, or rejected (overQuota or bad bytes). */
   action complete = all {
     sessions.keys().exists(id => sessions.get(id).state == Issued),
     nondet id = sessions.keys().filter(i => sessions.get(i).state == Issued).oneOf()

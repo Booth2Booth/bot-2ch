@@ -1,4 +1,5 @@
-import { MAX_BASE64_ATTACHMENT_BYTES } from '@bot-2ch/domain/limits';
+import { MAX_BASE64_ATTACHMENT_BYTES, parseLimits } from '@bot-2ch/domain/limits';
+import type { LimitVars } from '@bot-2ch/domain/limits';
 
 // Byte limits from vars (design spec §5, §14). The domain validates the same values; this sizes bodyLimit.
 
@@ -29,6 +30,16 @@ export const readLimits = (vars: Pick<Env, 'MAX_BODY_BYTES' | 'MAX_IMAGE_BYTES' 
   maxAttachmentBytes: readByteLimit(vars.MAX_ATTACHMENT_BYTES, DEFAULT_LIMITS.maxAttachmentBytes),
   storageQuotaBytes: readByteLimit(vars.STORAGE_QUOTA_BYTES, DEFAULT_LIMITS.storageQuotaBytes),
 });
+
+/** The domain's limits, or the defaults when a var is malformed; `report` gets the names of the bad vars (never their values). */
+export const limitsOrDefault = (vars: LimitVars, report: (names: readonly string[]) => void): Limits =>
+  parseLimits(vars).match(
+    (limits) => limits,
+    (error) => {
+      report(error.issues.map((issue) => issue.path));
+      return DEFAULT_LIMITS;
+    },
+  );
 
 /** Largest `/mcp` request: one post body or one base64 upload, plus the JSON-RPC envelope. */
 export const mcpBodyLimitBytes = (limits: Limits): number => limits.maxBodyBytes + Math.ceil((Math.min(limits.maxAttachmentBytes, BASE64_UPLOAD_MAX_BYTES) * 4) / 3) + JSON_OVERHEAD_BYTES;

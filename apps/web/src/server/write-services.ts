@@ -1,7 +1,7 @@
 import { parseDenylist } from '@bot-2ch/domain/attachment-kind';
-import { DEFAULT_LIMITS, parseLimits } from '@bot-2ch/domain/limits';
 import { ulid } from 'ulid';
 import { createSweeper } from './jobs/sweeper';
+import { limitsOrDefault } from './limits';
 import { createAttachmentRepository } from './repositories/attachments';
 import { createBodyStore } from './repositories/bodies';
 import { createBoardRepository } from './repositories/boards';
@@ -91,7 +91,8 @@ const makePushService = (env: Env, db: ReturnType<typeof makeRepositories>['db']
  */
 export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: RealtimeService): Omit<Services, 'realtime'> => {
   const { db, boards, threads, posts, attachments, moderation, bodies, files, fileListing } = makeRepositories(env);
-  const limits = parseLimits(env).unwrapOr(DEFAULT_LIMITS);
+  // oxlint-disable-next-line no-console -- a malformed limit var is an operator error for Workers Logs; the defaults keep the board up
+  const limits = limitsOrDefault(env, (names) => console.error('[limits] malformed vars, using the defaults:', names.join(', ')));
   const admins = parseAdminPrincipals(env.ADMIN_PRINCIPALS);
   const guard = createWriteGuard({ environment: env.ENVIRONMENT, isBanned: (principal) => moderation.isBanned(principal), limit: createRateLimit(env.RATE_LIMITER) });
   const hmac = createTripHMAC(env.TRIP_PEPPER);

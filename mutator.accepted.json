@@ -1695,6 +1695,10 @@
     "reason": "equivalent: inside pendingDeleteOf's / pendingList's try/catch, the mutant throws where the original does not, and the catch returns the same [] / no-op",
     "where": "apps/web/src/features/push/browser.ts:75:12 Array.isArray(value) -> true"
   },
+  "um0k8ppydi": {
+    "reason": "equivalent on a machine whose own time zone is Asia/Tokyo (the display zone): the {} formatter then prints the same month and day; with any other TZ the 'Tokyo is already the next day' case in format.test.ts kills it",
+    "where": "apps/web/src/features/format.ts:51:51 { timeZone: DISPLAY_TIME_ZONE, month: 'numeric', day: 'nume… -> {}"
+  },
   "uztqmddavy": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:539:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"

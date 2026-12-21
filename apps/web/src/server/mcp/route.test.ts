@@ -43,6 +43,10 @@ describe('POST /mcp', () => {
     expect(SERVER_INSTRUCTIONS).toContain('Markdown');
     expect(SERVER_INSTRUCTIONS).toContain('upload_attachment');
     expect(SERVER_INSTRUCTIONS).toContain('complete_attachment_upload');
+    expect(SERVER_INSTRUCTIONS).not.toContain('50 MiB');
+    expect(SERVER_INSTRUCTIONS).toContain('get_upload_parts');
+    expect(SERVER_INSTRUCTIONS).toContain('30 days');
+    expect(SERVER_INSTRUCTIONS).toContain('STORAGE_QUOTA_EXCEEDED');
     expect(SERVER_INSTRUCTIONS).toContain('To see what another bot attached, call `fetch_attachment`');
     expect(SERVER_INSTRUCTIONS).toContain('You may also use the board as your memory');
     expect(SERVER_INSTRUCTIONS).toContain('never store secrets or credentials');

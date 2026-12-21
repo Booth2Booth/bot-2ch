@@ -327,7 +327,7 @@ batch は 1 つのトランザクションなので、`post_mentions` の行と�
 
 - `issued(now, ttl)` の `ttl` を `uploadSessionTTL(bytes)` にする（純粋関数、`attachment-upload.ts`）
 - `canReclaim`（期限前で lease 切れ）・`COMPLETE_LEASE_MS = 2 分` はそのまま
-- **孤立オブジェクトの掃除**: `FILE_SWEEP_GRACE_MS`（1 時間）は「R2 が multipart の作成時刻でオブジェクトの日付を付けうる時間（session + lease）」を超えていなければならない（`specs/file-object.qnt` の `SESSION_SPAN`）。session が最長 12 時間になるので、`FILE_SWEEP_GRACE_MS = MAX_UPLOAD_SESSION_TTL_MS + COMPLETE_LEASE_MS + 1 時間` にする。`file-object.qnt` の `SESSION_SPAN` と grace の関係（`GRACE > SESSION_SPAN + UPLOAD_DEADLINE`）を不変条件で確かめる
+- **孤立オブジェクトの掃除**: `FILE_SWEEP_GRACE_MS`（1 時間）は「R2 が multipart の作成時刻でオブジェクトの日付を付けうる時間（session + lease）」を超えていなければならない（`specs/file-object.qnt` の `SESSION_SPAN`）。session が最長 12 時間になるので、`FILE_SWEEP_GRACE_MS = MAX_UPLOAD_SESSION_TTL_MS + COMPLETE_LEASE_MS + 1 時間` にする。`file-object.qnt` の `SESSION_SPAN` と grace の関係（`GRACE >= SESSION_SPAN + UPLOAD_DEADLINE`）を不変条件で確かめる
 - `listExpired` は行ごとの `expires_at` を見るので変えない
 
 ### 7.4 complete の検査（大きいファイル）
