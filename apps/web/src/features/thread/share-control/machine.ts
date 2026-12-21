@@ -1,6 +1,7 @@
 // The public link control of a thread (docs/superpowers/plans/2026-12-21-public-share.md §D; specs/share-control.qnt). Publishing returns the
 // live share when there is one and revoking twice is a no-op, so a request whose answer was lost is simply sent again.
-// `unavailable` (no share host, the thread gone, or the status unreadable) hides the control.
+// `unavailable` (no share host, or the thread gone) hides the control; `unknown` (the status read failed on the way)
+// hides it too, until the window regains focus and the status is read again.
 
 type Request = 'requested' | 'sent';
 
@@ -19,7 +20,8 @@ export type ShareControlState =
   | { readonly kind: 'public'; readonly url: string }
   | { readonly kind: 'confirming'; readonly url: string }
   | { readonly kind: 'revoking'; readonly url: string; readonly request: Request }
-  | { readonly kind: 'failed'; readonly retry: ShareRetry };
+  | { readonly kind: 'failed'; readonly retry: ShareRetry }
+  | { readonly kind: 'unknown' };
 
 /** The buttons: 外部に公開, 公開をやめる (opens the dialog), and the dialog's confirm and cancel. */
 export type SharePress = 'publish' | 'revoke' | 'confirm' | 'cancel';
@@ -27,7 +29,7 @@ export type SharePress = 'publish' | 'revoke' | 'confirm' | 'cancel';
 /** What a request answered. */
 export type ShareAnswer =
   | { readonly kind: 'loaded'; readonly url: string | null }
-  | { readonly kind: 'loadFailed' }
+  | { readonly kind: 'loadFailed'; readonly failure: ShareFailure }
   | { readonly kind: 'published'; readonly url: string }
   | { readonly kind: 'revoked' }
   | { readonly kind: 'rejected'; readonly failure: ShareFailure };
@@ -35,6 +37,7 @@ export type ShareAnswer =
 export type ShareControlEvent =
   | { readonly kind: 'mounted' }
   | { readonly kind: 'issued' }
+  | { readonly kind: 'focused' }
   | { readonly kind: 'pressed'; readonly button: SharePress }
   | { readonly kind: 'answered'; readonly answer: ShareAnswer };
 
@@ -52,6 +55,7 @@ const onRequest = (state: Requesting, event: ShareControlEvent, answered: (answe
     case 'answered':
       return answered(event.answer);
     case 'mounted':
+    case 'focused':
     case 'pressed':
       return state;
     default: {
@@ -68,6 +72,7 @@ const onRest = (state: ShareControlState, event: ShareControlEvent, pressed: (bu
       return pressed(event.button);
     case 'mounted':
     case 'issued':
+    case 'focused':
     case 'answered':
       return state;
     default: {
@@ -82,6 +87,7 @@ const onIdle = (state: ShareControlState, event: ShareControlEvent): ShareContro
     case 'mounted':
       return { kind: 'loading', request: 'requested' };
     case 'issued':
+    case 'focused':
     case 'pressed':
     case 'answered':
       return state;
@@ -97,13 +103,30 @@ const loadAnswer = (state: ShareControlState, answer: ShareAnswer): ShareControl
     case 'loaded':
       return answer.url === null ? { kind: 'private' } : { kind: 'public', url: answer.url };
     case 'loadFailed':
-      return { kind: 'unavailable' };
+      return answer.failure === 'unavailable' ? { kind: 'unavailable' } : { kind: 'unknown' };
     case 'published':
     case 'revoked':
     case 'rejected':
       return state;
     default: {
       const _exhaustive: never = answer;
+      return _exhaustive;
+    }
+  }
+};
+
+/** The status read failed on the way: read it again when the window regains focus. */
+const onUnknown = (state: ShareControlState, event: ShareControlEvent): ShareControlState => {
+  switch (event.kind) {
+    case 'focused':
+      return { kind: 'loading', request: 'requested' };
+    case 'mounted':
+    case 'issued':
+    case 'pressed':
+    case 'answered':
+      return state;
+    default: {
+      const _exhaustive: never = event;
       return _exhaustive;
     }
   }
@@ -228,6 +251,8 @@ export const transition = (state: ShareControlState, event: ShareControlEvent): 
       return onRequest(state, event, (answer) => revokeAnswer(state, answer));
     case 'failed':
       return onFailed(state, event);
+    case 'unknown':
+      return onUnknown(state, event);
     default: {
       const _exhaustive: never = state;
       return _exhaustive;
@@ -252,6 +277,7 @@ export const fx = (state: ShareControlState): readonly ShareControlEffect[] => {
     case 'public':
     case 'confirming':
     case 'failed':
+    case 'unknown':
       return [];
     default: {
       const _exhaustive: never = state;

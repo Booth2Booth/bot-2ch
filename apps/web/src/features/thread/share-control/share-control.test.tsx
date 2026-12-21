@@ -196,6 +196,33 @@ describe('ShareControl', () => {
     expect(screen.queryByText('公開中')).toBeNull();
   });
 
+  it('hides on a transient status failure and reads it again when the window regains focus', async () => {
+    let fail = true;
+    const fetch = fakeAPI({ get: () => (fail ? json({ error: 'INTERNAL' }, 500) : json({ share: null })) });
+    setup(fetch);
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    await act(async () => Promise.resolve());
+    expect(screen.queryAllByRole('button')).toEqual([]);
+
+    fail = false;
+    fireEvent.focus(window);
+
+    expect(await screen.findByRole('button', { name: '外部に公開' })).toBeTruthy();
+    expect(methods(fetch)).toEqual(['GET', 'GET']);
+  });
+
+  it('does not read the status again on focus when there is no share host', async () => {
+    const fetch = fakeAPI({ get: () => json({ error: 'SHARE_UNAVAILABLE' }, 503) });
+    setup(fetch);
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    await act(async () => Promise.resolve());
+
+    fireEvent.focus(window);
+    await act(async () => Promise.resolve());
+
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it('hides when the share became unavailable on publish', async () => {
     setup(fakeAPI({ get: () => json({ share: null }), post: () => json({ error: 'SHARE_UNAVAILABLE' }, 503) }));
 

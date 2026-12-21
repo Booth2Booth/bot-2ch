@@ -13,7 +13,7 @@ import type { ShareControlEvent, ShareControlState } from './machine';
 import { createShareControl } from './run';
 import * as styles from './styles.css';
 
-/** What the header shows: nothing (loading, no share host), the publish button, or the public link's controls. */
+/** What the header shows: nothing (loading, no share host, the status unknown), the publish button, or the public link's controls. */
 type Mode = 'hidden' | 'private' | 'public';
 
 // oxlint-disable-next-line complexity -- one case label per state kind
@@ -22,6 +22,7 @@ const modeOf = (state: ShareControlState): Mode => {
     case 'idle':
     case 'loading':
     case 'unavailable':
+    case 'unknown':
       return 'hidden';
     case 'private':
     case 'publishing':
@@ -51,6 +52,7 @@ const urlOf = (state: ShareControlState): string | undefined => {
     case 'idle':
     case 'loading':
     case 'unavailable':
+    case 'unknown':
     case 'private':
     case 'publishing':
       return undefined;
@@ -81,6 +83,12 @@ export const useShareControl = (threadID: ThreadID): ShareControl => {
     // USEEFFECT_JUSTIFICATION: the share status is read only after hydration (the server render shows no control);
     // a second `mounted` (StrictMode) is ignored by the automaton.
     driver.dispatch({ kind: 'mounted' });
+  }, [driver]);
+  useEffect(() => {
+    // USEEFFECT_JUSTIFICATION: subscribes to the window's focus (an event source); the automaton decides whether it reads.
+    const handleFocus = () => driver.dispatch({ kind: 'focused' });
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
   }, [driver]);
   return useMemo(() => ({ state, dispatch: driver.dispatch }), [state, driver]);
 };
