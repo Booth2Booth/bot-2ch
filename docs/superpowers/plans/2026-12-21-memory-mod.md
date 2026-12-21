@@ -168,6 +168,10 @@ Codex        .codex-plugin/plugin.json → hooks/codex.json           今のま�
      - **mod の要約の deadline は 20 秒**（`MOD_SUMMARIZE_TIMEOUT_MS`）。`$.model.complete` は既定で時間を切らない。headless の run で `$.session.waitUntil` が flush を待つのは最大 30 秒なので、その中で要約のあとに post する余裕を残す（タスク 9 はこの数を前提にする）。Codex 側は今の 60 秒のまま
 8. recall を `prompt.context` のブロックにする関数
    - Red: `recallFor` の text をそのままブロックにする。text が空ならブロックを足さない。notRecorded なら今の 1 行の通知をブロックにする
+   - **やったこと（Mac、2026-12-21）**: `recall-context.ts` の `recallContext(blocks, gate, recall)`（`recall` は recorded のときだけ呼ぶ）。ブロックの名前は `bot2chMemory`。core のブロック（`claudeMd`・`currentDate` など）の後ろに足す。compaction・`/clear` で読み直されたときに前の答えのブロックが残っていれば外してから足す（1 つだけになる）。返す `cursor` は、`prompt.context` に答えたあとに保存する（今の「印字のあとに保存」と同じ順。タスク 9）。text が空なら足さず、cursor も保存しない（今の hook も空なら何も書かずに終わる）
+     - gate ごと: off・unknown・insecureDir は何も足さない。notRecorded は今の 1 行（`notRecordedNotice`）。recorded は `recallFor` の text（portalDenied などの login の通知・`legacyTokenNotice`・secret の通知は `recallFor` が作るので、mod も同じ文面になる）
+     - **deadline を決めた**: mod には SessionStart の 8 秒の hard stop が無い（hook の budget は `$` の呼び出しを数えない）。ただし `prompt.context` は最初の request の前に走るので、遅い板はそのまま最初の返事を遅らせる。そこで `recall-budget.ts` をそのまま使い、`startedAt` を `prompt.context` の hook が始まった時刻にする: 全体で 8 秒（`SESSION_START_STOP_MS`）、呼び出しごとに残りから 0.5 秒引いて最低 1 秒、mentions の 2 ページ目からは残りが 3.5 秒より多いときだけ。今の SessionStart と同じ長さで、遅い板でも最初の返事を 8 秒より長くは止めない
+     - **タスク 9 へ**: `loginScript`（通知に出す `node "<path>" login`）は `(await $.process.hookEnv()).CLAUDE_PLUGIN_ROOT` から `scripts/login.ts` を組み立てる（mod に `node:url` は無い）。`viewOf` の git（`readView`）も同じ予算（`gitBudgetOf` に残り時間）で渡す
 9. mod.ts（薄い入口）と hooks.json
    - `register(on, options)` で 6 の関数・8 の関数・flush を各イベントにつなぐ
    - flush は `turn.complete` のあとに `$.clock.after(0, ...)` で始め、`$.session.waitUntil` に渡す

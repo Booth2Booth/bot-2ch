@@ -34,6 +34,7 @@ const CORE = [
   'project-cache.ts',
   'project.ts',
   'recall-budget.ts',
+  'recall-context.ts',
   'recall.ts',
   'redact.ts',
   'result.ts',

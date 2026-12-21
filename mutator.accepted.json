@@ -155,6 +155,10 @@
     "reason": "equivalent: height (be16 at +5) is read before width (be16 at +7) in the head, so an undefined height implies an undefined width",
     "where": "apps/web/src/server/services/attachment/image-size.ts:20:26 height === undefined -> false"
   },
+  "16vzsrsorm8": {
+    "reason": "never-default: the Gate is built only by modGate and loadGate inside the plugin; not reachable from public input",
+    "where": "plugins/bot-2ch-memory/scripts/recall-context.ts:37:14 { const _exhaustive: never = gate; return _exhaustive; } -> {}"
+  },
   "171oncne45k": {
     "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
     "where": "packages/domain/src/cursor.ts:55:14 { const _exhaustive: never = direction; return _exhaustive;… -> {}"
