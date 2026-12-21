@@ -90,6 +90,21 @@ const overlayOf = (element: Element): Element | null => {
   return overlayOf(parent);
 };
 
+const centreOf = (rect: DOMRect): number => rect.top + rect.height / 2;
+
+/** The h1's first line of text: the first box of a range over its contents. */
+const firstLineOf = (heading: Element): DOMRect => {
+  const range = document.createRange();
+  range.selectNodeContents(heading);
+  const [first] = range.getClientRects();
+  if (first === undefined) throw new Error('the title has no text');
+  return first;
+};
+
+const titleLine = (): DOMRect => firstLineOf(browser.getByRole('heading', { level: 1 }).element());
+
+const rectOf = (locator: Locator): DOMRect => locator.element().getBoundingClientRect();
+
 afterEach(async () => {
   await browser.viewport(1280, 800);
 });
@@ -136,5 +151,71 @@ describe('ShareControl in the thread header', () => {
 
     await expect.element(browser.getByRole('button', { name: '外部に公開' })).toHaveFocus();
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  });
+  /** 公開中 on the title's first line, right after the title: not under it. */
+  const expectBadgeOnFirstLine = (): void => {
+    const badge = rectOf(browser.getByText('公開中'));
+    const line = titleLine();
+    expect(Math.abs(centreOf(badge) - centreOf(line))).toBeLessThanOrEqual(2);
+    expect(badge.left).toBeGreaterThanOrEqual(rectOf(browser.getByRole('heading', { level: 1 })).right);
+    expect(badge.top).toBeLessThan(line.bottom);
+  };
+
+  it("centres 公開中 and 共有 on the title's first line on a wide screen", async () => {
+    await setup(URL_);
+
+    await expect.element(browser.getByText('公開中')).toBeVisible();
+
+    expectBadgeOnFirstLine();
+    expect(Math.abs(centreOf(rectOf(browser.getByRole('button', { name: '共有' }))) - centreOf(titleLine()))).toBeLessThanOrEqual(2);
+  });
+
+  it('moves the buttons, still one row, under the title on a phone, with 公開中 on its first line', async () => {
+    await browser.viewport(360, 740);
+    await setup(URL_);
+
+    await expect.element(browser.getByRole('button', { name: '公開をやめる' })).toBeVisible();
+    const tops = ['共有', '公開URLをコピー', '公開をやめる'].map((name) => rectOf(browser.getByRole('button', { name })).top);
+    const titleBottom = rectOf(browser.getByRole('heading', { level: 1 })).bottom;
+
+    for (const top of tops) {
+      expect(Math.abs(top - (tops[0] ?? Number.NaN))).toBeLessThanOrEqual(1);
+      expect(top).toBeGreaterThanOrEqual(titleBottom);
+    }
+    expectBadgeOnFirstLine();
+  });
+
+  it("centres 外部に公開 on the title's first line", async () => {
+    await setup(null);
+
+    const publish = browser.getByRole('button', { name: '外部に公開' });
+    await expect.element(publish).toBeVisible();
+
+    expect(Math.abs(centreOf(rectOf(publish)) - centreOf(titleLine()))).toBeLessThanOrEqual(2);
+  });
+
+  it('draws the header buttons as squares of at least 44 px', async () => {
+    await setup(URL_);
+
+    await expect.element(browser.getByRole('button', { name: '公開をやめる' })).toBeVisible();
+    for (const name of ['共有', '公開URLをコピー', '公開をやめる']) {
+      const rect = rectOf(browser.getByRole('button', { name }));
+      expect(rect.width).toBeGreaterThanOrEqual(44);
+      expect(rect.height).toBe(rect.width);
+    }
+  });
+
+  it('names the focused icon in a tooltip', async () => {
+    await setup(URL_);
+    const share = browser.getByRole('button', { name: '共有' });
+    await expect.element(share).toBeVisible();
+    browser.getByRole('button', { name: 'Latest' }).element().focus();
+
+    await userEvent.tab();
+
+    await expect.element(share).toHaveFocus();
+    await expect.element(browser.getByRole('tooltip')).toHaveTextContent('共有');
+    await userEvent.tab();
+    await expect.element(browser.getByRole('tooltip')).toHaveTextContent('公開URLをコピー');
   });
 });

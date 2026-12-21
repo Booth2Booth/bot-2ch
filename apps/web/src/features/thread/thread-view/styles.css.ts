@@ -14,29 +14,34 @@ export const header = css({
   gap: '2',
 });
 
+/** The title keeps 12.5rem at least: where the buttons do not fit beside it, their row moves under the title. */
 export const headerRow = css({
   display: 'flex',
-  alignItems: 'flex-start',
-  justifyContent: 'space-between',
-  gap: '3',
-});
-
-/** The title and ■公開中: the badge follows the title's last line. */
-export const titleRoot = css({
-  display: 'flex',
   flexWrap: 'wrap',
-  alignItems: 'baseline',
-  gap: '2',
-  minWidth: '[0]',
+  alignItems: 'flex-start',
+  columnGap: '3',
+  rowGap: '2',
 });
 
-/** 共有 and the publish buttons, wrapping under each other on a narrow screen. */
+/**
+ * The title and 公開中, which stays on the title's first line. The top padding centres that line on the 44 px header
+ * buttons (components/icon-button) beside it.
+ */
+export const titleRoot = css({
+  // Basis 0, at least its content's min (the title's 12.5rem and 公開中): wider than that, the line breaks.
+  flex: '[1 1 0]',
+  display: 'flex',
+  alignItems: 'flex-start',
+  gap: '2',
+  paddingBlockStart: '[calc((2.75rem - token(fontSizes.xl) * token(lineHeights.tight)) / 2)]',
+});
+
+/** 共有 and the publish buttons: one row that never wraps, at the end of the line (alone on it on a phone). */
 export const headerActions = css({
   display: 'flex',
-  flexWrap: 'wrap',
-  alignItems: 'center',
-  justifyContent: 'flex-end',
+  alignItems: 'flex-start',
   gap: '2',
+  marginInlineStart: 'auto',
 });
 
 /** A round button fixed in the bottom corner, 44 px (WCAG 2.5.5); the reading count sits to its left. */
@@ -73,11 +78,12 @@ export const headerStatus = css({
 
 export const title = css({
   fontSize: 'xl',
+  lineHeight: 'tight',
   fontWeight: 'semibold',
   color: 'text.primary',
   wordBreak: '[auto-phrase]',
   overflowWrap: 'anywhere',
-  minWidth: '[0]',
+  minWidth: '[12.5rem]',
 });
 
 export const notice = css({

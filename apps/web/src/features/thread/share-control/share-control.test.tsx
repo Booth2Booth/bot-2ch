@@ -58,6 +58,11 @@ const setup = (fetch: ApiFetch, { strict = false }: { readonly strict?: boolean 
 
 const methods = (fetch: ReturnType<typeof fakeAPI>) => fetch.mock.calls.map(([, init]) => init?.method ?? 'GET');
 
+/** What a button draws: its words and its hidden icons. An icon-only one has no words; its name is the aria-label. */
+const drawn = (button: HTMLElement) => ({ text: button.textContent, icons: button.querySelectorAll('svg[aria-hidden="true"]').length });
+
+const ICON_ONLY = { text: '', icons: 1 };
+
 const writeText = vi.fn<(text: string) => Promise<void>>();
 
 beforeEach(() => {
@@ -85,6 +90,25 @@ describe('ShareControl', () => {
     expect(screen.queryByRole('button', { name: '外部に公開' })).toBeNull();
     expect(methods(fetch)).toEqual(['GET', 'POST']);
     expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it('draws each action as an icon alone, named by its words', async () => {
+    setup(fakeAPI({ get: () => json({ share: null }) }));
+
+    expect(drawn(await screen.findByRole('button', { name: '外部に公開' }))).toEqual(ICON_ONLY);
+    fireEvent.click(screen.getByRole('button', { name: '外部に公開' }));
+
+    expect(drawn(await screen.findByRole('button', { name: '公開URLをコピー' }))).toEqual(ICON_ONLY);
+    expect(drawn(screen.getByRole('button', { name: '公開をやめる' }))).toEqual(ICON_ONLY);
+  });
+
+  it('marks a public thread with a globe beside 公開中', async () => {
+    setup(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
+
+    const badge = await screen.findByText('公開中');
+
+    expect(badge.textContent).toBe('公開中');
+    expect(badge.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(1);
   });
 
   it('reads the status once under StrictMode', async () => {

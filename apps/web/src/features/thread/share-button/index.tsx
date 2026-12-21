@@ -1,9 +1,8 @@
 import { useCallback } from 'react';
-import { Button } from 'react-aria-components';
 import { ShareIcon } from '../../../components/icon';
+import { IconButton } from '../../../components/icon-button';
 import { useReportLink } from '../link-notice';
 import { linkDepsOf, shareLink, threadURL } from '../share';
-import * as styles from './styles.css';
 
 /** The thread's link for a reader without a URL bar: the share sheet on a touch screen, the clipboard otherwise. */
 export const ShareButton = ({ title }: { readonly title: string }) => {
@@ -13,9 +12,8 @@ export const ShareButton = ({ title }: { readonly title: string }) => {
     report(await shareLink(linkDepsOf(navigator, window), { title, url: threadURL(window.location) }));
   }, [report, title]);
   return (
-    <Button className={styles.root} onPress={handlePress}>
+    <IconButton label="共有" onPress={handlePress}>
       <ShareIcon />
-      共有
-    </Button>
+    </IconButton>
   );
 };

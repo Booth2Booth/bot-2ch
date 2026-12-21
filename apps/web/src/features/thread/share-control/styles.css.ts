@@ -1,41 +1,32 @@
 import { css } from '#styled/css';
 
-/** The publish buttons beside 共有: they wrap under each other on a narrow screen. */
+/** The publish buttons beside 共有, and a failed publish said under them. */
 export const root = css({
   display: 'flex',
-  flexWrap: 'wrap',
-  alignItems: 'center',
-  justifyContent: 'flex-end',
+  flexDirection: 'column',
+  alignItems: 'flex-end',
   gap: '2',
 });
 
-/** Same shape as 共有 (share-button): square corners, 2.5rem high. */
-export const button = css({
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: '1',
-  flexShrink: '0',
-  minHeight: '[2.5rem]',
-  paddingInline: '3',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.default',
-  borderRadius: 'sm',
-  bg: 'bg.canvas',
-  color: 'bbs.link',
-  fontSize: 'sm',
-  cursor: 'pointer',
-  outline: 'none',
-  '&[data-hovered]': { bg: 'bg.muted' },
-  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
-  '&[data-pending]': { color: 'text.muted', cursor: 'progress' },
+/** 公開URLをコピー and 公開をやめる: one row that never wraps. */
+export const buttonsRoot = css({
+  display: 'flex',
+  gap: '2',
 });
 
-/** ■公開中: the state colour with its own text colour (text.onState is AA on state.on). */
+/** One line box of the title (fontSize xl, lineHeight tight): the chip is centred in it, on the title's first line. */
+export const badgeRoot = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  flexShrink: '0',
+  height: '[calc(token(fontSizes.xl) * token(lineHeights.tight))]',
+});
+
+/** A globe and 公開中: the state colour with its own text colour (text.onState is AA on state.on). */
 export const badge = css({
   display: 'inline-flex',
   alignItems: 'center',
-  flexShrink: '0',
+  gap: '1',
   paddingBlock: '1',
   paddingInline: '2',
   borderRadius: 'sm',
@@ -43,11 +34,11 @@ export const badge = css({
   color: 'text.onState',
   fontSize: 'xs',
   fontWeight: 'semibold',
+  lineHeight: 'tight',
   whiteSpace: 'nowrap',
 });
 
 export const error = css({
-  flexBasis: 'full',
   textAlign: 'end',
   fontSize: 'sm',
   color: 'text.primary',

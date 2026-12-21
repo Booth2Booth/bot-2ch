@@ -2,6 +2,8 @@ import type { ThreadID } from '@bot-2ch/domain/model';
 import { useQueryClient } from '@tanstack/react-query';
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, Dialog, DialogTrigger, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { GlobeIcon, GlobeOffIcon, LinkIcon } from '../../../components/icon';
+import { IconButton } from '../../../components/icon-button';
 import { useApiClient } from '../../api/api-context';
 import { publishThreadShare, revokeThreadShare } from '../../api/client';
 import { threadShareQueryOptions } from '../../api/queries';
@@ -83,8 +85,16 @@ export const useShareControl = (threadID: ThreadID): ShareControl => {
   return useMemo(() => ({ state, dispatch: driver.dispatch }), [state, driver]);
 };
 
-/** ■公開中 beside the title while the thread has a live public link. */
-export const PublishBadge = ({ state }: { readonly state: ShareControlState }) => (modeOf(state) === 'public' ? <span className={styles.badge}>公開中</span> : null);
+/** A globe and 公開中 beside the title while the thread has a live public link, centred on the title's first line. */
+export const PublishBadge = ({ state }: { readonly state: ShareControlState }) =>
+  modeOf(state) === 'public' ? (
+    <span className={styles.badgeRoot}>
+      <span className={styles.badge}>
+        <GlobeIcon size="sm" />
+        公開中
+      </span>
+    </span>
+  ) : null;
 
 /** The control that had focus is replaced by the other mode's: hand the focus to the new one. */
 const useFocusAcrossModes = (mode: Mode): RefObject<HTMLButtonElement | null> => {
@@ -107,9 +117,9 @@ const PrivateActions = ({ state, dispatch, primary }: ModeProps) => {
   const handlePublish = useCallback(() => dispatch({ kind: 'pressed', button: 'publish' }), [dispatch]);
   return (
     <>
-      <Button ref={primary} className={styles.button} onPress={handlePublish} isPending={state.kind === 'publishing'}>
-        外部に公開
-      </Button>
+      <IconButton ref={primary} label="外部に公開" onPress={handlePublish} isPending={state.kind === 'publishing'}>
+        <GlobeIcon />
+      </IconButton>
       {state.kind === 'failed' ? (
         <p role="alert" className={styles.error}>
           {PUBLISH_FAILED}
@@ -126,9 +136,9 @@ const CopyButton = ({ url, primary }: { readonly url: string; readonly primary: 
     report(await copyLink(linkDepsOf(navigator, window), url));
   }, [report, url]);
   return (
-    <Button ref={primary} className={styles.button} onPress={handlePress}>
-      公開URLをコピー
-    </Button>
+    <IconButton ref={primary} label="公開URLをコピー" onPress={handlePress}>
+      <LinkIcon />
+    </IconButton>
   );
 };
 
@@ -139,7 +149,9 @@ const RevokeDialog = ({ state, dispatch }: Omit<ModeProps, 'primary'>) => {
   const handleConfirm = useCallback(() => dispatch({ kind: 'pressed', button: 'confirm' }), [dispatch]);
   return (
     <DialogTrigger isOpen={isDialogOpen(state)} onOpenChange={handleOpenChange}>
-      <Button className={styles.button}>公開をやめる</Button>
+      <IconButton label="公開をやめる">
+        <GlobeOffIcon />
+      </IconButton>
       <ModalOverlay className={styles.overlay} isDismissable={!isPending} isKeyboardDismissDisabled={isPending}>
         <Modal className={styles.modal}>
           <Dialog role="alertdialog" className={styles.dialog}>
@@ -179,10 +191,10 @@ export const PublishActions = ({ state, dispatch }: ShareControl) => {
       {mode === 'private' || url === undefined ? (
         <PrivateActions state={state} dispatch={dispatch} primary={primary} />
       ) : (
-        <>
+        <div className={styles.buttonsRoot}>
           <CopyButton url={url} primary={primary} />
           <RevokeDialog state={state} dispatch={dispatch} />
-        </>
+        </div>
       )}
     </div>
   );

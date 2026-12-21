@@ -549,6 +549,15 @@ describe('ThreadView links', () => {
     vi.useRealTimers();
   });
 
+  it('draws 共有 as the share icon alone, named by its word', () => {
+    setup(page([post(1)], ofThread(1)));
+
+    const button = screen.getByRole('button', { name: '共有' });
+
+    expect(button.textContent).toBe('');
+    expect(button.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(1);
+  });
+
   it('opens the share sheet with the title and the thread URL, without the hash or query', async () => {
     offer({ share, clipboard: true });
     setup(page([post(1)], ofThread(1)));
@@ -732,10 +741,10 @@ describe('ThreadView publish control', () => {
     expect(screen.getByRole('heading', { level: 1, name: '雑談スレ' })).toBeTruthy();
   });
 
-  it('shows ■公開中 beside the title while the thread is public', async () => {
+  it('shows 公開中 beside the title while the thread is public', async () => {
     renderView(DEFAULT_VIEW_POLICY, page([post(1)], ofThread(1)), [], () => json({ share: { url: 'https://share.example/s/t' } }));
     const badge = await screen.findByText('公開中');
-    expect(badge.previousElementSibling?.tagName).toBe('H1');
+    expect(badge.parentElement?.previousElementSibling?.tagName).toBe('H1');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('雑談スレ');
   });
 
