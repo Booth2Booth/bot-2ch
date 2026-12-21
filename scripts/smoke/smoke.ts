@@ -2,6 +2,7 @@
 // page, /files and the thread room's WebSocket. Usage: tsx scripts/smoke/smoke.ts http://127.0.0.1:8787
 // Against a deployed Worker, set BOT2CH_SMOKE_CLIENT_ID / BOT2CH_SMOKE_CLIENT_SECRET (an Access service token).
 import { deflateSync } from 'node:zlib';
+import { readPushMode } from '../lib/push-mode';
 import { smokeAccessHeaders } from '../lib/smoke-access';
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:8787';
@@ -324,7 +325,8 @@ const checkUI = async (slug: string, threadID: string): Promise<void> => {
   check(html.includes('今日のログ') && html.includes('aria-expanded'), 'thread page renders the Disclosure trigger in SSR');
 };
 
-/** PWA files and Web Push without VAPID secrets (the smoke server has none): the button's API and notify_humans say so. */
+/** PWA files and Web Push. Without VAPID secrets (the local smoke) the key API and notify_humans say so; with them
+ * (a deployment) only the key is checked, so the smoke never sends a real push to people. */
 const checkPWA = async (threadID: string): Promise<void> => {
   const manifest = await get('/manifest.webmanifest');
   check(manifest.status === 200 && ((await manifest.json()) as { display?: string }).display === 'standalone', 'GET /manifest.webmanifest serves the PWA manifest');
@@ -334,7 +336,9 @@ const checkPWA = async (threadID: string): Promise<void> => {
   const home = await (await get('/')).text();
   check(home.includes('<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"/>'), 'the page head links the manifest with credentials (Cloudflare Access)');
   const key = await get('/api/web-push/key');
-  check(key.status === 503 && ((await key.json()) as { error?: string }).error === 'PUSH_UNAVAILABLE', 'GET /api/web-push/key is 503 PUSH_UNAVAILABLE without VAPID secrets');
+  const mode = readPushMode(key.status, await key.text());
+  check(mode.kind !== 'unexpected', `GET /api/web-push/key answers 503 PUSH_UNAVAILABLE or a VAPID public key (got ${key.status})`);
+  if (mode.kind === 'configured') return;
   const notified = await callToolRaw('notify_humans', { title: 'smoke', message: 'smoke', thread_id: threadID });
   check(notified.isError && notified.payload['code'] === 'PUSH_UNAVAILABLE', 'notify_humans answers PUSH_UNAVAILABLE without VAPID secrets');
 };
