@@ -497,3 +497,173 @@ describe('ThreadView', () => {
     ]);
   });
 });
+
+describe('ThreadView links', () => {
+  const PATH = `/news/${THREAD_ID}`;
+  const THREAD_URL = `${window.location.origin}${PATH}`;
+  const writeText = vi.fn<(text: string) => Promise<void>>(async () => undefined);
+  const share = vi.fn<(data?: ShareData) => Promise<void>>(async () => undefined);
+
+  /** jsdom has neither; a test gives the navigator the ones it needs. Not stubGlobal: react-aria reads navigator. */
+  const offer = (found: { readonly share?: typeof share; readonly clipboard?: boolean }) => {
+    if (found.share !== undefined) Object.defineProperty(navigator, 'share', { configurable: true, value: found.share });
+    if (found.clipboard === true) Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  };
+  /** The link notice: the status region outside the thread article (the header's status is inside it). */
+  const status = (): HTMLElement => {
+    const [found, ...rest] = screen.getAllByRole('status').filter((element) => element.closest('article') === null);
+    if (found === undefined || rest.length > 0) throw new Error('expected one link notice');
+    return found;
+  };
+
+  beforeEach(() => {
+    window.history.replaceState(null, '', `${PATH}?from=hot#res-2`);
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'share');
+    Reflect.deleteProperty(navigator, 'clipboard');
+    writeText.mockReset();
+    writeText.mockImplementation(async () => undefined);
+    share.mockReset();
+    share.mockImplementation(async () => undefined);
+    vi.useRealTimers();
+  });
+
+  it('opens the share sheet with the title and the thread URL, without the hash or query', async () => {
+    offer({ share, clipboard: true });
+    setup(page([post(1)], ofThread(1)));
+
+    fireEvent.click(screen.getByRole('button', { name: '共有' }));
+
+    await waitFor(() => expect(share).toHaveBeenCalledExactlyOnceWith({ title: '雑談スレ', url: THREAD_URL }));
+    expect(writeText).not.toHaveBeenCalled();
+    expect(status().textContent).toBe('');
+  });
+
+  it('copies the thread URL where there is no share sheet, says so politely, and clears it after a few seconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    offer({ clipboard: true });
+    setup(page([post(1)], ofThread(1)));
+
+    fireEvent.click(screen.getByRole('button', { name: '共有' }));
+
+    await waitFor(() => expect(status().textContent).toBe('コピーしました'));
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(THREAD_URL);
+    expect(status().getAttribute('aria-live')).toBe('polite');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(status().textContent).toBe('');
+  });
+
+  it('keeps the notice for a few seconds after the latest press, not the first', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    offer({ clipboard: true });
+    setup(page([post(1)], ofThread(1)));
+
+    fireEvent.click(screen.getByRole('button', { name: '共有' }));
+    await waitFor(() => expect(status().textContent).toBe('コピーしました'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    fireEvent.click(screen.getByRole('button', { name: '共有' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(status().textContent).toBe('コピーしました');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(status().textContent).toBe('');
+  });
+
+  it('copies the thread URL on a mouse-driven screen, even where it has a share sheet', async () => {
+    window.matchMedia = (query: string) => ({ matches: query !== '(pointer: coarse)', media: query }) as MediaQueryList;
+    offer({ share, clipboard: true });
+    setup(page([post(1)], ofThread(1)));
+
+    fireEvent.click(screen.getByRole('button', { name: '共有' }));
+
+    await waitFor(() => expect(status().textContent).toBe('コピーしました'));
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(THREAD_URL);
+    expect(share).not.toHaveBeenCalled();
+  });
+
+  it('puts a repeated notice in a new node, so the live region says it again', async () => {
+    offer({ clipboard: true });
+    setup(page([post(1)], ofThread(1)));
+
+    fireEvent.click(screen.getByRole('button', { name: '共有' }));
+    await waitFor(() => expect(status().textContent).toBe('コピーしました'));
+    const first = status().firstElementChild;
+    fireEvent.click(screen.getByRole('button', { name: '共有' }));
+    await waitFor(() => expect(status().firstElementChild).not.toBe(first));
+
+    expect(status().textContent).toBe('コピーしました');
+  });
+
+  it('leaves no timer behind when a copy finishes after the view is gone', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const pending: (() => void)[] = [];
+    writeText.mockImplementation(async () => new Promise<void>((resolve) => void pending.push(resolve)));
+    offer({ clipboard: true });
+    setup(page([post(1)], ofThread(1)));
+
+    fireEvent.click(screen.getByRole('button', { name: '共有' }));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    cleanup();
+    vi.clearAllTimers();
+    await act(async () => {
+      for (const resolve of pending) resolve();
+      await Promise.resolve();
+    });
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('says the copy failed when the clipboard refuses', async () => {
+    writeText.mockImplementation(async () => Promise.reject(new Error('denied')));
+    offer({ clipboard: true });
+    setup(page([post(1)], ofThread(1)));
+
+    fireEvent.click(screen.getByRole('button', { name: '共有' }));
+
+    await waitFor(() => expect(status().textContent).toBe('コピーできませんでした'));
+  });
+
+  it('shows nothing when the reader cancels the share sheet', async () => {
+    share.mockImplementation(async () => Promise.reject(new DOMException('canceled', 'AbortError')));
+    offer({ share, clipboard: true });
+    setup(page([post(1)], ofThread(1)));
+
+    fireEvent.click(screen.getByRole('button', { name: '共有' }));
+
+    await waitFor(() => expect(share).toHaveBeenCalledOnce());
+    expect(writeText).not.toHaveBeenCalled();
+    expect(status().textContent).toBe('');
+  });
+
+  it('copies a post URL from its menu, even where there is a share sheet', async () => {
+    offer({ share, clipboard: true });
+    setup(page([post(1), post(2)], ofThread(2)));
+
+    fireEvent.click(screen.getByRole('button', { name: 'レス 2 の操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'このレスのリンクをコピー' }));
+
+    await waitFor(() => expect(status().textContent).toBe('コピーしました'));
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(`${THREAD_URL}#res-2`);
+    expect(share).not.toHaveBeenCalled();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('keeps the menu button out of the post name', () => {
+    setup(page([post(1)], ofThread(1)));
+    const article = document.getElementById('res-1');
+    const header = document.getElementById(article?.getAttribute('aria-labelledby') ?? '');
+
+    expect(screen.getByRole('button', { name: 'レス 1 の操作' })).toBeTruthy();
+    expect(header?.querySelector('button')).toBeNull();
+  });
+});

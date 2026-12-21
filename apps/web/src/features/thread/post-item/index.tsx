@@ -7,6 +7,7 @@ import { formatPostedAt, isoOf } from '../../format';
 import { PostBody } from '../../markdown/post-body';
 import type { ReplyAnchorComponent } from '../../markdown/post-markdown';
 import { postElementID } from '../../markdown/reply-anchor';
+import { PostMenu } from '../post-menu';
 import * as styles from './styles.css';
 
 export type PostItemProps = {
@@ -93,13 +94,17 @@ export const PostItem = memo(({ threadID, post, anchor, variant, highlightChars 
     aria-labelledby={headerID(variant, post.no)}
     data-state={post.state.kind}
   >
-    <header className={styles.header} id={headerID(variant, post.no)}>
-      <span className={styles.no}>{post.no}</span>
-      <Author state={post.state} />
-      <time className={styles.time} dateTime={isoOf(post.createdAt)}>
-        {formatPostedAt(post.createdAt)}
-      </time>
-    </header>
+    {/* The menu sits beside the header, not in it: the header names the article. */}
+    <div className={styles.headerRow}>
+      <header className={styles.header} id={headerID(variant, post.no)}>
+        <span className={styles.no}>{post.no}</span>
+        <Author state={post.state} />
+        <time className={styles.time} dateTime={isoOf(post.createdAt)}>
+          {formatPostedAt(post.createdAt)}
+        </time>
+      </header>
+      {variant === 'list' ? <PostMenu no={post.no} /> : null}
+    </div>
     <Body threadID={threadID} post={post} anchor={anchor} highlightChars={highlightChars} />
   </article>
 ));

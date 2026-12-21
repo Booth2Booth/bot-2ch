@@ -393,4 +393,39 @@ describe('ThreadView in a browser', () => {
     expect(window.innerHeight - box.bottom).toBeLessThanOrEqual(24);
     expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
   });
+
+  it('copies a post link from a menu button of at least 24 px, and says so clear of the badge and Latest', async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
+    try {
+      const { queryClient } = await setup([page(range(1, 40))]);
+      await scrollToY(1200);
+      arrive(queryClient, [41, 42, 43]);
+      await expect.element(browser.getByRole('button', { name: '3 new posts' })).toBeVisible();
+      const post = readingPost();
+      const no = Number(post.id.replace('res-', ''));
+      const menu = browser.getByRole('button', { name: `レス ${no} の操作` });
+      const box = menu.element().getBoundingClientRect();
+      const postBox = post.getBoundingClientRect();
+      expect(box.width).toBeGreaterThanOrEqual(24);
+      expect(box.height).toBeGreaterThanOrEqual(24);
+      expect(box.left).toBeGreaterThanOrEqual(postBox.left);
+      expect(box.right).toBeLessThanOrEqual(postBox.right);
+
+      await press(menu, { preventScroll: true });
+      await press(browser.getByRole('menuitem', { name: 'このレスのリンクをコピー' }), { preventScroll: true });
+
+      const notice = browser.getByText('コピーしました');
+      await expect.element(notice).toBeVisible();
+      expect(copied).toEqual([`${window.location.origin}${window.location.pathname}#res-${no}`]);
+      const shown = notice.element().getBoundingClientRect();
+      for (const name of ['3 new posts', 'Latest']) {
+        const other = browser.getByRole('button', { name, exact: true }).element().getBoundingClientRect();
+        const overlaps = shown.left < other.right && other.left < shown.right && shown.top < other.bottom && other.top < shown.bottom;
+        expect({ name, overlaps }).toEqual({ name, overlaps: false });
+      }
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
 });

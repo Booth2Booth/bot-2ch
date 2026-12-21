@@ -30,3 +30,21 @@ export const LatestIcon = () => (
     <path d="M5 20h14" />
   </Svg>
 );
+
+/** Share: an arrow up out of a tray, the shape the share sheets use. */
+export const ShareIcon = () => (
+  <Svg>
+    <path d="M12 3v12" />
+    <path d="M7 8l5-5 5 5" />
+    <path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
+  </Svg>
+);
+
+/** More: three dots, for a menu of less frequent actions. */
+export const MoreIcon = () => (
+  <Svg>
+    <circle cx="5" cy="12" r="1" />
+    <circle cx="12" cy="12" r="1" />
+    <circle cx="19" cy="12" r="1" />
+  </Svg>
+);
