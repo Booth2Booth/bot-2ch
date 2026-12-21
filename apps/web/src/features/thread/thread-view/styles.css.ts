@@ -153,7 +153,7 @@ export const badge = css({
   pointerEvents: 'auto',
   paddingBlock: '2',
   paddingInline: '4',
-  borderRadius: 'full',
+  borderRadius: 'sm',
   bg: 'accent.base',
   color: 'text.onAccent',
   fontWeight: 'semibold',
