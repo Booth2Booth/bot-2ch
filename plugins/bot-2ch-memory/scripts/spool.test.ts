@@ -450,30 +450,35 @@ describe('claim', () => {
 // A rename that started on a file another rename already moved still succeeds on Windows (#55).
 describe('claim where a rename is no lock', () => {
   const DIR = '/data';
-  const spooled = async (sessions: readonly string[], mtimeMs: number) => {
-    const windows = windowsLikeFS(mtimeMs);
+  // Spooled at 0; from then on the clock reads the claims' now, so a lock a claim creates is as old as the claim.
+  const spooled = async (sessions: readonly string[], claimAt: number) => {
+    let time = 0;
+    const windows = windowsLikeFS(() => time);
     for (const session of sessions) await appendEvent(windows.fs, DIR, session, KEY, session === 'b' ? edit : prompt);
+    time = claimAt;
     return windows;
   };
   const kinds = (results: readonly Awaited<ReturnType<typeof claim>>[]): readonly unknown[] => results.map((result) => (result.ok ? (result.value?.events[0]?.kind ?? null) : 'error'));
 
   it('gives the own session spool to only one of two concurrent claims', async () => {
-    const { fs } = await spooled(['s1'], 0);
+    const { fs } = await spooled(['s1'], 1000);
     const first = claim(fs, DIR, 's1', KEY, at(1000));
     const second = claim(fs, DIR, 's1', KEY, at(1001));
     expect(kinds([await first, await second])).toEqual(['prompt', null]);
   });
 
   it('gives each of two concurrent claims its own idle session spool', async () => {
-    const { fs } = await spooled(['a', 'b'], 0);
+    const windows = await spooled(['a', 'b'], STALE_FLUSH_MS + 1);
     const now = at(STALE_FLUSH_MS + 1);
-    const first = claim(fs, DIR, 's9', KEY, now);
-    const second = claim(fs, DIR, 's9', KEY, now);
+    const first = claim(windows.fs, DIR, 's9', KEY, now);
+    const second = claim(windows.fs, DIR, 's9', KEY, now);
     expect(kinds([await first, await second]).toSorted((x, y) => String(x).localeCompare(String(y)))).toEqual(['edit', 'prompt']);
+    // The loser found the winner's lock busy, not stale: each lock is removed once, by its holder.
+    expect(windows.removed().toSorted()).toEqual(['a', 'b', 's9'].map((session) => `${DIR}/spool/${SESSION}${session}.jsonl.lock`));
   });
 
   it('leaves no lock behind once both claims are done', async () => {
-    const windows = await spooled(['s1'], 0);
+    const windows = await spooled(['s1'], 1000);
     const first = claim(windows.fs, DIR, 's1', KEY, at(1000));
     const second = claim(windows.fs, DIR, 's1', KEY, at(1001));
     await first;
@@ -482,7 +487,7 @@ describe('claim where a rename is no lock', () => {
   });
 
   it('claims by rename alone on a platform without createExclusive', async () => {
-    const { fs } = await spooled(['s1'], 0);
+    const { fs } = await spooled(['s1'], 1000);
     const { createExclusive: _none, ...renameOnly } = fs;
     expect(await claim(renameOnly, DIR, 's1', KEY, at(1000))).toEqual(ok(batch('s1-1000', [prompt])));
     expect(await claim(renameOnly, DIR, 's1', KEY, at(1001))).toEqual(ok(null));
@@ -566,6 +571,13 @@ describe('the claim lock', () => {
     const { fs, settled } = recordingFS(new Set(['remove']));
     expect(await claim(fs, dataDir, 's1', KEY, at(1000 + STALE_FLUSH_MS + 1))).toEqual(ok(null));
     expect(settled()).toContain('remove');
+  });
+
+  // Windows answers EPERM for a create of a lock whose delete is still pending, and EBUSY while another process holds it.
+  it.each(['EPERM', 'EBUSY'])('reads %s from the lock create as busy: takes nothing, leaves the spool', async (code) => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    expect(await claim(failingFS('createExclusive', code), dataDir, 's1', KEY, at(1))).toEqual(ok(null));
+    expect(spoolFiles()).toEqual([`${SESSION}s1.jsonl`]);
   });
 
   it('takes nothing where the lock has no directory to go in', async () => {

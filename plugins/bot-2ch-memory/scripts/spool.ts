@@ -131,6 +131,9 @@ const lockOf = (source: string): string => `${source}.lock`;
 
 const SKIP: Lock = { kind: 'skip' };
 
+// Windows: EPERM for a lock whose delete is still pending, EBUSY while another process has it open. Both pass soon.
+const BUSY_CODES: ReadonlySet<string | null> = new Set(['EPERM', 'EBUSY']);
+
 const unlocked = async (): Promise<void> => undefined;
 
 /** A lock is held only for one rename; one this old was left by a claim that crashed, so it is removed and this claim takes nothing. */
@@ -152,7 +155,7 @@ const takeLock = async (fs: PlatformFS, source: string, now: number): Promise<Lo
       },
     };
   if (created.error.code === 'EEXIST') return breakIfStale(fs, path, now);
-  return isMissing(created.error) ? SKIP : { kind: 'failed', error: created.error };
+  return isMissing(created.error) || BUSY_CODES.has(created.error.code) ? SKIP : { kind: 'failed', error: created.error };
 };
 
 const renameLocked = async (fs: PlatformFS, from: string, target: string, release: () => Promise<void>): Promise<Result<void, SpoolError>> => {
