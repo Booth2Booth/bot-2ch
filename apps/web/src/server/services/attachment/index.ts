@@ -56,13 +56,19 @@ export const decodeBase64 = (data: string): Result<Uint8Array, ValidationError> 
 const checkName = (filename: string, limits: KindLimits): Result<void, AttachmentDeniedError | AttachmentTooLargeError> =>
   detectKind({ head: new Uint8Array(0), bytes: 0, filename }, limits).map(() => undefined);
 
+/** The url cap refused: the error also names the per-file limit, which `size` reaches. */
+const withFileLimit =
+  (limits: KindLimits) =>
+  <E extends UploadError>(error: E): E | AttachmentTooLargeError =>
+    error.code === 'ATTACHMENT_TOO_LARGE' ? new AttachmentTooLargeError(error.bytes, error.limitBytes, limits.maxAttachmentBytes) : error;
+
 const acquire = (source: AttachmentSource, deps: AttachmentServiceDeps): ResultAsync<FetchedBody, UploadError> => {
   switch (source.kind) {
     case 'base64':
       return decodeBase64(source.data).asyncAndThen((bytes) => okAsync({ body: streamOf([bytes]), length: bytes.length, failed: () => false }));
     case 'url':
       return URL.canParse(source.url)
-        ? fetchAttachment(new URL(source.url), deps.fetch, maxURLAttachmentBytes(deps.limits))
+        ? fetchAttachment(new URL(source.url), deps.fetch, maxURLAttachmentBytes(deps.limits)).mapErr(withFileLimit(deps.limits))
         : errAsync(new ValidationError([{ path: 'url', message: 'must be an https URL' }]));
     default: {
       const _exhaustive: never = source;
@@ -137,7 +143,7 @@ const write = (deps: AttachmentServiceDeps, key: string, fetched: FetchedBody): 
     fetched.length === undefined
       ? deps.files
           .putCapped(key, fetched.body, maxBytes, 'application/octet-stream')
-          .andThen((put) => (put.kind === 'stored' ? okAsync({ stored: put.stored, bytes: put.bytes }) : errAsync(new AttachmentTooLargeError(put.bytes, maxBytes))))
+          .andThen((put) => (put.kind === 'stored' ? okAsync({ stored: put.stored, bytes: put.bytes }) : errAsync(new AttachmentTooLargeError(put.bytes, maxBytes, deps.limits.maxAttachmentBytes))))
       : deps.files.put(key, fetched.body, fetched.length, 'application/octet-stream').map((stored) => ({ stored, bytes: fetched.length ?? 0 }));
   return written
     .mapErr((error): UploadError => (fetched.failed() ? new AttachmentDeniedError('fetch-failed') : error))

@@ -82,10 +82,10 @@ describe('url upload into R2', () => {
     expect(await env.FILES.head(fileKey(id))).toBeNull();
   });
 
-  it('stops a url source at 1 GiB however high the attachment limit is, and stores nothing', async () => {
+  it('stops a url source at 1 GiB however high the attachment limit is, names the per-file limit, and stores nothing', async () => {
     const id = nextID();
     const result = await upload(async () => new Response(PNG, { headers: { 'content-length': String(GiB + 1) } }), 20 * GiB);
-    expect(result).toEqual(err(new AttachmentTooLargeError(GiB + 1, GiB)));
+    expect(result).toEqual(err(new AttachmentTooLargeError(GiB + 1, GiB, 20 * GiB)));
     expect(await env.FILES.head(fileKey(id))).toBeNull();
   });
 

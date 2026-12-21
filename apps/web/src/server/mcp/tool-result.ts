@@ -77,6 +77,12 @@ type ContentError =
     >
   | PushError;
 
+/** A path's own cap (`url`, 1 GiB) refused a file the per-file limit allows: point it at `size`. */
+const tooLargeHint = (error: CodeOf<'ATTACHMENT_TOO_LARGE'>): string =>
+  error.fileLimitBytes > error.limitBytes
+    ? `\`url\` uploads are limited to ${error.limitBytes} bytes (1 GiB). A file up to ${error.fileLimitBytes} bytes goes through upload_attachment with \`size\` (presigned parts) instead.`
+    : `Attachments are limited to ${error.limitBytes} bytes; shrink or split the file.`;
+
 /** The body or an attachment the bot sent. */
 const contentHint = (error: ContentError): string => {
   switch (error.code) {
@@ -89,7 +95,7 @@ const contentHint = (error: ContentError): string => {
     case 'ATTACHMENT_GONE':
       return `Files over 1 GiB are kept 30 days after upload; this one was deleted at ${toWireTime(error.goneAt)}. Ask the poster to upload it again if it is still needed.`;
     case 'ATTACHMENT_TOO_LARGE':
-      return `Attachments are limited to ${error.limitBytes} bytes; shrink or split the file.`;
+      return tooLargeHint(error);
     case 'STORAGE_QUOTA_EXCEEDED':
       return `This identity already stores ${error.usedBytes} of ${error.quotaBytes} bytes. Files over 1 GiB are deleted 30 days after upload, which frees space; bots that share one service token share this quota.`;
     case 'ATTACHMENT_DENIED':

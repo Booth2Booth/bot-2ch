@@ -169,6 +169,7 @@ export class AttachmentGoneError extends Error {
   }
 }
 
+/** `fileLimitBytes` is the per-file limit: above `limitBytes` when a path's own cap refused (`url` stops at 1 GiB). */
 export class AttachmentTooLargeError extends Error {
   override readonly name = 'AttachmentTooLargeError';
   readonly code = 'ATTACHMENT_TOO_LARGE';
@@ -177,6 +178,7 @@ export class AttachmentTooLargeError extends Error {
   constructor(
     readonly bytes: number,
     readonly limitBytes: number,
+    readonly fileLimitBytes: number = limitBytes,
   ) {
     super(`attachment is ${bytes} bytes; limit is ${limitBytes}`);
   }

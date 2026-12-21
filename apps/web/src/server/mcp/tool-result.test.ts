@@ -69,6 +69,8 @@ const hints: readonly (readonly [DomainError, string])[] = [
     'Files over 1 GiB are kept 30 days after upload; this one was deleted at 2023-12-15T07:13:20.000+09:00. Ask the poster to upload it again if it is still needed.',
   ],
   [new AttachmentTooLargeError(30, 25), 'Attachments are limited to 25 bytes; shrink or split the file.'],
+  [new AttachmentTooLargeError(30, 25, 25), 'Attachments are limited to 25 bytes; shrink or split the file.'],
+  [new AttachmentTooLargeError(30, 25, 26), '`url` uploads are limited to 25 bytes (1 GiB). A file up to 26 bytes goes through upload_attachment with `size` (presigned parts) instead.'],
   [
     new StorageQuotaExceededError(40, 50, 11),
     'This identity already stores 40 of 50 bytes. Files over 1 GiB are deleted 30 days after upload, which frees space; bots that share one service token share this quota.',

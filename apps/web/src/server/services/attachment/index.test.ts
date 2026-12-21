@@ -294,6 +294,39 @@ describe('attachment.upload', () => {
     expect(await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/a.bin' }, filename: 'a.bin' })).toEqual(err(new AttachmentTooLargeError(201, 200)));
   });
 
+  describe('a url refusal names the per-file limit, so the hint can point a larger file at `size`', () => {
+    const GiB = 1024 ** 3;
+    const limitsOf = (error: unknown) => (error instanceof AttachmentTooLargeError ? [error.limitBytes, error.fileLimitBytes] : error);
+
+    it.each([
+      ['equals', GiB, [GiB, GiB]],
+      ['is one byte over', GiB + 1, [GiB, GiB + 1]],
+    ])('when the per-file limit %s the 1 GiB url cap (unknown length)', async (_, maxAttachmentBytes, expected) => {
+      const { service, files, request } = setup(undefined, { ...LIMITS, maxAttachmentBytes });
+      request.mockResolvedValue(new Response(PNG_HEAD));
+      files.putCapped.mockReturnValue(okAsync({ kind: 'tooLarge', bytes: GiB + 1 }));
+
+      expect((await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/a.bin' }, filename: 'a.bin' })).mapErr(limitsOf)).toEqual(err(expected));
+    });
+
+    it.each([
+      ['equals', GiB, [GiB, GiB]],
+      ['is one byte over', GiB + 1, [GiB, GiB + 1]],
+    ])('when the per-file limit %s the 1 GiB url cap (declared length)', async (_, maxAttachmentBytes, expected) => {
+      const { service, request } = setup(undefined, { ...LIMITS, maxAttachmentBytes });
+      request.mockResolvedValue(new Response(PNG_HEAD, { headers: { 'content-length': String(GiB + 1) } }));
+
+      expect((await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/a.bin' }, filename: 'a.bin' })).mapErr(limitsOf)).toEqual(err(expected));
+    });
+
+    it('keeps other url errors as they are', async () => {
+      const { service, request } = setup();
+      request.mockResolvedValue(new Response(null, { status: 500 }));
+
+      expect(await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/a.bin' }, filename: 'a.bin' })).toEqual(err(new AttachmentDeniedError('fetch-failed')));
+    });
+  });
+
   it('refuses and deletes what a url body of unknown length left when it broke mid-way', async () => {
     const { service, files, request, deferred } = setup();
     let sent = false;
