@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+// The formatters read the zone at import; a machine in the display zone (Asia/Tokyo) would hide a dropped `timeZone`.
+vi.hoisted(() => {
+  process.env.TZ = 'UTC';
+});
+
 import { countOf, fileKindLabel, formatActivityTime, formatBytes, formatMonthDay, formatPostedAt, isoOf, noRange } from './format';
 
 describe('formatBytes', () => {

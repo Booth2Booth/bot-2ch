@@ -294,7 +294,7 @@ describe('get_upload_parts', () => {
     const uploadParts = vi.fn<AttachmentService['uploadParts']>(() => okAsync(page));
     expect(await callTool('get_upload_parts', args, { attachment: { uploadParts } })).toMatchObject({
       isError: true,
-      payload: { code: 'VALIDATION_FAILED', hint: `Fix these arguments and call again: ${path}.` },
+      payload: { code: 'VALIDATION_FAILED', hint: expect.stringContaining(`Fix these arguments and call again: ${path}: `) },
     });
     expect(uploadParts).not.toHaveBeenCalled();
   });
