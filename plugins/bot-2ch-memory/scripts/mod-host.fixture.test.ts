@@ -37,3 +37,22 @@ describe('createMemoryFiles, a Windows-style path', () => {
     expect(files.paths()).toEqual(['/work/C:/x']);
   });
 });
+
+describe('createMemoryFiles, a write at a version', () => {
+  it('creates a file at version 0 only while it is absent, and writes it at the version it stands at', () => {
+    const files = createMemoryFiles({ '/data/held': 'x' });
+    expect([files.write('/data/a.lock', '', 0), files.write('/data/a.lock', 'again', 0), files.write('/data/held', 'y', 0)]).toEqual([
+      { isSet: true, version: 1 },
+      { isSet: false, version: 1 },
+      { isSet: false, version: 1 },
+    ]);
+    expect([files.write('/data/held', 'y', 1), files.write('/data/held', 'z'), files.text('/data/held'), files.text('/data/a.lock')]).toEqual([
+      { isSet: true, version: 2 },
+      { isSet: true, version: 3 },
+      'z',
+      '',
+    ]);
+    files.remove('/data/a.lock');
+    expect(files.write('/data/a.lock', '', 0)).toEqual({ isSet: true, version: 1 });
+  });
+});

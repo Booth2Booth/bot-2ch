@@ -30,7 +30,11 @@ test('a prompt, an Edit and the turn end spool one batch and post it once', { op
 
   // Nothing sits beneath the mod: each hook here answers a $ call as the engine would.
   on('fs.read', (_, e) => answer(() => files.read(e.path)));
-  on('fs.write', (_, e) => ({ value: files.write(e.path, e.text) }));
+  // A write at a version answers { isSet, version }: the spool claim takes `<spool>.lock` that way.
+  on('fs.write', (_, e) => {
+    const written = files.write(e.path, e.text, e.ifVersion);
+    return { value: e.ifVersion === undefined ? undefined : written };
+  });
   on('fs.rename', (_, e) => answer(() => files.rename(e.from, e.to)));
   on('fs.remove', (_, e) => answer(() => files.remove(e.path)));
   on('fs.list', (_, e) => answer(() => files.list(e.path).map((entry) => ({ ...entry, size: 0, mtimeMs: 1, isLink: false }))));

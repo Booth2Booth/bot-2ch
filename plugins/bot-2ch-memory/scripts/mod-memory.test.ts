@@ -53,6 +53,7 @@ const setUp = (setup: Setup = {}) => {
   const timers: (() => void)[] = [];
   const waited: Promise<unknown>[] = [];
   const runs: Run[] = [];
+  const writes: string[] = [];
   const summaries: number[] = [];
   const session = { id: 'sess-1' };
   const refused = { posts: setup.failPosts ?? 0 };
@@ -63,11 +64,12 @@ const setUp = (setup: Setup = {}) => {
         await later();
         return files.read(path);
       },
-      write: async (path, text) => {
+      write: async (path: string, text: string, options?: { readonly ifVersion: number }) => {
         await later();
+        writes.push(options === undefined ? path : `${path} ifVersion ${options.ifVersion}`);
         if (setup.failWrites === true || (setup.failWritesOf !== undefined && path.includes(setup.failWritesOf)) || setup.refuseWrite?.(path) === true)
           throw new Error('HooksError: write failed: EACCES');
-        files.write(path, text);
+        return files.write(path, text, options?.ifVersion);
       },
       rename: async (from, to) => {
         await later();
@@ -146,7 +148,7 @@ const setUp = (setup: Setup = {}) => {
       .join('');
   const lastFlush = () => readLastFlush(files.text(`${DATA}/last-flush.json`) ?? '');
   const posts = (): readonly string[] => board.calls.filter((call) => call.name === 'post').map((call) => String(call.args['body']));
-  return { memory, files, board, runs, summaries, waited, settle, spool, spoolText, lastFlush, posts, session };
+  return { memory, files, board, runs, writes, summaries, waited, settle, spool, spoolText, lastFlush, posts, session };
 };
 
 // Git that answers only once released, so a test can ask again while a gate waits for it.
@@ -188,6 +190,27 @@ describe('createModMemory, one turn', () => {
     ]);
     expect(spool()).toEqual([]);
     expect(lastFlush()).toMatchObject({ writer: 'mod', outcome: 'posted', key: 'github.com/owner/repo', posted: 1 });
+  });
+
+  // #55: the claim renames a spool only while it holds `<spool>.lock`, which a Node flush child takes with 'wx'.
+  it('takes `<spool>.lock` with a write at version 0 for the claim, and removes it once the batch is taken', async () => {
+    const { memory, files, writes, settle, posts } = setUp();
+    await memory.promptSubmit({ text: 'wire the mod' });
+    await memory.turnComplete(turn);
+    const [source] = files.paths().filter((path) => path.startsWith(`${DATA}/spool/`));
+    await settle();
+    expect(writes.filter((write) => write.endsWith('.lock ifVersion 0'))).toEqual([`${source}.lock ifVersion 0`]);
+    expect([posts().length, files.paths().filter((path) => path.endsWith('.lock'))]).toEqual([1, []]);
+  });
+
+  it('takes nothing from a spool whose lock another flush holds, and keeps it for a later turn', async () => {
+    const { memory, files, settle, posts, spool } = setUp();
+    await memory.promptSubmit({ text: 'wire the mod' });
+    await memory.turnComplete(turn);
+    const held = spool();
+    held.forEach((path) => files.write(`${path}.lock`, ''));
+    await settle();
+    expect([posts(), spool()]).toEqual([[], [...held, ...held.map((path) => `${path}.lock`)].sort()]);
   });
 
   // The real check on a Mac: chmod 700 of a spool/ not yet there failed, every append was refused, and nothing was posted.

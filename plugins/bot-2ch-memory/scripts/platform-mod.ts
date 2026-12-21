@@ -10,7 +10,11 @@ import { fieldOf } from './values.ts';
 export interface ModHost {
   readonly fs: {
     readonly read: (path: string, options: { readonly as: 'bytes'; readonly offset?: number; readonly length?: number }) => Promise<{ readonly base64: string }>;
-    readonly write: (path: string, text: string) => Promise<void>;
+    /** With ifVersion it writes only while the file stands at that version (0: absent): atomic among ifVersion calls alone. */
+    readonly write: {
+      (path: string, text: string): Promise<unknown>;
+      (path: string, text: string, options: { readonly ifVersion: number }): Promise<{ readonly isSet: boolean; readonly version: number }>;
+    };
     readonly rename: (from: string, to: string) => Promise<void>;
     readonly remove: (path: string) => Promise<void>;
     readonly list: (path: string) => Promise<readonly { readonly name: string }[]>;
@@ -142,6 +146,15 @@ const mapped = async <T>(call: () => Promise<T>): Promise<T> => {
   }
 };
 
+/** ELOCKED: another ifVersion call on the name kept this one waiting too long, which the spool reads as EBUSY: a lock held. */
+const createdAtZero = async <T>(call: () => Promise<T>): Promise<T> => {
+  try {
+    return await mapped(call);
+  } catch (e) {
+    throw fieldOf(e, 'code') === 'ELOCKED' ? coded(messageOf(e), 'EBUSY') : e;
+  }
+};
+
 const notSupported = async (): Promise<never> => Promise.reject(coded('not available in a mod', 'ENOTSUP'));
 
 const fromBase64 = (base64: string): Uint8Array => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
@@ -241,9 +254,17 @@ function modFS(host: ModHost, privateDir: PrivateDirs): PlatformFS {
     await ensurePrivateDir(privateDir, path);
     await mapped(async () => host.fs.write(path, textOf(data)));
   };
+  // $.fs.write makes missing directories, so the directory is looked at first, as Node's 'wx' rejects ENOENT.
+  const createExclusive = async (path: string, options?: FileOptions): Promise<void> => {
+    await mapped(async () => host.fs.stat(dirName(path)));
+    if (isPrivateFile(options)) await ensurePrivateDir(privateDir, path);
+    const answer = await createdAtZero(async () => host.fs.write(path, '', { ifVersion: 0 }));
+    if (!answer.isSet) throw coded(`${path} is already there`, 'EEXIST');
+  };
   return {
     read: async (path) => readBytes(host, path),
     write,
+    createExclusive,
     append: modAppend(host, privateDir, serial),
     // An append under way would otherwise write the old lines back to the name the claim just took them from.
     rename: async (from, to) => serial(from, async () => mapped(async () => host.fs.rename(from, to))),

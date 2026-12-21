@@ -1,6 +1,6 @@
 // No node:* here: the `claude plugin test` kit imports this file too.
 
-type File = { readonly text: string; readonly mtimeMs: number };
+type File = { readonly text: string; readonly mtimeMs: number; readonly version: number };
 
 /** A host fs error as `$.fs` words it: the errno only in the message. */
 export const hooksError = (call: string, path: string, code: string): Error => new Error(`HooksError: bot-2ch-memory: $.fs.${call}(${path}) failed: ${code}`);
@@ -14,7 +14,7 @@ const keyOf = (path: string): string => path.replace(/^[A-Za-z]:(?=[\\/])/, '').
 
 /** Files in memory, keyed by their absolute path; a directory is one of dirs or any prefix of a file, as $.fs.write makes the parents. */
 export const createMemoryFiles = (seed: Readonly<Record<string, string>> = {}, dirs: readonly string[] = []) => {
-  const files = new Map<string, File>(Object.entries(seed).map(([path, text]) => [keyOf(path), { text, mtimeMs: Date.now() }]));
+  const files = new Map<string, File>(Object.entries(seed).map(([path, text]) => [keyOf(path), { text, mtimeMs: Date.now(), version: 1 }]));
   const fileAt = (call: string, path: string): File => {
     const file = files.get(keyOf(path));
     if (file === undefined) throw hooksError(call, path, 'ENOENT');
@@ -24,8 +24,12 @@ export const createMemoryFiles = (seed: Readonly<Record<string, string>> = {}, d
   return {
     read: (path: string): { readonly base64: string } => ({ base64: toBase64(fileAt('read', path).text) }),
     // mtime is the wall clock, as on disk: the spool tells an idle session's file by its age.
-    write: (path: string, text: string): void => {
-      files.set(keyOf(path), { text, mtimeMs: Date.now() });
+    // With ifVersion it writes only while the file stands at that version (0: absent), as $.fs.write does.
+    write: (path: string, text: string, ifVersion?: number): { readonly isSet: boolean; readonly version: number } => {
+      const version = files.get(keyOf(path))?.version ?? 0;
+      if (ifVersion !== undefined && ifVersion !== version) return { isSet: false, version };
+      files.set(keyOf(path), { text, mtimeMs: Date.now(), version: version + 1 });
+      return { isSet: true, version: version + 1 };
     },
     rename: (from: string, to: string): void => {
       files.set(keyOf(to), fileAt('rename', from));

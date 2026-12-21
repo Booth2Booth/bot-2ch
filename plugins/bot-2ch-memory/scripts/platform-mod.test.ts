@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { createModPlatform, MAX_RANGED_BYTES, MAX_READ_BYTES, modDataDir, MOD_ENV_NAMES, type ModHost } from './platform-mod.ts';
+import type { PlatformFS } from './platform.ts';
 import { makeRunGit } from './project.ts';
 import { err, ok } from './result.ts';
 
-type File = { readonly text: string; readonly mtimeMs: number };
+type File = { readonly text: string; readonly mtimeMs: number; readonly version: number };
+
+type WriteAnswer = { readonly isSet: boolean; readonly version: number };
 
 const hooksError = (call: string, path: string, code: string): Error => new Error(`HooksError: bot-2ch-memory: $.fs.${call}(${path}) failed: ${code}`);
 
@@ -14,7 +17,7 @@ const toBase64 = (text: string): string => btoa(Array.from(new TextEncoder().enc
 
 /** An in-memory $ whose fs calls each take a tick, as the host's do, so an unserialized read → write loses a line. */
 const fakeHost = (seed: Readonly<Record<string, string>> = {}, env: Readonly<Record<string, string>> = {}, chmodExits: Readonly<Record<string, number>> = {}) => {
-  const files = new Map<string, File>(Object.entries(seed).map(([path, text]) => [path, { text, mtimeMs: 1 }]));
+  const files = new Map<string, File>(Object.entries(seed).map(([path, text]) => [path, { text, mtimeMs: 1, version: 1 }]));
   const calls: string[] = [];
   const clock = { now: 1000 };
   const fileAt = (call: string, path: string): File => {
@@ -22,6 +25,17 @@ const fakeHost = (seed: Readonly<Record<string, string>> = {}, env: Readonly<Rec
     if (file === undefined) throw hooksError(call, path, 'ENOENT');
     return file;
   };
+  // ifVersion writes only while the file stands at that version (0: absent); the check and the write are one step, as among the host's ifVersion calls.
+  const writeFile = async (path: string, text: string, options?: { readonly ifVersion: number }): Promise<WriteAnswer> => {
+    calls.push(options === undefined ? `write ${path}` : `write ${path} ifVersion ${options.ifVersion}`);
+    await later();
+    const version = files.get(path)?.version ?? 0;
+    if (options !== undefined && options.ifVersion !== version) return { isSet: false, version };
+    clock.now += 1;
+    files.set(path, { text, mtimeMs: clock.now, version: version + 1 });
+    return { isSet: true, version: version + 1 };
+  };
+  const isDir = (path: string): boolean => [...files.keys()].some((name) => name.startsWith(`${path}/`));
   const host: ModHost = {
     fs: {
       read: async (path, options) => {
@@ -29,12 +43,7 @@ const fakeHost = (seed: Readonly<Record<string, string>> = {}, env: Readonly<Rec
         await later();
         return { base64: toBase64(fileAt('read', path).text) };
       },
-      write: async (path, text) => {
-        calls.push(`write ${path}`);
-        await later();
-        clock.now += 1;
-        files.set(path, { text, mtimeMs: clock.now });
-      },
+      write: async (path: string, text: string, options?: { readonly ifVersion: number }): Promise<WriteAnswer> => writeFile(path, text, options),
       rename: async (from, to) => {
         calls.push(`rename ${from} ${to}`);
         await later();
@@ -56,6 +65,7 @@ const fakeHost = (seed: Readonly<Record<string, string>> = {}, env: Readonly<Rec
       stat: async (path) => {
         calls.push(`stat ${path}`);
         await later();
+        if (!files.has(path) && isDir(path)) return { size: 0, mtimeMs: 1 };
         const file = fileAt('stat', path);
         return { size: new TextEncoder().encode(file.text).length, mtimeMs: file.mtimeMs };
       },
@@ -79,7 +89,7 @@ const fakeHost = (seed: Readonly<Record<string, string>> = {}, env: Readonly<Rec
     session: { root: async () => '/' },
     vcs: { detect: async () => null },
   };
-  return { host, files, calls, textOf: (path: string): string | undefined => files.get(path)?.text };
+  return { host, files, calls, writeFile, textOf: (path: string): string | undefined => files.get(path)?.text };
 };
 
 const codeOf = async (promise: Promise<unknown>): Promise<unknown> =>
@@ -223,8 +233,11 @@ describe('createModPlatform fs', () => {
   });
 
   it('goes on appending to a path after an append there failed', async () => {
-    const { host, textOf } = fakeHost();
-    const failing: ModHost = { ...host, fs: { ...host.fs, write: async (path, text) => (text === 'bad' ? Promise.reject(hooksError('write', path, 'EACCES')) : host.fs.write(path, text)) } };
+    const { host, textOf, writeFile } = fakeHost();
+    const failing: ModHost = {
+      ...host,
+      fs: { ...host.fs, write: async (path: string, text: string): Promise<WriteAnswer> => (text === 'bad' ? Promise.reject(hooksError('write', path, 'EACCES')) : writeFile(path, text)) },
+    };
     const { fs } = await createModPlatform(failing);
     const [first, second] = await Promise.allSettled([fs.append('/d/log', 'bad'), fs.append('/d/log', 'good\n')]);
     expect(first?.status).toBe('rejected');
@@ -391,6 +404,91 @@ describe('createModPlatform private files', () => {
     expect(await Promise.all(['/d', '/missing', 'C:\\Users\\u', '/mnt/C:/data'].map(async (dir) => platform.privateDir(dir)))).toEqual([true, false, true, false]);
     await platform.fs.write('/d/a', 'x', PRIVATE);
     expect(calls.filter((call) => call.startsWith('run'))).toEqual(['run chmod 700 /d', 'run chmod 700 /missing', 'run chmod 700 /mnt/C:/data']);
+  });
+});
+
+// The spool claim's lock: `$.fs.write(path, '', { ifVersion: 0 })` creates the file only while nothing is there.
+describe('createModPlatform createExclusive', () => {
+  const PRIVATE = { mode: 0o600 };
+
+  const createOf = (fs: PlatformFS): NonNullable<PlatformFS['createExclusive']> => {
+    if (fs.createExclusive === undefined) throw new Error('the mod platform has no createExclusive');
+    return fs.createExclusive;
+  };
+
+  // The gate made the data dir private first; the lock sits in spool/ below it, as the private spool files do.
+  it('creates an empty file with a write at version 0, below a directory made private', async () => {
+    const { host, calls, textOf } = fakeHost({ '/d/spool/a.jsonl': 'x' }, {}, { '/d': 0 });
+    const platform = await createModPlatform(host);
+    await platform.privateDir('/d');
+    await createOf(platform.fs)('/d/spool/a.jsonl.lock', PRIVATE);
+    expect(textOf('/d/spool/a.jsonl.lock')).toBe('');
+    expect(calls.filter((call) => !call.startsWith('env'))).toEqual(['run chmod 700 /d', 'stat /d/spool', 'write /d/spool/a.jsonl.lock ifVersion 0']);
+  });
+
+  it('rejects EEXIST, writing nothing, when the file is already there', async () => {
+    const { host, textOf } = fakeHost({ '/d/a.lock': 'held' }, {}, { '/d': 0 });
+    const { fs } = await createModPlatform(host);
+    expect(await codeOf(createOf(fs)('/d/a.lock', PRIVATE))).toBe('EEXIST');
+    await expect(createOf(fs)('/d/a.lock', PRIVATE)).rejects.toThrow('/d/a.lock is already there');
+    expect(textOf('/d/a.lock')).toBe('held');
+  });
+
+  it('lets exactly one of creates of one path at once resolve; the others reject EEXIST', async () => {
+    const { host } = fakeHost({ '/d/a': 'x' }, {}, { '/d': 0 });
+    const [first, second] = await Promise.all([createModPlatform(host), createModPlatform(host)]);
+    const settled = await Promise.allSettled([createOf(first.fs)('/d/a.lock', PRIVATE), createOf(second.fs)('/d/a.lock', PRIVATE), createOf(first.fs)('/d/a.lock', PRIVATE)]);
+    expect(settled.map((answer) => answer.status)).toEqual(['fulfilled', 'rejected', 'rejected']);
+    expect(await Promise.all(settled.slice(1).map(async (answer) => codeOf(answer.status === 'rejected' ? Promise.reject(answer.reason) : Promise.resolve())))).toEqual(['EEXIST', 'EEXIST']);
+  });
+
+  // ELOCKED: another ifVersion call on the name kept this one waiting too long. The spool reads EBUSY as a lock held.
+  it('rejects EBUSY when the host gives up waiting its turn with ELOCKED, by message or by code', async () => {
+    const { host } = fakeHost({ '/d/a': 'x' }, {}, { '/d': 0 });
+    const byMessage: ModHost = { ...host, fs: { ...host.fs, write: async (path: string): Promise<WriteAnswer> => Promise.reject(hooksError('write', path, 'ELOCKED')) } };
+    const byCode: ModHost = { ...host, fs: { ...host.fs, write: async (): Promise<WriteAnswer> => Promise.reject(Object.assign(new Error('kept waiting'), { code: 'ELOCKED' })) } };
+    expect(await codeOf(createOf((await createModPlatform(byMessage)).fs)('/d/a.lock', PRIVATE))).toBe('EBUSY');
+    await expect(createOf((await createModPlatform(byCode)).fs)('/d/a.lock', PRIVATE)).rejects.toThrow('kept waiting');
+    expect(await codeOf(createOf((await createModPlatform(byCode)).fs)('/d/a.lock', PRIVATE))).toBe('EBUSY');
+  });
+
+  it('keeps any other errno the host rejects with', async () => {
+    const { host } = fakeHost({ '/d/a': 'x' }, {}, { '/d': 0 });
+    const refusing: ModHost = { ...host, fs: { ...host.fs, write: async (path: string): Promise<WriteAnswer> => Promise.reject(hooksError('write', path, 'EPERM')) } };
+    expect(await codeOf(createOf((await createModPlatform(refusing)).fs)('/d/a.lock', PRIVATE))).toBe('EPERM');
+  });
+
+  // $.fs.write makes missing directories, so the directory is looked at first: a lock beside a spool that is gone is no lock.
+  it('rejects ENOENT, writing nothing and running no chmod, when the directory is missing', async () => {
+    const { host, calls, textOf } = fakeHost({}, {}, { '/d': 0 });
+    const { fs } = await createModPlatform(host);
+    expect(await codeOf(createOf(fs)('/d/spool/a.lock', PRIVATE))).toBe('ENOENT');
+    expect(textOf('/d/spool/a.lock')).toBeUndefined();
+    expect(calls.filter((call) => call.startsWith('run') || call.startsWith('write'))).toEqual([]);
+  });
+
+  it('refuses a private lock with EINSECURE, writing nothing, in a directory not known to be private', async () => {
+    const { host, textOf } = fakeHost({ '/d/a': 'x' }, {}, { '/d': 1 });
+    const { fs } = await createModPlatform(host);
+    expect(await codeOf(createOf(fs)('/d/a.lock', PRIVATE))).toBe('EINSECURE');
+    expect(textOf('/d/a.lock')).toBeUndefined();
+  });
+
+  it('creates a lock without the default mode anywhere, without chmod', async () => {
+    const { host, calls, textOf } = fakeHost({ '/d/a': 'x' });
+    const { fs } = await createModPlatform(host);
+    await createOf(fs)('/d/a.lock');
+    expect(textOf('/d/a.lock')).toBe('');
+    expect(calls.filter((call) => call.startsWith('run'))).toEqual([]);
+  });
+
+  it('lets the next create through once the lock is removed', async () => {
+    const { host } = fakeHost({ '/d/a': 'x' }, {}, { '/d': 0 });
+    const { fs } = await createModPlatform(host);
+    await createOf(fs)('/d/a.lock', PRIVATE);
+    await fs.remove('/d/a.lock');
+    await createOf(fs)('/d/a.lock', PRIVATE);
+    expect(await codeOf(createOf(fs)('/d/a.lock', PRIVATE))).toBe('EEXIST');
   });
 });
 
