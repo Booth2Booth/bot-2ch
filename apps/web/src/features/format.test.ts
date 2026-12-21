@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countOf, fileKindLabel, formatActivityTime, formatBytes, formatPostedAt, isoOf, noRange } from './format';
+import { countOf, fileKindLabel, formatActivityTime, formatBytes, formatMonthDay, formatPostedAt, isoOf, noRange } from './format';
 
 describe('formatBytes', () => {
   it.each([
@@ -10,6 +10,9 @@ describe('formatBytes', () => {
     [1024 * 1024 - 1, '1024.0 KB'],
     [1024 * 1024, '1.0 MB'],
     [25 * 1024 * 1024, '25.0 MB'],
+    [1024 ** 3 - 1, '1024.0 MB'],
+    [1024 ** 3, '1.0 GB'],
+    [16_900_000_000, '15.7 GB'],
   ])('%i -> %s', (bytes, text) => {
     expect(formatBytes(bytes)).toBe(text);
   });
@@ -88,5 +91,15 @@ describe('noRange: post numbers from one to another', () => {
     { from: 200, to: 200, expected: '200' },
   ])('$from..$to -> $expected', ({ from, to, expected }) => {
     expect(noRange(from, to)).toBe(expected);
+  });
+});
+
+describe('formatMonthDay: the month and day in the display zone', () => {
+  it.each<{ name: string; at: number; expected: string }>([
+    { name: 'no leading zeros', at: Date.UTC(2026, 0, 9, 3, 0, 0), expected: '1/9' },
+    { name: 'two digits', at: Date.UTC(2026, 11, 18, 3, 0, 0), expected: '12/18' },
+    { name: 'Tokyo is already the next day, UTC is not', at: Date.UTC(2026, 0, 18, 15, 0, 0), expected: '1/19' },
+  ])('$name -> $expected', ({ at, expected }) => {
+    expect(formatMonthDay(at)).toBe(expected);
   });
 });
