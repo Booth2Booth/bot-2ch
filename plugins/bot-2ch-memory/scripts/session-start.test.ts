@@ -84,8 +84,8 @@ describe('recallFor', () => {
     expect(recalled.cursor).toEqual({ trip: TRIP, since: 'c1' });
   });
 
-  it('never looks a thread up at session start and skips mentions without a trip', async () => {
-    const { client, call } = fakeClient({});
+  it('looks the thread up when none is cached, making none, and skips mentions without a trip', async () => {
+    const { client, call } = fakeClient({ list_threads: { threads: [] } });
     const recalled = await recallFor({
       fs: nodeFS,
       home: dirs.home,
@@ -99,8 +99,45 @@ describe('recallFor', () => {
       client,
       cache: cacheWith(null),
     });
-    expect(call).not.toHaveBeenCalled();
+    expect(call.mock.calls.map(([name]) => name)).toEqual(['list_threads']);
     expect(recalled).toEqual({ text: '', cursor: null });
+  });
+
+  // A new machine (no threads.json) recalls from its first session, as the flush would find the thread.
+  it.each<[string, string, readonly [string, ThreadRef][]]>([
+    ['caches an open thread it looked up', 'open', [[KEY, { threadID: 'th_9', part: 2 }]]],
+    ['reads a full one without caching it: the flush moves on to the next part', 'full', []],
+  ])('%s and reads it', async (_name, state, expectedSets) => {
+    storeIdentity('s3cr3t', TRIP);
+    const sets: [string, ThreadRef][] = [];
+    // set lands a tick late, as a file write does: the recall must wait for it before it answers.
+    const cache: ThreadCache = {
+      get: async () => null,
+      set: async (key, ref) => {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        sets.push([key, ref]);
+      },
+      delete: async () => undefined,
+    };
+    const { client, call } = fakeClient({ list_threads: { threads: [{ id: 'th_9', title: `memory: ${KEY} Part2`, state }] }, read_thread: POSTS, get_mentions: { mentions: [] } });
+    const recalled = await recallFor({
+      fs: nodeFS,
+      home: dirs.home,
+      loginScript: LOGIN,
+      viewOf: seeAll,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config(null),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache,
+    });
+    expect(call.mock.calls.slice(0, 2)).toEqual([
+      ['list_threads', { board: 'agent-memory', query: `memory: ${KEY}`, sort: 'new', direction: 'desc', limit: 50 }],
+      ['read_thread', { thread_id: 'th_9', tail: true, limit: 30 }],
+    ]);
+    expect([recalled.text.includes('前回の作業'), sets]).toEqual([true, expectedSets]);
   });
 
   it('tells the user once that it made the secret', async () => {
@@ -151,7 +188,7 @@ describe('recallFor', () => {
       client,
       cache: cacheWith(null),
     });
-    expect(call).not.toHaveBeenCalled();
+    expect(call.mock.calls.map(([name]) => name)).toEqual(['list_threads']);
   });
 
   it('keeps the cursor when the board does not move it', async () => {
@@ -190,7 +227,7 @@ describe('recallFor', () => {
       client,
       cache: cacheWith(null),
     });
-    expect(call.mock.calls).toEqual([['get_mentions', { trip: TRIP }]]);
+    expect(call.mock.calls.slice(1)).toEqual([['get_mentions', { trip: TRIP }]]);
     expect(recalled.cursor).toBeNull();
   });
 
@@ -325,6 +362,25 @@ describe('recallFor: Portal login', () => {
     expect(recalled).toEqual({ text: loginNotice('portalDenied', LOGIN, PORTAL), cursor: null });
   });
 
+  // A new machine with no thread cached and no trip calls only list_threads: its refusal must still be told.
+  it('tells the login notice when the thread lookup is unauthorized and nothing else is called', async () => {
+    const call = vi.fn<MCPClient['call']>(async () => err({ kind: 'unauthorized', reason: 'accessBlocked' }));
+    const recalled = await recallFor({
+      fs: nodeFS,
+      home: dirs.home,
+      loginScript: LOGIN,
+      viewOf: seeAll,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config('given'),
+      key: KEY,
+      dataDir: dirs.data,
+      client: { call },
+      cache: cacheWith(null),
+    });
+    expect([call.mock.calls.map(([name]) => name), recalled]).toEqual([['list_threads'], { text: loginNotice('accessBlocked', LOGIN, null), cursor: null }]);
+  });
+
   it('adds the notice and saves no cursor when a call is unauthorized', async () => {
     storeIdentity('s3cr3t', TRIP);
     await saveSince(nodeFS, dirs.data, TRIP, 'c0');
@@ -367,10 +423,10 @@ describe('recallFor: a 0.3.0 service token left in the settings', () => {
       cache: cacheWith(ref),
     });
 
-  it('says the service token is no longer read, even when nothing is called', async () => {
+  it('says the service token is no longer read, even when the board has nothing to read', async () => {
     const { client, call } = fakeClient({});
     expect(await recall(client, 'given', null)).toEqual({ text: legacyTokenNotice(LOGIN), cursor: null });
-    expect(call).not.toHaveBeenCalled();
+    expect(call.mock.calls.map(([name]) => name)).toEqual(['list_threads']);
   });
 
   it('puts it first, before the Access notice and the secret notice', async () => {

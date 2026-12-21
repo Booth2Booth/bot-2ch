@@ -44,6 +44,15 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
     },
     { name: 'the README', changed: ['README.md'], expected: ['lint', 'deployment-values', 'docs-tools'] },
     {
+      name: 'the memory plugin code (its mod runs under claude plugin test)',
+      changed: ['plugins/bot-2ch-memory/scripts/platform-mod.ts'],
+      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'plugin-mod'],
+    },
+    { name: 'the memory plugin kit test', changed: ['plugins/bot-2ch-memory/hooks/mod.test.tsx'], expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'plugin-mod'] },
+    { name: 'the script that stages the kit test', changed: ['scripts/plugin-test.ts'], expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'plugin-mod'] },
+    { name: 'another plugin', changed: ['plugins/bot-2ch/hooks/hook.ts'], expected: ['typecheck', 'lint', 'related-tests', 'deployment-values'] },
+    { name: 'a path that only shares the memory plugin name', changed: ['plugins/bot-2ch-memory-extra/a.ts'], expected: ['typecheck', 'lint', 'related-tests', 'deployment-values'] },
+    {
       name: 'the Worker config',
       changed: ['apps/web/cloudflare.config.ts'],
       expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'smoke'],
@@ -81,6 +90,7 @@ describe('stepCommand: the command each step runs', () => {
     { step: 'deployment-values', expected: ['pnpm', '-s', 'check:deployment-values'] },
     { step: 'docs-tools', expected: ['pnpm', '-s', 'docs:tools', '--check'] },
     { step: 'spec', expected: ['pnpm', 'spec:run'] },
+    { step: 'plugin-mod', expected: ['pnpm', 'test:mod'] },
     { step: 'workers', expected: ['pnpm', 'test:workers'] },
     { step: 'smoke', expected: ['pnpm', 'smoke'] },
     { step: 'ui-browser', expected: ['pnpm', '-F', '@bot-2ch/ui', 'test:browser'] },
@@ -116,11 +126,15 @@ describe('toolchainOf: whether quint comes through mise', () => {
   });
 });
 
+const PLUGIN_MOD_HINT = 'pnpm test:mod runs `claude plugin test`: it needs Claude Code 2.1.353 or later as `claude` on PATH.';
+
 describe('failureHint: what to try when a step fails', () => {
   it.each<{ step: GateStep; toolchain: Toolchain; expected: string | undefined }>([
     { step: 'spec', toolchain: 'mise', expected: 'If mise refused an untrusted config, run `mise trust` in this checkout and push again.' },
     { step: 'spec', toolchain: 'path', expected: undefined },
     { step: 'lint', toolchain: 'mise', expected: undefined },
+    { step: 'plugin-mod', toolchain: 'path', expected: PLUGIN_MOD_HINT },
+    { step: 'plugin-mod', toolchain: 'mise', expected: PLUGIN_MOD_HINT },
   ])('$step with the $toolchain toolchain', ({ step, toolchain, expected }) => {
     expect(failureHint(step, toolchain)).toBe(expected);
   });

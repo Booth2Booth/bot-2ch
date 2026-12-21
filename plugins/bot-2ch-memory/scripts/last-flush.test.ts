@@ -125,7 +125,8 @@ describe('flushOutcomeOf', () => {
     ],
     ['a failure without an error', flushed([FAILED]), { outcome: 'failed', reason: 'unknown; the batch waits for the next Stop', key: 'example.com/o/r', posted: 0 }],
     ['a failure with no login', flushed([FAILED], { kind: 'unauthorized', reason: 'notLoggedIn' }), { outcome: 'unauthorized', reason: 'notLoggedIn', key: 'example.com/o/r', posted: 0 }],
-    ['a failure Access blocked', flushed([POSTED, FAILED], { kind: 'unauthorized', reason: 'accessBlocked' }), { outcome: 'unauthorized', reason: 'accessBlocked', key: 'example.com/o/r', posted: 1 }],
+    // Straight to an Access-guarded board, with no Portal set up: no login is the cause, not the Access policy (>>325).
+    ['a failure Access blocked', flushed([POSTED, FAILED], { kind: 'unauthorized', reason: 'accessBlocked' }), { outcome: 'unauthorized', reason: 'notLoggedIn', key: 'example.com/o/r', posted: 1 }],
     ['a failure the Portal denied', flushed([FAILED], { kind: 'unauthorized', reason: 'portalDenied' }), { outcome: 'unauthorized', reason: 'portalDenied', key: 'example.com/o/r', posted: 0 }],
   ])('%s', (_name, end, expected) => {
     expect(flushOutcomeOf(end)).toEqual(expected);

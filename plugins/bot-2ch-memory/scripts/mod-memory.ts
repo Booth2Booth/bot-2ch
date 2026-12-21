@@ -167,13 +167,15 @@ const quietly = async <T>(work: () => Promise<T>, fallback: T): Promise<T> => {
 /** What one module instance keeps between hooks: its platform, the gate per session root, and the flush scheduler. */
 type Kept = {
   readonly platform: () => Promise<ModPlatform>;
-  readonly gateOf: (fresh: boolean) => Promise<Gate>;
+  readonly gateOf: () => Promise<Gate>;
+  /** Drops the answers kept for the turn, so the next event asks again. */
+  readonly endTurn: () => void;
   readonly unspooled: UnspooledNote;
   readonly flusher: ModFlusher;
 };
 
 const recordedOf = async (kept: Kept): Promise<Recorded | null> => {
-  const gate = await kept.gateOf(false);
+  const gate = await kept.gateOf();
   return gate.kind === 'recorded' ? gate : null;
 };
 
@@ -189,7 +191,7 @@ async function record(host: ModMemoryHost, kept: Kept, events: (gate: Recorded, 
 async function answerContext(host: ModMemoryHost, kept: Kept, blocks: readonly ContextBlock[]): Promise<readonly ContextBlock[]> {
   const ready = await kept.platform();
   const startedAt = ready.clock.now();
-  const gate = await kept.gateOf(true);
+  const gate = await kept.gateOf();
   const answer = await recallContext(blocks, gate, async (recorded) => recallOf(host, ready, recorded, startedAt));
   const { cursor } = answer;
   // After the answer, as the hook saved it only once printed: a cut-off answer does not skip mentions.
@@ -211,7 +213,7 @@ async function completeTurn(host: ModMemoryHost, kept: Kept, e: ModTurn): Promis
   host.session.waitUntil(new Promise<void>((resolve) => host.clock.after(0, () => resolve(kept.flusher.request({ sessionID })))));
 }
 
-// Like the Node hooks: session start and the recall ask afresh, the other events may use an answer up to PROJECT_CACHE_MS old.
+// One answer per session root serves a turn's hooks (a session start begins one); the flush asks again before posting. PROJECT_CACHE_MS caps a long turn.
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
 function keep(host: ModMemoryHost, options: Options): Kept {
   let platformOnce: Promise<ModPlatform> | null = null;
@@ -220,16 +222,19 @@ function keep(host: ModMemoryHost, options: Options): Kept {
     platformOnce ??= createModPlatform(host);
     return platformOnce;
   };
-  const gateOf = async (fresh: boolean): Promise<Gate> => {
+  const gateOf = async (): Promise<Gate> => {
     const root = await host.session.root();
     const cached = gates.get(root);
-    if (!fresh && cached !== undefined && Date.now() - cached.at < PROJECT_CACHE_MS) return cached.gate;
+    if (cached !== undefined && Date.now() - cached.at < PROJECT_CACHE_MS) return cached.gate;
     const gate = (async () => modGate(host, await platform(), options))();
     gates = new Map([...gates, [root, { gate, at: Date.now() }]]);
     return gate;
   };
   const unspooled = createUnspooledNote();
-  return { platform, gateOf, unspooled, flusher: createFlusher(host, platform, options, unspooled) };
+  const endTurn = (): void => {
+    gates = new Map();
+  };
+  return { platform, gateOf, endTurn, unspooled, flusher: createFlusher(host, platform, options, unspooled) };
 }
 
 /** The memory of one module instance; $ is read at each call through host. */
@@ -237,10 +242,18 @@ function keep(host: ModMemoryHost, options: Options): Kept {
 export function createModMemory(host: ModMemoryHost, options: Options): ModMemory {
   const kept = keep(host, options);
   return {
-    sessionStart: async () => quietly(async () => void (await kept.gateOf(true)), undefined),
+    sessionStart: async () =>
+      quietly(async () => {
+        kept.endTurn();
+        await kept.gateOf();
+      }, undefined),
     promptContext: async (blocks) => quietly(async () => answerContext(host, kept, blocks), blocks),
     promptSubmit: async (e) => quietly(async () => record(host, kept, async (gate, ready) => promptEventsOf(e, placeOf(gate.root, ready.home, {}))), undefined),
     toolCall: async (e) => quietly(async () => record(host, kept, async (gate, ready) => toolCallEventsOf(e, placeOf(gate.root, ready.home, await realPathsOf(host, e)))), undefined),
-    turnComplete: async (e) => quietly(async () => completeTurn(host, kept, e), undefined),
+    turnComplete: async (e) => {
+      await quietly(async () => completeTurn(host, kept, e), undefined);
+      // A subagent's turn ends inside the main turn, which goes on with the same answer.
+      if (e.agentId === undefined) kept.endTurn();
+    },
   };
 }

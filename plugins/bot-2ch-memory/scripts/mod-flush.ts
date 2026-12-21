@@ -11,21 +11,26 @@ export type FlushRequest = { readonly sessionID: string };
 /** A request being run, and the time by which it must be done. */
 export type FlushRun = FlushRequest & { readonly deadline: number };
 
+/** Whether a busy state's effect is still to start or already running: a request queued meanwhile starts it no second time. */
+export type Work = 'due' | 'running';
+
 /** One flush at a time; a request during a run waits as queued (the latest wins) and runs after it (specs/memory-mod-flush.qnt). */
 export type ModFlushState =
   | { readonly kind: 'idle' }
-  | { readonly kind: 'gating'; readonly run: FlushRun; readonly queued: FlushRequest | null }
-  | { readonly kind: 'flushing'; readonly run: FlushRun; readonly gate: Recorded; readonly queued: FlushRequest | null }
-  | { readonly kind: 'logging'; readonly run: FlushRun; readonly end: FlushEnd; readonly queued: FlushRequest | null };
+  | { readonly kind: 'gating'; readonly run: FlushRun; readonly queued: FlushRequest | null; readonly work: Work }
+  | { readonly kind: 'flushing'; readonly run: FlushRun; readonly gate: Recorded; readonly queued: FlushRequest | null; readonly work: Work }
+  | { readonly kind: 'logging'; readonly run: FlushRun; readonly end: FlushEnd; readonly queued: FlushRequest | null; readonly work: Work };
 
 export type ModFlushEvent =
   | { readonly kind: 'requested'; readonly request: FlushRequest; readonly now: number }
+  | { readonly kind: 'started' }
   | { readonly kind: 'gated'; readonly gate: Gate }
   | { readonly kind: 'flushed'; readonly end: FlushEnd }
   | { readonly kind: 'logged'; readonly now: number };
 
 export type ModFlushEffect =
   | { readonly kind: 'none' }
+  | { readonly kind: 'settle' }
   | { readonly kind: 'gate'; readonly run: FlushRun }
   | { readonly kind: 'flush'; readonly run: FlushRun; readonly gate: Recorded }
   | { readonly kind: 'log'; readonly run: FlushRun; readonly end: FlushEnd };
@@ -44,14 +49,15 @@ export const summaryMSLeft = (msLeft: number): number => msLeft - POST_RESERVE_M
 const runOf = (request: FlushRequest, now: number): FlushRun => ({ ...request, deadline: now + MOD_FLUSH_BUDGET_MS });
 
 const gatedOf = (run: FlushRun, gate: Gate, queued: FlushRequest | null): ModFlushState =>
-  gate.kind === 'recorded' ? { kind: 'flushing', run, gate, queued } : { kind: 'logging', run, end: { kind: 'gateClosed', gate }, queued };
+  gate.kind === 'recorded' ? { kind: 'flushing', run, gate, queued, work: 'due' } : { kind: 'logging', run, end: { kind: 'gateClosed', gate }, queued, work: 'due' };
 
-const afterLogged = (queued: FlushRequest | null, now: number): ModFlushState => (queued === null ? { kind: 'idle' } : { kind: 'gating', run: runOf(queued, now), queued: null });
+const afterLogged = (queued: FlushRequest | null, now: number): ModFlushState => (queued === null ? { kind: 'idle' } : { kind: 'gating', run: runOf(queued, now), queued: null, work: 'due' });
 
 const fromIdle = (state: Extract<ModFlushState, { readonly kind: 'idle' }>, event: ModFlushEvent): ModFlushState => {
   switch (event.kind) {
     case 'requested':
-      return { kind: 'gating', run: runOf(event.request, event.now), queued: null };
+      return { kind: 'gating', run: runOf(event.request, event.now), queued: null, work: 'due' };
+    case 'started':
     case 'gated':
     case 'flushed':
     case 'logged':
@@ -67,6 +73,8 @@ const fromGating = (state: Extract<ModFlushState, { readonly kind: 'gating' }>, 
   switch (event.kind) {
     case 'requested':
       return { ...state, queued: event.request };
+    case 'started':
+      return { ...state, work: 'running' };
     case 'gated':
       return gatedOf(state.run, event.gate, state.queued);
     case 'flushed':
@@ -83,8 +91,10 @@ const fromFlushing = (state: Extract<ModFlushState, { readonly kind: 'flushing' 
   switch (event.kind) {
     case 'requested':
       return { ...state, queued: event.request };
+    case 'started':
+      return { ...state, work: 'running' };
     case 'flushed':
-      return { kind: 'logging', run: state.run, end: event.end, queued: state.queued };
+      return { kind: 'logging', run: state.run, end: event.end, queued: state.queued, work: 'due' };
     case 'gated':
     case 'logged':
       return state;
@@ -99,6 +109,8 @@ const fromLogging = (state: Extract<ModFlushState, { readonly kind: 'logging' }>
   switch (event.kind) {
     case 'requested':
       return { ...state, queued: event.request };
+    case 'started':
+      return { ...state, work: 'running' };
     case 'logged':
       return afterLogged(state.queued, event.now);
     case 'gated':
@@ -131,13 +143,13 @@ export const transition = (state: ModFlushState, event: ModFlushEvent): ModFlush
 export const fx = (state: ModFlushState): ModFlushEffect => {
   switch (state.kind) {
     case 'idle':
-      return { kind: 'none' };
+      return { kind: 'settle' };
     case 'gating':
-      return { kind: 'gate', run: state.run };
+      return state.work === 'due' ? { kind: 'gate', run: state.run } : { kind: 'none' };
     case 'flushing':
-      return { kind: 'flush', run: state.run, gate: state.gate };
+      return state.work === 'due' ? { kind: 'flush', run: state.run, gate: state.gate } : { kind: 'none' };
     case 'logging':
-      return { kind: 'log', run: state.run, end: state.end };
+      return state.work === 'due' ? { kind: 'log', run: state.run, end: state.end } : { kind: 'none' };
     default: {
       const _exhaustive: never = state;
       return _exhaustive;
@@ -163,7 +175,7 @@ export type ModFlusher = { readonly request: (request: FlushRequest) => Promise<
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 // Fail-open: an effect that throws still yields its event, so the scheduler never sticks short of idle.
-const eventOf = async (deps: ModFlushDeps, effect: Exclude<ModFlushEffect, { readonly kind: 'none' }>): Promise<ModFlushEvent> => {
+const eventOf = async (deps: ModFlushDeps, effect: Exclude<ModFlushEffect, { readonly kind: 'none' | 'settle' }>): Promise<ModFlushEvent> => {
   switch (effect.kind) {
     case 'gate': {
       const gate = await fromPromise(deps.gate(effect.run), messageOf);
@@ -192,14 +204,24 @@ export const createModFlusher = (deps: ModFlushDeps): ModFlusher => {
     done.forEach((resolve) => resolve());
   };
   const dispatch = (event: ModFlushEvent): void => {
-    const wasIdle = state.kind === 'idle';
     state = transition(state, event);
     const effect = fx(state);
-    if (effect.kind === 'none') return settle();
-    // A request queued during a run leaves that run's effect running alone.
-    if (event.kind === 'requested' && !wasIdle) return undefined;
-    void (async () => dispatch(await eventOf(deps, effect)))();
-    return undefined;
+    switch (effect.kind) {
+      case 'none':
+        return undefined;
+      case 'settle':
+        return settle();
+      case 'gate':
+      case 'flush':
+      case 'log':
+        dispatch({ kind: 'started' });
+        void (async () => dispatch(await eventOf(deps, effect)))();
+        return undefined;
+      default: {
+        const _exhaustive: never = effect;
+        return _exhaustive;
+      }
+    }
   };
   return {
     request: async (request) =>

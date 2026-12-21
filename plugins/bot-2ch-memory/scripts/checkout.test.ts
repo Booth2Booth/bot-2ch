@@ -9,8 +9,9 @@ describe('formatCheckout', () => {
     expect(formatCheckout({ branch: 'main', sha: SHA })).toBe('main@197a41e');
   });
 
+  // No branch, so no @ before the sha: `@197a41e` read as an empty branch name on the board.
   it('writes only the sha on a detached HEAD', () => {
-    expect(formatCheckout({ branch: null, sha: SHA })).toBe('@197a41e');
+    expect(formatCheckout({ branch: null, sha: SHA })).toBe('197a41e');
   });
 });
 
@@ -18,6 +19,7 @@ describe('parseCheckout', () => {
   it.each<[string, Checkout]>([
     ['main@197a41e', { branch: 'main', sha: SHA }],
     ['@197a41e', { branch: null, sha: SHA }],
+    ['197a41e', { branch: null, sha: SHA }],
     ['feat/memory-branch-recall@197a41e', { branch: 'feat/memory-branch-recall', sha: SHA }],
     ['user@host@197a41e', { branch: 'user@host', sha: SHA }],
     ['main@0123456789abcdef0123456789abcdef01234567', { branch: 'main', sha: '0123456789abcdef0123456789abcdef01234567' }],
@@ -25,14 +27,17 @@ describe('parseCheckout', () => {
     expect(parseCheckout(segment)).toEqual(checkout);
   });
 
-  it('reads back what formatCheckout wrote', () => {
-    const checkout: Checkout = { branch: 'a@b/c', sha: 'abcdef0' };
+  it.each<Checkout>([
+    { branch: 'a@b/c', sha: 'abcdef0' },
+    { branch: null, sha: 'abcdef0' },
+  ])('reads back what formatCheckout wrote for $branch', (checkout) => {
     expect(parseCheckout(formatCheckout(checkout))).toEqual(checkout);
   });
 
   it.each([
     ['no @', 'claude-opus-5-5'],
-    ['a bare sha without its @', '197a41e'],
+    ['a bare word that is no sha', 'trunk'],
+    ['a bare sha of 6 characters', '197a41'],
     ['a sha of 6 characters', 'main@197a41'],
     ['a sha of 41 characters', `main@${'a'.repeat(41)}`],
     ['an upper-case sha', 'main@197A41E'],
@@ -52,7 +57,11 @@ describe('checkoutOfBody', () => {
     expect(checkoutOfBody(body('<sub>session 318015d6 · claude-code · claude-opus-5-5 · main@197a41e</sub>'))).toEqual({ branch: 'main', sha: SHA });
   });
 
-  it('reads a detached footer', () => {
+  it('reads a detached footer without the @', () => {
+    expect(checkoutOfBody(body('<sub>session 318015d6 · codex · unknown · 197a41e</sub>'))).toEqual({ branch: null, sha: SHA });
+  });
+
+  it('reads a detached footer an earlier version wrote with the @', () => {
     expect(checkoutOfBody(body('<sub>session 318015d6 · codex · unknown · @197a41e</sub>'))).toEqual({ branch: null, sha: SHA });
   });
 

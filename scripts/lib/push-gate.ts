@@ -4,7 +4,7 @@
 import type { Pushed } from './pre-push';
 
 // typecheck comes first: it builds packages/ui/dist and styled-system/, which the type-aware lint reads in a fresh checkout.
-export const GATE_STEPS = ['typecheck', 'lint', 'related-tests', 'deployment-values', 'docs-tools', 'spec', 'workers', 'smoke', 'ui-browser', 'web-browser'] as const;
+export const GATE_STEPS = ['typecheck', 'lint', 'related-tests', 'deployment-values', 'docs-tools', 'spec', 'plugin-mod', 'workers', 'smoke', 'ui-browser', 'web-browser'] as const;
 
 export type GateStep = (typeof GATE_STEPS)[number];
 
@@ -24,6 +24,8 @@ const RULES: readonly Rule[] = [
   { steps: ['typecheck', 'related-tests'], matches: isCode },
   { steps: ['docs-tools'], matches: (path) => path === 'README.md' || path.startsWith('apps/web/src/server/mcp/') },
   { steps: ['spec'], matches: startsWith('specs/') },
+  // The mod runs inside Claude Code, which only `claude plugin test` (hooks/mod.test.tsx) stands in for.
+  { steps: ['plugin-mod'], matches: (path) => startsWith('plugins/bot-2ch-memory/')(path) || path === 'scripts/plugin-test.ts' },
   { steps: ['workers'], matches: (path) => SERVER(path) || startsWith('packages/domain/', 'apps/web/src/realtime/')(path) },
   { steps: ['smoke'], matches: (path) => SERVER(path) || path === 'apps/web/cloudflare.config.ts' },
   { steps: ['ui-browser'], matches: startsWith('packages/ui/') },
@@ -41,32 +43,21 @@ export const gateSteps = (changed: readonly string[]): readonly GateStep[] => {
 
 type FixedStep = Exclude<GateStep, 'related-tests'>;
 
-const fixedCommand = (step: FixedStep): readonly string[] => {
-  switch (step) {
-    case 'lint':
-      return ['pnpm', 'lint'];
-    case 'typecheck':
-      return ['pnpm', 'typecheck'];
-    case 'deployment-values':
-      return ['pnpm', '-s', 'check:deployment-values'];
-    case 'docs-tools':
-      return ['pnpm', '-s', 'docs:tools', '--check'];
-    case 'spec':
-      return ['pnpm', 'spec:run'];
-    case 'workers':
-      return ['pnpm', 'test:workers'];
-    case 'smoke':
-      return ['pnpm', 'smoke'];
-    case 'ui-browser':
-      return ['pnpm', '-F', '@bot-2ch/ui', 'test:browser'];
-    case 'web-browser':
-      return ['pnpm', '-F', '@bot-2ch/web', 'test:browser'];
-    default: {
-      const unknownStep: never = step;
-      throw new Error(`unknown gate step ${String(unknownStep)}`);
-    }
-  }
+// A record keyed by every fixed step: a step without a command does not typecheck.
+const FIXED_COMMANDS: Readonly<Record<FixedStep, readonly string[]>> = {
+  lint: ['pnpm', 'lint'],
+  typecheck: ['pnpm', 'typecheck'],
+  'deployment-values': ['pnpm', '-s', 'check:deployment-values'],
+  'docs-tools': ['pnpm', '-s', 'docs:tools', '--check'],
+  spec: ['pnpm', 'spec:run'],
+  'plugin-mod': ['pnpm', 'test:mod'],
+  workers: ['pnpm', 'test:workers'],
+  smoke: ['pnpm', 'smoke'],
+  'ui-browser': ['pnpm', '-F', '@bot-2ch/ui', 'test:browser'],
+  'web-browser': ['pnpm', '-F', '@bot-2ch/web', 'test:browser'],
 };
+
+const fixedCommand = (step: FixedStep): readonly string[] => FIXED_COMMANDS[step];
 
 /** Where the tools come from: quint (and java) may live only in mise, outside the hook's PATH. */
 export type Toolchain = 'mise' | 'path';
@@ -82,8 +73,10 @@ export const stepCommand = (step: GateStep, base: string, toolchain: Toolchain):
 };
 
 /** A hint printed after a failed step: `mise exec` fails on an untrusted mise.toml (a fresh worktree) even when quint is there. */
-export const failureHint = (step: GateStep, toolchain: Toolchain): string | undefined =>
-  step === 'spec' && toolchain === 'mise' ? 'If mise refused an untrusted config, run `mise trust` in this checkout and push again.' : undefined;
+export const failureHint = (step: GateStep, toolchain: Toolchain): string | undefined => {
+  if (step === 'plugin-mod') return 'pnpm test:mod runs `claude plugin test`: it needs Claude Code 2.1.353 or later as `claude` on PATH.';
+  return step === 'spec' && toolchain === 'mise' ? 'If mise refused an untrusted config, run `mise trust` in this checkout and push again.' : undefined;
+};
 
 export type GatePlan = 'run' | 'skip' | 'refuse';
 

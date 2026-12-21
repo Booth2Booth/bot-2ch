@@ -167,7 +167,7 @@ describe('renderDigest: the checkout in the footer', () => {
   });
 
   it('ends the footer with the commit alone on a detached HEAD', () => {
-    expect(footerOf([prompt('x'), checkout(null, '197a41e')])).toBe('<sub>session 34567890 · claude-code · opus · @197a41e</sub>');
+    expect(footerOf([prompt('x'), checkout(null, '197a41e')])).toBe('<sub>session 34567890 · claude-code · opus · 197a41e</sub>');
   });
 
   it('keeps the checkout when every turn of the batch ran on it', () => {

@@ -115,7 +115,7 @@ const setUp = (setup: Setup = {}) => {
       },
     },
     vcs: {
-      detect: async ({ path }) => (path === ROOT ? { vcs: 'git', root: ROOT, mainRoot: null, revision: SHA, branch: 'trunk', remote: 'git@github.com:owner/repo.git' } : null),
+      detect: async ({ path }) => (path === ROOT ? { vcs: 'git', root: ROOT, mainRoot: null, revision: SHA, branch: 'trunk', remote: 'https://github.com/owner/repo.git' } : null),
     },
     clock: {
       after: (_ms, fn) => {
@@ -345,6 +345,43 @@ describe('createModMemory, the spool', () => {
     expect(spool().map((path) => files.text(path)?.includes('not recorded'))).toEqual([false]);
   });
 
+  // One answer serves a turn's hooks; only the flush asks again, right before it posts.
+  it('runs the marker git once per turn and once more for the flush', async () => {
+    const { memory, runs, settle } = setUp();
+    const lsFiles = (): number => runs.filter((run) => run.argv.includes('ls-files')).length;
+    await memory.sessionStart();
+    await memory.promptContext(CORE);
+    await memory.promptSubmit({ text: 'wire the mod' });
+    await memory.toolCall(editCall);
+    await memory.turnComplete(turn);
+    await settle();
+    const first = lsFiles();
+    await memory.promptContext(CORE);
+    await memory.promptSubmit({ text: 'and test it' });
+    await memory.turnComplete(turn);
+    await settle();
+    expect([first, lsFiles()]).toEqual([2, 4]);
+  });
+
+  it('keeps the main turn gate when a subagent turn ends inside it', async () => {
+    const { memory, files, spool } = setUp();
+    await memory.promptContext(CORE);
+    await memory.turnComplete({ ...turn, agentId: 'agent-1' });
+    files.remove(`${ROOT}/.bot2ch-memory`);
+    await memory.promptSubmit({ text: 'still this turn' });
+    expect(spool().map((path) => files.text(path)?.includes('still this turn'))).toEqual([true]);
+  });
+
+  it('asks again at the first event of the next turn once a turn has ended', async () => {
+    const { memory, files, spool, settle } = setUp();
+    await memory.promptSubmit({ text: 'recorded' });
+    await memory.turnComplete(turn);
+    await settle();
+    files.remove(`${ROOT}/.bot2ch-memory`);
+    await memory.promptSubmit({ text: 'not recorded' });
+    expect(spool()).toEqual([]);
+  });
+
   it('asks again once the gate is PROJECT_CACHE_MS old', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(1_000_000);
@@ -377,6 +414,8 @@ describe('createModMemory, the flush budget', () => {
   });
 
   it('gives the gate before the flush 5 s of git, more than a hook gets', async () => {
+    // A still clock: the deadline is counted from now, and a millisecond between the two reads would take one off.
+    vi.useFakeTimers({ toFake: ['Date'] });
     const { memory, settle, runs } = setUp();
     await memory.promptSubmit({ text: 'wire the mod' });
     await memory.turnComplete(turn);
@@ -451,9 +490,12 @@ describe('createModMemory, the recall details', () => {
     expect(slow.runs.filter((run) => !run.argv.includes('ls-files') && run.argv.startsWith('git'))).toEqual([]);
   });
 
-  it('decides the recall gate afresh, not from the one the turns cached', async () => {
-    const { memory, files } = setUp();
+  it('decides the recall gate afresh once the turn before has ended', async () => {
+    const { memory, files, settle } = setUp();
+    await memory.promptContext(CORE);
     await memory.promptSubmit({ text: 'wire the mod' });
+    await memory.turnComplete(turn);
+    await settle();
     files.remove(`${ROOT}/.bot2ch-memory`);
     const blocks = await memory.promptContext(CORE);
     expect(blocks.at(-1)?.text).toContain('は記録していません');

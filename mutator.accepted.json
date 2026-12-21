@@ -84,7 +84,7 @@
     "where": "scripts/lib/deployment-values.ts:55:52 '' -> 'Stryker was here!'"
   },
   "14m6hxfz1s2": {
-    "reason": "equivalent: the replacement holds no separator, so it only lengthens the last segment, which dirName cuts off at the last separator anyway ('/a/b/' and '/a/bStryker was here!' both give '/a'; a bare name stays '.')",
+    "reason": "equivalent: the replacement holds no separator, so it only lengthens the last segment, which dirName cuts off at the last separator anyway ('/a/b/' and '/a/bStryker was here!' both give '/a'; a bare name stays '.'); it looked killed only while the 5 s gate test was flaky",
     "where": "plugins/bot-2ch-memory/scripts/path.ts:14:42 '' -> 'Stryker was here!'"
   },
   "14p9tni8fn5": {
@@ -110,10 +110,6 @@
   "15lbwm9x67d": {
     "reason": "equivalent: execFile always pipes stdin (no stdio option is passed), so child.stdin is never null and ?. never short-circuits",
     "where": "plugins/bot-2ch-memory/scripts/platform-node.ts:70:18 ?. -> ."
-  },
-  "15qyegim5ki": {
-    "reason": "never-default: FlushEnd is built only by flush-child.ts and createFlushLog; unreachable (moved from fkaqvrrjvz)",
-    "where": "plugins/bot-2ch-memory/scripts/last-flush.ts:114:14 { const _exhaustive: never = end; return _exhaustive; } -> {}"
   },
   "160bzc5jbz4": {
     "reason": "equivalent: only tool errors have a code; for http/network/protocol errors code is undefined and is never BOARD_EXISTS",
@@ -234,6 +230,10 @@
   "1amzxrfo1rh": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:120:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "1anbphjfu53": {
+    "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:220:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
   "1aoy72kum07": {
     "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
@@ -671,10 +671,6 @@
     "reason": "never-default: the switched outcome comes from the domain's pushOutcomeOf or the repository's typed insert result, never from public input; the exhaustive default is unreachable",
     "where": "apps/web/src/server/services/push/deliver.ts:51:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
   },
-  "1x4r5gab24t": {
-    "reason": "equivalent: the recursive call queues the rest on the same spool path before it returns, and modAppend runs a path's appends in order; every caller awaits a later append to that path (appendMeta) or has one event only, so the lines are on disk before the hook resolves",
-    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:53:3 await appendAll(platform, gate, sessionID, rest) -> appendAll(platform, gate, sessionID, rest)"
-  },
   "1x6qcs4cyyn": {
     "reason": "equivalent: a number that fails to parse stays undefined, and isPageOf compares it (undefined <= now / >= until - window are false), so decodeHotCursor rejects the cursor either way; the === undefined checks only narrow the type",
     "where": "packages/domain/src/hot-cursor.ts:74:10 lastPostedAt === undefined -> false"
@@ -727,10 +723,6 @@
     "reason": "never-default: sort comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotSortSchema) in social-params (the /hot and / URL params by hotSortSchema.safeParse) before it reaches here; unreachable",
     "where": "packages/domain/src/hot.ts:53:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
   },
-  "1zxvpwlzhfi": {
-    "reason": "never-default: GateStep comes only from GATE_STEPS via gateSteps in scripts/push-gate.ts; no public input reaches fixedCommand",
-    "where": "scripts/lib/push-gate.ts:61:14 { const unknownStep: never = step; throw new Error(`unknown… -> {}"
-  },
   "200yrz6uggl": {
     "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
     "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:186:24 turn === null -> false"
@@ -770,6 +762,10 @@
   "21p5kkhygtp": {
     "reason": "equivalent: Number.isFinite is already false for every non-number, so dropping the typeof check changes nothing; the infinite-number case is pinned by the 1e999 test",
     "where": "plugins/bot-2ch-memory/scripts/oauth-store.ts:45:10 typeof field === 'number' -> true"
+  },
+  "21vw3wa1az6": {
+    "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:101:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "21xxx1fypnf": {
     "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
@@ -939,17 +935,21 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:30:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "28ayl8zzt4": {
-    "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:91:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "28bc0bct9qe": {
     "reason": "equivalent: fromThread 'full' returns {kind:'full'}; without the label the never-default returns thread.state, the same {kind:'full'} value",
     "where": "packages/domain/src/thread-lifecycle.ts:132:10 'full' -> ''"
   },
+  "28drzcgmrj6": {
+    "reason": "equivalent: the recursive call queues the rest on the same spool path before it returns, and modAppend runs a path's appends in order; every caller awaits a later append to that path (appendMeta) or has one event only, so the lines (and any unspooled note) are in place before the hook resolves (re-keyed from 1x4r5gab24t)",
+    "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:71:3 await appendAll(platform, unspooled, gate, sessionID, rest) -> appendAll(platform, unspooled, gate, sessionID, rest)"
+  },
   "28hdinx1xk9": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:157:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "28lqo1w61e4": {
+    "reason": "equivalent: with case '' the 'none' effect falls to the never-default, which returns the effect instead of undefined; dispatch's value is ignored by every caller and neither branch settles or starts anything, so the driver does the same",
+    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:210:12 'none' -> ''"
   },
   "28lvvyi1gwj": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
@@ -1095,6 +1095,10 @@
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
     "where": "packages/domain/src/attachment-upload.ts:75:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "2g10lq1uhhd": {
+    "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:83:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "2g3ev1bxyqd": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/room.ts:91:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -1118,10 +1122,6 @@
   "2my19opp48": {
     "reason": "equivalent: sameSegment is only called for i < outer.length after inner.length > outer.length is checked, so inner[i] is never undefined and ?. never short-circuits",
     "where": "plugins/bot-2ch-memory/scripts/path.ts:31:148 ?. -> ."
-  },
-  "2phqk126w0": {
-    "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:75:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "2q35rqgs68": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -1230,10 +1230,6 @@
   "7bazu2ylth": {
     "reason": "equivalent: a dropped label of the grouped unsupported/needsInstall/denied case falls to the never-default, which returns the probe result itself, the same { kind } object the case builds",
     "where": "apps/web/src/features/push/machine.ts:51:10 'denied' -> ''"
-  },
-  "7dqai94re4": {
-    "reason": "never-default: GateStep comes only from GATE_STEPS via gateSteps in scripts/push-gate.ts; no public input reaches fixedCommand",
-    "where": "scripts/lib/push-gate.ts:63:23 `unknown gate step ${String(unknownStep)}` -> ``"
   },
   "87lph8s0as": {
     "reason": "equivalent: an empty catch block also returns undefined",
@@ -1359,10 +1355,6 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:88:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "e98u78cn0v": {
-    "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:59:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "ei7rj5gefn": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:100:10 'queued' -> ''"
@@ -1470,6 +1462,10 @@
   "j3zkq95gk3": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:57:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "j4ga12yj97": {
+    "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:119:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "jc7guln4gw": {
     "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
@@ -1639,10 +1635,6 @@
     "reason": "equivalent: PLACEHOLDER_UUID only tests match[1] of RESOURCE_UUID, which is always exactly one 36-character UUID, and the pattern itself is 36 characters, so dropping ^ or $ cannot change the result",
     "where": "scripts/lib/deployment-values.ts:23:26 /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i -> /0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i"
   },
-  "painqmmw9b": {
-    "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:107:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "pvn4r9ekdh": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:55:14 { const _exhaustive: never = attachment; return _exhaustive… -> {}"
@@ -1782,6 +1774,10 @@
   "w4s1zaxff2": {
     "reason": "equivalent: parseLine's caller reads the value only through fieldOf (toEvent, toMeta), which treats undefined and null alike (no fields), so an unparsable line returning undefined instead of null is dropped the same way",
     "where": "plugins/bot-2ch-memory/scripts/spool.ts:99:11 { return null; } -> {}"
+  },
+  "w8qjcl4yh9": {
+    "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:65:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "waxtydvi17": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
