@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, type ExecFileException } from 'node:child_process';
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -20,11 +20,11 @@ const DEFAULT_TIMEOUT_MS = 1500;
 
 const POSITIVE_INTEGER = /^[1-9][0-9]*$/;
 
-/** The git deadline: BOT2CH_MEMORY_GIT_TIMEOUT_MS when it is a positive integer, else the 1.5 s default. */
-export const gitTimeoutOf = (env: Readonly<Record<string, string | undefined>>): number => {
+/** The git deadline: BOT2CH_MEMORY_GIT_TIMEOUT_MS when it is a positive integer, else the caller's fallback (1.5 s by default). */
+export const gitTimeoutOf = (env: Readonly<Record<string, string | undefined>>, fallback: number = DEFAULT_TIMEOUT_MS): number => {
   const raw = env['BOT2CH_MEMORY_GIT_TIMEOUT_MS'] ?? '';
   const value = Number(raw);
-  return POSITIVE_INTEGER.test(raw) && Number.isSafeInteger(value) ? value : DEFAULT_TIMEOUT_MS;
+  return POSITIVE_INTEGER.test(raw) && Number.isSafeInteger(value) ? value : fallback;
 };
 
 // Room left after git for what the hook still writes before its hard stop.
@@ -38,6 +38,9 @@ const REPOSITORY_ENV: ReadonlySet<string> = new Set(['GIT_DIR', 'GIT_WORK_TREE',
 
 const gitEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => !REPOSITORY_ENV.has(name)));
 
+// execFile's message alone does not say that the deadline killed git.
+const messageOf = (error: ExecFileException | null): string => (error?.killed === true ? `timed out: ${error.message}` : (error?.message ?? ''));
+
 // Every call shares the one deadline, so the calls together never outlast it.
 export const makeRunGit =
   (deadline: number): RunGit =>
@@ -45,7 +48,7 @@ export const makeRunGit =
     new Promise((resolve) => {
       const timeout = Math.max(1, deadline - Date.now());
       execFile('git', [...args], { cwd, timeout, env: gitEnv(), windowsHide: true }, (error, stdout) => {
-        resolve({ code: error === null ? 0 : (error.code ?? null), stdout: stdout.trim(), message: error?.message ?? '' });
+        resolve({ code: error === null ? 0 : (error.code ?? null), stdout: stdout.trim(), message: messageOf(error) });
       });
     });
 

@@ -1,4 +1,5 @@
-import { rmSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -65,5 +66,13 @@ describe('hook.ts gates', () => {
 
   it('stays silent when no board URL is configured', async () => {
     expect(await runHook(sessionStart(), baseEnv(dirs.home, dirs.data))).toEqual({ code: 0, stdout: '' });
+  });
+
+  // An unknown gate is off for the hook: it must stay fast and say nothing it cannot back.
+  it('stays silent at SessionStart when git runs past its deadline', async () => {
+    const bin = tempDir('bot2ch-bin-');
+    writeFileSync(join(bin, 'git'), '#!/bin/sh\n/bin/sleep 2\n', { mode: 0o755 });
+    expect(await runHook(sessionStart(), env({ PATH: bin, BOT2CH_MEMORY_GIT_TIMEOUT_MS: '100' }))).toEqual({ code: 0, stdout: '' });
+    rmSync(bin, { recursive: true, force: true });
   });
 });
