@@ -43,7 +43,8 @@ const later = async (): Promise<void> => new Promise((resolve) => setTimeout(res
 type Run = { readonly argv: string; readonly timeoutMs: number | undefined };
 
 const setUp = (setup: Setup = {}) => {
-  const files: MemoryFiles = createMemoryFiles(setup.marker === false ? { [`${ROOT}/README.md`]: '' } : { [`${ROOT}/.bot2ch-memory`]: '' });
+  // The data dir is there and empty, as the host makes it: spool/ and every file in it come from the mod.
+  const files: MemoryFiles = createMemoryFiles(setup.marker === false ? { [`${ROOT}/README.md`]: '' } : { [`${ROOT}/.bot2ch-memory`]: '' }, [DATA]);
   const board: FakeBoard = createFakeBoard();
   const timers: (() => void)[] = [];
   const waited: Promise<unknown>[] = [];
@@ -92,7 +93,8 @@ const setUp = (setup: Setup = {}) => {
     process: {
       run: async (argv, init) => {
         runs.push({ argv: argv.join(' '), timeoutMs: init?.timeoutMs });
-        if (argv[0] === 'chmod') return { exitCode: 0, stdout: '', stderr: '' };
+        // chmod 700 fails on a directory that is not there, as it does on disk.
+        if (argv[0] === 'chmod') return { exitCode: files.isDir(argv[2] ?? '') ? 0 : 1, stdout: '', stderr: '' };
         // ls-files --error-unmatch: exit 1 is an untracked marker; any other git read is not answered.
         return { exitCode: argv.includes('ls-files') ? 1 : 128, stdout: '', stderr: '' };
       },
@@ -167,6 +169,16 @@ describe('createModMemory, one turn', () => {
     ]);
     expect(spool()).toEqual([]);
     expect(lastFlush()).toMatchObject({ writer: 'mod', outcome: 'posted', key: 'github.com/owner/repo', posted: 1 });
+  });
+
+  // The real check on a Mac: chmod 700 of a spool/ not yet there failed, every append was refused, and nothing was posted.
+  it('records the first turn into a fresh data dir that has no spool/ yet, with chmod only of the data dir', async () => {
+    const { memory, files, runs, settle, lastFlush } = setUp();
+    expect(files.isDir(`${DATA}/spool`)).toBe(false);
+    await memory.promptSubmit({ text: 'wire the mod' });
+    await memory.turnComplete(turn);
+    await settle();
+    expect([lastFlush()?.outcome, runs.filter((run) => run.argv.startsWith('chmod')).map((run) => run.argv)]).toEqual(['posted', [`chmod 700 ${DATA}`]]);
   });
 
   it('hands the flush to $.session.waitUntil and starts it only after the hook', async () => {

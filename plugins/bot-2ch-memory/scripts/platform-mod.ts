@@ -1,4 +1,4 @@
-import { dirName } from './path.ts';
+import { dirName, within } from './path.ts';
 import type { FileOptions, HttpFetch, HttpReply, Platform, PlatformFS, RunProcess } from './platform.ts';
 import { err, fromPromise, ok } from './result.ts';
 import { fieldOf } from './values.ts';
@@ -54,7 +54,14 @@ const isPrivateFile = (options: FileOptions | undefined): boolean => options?.mo
 /** Whether a directory is the owner's alone, asked once per directory for one platform. */
 export type PrivateDirs = (dir: string) => Promise<boolean>;
 
-// $ tells no mode and has no chmod, so chmod 700 runs once: exit 0 is private. A missing directory fails it, and the mod never makes one.
+/** Whether any of the answers so far made a directory holding dir private; none is asked anew. */
+const insideAnswered = async (asked: ReadonlyMap<string, Promise<boolean>>, dir: string): Promise<boolean> => {
+  const holding = [...asked].filter(([known]) => within(known, dir) !== null).map(([, answer]) => answer);
+  return holding.reduce<Promise<boolean>>(async (found, answer) => (await found) || answer, Promise.resolve(false));
+};
+
+// $ tells no mode and has no chmod, so chmod 700 runs once: exit 0 is private. A missing directory fails it.
+// Below a directory chmod made private (spool/ in the data dir), $.fs.write may make the rest: no one else can pass through.
 // A Windows path counts as private, as in the Node version: POSIX modes have no effect there and files inherit the parent's ACL.
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
 function modPrivateDirs(host: ModHost): PrivateDirs {
@@ -65,6 +72,7 @@ function modPrivateDirs(host: ModHost): PrivateDirs {
   };
   return async (dir) => {
     if (WINDOWS_PATH.test(dir)) return true;
+    if (await insideAnswered(asked, dir)) return true;
     const known = asked.get(dir) ?? chmod(dir);
     asked = new Map([...asked, [dir, known]]);
     return known;

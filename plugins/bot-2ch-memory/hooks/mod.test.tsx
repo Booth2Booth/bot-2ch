@@ -7,9 +7,9 @@ const ROOT = '/work/repo';
 const DATA = '/data';
 const SHA = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 
-// A missing file is a refused call, as the host rejects it, with the errno in its message.
-const exitOf = (argv: readonly string[]): number => {
-  if (argv[0] === 'chmod') return 0;
+// chmod 700 fails on a directory that is not there, as on disk; ls-files exit 1 is an untracked marker, the person's own.
+const exitOf = (argv: readonly string[], isDir: (path: string) => boolean): number => {
+  if (argv[0] === 'chmod') return isDir(argv[2] ?? '') ? 0 : 1;
   return argv.includes('ls-files') ? 1 : 128;
 };
 
@@ -21,8 +21,9 @@ const answer = <T,>(read: () => T): { value: T } | { deny: string } => {
   }
 };
 
+// A fresh data dir, as the host hands it out: there and empty, with no spool/ yet.
 test('a prompt, an Edit and the turn end spool one batch and post it once', { options: { url: 'https://bbs.example.com' } }, async ($, on) => {
-  const files = createMemoryFiles({ [`${ROOT}/.bot2ch-memory`]: '' });
+  const files = createMemoryFiles({ [`${ROOT}/.bot2ch-memory`]: '' }, [DATA]);
   const board = createFakeBoard();
   const clock = mock.clock(on, { now: 1_000_000 });
   mock.env(on, { HOME: '/home/u' });
@@ -35,8 +36,7 @@ test('a prompt, an Edit and the turn end spool one batch and post it once', { op
   on('fs.list', (_, e) => answer(() => files.list(e.path).map((entry) => ({ ...entry, size: 0, mtimeMs: 1, isLink: false }))));
   on('fs.stat', (_, e) => answer(() => ({ ...files.stat(e.path), kind: 'file' as const, isLink: false })));
   on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: DATA, CLAUDE_PLUGIN_ROOT: '/plugin' } }));
-  // chmod 700 makes the data dir private; ls-files exit 1 is an untracked marker, the person's own.
-  on('process.run', (_, e) => ({ value: { exitCode: exitOf(e.argv), stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }));
+  on('process.run', (_, e) => ({ value: { exitCode: exitOf(e.argv, files.isDir), stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }));
   on('session.root', () => ({ value: ROOT }));
   on('session.id', () => ({ value: 'sess-kit' }));
   on('session.waitUntil', () => ({ value: undefined }));

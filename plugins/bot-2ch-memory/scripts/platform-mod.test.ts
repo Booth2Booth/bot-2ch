@@ -289,7 +289,7 @@ describe('createModPlatform fs', () => {
   });
 });
 
-// $.fs.write takes no mode and makes missing directories: a file Node writes 0600 goes only into a directory chmod 700 just made the owner's alone.
+// $.fs.write takes no mode and makes missing directories: a file Node writes 0600 goes only into, or below, a directory chmod 700 made the owner's alone.
 describe('createModPlatform private files', () => {
   const PRIVATE = { mode: 0o600 };
 
@@ -310,6 +310,36 @@ describe('createModPlatform private files', () => {
     expect(await codeOf(fs.write('/missing/secret', 's', PRIVATE))).toBe('EINSECURE');
     await expect(fs.write('/d/secret', 's', PRIVATE)).rejects.toThrow("/d is not known to be the owner's alone");
     expect([textOf('/d/secret'), textOf('/d/spool'), textOf('/missing/secret')]).toEqual([undefined, undefined, undefined]);
+  });
+
+  // $.fs.write makes spool/ with the default mode, but no one else can pass through the 0700 directory around it.
+  it('writes a private file below a directory chmod 700 made private, without chmod of the directories between', async () => {
+    const { host, textOf, calls } = fakeHost({}, {}, { '/d': 0 });
+    const platform = await createModPlatform(host);
+    expect(await platform.privateDir('/d')).toBe(true);
+    await platform.fs.append('/d/spool/session-a.jsonl', 'line\n', PRIVATE);
+    await platform.fs.write('/d/spool/deep/b', 's', PRIVATE);
+    expect([textOf('/d/spool/session-a.jsonl'), textOf('/d/spool/deep/b')]).toEqual(['line\n', 's']);
+    expect(calls.filter((call) => call.startsWith('run'))).toEqual(['run chmod 700 /d']);
+  });
+
+  it('chmods no parent to find a private one: below a directory not yet made private, the write is refused', async () => {
+    const { host, textOf, calls } = fakeHost({}, {}, { '/home/u/.config/bot-2ch': 0, '/d': 1 });
+    const platform = await createModPlatform(host);
+    expect(await platform.privateDir('/d')).toBe(false);
+    expect(await codeOf(platform.fs.write('/home/u/.config/bot-2ch/auth/portal.json', 's', PRIVATE))).toBe('EINSECURE');
+    expect(await codeOf(platform.fs.write('/d/spool/a', 's', PRIVATE))).toBe('EINSECURE');
+    expect([textOf('/home/u/.config/bot-2ch/auth/portal.json'), textOf('/d/spool/a')]).toEqual([undefined, undefined]);
+    expect(calls.filter((call) => call.startsWith('run'))).toEqual(['run chmod 700 /d', 'run chmod 700 /home/u/.config/bot-2ch/auth', 'run chmod 700 /d/spool']);
+  });
+
+  it('counts only a directory strictly inside a private one, not a sibling that shares its name as a prefix', async () => {
+    const { host, textOf } = fakeHost({}, {}, { '/d': 0 });
+    const platform = await createModPlatform(host);
+    await platform.privateDir('/d');
+    expect(await codeOf(platform.fs.write('/d-other/a', 's', PRIVATE))).toBe('EINSECURE');
+    expect(await codeOf(platform.fs.write('/d/../e/a', 's', PRIVATE))).toBe('EINSECURE');
+    expect([textOf('/d-other/a'), textOf('/d/../e/a')]).toEqual([undefined, undefined]);
   });
 
   it('refuses a private file when chmod cannot run', async () => {

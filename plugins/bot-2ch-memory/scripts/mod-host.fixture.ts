@@ -9,15 +9,15 @@ const toBase64 = (text: string): string => btoa(Array.from(new TextEncoder().enc
 
 const parentOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 
-/** Files in memory, keyed by their absolute path; a directory is any prefix of one. */
-export const createMemoryFiles = (seed: Readonly<Record<string, string>> = {}) => {
+/** Files in memory, keyed by their absolute path; a directory is one of dirs or any prefix of a file, as $.fs.write makes the parents. */
+export const createMemoryFiles = (seed: Readonly<Record<string, string>> = {}, dirs: readonly string[] = []) => {
   const files = new Map<string, File>(Object.entries(seed).map(([path, text]) => [path, { text, mtimeMs: Date.now() }]));
   const fileAt = (call: string, path: string): File => {
     const file = files.get(path);
     if (file === undefined) throw hooksError(call, path, 'ENOENT');
     return file;
   };
-  const isDir = (path: string): boolean => [...files.keys()].some((name) => name.startsWith(`${path}/`));
+  const isDir = (path: string): boolean => dirs.includes(path) || [...files.keys()].some((name) => name.startsWith(`${path}/`));
   return {
     read: (path: string): { readonly base64: string } => ({ base64: toBase64(fileAt('read', path).text) }),
     // mtime is the wall clock, as on disk: the spool tells an idle session's file by its age.
@@ -46,6 +46,7 @@ export const createMemoryFiles = (seed: Readonly<Record<string, string>> = {}) =
     text: (path: string): string | undefined => files.get(path)?.text,
     paths: (): readonly string[] => [...files.keys()].sort(),
     has: (path: string): boolean => files.has(path),
+    isDir,
     dirOf: parentOf,
   };
 };
