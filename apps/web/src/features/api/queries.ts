@@ -3,7 +3,7 @@ import type { BoardSlug, PageCursor, PostNo, ThreadID, ThreadSort } from '@bot-2
 import { infiniteQueryOptions, isServer, queryOptions } from '@tanstack/react-query';
 import { threadListKey } from '../board/cache';
 import { type ThreadPostsData, threadPostsKey } from '../thread/cache';
-import { type ApiClient, ApiError, type PostsWindow, getBoard, getPost, getViewer, listThreads, readPosts, search } from './client';
+import { type ApiClient, ApiError, type PostsWindow, getBoard, getPost, getThreadShare, getViewer, listThreads, readPosts, search } from './client';
 
 const MAX_RETRIES = 3;
 
@@ -45,6 +45,10 @@ export const threadPostsQueryOptions = (client: ApiClient, threadID: ThreadID) =
     // Range reads and pulls are written into the entry; a refetch would drop them.
     staleTime: Number.POSITIVE_INFINITY,
   });
+
+/** Read fresh on every mount and never retried: a 503 (no share host) or 404 is final, and the control just stays hidden. */
+export const threadShareQueryOptions = (client: ApiClient, threadID: ThreadID) =>
+  queryOptions({ queryKey: ['thread', threadID, 'share'] as const, queryFn: async () => getThreadShare(client, threadID), staleTime: 0, retry: false });
 
 /** The key of one post's query; the realtime stream writes a re-read (deleted) post there too. */
 export const postQueryKey = (threadID: ThreadID, no: PostNo) => ['thread', threadID, 'post', no] as const;

@@ -9,6 +9,7 @@ import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, I
 import type { MentionKind } from '@bot-2ch/domain/mention';
 import type { MentionBounds } from '@bot-2ch/domain/mention-feed';
 import type { UpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
+import type { ShareToken } from '@bot-2ch/domain/share-token';
 import type { EarlierPost, PurgeMark } from '@bot-2ch/domain/thread-lifecycle';
 import type { ResultAsync } from 'neverthrow';
 
@@ -484,4 +485,21 @@ export interface PushNotificationRepository {
   /** Inserts only while both windows are under their limit, in one statement (no count-then-insert race); 'taken' when (principal, idempotency_key) already exists. */
   insert(record: PushNotificationRecord, limits: NotifyWindowLimits): ResultAsync<'inserted' | 'taken' | 'limited', StorageUnavailableError>;
   purgeBefore(time: EpochMillis): ResultAsync<void, StorageUnavailableError>;
+}
+
+// --- shares: public read-only links of threads (docs/superpowers/plans/2026-12-21-public-share.md, specs/thread-share.qnt) ---
+
+export type NewShare = { readonly token: ShareToken; readonly threadID: ThreadID; readonly createdByPrincipal: Principal; readonly createdAt: EpochMillis };
+
+export interface ShareRepository {
+  /** The thread's unrevoked token, whatever the thread's own state. */
+  liveOf(threadID: ThreadID): Storage<ShareToken | null>;
+  /** Inserts unless the thread already has a live share (the partial unique index), then answers the live token: this one or the winner's. */
+  insert(share: NewShare): Storage<ShareToken | null>;
+  /** Ends the live share for good; a second revoke changes nothing. */
+  revoke(threadID: ThreadID, now: EpochMillis): Storage<void>;
+  /** The thread of an unrevoked token whose thread and board are both live. */
+  resolve(token: ShareToken): Storage<ThreadID | null>;
+  /** Whether the attachment belongs to a live post of the thread. */
+  ownsAttachment(threadID: ThreadID, attachmentID: AttachmentID): Storage<boolean>;
 }

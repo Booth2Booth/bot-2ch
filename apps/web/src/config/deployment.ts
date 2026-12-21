@@ -5,13 +5,16 @@ type DeploymentEnv = Readonly<Record<string, string | undefined>>;
 type D1Target = { readonly name: string; readonly id: string };
 
 /** Rate-limit namespace ids: numbers chosen per account, so they must not clash with another Worker's. */
-type RateLimitNamespaces = { readonly write: string; readonly websocket: string; readonly search: string };
+type RateLimitNamespaces = { readonly write: string; readonly websocket: string; readonly search: string; readonly share: string };
 
 export type Deployment = {
   readonly d1: D1Target;
   readonly filesBucket: string;
   readonly bodiesBucket: string;
+  /** Every Custom Domain of the Worker: BOT2CH_DOMAINS plus the share domain. */
   readonly domains: readonly string[];
+  /** The public share host (SHARE_HOST): no Access application may cover it. Empty turns sharing off. */
+  readonly shareDomain: string;
   readonly adminPrincipals: string;
   readonly rateLimitNamespaces: RateLimitNamespaces;
   /** The account of the R2 S3 endpoint presigned uploads go to; empty turns the presigned path off. */
@@ -39,6 +42,10 @@ const toDomains = (raw: string): readonly string[] =>
     .split(',')
     .map((domain) => domain.trim())
     .filter((domain) => domain !== '');
+
+const shareDomainOf = (env: DeploymentEnv): string => env['BOT2CH_SHARE_DOMAIN']?.trim() ?? '';
+
+const withShareDomain = (domains: readonly string[], shareDomain: string): readonly string[] => (shareDomain === '' || domains.includes(shareDomain) ? domains : [...domains, shareDomain]);
 
 /** BOT2CH_R2_ACCOUNT_ID, else the account the deploy itself targets. */
 const r2AccountOf = (env: DeploymentEnv): string => valueOf(env, 'BOT2CH_R2_ACCOUNT_ID') ?? valueOf(env, 'CLOUDFLARE_ACCOUNT_ID') ?? '';
@@ -77,12 +84,14 @@ export const readDeployment = (env: DeploymentEnv): Deployment => ({
   d1: { name: D1_NAME, id: valueOf(env, 'BOT2CH_D1_ID') ?? LOCAL_D1_ID },
   filesBucket: valueOf(env, 'BOT2CH_FILES_BUCKET') ?? 'bot-2ch-files',
   bodiesBucket: valueOf(env, 'BOT2CH_BODIES_BUCKET') ?? 'bot-2ch-bodies',
-  domains: toDomains(env['BOT2CH_DOMAINS'] ?? ''),
+  domains: withShareDomain(toDomains(env['BOT2CH_DOMAINS'] ?? ''), shareDomainOf(env)),
+  shareDomain: shareDomainOf(env),
   adminPrincipals: env['BOT2CH_ADMIN_PRINCIPALS'] ?? '',
   rateLimitNamespaces: {
     write: valueOf(env, 'BOT2CH_RATE_LIMITER_NAMESPACE') ?? '1001',
     websocket: valueOf(env, 'BOT2CH_WS_RATE_LIMITER_NAMESPACE') ?? '1002',
     search: valueOf(env, 'BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE') ?? '1003',
+    share: valueOf(env, 'BOT2CH_SHARE_RATE_LIMITER_NAMESPACE') ?? '1004',
   },
   r2AccountID: r2AccountOf(env),
   ...limitsOf(env),

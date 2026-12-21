@@ -12,6 +12,7 @@ import type { CodeHighlighter } from '../../markdown/highlight/highlighter';
 import { CodeHighlighterProvider } from '../../markdown/highlight-context';
 import { appendPosts, threadPostsKey, type ThreadPostsData } from '../cache';
 import { FakeSocket } from '../../../realtime/fake-socket.fixture';
+import { DEFAULT_VIEW_POLICY, type ViewPolicy, ViewPolicyProvider } from '../../share/view-policy';
 import { ThreadView } from './index';
 
 const post = (no: number, markdown = `post ${no}`): Post => ({
@@ -105,10 +106,16 @@ const colouring: CodeHighlighter = { highlight: (source) => source.split('\n').m
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 
-/** Answers range reads with `reads` in order. */
-const setup = (first: ThreadPosts, ...reads: ThreadPosts[]) => {
+const isShareRead = (input: RequestInfo | URL | undefined): boolean => urlText(input).endsWith('/share');
+
+/** No share host: the publish control stays hidden unless a test answers its read. */
+const noShareHost = () => new Response(JSON.stringify({ error: 'SHARE_UNAVAILABLE' }), { status: 503, headers: { 'content-type': 'application/json' } });
+
+/** Answers range reads with `reads` in order, under the view policy (the main host's by default); the share read apart. */
+const renderView = (policy: ViewPolicy, first: ThreadPosts, reads: readonly ThreadPosts[], share: () => Response = noShareHost) => {
   let left = reads;
-  const fetch = vi.fn<ApiFetch>(async () => {
+  const fetch = vi.fn<ApiFetch>(async (input) => {
+    if (isShareRead(input)) return share();
     const [next, ...rest] = left;
     left = rest;
     return json(next);
@@ -120,15 +127,27 @@ const setup = (first: ThreadPosts, ...reads: ThreadPosts[]) => {
     <QueryClientProvider client={queryClient}>
       <ApiClientProvider client={createApiClient(fetch)}>
         <CodeHighlighterProvider highlighter={colouring}>
-          <Suspense>
-            <ThreadView threadID={THREAD_ID} />
-          </Suspense>
+          <ViewPolicyProvider policy={policy}>
+            <Suspense>
+              <ThreadView threadID={THREAD_ID} />
+            </Suspense>
+          </ViewPolicyProvider>
         </CodeHighlighterProvider>
       </ApiClientProvider>
     </QueryClientProvider>,
   );
-  return { fetch, queryClient, urls: () => fetch.mock.calls.map(([input]) => urlText(input)) };
+  return {
+    fetch,
+    queryClient,
+    urls: () => fetch.mock.calls.filter(([input]) => !isShareRead(input)).map(([input]) => urlText(input)),
+    shareReads: () => fetch.mock.calls.filter(([input]) => isShareRead(input)).length,
+  };
 };
+
+const setup = (first: ThreadPosts, ...reads: ThreadPosts[]) => renderView(DEFAULT_VIEW_POLICY, first, reads);
+
+/** The share page's policy: still, and without the publish control. */
+const sharedPolicy: ViewPolicy = { ...DEFAULT_VIEW_POLICY, live: false, publishControls: false };
 
 /** A pull lands; waits for its commit (the query notifies the view in a batch). */
 const append = async (queryClient: QueryClient, ...nos: number[]) => {
@@ -246,7 +265,7 @@ describe('ThreadView', () => {
     await gapInView();
     expect(await screen.findByText('Could not load. Press again.')).toBeTruthy();
     await gapInView();
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(urls()).toHaveLength(2);
   });
 
   it('does not read on by itself for a marker already on screen (a commit, a hold, coming up from the tail)', async () => {
@@ -665,5 +684,65 @@ describe('ThreadView links', () => {
 
     expect(screen.getByRole('button', { name: 'レス 1 の操作' })).toBeTruthy();
     expect(header?.querySelector('button')).toBeNull();
+  });
+});
+
+describe('ThreadView without live updates (the share page)', () => {
+  const still: ViewPolicy = { ...DEFAULT_VIEW_POLICY, live: false };
+  let sockets: readonly FakeSocket[] = [];
+
+  beforeEach(() => {
+    sockets = [];
+    vi.stubGlobal(
+      'WebSocket',
+      class extends FakeSocket {
+        constructor(url: string) {
+          super(url);
+          sockets = [...sockets, this];
+        }
+      },
+    );
+  });
+
+  it('opens no stream and pulls nothing', async () => {
+    const { urls } = renderView(still, page([post(1), post(2)], ofThread(2)), []);
+    expect(screen.getByRole('heading', { level: 1, name: '雑談スレ' })).toBeTruthy();
+    await act(async () => undefined);
+    expect([sockets.length, urls()]).toEqual([0, []]);
+  });
+
+  it('shows no new-posts badge, even when a read brings posts past the thread end', async () => {
+    const { queryClient } = renderView(still, page([post(1)], ofThread(1)), []);
+    await append(queryClient, 2, 3);
+    expect(screen.queryByRole('button', { name: /new post/ })).toBeNull();
+  });
+
+  it('still reads the tail on Latest', async () => {
+    const { urls } = renderView(still, page([post(1), post(2)], ofThread(200)), [page(range(151, 200).toReversed(), ofThread(200))]);
+    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
+    await waitFor(() => expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&tail=1&order=desc`]));
+    expect(sockets).toHaveLength(0);
+  });
+});
+
+describe('ThreadView publish control', () => {
+  it('offers to publish on the main host, beside 共有', async () => {
+    renderView(DEFAULT_VIEW_POLICY, page([post(1)], ofThread(1)), [], () => json({ share: null }));
+    expect(await screen.findByRole('button', { name: '外部に公開' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: '雑談スレ' })).toBeTruthy();
+  });
+
+  it('shows ■公開中 beside the title while the thread is public', async () => {
+    renderView(DEFAULT_VIEW_POLICY, page([post(1)], ofThread(1)), [], () => json({ share: { url: 'https://share.example/s/t' } }));
+    const badge = await screen.findByText('公開中');
+    expect(badge.previousElementSibling?.tagName).toBe('H1');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('雑談スレ');
+  });
+
+  it('never reads the share status on the share page', async () => {
+    const { shareReads } = renderView(sharedPolicy, page([post(1)], ofThread(1)), [], () => json({ share: null }));
+    await act(async () => undefined);
+    expect(shareReads()).toBe(0);
+    expect(screen.queryByRole('button', { name: '外部に公開' })).toBeNull();
   });
 });

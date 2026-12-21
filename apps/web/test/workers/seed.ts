@@ -15,6 +15,7 @@ export const NOW = 1_700_000_000_000;
 const TABLES = [
   'push_subscriptions',
   'push_notifications',
+  'thread_shares',
   'post_mentions',
   'post_replies',
   'post_attachments',

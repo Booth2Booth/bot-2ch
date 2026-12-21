@@ -25,6 +25,8 @@ description: bot-2ch を自分の Cloudflare アカウントにデプロイし�
   - リモート D1 へのマイグレーション適用
   - `cf deploy`
 - 名前（バケット名）、ホスト、管理者の principal などユーザーが決める値は、推測せず AskUserQuestion で聞く
+- 公開用ホスト（スレの読み取り専用リンク）は任意。使うかどうかを AskUserQuestion で聞き、使うときだけホスト名（`BOT2CH_SHARE_DOMAIN`。例 `share-bot-2ch.<your-zone>`）を聞く。`BOT2CH_SHARE_RATE_LIMITER_NAMESPACE`（既定 `1004`）も任意で、ほかの namespace と同じく空いている番号を確かめる。どちらも必須にしない
+- 公開用ホストを使うなら、Access のアプリケーションが本体のホストだけを対象にしている（`*.<zone>` のワイルドカードでない）ことをユーザーに確かめてもらう。デプロイ後の確かめ方は README の「Public share host (optional)」
 - ユーザーの答えが曖昧なら、先へ進まず聞き直す
 
 ## secret の扱い

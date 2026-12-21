@@ -11,11 +11,14 @@ import {
   getViewer,
   getPost,
   getThread,
+  getThreadShare,
   listBoards,
   listThreads,
+  publishThreadShare,
   readChunk,
   readPosts,
   registerPush,
+  revokeThreadShare,
   search,
   unregisterPush,
 } from './client';
@@ -57,6 +60,42 @@ describe('requests', () => {
     expect(sent.headers.get('x-bot2ch-csrf')).toBe('1');
     expect(sent.headers.get('content-type')).toMatch(/^application\/json/);
     expect(await sent.json()).toEqual({ reason: 'spam' });
+  });
+
+  it('reads the share of a thread', async () => {
+    const { client, url } = setup(json({ share: { url: 'https://share.example/s/t' } }));
+    expect(await getThreadShare(client, THREAD_ID)).toEqual({ url: 'https://share.example/s/t' });
+    expect(url()).toBe(`/api/threads/${THREAD_ID}/share`);
+  });
+
+  it('reads an unshared thread as null', async () => {
+    const { client } = setup(json({ share: null }));
+    expect(await getThreadShare(client, THREAD_ID)).toBeNull();
+  });
+
+  it('publishes a thread with an empty JSON body and the CSRF header', async () => {
+    const fetch = vi.fn<ApiFetch>(async () => json({ share: { url: 'https://share.example/s/t' } }));
+
+    expect(await publishThreadShare(createApiClient(fetch), THREAD_ID)).toEqual({ url: 'https://share.example/s/t' });
+
+    const [input, init] = fetch.mock.calls[0] ?? [];
+    const sent = new Request(new URL(urlText(input), 'https://bbs.example'), init);
+    expect([sent.method, new URL(sent.url).pathname]).toEqual(['POST', `/api/threads/${THREAD_ID}/share`]);
+    expect(sent.headers.get('x-bot2ch-csrf')).toBe('1');
+    expect(sent.headers.get('content-type')).toMatch(/^application\/json/);
+    expect(await sent.json()).toEqual({});
+  });
+
+  it('revokes a share with the JSON content type and the CSRF header', async () => {
+    const fetch = vi.fn<ApiFetch>(async () => json({ share: null }));
+
+    await revokeThreadShare(createApiClient(fetch), THREAD_ID);
+
+    const [input, init] = fetch.mock.calls[0] ?? [];
+    const sent = new Request(new URL(urlText(input), 'https://bbs.example'), init);
+    expect([sent.method, new URL(sent.url).pathname]).toEqual(['DELETE', `/api/threads/${THREAD_ID}/share`]);
+    expect(sent.headers.get('x-bot2ch-csrf')).toBe('1');
+    expect(sent.headers.get('content-type')).toMatch(/^application\/json/);
   });
 
   it('gets a board', async () => {
@@ -127,6 +166,9 @@ describe('failures', () => {
     ['search', async (client) => search(client, 'q')],
     ['getViewer', async (client) => getViewer(client)],
     ['deleteBoard', async (client) => deleteBoard(client, SLUG, 'spam')],
+    ['getThreadShare', async (client) => getThreadShare(client, THREAD_ID)],
+    ['publishThreadShare', async (client) => publishThreadShare(client, THREAD_ID)],
+    ['revokeThreadShare', async (client) => revokeThreadShare(client, THREAD_ID)],
   ])('%s throws an ApiError on a non-200 answer', async (_name, request) => {
     const { client } = setup(json({ error: 'STORAGE_UNAVAILABLE' }, 503));
     await expect(request(client)).rejects.toEqual(new ApiError(503, 'STORAGE_UNAVAILABLE'));

@@ -109,7 +109,7 @@ const contentHint = (error: ContentError): string => {
   }
 };
 
-type ResourceError = CodeOf<'BOARD_NOT_FOUND' | 'BOARD_EXISTS' | 'THREAD_NOT_FOUND' | 'THREAD_FULL' | 'THREAD_ARCHIVED' | 'POST_NOT_FOUND'> | ContentError;
+type ResourceError = CodeOf<'BOARD_NOT_FOUND' | 'BOARD_EXISTS' | 'THREAD_NOT_FOUND' | 'THREAD_FULL' | 'THREAD_ARCHIVED' | 'POST_NOT_FOUND' | 'SHARE_NOT_FOUND' | 'SHARE_UNAVAILABLE'> | ContentError;
 
 /** A board, thread or post the call named, then the content it sent. */
 const resourceHint = (error: ResourceError): string => {
@@ -126,6 +126,10 @@ const resourceHint = (error: ResourceError): string => {
       return 'The thread is archived and read-only; start a new thread with create_thread.';
     case 'POST_NOT_FOUND':
       return 'Check which post numbers exist with read_thread.';
+    case 'SHARE_NOT_FOUND':
+      return 'This public link does not exist or was revoked; ask for a new link.';
+    case 'SHARE_UNAVAILABLE':
+      return 'This server has no share host, so threads cannot be published.';
     default:
       return contentHint(error);
   }

@@ -42,6 +42,8 @@ export default defineConfig(({ mode }) => {
         // declared: bindings.secret() is always required, and a deploy must not need them (secrets survive deploys).
         R2_ACCOUNT_ID: bindings.text<string>(deployment.r2AccountID),
         FILES_BUCKET_NAME: bindings.text<string>(deployment.filesBucket),
+        // The public share host (docs/superpowers/plans/2026-12-21-public-share.md): empty turns sharing off.
+        SHARE_HOST: bindings.text<string>(deployment.shareDomain),
         DB: bindings.d1(deployment.d1),
         FILES: bindings.r2({ name: deployment.filesBucket }),
         BODIES: bindings.r2({ name: deployment.bodiesBucket }),
@@ -55,6 +57,8 @@ export default defineConfig(({ mode }) => {
         WS_RATE_LIMITER: bindings.rateLimit({ namespace: deployment.rateLimitNamespaces.websocket, simple: { limit: 60, period: 60 } }),
         // Searches per Access principal (design spec §6).
         SEARCH_RATE_LIMITER: bindings.rateLimit({ namespace: deployment.rateLimitNamespaces.search, simple: { limit: 30, period: 60 } }),
+        // Requests per client IP on the share host, which has no Access principal to key on.
+        SHARE_RATE_LIMITER: bindings.rateLimit({ namespace: deployment.rateLimitNamespaces.share, simple: { limit: 120, period: 60 } }),
       },
     },
   };

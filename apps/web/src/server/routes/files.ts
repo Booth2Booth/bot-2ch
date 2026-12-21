@@ -7,12 +7,12 @@ import { attachmentIDSchema } from '@bot-2ch/domain/schemas';
 import type { AttachmentContent, HonoEnv, RangeRequest } from '../services/types';
 import { validate } from './validate';
 
-const rangeRequest = (range: string | undefined, ifRange: string | undefined): RangeRequest => ({
+export const rangeRequest = (range: string | undefined, ifRange: string | undefined): RangeRequest => ({
   ...(range === undefined ? {} : { range }),
   ...(ifRange === undefined ? {} : { ifRange }),
 });
 
-const toResponse = (content: AttachmentContent): Response => {
+export const toResponse = (content: AttachmentContent): Response => {
   switch (content.kind) {
     case 'whole':
       return new Response(content.body, { status: 200, headers: fileHeaders(content.attachment) });

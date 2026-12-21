@@ -20,6 +20,8 @@ import {
   PushEndpointTakenError,
   PushSubscriptionLimitError,
   NotificationKeyInUseError,
+  ShareNotFoundError,
+  ShareUnavailableError,
   StorageQuotaExceededError,
   StorageUnavailableError,
   ThreadArchivedError,
@@ -292,6 +294,24 @@ const rows: readonly Row[] = [
     retryable: false,
     message: 'idempotency_key is already used by notification 01J0000000000000000000NTFY with different content',
     fields: { notificationID: '01J0000000000000000000NTFY' },
+  },
+  {
+    error: new ShareNotFoundError(),
+    name: 'ShareNotFoundError',
+    code: 'SHARE_NOT_FOUND',
+    statusCode: 404,
+    retryable: false,
+    message: 'share not found',
+    fields: {},
+  },
+  {
+    error: new ShareUnavailableError(),
+    name: 'ShareUnavailableError',
+    code: 'SHARE_UNAVAILABLE',
+    statusCode: 503,
+    retryable: false,
+    message: 'public sharing is not configured',
+    fields: {},
   },
 ];
 

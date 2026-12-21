@@ -12,6 +12,7 @@ const WORKERS = ['workers', 'dev'].join('.');
 const PATTERN = ['"pat', 'tern"'].join('');
 const DOMAINS_VAR = ['BOT2CH_', 'DOMAINS'].join('');
 const DOMAINS_KEY = ['dom', 'ains'].join('');
+const SHARE_DOMAIN_VAR = ['BOT2CH_', 'SHARE_DOMAIN'].join('');
 const R2_HOST = ['r2', 'cloudflarestorage', 'com'].join('.');
 const R2_SECRET = ['R2_SECRET', 'ACCESS_KEY'].join('_');
 
@@ -184,16 +185,25 @@ sha256 ${hex32}${hex32}`,
     [`${DOMAINS_VAR} = bbs.acme.dev`, 'bbs.acme.dev'],
     [`${DOMAINS_KEY} : ['bbs.acme.dev']`, 'bbs.acme.dev'],
     [`${DOMAINS_KEY}:['bbs.acme.dev']`, 'bbs.acme.dev'],
+    [`${SHARE_DOMAIN_VAR}=share.acme.dev`, 'share.acme.dev'],
+    [`export ${SHARE_DOMAIN_VAR}="share.acme.dev"`, 'share.acme.dev'],
   ])('finds a custom domain in %s', (line, match) => {
     expect(scanText('x', line, [])).toEqual([{ file: 'x', line: 1, rule: 'route-host', match }]);
   });
 
-  it.each(['BOT2CH_DOMAINS=<your-host>', 'BOT2CH_DOMAINS=bbs.example.com', "domains: ['bbs.example.com']", 'domains: [...deployment.domains],', 'BOT2CH_DOMAINS=', "domains: ['localhost']"])(
-    'allows the custom domain placeholder %s',
-    (line) => {
-      expect(scanText('x', line, [])).toEqual([]);
-    },
-  );
+  it.each([
+    'BOT2CH_SHARE_DOMAIN=<your-share-host>',
+    'BOT2CH_SHARE_DOMAIN=share.example.com',
+    'BOT2CH_SHARE_DOMAIN=',
+    'BOT2CH_DOMAINS=<your-host>',
+    'BOT2CH_DOMAINS=bbs.example.com',
+    "domains: ['bbs.example.com']",
+    'domains: [...deployment.domains],',
+    'BOT2CH_DOMAINS=',
+    "domains: ['localhost']",
+  ])('allows the custom domain placeholder %s', (line) => {
+    expect(scanText('x', line, [])).toEqual([]);
+  });
 
   it.each([
     [`https://acme-account.${R2_HOST}/files/x`, `acme-account.${R2_HOST}`],

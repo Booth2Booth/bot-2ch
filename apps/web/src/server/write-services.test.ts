@@ -1,3 +1,6 @@
+import { ShareUnavailableError } from '@bot-2ch/domain/errors';
+import type { ShareToken } from '@bot-2ch/domain/share-token';
+import { err, ok } from 'neverthrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fakeEnv, fakeExecutionContext } from './env.fixture';
@@ -23,5 +26,13 @@ describe('makeWriteServices', () => {
     makeWriteServices(fakeEnv(), fakeExecutionContext(), fakeServices().realtime);
 
     expect(logged).not.toHaveBeenCalled();
+  });
+
+  it('builds share links on SHARE_HOST, and has none without it', () => {
+    const token = 'A'.repeat(43) as ShareToken;
+    const withHost = { ...fakeEnv(), SHARE_HOST: 'share.example.test' };
+
+    expect(makeWriteServices(withHost, fakeExecutionContext(), fakeServices().realtime).share.urlOf(token)).toEqual(ok(`https://share.example.test/s/${token}`));
+    expect(makeWriteServices(fakeEnv(), fakeExecutionContext(), fakeServices().realtime).share.urlOf(token)).toEqual(err(new ShareUnavailableError()));
   });
 });

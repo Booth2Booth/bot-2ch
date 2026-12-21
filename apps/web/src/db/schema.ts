@@ -261,3 +261,23 @@ export const pushNotifications = sqliteTable(
   },
   (table) => [uniqueIndex('push_notifications_idempotency_idx').on(table.principal, table.idempotencyKey), index('push_notifications_principal_created_idx').on(table.principal, table.createdAt)],
 );
+
+/** Public read-only links of threads (docs/superpowers/plans/2026-12-21-public-share.md); revoking ends a token for good. */
+export const threadShares = sqliteTable(
+  'thread_shares',
+  {
+    token: text('token').primaryKey(),
+    threadID: text('thread_id')
+      .notNull()
+      .references(() => threads.id),
+    createdByPrincipal: text('created_by_principal').notNull(),
+    createdAt: integer('created_at').notNull(),
+    revokedAt: integer('revoked_at'),
+  },
+  // One live share per thread: two concurrent publishes cannot both insert (specs/thread-share.qnt atMostOneLive).
+  (table) => [
+    uniqueIndex('thread_shares_live_idx')
+      .on(table.threadID)
+      .where(sql`${table.revokedAt} IS NULL`),
+  ],
+);

@@ -2,9 +2,9 @@ import { HeadContent, Outlet, Scripts, createRootRouteWithContext, useRouter } f
 import { type ReactNode, useMemo } from 'react';
 import { RouterProvider } from 'react-aria-components';
 import { NotFound, RouteError } from '../components/route-fallbacks';
-import { SiteLayout } from '../components/site-layout';
+import { PageLayout } from '../components/page-layout';
 import { ApiClientProvider } from '../features/api/api-context';
-import { PWA_LINKS } from '../features/pwa/head-links';
+import { bareHead, isBare } from '../features/route/bare';
 import { SITE_NAME } from '../features/route/page';
 import { routerLinks } from '../features/route/router-href';
 import type { RouterContext } from '../router';
@@ -36,27 +36,33 @@ const RootComponent = () => {
     <RootDocument>
       <RouterProvider navigate={links.navigate} useHref={links.useHref}>
         <ApiClientProvider client={api}>
-          <SiteLayout>
+          <PageLayout>
             <Outlet />
-          </SiteLayout>
+          </PageLayout>
         </ApiClientProvider>
       </RouterProvider>
     </RootDocument>
   );
 };
 
-export const Route = createRootRouteWithContext<RouterContext>()({
-  notFoundComponent: NotFound,
-  errorComponent: RouteError,
-  head: () => ({
+const rootHead = (bare: boolean) => {
+  const extra = bareHead(bare);
+  return {
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
       { name: 'color-scheme', content: 'dark' },
       { name: 'theme-color', content: '#131313' },
       { title: SITE_NAME },
+      ...extra.meta,
     ],
-    links: [{ rel: 'stylesheet', href: stylesURL }, ...PWA_LINKS],
-  }),
+    links: [{ rel: 'stylesheet', href: stylesURL }, ...extra.links],
+  };
+};
+
+export const Route = createRootRouteWithContext<RouterContext>()({
+  notFoundComponent: NotFound,
+  errorComponent: RouteError,
+  head: ({ matches }) => rootHead(isBare(matches)),
   component: RootComponent,
 });

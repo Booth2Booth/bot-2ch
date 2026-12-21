@@ -1,0 +1,223 @@
+import { ShareNotFoundError, ShareUnavailableError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
+import type { EpochMillis } from '@bot-2ch/domain/model';
+import type { ShareToken } from '@bot-2ch/domain/share-token';
+import { err, errAsync, ok, okAsync } from 'neverthrow';
+import { describe, expect, it, vi } from 'vitest';
+import type { ShareRepository } from '../../repositories/ports';
+import { A1, ALICE, fakeThreads, NOW, OTHER_ID, THREAD_ID, threadRecord } from '../write.fixture';
+import { createShareService, shareHostOf } from './index';
+import type { ShareServiceDeps } from './index';
+
+const HOST = 'share.example.test';
+const ZERO_TOKEN = 'A'.repeat(43) as ShareToken;
+const OLD_TOKEN = 'b'.repeat(43) as ShareToken;
+const urlOf = (token: string) => `https://${HOST}/s/${token}`;
+
+const setup = (overrides: Partial<ShareServiceDeps> = {}) => {
+  const shares = {
+    liveOf: vi.fn<ShareRepository['liveOf']>(() => okAsync(null)),
+    insert: vi.fn<ShareRepository['insert']>((share) => okAsync(share.token)),
+    revoke: vi.fn<ShareRepository['revoke']>(() => okAsync(undefined)),
+    resolve: vi.fn<ShareRepository['resolve']>(() => okAsync(THREAD_ID)),
+    ownsAttachment: vi.fn<ShareRepository['ownsAttachment']>(() => okAsync(true)),
+  };
+  const randomBytes = vi.fn<(length: number) => Uint8Array>((length) => new Uint8Array(length));
+  const threads = fakeThreads();
+  const deps: ShareServiceDeps = { shareHost: HOST, shares, threads, now: () => NOW as EpochMillis, randomBytes, ...overrides };
+  return { shares, threads, randomBytes, service: createShareService(deps) };
+};
+
+const deletedThread = () => okAsync(threadRecord({ state: { kind: 'deleted', deletedAt: NOW } }));
+
+describe('shareHostOf', () => {
+  it.each<[string, object, string | undefined]>([
+    ['the configured host', { SHARE_HOST: HOST }, HOST],
+    ['a host with spaces around it', { SHARE_HOST: `  ${HOST} ` }, HOST],
+    ['an empty host', { SHARE_HOST: '' }, undefined],
+    ['a blank host', { SHARE_HOST: '   ' }, undefined],
+    ['no host', {}, undefined],
+    ['a host that is not a string', { SHARE_HOST: 1 }, undefined],
+  ])('reads %s', (_name, env, host) => {
+    expect(shareHostOf(env)).toBe(host);
+  });
+});
+
+describe('urlOf', () => {
+  it('is the token on the share host', () => {
+    expect(setup().service.urlOf(ZERO_TOKEN)).toEqual(ok(urlOf(ZERO_TOKEN)));
+  });
+
+  it('is SHARE_UNAVAILABLE without a share host', () => {
+    expect(setup({ shareHost: undefined }).service.urlOf(ZERO_TOKEN)).toEqual(err(new ShareUnavailableError()));
+  });
+});
+
+describe('status', () => {
+  it('is null for a thread never published', async () => {
+    const { service, shares } = setup();
+
+    expect(await service.status(THREAD_ID)).toEqual(ok(null));
+    expect(shares.liveOf).toHaveBeenCalledWith(THREAD_ID);
+  });
+
+  it('is the live share’s URL', async () => {
+    const { service, shares } = setup();
+    shares.liveOf.mockReturnValue(okAsync(OLD_TOKEN));
+
+    expect(await service.status(THREAD_ID)).toEqual(ok({ url: urlOf(OLD_TOKEN) }));
+  });
+
+  it('is SHARE_UNAVAILABLE without a share host, before reading anything', async () => {
+    const { service, shares, threads } = setup({ shareHost: undefined });
+
+    expect(await service.status(THREAD_ID)).toEqual(err(new ShareUnavailableError()));
+    expect(threads.require).not.toHaveBeenCalled();
+    expect(shares.liveOf).not.toHaveBeenCalled();
+  });
+
+  it('is THREAD_NOT_FOUND for an unknown thread', async () => {
+    const { service, shares } = setup();
+
+    expect(await service.status(OTHER_ID)).toEqual(err(new ThreadNotFoundError(OTHER_ID)));
+    expect(shares.liveOf).not.toHaveBeenCalled();
+  });
+
+  it('is THREAD_NOT_FOUND for a deleted thread, even with a share left', async () => {
+    const { service, shares, threads } = setup();
+    threads.require.mockReturnValue(deletedThread());
+    shares.liveOf.mockReturnValue(okAsync(OLD_TOKEN));
+
+    expect(await service.status(THREAD_ID)).toEqual(err(new ThreadNotFoundError(THREAD_ID)));
+  });
+
+  it('passes a storage failure on', async () => {
+    const { service, shares } = setup();
+    shares.liveOf.mockReturnValue(errAsync(new StorageUnavailableError()));
+
+    expect(await service.status(THREAD_ID)).toEqual(err(new StorageUnavailableError()));
+  });
+});
+
+describe('publish', () => {
+  it('inserts a fresh 32-byte token for a thread without a live share', async () => {
+    const { service, shares, randomBytes } = setup();
+
+    expect(await service.publish(THREAD_ID, ALICE)).toEqual(ok({ url: urlOf(ZERO_TOKEN) }));
+    expect(randomBytes).toHaveBeenCalledWith(32);
+    expect(shares.insert).toHaveBeenCalledWith({ token: ZERO_TOKEN, threadID: THREAD_ID, createdByPrincipal: ALICE, createdAt: NOW });
+  });
+
+  it('answers the live share without a new token', async () => {
+    const { service, shares, randomBytes } = setup();
+    shares.liveOf.mockReturnValue(okAsync(OLD_TOKEN));
+
+    expect(await service.publish(THREAD_ID, ALICE)).toEqual(ok({ url: urlOf(OLD_TOKEN) }));
+    expect(randomBytes).not.toHaveBeenCalled();
+    expect(shares.insert).not.toHaveBeenCalled();
+  });
+
+  it('answers the winner’s token when a concurrent publish inserted first', async () => {
+    const { service, shares } = setup();
+    shares.insert.mockReturnValue(okAsync(OLD_TOKEN));
+
+    expect(await service.publish(THREAD_ID, ALICE)).toEqual(ok({ url: urlOf(OLD_TOKEN) }));
+  });
+
+  it('is a storage error when no live share is left after the insert', async () => {
+    const { service, shares } = setup();
+    shares.insert.mockReturnValue(okAsync(null));
+
+    expect(await service.publish(THREAD_ID, ALICE)).toEqual(err(new StorageUnavailableError({ cause: new Error('no live share after publishing') })));
+  });
+
+  it('is a storage error when the random source gives the wrong length', async () => {
+    const { service, shares } = setup({ randomBytes: () => new Uint8Array(31) });
+
+    expect(await service.publish(THREAD_ID, ALICE)).toEqual(err(new StorageUnavailableError({ cause: new RangeError('a share token needs 32 bytes, got 31') })));
+    expect(shares.insert).not.toHaveBeenCalled();
+  });
+
+  it('is SHARE_UNAVAILABLE without a share host, before reading anything', async () => {
+    const { service, shares, threads } = setup({ shareHost: undefined });
+
+    expect(await service.publish(THREAD_ID, ALICE)).toEqual(err(new ShareUnavailableError()));
+    expect(threads.require).not.toHaveBeenCalled();
+    expect(shares.insert).not.toHaveBeenCalled();
+  });
+
+  it('is THREAD_NOT_FOUND for a deleted thread, and inserts nothing', async () => {
+    const { service, shares, threads } = setup();
+    threads.require.mockReturnValue(deletedThread());
+
+    expect(await service.publish(THREAD_ID, ALICE)).toEqual(err(new ThreadNotFoundError(THREAD_ID)));
+    expect(shares.liveOf).not.toHaveBeenCalled();
+    expect(shares.insert).not.toHaveBeenCalled();
+  });
+
+  it('passes a storage failure of the insert on', async () => {
+    const { service, shares } = setup();
+    shares.insert.mockReturnValue(errAsync(new StorageUnavailableError()));
+
+    expect(await service.publish(THREAD_ID, ALICE)).toEqual(err(new StorageUnavailableError()));
+  });
+});
+
+describe('revoke', () => {
+  it('revokes the live share at now', async () => {
+    const { service, shares } = setup();
+
+    expect(await service.revoke(THREAD_ID)).toEqual(ok(undefined));
+    expect(shares.revoke).toHaveBeenCalledWith(THREAD_ID, NOW);
+  });
+
+  it('works without a share host and without reading the thread', async () => {
+    const { service, shares, threads } = setup({ shareHost: undefined });
+
+    expect(await service.revoke(THREAD_ID)).toEqual(ok(undefined));
+    expect(shares.revoke).toHaveBeenCalledWith(THREAD_ID, NOW);
+    expect(threads.require).not.toHaveBeenCalled();
+  });
+});
+
+describe('resolve', () => {
+  it('is the thread of a live token', async () => {
+    const { service, shares } = setup();
+
+    expect(await service.resolve(ZERO_TOKEN)).toEqual(ok(THREAD_ID));
+    expect(shares.resolve).toHaveBeenCalledWith(ZERO_TOKEN);
+  });
+
+  it('is SHARE_NOT_FOUND when the repository finds nothing', async () => {
+    const { service, shares } = setup();
+    shares.resolve.mockReturnValue(okAsync(null));
+
+    expect(await service.resolve(ZERO_TOKEN)).toEqual(err(new ShareNotFoundError()));
+  });
+
+  it.each(['', 'short', `${'a'.repeat(42)}=`, 'a'.repeat(44)])('is SHARE_NOT_FOUND for the malformed token %j, without a read', async (token) => {
+    const { service, shares } = setup();
+
+    expect(await service.resolve(token)).toEqual(err(new ShareNotFoundError()));
+    expect(shares.resolve).not.toHaveBeenCalled();
+  });
+
+  it('resolves without a share host (the request reached the share host)', async () => {
+    expect(await setup({ shareHost: undefined }).service.resolve(ZERO_TOKEN)).toEqual(ok(THREAD_ID));
+  });
+});
+
+describe('requireAttachment', () => {
+  it('passes an attachment of the thread', async () => {
+    const { service, shares } = setup();
+
+    expect(await service.requireAttachment(THREAD_ID, A1)).toEqual(ok(undefined));
+    expect(shares.ownsAttachment).toHaveBeenCalledWith(THREAD_ID, A1);
+  });
+
+  it('is SHARE_NOT_FOUND for an attachment of another thread', async () => {
+    const { service, shares } = setup();
+    shares.ownsAttachment.mockReturnValue(okAsync(false));
+
+    expect(await service.requireAttachment(THREAD_ID, A1)).toEqual(err(new ShareNotFoundError()));
+  });
+});

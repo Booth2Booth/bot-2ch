@@ -21,6 +21,24 @@ export const headerRow = css({
   gap: '3',
 });
 
+/** The title and ■公開中: the badge follows the title's last line. */
+export const titleRoot = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'baseline',
+  gap: '2',
+  minWidth: '[0]',
+});
+
+/** 共有 and the publish buttons, wrapping under each other on a narrow screen. */
+export const headerActions = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  justifyContent: 'flex-end',
+  gap: '2',
+});
+
 /** A round button fixed in the bottom corner, 44 px (WCAG 2.5.5); the reading count sits to its left. */
 export const latest = css({
   position: 'fixed',

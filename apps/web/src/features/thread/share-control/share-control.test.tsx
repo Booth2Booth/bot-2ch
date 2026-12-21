@@ -1,0 +1,182 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { THREAD_ID } from '../../../server/domain.fixture';
+import { ApiClientProvider } from '../../api/api-context';
+import { type ApiFetch, createApiClient } from '../../api/client';
+import { LinkNoticeProvider } from '../link-notice';
+import { PublishActions, PublishBadge, useShareControl } from './index';
+
+const URL_ = 'https://share.example/s/token';
+const SHARE_PATH = `/api/threads/${THREAD_ID}/share`;
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const urlText = (input: RequestInfo | URL): string => (input instanceof Request ? input.url : String(input));
+
+type Answers = { readonly get: () => Response; readonly post?: () => Response; readonly del?: () => Response };
+
+const fakeAPI = ({ get, post = () => json({ share: { url: URL_ } }), del = () => json({ share: null }) }: Answers) =>
+  vi.fn<ApiFetch>(async (input, init) => {
+    if (urlText(input) !== SHARE_PATH) return json({ error: 'NOT_FOUND' }, 404);
+    switch (init?.method) {
+      case 'POST':
+        return post();
+      case 'DELETE':
+        return del();
+      default:
+        return get();
+    }
+  });
+
+const Harness = () => {
+  const control = useShareControl(THREAD_ID);
+  return (
+    <header>
+      <h1>雑談スレ</h1>
+      <PublishBadge state={control.state} />
+      <PublishActions state={control.state} dispatch={control.dispatch} />
+    </header>
+  );
+};
+
+const setup = (fetch: ApiFetch, { strict = false }: { readonly strict?: boolean } = {}) => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const app = (
+    <QueryClientProvider client={queryClient}>
+      <ApiClientProvider client={createApiClient(fetch)}>
+        <LinkNoticeProvider>
+          <Harness />
+        </LinkNoticeProvider>
+      </ApiClientProvider>
+    </QueryClientProvider>
+  );
+  render(strict ? <StrictMode>{app}</StrictMode> : app);
+};
+
+const methods = (fetch: ReturnType<typeof fakeAPI>) => fetch.mock.calls.map(([, init]) => init?.method ?? 'GET');
+
+const writeText = vi.fn<(text: string) => Promise<void>>();
+
+beforeEach(() => {
+  // jsdom has no CSS.escape; react-aria's overlays use it.
+  globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
+  writeText.mockReset();
+  writeText.mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('ShareControl', () => {
+  it('publishes a private thread and shows it as public at once', async () => {
+    const fetch = fakeAPI({ get: () => json({ share: null }) });
+    setup(fetch);
+
+    fireEvent.click(await screen.findByRole('button', { name: '外部に公開' }));
+
+    expect(await screen.findByText('公開中')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '公開URLをコピー' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '公開をやめる' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '外部に公開' })).toBeNull();
+    expect(methods(fetch)).toEqual(['GET', 'POST']);
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it('reads the status once under StrictMode', async () => {
+    const fetch = fakeAPI({ get: () => json({ share: null }) });
+    setup(fetch, { strict: true });
+
+    await screen.findByRole('button', { name: '外部に公開' });
+
+    expect(methods(fetch)).toEqual(['GET']);
+  });
+
+  it('copies the public URL and says so', async () => {
+    setup(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
+
+    fireEvent.click(await screen.findByRole('button', { name: '公開URLをコピー' }));
+
+    expect(await screen.findByText('コピーしました')).toBeTruthy();
+    expect(writeText).toHaveBeenCalledWith(URL_);
+  });
+
+  it('revokes after the confirm dialog and goes back to private', async () => {
+    const fetch = fakeAPI({ get: () => json({ share: { url: URL_ } }) });
+    setup(fetch);
+
+    fireEvent.click(await screen.findByRole('button', { name: '公開をやめる' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('この URL は二度と開けなくなります');
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+
+    expect(await screen.findByRole('button', { name: '外部に公開' })).toBeTruthy();
+    expect(screen.queryByText('公開中')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(methods(fetch)).toEqual(['GET', 'DELETE']);
+  });
+
+  it('keeps the share when the dialog is cancelled', async () => {
+    const fetch = fakeAPI({ get: () => json({ share: { url: URL_ } }) });
+    setup(fetch);
+
+    fireEvent.click(await screen.findByRole('button', { name: '公開をやめる' }));
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByText('公開中')).toBeTruthy();
+    expect(methods(fetch)).toEqual(['GET']);
+  });
+
+  it('says a failed publish inline and publishes on the next press', async () => {
+    let fail = true;
+    const fetch = fakeAPI({ get: () => json({ share: null }), post: () => (fail ? json({ error: 'STORAGE_UNAVAILABLE' }, 503) : json({ share: { url: URL_ } })) });
+    setup(fetch);
+
+    fireEvent.click(await screen.findByRole('button', { name: '外部に公開' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('公開できませんでした。もう一度押してください');
+
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: '外部に公開' }));
+    expect(await screen.findByText('公開中')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the dialog open with an alert when the revoke fails', async () => {
+    setup(fakeAPI({ get: () => json({ share: { url: URL_ } }), del: () => json({ error: 'STORAGE_UNAVAILABLE' }, 503) }));
+
+    fireEvent.click(await screen.findByRole('button', { name: '公開をやめる' }));
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe('公開をやめられませんでした。もう一度押してください');
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+  });
+
+  it.each([
+    ['no share host (503)', json({ error: 'SHARE_UNAVAILABLE' }, 503)],
+    ['a deleted thread (404)', json({ error: 'THREAD_NOT_FOUND' }, 404)],
+  ])('renders nothing for %s', async (_name, response) => {
+    const fetch = fakeAPI({ get: () => response });
+    setup(fetch);
+
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    await act(async () => Promise.resolve());
+
+    expect(screen.queryAllByRole('button')).toEqual([]);
+    expect(screen.queryByText('公開中')).toBeNull();
+  });
+
+  it('hides when the share became unavailable on publish', async () => {
+    setup(fakeAPI({ get: () => json({ share: null }), post: () => json({ error: 'SHARE_UNAVAILABLE' }, 503) }));
+
+    fireEvent.click(await screen.findByRole('button', { name: '外部に公開' }));
+
+    await waitFor(() => expect(screen.queryAllByRole('button')).toEqual([]));
+  });
+});

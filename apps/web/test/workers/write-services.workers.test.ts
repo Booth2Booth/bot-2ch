@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { encodeUpdatesCursor } from '@bot-2ch/domain/cursor';
-import { AttachmentGoneError, AttachmentNotFoundError, ThreadFullError, ValidationError } from '@bot-2ch/domain/errors';
+import { AttachmentGoneError, AttachmentNotFoundError, ShareNotFoundError, ThreadFullError, ValidationError } from '@bot-2ch/domain/errors';
 import { LARGE_ATTACHMENT_BYTES, LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domain/limits';
 import type { BoardSlug, IdempotencyKey, PostNo, Principal, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { decodeUpdatesToken } from '@bot-2ch/domain/updates-token';
@@ -35,7 +35,7 @@ const realtime: RealtimeService = {
   },
   connect: () => okAsync(new Response(null)),
 };
-const services = (extra: Partial<Env> = {}) =>
+const services = (extra: Partial<Env> & { readonly SHARE_HOST?: string } = {}) =>
   makeWriteServices(
     {
       ...env,
@@ -455,5 +455,33 @@ describe('get_updates with a trip on local D1', () => {
     const moved = (await s.thread.updates({ since: encodeUpdatesCursor(3), trip: T }))._unsafeUnwrap();
 
     expect([callSeqs(moved), decodeUpdatesToken(moved.nextSince)]).toEqual([[4, 5], ok({ u: 5, c: 5, trip: T })]);
+  });
+});
+
+describe('public share on local D1', () => {
+  const HOST = 'share.example.test';
+  const tokenOf = (url: string) => url.slice(`https://${HOST}/s/`.length);
+
+  it('publishes a fresh random token, keeps it while live, never revives it after revoking, and stops at a board delete', async () => {
+    await seedBoard();
+    await seedThread(THREAD);
+    const s = services({ SHARE_HOST: HOST });
+
+    const first = (await s.share.publish(THREAD, ALICE))._unsafeUnwrap().url;
+    expect(first).toMatch(/^https:\/\/share\.example\.test\/s\/[A-Za-z0-9_-]{43}$/);
+    expect(await s.share.resolve(tokenOf(first))).toEqual(ok(THREAD));
+    expect(await s.share.publish(THREAD, ROOT)).toEqual(ok({ url: first }));
+    expect(await s.share.status(THREAD)).toEqual(ok({ url: first }));
+
+    expect(await s.share.revoke(THREAD)).toEqual(ok(undefined));
+    expect(await s.share.status(THREAD)).toEqual(ok(null));
+    expect((await s.share.resolve(tokenOf(first)))._unsafeUnwrapErr()).toBeInstanceOf(ShareNotFoundError);
+
+    const second = (await s.share.publish(THREAD, ALICE))._unsafeUnwrap().url;
+    expect(second).not.toBe(first);
+    expect(await s.share.resolve(tokenOf(second))).toEqual(ok(THREAD));
+
+    await s.moderation.deleteBoard(ROOT, { board: SLUG, reason: 'x' });
+    expect((await s.share.resolve(tokenOf(second)))._unsafeUnwrapErr()).toBeInstanceOf(ShareNotFoundError);
   });
 });

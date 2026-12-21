@@ -10,6 +10,7 @@ import { FILE_ID, IMAGE_ID, fileAttachment, imageAttachment } from '../../../ser
 import { createCodeHighlighter } from '../highlight/highlighter';
 import { createPostShiki } from '../highlight/shiki';
 import { CodeHighlighterProvider } from '../highlight-context';
+import { ViewPolicyProvider, type ViewPolicy } from '../../share/view-policy';
 import { PostMarkdown } from './index';
 import { UI_KIND_BY_TYPE } from '@bot-2ch/domain/ui-spec/ui-kinds';
 
@@ -326,5 +327,39 @@ describe('PostMarkdown ui fences', () => {
 
     expect(root.querySelector('svg')).toBeNull();
     expect(root.querySelector('pre code')?.textContent).toContain('"Line"');
+  });
+});
+
+describe('PostMarkdown under a view policy', () => {
+  const policy: ViewPolicy = { fileURL: (id) => `/s/token/files/${id}`, tripLinks: false, live: false, publishControls: false };
+  const shared = (markdown: string, attachments: readonly Attachment[] = none) =>
+    render(
+      <ViewPolicyProvider policy={policy}>
+        <PostMarkdown markdown={markdown} attachments={attachments} anchor={Anchor} />
+      </ViewPolicyProvider>,
+    ).container;
+
+  it('takes the image src from the policy (the markdown still names /files/<id>)', () => {
+    const root = shared(`![cat](/files/${IMAGE_ID})`, [imageAttachment]);
+    expect(root.querySelector('img')?.getAttribute('src')).toBe(`/s/token/files/${IMAGE_ID}`);
+  });
+
+  it('sends a markdown link to /files/<id> through the policy too', () => {
+    const root = shared(`[資料](/files/${IMAGE_ID}) [x](/files/${IMAGE_ID}?download) [y](/boards)`, [imageAttachment]);
+    expect([...root.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual([`/s/token/files/${IMAGE_ID}`, `/files/${IMAGE_ID}?download`, '/boards']);
+  });
+
+  it('keeps a /files/<id> link as written on the main host', () => {
+    const root = render(<PostMarkdown markdown={`[資料](/files/${IMAGE_ID})`} attachments={none} anchor={Anchor} />).container;
+    expect(root.querySelector('a')?.getAttribute('href')).toBe(`/files/${IMAGE_ID}`);
+  });
+
+  it('shows @◆trip as plain text without trip links, keeping >>N and other links', () => {
+    const root = shared('hi @◆AbCdEfGhIj >>1 [x](https://example.com)');
+    const mention = [...root.querySelectorAll('span')].find((span) => span.textContent === '@◆AbCdEfGhIj');
+    expect(mention).toBeDefined();
+    expect(root.querySelector('a[href^="/trips/"]')).toBeNull();
+    expect([...root.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual(['https://example.com']);
+    expect(root.querySelector('[data-anchor="1"]')?.textContent).toBe('>>1');
   });
 });

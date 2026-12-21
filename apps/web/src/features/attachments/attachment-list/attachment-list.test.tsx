@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FILE_ID, IMAGE_ID, SECOND_IMAGE_ID, VIDEO_ID, fileAttachment, goneFile, imageAttachment, largeFile, videoAttachment } from '../../../server/attachment.fixture';
+import { ViewPolicyProvider, type ViewPolicy } from '../../share/view-policy';
 import { AttachmentList } from './index';
 
 afterEach(cleanup);
@@ -125,5 +126,32 @@ describe('AttachmentList', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Open image: cat.png' }));
       expect(screen.getByRole('dialog', { name: 'cat.png' }).textContent).toContain('1 / 1');
     });
+  });
+});
+
+describe('AttachmentList under a view policy', () => {
+  const policy: ViewPolicy = { fileURL: (id) => `/s/token/files/${id}`, tripLinks: false, live: false, publishControls: false };
+
+  it('takes every file URL from the policy: image, gallery original, video, its download and a file chip', () => {
+    const { container } = render(
+      <ViewPolicyProvider policy={policy}>
+        <AttachmentList attachments={[imageAttachment, videoAttachment, fileAttachment]} />
+      </ViewPolicyProvider>,
+    );
+    expect(container.querySelector('img')?.getAttribute('src')).toBe(`/s/token/files/${IMAGE_ID}`);
+    expect(container.querySelector('video')?.getAttribute('src')).toBe(`/s/token/files/${VIDEO_ID}`);
+    expect(screen.getByRole('link', { name: /Download: demo.mp4/ }).getAttribute('href')).toBe(`/s/token/files/${VIDEO_ID}`);
+    expect(container.querySelector(`a[download="${fileAttachment.filename}"]`)?.getAttribute('href')).toBe(`/s/token/files/${FILE_ID}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Open image: cat.png' }));
+    expect(screen.getByRole('link', { name: /Open original/ }).getAttribute('href')).toBe(`/s/token/files/${IMAGE_ID}`);
+  });
+
+  it('takes the policy for a large file chip too', () => {
+    render(
+      <ViewPolicyProvider policy={policy}>
+        <AttachmentList attachments={[{ ...largeFile, id: FILE_ID }]} />
+      </ViewPolicyProvider>,
+    );
+    expect(screen.getByRole('link').getAttribute('href')).toBe(`/s/token/files/${FILE_ID}`);
   });
 });

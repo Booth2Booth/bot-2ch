@@ -1,4 +1,4 @@
-import { PushUnavailableError, RealtimeUnavailableError, StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { PushUnavailableError, RealtimeUnavailableError, ShareUnavailableError, StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { err, errAsync } from 'neverthrow';
 import type { Services } from './types';
 
@@ -42,5 +42,13 @@ export const unimplementedServices: Services = {
     unsubscribe: storage('webPush.unsubscribe'),
     notify: storage('webPush.notify'),
     purgeLog: storage('webPush.purgeLog'),
+  },
+  share: {
+    status: storage('share.status'),
+    publish: storage('share.publish'),
+    revoke: storage('share.revoke'),
+    resolve: storage('share.resolve'),
+    requireAttachment: storage('share.requireAttachment'),
+    urlOf: () => err(new ShareUnavailableError()),
   },
 };

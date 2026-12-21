@@ -18,6 +18,7 @@ import { createPostRepository } from './repositories/posts';
 import { createPushNotificationRepository, createPushSubscriptionRepository } from './repositories/push';
 import { createRateLimit } from './repositories/rate-limit';
 import { createSearchRepository, createUpdatesRepository } from './repositories/search';
+import { createShareRepository } from './repositories/shares';
 import { createThreadRepository } from './repositories/threads';
 import { createAttachmentService } from './services/attachment';
 import { FETCH_TIMEOUT_MS } from './services/attachment/fetcher';
@@ -37,6 +38,8 @@ import { pushKeysOf, pushSecretsOf } from './services/push/keys';
 import { isP256Point } from './services/push/point';
 import { createTripHMAC } from './services/post/content';
 import { createSearchService } from './services/search';
+import { createShareService, shareHostOf } from './services/share';
+import type { ShareServiceDeps } from './services/share';
 import { createSocialService } from './services/social';
 import { createThreadService } from './services/thread';
 import type { RealtimeService, Services } from './services/types';
@@ -84,6 +87,10 @@ const makePushService = (env: Env, db: ReturnType<typeof makeRepositories>['db']
     log: (entry) => console.log(JSON.stringify(entry)),
     isCurvePoint: isP256Point,
   });
+
+/** Public links of threads; SHARE_HOST is optional (unset answers SHARE_UNAVAILABLE). */
+const makeShareService = (env: Env, db: ReturnType<typeof makeRepositories>['db'], deps: Pick<ShareServiceDeps, 'threads' | 'now'>) =>
+  createShareService({ ...deps, shareHost: shareHostOf(env), shares: createShareRepository(db), randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)) });
 
 /**
  * Every service but realtime, built per request from env and ctx (design spec §3.2). The Room DO service comes
@@ -137,5 +144,6 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
     moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),
     social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), activity: createBoardActivityRepository(db), now }),
     webPush: makePushService(env, db, { threads, posts, guard, now, defer }),
+    share: makeShareService(env, db, { threads, now }),
   };
 };

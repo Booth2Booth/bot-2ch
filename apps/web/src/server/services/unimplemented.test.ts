@@ -1,4 +1,5 @@
-import { PushUnavailableError, RealtimeUnavailableError, StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { PushUnavailableError, RealtimeUnavailableError, ShareUnavailableError, StorageUnavailableError } from '@bot-2ch/domain/errors';
+import type { ShareToken } from '@bot-2ch/domain/share-token';
 import type { AttachmentID, BoardSlug, PostNo, Principal, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { ResultAsync } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
@@ -46,6 +47,11 @@ const storageCalls: readonly Call[] = [
   ['webPush.unsubscribe', () => unimplementedServices.webPush.unsubscribe(principal, 'https://fcm.googleapis.com/x')],
   ['webPush.notify', () => unimplementedServices.webPush.notify(principal, { threadID, title: 't', message: 'm' })],
   ['webPush.purgeLog', () => unimplementedServices.webPush.purgeLog(0 as never)],
+  ['share.status', () => unimplementedServices.share.status(threadID)],
+  ['share.publish', () => unimplementedServices.share.publish(threadID, principal)],
+  ['share.revoke', () => unimplementedServices.share.revoke(threadID)],
+  ['share.resolve', () => unimplementedServices.share.resolve('A'.repeat(43))],
+  ['share.requireAttachment', () => unimplementedServices.share.requireAttachment(threadID, attachmentID)],
 ];
 
 const realtimeCalls: readonly Call[] = [
@@ -56,6 +62,10 @@ const realtimeCalls: readonly Call[] = [
 describe('unimplementedServices', () => {
   it('has no Web Push keys', () => {
     expect(unimplementedServices.webPush.publicKey()._unsafeUnwrapErr()).toEqual(new PushUnavailableError());
+  });
+
+  it('has no share host', () => {
+    expect(unimplementedServices.share.urlOf('A'.repeat(43) as ShareToken)._unsafeUnwrapErr()).toEqual(new ShareUnavailableError());
   });
 
   it('treats nobody as an admin', () => {

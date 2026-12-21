@@ -94,4 +94,13 @@ describe('requestLog', () => {
     expect(new TextEncoder().encode(padded).length).toBe(262_144);
     expect(print.mock.calls[0]?.[0]).toContain('author=名無し#***');
   });
+
+  it('logs the path through the given mask', async () => {
+    const print = vi.fn<(line: string) => void>();
+    const app = new Hono().use(requestLog(print, { maskPath: (pathname) => pathname.replace('secret', '***') })).all('*', (c) => c.text('ok'));
+
+    await app.request('/s/secret/api/posts?after=secret');
+
+    expect(print.mock.calls[0]?.[0]).toMatch(/^GET \/s\/\*\*\*\/api\/posts -> 200 \d+ms$/);
+  });
 });

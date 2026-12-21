@@ -4,13 +4,18 @@ import { errorBody, errorHeaders } from '../http-error';
 import { toPostWindow } from '../post-window';
 import { POSTS_PAGE, queryLimitSchema, readOrderSchema } from '@bot-2ch/domain/read-params';
 import { queryCountSchema, queryOffsetSchema, queryPostNoSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
-import type { HonoEnv } from '../services/types';
+import { requireSameOriginJSON } from '../middleware/csrf';
+import type { HonoEnv, ThreadService } from '../services/types';
+import type { ThreadID } from '@bot-2ch/domain/model';
 import { validate } from './validate';
 
 const idParam = z.object({ id: threadIDSchema });
 const postParam = z.object({ id: threadIDSchema, no: queryPostNoSchema });
+/** POST /:id/share takes no fields; the JSON body is what makes it a preflighted, same-origin request. */
+const emptyBody = z.object({}).strict();
 
-const postsQuery = z.object({
+/** The query of a thread read; the share host's `/s/:token/api/posts` takes the same one. */
+export const postsQuery = z.object({
   after: queryPostNoSchema.optional(),
   until: queryPostNoSchema.optional(),
   before: queryPostNoSchema.optional(),
@@ -21,6 +26,16 @@ const postsQuery = z.object({
   order: readOrderSchema,
 });
 
+export type PostsQuery = z.infer<typeof postsQuery>;
+
+export const chunkQuery = z.object({ offset: queryOffsetSchema.optional(), length: queryCountSchema.optional() });
+
+/** GET /:id/posts after validation: also what the share host answers for its thread. */
+export const readThreadPosts = (thread: ThreadService, threadID: ThreadID, query: PostsQuery) => {
+  const { max_chars: maxChars, limit, order, tail, ...window } = query;
+  return toPostWindow({ ...window, tail: tail !== undefined }).asyncAndThen((postWindow) => thread.read({ threadID, window: postWindow, maxChars, limit, order }));
+};
+
 export const threadRoutes = new Hono<HonoEnv>()
   .get('/:id', validate('param', idParam), async (c) =>
     c.var.services.thread.get(c.req.valid('param').id).match(
@@ -28,24 +43,46 @@ export const threadRoutes = new Hono<HonoEnv>()
       (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
     ),
   )
-  .get('/:id/posts', validate('param', idParam), validate('query', postsQuery), async (c) => {
-    const { max_chars: maxChars, limit, order, tail, ...window } = c.req.valid('query');
-    return toPostWindow({ ...window, tail: tail !== undefined })
-      .asyncAndThen((postWindow) => c.var.services.thread.read({ threadID: c.req.valid('param').id, window: postWindow, maxChars, limit, order }))
-      .match(
-        (posts) => c.json(posts, 200),
-        (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
-      );
-  })
+  .get('/:id/posts', validate('param', idParam), validate('query', postsQuery), async (c) =>
+    readThreadPosts(c.var.services.thread, c.req.valid('param').id, c.req.valid('query')).match(
+      (posts) => c.json(posts, 200),
+      (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
+    ),
+  )
   .get('/:id/posts/:no', validate('param', postParam), async (c) =>
     c.var.services.post.get(c.req.valid('param').id, c.req.valid('param').no).match(
       (post) => c.json(post, 200),
       (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
     ),
   )
-  .get('/:id/posts/:no/chunk', validate('param', postParam), validate('query', z.object({ offset: queryOffsetSchema.optional(), length: queryCountSchema.optional() })), async (c) =>
+  .get('/:id/posts/:no/chunk', validate('param', postParam), validate('query', chunkQuery), async (c) =>
     c.var.services.post.readChunk({ threadID: c.req.valid('param').id, no: c.req.valid('param').no, ...c.req.valid('query') }).match(
       (chunk) => c.json(chunk, 200),
       (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
     ),
-  );
+  )
+  // The public link (docs/superpowers/plans/2026-12-21-public-share.md): read, publish and revoke from the page.
+  .get('/:id/share', validate('param', idParam), async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    return c.var.services.share.status(c.req.valid('param').id).match(
+      (share) => c.json({ share }, 200),
+      (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
+    );
+  })
+  .post('/:id/share', requireSameOriginJSON, validate('param', idParam), validate('json', emptyBody), async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    const { principal } = c.var;
+    if (principal == null) return c.json({ error: 'UNAUTHORIZED' } as const, 401);
+    return c.var.services.share.publish(c.req.valid('param').id, principal).match(
+      (share) => c.json({ share }, 200),
+      (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
+    );
+  })
+  .delete('/:id/share', requireSameOriginJSON, validate('param', idParam), async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    if (c.var.principal == null) return c.json({ error: 'UNAUTHORIZED' } as const, 401);
+    return c.var.services.share.revoke(c.req.valid('param').id).match(
+      () => c.json({ share: null }, 200),
+      (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
+    );
+  });

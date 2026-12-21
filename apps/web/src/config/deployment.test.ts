@@ -13,8 +13,9 @@ describe('readDeployment', () => {
       filesBucket: 'bot-2ch-files',
       bodiesBucket: 'bot-2ch-bodies',
       domains: [],
+      shareDomain: '',
       adminPrincipals: '',
-      rateLimitNamespaces: { write: '1001', websocket: '1002', search: '1003' },
+      rateLimitNamespaces: { write: '1001', websocket: '1002', search: '1003', share: '1004' },
       r2AccountID: '',
       maxAttachmentBytes: '52428800',
       storageQuotaBytes: '53687091200',
@@ -32,6 +33,8 @@ describe('readDeployment', () => {
         BOT2CH_RATE_LIMITER_NAMESPACE: '',
         BOT2CH_WS_RATE_LIMITER_NAMESPACE: '',
         BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE: '',
+        BOT2CH_SHARE_RATE_LIMITER_NAMESPACE: '',
+        BOT2CH_SHARE_DOMAIN: '',
         BOT2CH_R2_ACCOUNT_ID: '',
         BOT2CH_MAX_ATTACHMENT_BYTES: '',
         BOT2CH_STORAGE_QUOTA_BYTES: '',
@@ -51,6 +54,8 @@ describe('readDeployment', () => {
         BOT2CH_RATE_LIMITER_NAMESPACE: '2001',
         BOT2CH_WS_RATE_LIMITER_NAMESPACE: '2002',
         BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE: '2003',
+        BOT2CH_SHARE_RATE_LIMITER_NAMESPACE: '2004',
+        BOT2CH_SHARE_DOMAIN: 'share.example.com',
         BOT2CH_R2_ACCOUNT_ID: 'r2-account',
         BOT2CH_MAX_ATTACHMENT_BYTES: '4096',
         BOT2CH_STORAGE_QUOTA_BYTES: '8192',
@@ -60,9 +65,10 @@ describe('readDeployment', () => {
       d1: { name: 'bot-2ch', id: 'd1-id' },
       filesBucket: 'files',
       bodiesBucket: 'bodies',
-      domains: ['bbs.example.com'],
+      domains: ['bbs.example.com', 'share.example.com'],
+      shareDomain: 'share.example.com',
       adminPrincipals: 'a@example.com,b@example.com',
-      rateLimitNamespaces: { write: '2001', websocket: '2002', search: '2003' },
+      rateLimitNamespaces: { write: '2001', websocket: '2002', search: '2003', share: '2004' },
       r2AccountID: 'r2-account',
       maxAttachmentBytes: '4096',
       storageQuotaBytes: '8192',
@@ -108,6 +114,15 @@ describe('readDeployment', () => {
 
   it('takes the R2 account from the deploy account when BOT2CH_R2_ACCOUNT_ID is unset', () => {
     expect(readDeployment({ CLOUDFLARE_ACCOUNT_ID: 'deploy-account' }).r2AccountID).toBe('deploy-account');
+  });
+
+  it('trims the share domain and treats whitespace alone as unset', () => {
+    expect(readDeployment({ BOT2CH_SHARE_DOMAIN: ' share.example.com ' })).toMatchObject({ shareDomain: 'share.example.com', domains: ['share.example.com'] });
+    expect(readDeployment({ BOT2CH_SHARE_DOMAIN: '  ', BOT2CH_DOMAINS: 'bbs.example.com' })).toMatchObject({ shareDomain: '', domains: ['bbs.example.com'] });
+  });
+
+  it('adds the share domain once, even when BOT2CH_DOMAINS already lists it', () => {
+    expect(readDeployment({ BOT2CH_DOMAINS: 'bbs.example.com,share.example.com', BOT2CH_SHARE_DOMAIN: 'share.example.com' }).domains).toEqual(['bbs.example.com', 'share.example.com']);
   });
 
   it('splits domains on commas and drops blanks', () => {

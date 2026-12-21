@@ -21,6 +21,8 @@ import type {
   PushUnavailableError,
   RateLimitedError,
   RealtimeUnavailableError,
+  ShareNotFoundError,
+  ShareUnavailableError,
   StorageUnavailableError,
   ThreadArchivedError,
   ThreadFullError,
@@ -48,6 +50,7 @@ import type {
   WriteOutcome,
 } from '@bot-2ch/domain/model';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
+import type { ShareToken } from '@bot-2ch/domain/share-token';
 import type { Result, ResultAsync } from 'neverthrow';
 import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
 import type { NotifyHumansInput } from './push';
@@ -328,6 +331,27 @@ export interface PushService {
   purgeLog(now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
 }
 
+// --- share: a thread's public read-only link (docs/superpowers/plans/2026-12-21-public-share.md) ---
+
+/** The public URL of a live share: `https://<SHARE_HOST>/s/<token>`. */
+export type ShareLink = { readonly url: string };
+
+export type ShareStatusError = ShareUnavailableError | ThreadNotFoundError | StorageUnavailableError;
+
+export interface ShareService {
+  /** The thread's live share, or null; SHARE_UNAVAILABLE (before any read) when no share host is configured. */
+  status(threadID: ThreadID): ResultAsync<ShareLink | null, ShareStatusError>;
+  /** The live share if there is one, else a new one with a fresh random token. The thread must be live. */
+  publish(threadID: ThreadID, principal: Principal): ResultAsync<ShareLink, ShareStatusError>;
+  /** Ends the live share for good. Idempotent, and works without a share host or a live thread. */
+  revoke(threadID: ThreadID): ResultAsync<void, StorageUnavailableError>;
+  /** The thread behind a share-host token; every miss (malformed, unknown, revoked, deleted thread or board) is the same 404. */
+  resolve(token: string): ResultAsync<ThreadID, ShareNotFoundError | StorageUnavailableError>;
+  /** The attachment belongs to a live post of the thread; otherwise the share host's 404. */
+  requireAttachment(threadID: ThreadID, attachmentID: AttachmentID): ResultAsync<void, ShareNotFoundError | StorageUnavailableError>;
+  urlOf(token: ShareToken): Result<string, ShareUnavailableError>;
+}
+
 // --- moderation: delete_post, delete_thread, delete_board, ban_principal (admins only) ---
 
 export type DeletePostInput = { readonly threadID: ThreadID; readonly no: PostNo; readonly reason: string };
@@ -358,6 +382,8 @@ export interface Services {
   social: SocialService;
   /** notify_humans and the browsers' Web Push subscriptions. */
   webPush: PushService;
+  /** Public read-only links of threads (the share host). */
+  share: ShareService;
 }
 
 export type MakeServices = (env: Env, ctx: ExecutionContext) => Services;
