@@ -1,6 +1,6 @@
 import { redact } from './redact.ts';
 
-import { formatCheckout, type Checkout } from './checkout.ts';
+import { formatCheckout, parseCheckout, type Checkout } from './checkout.ts';
 import type { Agent } from './config.ts';
 import { tildeHome, type SpoolEvent } from './events.ts';
 
@@ -123,7 +123,11 @@ const pick = <K extends SpoolEvent['kind']>(events: readonly SpoolEvent[], kind:
 
 const present = (sections: readonly (string | null)[]): readonly string[] => sections.filter((s): s is string => s !== null);
 
-const lastCheckout = (events: readonly SpoolEvent[]): Checkout | null => pick(events, 'checkout').at(-1) ?? null;
+// A batch whose turns ran on several checkouts names none, so recall shows it everywhere rather than under a wrong branch.
+const batchCheckout = (events: readonly SpoolEvent[]): Checkout | null => {
+  const [only, ...others] = unique(pick(events, 'checkout').map(formatCheckout));
+  return only === undefined || others.length > 0 ? null : parseCheckout(only);
+};
 
 const footer = (meta: DigestMeta, checkout: Checkout | null): string => {
   const segments = [`session ${meta.sessionID.slice(-SESSION_TAIL)}`, meta.agent, meta.model ?? 'unknown', ...(checkout === null ? [] : [formatCheckout(checkout)])];
@@ -145,7 +149,7 @@ export const digestOf = (events: readonly SpoolEvent[], meta: DigestMeta): Diges
     material: present([request, ...work.map((section) => section.markdown), result]).join('\n\n'),
     files: filesLine(paths),
     work: workFence(work),
-    footer: clean(footer(meta, lastCheckout(events))),
+    footer: clean(footer(meta, batchCheckout(events))),
   };
 };
 

@@ -95,6 +95,13 @@ describe('readCheckout', () => {
     expect(await readCheckout(io, tmp(), SLOW_GIT_MS)).toBeNull();
   });
 
+  it('reads the branch of a linked worktree, not the main checkout', async () => {
+    const { root, first } = repo();
+    const tree = join(tmp(), 'tree');
+    git(root, 'worktree', 'add', '-q', '-b', 'feat/x', tree);
+    expect(await readCheckout(io, tree, SLOW_GIT_MS)).toEqual({ branch: 'feat/x', sha: first });
+  });
+
   it('has no checkout when no time is left, and runs no git', async () => {
     const { root } = repo();
     vi.mocked(execFile).mockClear();
@@ -135,14 +142,20 @@ describe('readCheckout', () => {
 
     it('has no checkout when git dies while reading the branch', async () => {
       const { root } = repo();
-      fakeGit('  branch) kill -9 $$ ;;');
+      fakeGit('  symbolic-ref) kill -9 $$ ;;');
       expect(await readCheckout(io, root, SLOW_GIT_MS)).toBeNull();
     });
 
     it('reads a branch git will not name as a detached HEAD', async () => {
       const { root, first } = repo();
-      fakeGit('  branch) exit 129 ;;');
+      fakeGit('  symbolic-ref) exit 1 ;;');
       expect(await readCheckout(io, root, SLOW_GIT_MS)).toEqual({ branch: null, sha: first });
+    });
+
+    it('reads the branch on a git older than 2.22, which has no branch --show-current', async () => {
+      const { root, first } = repo();
+      fakeGit('  branch) exit 129 ;;');
+      expect(await readCheckout(io, root, SLOW_GIT_MS)).toEqual({ branch: 'main', sha: first });
     });
   });
 });
@@ -159,15 +172,33 @@ describe('readView', () => {
     expect(view).toMatchObject({ kind: 'scoped', current: 'main', live: new Set(['aaa-before-main', 'main', 'zzz-after-main']) });
   });
 
-  it('marks as ancestors only the shas HEAD contains, and an unknown sha as none', async () => {
+  it('marks as ancestors only the shas HEAD contains', async () => {
     const { root, first } = repo();
     git(root, 'switch', '-q', '-c', 'feat/open');
     const open = commit(root, 'open');
     git(root, 'switch', '-q', 'main');
     git(root, 'branch', 'feat/merged-in');
-    const checkouts = [on('feat/merged-in', first), on('feat/open', open), on('feat/open', 'deadbee')];
+    const checkouts = [on('feat/merged-in', first), on('feat/open', open)];
     const view = await readView(io, root, checkouts, SLOW_GIT_MS);
-    expect(visible(view, checkouts)).toEqual([true, false, false]);
+    expect(visible(view, checkouts)).toEqual([true, false]);
+  });
+
+  it('shows everything when a live branch post names a commit this clone does not have', async () => {
+    const { root } = repo();
+    git(root, 'branch', 'feat/open');
+    expect(await readView(io, root, [on('feat/open', 'deadbee')], SLOW_GIT_MS)).toEqual({ kind: 'all' });
+  });
+
+  it('shows everything in a shallow clone', async () => {
+    const { root } = repo();
+    commit(root, 'second');
+    const clone = join(tmp(), 'clone');
+    git(root, 'clone', '-q', '--depth', '1', `file://${root}`, clone);
+    git(clone, 'switch', '-q', '-c', 'feat/open');
+    git(clone, 'switch', '-q', 'main');
+    expect(git(clone, 'rev-parse', '--is-shallow-repository')).toBe('true');
+    const head = git(clone, 'rev-parse', '--short', 'HEAD');
+    expect(await readView(io, clone, [on('feat/open', head)], SLOW_GIT_MS)).toEqual({ kind: 'all' });
   });
 
   it('asks git only about the shas of other live branches, once each', async () => {
@@ -177,7 +208,18 @@ describe('readView', () => {
     git(root, 'switch', '-q', 'main');
     const calls = loggingGit();
     await readView(io, root, [on('feat/open', open), on('feat/open', open), on('main', first), on('feat/gone', first), on(null, first)], SLOW_GIT_MS);
-    expect(calls()).toEqual(['for-each-ref --format=%(HEAD)%(refname:short) refs/heads', `merge-base --is-ancestor ${open} HEAD`]);
+    expect(calls()).toEqual(['rev-parse --is-shallow-repository', 'for-each-ref --format=%(HEAD)%(refname:short) refs/heads', `merge-base --is-ancestor ${open} HEAD`]);
+  });
+
+  it('scopes a linked worktree to its own branch', async () => {
+    const { root, first } = repo();
+    const tree = join(tmp(), 'tree');
+    git(root, 'worktree', 'add', '-q', '-b', 'feat/x', tree);
+    const later = commit(root, 'later');
+    const checkouts = [on('main', later), on('feat/x', first)];
+    const view = await readView(io, tree, checkouts, SLOW_GIT_MS);
+    expect(view).toMatchObject({ kind: 'scoped', current: 'feat/x' });
+    expect(visible(view, checkouts)).toEqual([false, true]);
   });
 
   it('shows everything on a detached HEAD', async () => {
@@ -208,7 +250,7 @@ describe('readView', () => {
     const { root, first } = repo();
     const calls = loggingGit();
     expect(await readView(io, root, [on(null, first), on('main', first)], SLOW_GIT_MS)).toMatchObject({ kind: 'scoped' });
-    expect(calls()).toHaveLength(1);
+    expect(calls()).toHaveLength(2);
   });
 
   it('shows everything without asking git when no time is left', async () => {
@@ -239,6 +281,18 @@ describe('readView', () => {
       git(root, 'switch', '-q', 'main');
       return { root, open };
     };
+
+    it('shows everything when git dies while asking whether the clone is shallow', async () => {
+      const { root, open } = branched();
+      fakeGit('  rev-parse) kill -9 $$ ;;');
+      expect(await readView(io, root, [on('feat/open', open)], SLOW_GIT_MS)).toEqual({ kind: 'all' });
+    });
+
+    it('shows everything when an ancestor check fails', async () => {
+      const { root, open } = branched();
+      fakeGit('  merge-base) exit 128 ;;');
+      expect(await readView(io, root, [on('feat/open', open)], SLOW_GIT_MS)).toEqual({ kind: 'all' });
+    });
 
     it('shows everything when git dies while listing the branches', async () => {
       const { root, open } = branched();
