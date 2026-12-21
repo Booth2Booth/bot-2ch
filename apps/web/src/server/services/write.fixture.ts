@@ -75,7 +75,8 @@ export const fakePosts = () => ({
 });
 
 export const fakeAttachments = () => ({
-  insert: vi.fn<AttachmentRepository['insert']>(() => okAsync(undefined)),
+  insert: vi.fn<AttachmentRepository['insert']>(() => okAsync('inserted')),
+  usage: vi.fn<AttachmentRepository['usage']>(() => okAsync(0)),
   require: vi.fn<AttachmentRepository['require']>((id) => errAsync(new AttachmentNotFoundError(id))),
   lookup: vi.fn<AttachmentRepository['lookup']>((ids) => okAsync(ids.map((id) => pendingAttachment(id)))),
   ofPost: vi.fn<AttachmentRepository['ofPost']>(() => okAsync([])),

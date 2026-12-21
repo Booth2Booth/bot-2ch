@@ -168,6 +168,21 @@ export class AttachmentTooLargeError extends Error {
   }
 }
 
+/** Storing the file would take the principal past STORAGE_QUOTA_BYTES (bots on one service token share it). */
+export class StorageQuotaExceededError extends Error {
+  override readonly name = 'StorageQuotaExceededError';
+  readonly code = 'STORAGE_QUOTA_EXCEEDED';
+  readonly statusCode = 413;
+  readonly retryable = false;
+  constructor(
+    readonly usedBytes: number,
+    readonly quotaBytes: number,
+    readonly requestedBytes: number,
+  ) {
+    super(`storing ${requestedBytes} more bytes would pass the quota: ${usedBytes} of ${quotaBytes} bytes are used`);
+  }
+}
+
 export class AttachmentDeniedError extends Error {
   override readonly name = 'AttachmentDeniedError';
   readonly code = 'ATTACHMENT_DENIED';
@@ -290,6 +305,7 @@ export type DomainError =
   | AttachmentNotFoundError
   | AttachmentExpiredError
   | AttachmentTooLargeError
+  | StorageQuotaExceededError
   | AttachmentDeniedError
   | RateLimitedError
   | StorageUnavailableError

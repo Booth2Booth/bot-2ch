@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { AttachmentNotFoundError } from '@bot-2ch/domain/errors';
-import { ATTACHMENT_TTL_MS } from '@bot-2ch/domain/limits';
+import { ATTACHMENT_TTL_MS, LARGE_ATTACHMENT_BYTES, LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domain/limits';
 import type { AttachmentID, PostNo } from '@bot-2ch/domain/model';
 import { err, ok } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -8,7 +8,7 @@ import { createAttachmentRepository } from '../../src/server/repositories/attach
 import { createBodyStore } from '../../src/server/repositories/bodies';
 import type { AttachmentRepository, BodyStore } from '../../src/server/repositories/ports';
 import { createPostRepository } from '../../src/server/repositories/posts';
-import { ALICE, NOW, resetDB, seedAttachment, seedBoard, seedThread, THREAD } from './seed';
+import { ALICE, BOB, NOW, resetDB, seedAttachment, seedBoard, seedThread, THREAD } from './seed';
 
 const A1 = '01JFZ8Y3X5K7M9N0P1Q2R3S4A1' as AttachmentID;
 const A2 = '01JFZ8Y3X5K7M9N0P1Q2R3S4A2' as AttachmentID;
@@ -42,7 +42,7 @@ describe('attachment repository', () => {
       state: { kind: 'pending' as const, expiresAt: NOW + ATTACHMENT_TTL_MS },
     };
 
-    expect(await attachments.insert({ attachment: image, r2Key: 'files/x', uploadedBy: ALICE })).toEqual(ok(undefined));
+    expect(await attachments.insert({ attachment: image, r2Key: 'files/x', uploadedBy: ALICE }, { quotaBytes: 10 })).toEqual(ok('inserted'));
     expect(await attachments.require(A1)).toEqual(ok({ id: A1, r2Key: 'files/x', lifecycle: { kind: 'pending', expiresAt: NOW + ATTACHMENT_TTL_MS, uploadedBy: ALICE }, attachment: image }));
   });
 
@@ -183,5 +183,91 @@ describe('body store', () => {
 
     expect(await bodies.referenced(['bodies/used', 'bodies/orphan'])).toEqual(ok(new Set(['bodies/used'])));
     expect(await bodies.referenced([])).toEqual(ok(new Set()));
+  });
+});
+
+/** An attachment_uploads row of `bytes` and the given marks (a rejected one carries a rejection). */
+const seedUpload = async (
+  id: string,
+  bytes: number,
+  marks: { readonly by?: string; readonly verifiedAt?: number; readonly rejectedAt?: number; readonly expiredAt?: number; readonly cleanedAt?: number } = {},
+) => {
+  await env.DB.prepare(
+    `INSERT INTO attachment_uploads (id, r2_key, upload_id, filename, bytes, alt, uploaded_by_principal, created_at, expires_at, verified_at, rejected_at, rejection, expired_at, cleaned_at)
+     VALUES (?, ?, 'u', 'f.bin', ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      id,
+      `files/${id}`,
+      bytes,
+      marks.by ?? ALICE,
+      NOW,
+      NOW + 1,
+      marks.verifiedAt ?? null,
+      marks.rejectedAt ?? null,
+      marks.rejectedAt === undefined ? null : JSON.stringify({ kind: 'denied', reason: 'size-mismatch' }),
+      marks.expiredAt ?? null,
+      marks.cleanedAt ?? null,
+    )
+    .run();
+};
+
+const file = (id: AttachmentID, bytes: number) => ({
+  id,
+  kind: 'file' as const,
+  filename: 'model.gguf',
+  mime: 'application/octet-stream',
+  bytes,
+  sha256: '',
+  createdAt: NOW,
+  state: { kind: 'pending' as const, expiresAt: NOW + ATTACHMENT_TTL_MS },
+});
+
+const ID = (n: number) => `01JFZ8Y3X5K7M9N0P1Q2R3S${String(n).padStart(3, '0')}` as AttachmentID;
+
+describe('storage quota: used bytes per principal (design §7.5)', () => {
+  it('counts stored objects and open reservations, not dropped objects, verified sessions or cleaned ones', async () => {
+    await seedAttachment(ID(1), { bytes: 1 });
+    await seedAttachment(ID(2), { bytes: 2, attachedAt: NOW });
+    // swept, its object not deleted yet: R2 still holds it
+    await seedAttachment(ID(3), { bytes: 4, sweptAt: NOW });
+    await seedAttachment(ID(4), { bytes: 1000, sweptAt: NOW, objectDeletedAt: NOW });
+    await seedAttachment(ID(5), { bytes: 2000, by: BOB });
+    await seedUpload(ID(10), 8);
+    // a rejected / expired session still waiting for its cleanup may hold an object
+    await seedUpload(ID(11), 16, { rejectedAt: NOW });
+    await seedUpload(ID(12), 32, { expiredAt: NOW });
+    await seedUpload(ID(13), 3000, { verifiedAt: NOW });
+    await seedUpload(ID(14), 4000, { expiredAt: NOW, cleanedAt: NOW });
+    await seedUpload(ID(15), 5000, { by: BOB });
+
+    expect(await attachments.usage(ALICE)).toEqual(ok(1 + 2 + 4 + 8 + 16 + 32));
+    expect(await attachments.usage(ALICE, ID(10))).toEqual(ok(1 + 2 + 4 + 16 + 32));
+    expect(await attachments.usage(BOB)).toEqual(ok(2000 + 5000));
+    expect(await attachments.usage('nobody' as typeof ALICE)).toEqual(ok(0));
+  });
+
+  it('inserts an attachment that fills the quota exactly, and nothing 1 B over it', async () => {
+    await seedAttachment(ID(1), { bytes: 40 });
+    await seedUpload(ID(10), 5);
+
+    expect(await attachments.insert({ attachment: file(ID(2), 5), r2Key: 'files/2', uploadedBy: ALICE }, { quotaBytes: 50 })).toEqual(ok('inserted'));
+    expect(await attachments.insert({ attachment: file(ID(3), 1), r2Key: 'files/3', uploadedBy: ALICE }, { quotaBytes: 50 })).toEqual(ok('overQuota'));
+    expect(await attachments.require(ID(3))).toEqual(err(new AttachmentNotFoundError(ID(3))));
+    // another principal's quota is its own
+    expect(await attachments.insert({ attachment: file(ID(4), 50), r2Key: 'files/4', uploadedBy: BOB }, { quotaBytes: 50 })).toEqual(ok('inserted'));
+    expect(await attachments.usage(ALICE)).toEqual(ok(50));
+  });
+
+  it('writes retain_until only for a file over 1 GiB (created_at + 30 days)', async () => {
+    const quota = { quotaBytes: 4 * LARGE_ATTACHMENT_BYTES };
+    await attachments.insert({ attachment: file(ID(1), LARGE_ATTACHMENT_BYTES), r2Key: 'files/1', uploadedBy: ALICE }, quota);
+    await attachments.insert({ attachment: file(ID(2), LARGE_ATTACHMENT_BYTES + 1), r2Key: 'files/2', uploadedBy: ALICE }, quota);
+
+    const rows = await env.DB.prepare('SELECT id, retain_until, retired_at FROM attachments ORDER BY id').all();
+    expect(rows.results).toEqual([
+      { id: ID(1), retain_until: null, retired_at: null },
+      { id: ID(2), retain_until: NOW + LARGE_ATTACHMENT_RETENTION_MS, retired_at: null },
+    ]);
   });
 });

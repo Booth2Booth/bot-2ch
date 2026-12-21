@@ -5,7 +5,7 @@ import type { ResultAsync } from 'neverthrow';
 import type { BodyStore, ListedObject } from '../../repositories/ports';
 import { runPrefixWalk } from '../sweep/prefix-walk';
 import type { WalkLimits } from '../sweep/prefix-walk';
-import { fromListing, fx } from './body-object';
+import { BODY_SWEEP_GRACE_MS, fromListing, fx } from './body-object';
 
 export type BodySweepLimits = WalkLimits;
 
@@ -13,7 +13,7 @@ type Storage<T> = ResultAsync<T, StorageUnavailableError>;
 
 /** fx of one listed body: an orphan past the grace is deleted; a referenced or young one stays. */
 const settleObject = (bodies: BodyStore, object: ListedObject, referenced: boolean, now: EpochMillis): Storage<void> =>
-  fx(fromListing(object.uploadedAt, referenced, now)).reduce<Storage<void>>((acc, effect) => {
+  fx(fromListing(object.uploadedAt, referenced, now, BODY_SWEEP_GRACE_MS)).reduce<Storage<void>>((acc, effect) => {
     switch (effect.kind) {
       case 'deleteObject':
         return acc.andThen(() => bodies.delete(object.key));

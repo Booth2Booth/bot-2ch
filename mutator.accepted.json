@@ -323,10 +323,6 @@
     "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:30:114 trip !== null && next !== null -> true"
   },
-  "1gjcb9g5tv": {
-    "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
-    "where": "packages/domain/src/attachment-upload.ts:146:14 { const _exhaustive: never = rejection; return _exhaustive;… -> {}"
-  },
   "1gksm98sw2k": {
     "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
     "where": "apps/web/src/features/push/machine.ts:114:10 'unsupported' -> ''"

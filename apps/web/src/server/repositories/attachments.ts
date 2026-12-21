@@ -1,14 +1,14 @@
 import { AttachmentNotFoundError } from '@bot-2ch/domain/errors';
 import type { AttachmentLifecycle } from '@bot-2ch/domain/attachment-lifecycle';
-import { ATTACHMENT_TTL_MS } from '@bot-2ch/domain/limits';
-import type { AttachmentID, EpochMillis } from '@bot-2ch/domain/model';
+import { ATTACHMENT_TTL_MS, retentionOf } from '@bot-2ch/domain/limits';
+import type { AttachmentID, EpochMillis, Principal } from '@bot-2ch/domain/model';
 import { errAsync, okAsync, Result } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { storedKindOf } from '@bot-2ch/domain/stored-kind';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
-import type { AttachmentRecord, AttachmentRepository, NewAttachment } from './ports';
+import type { AttachmentRecord, AttachmentRepository, NewAttachment, QuotaOutcome, StorageQuota } from './ports';
 import { ATTACHMENT_COLUMNS, attachmentColumnsOf, toAttachmentRecord } from './rows';
 
 const LIVE = 'swept_at IS NULL AND deleted_at IS NULL';
@@ -35,7 +35,7 @@ const saveStatement = (d1: D1Database, id: AttachmentID, lifecycle: AttachmentLi
   }
 };
 
-const ATTACHMENT_INSERT_COLUMNS = 'id, kind, r2_key, filename, mime, bytes, sha256, width, height, alt, uploaded_by_principal, created_at';
+const ATTACHMENT_INSERT_COLUMNS = 'id, kind, r2_key, filename, mime, bytes, sha256, width, height, alt, uploaded_by_principal, created_at, retain_until';
 
 const attachmentValues = ({ attachment, r2Key, uploadedBy }: NewAttachment): readonly (string | number | null)[] => {
   const sized = attachment.kind === 'file' ? undefined : attachment;
@@ -52,17 +52,35 @@ const attachmentValues = ({ attachment, r2Key, uploadedBy }: NewAttachment): rea
     attachment.kind === 'image' ? attachment.alt : null,
     uploadedBy,
     attachment.createdAt,
+    retentionOf(attachment.bytes, attachment.createdAt),
   ];
 };
 
-/** INSERT of a new attachments row; with `onlyIf`, a SELECT … WHERE that inserts nothing when the condition fails. */
-export const insertAttachmentStatement = (d1: D1Database, row: NewAttachment, onlyIf?: { readonly sql: string; readonly params: readonly (string | number)[] }): D1PreparedStatement => {
-  const values = attachmentValues(row);
-  if (onlyIf === undefined) return d1.prepare(`INSERT INTO attachments (${ATTACHMENT_INSERT_COLUMNS}) VALUES (${values.map(() => '?').join(', ')})`).bind(...values);
-  return d1.prepare(`INSERT INTO attachments (${ATTACHMENT_INSERT_COLUMNS}) SELECT ${values.map(() => '?').join(', ')} WHERE ${onlyIf.sql}`).bind(...values, ...onlyIf.params);
+type Condition = { readonly sql: string; readonly params: readonly (string | number)[] };
+
+/** used(principal) of design §7.5 as a SQL expression; both sums read only the principal indexes. */
+export const usedBytes = (principal: Principal, excludeUpload?: AttachmentID): Condition => ({
+  sql: `(SELECT COALESCE(SUM(bytes), 0) FROM attachments WHERE uploaded_by_principal = ? AND object_deleted_at IS NULL) + (SELECT COALESCE(SUM(bytes), 0) FROM attachment_uploads WHERE uploaded_by_principal = ? AND verified_at IS NULL AND cleaned_at IS NULL${excludeUpload === undefined ? '' : ' AND id <> ?'})`,
+  params: excludeUpload === undefined ? [principal, principal] : [principal, principal, excludeUpload],
+});
+
+/** The WHERE of a conditional INSERT that admits `bytes` more only while the principal stays within the quota. */
+export const withinQuota = (principal: Principal, bytes: number, quota: StorageQuota): Condition => {
+  const used = usedBytes(principal);
+  return { sql: `${used.sql} + ? <= ?`, params: [...used.params, bytes, quota.quotaBytes] };
 };
 
-const insertAttachment = (d1: D1Database, row: NewAttachment): ResultAsync<void, StorageUnavailableError> => fromStorage(insertAttachmentStatement(d1, row).run()).map(() => undefined);
+/** A conditional INSERT … RETURNING id wrote one row or none. */
+export const quotaOutcome = (rows: readonly unknown[]): QuotaOutcome => (rows.length === 1 ? 'inserted' : 'overQuota');
+
+/** INSERT of a new attachments row as a SELECT … WHERE `onlyIf`, which inserts nothing when the condition fails. */
+export const insertAttachmentStatement = (d1: D1Database, row: NewAttachment, onlyIf: Condition): D1PreparedStatement => {
+  const values = attachmentValues(row);
+  return d1.prepare(`INSERT INTO attachments (${ATTACHMENT_INSERT_COLUMNS}) SELECT ${values.map(() => '?').join(', ')} WHERE ${onlyIf.sql} RETURNING id`).bind(...values, ...onlyIf.params);
+};
+
+const insertAttachment = (d1: D1Database, row: NewAttachment, quota: StorageQuota): ResultAsync<QuotaOutcome, StorageUnavailableError> =>
+  fromStorage(insertAttachmentStatement(d1, row, withinQuota(row.uploadedBy, row.attachment.bytes, quota)).all()).map(({ results }) => quotaOutcome(results));
 
 export const createAttachmentRepository = (db: DB): AttachmentRepository => {
   const d1 = db.$client;
@@ -70,7 +88,16 @@ export const createAttachmentRepository = (db: DB): AttachmentRepository => {
     fromStorage(statement.all()).andThen(({ results }) => Result.combine(results.map(toAttachmentRecord)));
 
   return {
-    insert: (attachment) => insertAttachment(d1, attachment),
+    insert: (attachment, quota) => insertAttachment(d1, attachment, quota),
+    usage: (principal, excludeUpload) => {
+      const used = usedBytes(principal, excludeUpload);
+      return fromStorage(
+        d1
+          .prepare(`SELECT ${used.sql} AS used`)
+          .bind(...used.params)
+          .first<{ used: number }>(),
+      ).map((row) => row?.used ?? 0);
+    },
     require: (attachmentID) =>
       select(d1.prepare(`SELECT ${ATTACHMENT_COLUMNS} FROM attachments WHERE id = ?`).bind(attachmentID)).andThen(([record]) =>
         record === undefined ? errAsync(new AttachmentNotFoundError(attachmentID)) : okAsync(record),

@@ -71,6 +71,7 @@ export const seedThread = async (threadID: string, fields: ThreadSeed = {}) => {
 export type AttachmentSeed = {
   readonly kind?: 'image' | 'file';
   readonly by?: string;
+  readonly bytes?: number;
   readonly createdAt?: number;
   readonly attachedAt?: number;
   readonly sweptAt?: number;
@@ -95,8 +96,8 @@ export const seedAttachment = async (id: string, fields: AttachmentSeed = {}) =>
   const kind = fields.kind ?? 'file';
   await env.DB.prepare(
     `INSERT INTO attachments (id, kind, r2_key, filename, mime, bytes, sha256, width, height, alt, uploaded_by_principal, created_at, attached_at, swept_at, deleted_at, object_deleted_at)
-     VALUES (?, ?, ?, 'f.bin', ?, 3, 'abc', ?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, 'f.bin', ?, ?, 'abc', ?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(id, kind, `files/${id}`, ...contentColumns(kind), ...lifecycleColumns(fields))
+    .bind(id, kind, `files/${id}`, contentColumns(kind)[0], fields.bytes ?? 3, ...contentColumns(kind).slice(1), ...lifecycleColumns(fields))
     .run();
 };

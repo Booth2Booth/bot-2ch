@@ -6,6 +6,7 @@ import {
   AttachmentNotFoundError,
   AttachmentTooLargeError,
   PrincipalBannedError,
+  StorageQuotaExceededError,
   StorageUnavailableError,
   UploadInProgressError,
   UploadsUnavailableError,
@@ -22,6 +23,7 @@ import type { PartToSign } from './presign';
 
 const MiB = 1024 * 1024;
 const KEY = `files/${A1}`;
+const QUOTA = 100 * MiB;
 const LIMITS = { maxImageBytes: 50 * MiB, maxAttachmentBytes: 50 * MiB, denylist: ['exe'] };
 const MP4_HEAD = Uint8Array.from([0, 0, 0, 16, ...Array.from('ftypisom', (char) => char.charCodeAt(0)), 0, 0, 2, 0]);
 const EXE_HEAD = Uint8Array.from([0x4d, 0x5a, 0x90, 0]);
@@ -44,7 +46,7 @@ const setup = (options: { readonly guard?: WriteGuard; readonly signer?: 'none';
   let deferred: readonly Promise<unknown>[] = [];
   let ticks = options.clock ?? [];
   const uploads = {
-    insert: vi.fn<UploadRepository['insert']>(() => okAsync(undefined)),
+    insert: vi.fn<UploadRepository['insert']>(() => okAsync('inserted')),
     require: vi.fn<UploadRepository['require']>((id) => errAsync(new AttachmentNotFoundError(id))),
     save: vi.fn<UploadRepository['save']>(() => okAsync(true)),
     listExpired: vi.fn<UploadRepository['listExpired']>(() => okAsync([])),
@@ -69,6 +71,7 @@ const setup = (options: { readonly guard?: WriteGuard; readonly signer?: 'none';
     signer: options.signer === 'none' ? undefined : sign,
     guard: options.guard ?? (() => okAsync(undefined)),
     limits: options.limits ?? LIMITS,
+    quota: { quotaBytes: QUOTA },
     newID: () => A1,
     now: () => {
       const [next, ...rest] = ticks;
@@ -104,17 +107,20 @@ describe('issue (upload_attachment with size)', () => {
       }),
     );
     expect(objects.create).toHaveBeenCalledWith(KEY);
-    expect(uploads.insert).toHaveBeenCalledWith({
-      id: A1,
-      r2Key: KEY,
-      uploadID: 'u-1',
-      filename: 'demo.mp4',
-      bytes: 20 * MiB,
-      alt: 'clip',
-      uploadedBy: ALICE,
-      createdAt: NOW,
-      expiresAt: NOW + UPLOAD_SESSION_TTL_MS,
-    });
+    expect(uploads.insert).toHaveBeenCalledWith(
+      {
+        id: A1,
+        r2Key: KEY,
+        uploadID: 'u-1',
+        filename: 'demo.mp4',
+        bytes: 20 * MiB,
+        alt: 'clip',
+        uploadedBy: ALICE,
+        createdAt: NOW,
+        expiresAt: NOW + UPLOAD_SESSION_TTL_MS,
+      },
+      { quotaBytes: QUOTA },
+    );
     expect(sign.mock.calls.map(([part]) => [part.key, part.uploadID])).toEqual([
       [KEY, 'u-1'],
       [KEY, 'u-1'],
@@ -136,7 +142,7 @@ describe('issue (upload_attachment with size)', () => {
 
     const expiresAt = NOW + 615 * 60_000;
     expect(issued._unsafeUnwrap()).toEqual(expect.objectContaining({ partBytes: 64 * MiB, expiresAt }));
-    expect(uploads.insert).toHaveBeenCalledWith(expect.objectContaining({ expiresAt }));
+    expect(uploads.insert).toHaveBeenCalledWith(expect.objectContaining({ expiresAt }), { quotaBytes: QUOTA });
     expect(sign).toHaveBeenCalledTimes(320);
     expect(sign.mock.calls[0]?.[0].expiresInSeconds).toBe(615 * 60);
   });
@@ -168,6 +174,28 @@ describe('issue (upload_attachment with size)', () => {
     expect(await service.issue(ALICE, { filename: 'a.bin', bytes: 1 })).toEqual(err(new StorageUnavailableError()));
     await settle();
     expect(objects.abort).toHaveBeenCalledWith(KEY, 'u-1');
+  });
+
+  it('refuses a session over the quota with what the principal stores, signs nothing and aborts the multipart upload', async () => {
+    const { service, uploads, objects, attachments, sign, settle } = setup();
+    uploads.insert.mockReturnValue(okAsync('overQuota'));
+    attachments.usage.mockReturnValue(okAsync(90 * MiB));
+
+    expect(await service.issue(ALICE, { filename: 'a.bin', bytes: 20 * MiB })).toEqual(err(new StorageQuotaExceededError(90 * MiB, QUOTA, 20 * MiB)));
+    await settle();
+    expect(attachments.usage).toHaveBeenCalledExactlyOnceWith(ALICE);
+    expect(objects.abort).toHaveBeenCalledExactlyOnceWith(KEY, 'u-1');
+    expect(sign).not.toHaveBeenCalled();
+  });
+
+  it('aborts the multipart upload of a session over the quota even when the usage cannot be read', async () => {
+    const { service, uploads, objects, attachments, settle } = setup();
+    uploads.insert.mockReturnValue(okAsync('overQuota'));
+    attachments.usage.mockReturnValue(errAsync(new StorageUnavailableError()));
+
+    expect(await service.issue(ALICE, { filename: 'a.bin', bytes: 1 })).toEqual(err(new StorageUnavailableError()));
+    await settle();
+    expect(objects.abort).toHaveBeenCalledExactlyOnceWith(KEY, 'u-1');
   });
 
   it('reports a signing failure as a storage error carrying its cause', async () => {
@@ -211,6 +239,45 @@ describe('complete (complete_attachment_upload)', () => {
     ]);
     expect(objects.complete).toHaveBeenCalledWith(KEY, 'u-1', PARTS);
     expect(objects.head).toHaveBeenCalledWith(KEY, 64 * 1024);
+  });
+
+  it('verifies a file that fills a lowered quota exactly, not counting its own reservation', async () => {
+    const { service, uploads, attachments } = setup();
+    uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW))));
+    attachments.usage.mockReturnValue(okAsync(QUOTA - 20 * MiB));
+
+    expect(await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).toEqual(ok(video));
+    expect(attachments.usage).toHaveBeenCalledExactlyOnceWith(ALICE, A1);
+  });
+
+  it('rejects a file 1 B over a lowered quota as overQuota and cleans the object up', async () => {
+    const { service, uploads, objects, attachments, settle } = setup();
+    uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW))));
+    attachments.usage.mockReturnValue(okAsync(QUOTA - 20 * MiB + 1));
+    const rejection = { kind: 'overQuota', usedBytes: QUOTA - 20 * MiB + 1, quotaBytes: QUOTA } as const;
+
+    expect(await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).toEqual(err(new StorageQuotaExceededError(QUOTA - 20 * MiB + 1, QUOTA, 20 * MiB)));
+    await settle();
+    expect(uploads.save.mock.calls.slice(0, 2)).toEqual([
+      [A1, issuedAt(NOW), claimed(), NOW, undefined],
+      [A1, claimed(), { kind: 'rejected', rejection, cleanup: 'requested' }, NOW, undefined],
+    ]);
+    expect(objects.delete).toHaveBeenCalledWith(KEY);
+  });
+
+  it('fails like any other check when the usage cannot be read: the claim stays until its lease runs out', async () => {
+    const { service, uploads, attachments } = setup();
+    uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW))));
+    attachments.usage.mockReturnValue(errAsync(new StorageUnavailableError()));
+
+    expect(await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).toEqual(err(new StorageUnavailableError()));
+    expect(uploads.save.mock.calls.map(([, , to]) => to.kind)).toEqual(['completing']);
+  });
+
+  it('answers a session rejected over the quota with the size it declared', async () => {
+    const { service, uploads } = setup();
+    uploads.require.mockReturnValue(okAsync(record({ kind: 'rejected', rejection: { kind: 'overQuota', usedBytes: 5, quotaBytes: 9 }, cleanup: 'done' })));
+    expect(await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).toEqual(err(new StorageQuotaExceededError(5, 9, 20 * MiB)));
   });
 
   it('hides another principal’s upload', async () => {

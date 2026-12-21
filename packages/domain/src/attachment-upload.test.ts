@@ -13,7 +13,7 @@ import {
   uploadSessionTTL,
 } from './attachment-upload';
 import type { UploadEvent, UploadRejection, UploadSession } from './attachment-upload';
-import { AttachmentDeniedError, AttachmentExpiredError, AttachmentTooLargeError, UploadInProgressError } from './errors';
+import { AttachmentDeniedError, AttachmentExpiredError, AttachmentTooLargeError, StorageQuotaExceededError, UploadInProgressError } from './errors';
 import type { AttachmentID } from './model';
 
 const ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4U1' as AttachmentID;
@@ -140,12 +140,17 @@ describe('settledAnswer (a call that could not claim)', () => {
     { state: { kind: 'rejected', rejection: tooLarge, cleanup: 'done' }, expected: err(new AttachmentTooLargeError(9, 8)) },
     { state: expReq, expected: err(new AttachmentExpiredError(ID)) },
     { state: expDone, expected: err(new AttachmentExpiredError(ID)) },
+    { state: { kind: 'rejected', rejection: { kind: 'overQuota', usedBytes: 40, quotaBytes: 50 }, cleanup: 'done' }, expected: err(new StorageQuotaExceededError(40, 50, 20)) },
   ])('$state.kind', ({ state, expected }) => {
-    expect(settledAnswer(state, ID)).toEqual(expected);
+    expect(settledAnswer(state, ID, 20)).toEqual(expected);
   });
 
   it('rejectionError names the reason', () => {
-    expect(rejectionError({ kind: 'denied', reason: 'size-mismatch' })).toEqual(new AttachmentDeniedError('size-mismatch'));
+    expect(rejectionError({ kind: 'denied', reason: 'size-mismatch' }, 20)).toEqual(new AttachmentDeniedError('size-mismatch'));
+  });
+
+  it('rejectionError of overQuota asks for the declared size', () => {
+    expect(rejectionError({ kind: 'overQuota', usedBytes: 7, quotaBytes: 9 }, 3)).toEqual(new StorageQuotaExceededError(7, 9, 3));
   });
 });
 

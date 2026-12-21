@@ -19,6 +19,7 @@ import {
   PushEndpointTakenError,
   PushSubscriptionLimitError,
   NotificationKeyInUseError,
+  StorageQuotaExceededError,
   StorageUnavailableError,
   ThreadArchivedError,
   ThreadFullError,
@@ -182,6 +183,15 @@ const rows: readonly Row[] = [
     retryable: false,
     message: 'attachment is 30 bytes; limit is 25',
     fields: { bytes: 30, limitBytes: 25 },
+  },
+  {
+    error: new StorageQuotaExceededError(40, 50, 11),
+    name: 'StorageQuotaExceededError',
+    code: 'STORAGE_QUOTA_EXCEEDED',
+    statusCode: 413,
+    retryable: false,
+    message: 'storing 11 more bytes would pass the quota: 40 of 50 bytes are used',
+    fields: { usedBytes: 40, quotaBytes: 50, requestedBytes: 11 },
   },
   {
     error: new AttachmentDeniedError('denylisted-extension'),

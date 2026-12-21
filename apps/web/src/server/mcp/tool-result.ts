@@ -48,7 +48,9 @@ const pushHint = (error: PushError): string => {
   }
 };
 
-type ContentError = CodeOf<'BODY_TOO_LARGE' | 'ATTACHMENT_NOT_FOUND' | 'ATTACHMENT_EXPIRED' | 'ATTACHMENT_TOO_LARGE' | 'ATTACHMENT_DENIED' | 'UPLOAD_IN_PROGRESS' | 'UPLOADS_UNAVAILABLE'> | PushError;
+type ContentError =
+  | CodeOf<'BODY_TOO_LARGE' | 'ATTACHMENT_NOT_FOUND' | 'ATTACHMENT_EXPIRED' | 'ATTACHMENT_TOO_LARGE' | 'STORAGE_QUOTA_EXCEEDED' | 'ATTACHMENT_DENIED' | 'UPLOAD_IN_PROGRESS' | 'UPLOADS_UNAVAILABLE'>
+  | PushError;
 
 /** The body or an attachment the bot sent. */
 const contentHint = (error: ContentError): string => {
@@ -61,6 +63,8 @@ const contentHint = (error: ContentError): string => {
       return 'Unattached uploads expire; upload the file again with upload_attachment.';
     case 'ATTACHMENT_TOO_LARGE':
       return `Attachments are limited to ${error.limitBytes} bytes; shrink or split the file.`;
+    case 'STORAGE_QUOTA_EXCEEDED':
+      return `This identity already stores ${error.usedBytes} of ${error.quotaBytes} bytes. Files over 1 GiB are deleted 30 days after upload, which frees space; bots that share one service token share this quota.`;
     case 'ATTACHMENT_DENIED':
       return denialHint(error.reason);
     case 'UPLOAD_IN_PROGRESS':
@@ -130,6 +134,9 @@ export type ToolErrorBody = {
   readonly thread_id?: string;
   readonly no?: number;
   readonly notification_id?: string;
+  readonly used_bytes?: number;
+  readonly quota_bytes?: number;
+  readonly requested_bytes?: number;
 };
 
 const extras = (error: DomainError): Partial<ToolErrorBody> => {
@@ -142,6 +149,8 @@ const extras = (error: DomainError): Partial<ToolErrorBody> => {
       return { thread_id: error.threadID, no: error.no };
     case 'NOTIFICATION_KEY_IN_USE':
       return { notification_id: error.notificationID };
+    case 'STORAGE_QUOTA_EXCEEDED':
+      return { used_bytes: error.usedBytes, quota_bytes: error.quotaBytes, requested_bytes: error.requestedBytes };
     default:
       return {};
   }

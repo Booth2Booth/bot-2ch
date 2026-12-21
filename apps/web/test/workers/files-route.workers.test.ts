@@ -26,6 +26,7 @@ const app = createApp(
       fetch: { resolve: async () => [], request: async () => new Response(null), timeoutMs: 1 },
       guard: () => okAsync(undefined),
       limits: { maxImageBytes: 100, maxAttachmentBytes: 100, denylist: [] },
+      quota: { quotaBytes: 1000 },
       newID: () => VIDEO,
       now: () => NOW,
       defer: () => undefined,
@@ -40,22 +41,25 @@ const app = createApp(
 beforeEach(async () => {
   const db = await resetDB();
   await env.FILES.put(`files/${VIDEO}`, BYTES);
-  await createAttachmentRepository(db).insert({
-    attachment: {
-      id: VIDEO,
-      kind: 'video',
-      filename: 'demo.mp4',
-      mime: 'video/mp4',
-      bytes: BYTES.length,
-      sha256: 'h',
-      createdAt: NOW,
-      state: { kind: 'pending', expiresAt: NOW + 1 },
-      width: null,
-      height: null,
+  await createAttachmentRepository(db).insert(
+    {
+      attachment: {
+        id: VIDEO,
+        kind: 'video',
+        filename: 'demo.mp4',
+        mime: 'video/mp4',
+        bytes: BYTES.length,
+        sha256: 'h',
+        createdAt: NOW,
+        state: { kind: 'pending', expiresAt: NOW + 1 },
+        width: null,
+        height: null,
+      },
+      r2Key: `files/${VIDEO}`,
+      uploadedBy: ALICE,
     },
-    r2Key: `files/${VIDEO}`,
-    uploadedBy: ALICE,
-  });
+    { quotaBytes: Number.MAX_SAFE_INTEGER },
+  );
 });
 
 const get = (headers: Record<string, string> = {}) => app.fetch(new Request(`https://bbs.example/files/${VIDEO}`, { headers }), { ...env, ENVIRONMENT: 'development' }, createExecutionContext());

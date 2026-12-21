@@ -3,6 +3,7 @@ import {
   AttachmentNotFoundError,
   AttachmentTooLargeError,
   PrincipalBannedError,
+  StorageQuotaExceededError,
   StorageUnavailableError,
   UploadsUnavailableError,
   ValidationError,
@@ -20,6 +21,7 @@ import type { PresignedUploads } from './presigned';
 
 const PNG_HEAD = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 3]);
 const LIMITS = { maxImageBytes: 100, maxAttachmentBytes: 200, denylist: ['exe'] };
+const QUOTA = 1000;
 const base64Of = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 
 const setup = (guard: WriteGuard = () => okAsync(undefined), limits: typeof LIMITS = LIMITS) => {
@@ -60,6 +62,7 @@ const setup = (guard: WriteGuard = () => okAsync(undefined), limits: typeof LIMI
     fetch: { resolve: async () => ['93.184.216.34'], request, timeoutMs: 1000 },
     guard,
     limits,
+    quota: { quotaBytes: QUOTA },
     newID: () => A1,
     now: () => NOW,
     defer: (promise) => {
@@ -122,7 +125,7 @@ describe('attachment.upload', () => {
     expect(await service.upload(ALICE, { source: { kind: 'base64', data: base64Of(PNG_HEAD) }, filename: '../cat.png', alt: 'a cat' })).toEqual(ok(image));
     expect(written()).toEqual([PNG_HEAD]);
     expect(files.put).toHaveBeenCalledWith(fileKey(A1), expect.any(ReadableStream), PNG_HEAD.length, 'application/octet-stream');
-    expect(attachments.insert).toHaveBeenCalledWith({ attachment: image, r2Key: 'files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1', uploadedBy: ALICE });
+    expect(attachments.insert).toHaveBeenCalledWith({ attachment: image, r2Key: 'files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1', uploadedBy: ALICE }, { quotaBytes: QUOTA });
   });
 
   it('fetches a url source and stores what came back', async () => {
@@ -165,6 +168,28 @@ describe('attachment.upload', () => {
     await Promise.allSettled(deferred());
     expect(files.delete).toHaveBeenCalledWith(fileKey(A1));
     expect(attachments.insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses a file over the quota with what the principal stores, and deletes the object nothing owns', async () => {
+    const { service, files, attachments, deferred } = setup();
+    attachments.insert.mockReturnValue(okAsync('overQuota'));
+    attachments.usage.mockReturnValue(okAsync(990));
+
+    expect(await service.upload(ALICE, { source: { kind: 'base64', data: base64Of(PNG_HEAD) }, filename: 'cat.png' })).toEqual(err(new StorageQuotaExceededError(990, QUOTA, PNG_HEAD.length)));
+    await Promise.allSettled(deferred());
+    expect(attachments.usage).toHaveBeenCalledExactlyOnceWith(ALICE);
+    expect(files.delete).toHaveBeenCalledExactlyOnceWith(fileKey(A1));
+  });
+
+  it('still deletes the object of a file over the quota when the usage cannot be read', async () => {
+    const { service, files, attachments, deferred } = setup();
+    const outage = new StorageUnavailableError();
+    attachments.insert.mockReturnValue(okAsync('overQuota'));
+    attachments.usage.mockReturnValue(errAsync(outage));
+
+    expect(await service.upload(ALICE, { source: { kind: 'base64', data: base64Of(PNG_HEAD) }, filename: 'cat.png' })).toEqual(err(outage));
+    await Promise.allSettled(deferred());
+    expect(files.delete).toHaveBeenCalledExactlyOnceWith(fileKey(A1));
   });
 
   it('keeps the object when the row cannot be written (the insert may have committed)', async () => {

@@ -141,8 +141,20 @@ export type NewAttachment = {
   readonly uploadedBy: Principal;
 };
 
+/** STORAGE_QUOTA_BYTES: how many bytes one principal may keep in R2 (design §7.5). */
+export type StorageQuota = { readonly quotaBytes: number };
+
+/** A conditional INSERT: written, or refused because the principal's used bytes plus this one would pass the quota. */
+export type QuotaOutcome = 'inserted' | 'overQuota';
+
 export interface AttachmentRepository {
-  insert(attachment: NewAttachment): Storage<void>;
+  /** Inserts only while used(principal) + bytes <= quota, in one statement (no check-then-insert race). */
+  insert(attachment: NewAttachment, quota: StorageQuota): Storage<QuotaOutcome>;
+  /**
+   * used(principal): the bytes R2 still holds for its attachments plus its open presigned reservations (not verified,
+   * not cleaned); `excludeUpload` leaves that session's own reservation out.
+   */
+  usage(principal: Principal, excludeUpload?: AttachmentID): Storage<number>;
   require(attachmentID: AttachmentID): ResultAsync<AttachmentRecord, AttachmentNotFoundError | StorageUnavailableError>;
   /** The rows of the given ids that exist (missing ids are left out). */
   lookup(ids: readonly AttachmentID[]): Storage<readonly AttachmentRecord[]>;
@@ -303,7 +315,8 @@ export type UploadRecord = {
 export type NewUpload = Omit<UploadRecord, 'session'> & { readonly createdAt: EpochMillis; readonly expiresAt: EpochMillis };
 
 export interface UploadRepository {
-  insert(upload: NewUpload): Storage<void>;
+  /** Inserts only while used(principal) + the declared bytes <= quota, in one statement (no check-then-insert race). */
+  insert(upload: NewUpload, quota: StorageQuota): Storage<QuotaOutcome>;
   require(attachmentID: AttachmentID): ResultAsync<UploadRecord, AttachmentNotFoundError | StorageUnavailableError>;
   /**
    * Persist `to`, reached from `from` by a transition, only if the row is still in `from` (the claim time included);

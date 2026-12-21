@@ -99,6 +99,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
   const defer = (promise: Promise<unknown>) => ctx.waitUntil(promise);
   const write = { threads, posts, attachments, bodies, newID: () => ulid(), now, defer };
   const purge = { attachments, files, moderation, realtime };
+  const quota = { quotaBytes: limits.storageQuotaBytes };
   const kindLimits = { maxImageBytes: limits.maxImageBytes, maxAttachmentBytes: limits.maxAttachmentBytes, denylist: parseDenylist(env.ATTACHMENT_DENYLIST) };
   const credentials = r2Credentials(env);
   const presigned = createPresignedUploads({
@@ -108,6 +109,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
     signer: credentials === undefined ? undefined : createPartSigner(credentials, () => new Date()),
     guard,
     limits: kindLimits,
+    quota,
     newID: () => ulid(),
     now,
     defer,
@@ -123,6 +125,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
       fetch: { resolve: resolveAddresses, request: requestManual, timeoutMs: FETCH_TIMEOUT_MS },
       guard,
       limits: kindLimits,
+      quota,
       newID: () => ulid(),
       now,
       defer,

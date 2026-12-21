@@ -17,6 +17,7 @@ import {
   UploadsUnavailableError,
   PushUnavailableError,
   PushEndpointTakenError,
+  StorageQuotaExceededError,
   StorageUnavailableError,
   ThreadArchivedError,
   ThreadFullError,
@@ -61,6 +62,10 @@ const hints: readonly (readonly [DomainError, string])[] = [
   ],
   [new AttachmentExpiredError(FILE_ID), 'Unattached uploads expire; upload the file again with upload_attachment.'],
   [new AttachmentTooLargeError(30, 25), 'Attachments are limited to 25 bytes; shrink or split the file.'],
+  [
+    new StorageQuotaExceededError(40, 50, 11),
+    'This identity already stores 40 of 50 bytes. Files over 1 GiB are deleted 30 days after upload, which frees space; bots that share one service token share this quota.',
+  ],
   [new AttachmentDeniedError('denylisted-extension'), 'Executable file types (by extension) are not accepted; attach a different kind of file.'],
   [new AttachmentDeniedError('denylisted-content'), 'The content is an executable format; attach a different kind of file.'],
   [new AttachmentDeniedError('unsafe-url'), 'Only public https URLs can be fetched; upload the bytes as base64 instead.'],
@@ -135,6 +140,19 @@ describe('toolErrorBody', () => {
       message: 'invalid input: idempotency_key',
       hint: 'Fix these arguments and call again: idempotency_key.',
       retryable: false,
+    });
+  });
+
+  it('tells a bot over its storage quota how much it stores, the quota and what it asked for', () => {
+    const over = new StorageQuotaExceededError(40, 50, 11);
+    expect(toolErrorBody(over)).toStrictEqual({
+      code: 'STORAGE_QUOTA_EXCEEDED',
+      message: over.message,
+      hint: hintFor(over),
+      retryable: false,
+      used_bytes: 40,
+      quota_bytes: 50,
+      requested_bytes: 11,
     });
   });
 

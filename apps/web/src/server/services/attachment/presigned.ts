@@ -2,14 +2,15 @@ import { detectKind } from '@bot-2ch/domain/attachment-kind';
 import type { KindLimits } from '@bot-2ch/domain/attachment-kind';
 import { finishDeadlinePassed, fx, rejectionError, settledAnswer, transition, uploadSessionTTL } from '@bot-2ch/domain/attachment-upload';
 import type { SettledError, UploadEffect, UploadEvent, UploadRejection, UploadSession } from '@bot-2ch/domain/attachment-upload';
-import { AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
+import { AttachmentNotFoundError, StorageQuotaExceededError, StorageUnavailableError, UploadsUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
 import type { AttachmentDeniedError, AttachmentTooLargeError } from '@bot-2ch/domain/errors';
 import { normalizeFilename } from '@bot-2ch/domain/filename';
 import type { Attachment, AttachmentID, EpochMillis, Principal } from '@bot-2ch/domain/model';
 import { checkPartNumbers, partLength, planParts } from '@bot-2ch/domain/part-plan';
+import { fitsQuota } from '@bot-2ch/domain/storage-quota';
 import type { PartPlan } from '@bot-2ch/domain/part-plan';
 import { errAsync, okAsync, ResultAsync } from 'neverthrow';
-import type { AttachmentRepository, UploadedPart, UploadObjects, UploadRecord, UploadRepository } from '../../repositories/ports';
+import type { AttachmentRepository, StorageQuota, UploadedPart, UploadObjects, UploadRecord, UploadRepository } from '../../repositories/ports';
 import { HEAD_BYTES } from '../../repositories/files';
 import type { WriteGuard } from '../moderation/write-guard';
 import type { WriteGuardError } from '../types';
@@ -23,11 +24,12 @@ import type { PartSigner } from './presign';
 export type PresignedDeps = {
   readonly uploads: UploadRepository;
   readonly objects: UploadObjects;
-  readonly attachments: Pick<AttachmentRepository, 'require'>;
+  readonly attachments: Pick<AttachmentRepository, 'require' | 'usage'>;
   /** undefined when the R2 S3 credentials are not configured: the presigned path fails closed. */
   readonly signer: PartSigner | undefined;
   readonly guard: WriteGuard;
   readonly limits: KindLimits;
+  readonly quota: StorageQuota;
   readonly newID: () => string;
   readonly now: () => EpochMillis;
   readonly defer: (promise: Promise<unknown>) => void;
@@ -46,7 +48,7 @@ export type IssuedUpload = {
 
 export type CompleteUploadInput = { readonly attachmentID: AttachmentID; readonly parts: readonly UploadedPart[] };
 
-type IssueError = UploadsUnavailableError | WriteGuardError | AttachmentDeniedError | AttachmentTooLargeError | StorageUnavailableError;
+type IssueError = UploadsUnavailableError | WriteGuardError | AttachmentDeniedError | AttachmentTooLargeError | StorageQuotaExceededError | StorageUnavailableError;
 type CompleteError = AttachmentNotFoundError | SettledError | ValidationError | StorageUnavailableError;
 
 type Storage<T> = ResultAsync<T, StorageUnavailableError>;
@@ -121,7 +123,7 @@ const deferCleanUp = (deps: PresignedDeps, record: UploadRecord): void => {
 };
 
 const answer = (deps: PresignedDeps, record: UploadRecord): ResultAsync<Attachment, CompleteError> =>
-  settledAnswer(record.session, record.id).asyncAndThen(() =>
+  settledAnswer(record.session, record.id, record.bytes).asyncAndThen(() =>
     deps.attachments.require(record.id).andThen((row) => (row.attachment === undefined ? errAsync(new AttachmentNotFoundError(record.id)) : okAsync(row.attachment))),
   );
 
@@ -142,11 +144,20 @@ const inspectHead = (deps: PresignedDeps, record: UploadRecord, size: number, no
     ),
   );
 
+/** The last check: the file must still fit when the quota was lowered since the session was admitted (its own reservation left out). */
+const checkQuota = (deps: PresignedDeps, record: UploadRecord, inspection: Inspection): Storage<Inspection> => {
+  if (inspection.kind === 'rejected') return okAsync(inspection);
+  const { quotaBytes } = deps.quota;
+  return deps.attachments
+    .usage(record.uploadedBy, record.id)
+    .map((usedBytes) => (fitsQuota(usedBytes, inspection.attachment.bytes, quotaBytes) ? inspection : rejected({ kind: 'overQuota', usedBytes, quotaBytes })));
+};
+
 const inspect = (deps: PresignedDeps, record: UploadRecord, now: EpochMillis): Storage<Inspection> =>
   deps.objects.size(record.r2Key).andThen((size): Storage<Inspection> => {
     if (size === undefined) return okAsync(rejected({ kind: 'denied', reason: 'upload-incomplete' }));
     if (size !== record.bytes) return okAsync(rejected({ kind: 'denied', reason: 'size-mismatch' }));
-    return inspectHead(deps, record, size, now);
+    return inspectHead(deps, record, size, now).andThen((inspection) => checkQuota(deps, record, inspection));
   });
 
 const settle = (deps: PresignedDeps, record: UploadRecord, inspection: Inspection, now: EpochMillis): ResultAsync<Attachment, CompleteError> => {
@@ -158,7 +169,7 @@ const settle = (deps: PresignedDeps, record: UploadRecord, inspection: Inspectio
       return save(deps, record, to, now).andThen((saved) => {
         if (!saved) return reread(deps, record.id);
         deferCleanUp(deps, { ...record, session: to });
-        return errAsync(rejectionError(inspection.rejection));
+        return errAsync(rejectionError(inspection.rejection, record.bytes));
       });
     }
     default: {
@@ -245,24 +256,42 @@ const each = (label: string, records: Storage<readonly UploadRecord[]>, step: (r
     ),
   );
 
-/** The session row, then the URLs; a row that could not be written takes its multipart upload with it. */
-const record = (deps: PresignedDeps, signer: PartSigner, principal: Principal, input: IssueUploadInput, filename: string, plan: PartPlan): ResultAsync<IssuedUpload, StorageUnavailableError> => {
+const abortUnrecorded = (deps: PresignedDeps, key: string, uploadID: string): void => {
+  deps.defer(
+    deps.objects.abort(key, uploadID).match(
+      () => undefined,
+      (cause) => console.error('[upload] failed to abort an unrecorded upload', key, cause),
+    ),
+  );
+};
+
+/** No row was written: the multipart upload goes, and the bot hears what it already stores. */
+const overQuota = (deps: PresignedDeps, principal: Principal, bytes: number, key: string, uploadID: string): ResultAsync<never, StorageQuotaExceededError | StorageUnavailableError> => {
+  abortUnrecorded(deps, key, uploadID);
+  return deps.attachments.usage(principal).andThen((usedBytes) => errAsync(new StorageQuotaExceededError(usedBytes, deps.quota.quotaBytes, bytes)));
+};
+
+/** The session row (admitted within the quota), then the URLs; a row that was not written takes its multipart upload with it. */
+const record = (
+  deps: PresignedDeps,
+  signer: PartSigner,
+  principal: Principal,
+  input: IssueUploadInput,
+  filename: string,
+  plan: PartPlan,
+): ResultAsync<IssuedUpload, StorageQuotaExceededError | StorageUnavailableError> => {
   const id = deps.newID() as AttachmentID;
   const key = fileKey(id);
   const now = deps.now();
   const expiresAt = now + uploadSessionTTL(input.bytes);
   return deps.objects.create(key).andThen((uploadID) =>
     deps.uploads
-      .insert({ id, r2Key: key, uploadID, filename, bytes: input.bytes, alt: input.alt, uploadedBy: principal, createdAt: now, expiresAt })
+      .insert({ id, r2Key: key, uploadID, filename, bytes: input.bytes, alt: input.alt, uploadedBy: principal, createdAt: now, expiresAt }, deps.quota)
       .orElse((error) => {
-        deps.defer(
-          deps.objects.abort(key, uploadID).match(
-            () => undefined,
-            (cause) => console.error('[upload] failed to abort an unrecorded upload', key, cause),
-          ),
-        );
+        abortUnrecorded(deps, key, uploadID);
         return errAsync(error);
       })
+      .andThen((outcome) => (outcome === 'inserted' ? okAsync(undefined) : overQuota(deps, principal, input.bytes, key, uploadID)))
       .andThen(() => ResultAsync.fromPromise(signParts(signer, key, uploadID, plan, input.bytes, Math.floor((expiresAt - deps.now()) / 1000)), (cause) => new StorageUnavailableError({ cause })))
       .map((parts) => ({ attachmentID: id, partBytes: plan.partBytes, expiresAt, parts })),
   );

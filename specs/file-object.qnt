@@ -14,9 +14,10 @@
  * Presigned multipart uploads (specs/attachment-upload.qnt) make their object at CompleteMultipartUpload, and R2 may
  * date it from when the multipart upload was created: up to SESSION_SPAN (the session TTL plus the complete lease;
  * no claim starts at or past the expiry, attachment-upload.qnt claimsBeforeExpiry) before it exists. The row follows
- * within UPLOAD_DEADLINE of the completion, so the grace must outlast both: GRACE > SESSION_SPAN + UPLOAD_DEADLINE.
- * A session lasts up to 12 hours for a 20 GiB file (uploadSessionTTL), so FILE_SWEEP_GRACE_MS becomes
- * MAX_UPLOAD_SESSION_TTL_MS + COMPLETE_LEASE_MS + 1 hour. `correct` models that long session; `bugGraceOfOneHour`
+ * within UPLOAD_DEADLINE of the completion, so the grace must cover both: GRACE >= SESSION_SPAN + UPLOAD_DEADLINE.
+ * A session lasts up to 12 hours for a 20 GiB file (uploadSessionTTL), so FILE_SWEEP_GRACE_MS is exactly
+ * MAX_UPLOAD_SESSION_TTL_MS + COMPLETE_LEASE_MS + UPLOAD_DEADLINE_MS (the 1 hour is the upload deadline, not a margin).
+ * `correct` models that long session at the bound; `bugGraceOneTickShort` is one tick under it; `bugGraceOfOneHour`
  * keeps the old 1-hour grace (3 ticks, enough when SESSION_SPAN was 1) against it.
  *
  * Mirrors file-object.ts 1:1:
@@ -31,6 +32,7 @@
  *   mise exec -- quint run specs/file-object.qnt --main=bugNoGrace --invariant=ownedObjectsExist --max-samples 10000             # violated (bug instance)
  *   mise exec -- quint run specs/file-object.qnt --main=bugGraceIgnoresSessions --invariant=ownedObjectsExist --max-samples 100000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/file-object.qnt --main=bugGraceOfOneHour --invariant=ownedObjectsExist --max-samples 100000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/file-object.qnt --main=bugGraceOneTickShort --invariant=ownedObjectsExist --max-samples 100000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/file-object.qnt --main=correct --invariant=neverMultipart --max-samples 10000                   # violated by design (witness)
  *   mise exec -- quint run specs/file-object.qnt --main=correct --invariant=neverLongMultipartOwned --max-samples 10000 --max-steps 50 # violated by design (witness)
  *   mise exec -- quint run specs/file-object.qnt --main=correct --invariant=neverSwept --max-samples 10000 --max-steps 50         # violated by design (witness)
@@ -214,9 +216,14 @@ module fileObject {
   val neverLongMultipartOwned = not(longSession.exists(id => owned.get(id) and inR2.get(id) and clock - putAt.get(id) >= SWEEP_GRACE))
 }
 
-/** The longest session (SESSION_SPAN 4) and a grace past it plus the upload deadline (4 + 2 + 1, the code's 1-hour margin). */
+/** The longest session (SESSION_SPAN 4) and the code's grace: 4 + 2, the session span plus the upload deadline. */
 module correct {
-  import fileObject(SWEEP_GRACE = 7, SESSION_SPAN = 4).*
+  import fileObject(SWEEP_GRACE = 6, SESSION_SPAN = 4).*
+}
+
+/** One tick under SESSION_SPAN + UPLOAD_DEADLINE: a row that lands at the deadline finds its object swept. */
+module bugGraceOneTickShort {
+  import fileObject(SWEEP_GRACE = 5, SESSION_SPAN = 4).*
 }
 
 /** The old 1-hour grace (enough while SESSION_SPAN was 1) against the 12-hour session. */

@@ -5,6 +5,7 @@ import type {
   AttachmentExpiredError,
   AttachmentNotFoundError,
   AttachmentTooLargeError,
+  StorageQuotaExceededError,
   BodyTooLargeError,
   BoardExistsError,
   BoardNotFoundError,
@@ -277,7 +278,7 @@ export type AttachmentContent =
   | { readonly kind: 'unsatisfiable'; readonly attachment: Attachment };
 
 export interface AttachmentService {
-  upload(principal: Principal, input: UploadAttachmentInput): ResultAsync<Attachment, AttachmentTooLargeError | AttachmentDeniedError | WriteGuardError>;
+  upload(principal: Principal, input: UploadAttachmentInput): ResultAsync<Attachment, AttachmentTooLargeError | AttachmentDeniedError | StorageQuotaExceededError | WriteGuardError>;
   /** upload_attachment({ size }): an R2 multipart upload and one presigned URL per part. */
   issueUpload: PresignedUploads['issue'];
   /** complete_attachment_upload: complete, check the stored object, and only then make it attachable. */
