@@ -37,7 +37,7 @@ const PROMPT_LIMIT = 500;
 const COMMAND_LIMIT = 200;
 const LAST_LIMIT = 1500;
 const CAP_FACTOR = 4;
-const FILE_EDIT_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+export const FILE_EDIT_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'shell', 'exec_command']);
 const PATCH_PATH = /^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm;
 
@@ -127,12 +127,16 @@ const patchPaths = (toolInput: unknown): readonly string[] => {
   return [...new Set(paths.filter((path) => path !== ''))];
 };
 
+/** The file an edit tool's arguments name; undefined when they name none. */
+export const editedPathOf = (toolInput: unknown): string | undefined => nonEmpty(str(fieldOf(toolInput, 'file_path')) ?? str(fieldOf(toolInput, 'notebook_path')));
+
 const toEdits = (paths: readonly string[], name: string, place: Place): readonly SpoolEvent[] =>
   paths.length === 0 ? [{ kind: 'tool', name }] : paths.map((path): SpoolEvent => ({ kind: 'edit', path: displayPath(path, place) }));
 
-const toolEventsFor = (name: string, toolInput: unknown, place: Place): readonly SpoolEvent[] => {
+/** One tool call as spool events, from its name and its arguments: an edit, a command, or else the tool's name. */
+export const toolEventsFor = (name: string, toolInput: unknown, place: Place): readonly SpoolEvent[] => {
   if (FILE_EDIT_TOOLS.has(name)) {
-    const path = nonEmpty(str(fieldOf(toolInput, 'file_path')) ?? str(fieldOf(toolInput, 'notebook_path')));
+    const path = editedPathOf(toolInput);
     return toEdits(path === undefined ? [] : [path], name, place);
   }
   if (name === 'apply_patch') return toEdits(patchPaths(toolInput), name, place);
@@ -151,8 +155,14 @@ const textEventOf = (kind: 'prompt' | 'last', text: string): SpoolEvent | null =
 
 const textEvent = (kind: 'prompt' | 'last', text: string | undefined, limit: number, place: Place): SpoolEvent | null => textEventOf(kind, text === undefined ? '' : redactedHead(text, limit, place));
 
-export const toPromptEvent = (input: HookInput, place: Place): SpoolEvent | null => (input.hook_event_name === 'UserPromptSubmit' ? textEvent('prompt', input.prompt, PROMPT_LIMIT, place) : null);
+/** A prompt as the spool keeps it: home as ~, secrets redacted, at most 500 characters; null when blank. */
+export const promptEventOf = (text: string | undefined, place: Place): SpoolEvent | null => textEvent('prompt', text, PROMPT_LIMIT, place);
 
-export const toLastEvent = (input: HookInput, place: Place): SpoolEvent | null => (input.hook_event_name === 'Stop' ? textEvent('last', input.last_assistant_message, LAST_LIMIT, place) : null);
+/** The turn's last answer as the spool keeps it, at most 1500 characters; null when blank. */
+export const lastEventOf = (text: string | undefined, place: Place): SpoolEvent | null => textEvent('last', text, LAST_LIMIT, place);
+
+export const toPromptEvent = (input: HookInput, place: Place): SpoolEvent | null => (input.hook_event_name === 'UserPromptSubmit' ? promptEventOf(input.prompt, place) : null);
+
+export const toLastEvent = (input: HookInput, place: Place): SpoolEvent | null => (input.hook_event_name === 'Stop' ? lastEventOf(input.last_assistant_message, place) : null);
 
 export const sessionMetaOf = (input: HookInput, agent: Agent): SessionMeta => ({ sessionID: input.session_id, agent, model: nonEmpty(input.model) ?? null });

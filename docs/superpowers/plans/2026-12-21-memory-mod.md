@@ -151,6 +151,12 @@ Codex        .codex-plugin/plugin.json → hooks/codex.json           今のま�
    - Red: `prompt.submit` の text を prompt event にする。`isMeta` と `command` があるものは空
    - Red: `tool.call` の Edit・Write・MultiEdit・NotebookEdit を edit event に、Bash を command event にする（今の `toToolEvents` を共有する）
    - Red: `turn.complete` は `agentId` があれば何もしない。`answer` を last event に、`usage.model` を meta にする
+   - **やったこと（Mac、2026-12-21）**: `mod-events.ts`（純粋）。`events.ts` から `toolEventsFor`・`editedPathOf`・`FILE_EDIT_TOOLS`・`promptEventOf`・`lastEventOf` を出し、Node の hook と同じ切り詰め（500・200・1500 文字）・redact・`~` を共有する
+     - `promptEventsOf(e, place)`: `isMeta` か `command` があれば空。空白だけの prompt も空
+     - `toolCallEventsOf(e, place)`: `tool.call` の引数は `e` に平らに並ぶ（`e.file_path`・`e.command`）ので、`toolEventsFor(e.tool, e, place)` にそのまま渡す。Edit・Write・MultiEdit・NotebookEdit は edit、Bash は command、ほかの tool は名前だけの tool event（transcript から読んでいたときと同じ）。`await next(e)` の `isError` は見ない: transcript も失敗した tool_use をそのまま記録していた。subagent の tool call（`agentId` あり）も記録する（約束のとおり）
+     - mod には同期の realpath が無いので、`editPathOf(e)` で edit のパスを先に取り、タスク 9 が `$.fs.stat(path, { resolve: true }).realPath` を引いて `placeOf(root, home, { [path]: realPath })` に渡す。パスは `displayPath` が `/` で書く（Windows の大小は `within` が吸収する）
+     - `turnRecordOf(e, place)`: `agentId` があれば null（subagent のターンは main のターンの中で終わる）。`answer` を last event に、`usage?.model` を model に（interrupt や API error で usage が無ければ null）。meta 行（`{ sessionID: $.session.id(), agent: 'claude-code', model }`）を書くのはタスク 9
+     - **タスク 9 へ**: Node の Stop は checkout（branch・SHA）も git で読んで足していた。mod は `$.session.repo()` か `readCheckout` を Platform の上で呼ぶ（git が 1〜2 回増える）かを決める
 7. `summarize` を Platform の外に出し、`Summarizer = (material) => Promise<Result<string, RunError>>` にする
    - Codex 版: 今の `claude -p`（platform-node の run）
    - mod 版: `$.model.complete({ model: 'haiku', prompt: summaryPrompt(material) })`。`isAnswered: false` は failed にする
