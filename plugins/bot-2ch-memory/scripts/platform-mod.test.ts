@@ -211,6 +211,17 @@ describe('createModPlatform fs', () => {
     expect(textOf('/d/log')).toBe('a\nb\nc\n');
   });
 
+  // The spool claim renames the session file while a hook of the same process may be appending to it.
+  it('renames a file only once the appends already started on it are written, so no line is written back behind the rename', async () => {
+    const { host, calls, textOf } = fakeHost({ '/d/s': 'a\n' });
+    const { fs } = await createModPlatform(host);
+    const appended = fs.append('/d/s', 'b\n');
+    while (!calls.includes('read /d/s bytes')) await later();
+    await fs.rename('/d/s', '/d/f');
+    await appended;
+    expect([textOf('/d/s'), textOf('/d/f')]).toEqual([undefined, 'a\nb\n']);
+  });
+
   it('goes on appending to a path after an append there failed', async () => {
     const { host, textOf } = fakeHost();
     const failing: ModHost = { ...host, fs: { ...host.fs, write: async (path, text) => (text === 'bad' ? Promise.reject(hooksError('write', path, 'EACCES')) : host.fs.write(path, text)) } };

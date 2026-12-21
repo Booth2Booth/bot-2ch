@@ -186,7 +186,7 @@ async function readTextOrEmpty(host: ModHost, path: string): Promise<string> {
 }
 
 // The earlier append already rejected to its own caller; the next one goes on regardless.
-const settle = async (previous: Promise<void> | undefined): Promise<void> => {
+const settle = async (previous: Promise<unknown> | undefined): Promise<void> => {
   try {
     await previous;
   } catch {
@@ -194,25 +194,36 @@ const settle = async (previous: Promise<void> | undefined): Promise<void> => {
   }
 };
 
-/** $.fs has no append: each one is a read → write, and those to one path wait for each other. */
-// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
-function modAppend(host: ModHost, privateDir: PrivateDirs): PlatformFS['append'] {
-  let tails: ReadonlyMap<string, Promise<void>> = new Map();
-  const appendAfter = async (previous: Promise<void> | undefined, path: string, text: string, options: FileOptions | undefined): Promise<void> => {
-    await settle(previous);
-    if (isPrivateFile(options)) await ensurePrivateDir(privateDir, path);
-    const before = await readTextOrEmpty(host, path);
-    await mapped(async () => host.fs.write(path, before + text));
-  };
-  return async (path, data, options) => {
-    const next = appendAfter(tails.get(path), path, textOf(data), options);
+/** Runs work on a path after the work already queued there, whether that failed or not. */
+type Serial = <T>(path: string, work: () => Promise<T>) => Promise<T>;
+
+const createSerial = (): Serial => {
+  let tails: ReadonlyMap<string, Promise<unknown>> = new Map();
+  return async (path, work) => {
+    const previous = tails.get(path);
+    const next = (async () => {
+      await settle(previous);
+      return work();
+    })();
     tails = new Map([...tails, [path, next]]);
     return next;
   };
+};
+
+/** $.fs has no append: each one is a read → write, and those to one path wait for each other. */
+// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
+function modAppend(host: ModHost, privateDir: PrivateDirs, serial: Serial): PlatformFS['append'] {
+  return async (path, data, options) =>
+    serial(path, async () => {
+      if (isPrivateFile(options)) await ensurePrivateDir(privateDir, path);
+      const before = await readTextOrEmpty(host, path);
+      await mapped(async () => host.fs.write(path, before + textOf(data)));
+    });
 }
 
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
 function modFS(host: ModHost, privateDir: PrivateDirs): PlatformFS {
+  const serial = createSerial();
   const write = async (path: string, data: string | Uint8Array, options?: FileOptions): Promise<void> => {
     if (isPrivateFile(options)) await ensurePrivateDir(privateDir, path);
     await mapped(async () => host.fs.write(path, textOf(data)));
@@ -225,8 +236,9 @@ function modFS(host: ModHost, privateDir: PrivateDirs): PlatformFS {
   return {
     read: async (path) => readBytes(host, path),
     write,
-    append: modAppend(host, privateDir),
-    rename: async (from, to) => mapped(async () => host.fs.rename(from, to)),
+    append: modAppend(host, privateDir, serial),
+    // An append under way would otherwise write the old lines back to the name the claim just took them from.
+    rename: async (from, to) => serial(from, async () => mapped(async () => host.fs.rename(from, to))),
     remove: async (path) => mapped(async () => host.fs.remove(path)),
     removeTree: notSupported,
     list: async (dir) => (await mapped(async () => host.fs.list(dir))).map((entry) => entry.name),
