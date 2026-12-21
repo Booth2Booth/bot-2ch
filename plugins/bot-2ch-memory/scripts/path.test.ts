@@ -78,9 +78,13 @@ describe('within', () => {
     ['/repo', '/repo//src/./a.ts', 'src/a.ts'],
     ['/repo', '/repo/x/../src/a.ts', 'src/a.ts'],
     ['/repo', '/repo/..notes.md', '..notes.md'],
+    ['/repo', '/../repo/a.ts', 'a.ts'],
     ['C:\\Users\\u\\repo', 'C:\\Users\\u\\repo\\src\\wired.ts', 'src/wired.ts'],
     ['C:\\Users\\u\\repo', 'c:/Users/u/repo/src/wired.ts', 'src/wired.ts'],
     ['C:/Users/u/repo', 'C:\\Users\\u\\repo\\src\\wired.ts', 'src/wired.ts'],
+    // git reports the on-disk spelling; a path the model wrote may differ in case anywhere on a Windows drive.
+    ['C:/Users/napo/ghq/Repo', 'c:\\users\\napo\\GHQ\\repo\\src\\Path.ts', 'src/Path.ts'],
+    ['C:\\Repo', 'C:\\repo\\a.ts', 'a.ts'],
   ])('%s holds %s as %s', (base, path, rel) => {
     expect(within(base, path)).toBe(rel);
   });
@@ -91,7 +95,8 @@ describe('within', () => {
     ['the parent', '/repo', '/'],
     ['a path that climbs out', '/repo', '/repo/../etc/hosts'],
     ['another drive', 'C:\\repo', 'D:\\repo\\a.ts'],
-    ['a different case below the drive', 'C:\\Repo', 'C:\\repo\\a.ts'],
+    ['a different case on a POSIX path', '/Repo', '/repo/a.ts'],
+    ['a different case under a POSIX folder named like a drive', '/C:/Repo', '/C:/repo/a.ts'],
     ['a relative path', '/repo', 'src/a.ts'],
     ['a relative path that starts with the base name', '/repo', 'repo/a.ts'],
     ['a relative base', 'repo', '/repo/a.ts'],

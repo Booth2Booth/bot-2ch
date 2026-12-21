@@ -333,7 +333,7 @@ describe('createModPlatform private files', () => {
     expect(calls.filter((call) => call.startsWith('run'))).toEqual([]);
   });
 
-  // POSIX modes do not apply on Windows: the profile directory's ACL keeps the files the user's.
+  // On Windows POSIX modes have no effect and files inherit the parent's ACL, the same as the Node version.
   it('runs no chmod under a Windows path', async () => {
     const { host, textOf, calls } = fakeHost();
     const { fs } = await createModPlatform(host);

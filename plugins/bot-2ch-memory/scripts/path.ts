@@ -3,7 +3,7 @@ const SEPARATOR = /[\\/]/;
 const TRAILING = /[\\/]+$/;
 const LEADING = /^[\\/]+/;
 const ABSOLUTE = /^(?:[\\/]|[A-Za-z]:[\\/])/;
-const DRIVE = /^[A-Za-z]:$/;
+const ON_DRIVE = /^[A-Za-z]:[\\/]/;
 
 export const joinPath = (first: string, ...rest: readonly string[]): string => rest.reduce((joined, part) => `${joined.replace(TRAILING, '')}/${part.replace(LEADING, '')}`, first);
 
@@ -30,14 +30,15 @@ const step = (segments: readonly string[], segment: string): readonly string[] =
 /** An absolute path as its segments, with `.` and `..` folded. */
 const segmentsOf = (path: string): readonly string[] => path.split(SEPARATOR).reduce(step, []);
 
-// Windows drive letters are case-insensitive (C: and c: are one drive); every other segment is compared as written.
-const sameSegment = (outer: string, inner: string | undefined, i: number): boolean => (i === 0 && DRIVE.test(outer) ? outer.toUpperCase() === inner?.toUpperCase() : outer === inner);
+// A path on a Windows drive is case-insensitive throughout (git and the model may spell it differently); a POSIX path is compared as written.
+const sameSegment = (onDrive: boolean, outer: string, inner: string | undefined): boolean => (onDrive ? outer.toUpperCase() === inner?.toUpperCase() : outer === inner);
 
 /** The path below base, written with `/`, when it lies strictly inside it; null otherwise. Both must be absolute. */
 export const within = (base: string, path: string): string | null => {
   if (!isAbsolutePath(base) || !isAbsolutePath(path)) return null;
   const outer = segmentsOf(base);
   const inner = segmentsOf(path);
-  const inside = inner.length > outer.length && outer.every((segment, i) => sameSegment(segment, inner[i], i));
+  const onDrive = ON_DRIVE.test(base);
+  const inside = inner.length > outer.length && outer.every((segment, i) => sameSegment(onDrive, segment, inner[i]));
   return inside ? inner.slice(outer.length).join('/') : null;
 };

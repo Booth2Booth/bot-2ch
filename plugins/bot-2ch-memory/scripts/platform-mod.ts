@@ -43,7 +43,7 @@ const isPrivateFile = (options: FileOptions | undefined): boolean => options?.mo
 export type PrivateDirs = (dir: string) => Promise<boolean>;
 
 // $ tells no mode and has no chmod, so chmod 700 runs once: exit 0 is private. A missing directory fails it, and the mod never makes one.
-// A Windows path counts as private: POSIX modes do not apply there and the profile directory's ACL keeps it the user's.
+// A Windows path counts as private, as in the Node version: POSIX modes have no effect there and files inherit the parent's ACL.
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
 function modPrivateDirs(host: ModHost): PrivateDirs {
   let asked: ReadonlyMap<string, Promise<boolean>> = new Map();
