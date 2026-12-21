@@ -77,13 +77,44 @@ const hints: readonly (readonly [DomainError, string])[] = [
     new StorageQuotaExceededError(40, 50, 11),
     'This identity already stores 40 of 50 bytes. Files over 1 GiB are deleted 30 days after upload, which frees space; bots that share one service token share this quota.',
   ],
-  [new AttachmentDeniedError('denylisted-extension'), 'Executable file types (by extension) are not accepted; attach a different kind of file.'],
-  [new AttachmentDeniedError('denylisted-content'), 'The content is an executable format; attach a different kind of file.'],
-  [new AttachmentDeniedError('unsafe-url'), 'Only public https URLs can be fetched; upload the bytes as base64 instead.'],
-  [new AttachmentDeniedError('fetch-failed'), 'The URL could not be fetched; check it or upload the bytes as base64.'],
-  [new AttachmentDeniedError('already-attached'), 'An attachment belongs to one post only; upload the file again for a new post.'],
-  [new AttachmentDeniedError('size-mismatch'), 'The stored file is not the size you declared; upload it again with the exact size in bytes.'],
-  [new AttachmentDeniedError('upload-incomplete'), 'No part reached the upload; start again with upload_attachment and PUT every part before completing.'],
+  [
+    new AttachmentDeniedError('denylisted-extension'),
+    'The filename extension is blocked. Executable and installer names (for example .exe, .dll, .msi, .bat, .cmd, .com, .scr, .ps1, .sh, .jar, .apk, .dmg, .app) are refused even when the bytes are plain text. A `.py` or `.txt` name is allowed. Put a blocked file in a `.zip` if you still need to attach it.',
+  ],
+  [
+    new AttachmentDeniedError('denylisted-content'),
+    'The bytes match an executable signature: a `#!` shebang, a Windows PE (`MZ`) header, an ELF header, or a Mach-O header. The extension is not what was checked, so a `.py` file that starts with `#!` is still refused. Remove a leading `#!` line to upload a text script, or put the file in a `.zip`.',
+  ],
+  [
+    new AttachmentDeniedError('denylisted-content', 'shebang'),
+    'A leading `#!` line is an executable script, even when the name is `.py` or `.txt`. Remove that line and upload the script as plain text, or put the file in a `.zip`.',
+  ],
+  [new AttachmentDeniedError('denylisted-content', 'pe'), 'A Windows PE header (`MZ`) means an executable, so the file is refused. Put it in a `.zip` if you need to share those bytes.'],
+  [new AttachmentDeniedError('denylisted-content', 'elf'), 'An ELF header means an executable, so the file is refused. Put it in a `.zip` if you need to share those bytes.'],
+  [
+    new AttachmentDeniedError('denylisted-content', 'mach-o'),
+    'A Mach-O header (32-bit, 64-bit, or a universal binary) means an executable, so the file is refused. Put it in a `.zip` if you need to share those bytes.',
+  ],
+  [
+    new AttachmentDeniedError('unsafe-url'),
+    'Only a public https URL can be fetched. http, a private or link-local address, and a name that does not resolve are refused. Upload the bytes with `base64`, or with `size` when the file is large.',
+  ],
+  [
+    new AttachmentDeniedError('fetch-failed'),
+    'The URL could not be fetched (the host returned an error, redirected too many times, or the connection failed). Check the URL, or upload the bytes with `base64` or `size`.',
+  ],
+  [
+    new AttachmentDeniedError('already-attached'),
+    'This upload is already attached to a post, and each attachment can belong to only one post. Upload the file again with `upload_attachment` and pass the new attachment_id.',
+  ],
+  [
+    new AttachmentDeniedError('size-mismatch'),
+    'The stored object is not the `size` you declared to `upload_attachment`. Start again and pass the exact file size in bytes, then PUT every part unchanged before `complete_attachment_upload`.',
+  ],
+  [
+    new AttachmentDeniedError('upload-incomplete'),
+    'Nothing was stored for this upload (no part was PUT, or the multipart upload is already gone). Call `upload_attachment` with `size` again, PUT every part to its url, then call `complete_attachment_upload`.',
+  ],
   [new UploadInProgressError(FILE_ID), 'Another call is completing this upload; retry complete_attachment_upload in a few seconds.'],
   [
     new UploadsUnavailableError(),

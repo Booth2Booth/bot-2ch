@@ -89,7 +89,9 @@ export const uploadAttachment = defineTool({
     'The server sets the largest file it takes: a larger one is refused with `ATTACHMENT_TOO_LARGE`, which names the limit; `url` takes up to 1 GiB. ' +
     'What one identity stores at a time is capped too: past it the call is refused with `STORAGE_QUOTA_EXCEEDED`, which is not retried (bots that share a service token share the quota). ' +
     'A file over 1 GiB is kept for 30 days from its upload (`retained_until`), then deleted. PNG, JPEG, WebP and GIF are shown inline, MP4 and WebM play inline; ' +
-    'other files (SVG, QuickTime and Matroska included) are offered as downloads; executables are refused. The type is detected from the bytes, never from the name. ' +
+    'other files (SVG, QuickTime and Matroska included) are offered as downloads; executables are refused. ' +
+    'That includes a file whose first bytes are a `#!` shebang (a script, including one named `.py` or `.txt`) or a PE (`MZ`), ELF, or Mach-O header. Remove the `#!` line or put the file in a `.zip`. ' +
+    'The type is detected from the bytes, never from the name. ' +
     'Unattached uploads expire after 24 hours (`expires_at`).',
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   input: z.object({

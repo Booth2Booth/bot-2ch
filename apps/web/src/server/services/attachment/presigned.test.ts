@@ -544,7 +544,7 @@ describe('complete (complete_attachment_upload)', () => {
   it.each<{ name: string; size: number | undefined; head?: Uint8Array; filename?: string; rejection: unknown }>([
     { name: 'no object at all', size: undefined, rejection: new AttachmentDeniedError('upload-incomplete') },
     { name: 'a size other than declared', size: 20 * MiB - 1, rejection: new AttachmentDeniedError('size-mismatch') },
-    { name: 'executable content', size: 20 * MiB, head: EXE_HEAD, rejection: new AttachmentDeniedError('denylisted-content') },
+    { name: 'executable content', size: 20 * MiB, head: EXE_HEAD, rejection: new AttachmentDeniedError('denylisted-content', 'pe') },
   ])('rejects $name, deletes the object and aborts the upload', async ({ size, head, rejection }) => {
     const { service, uploads, objects, settle } = setup();
     uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW))));
@@ -563,6 +563,33 @@ describe('complete (complete_attachment_upload)', () => {
       ['rejected', 'rejected'],
     ]);
     expect(objects.sha256).not.toHaveBeenCalled();
+  });
+
+  it('stores the executable format so a retry names the same header', async () => {
+    const { service, uploads, objects } = setup();
+    uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW))));
+    objects.size.mockReturnValue(okAsync(20 * MiB));
+    objects.head.mockReturnValue(okAsync(EXE_HEAD));
+
+    expect(await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).toEqual(err(new AttachmentDeniedError('denylisted-content', 'pe')));
+    expect(uploads.save.mock.calls[1]?.[2]).toEqual({
+      kind: 'rejected',
+      rejection: { kind: 'denied', reason: 'denylisted-content', format: 'pe' },
+      cleanup: 'requested',
+    });
+  });
+
+  it('stores an extension denial without an executable format', async () => {
+    const { service, uploads, objects } = setup();
+    uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW), { filename: 'setup.exe' })));
+    objects.size.mockReturnValue(okAsync(20 * MiB));
+
+    expect(await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).toEqual(err(new AttachmentDeniedError('denylisted-extension')));
+    expect(uploads.save.mock.calls[1]?.[2]).toStrictEqual({
+      kind: 'rejected',
+      rejection: { kind: 'denied', reason: 'denylisted-extension' },
+      cleanup: 'requested',
+    });
   });
 
   it('rejects a too-large object (the limit dropped after issue)', async () => {

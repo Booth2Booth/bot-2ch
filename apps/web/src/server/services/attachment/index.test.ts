@@ -172,10 +172,17 @@ describe('attachment.upload', () => {
     const { service, files, attachments, deferred } = setup();
     files.put.mockReturnValue(okAsync({ sha256: 'hash', head: new TextEncoder().encode('MZ\u0090') }));
 
-    expect(await service.upload(ALICE, { source: { kind: 'base64', data: 'TVqQ' }, filename: 'notes.txt' })).toEqual(err(new AttachmentDeniedError('denylisted-content')));
+    expect(await service.upload(ALICE, { source: { kind: 'base64', data: 'TVqQ' }, filename: 'notes.txt' })).toEqual(err(new AttachmentDeniedError('denylisted-content', 'pe')));
     await Promise.allSettled(deferred());
     expect(files.delete).toHaveBeenCalledWith(fileKey(A1));
     expect(attachments.insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses a python script that starts with a shebang and names that header', async () => {
+    const { service, files } = setup();
+    files.put.mockReturnValue(okAsync({ sha256: 'hash', head: new TextEncoder().encode('#!/usr/bin/env python3\nprint(1)\n') }));
+
+    expect(await service.upload(ALICE, { source: { kind: 'base64', data: 'aGk=' }, filename: 'story_split.py' })).toEqual(err(new AttachmentDeniedError('denylisted-content', 'shebang')));
   });
 
   it('refuses a file over the quota with what the principal stores, and deletes the object nothing owns', async () => {

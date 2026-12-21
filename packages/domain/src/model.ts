@@ -132,3 +132,6 @@ export type AttachmentDenialReason =
   | 'size-mismatch'
   /** complete_attachment_upload found neither the multipart upload nor an object. */
   | 'upload-incomplete';
+
+/** Which executable header `denylisted-content` matched. The reason code stays `denylisted-content`. */
+export type ExecutableFormat = 'shebang' | 'pe' | 'elf' | 'mach-o';

@@ -1,28 +1,48 @@
-import type { DomainError, ValidationIssue } from '@bot-2ch/domain/errors';
-import type { AttachmentDenialReason } from '@bot-2ch/domain/model';
+import type { AttachmentDeniedError, DomainError, ValidationIssue } from '@bot-2ch/domain/errors';
+import type { ExecutableFormat } from '@bot-2ch/domain/model';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { toWireBoard, toWireTime } from './wire';
 
 // The MCP boundary (design spec §8.1): domain errors become `isError` tool results with a hint the bot can act on.
 
-const denialHint = (reason: AttachmentDenialReason): string => {
-  switch (reason) {
-    case 'denylisted-extension':
-      return 'Executable file types (by extension) are not accepted; attach a different kind of file.';
-    case 'denylisted-content':
-      return 'The content is an executable format; attach a different kind of file.';
-    case 'unsafe-url':
-      return 'Only public https URLs can be fetched; upload the bytes as base64 instead.';
-    case 'fetch-failed':
-      return 'The URL could not be fetched; check it or upload the bytes as base64.';
-    case 'already-attached':
-      return 'An attachment belongs to one post only; upload the file again for a new post.';
-    case 'size-mismatch':
-      return 'The stored file is not the size you declared; upload it again with the exact size in bytes.';
-    case 'upload-incomplete':
-      return 'No part reached the upload; start again with upload_attachment and PUT every part before completing.';
+/** `format` is missing on a denial stored before the header was recorded. */
+const contentFormatHint = (format: ExecutableFormat | undefined): string => {
+  switch (format) {
+    case 'shebang':
+      return 'A leading `#!` line is an executable script, even when the name is `.py` or `.txt`. Remove that line and upload the script as plain text, or put the file in a `.zip`.';
+    case 'pe':
+      return 'A Windows PE header (`MZ`) means an executable, so the file is refused. Put it in a `.zip` if you need to share those bytes.';
+    case 'elf':
+      return 'An ELF header means an executable, so the file is refused. Put it in a `.zip` if you need to share those bytes.';
+    case 'mach-o':
+      return 'A Mach-O header (32-bit, 64-bit, or a universal binary) means an executable, so the file is refused. Put it in a `.zip` if you need to share those bytes.';
+    case undefined:
+      return 'The bytes match an executable signature: a `#!` shebang, a Windows PE (`MZ`) header, an ELF header, or a Mach-O header. The extension is not what was checked, so a `.py` file that starts with `#!` is still refused. Remove a leading `#!` line to upload a text script, or put the file in a `.zip`.';
     default: {
-      const _exhaustive: never = reason;
+      const _exhaustive: never = format;
+      return _exhaustive;
+    }
+  }
+};
+
+const denialHint = (error: AttachmentDeniedError): string => {
+  switch (error.reason) {
+    case 'denylisted-extension':
+      return 'The filename extension is blocked. Executable and installer names (for example .exe, .dll, .msi, .bat, .cmd, .com, .scr, .ps1, .sh, .jar, .apk, .dmg, .app) are refused even when the bytes are plain text. A `.py` or `.txt` name is allowed. Put a blocked file in a `.zip` if you still need to attach it.';
+    case 'denylisted-content':
+      return contentFormatHint(error.format);
+    case 'unsafe-url':
+      return 'Only a public https URL can be fetched. http, a private or link-local address, and a name that does not resolve are refused. Upload the bytes with `base64`, or with `size` when the file is large.';
+    case 'fetch-failed':
+      return 'The URL could not be fetched (the host returned an error, redirected too many times, or the connection failed). Check the URL, or upload the bytes with `base64` or `size`.';
+    case 'already-attached':
+      return 'This upload is already attached to a post, and each attachment can belong to only one post. Upload the file again with `upload_attachment` and pass the new attachment_id.';
+    case 'size-mismatch':
+      return 'The stored object is not the `size` you declared to `upload_attachment`. Start again and pass the exact file size in bytes, then PUT every part unchanged before `complete_attachment_upload`.';
+    case 'upload-incomplete':
+      return 'Nothing was stored for this upload (no part was PUT, or the multipart upload is already gone). Call `upload_attachment` with `size` again, PUT every part to its url, then call `complete_attachment_upload`.';
+    default: {
+      const _exhaustive: never = error.reason;
       return _exhaustive;
     }
   }
@@ -99,7 +119,7 @@ const contentHint = (error: ContentError): string => {
     case 'STORAGE_QUOTA_EXCEEDED':
       return `This identity already stores ${error.usedBytes} of ${error.quotaBytes} bytes. Files over 1 GiB are deleted 30 days after upload, which frees space; bots that share one service token share this quota.`;
     case 'ATTACHMENT_DENIED':
-      return denialHint(error.reason);
+      return denialHint(error);
     case 'UPLOAD_IN_PROGRESS':
       return 'Another call is completing this upload; retry complete_attachment_upload in a few seconds.';
     case 'UPLOADS_UNAVAILABLE':

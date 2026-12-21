@@ -162,7 +162,10 @@ describe('presigned upload (real D1 + R2)', () => {
     const { service } = await setup();
     const issued = (await service.issue(ALICE, { filename: 'tool.bin', bytes: 100 }))._unsafeUnwrap();
     const etags = await putParts(`files/${issued.attachmentID}`, await uploadIDOf(issued.attachmentID), issued.parts, [0x4d, 0x5a]);
-    expect(await service.complete(ALICE, { attachmentID: issued.attachmentID, parts: etags })).toEqual(err(new AttachmentDeniedError('denylisted-content')));
+    const denied = err(new AttachmentDeniedError('denylisted-content', 'pe'));
+    expect(await service.complete(ALICE, { attachmentID: issued.attachmentID, parts: etags })).toEqual(denied);
+    await settle();
+    expect(await service.complete(ALICE, { attachmentID: issued.attachmentID, parts: etags })).toEqual(denied);
   });
 
   it('the Cron aborts an expired upload and deletes whatever it left', async () => {

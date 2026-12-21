@@ -44,6 +44,8 @@ const rejectionSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('denied'),
     reason: z.enum(['denylisted-extension', 'denylisted-content', 'unsafe-url', 'fetch-failed', 'already-attached', 'size-mismatch', 'upload-incomplete']),
+    // Only denylisted-content sets this, so a retry names the same header. Older rows omit it.
+    format: z.enum(['shebang', 'pe', 'elf', 'mach-o']).optional(),
   }),
 ]);
 

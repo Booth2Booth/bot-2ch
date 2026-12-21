@@ -148,6 +148,8 @@ describe('settledAnswer (a call that could not claim)', () => {
 
   it('rejectionError names the reason', () => {
     expect(rejectionError({ kind: 'denied', reason: 'size-mismatch' }, 20)).toEqual(new AttachmentDeniedError('size-mismatch'));
+    expect(rejectionError({ kind: 'denied', reason: 'denylisted-content', format: 'shebang' }, 20)).toEqual(new AttachmentDeniedError('denylisted-content', 'shebang'));
+    expect(rejectionError({ kind: 'denied', reason: 'denylisted-content', format: 'shebang' }, 20).message).toBe('attachment denied: denylisted-content: the file starts with a #! shebang');
   });
 
   it('rejectionError of overQuota asks for the declared size', () => {
