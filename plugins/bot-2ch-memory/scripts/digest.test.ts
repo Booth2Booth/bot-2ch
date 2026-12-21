@@ -186,6 +186,23 @@ describe('renderDigest: the checkout in the footer', () => {
     expect(footerOf([prompt('x'), checkout('main', 'aaaaaaa'), prompt('y'), checkout('feat/b', 'bbbbbbb'), prompt('z'), checkout('main', 'aaaaaaa')])).toBe(FOOTER);
   });
 
+  it('leaves the checkout out when one turn of the batch recorded none', () => {
+    expect(footerOf([prompt('x'), last('a'), prompt('y'), checkout('feat/b', 'bbbbbbb')])).toBe(FOOTER);
+    expect(footerOf([prompt('x'), checkout('feat/b', 'bbbbbbb'), last('a'), prompt('y')])).toBe(FOOTER);
+  });
+
+  it('leaves the checkout out when a turn without a prompt precedes the first one', () => {
+    expect(footerOf([last('a'), prompt('y'), checkout('main', 'aaaaaaa')])).toBe(FOOTER);
+  });
+
+  it('leaves the checkout out when one turn recorded two checkouts', () => {
+    expect(footerOf([prompt('x'), checkout('main', 'aaaaaaa'), checkout('feat/b', 'bbbbbbb')])).toBe(FOOTER);
+  });
+
+  it('leaves the checkout out when the only turn recorded none', () => {
+    expect(footerOf([prompt('x'), last('a')])).toBe(FOOTER);
+  });
+
   it('keeps the footer as it was when no turn of the batch has a checkout', () => {
     expect(footerOf([prompt('x')])).toBe(FOOTER);
   });
