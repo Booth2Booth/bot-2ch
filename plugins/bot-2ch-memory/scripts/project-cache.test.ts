@@ -20,6 +20,9 @@ afterEach(() => {
 
 const reader = (result: Awaited<ReturnType<ReadProject>> = ok(PROJECT)) => vi.fn<ReadProject>(async () => result);
 
+// Windows has no POSIX modes.
+const isPOSIX = process.platform !== 'win32';
+
 describe('readProjectCached', () => {
   it('reads git the first time and keeps the answer', async () => {
     const read = reader();
@@ -112,7 +115,7 @@ describe('readProjectCached', () => {
     expect(statSync(join(dirs.data, 'projects.json')).mode & 0o777).toBe(0o600);
   });
 
-  it('creates a missing data directory readable by its owner only', async () => {
+  it.runIf(isPOSIX)('creates a missing data directory readable by its owner only', async () => {
     const dataDir = join(dirs.data, 'fresh');
     await readProjectCached(nodeFS, dataDir, '/repo/a', PROJECT_CACHE_MS, () => 1000, reader());
     expect(statSync(dataDir).mode & 0o777).toBe(0o700);

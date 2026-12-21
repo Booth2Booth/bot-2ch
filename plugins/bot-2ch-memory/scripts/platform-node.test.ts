@@ -154,7 +154,8 @@ describe('createNodeProcess', () => {
     expect(await run([node, '-e', 'process.stdout.write(process.cwd())'], { cwd: dir, timeoutMS: 5000 })).toEqual(ok({ exitCode: 0, stdout: realpathSync(dir) }));
   });
 
-  it('gives the child exactly the env it is passed', async () => {
+  // Windows adds variables of its own to every child's environment.
+  it.runIf(isPOSIX)('gives the child exactly the env it is passed', async () => {
     const { run } = createNodeProcess();
     const script = 'process.stdout.write(`${process.env.BOT2CH_MEMORY_DISABLED}:${process.env.PATH === undefined ? "no" : "yes"}`)';
     expect(await run([node, '-e', script], { cwd: dir, timeoutMS: 5000, env: { BOT2CH_MEMORY_DISABLED: '1' } })).toEqual(ok({ exitCode: 0, stdout: '1:no' }));
@@ -179,7 +180,8 @@ describe('createNodeProcess', () => {
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
-  it('fails a command that dies of a signal', async () => {
+  // Windows has no signals: process.kill there ends the child with an exit code.
+  it.runIf(isPOSIX)('fails a command that dies of a signal', async () => {
     const { run } = createNodeProcess();
     expect(await run([node, '-e', 'process.kill(process.pid, "SIGKILL")'], { cwd: dir, timeoutMS: 5000 })).toMatchObject({ ok: false, error: { kind: 'failed' } });
   });

@@ -1807,6 +1807,10 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/index.ts:55:14 { const _exhaustive: never = source; return _exhaustive; } -> {}"
   },
+  "yauadepv7b": {
+    "reason": "equivalent: post() already answers every 3xx as portalDenied (isPortalDenied), so the initialized ack never reaches isSuccess with status 300",
+    "where": "plugins/bot-2ch-memory/scripts/portal-session.ts:80:79 response.status < 300 -> response.status <= 300"
+  },
   "ydqhkrdjlf": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/follow.ts:425:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"

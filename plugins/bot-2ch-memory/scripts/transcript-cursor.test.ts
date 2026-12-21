@@ -25,6 +25,9 @@ afterEach(() => {
   rmSync(join(dirs.transcript, '..'), { recursive: true, force: true });
 });
 
+// Windows has no POSIX modes.
+const isPOSIX = process.platform !== 'win32';
+
 describe('takeTurnTools', () => {
   it('reads the tool calls written since the turn started', async () => {
     writeFileSync(dirs.transcript, toolUse('earlier turn'));
@@ -148,7 +151,7 @@ describe('takeTurnTools', () => {
     expect(readdirSync(join(dirs.data, 'transcripts'))).toEqual([expect.stringMatching(/^[0-9a-f]{16}\.json$/)]);
   });
 
-  it('creates the cursor directory readable by its owner only', async () => {
+  it.runIf(isPOSIX)('creates the cursor directory readable by its owner only', async () => {
     writeFileSync(dirs.transcript, toolUse('ls'));
     await markTurnStart(nodeFS, dirs.data, 's1', dirs.transcript);
     expect(statSync(join(dirs.data, 'transcripts')).mode & 0o777).toBe(0o700);

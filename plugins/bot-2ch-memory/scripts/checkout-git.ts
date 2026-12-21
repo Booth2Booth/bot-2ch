@@ -12,7 +12,8 @@ const BRANCH_ARGS = ['branch', '--show-current'];
 const HEADS_ARGS = ['for-each-ref', '--format=%(HEAD)%(refname:short)', 'refs/heads'];
 
 const shaOf = (outcome: GitOutcome): string | null => {
-  const sha = outcome.ok && outcome.value.exitCode === 0 ? outcome.value.stdout.trim() : '';
+  if (!outcome.ok || outcome.value.exitCode !== 0) return null;
+  const sha = outcome.value.stdout.trim();
   return isSHA(sha) ? sha : null;
 };
 
