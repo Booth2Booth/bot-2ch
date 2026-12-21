@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { PostNo } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { RouterProvider } from 'react-aria-components';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { THREAD_ID, visiblePost } from '../../../server/domain.fixture';
@@ -118,6 +118,15 @@ describe('ReplyAnchor', () => {
 });
 
 describe('ReplyAnchor preview', () => {
+  // The preview is already a popover; the post's link is in its menu in the list.
+  it('has no post menu in the preview', async () => {
+    renderAnchor();
+    fireEvent.click(screen.getByRole('button', { name: '>>5' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Go to post 5')).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: /の操作$/ })).toBeNull();
+  });
+
   // Each press renders the target again, outside the page budget: a preview gets one block's worth.
   it('highlights at most MAX_PREVIEW_CHARS of the previewed post', async () => {
     const block = `\`\`\`ts\n${`${'x'.repeat(99)}\n`.repeat(MAX_PREVIEW_CHARS / 100 - 1)}\`\`\``;

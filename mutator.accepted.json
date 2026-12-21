@@ -1,4 +1,8 @@
 {
+  "1053lv2dxrq": {
+    "reason": "equivalent: a body that is not JSON becomes undefined instead of null; field() reads both as having no fields, so readPushMode answers unexpected either way",
+    "where": "scripts/lib/push-mode.ts:14:11 { return null; } -> {}"
+  },
   "105i3246yqz": {
     "reason": "equivalent: snapOutOfFence only branches on side === 'before', so any other string means 'after'; the 'after' end is pinned by the fence-boundary tests in index.test.ts",
     "where": "apps/web/src/server/services/post/index.ts:110:111 'after' -> ''"
@@ -1262,6 +1266,10 @@
   "9ldftzjtpt": {
     "reason": "equivalent: the extractable flag of a WebCrypto key used only inside one function (HMAC, ECDH peer, AES-GCM, ES256 signing, ephemeral ECDH) never changes any output; the one key that leaves its function (importServerKeyPair) is pinned non-extractable by a test",
     "where": "apps/web/src/server/services/push/encrypt.ts:53:109 false -> true"
+  },
+  "9sh8mr7u21": {
+    "reason": "never-default: LinkOutcome is built only by shareLink / copyLink in share.ts, never from public input; the type checker proves every case is handled; unreachable",
+    "where": "apps/web/src/features/thread/share.ts:78:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
   },
   "ae5bqfn5o2": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
