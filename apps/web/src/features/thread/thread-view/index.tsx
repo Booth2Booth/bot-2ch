@@ -27,9 +27,11 @@ import {
 } from '../cache';
 import { type FollowEffect, type FollowEvent, type FollowGap, type FollowState, fx, initialFollow, readerInputOf, seenNoOf, transition, unreadCount } from '../follow';
 import * as paging from '../paging';
+import { LinkNoticeProvider } from '../link-notice';
 import { PostItem } from '../post-item';
 import { ReadingProgress } from '../reading-progress';
 import { ReplyAnchor } from '../reply-anchor';
+import { ShareButton } from '../share-button';
 import { ThreadProvider } from '../thread-context';
 import { type Place, createPlace } from './place';
 import { LatestIcon } from '../../../components/icon';
@@ -441,6 +443,33 @@ const GapMarker = ({ index, gap, state, onRead, onApproach }: GapMarkerProps) =>
   );
 };
 
+type ThreadHeaderProps = {
+  readonly thread: Thread | undefined;
+  readonly awaitingLatest: boolean;
+  readonly paging: paging.PagingState;
+  readonly onLatest: () => void;
+};
+
+/** The title with Latest and 共有, the thread's state, and a failed read of Latest or a jump. */
+const ThreadHeader = ({ thread, awaitingLatest, paging: pagingState, onLatest }: ThreadHeaderProps) => (
+  <header className={styles.header}>
+    <div className={styles.headerRow}>
+      <h1 className={styles.title} id="thread-title">
+        {thread?.title ?? ''}
+      </h1>
+      {/* First in the tab order at the top of the thread; drawn in the bottom corner, where a thumb reaches. */}
+      <Button className={styles.latest} onPress={onLatest} isPending={awaitingLatest} aria-label="Latest" lang="en">
+        <LatestIcon />
+      </Button>
+      <ShareButton title={thread?.title ?? ''} />
+    </div>
+    {thread === undefined ? null : <ThreadNotice thread={thread} />}
+    <output className={styles.headerStatus} lang="en">
+      {headerFailure(paging.failedRequest(pagingState))}
+    </output>
+  </header>
+);
+
 /** A thread (design spec §9): oldest post first from >>1, gaps read on request or while scrolling down, new posts followed at the end or counted. */
 export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
   const client = useApiClient();
@@ -460,39 +489,27 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
 
   return (
     <ThreadProvider threadID={threadID} jumpToPost={view.jumpToPost}>
-      <article className={styles.root} aria-labelledby="thread-title" data-scroll-anchoring="manual">
-        <ReadingProgress list={view.list} total={end} />
-        <header className={styles.header}>
-          <div className={styles.headerRow}>
-            <h1 className={styles.title} id="thread-title">
-              {thread?.title ?? ''}
-            </h1>
-            {/* First in the tab order at the top of the thread; drawn in the bottom corner, where a thumb reaches. */}
-            <Button className={styles.latest} onPress={view.jumpLatest} isPending={view.awaitingLatest} aria-label="Latest" lang="en">
-              <LatestIcon />
-            </Button>
-          </div>
-          {thread === undefined ? null : <ThreadNotice thread={thread} />}
-          <output className={styles.headerStatus} lang="en">
-            {headerFailure(paging.failedRequest(view.paging))}
-          </output>
-        </header>
-        <ol ref={view.list} className={styles.posts}>
-          {items.map((item) =>
-            item.kind === 'post' ? (
-              // Positions by post no: the gap markers between would shift the list's own count (51st of 52).
-              <li key={item.post.no} className={styles.post} aria-posinset={item.post.no} aria-setsize={end}>
-                <PostItem threadID={threadID} post={item.post} anchor={ReplyAnchor} variant="list" highlightChars={allowances.get(item.post.no) ?? 0} />
-              </li>
-            ) : (
-              // Keyed by its place among the gaps: a read moves `from` or `to`, and the focused button stays the same element.
-              <GapMarker key={`gap-${gaps.indexOf(item)}`} index={gaps.indexOf(item)} gap={item} state={view.paging} onRead={view.readGap} onApproach={view.approachGap} />
-            ),
-          )}
-        </ol>
-        <div ref={view.endRef} className={styles.end} />
-        <NewPostsBadge unread={view.unread} onJump={view.jumpUnread} />
-      </article>
+      <LinkNoticeProvider>
+        <article className={styles.root} aria-labelledby="thread-title" data-scroll-anchoring="manual">
+          <ReadingProgress list={view.list} total={end} />
+          <ThreadHeader thread={thread} awaitingLatest={view.awaitingLatest} paging={view.paging} onLatest={view.jumpLatest} />
+          <ol ref={view.list} className={styles.posts}>
+            {items.map((item) =>
+              item.kind === 'post' ? (
+                // Positions by post no: the gap markers between would shift the list's own count (51st of 52).
+                <li key={item.post.no} className={styles.post} aria-posinset={item.post.no} aria-setsize={end}>
+                  <PostItem threadID={threadID} post={item.post} anchor={ReplyAnchor} variant="list" highlightChars={allowances.get(item.post.no) ?? 0} />
+                </li>
+              ) : (
+                // Keyed by its place among the gaps: a read moves `from` or `to`, and the focused button stays the same element.
+                <GapMarker key={`gap-${gaps.indexOf(item)}`} index={gaps.indexOf(item)} gap={item} state={view.paging} onRead={view.readGap} onApproach={view.approachGap} />
+              ),
+            )}
+          </ol>
+          <div ref={view.endRef} className={styles.end} />
+          <NewPostsBadge unread={view.unread} onJump={view.jumpUnread} />
+        </article>
+      </LinkNoticeProvider>
     </ThreadProvider>
   );
 };

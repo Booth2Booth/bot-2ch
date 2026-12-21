@@ -12,7 +12,15 @@ export const root = css({
   '&:target': { bg: 'bbs.targetBg' },
 });
 
+export const headerRow = css({
+  display: 'flex',
+  alignItems: 'center',
+  gap: '2',
+});
+
 export const header = css({
+  flex: '1',
+  minWidth: '[0]',
   display: 'flex',
   flexWrap: 'wrap',
   alignItems: 'baseline',
