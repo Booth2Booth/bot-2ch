@@ -2,10 +2,11 @@ import { appendFileSync, chmodSync, existsSync, statSync, symlinkSync, utimesSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { nodeFS } from './platform-node.ts';
-import { failingFS } from './platform.fixture.ts';
+import { failingFS, recordingFS } from './platform.fixture.ts';
+import { windowsLikeFS } from './windows-fs.fixture.ts';
 import type { SpoolEvent } from './events.ts';
 import { isValidIdempotencyKey } from './mcp.ts';
 import { err, ok } from './result.ts';
@@ -443,6 +444,132 @@ describe('claim', () => {
     mkdirSync(join(dataDir, 'spool', `${SESSION}s1.jsonl`), { recursive: true });
     expect(await claim(nodeFS, dataDir, 's1', KEY, at(4))).toMatchObject({ ok: false, error: { kind: 'io' } });
     expect(spoolFiles()).toEqual([`${PENDING}s1-4.jsonl`]);
+  });
+});
+
+// A rename that started on a file another rename already moved still succeeds on Windows (#55).
+describe('claim where a rename is no lock', () => {
+  const DIR = '/data';
+  const spooled = async (sessions: readonly string[], mtimeMs: number) => {
+    const windows = windowsLikeFS(mtimeMs);
+    for (const session of sessions) await appendEvent(windows.fs, DIR, session, KEY, session === 'b' ? edit : prompt);
+    return windows;
+  };
+  const kinds = (results: readonly Awaited<ReturnType<typeof claim>>[]): readonly unknown[] => results.map((result) => (result.ok ? (result.value?.events[0]?.kind ?? null) : 'error'));
+
+  it('gives the own session spool to only one of two concurrent claims', async () => {
+    const { fs } = await spooled(['s1'], 0);
+    const first = claim(fs, DIR, 's1', KEY, at(1000));
+    const second = claim(fs, DIR, 's1', KEY, at(1001));
+    expect(kinds([await first, await second])).toEqual(['prompt', null]);
+  });
+
+  it('gives each of two concurrent claims its own idle session spool', async () => {
+    const { fs } = await spooled(['a', 'b'], 0);
+    const now = at(STALE_FLUSH_MS + 1);
+    const first = claim(fs, DIR, 's9', KEY, now);
+    const second = claim(fs, DIR, 's9', KEY, now);
+    expect(kinds([await first, await second]).toSorted((x, y) => String(x).localeCompare(String(y)))).toEqual(['edit', 'prompt']);
+  });
+
+  it('leaves no lock behind once both claims are done', async () => {
+    const windows = await spooled(['s1'], 0);
+    const first = claim(windows.fs, DIR, 's1', KEY, at(1000));
+    const second = claim(windows.fs, DIR, 's1', KEY, at(1001));
+    await first;
+    await second;
+    expect(windows.names()).toEqual([`${DIR}/spool/${FLUSHING}s1-1000.jsonl`]);
+  });
+
+  it('claims by rename alone on a platform without createExclusive', async () => {
+    const { fs } = await spooled(['s1'], 0);
+    const { createExclusive: _none, ...renameOnly } = fs;
+    expect(await claim(renameOnly, DIR, 's1', KEY, at(1000))).toEqual(ok(batch('s1-1000', [prompt])));
+    expect(await claim(renameOnly, DIR, 's1', KEY, at(1001))).toEqual(ok(null));
+  });
+});
+
+describe('the claim lock', () => {
+  const LOCK = `${SESSION}s1.jsonl.lock`;
+  const lockAt = (mtimeMS: number): void => {
+    writeSpool(LOCK, []);
+    ageFile(LOCK, mtimeMS);
+  };
+
+  it('leaves no lock when there was nothing to claim', async () => {
+    mkdirSync(join(dataDir, 'spool'));
+    expect(await claim(nodeFS, dataDir, 's1', KEY, at(1000))).toEqual(ok(null));
+    expect(spoolFiles()).toEqual([]);
+  });
+
+  it('leaves no lock when the rename fails', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    mkdirSync(join(dataDir, 'spool', `${FLUSHING}s1-1.jsonl`, 'child'), { recursive: true });
+    expect(await claim(nodeFS, dataDir, 's1', KEY, at(1))).toMatchObject({ ok: false, error: { kind: 'io' } });
+    expect(spoolFiles()).toEqual([`${FLUSHING}s1-1.jsonl`, `${SESSION}s1.jsonl`]);
+  });
+
+  it('leaves a spool another claim holds the lock of, and takes nothing', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    lockAt(1000);
+    expect(await claim(nodeFS, dataDir, 's1', KEY, at(1010))).toEqual(ok(null));
+    expect(spoolFiles()).toEqual([`${SESSION}s1.jsonl`, LOCK]);
+  });
+
+  it('breaks the lock of a claim that crashed, and claims the spool the next time', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    lockAt(1000);
+    const later = 1000 + STALE_FLUSH_MS + 1;
+    expect(await claim(nodeFS, dataDir, 's1', KEY, at(later))).toEqual(ok(null));
+    expect(spoolFiles()).toEqual([`${SESSION}s1.jsonl`]);
+    expect(await claim(nodeFS, dataDir, 's1', KEY, at(later))).toEqual(ok(batch(`s1-${later}`, [prompt])));
+  });
+
+  it('keeps a lock exactly STALE_FLUSH_MS old', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    lockAt(1000);
+    expect(await claim(nodeFS, dataDir, 's1', KEY, at(1000 + STALE_FLUSH_MS))).toEqual(ok(null));
+    expect(spoolFiles()).toEqual([`${SESSION}s1.jsonl`, LOCK]);
+  });
+
+  it('fails as a value when the lock cannot be created, and leaves the spool', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    expect(await claim(failingFS('createExclusive', 'EACCES'), dataDir, 's1', KEY, at(1))).toEqual(err({ kind: 'io', code: 'EACCES' }));
+    expect(spoolFiles()).toEqual([`${SESSION}s1.jsonl`]);
+  });
+
+  it('creates the lock owner-only next to the spool it guards', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    const createExclusive = vi.fn<NonNullable<typeof nodeFS.createExclusive>>(async () => undefined);
+    await claim({ ...nodeFS, createExclusive }, dataDir, 's1', KEY, at(1));
+    expect(createExclusive).toHaveBeenCalledWith(join(dataDir, 'spool', LOCK), { mode: 0o600 });
+  });
+
+  it('removes the lock before it reads the batch', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    const { fs, settled } = recordingFS(new Set(['remove']));
+    expect(await claim(fs, dataDir, 's1', KEY, at(1))).toEqual(ok(batch('s1-1', [prompt])));
+    expect(settled().indexOf('remove')).toBeGreaterThan(settled().indexOf('rename'));
+    expect(settled().indexOf('remove')).toBeLessThan(settled().indexOf('read'));
+  });
+
+  it('removes the lock only once the rename is done', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    const { fs, settled } = recordingFS(new Set(['rename']));
+    await claim(fs, dataDir, 's1', KEY, at(1));
+    expect(settled().indexOf('remove')).toBeGreaterThan(settled().indexOf('rename'));
+  });
+
+  it('has removed a stale lock by the time it answers', async () => {
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    lockAt(1000);
+    const { fs, settled } = recordingFS(new Set(['remove']));
+    expect(await claim(fs, dataDir, 's1', KEY, at(1000 + STALE_FLUSH_MS + 1))).toEqual(ok(null));
+    expect(settled()).toContain('remove');
+  });
+
+  it('takes nothing where the lock has no directory to go in', async () => {
+    expect(await claim(failingFS('createExclusive', 'ENOENT'), dataDir, 's1', KEY, at(1))).toEqual(ok(null));
   });
 });
 

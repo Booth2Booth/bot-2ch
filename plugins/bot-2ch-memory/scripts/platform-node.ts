@@ -12,6 +12,8 @@ export const nodeFS: PlatformFS = {
   write: async (path, data, options) => writeFile(path, data, options),
   append: async (path, data, options) => appendFile(path, data, options),
   rename: async (from, to) => rename(from, to),
+  // 'wx' is O_CREAT | O_EXCL, CREATE_NEW on Windows: atomic against every other create of the path.
+  createExclusive: async (path, options) => writeFile(path, '', { ...options, flag: 'wx' }),
   remove: async (path) => unlink(path),
   removeTree: async (path) => rm(path, { recursive: true, force: true }),
   list: async (dir) => readdir(dir),

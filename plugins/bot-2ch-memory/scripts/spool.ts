@@ -4,7 +4,7 @@ import type { SessionMeta } from './digest.ts';
 import type { SpoolEvent } from './events.ts';
 import { joinPath } from './path.ts';
 import type { PlatformFS } from './platform.ts';
-import { fromPromise, ok, type Result } from './result.ts';
+import { err, fromPromise, ok, type Result } from './result.ts';
 import type { ThreadCache, ThreadRef } from './thread.ts';
 import { fieldOf, sha16, toIOError, type IOError } from './values.ts';
 
@@ -123,13 +123,67 @@ const readBatch = async (fs: PlatformFS, dataDir: string, key: string, batchID: 
   return text;
 };
 
-/** rename is the lock: when the source is gone, another flush took it. The mtime then marks when it was claimed. */
-const claimFile = async (fs: PlatformFS, dataDir: string, key: string, from: string, batchID: string, now: () => number): Promise<Result<ClaimedBatch | null, SpoolError>> => {
-  const target = stageFile(dataDir, 'flushing', key, batchID);
+/** go: rename, then release (a no-op without createExclusive); skip: take nothing from this source; failed: an I/O error. */
+type Lock = { readonly kind: 'go'; readonly release: () => Promise<void> } | { readonly kind: 'skip' } | { readonly kind: 'failed'; readonly error: SpoolError };
+
+// Not a .jsonl name, so no stage ever lists a lock as a batch.
+const lockOf = (source: string): string => `${source}.lock`;
+
+const SKIP: Lock = { kind: 'skip' };
+
+const unlocked = async (): Promise<void> => undefined;
+
+/** A lock is held only for one rename; one this old was left by a claim that crashed, so it is removed and this claim takes nothing. */
+const breakIfStale = async (fs: PlatformFS, path: string, now: number): Promise<Lock> => {
+  if (isStale(await mtimeOf(fs, path), now)) await fromPromise(fs.remove(path), toIOError);
+  return SKIP;
+};
+
+/** Creates `<source>.lock`; release removes it. A lock a failed remove leaves behind is broken once stale, so it only delays a claim. */
+const takeLock = async (fs: PlatformFS, source: string, now: number): Promise<Lock> => {
+  if (fs.createExclusive === undefined) return { kind: 'go', release: unlocked };
+  const path = lockOf(source);
+  const created = await fromPromise(fs.createExclusive(path, { mode: FILE_MODE }), toIOError);
+  if (created.ok)
+    return {
+      kind: 'go',
+      release: async () => {
+        await fromPromise(fs.remove(path), toIOError);
+      },
+    };
+  if (created.error.code === 'EEXIST') return breakIfStale(fs, path, now);
+  return isMissing(created.error) ? SKIP : { kind: 'failed', error: created.error };
+};
+
+const renameLocked = async (fs: PlatformFS, from: string, target: string, release: () => Promise<void>): Promise<Result<void, SpoolError>> => {
   const renamed = await fromPromise(fs.rename(from, target), toIOError);
-  if (!renamed.ok) return isMissing(renamed.error) ? ok(null) : renamed;
-  await fromPromise(fs.setMtime(target, now()), toIOError);
-  return readBatch(fs, dataDir, key, batchID);
+  await release();
+  return renamed;
+};
+
+/**
+ * Only the holder of `<source>.lock` renames: on Windows two renames of one source can both succeed (#55), so the
+ * rename alone is no lock. A missing source means another flush took it. The mtime then marks when it was claimed.
+ */
+const claimFile = async (fs: PlatformFS, dataDir: string, key: string, from: string, batchID: string, now: () => number): Promise<Result<ClaimedBatch | null, SpoolError>> => {
+  const lock = await takeLock(fs, from, now());
+  switch (lock.kind) {
+    case 'skip':
+      return ok(null);
+    case 'failed':
+      return err(lock.error);
+    case 'go': {
+      const target = stageFile(dataDir, 'flushing', key, batchID);
+      const renamed = await renameLocked(fs, from, target, lock.release);
+      if (!renamed.ok) return isMissing(renamed.error) ? ok(null) : renamed;
+      await fromPromise(fs.setMtime(target, now()), toIOError);
+      return readBatch(fs, dataDir, key, batchID);
+    }
+    default: {
+      const _exhaustive: never = lock;
+      return _exhaustive;
+    }
+  }
 };
 
 const stampOf = (batchID: string): number => {

@@ -53,6 +53,26 @@ describe('nodeFS', () => {
     expect([modeOf(join(dir, 'w')), modeOf(join(dir, 'a'))]).toEqual([0o600, 0o600]);
   });
 
+  it('creates a file only when nothing is there: one of concurrent creates wins, the others reject EEXIST', async () => {
+    const lock = join(dir, 'x.lock');
+    const create = nodeFS.createExclusive ?? (async () => Promise.reject(new Error('no createExclusive')));
+    expect([await codeOf(create(lock)), await codeOf(create(lock))]).toEqual([undefined, 'EEXIST']);
+    expect(readFileSync(lock, 'utf8')).toBe('');
+    const racing = [0, 1, 2, 3].map(async () => codeOf(create(join(dir, 'race.lock'))));
+    const codes = [await racing[0], await racing[1], await racing[2], await racing[3]];
+    expect(codes.filter((code) => code === undefined)).toHaveLength(1);
+    expect(codes.filter((code) => code === 'EEXIST')).toHaveLength(3);
+  });
+
+  it('rejects an exclusive create below a missing directory with ENOENT', async () => {
+    expect(await codeOf(nodeFS.createExclusive?.(join(dir, 'missing', 'x.lock')) ?? Promise.reject(new Error('no createExclusive')))).toBe('ENOENT');
+  });
+
+  it.runIf(isPOSIX)('creates an exclusive file with the mode it is given', async () => {
+    await nodeFS.createExclusive?.(join(dir, 'x.lock'), { mode: 0o600 });
+    expect(modeOf(join(dir, 'x.lock'))).toBe(0o600);
+  });
+
   it('appends after what is there', async () => {
     await nodeFS.append(join(dir, 'log'), 'one\n');
     await nodeFS.append(join(dir, 'log'), new TextEncoder().encode('two\n'));
