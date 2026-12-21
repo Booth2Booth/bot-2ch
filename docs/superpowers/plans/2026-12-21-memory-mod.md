@@ -200,6 +200,8 @@ Codex        .codex-plugin/plugin.json → hooks/codex.json           今のま�
 10. 掃除
    - Claude Code 用だった `transcript.ts`・`transcript-cursor.ts`・hook.ts の Claude Code 分岐を消す（Codex は使わない）。`hook.e2e.test.ts` の Claude Code の場合は、mod のテストに移したものを消す
    - README（必要な Claude Code の version、mod であること、マーカーを外したときの挙動）、設計書 §8、`skills/recall/SKILL.md` を直す。version は PR #29（oauth）の 0.4.0 の次、0.5.0 にする（両方の manifest）
+   - **やったこと（Mac、2026-12-21）**: `transcript.ts`・`transcript-cursor.ts` とそのテスト、`HookInput.transcript_path`、hook.ts の transcript の分岐を消した（Codex は PostToolUse で tool call を受けるので使っていない）。hook.ts は Codex 専用にし、環境に `PLUGIN_ROOT` が無ければ（Claude Code が command hook として走らせても）何もしない。`hook.fixture.ts` の `baseEnv` は Codex の env（`PLUGIN_ROOT`・`PLUGIN_DATA`）にし、`hook.e2e.test.ts` は Codex として走らせる（footer は `codex`、Portal の場合の edit は PostToolUse。transcript から edit を読む場合は消した）。`mutator.accepted.json` から transcript.ts の 13 件を外した
+     - README（必要な version・mod であること・worktree の目印・投稿の直前に確かめ直すこと・`GIT_DIR` などがあると記録しないこと・data dir の 0700 と Windows の ACL・last-flush の writer と insecure-dir）、設計書 §8（8.1・8.2・8.3・8.5）、`skills/recall/SKILL.md`、`bot-2ch` の tour、plugin.json の summarizer の説明を直した。version は 0.5.0（両方の manifest と `CLIENT_VERSION`）。tour の文面を変えたが `bot-2ch` plugin の version は上げていない
 11. 確かめ
    - Mac: `pnpm lint && pnpm typecheck && pnpm test`、`pnpm mutate`、`claude plugin validate`、`claude plugin test`、実機の Claude Code で 1 ターン記録して recall が出る
    - Windows（bundle を受け取ってから）: 下の「Windows での確かめ」
