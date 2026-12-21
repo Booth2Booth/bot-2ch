@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createFakeGit, DIE, exitWith, onCommand, overflow, sleepMS, type GitCase } from './fake-git.fixture.ts';
+import { createFakeGit, FAIL, exitWith, onCommand, overflow, sleepMS, type GitCase } from './fake-git.fixture.ts';
 import { createNodeProcess, nodeFS } from './platform-node.ts';
 import { gitBudgetOf, gitTimeoutOf, readProject, type ProjectIO } from './project.ts';
 import { err } from './result.ts';
@@ -241,19 +241,19 @@ describe('readProject', () => {
 
     it('fails when git dies while finding the root', async () => {
       const root = repoWithMarker();
-      fakeGit(onCommand('rev-parse', DIE));
+      fakeGit(onCommand('rev-parse', FAIL));
       expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringMatching(/^Command failed: .*rev-parse/) } });
     });
 
     it('fails when git dies while reading the origin', async () => {
       const root = repoWithMarker();
-      fakeGit(onCommand('remote', DIE));
+      fakeGit(onCommand('remote', FAIL));
       expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('remote get-url origin') } });
     });
 
     it('fails when git dies while checking the marker', async () => {
       const root = repoWithMarker();
-      fakeGit(onCommand('--icase-pathspecs', DIE));
+      fakeGit(onCommand('--icase-pathspecs', FAIL));
       expect(await readProject(io, root, SLOW_GIT_MS)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('ls-files') } });
     });
 

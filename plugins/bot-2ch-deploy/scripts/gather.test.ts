@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -91,11 +91,11 @@ describe('onPATH', () => {
   writeFileSync(join(dir, 'mise'), '');
 
   it('finds a file in any PATH directory', () => {
-    expect(onPATH(`/nonexistent/bot2ch:${dir}`, 'mise')).toBe(true);
+    expect(onPATH(['/nonexistent/bot2ch', dir].join(delimiter), 'mise')).toBe(true);
   });
 
   it('is false when no directory has it, or PATH is unset', () => {
-    expect(onPATH(`/nonexistent/bot2ch:${dir}`, 'pnpm')).toBe(false);
+    expect(onPATH(['/nonexistent/bot2ch', dir].join(delimiter), 'pnpm')).toBe(false);
     mkdirSync(join(process.cwd(), 'Stryker was here!'), { recursive: true });
     writeFileSync(join(process.cwd(), 'Stryker was here!', 'mise'), '');
     expect(onPATH(undefined, 'mise')).toBe(false);
@@ -104,7 +104,7 @@ describe('onPATH', () => {
 
   it('does not read an empty PATH entry as the current directory', () => {
     writeFileSync(join(process.cwd(), 'mise'), '');
-    expect(onPATH(':', 'mise')).toBe(false);
+    expect(onPATH(delimiter, 'mise')).toBe(false);
   });
 });
 

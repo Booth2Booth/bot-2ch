@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { RunProcess } from './platform.ts';
+import { err } from './result.ts';
 
 /** JS a fake git runs first: `args` holds its arguments; a case that does not exit falls through to the real git. */
 export type GitCase = string;
@@ -9,8 +10,10 @@ export type GitCase = string;
 export const onCommand = (command: string, action: string): GitCase => `if (args[0] === ${JSON.stringify(command)}) { ${action} }`;
 export const when = (condition: string, action: string): GitCase => `if (${condition}) { ${action} }`;
 export const exitWith = (code: number, stdout = ''): string => `await exit(${code}, ${JSON.stringify(stdout)});`;
-/** SIGKILL on POSIX; on Windows process.kill ends the process with an exit code instead. */
-export const DIE = 'die();';
+// A fake that ends with this code reads as a run that failed (a signal, on POSIX): Windows has no signals to send.
+const FAILED_EXIT = 197;
+/** The run fails as one that died of a signal does, on every OS. */
+export const FAIL = `await exit(${FAILED_EXIT}, '');`;
 export const sleepMS = (ms: number): string => `sleep(${ms});`;
 export const overflow = (bytes: number): string => `await exit(0, Buffer.alloc(${bytes}));`;
 export const logTo = (file: string): GitCase => `appendFileSync(${JSON.stringify(file)}, args.join(' ') + '\\n');`;
@@ -22,7 +25,6 @@ const scriptOf = (cases: readonly GitCase[]): string =>
     'const args = process.argv.slice(2);',
     'const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);',
     'const exit = async (code, data) => { await new Promise((resolve) => process.stdout.write(data, resolve)); process.exit(code); };',
-    "const die = () => { process.kill(process.pid, 'SIGKILL'); sleep(60_000); };",
     ...cases,
     "process.exit(spawnSync('git', args, { stdio: 'inherit' }).status ?? 1);",
   ].join('\n');
@@ -36,7 +38,11 @@ export type FakeGit = { readonly run: RunProcess; readonly use: (dir: string, ca
 export const createFakeGit = (run: RunProcess): FakeGit => {
   let script: string | null = null;
   return {
-    run: async ([command, ...args], init) => (command === 'git' && script !== null ? run([process.execPath, script, ...args], init) : run([command, ...args], init)),
+    run: async ([command, ...args], init) => {
+      if (command !== 'git' || script === null) return run([command, ...args], init);
+      const outcome = await run([process.execPath, script, ...args], init);
+      return outcome.ok && outcome.value.exitCode === FAILED_EXIT ? err({ kind: 'failed', message: `Command failed: git ${args.join(' ')}` }) : outcome;
+    },
     use: (dir, cases) => {
       script = join(dir, 'git.mjs');
       writeFileSync(script, scriptOf(cases));

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readCheckout, readView } from './checkout-git.ts';
 import { isVisible, type Checkout, type View } from './checkout.ts';
-import { createFakeGit, DIE, exitWith, logTo, onCommand, when, type GitCase } from './fake-git.fixture.ts';
+import { createFakeGit, FAIL, exitWith, logTo, onCommand, when, type GitCase } from './fake-git.fixture.ts';
 import { createNodeProcess } from './platform-node.ts';
 import type { GitIO } from './project.ts';
 
@@ -126,7 +126,7 @@ describe('readCheckout', () => {
 
     it('has no checkout when git dies while reading HEAD', async () => {
       const { root } = repo();
-      fakeGit(onCommand('rev-parse', DIE));
+      fakeGit(onCommand('rev-parse', FAIL));
       expect(await readCheckout(io, root, SLOW_GIT_MS)).toBeNull();
     });
 
@@ -138,7 +138,7 @@ describe('readCheckout', () => {
 
     it('has no checkout when git dies while reading the branch', async () => {
       const { root } = repo();
-      fakeGit(onCommand('symbolic-ref', DIE));
+      fakeGit(onCommand('symbolic-ref', FAIL));
       expect(await readCheckout(io, root, SLOW_GIT_MS)).toBeNull();
     });
 
@@ -277,7 +277,7 @@ describe('readView', () => {
 
     it('shows everything when git dies while asking whether the clone is shallow', async () => {
       const { root, open } = branched();
-      fakeGit(onCommand('rev-parse', DIE));
+      fakeGit(onCommand('rev-parse', FAIL));
       expect(await readView(io, root, [on('feat/open', open)], SLOW_GIT_MS)).toEqual({ kind: 'all' });
     });
 
@@ -289,13 +289,13 @@ describe('readView', () => {
 
     it('shows everything when git dies while listing the branches', async () => {
       const { root, open } = branched();
-      fakeGit(onCommand('for-each-ref', DIE));
+      fakeGit(onCommand('for-each-ref', FAIL));
       expect(await readView(io, root, [on('feat/open', open)], SLOW_GIT_MS)).toEqual({ kind: 'all' });
     });
 
     it('shows everything when git dies while checking an ancestor', async () => {
       const { root, open } = branched();
-      fakeGit(onCommand('merge-base', DIE));
+      fakeGit(onCommand('merge-base', FAIL));
       expect(await readView(io, root, [on('feat/open', open)], SLOW_GIT_MS)).toEqual({ kind: 'all' });
     });
 
@@ -309,7 +309,7 @@ describe('readView', () => {
       const { root, open } = branched();
       git(root, 'branch', 'feat/merged-in');
       const first = git(root, 'rev-parse', '--short', 'HEAD');
-      fakeGit(when(`args[0] === 'merge-base' && args[2] === ${JSON.stringify(open)}`, DIE));
+      fakeGit(when(`args[0] === 'merge-base' && args[2] === ${JSON.stringify(open)}`, FAIL));
       expect(await readView(io, root, [on('feat/merged-in', first), on('feat/open', open)], SLOW_GIT_MS)).toEqual({ kind: 'all' });
     });
 
