@@ -41,7 +41,7 @@ const gitRepo = (fields: Partial<NonNullable<Detected>> & { readonly root: strin
   revision: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678',
   branch: 'trunk',
   defaultBranch: 'trunk',
-  remote: 'git@github.com:owner/repo.git',
+  remote: 'https://github.com/owner/repo.git',
   ...fields,
 });
 

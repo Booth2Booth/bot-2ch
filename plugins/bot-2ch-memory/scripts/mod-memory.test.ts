@@ -115,7 +115,7 @@ const setUp = (setup: Setup = {}) => {
       },
     },
     vcs: {
-      detect: async ({ path }) => (path === ROOT ? { vcs: 'git', root: ROOT, mainRoot: null, revision: SHA, branch: 'trunk', remote: 'git@github.com:owner/repo.git' } : null),
+      detect: async ({ path }) => (path === ROOT ? { vcs: 'git', root: ROOT, mainRoot: null, revision: SHA, branch: 'trunk', remote: 'https://github.com/owner/repo.git' } : null),
     },
     clock: {
       after: (_ms, fn) => {

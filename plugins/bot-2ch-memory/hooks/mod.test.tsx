@@ -40,7 +40,7 @@ test('a prompt, an Edit and the turn end spool one batch and post it once', { op
   on('session.root', () => ({ value: ROOT }));
   on('session.id', () => ({ value: 'sess-kit' }));
   on('session.waitUntil', () => ({ value: undefined }));
-  on('vcs.detect', () => ({ vcs: 'git', root: ROOT, mainRoot: null, revision: SHA, branch: 'trunk', defaultBranch: 'trunk', remote: 'git@github.com:owner/repo.git' }));
+  on('vcs.detect', () => ({ vcs: 'git', root: ROOT, mainRoot: null, revision: SHA, branch: 'trunk', defaultBranch: 'trunk', remote: 'https://github.com/owner/repo.git' }));
   on('http.fetch', (_, e) => ({ value: board.respond(typeof e.init?.body === 'string' ? e.init.body : '') }));
 
   on('session.start', (_, e) => ({ cwd: e.cwd }));
