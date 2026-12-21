@@ -139,10 +139,6 @@
     "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent); not reachable from public input",
     "where": "packages/domain/src/frame-sheet.ts:113:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "16ikz06r2g9": {
-    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
-    "where": "apps/web/src/features/thread/share-control/machine.ts:73:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "16oqygke4vh": {
     "reason": "equivalent: a placeholder batch ID for a name that is not this project's file names a file that does not exist; stat fails (not stale) or the pending rename is ENOENT, so it is skipped",
     "where": "plugins/bot-2ch-memory/scripts/spool.ts:115:61 [] -> [\"Stryker was here!\"]"
@@ -158,10 +154,6 @@
   "16vzsrsorm8": {
     "reason": "never-default: the Gate is built only by modGate and loadGate inside the plugin; not reachable from public input",
     "where": "plugins/bot-2ch-memory/scripts/recall-context.ts:37:14 { const _exhaustive: never = gate; return _exhaustive; } -> {}"
-  },
-  "16x86foejio": {
-    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
-    "where": "apps/web/src/features/thread/share-control/machine.ts:256:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "171oncne45k": {
     "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
@@ -194,6 +186,10 @@
   "184eok6q2kp": {
     "reason": "equivalent: with no records the bound is undefined, and undefined < postCount / undefined > 1 are both false, so the answer is null either way; the check only narrows the type",
     "where": "apps/web/src/server/services/thread/window.ts:82:10 lowest !== undefined -> true"
+  },
+  "187z57g9dde": {
+    "reason": "the never-typed default of onUnknown's exhaustive switch: no ShareControlEvent reaches it, so emptying it changes nothing",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:128:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "18fjchms7c0": {
     "reason": "equivalent: a placeholder ID in the reclaimed list names a pending file that does not exist; its rename is ENOENT and claimPending moves on",
@@ -403,10 +399,6 @@
     "reason": "equivalent: the dropped case label falls to the never-default, which returns its switched value, i.e. the same state the case returned",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:134:10 'finished' -> ''"
   },
-  "1i0am92xr2b": {
-    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
-    "where": "apps/web/src/features/thread/share-control/machine.ts:88:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "1i47fu4hh2n": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/writer.ts:81:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
@@ -574,10 +566,6 @@
   "1o7rf5rn74y": {
     "reason": "equivalent: the id after /files/ must also be in imageIDs (26-character ULIDs from D1), so a pathname with anything after the id never matches; the $ anchor is defence in depth for design spec §7",
     "where": "packages/domain/src/markdown-policy.ts:14:25 /^\\/files\\/[0-9A-Z]{26}$/ -> /^\\/files\\/[0-9A-Z]{26}/"
-  },
-  "1o9ojqa1tzw": {
-    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
-    "where": "apps/web/src/features/thread/share-control/machine.ts:57:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1ogox706coi": {
     "reason": "equivalent: a match always sets both named groups (host and path), and no match leaves groups undefined so both are undefined; the checks only narrow the types",
@@ -1282,10 +1270,6 @@
   "8s2wpmhbb4": {
     "reason": "equivalent: a failed parse carries no value, so field() of it yields undefined and the missing-field check returns null all the same",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:61:7 !parsed.ok -> false"
-  },
-  "8zpj2zjyc4": {
-    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
-    "where": "apps/web/src/features/thread/share-control/machine.ts:231:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "916n8tehag": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
