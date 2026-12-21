@@ -1,4 +1,8 @@
 {
+  "1053lv2dxrq": {
+    "reason": "equivalent: a body that is not JSON becomes undefined instead of null; field() reads both as having no fields, so readPushMode answers unexpected either way",
+    "where": "scripts/lib/push-mode.ts:14:11 { return null; } -> {}"
+  },
   "105i3246yqz": {
     "reason": "equivalent: snapOutOfFence only branches on side === 'before', so any other string means 'after'; the 'after' end is pinned by the fence-boundary tests in index.test.ts",
     "where": "apps/web/src/server/services/post/index.ts:110:111 'after' -> ''"
