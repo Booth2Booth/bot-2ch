@@ -156,8 +156,11 @@ const answer = (deps: PresignedDeps, record: UploadRecord): ResultAsync<Attachme
 
 const reread = (deps: PresignedDeps, attachmentID: AttachmentID): ResultAsync<Attachment, CompleteError> => deps.uploads.require(attachmentID).andThen((record) => answer(deps, record));
 
+const deniedRejection = (error: AttachmentDeniedError): UploadRejection =>
+  error.format === undefined ? { kind: 'denied', reason: error.reason } : { kind: 'denied', reason: error.reason, format: error.format };
+
 const toRejection = (error: AttachmentTooLargeError | AttachmentDeniedError): UploadRejection =>
-  error.code === 'ATTACHMENT_TOO_LARGE' ? { kind: 'tooLarge', bytes: error.bytes, limitBytes: error.limitBytes } : { kind: 'denied', reason: error.reason };
+  error.code === 'ATTACHMENT_TOO_LARGE' ? { kind: 'tooLarge', bytes: error.bytes, limitBytes: error.limitBytes } : deniedRejection(error);
 
 /** A file over 1 GiB is not read whole: it could not be within the complete lease. It is stored without a digest. */
 const digestOf = (deps: PresignedDeps, record: UploadRecord, size: number): Storage<string | null> => (size > LARGE_ATTACHMENT_BYTES ? okAsync(null) : deps.objects.sha256(record.r2Key));

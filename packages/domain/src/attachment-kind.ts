@@ -2,6 +2,7 @@ import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import { AttachmentDeniedError, AttachmentTooLargeError } from './errors';
 import { extensionOf, normalizeFilename } from './filename';
+import type { ExecutableFormat } from './model';
 
 // The kind comes from magic bytes, never from the declared type or name (design spec §5).
 // SVG is a file: it can carry script. Only containers every browser plays are videos (MP4, WebM); QuickTime
@@ -45,16 +46,19 @@ const IMAGE_SIGNATURES: readonly { readonly mime: ImageMIME; readonly signatures
   { mime: 'image/webp', signatures: [at(0, ascii('RIFF')), at(8, ascii('WEBP'))] },
 ];
 
-const EXECUTABLE_SIGNATURES: readonly (readonly Signature[])[] = [
-  [at(0, ascii('MZ'))],
-  [at(0, [0x7f, ...ascii('ELF')])],
-  [at(0, [0xfe, 0xed, 0xfa, 0xce])],
-  [at(0, [0xfe, 0xed, 0xfa, 0xcf])],
-  [at(0, [0xce, 0xfa, 0xed, 0xfe])],
-  [at(0, [0xcf, 0xfa, 0xed, 0xfe])],
-  [at(0, [0xca, 0xfe, 0xba, 0xbe])],
-  [at(0, ascii('#!'))],
+// A leading `#!` is a script whatever the extension is (`.py` included). The refusal names which header matched.
+const EXECUTABLE_SIGNATURES: readonly { readonly format: ExecutableFormat; readonly signatures: readonly Signature[] }[] = [
+  { format: 'pe', signatures: [at(0, ascii('MZ'))] },
+  { format: 'elf', signatures: [at(0, [0x7f, ...ascii('ELF')])] },
+  { format: 'mach-o', signatures: [at(0, [0xfe, 0xed, 0xfa, 0xce])] },
+  { format: 'mach-o', signatures: [at(0, [0xfe, 0xed, 0xfa, 0xcf])] },
+  { format: 'mach-o', signatures: [at(0, [0xce, 0xfa, 0xed, 0xfe])] },
+  { format: 'mach-o', signatures: [at(0, [0xcf, 0xfa, 0xed, 0xfe])] },
+  { format: 'mach-o', signatures: [at(0, [0xca, 0xfe, 0xba, 0xbe])] },
+  { format: 'shebang', signatures: [at(0, ascii('#!'))] },
 ];
+
+const executableFormat = (head: Uint8Array): ExecutableFormat | undefined => EXECUTABLE_SIGNATURES.find((entry) => matches(head, entry.signatures))?.format;
 
 const PDF_SIGNATURE: readonly Signature[] = [at(0, ascii('%PDF-'))];
 const OCTET_STREAM = 'application/octet-stream';
@@ -122,7 +126,8 @@ const isDenylisted = (filename: string, denylist: readonly string[]): boolean =>
 export const detectKind = (input: DetectInput, limits: KindLimits): Result<DetectedKind, AttachmentTooLargeError | AttachmentDeniedError> => {
   const { head, bytes } = input;
   if (isDenylisted(input.filename, limits.denylist)) return err(new AttachmentDeniedError('denylisted-extension'));
-  if (EXECUTABLE_SIGNATURES.some((signatures) => matches(head, signatures))) return err(new AttachmentDeniedError('denylisted-content'));
+  const format = executableFormat(head);
+  if (format !== undefined) return err(new AttachmentDeniedError('denylisted-content', format));
   const image = sniffImage(head);
   if (image !== undefined && bytes <= limits.maxImageBytes) return ok({ kind: 'image', mime: image });
   if (bytes > limits.maxAttachmentBytes) return err(new AttachmentTooLargeError(bytes, limits.maxAttachmentBytes));

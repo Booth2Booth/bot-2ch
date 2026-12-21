@@ -336,6 +336,16 @@ describe('domain errors', () => {
     expect(error.message).toBe('invalid input: author, attachment_ids');
   });
 
+  it('names which executable header denylisted-content matched', () => {
+    const shebang = new AttachmentDeniedError('denylisted-content', 'shebang');
+    expect(shebang).toMatchObject({ code: 'ATTACHMENT_DENIED', reason: 'denylisted-content', format: 'shebang', statusCode: 422, retryable: false });
+    expect(shebang.message).toBe('attachment denied: denylisted-content: the file starts with a #! shebang');
+    expect(new AttachmentDeniedError('denylisted-content', 'pe').message).toBe('attachment denied: denylisted-content: the file starts with a Windows PE (MZ) header');
+    expect(new AttachmentDeniedError('denylisted-content', 'elf').message).toBe('attachment denied: denylisted-content: the file starts with an ELF header');
+    expect(new AttachmentDeniedError('denylisted-content', 'mach-o').message).toBe('attachment denied: denylisted-content: the file starts with a Mach-O header');
+    expect(new AttachmentDeniedError('denylisted-content').message).toBe('attachment denied: denylisted-content');
+  });
+
   it('names a per-file limit above the cap that refused (the url path stops at 1 GiB)', () => {
     expect(new AttachmentTooLargeError(30, 25, 40)).toMatchObject({ bytes: 30, limitBytes: 25, fileLimitBytes: 40, message: 'attachment is 30 bytes; limit is 25' });
   });

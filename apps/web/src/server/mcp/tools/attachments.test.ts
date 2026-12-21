@@ -193,6 +193,31 @@ describe('upload_attachment', () => {
 
     expect(outcome).toMatchObject({ isError: true, payload: { code: 'ATTACHMENT_DENIED', hint: expect.stringContaining('Executable') } });
   });
+
+  it('explains a shebang denial on a .py name', async () => {
+    const outcome = await callTool(
+      'upload_attachment',
+      { base64: 'aGk=', filename: 'story_split.py' },
+      { attachment: { upload: () => errAsync(new AttachmentDeniedError('denylisted-content', 'shebang')) } },
+    );
+
+    expect(outcome).toMatchObject({
+      isError: true,
+      payload: {
+        code: 'ATTACHMENT_DENIED',
+        message: 'attachment denied: denylisted-content: the file starts with a #! shebang',
+        hint: expect.stringMatching(/#![\s\S]*\.py[\s\S]*\.zip/),
+      },
+    });
+  });
+
+  it('warns that a shebang is refused even when the extension is allowed', async () => {
+    const description = (await listTools()).find((listed) => listed.name === 'upload_attachment')?.description;
+
+    expect(description).toContain('#!');
+    expect(description).toContain('.py');
+    expect(description).toContain('.zip');
+  });
 });
 
 describe('complete_attachment_upload', () => {

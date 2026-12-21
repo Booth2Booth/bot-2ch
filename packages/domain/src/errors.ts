@@ -1,4 +1,4 @@
-import type { AttachmentDenialReason, AttachmentID, Board, BoardSlug, EpochMillis, PostNo, Principal, ThreadID } from './model';
+import type { AttachmentDenialReason, AttachmentID, Board, BoardSlug, EpochMillis, ExecutableFormat, PostNo, Principal, ThreadID } from './model';
 
 // Frozen contract (Phase 1). One class per MCP error code (design spec §8.1).
 // `statusCode` is a literal so route handlers can `satisfies ContentfulStatusCode`; hints live at the MCP boundary.
@@ -199,13 +199,30 @@ export class StorageQuotaExceededError extends Error {
   }
 }
 
+/** What `denylisted-content` saw, kept factual; the MCP hint says what to do instead. */
+const EXECUTABLE_FORMAT_FACT: Record<ExecutableFormat, string> = {
+  shebang: 'the file starts with a #! shebang',
+  pe: 'the file starts with a Windows PE (MZ) header',
+  elf: 'the file starts with an ELF header',
+  'mach-o': 'the file starts with a Mach-O header',
+};
+
+const denialMessage = (reason: AttachmentDenialReason, format: ExecutableFormat | undefined): string =>
+  format === undefined ? `attachment denied: ${reason}` : `attachment denied: ${reason}: ${EXECUTABLE_FORMAT_FACT[format]}`;
+
 export class AttachmentDeniedError extends Error {
   override readonly name = 'AttachmentDeniedError';
   readonly code = 'ATTACHMENT_DENIED';
   readonly statusCode = 422;
   readonly retryable = false;
-  constructor(readonly reason: AttachmentDenialReason) {
-    super(`attachment denied: ${reason}`);
+  /** Set when `reason` is `denylisted-content` and the matched header is known. */
+  readonly format: ExecutableFormat | undefined;
+  constructor(
+    readonly reason: AttachmentDenialReason,
+    format?: ExecutableFormat,
+  ) {
+    super(denialMessage(reason, format));
+    this.format = format;
   }
 }
 

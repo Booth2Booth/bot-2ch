@@ -1,7 +1,7 @@
 import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import { AttachmentDeniedError, AttachmentExpiredError, AttachmentTooLargeError, StorageQuotaExceededError, UploadInProgressError, ValidationError } from './errors';
-import type { AttachmentDenialReason, AttachmentID, EpochMillis } from './model';
+import type { AttachmentDenialReason, AttachmentID, EpochMillis, ExecutableFormat } from './model';
 
 // Mirrors specs/attachment-upload.qnt. One presigned multipart upload, rebuilt from its attachment_uploads row
 // per request and per sweep: one transition, then fx once when the state changed. `completing` is a claim with a
@@ -22,7 +22,7 @@ export const COMPLETE_LEASE_MS = 2 * 60 * 1000;
 
 export type UploadRejection =
   | { readonly kind: 'tooLarge'; readonly bytes: number; readonly limitBytes: number }
-  | { readonly kind: 'denied'; readonly reason: AttachmentDenialReason }
+  | { readonly kind: 'denied'; readonly reason: AttachmentDenialReason; readonly format?: ExecutableFormat }
   /** The quota was lowered after the session was admitted: the stored file no longer fits. */
   | { readonly kind: 'overQuota'; readonly usedBytes: number; readonly quotaBytes: number };
 
@@ -158,7 +158,7 @@ export const rejectionError = (rejection: UploadRejection, bytes: number): Attac
     case 'tooLarge':
       return new AttachmentTooLargeError(rejection.bytes, rejection.limitBytes);
     case 'denied':
-      return new AttachmentDeniedError(rejection.reason);
+      return new AttachmentDeniedError(rejection.reason, rejection.format);
     case 'overQuota':
       return new StorageQuotaExceededError(rejection.usedBytes, rejection.quotaBytes, bytes);
     default: {
