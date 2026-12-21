@@ -23,6 +23,8 @@ type Setup = {
   readonly failWrites?: boolean;
   /** A write to a path that holds this text is refused (EACCES). */
   readonly failWritesOf?: string;
+  /** A write to a path this answers true for is refused (EACCES), asked at each write. */
+  readonly refuseWrite?: (path: string) => boolean;
   readonly env?: Readonly<Record<string, string>>;
   readonly hookEnv?: Readonly<Record<string, string>>;
   /** How long the board takes to answer, in real milliseconds. */
@@ -61,7 +63,8 @@ const setUp = (setup: Setup = {}) => {
       },
       write: async (path, text) => {
         await later();
-        if (setup.failWrites === true || (setup.failWritesOf !== undefined && path.includes(setup.failWritesOf))) throw new Error('HooksError: write failed: EACCES');
+        if (setup.failWrites === true || (setup.failWritesOf !== undefined && path.includes(setup.failWritesOf)) || setup.refuseWrite?.(path) === true)
+          throw new Error('HooksError: write failed: EACCES');
         files.write(path, text);
       },
       rename: async (from, to) => {
@@ -179,6 +182,29 @@ describe('createModMemory, one turn', () => {
     await memory.turnComplete(turn);
     await settle();
     expect([lastFlush()?.outcome, runs.filter((run) => run.argv.startsWith('chmod')).map((run) => run.argv)]).toEqual(['posted', [`chmod 700 ${DATA}`]]);
+  });
+
+  it('says in last-flush.json that a turn was not spooled, not that there was nothing to post', async () => {
+    const { memory, settle, lastFlush } = setUp({ failWritesOf: '/spool/' });
+    await memory.promptSubmit({ text: 'wire the mod' });
+    await memory.toolCall(editCall);
+    await memory.turnComplete(turn);
+    await settle();
+    expect(lastFlush()).toMatchObject({ outcome: 'failed', reason: 'spool: io EACCES; a turn was not spooled', key: 'github.com/owner/repo', posted: 0 });
+  });
+
+  it('names a refused append once: the flush after it records only its own outcome', async () => {
+    const refusing = { on: true };
+    const { memory, settle, lastFlush } = setUp({ refuseWrite: (path) => refusing.on && path.includes('/spool/') });
+    await memory.promptSubmit({ text: 'lost' });
+    await memory.turnComplete(turn);
+    await settle();
+    const first = lastFlush()?.outcome;
+    refusing.on = false;
+    await memory.promptSubmit({ text: 'kept' });
+    await memory.turnComplete(turn);
+    await settle();
+    expect([first, lastFlush()?.outcome]).toEqual(['failed', 'posted']);
   });
 
   it('hands the flush to $.session.waitUntil and starts it only after the hook', async () => {

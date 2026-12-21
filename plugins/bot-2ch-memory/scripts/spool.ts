@@ -27,12 +27,12 @@ const sessionToken = (sessionID: string): string => (SAFE_SESSION.test(sessionID
 
 export const batchIDOf = (sessionID: string, now: number): string => `${sessionToken(sessionID)}-${now}`;
 
-const spoolDir = (dataDir: string): string => joinPath(dataDir, 'spool');
+export const spoolDirOf = (dataDir: string): string => joinPath(dataDir, 'spool');
 type Stage = 'session' | 'pending' | 'flushing';
 
 // The data dir is shared by every project, so every spool file carries its project and only that project's flush touches it.
 const stagePrefix = (stage: Stage, key: string): string => `${stage}-${sha16(key)}-`;
-const stageFile = (dataDir: string, stage: Stage, key: string, id: string): string => joinPath(spoolDir(dataDir), `${stagePrefix(stage, key)}${id}.jsonl`);
+const stageFile = (dataDir: string, stage: Stage, key: string, id: string): string => joinPath(spoolDirOf(dataDir), `${stagePrefix(stage, key)}${id}.jsonl`);
 
 // Spool lines carry prompt text: only this user may read them.
 const DIR_MODE = 0o700;
@@ -42,7 +42,7 @@ type MetaLine = { readonly kind: 'meta' } & SessionMeta;
 
 /** mkdir's own failure shows up again as appendFile's, so only the append is checked. */
 const appendLine = async (fs: PlatformFS, dataDir: string, sessionID: string, key: string, line: SpoolEvent | MetaLine): Promise<Result<void, SpoolError>> => {
-  await fromPromise(fs.mkdir(spoolDir(dataDir), { mode: DIR_MODE }), toIOError);
+  await fromPromise(fs.mkdir(spoolDirOf(dataDir), { mode: DIR_MODE }), toIOError);
   return fromPromise(fs.append(stageFile(dataDir, 'session', key, sessionToken(sessionID)), `${JSON.stringify(line)}\n`, { mode: FILE_MODE }), toIOError);
 };
 
@@ -213,7 +213,7 @@ const claimIdle = async (fs: PlatformFS, dataDir: string, key: string, names: re
 export const claim = async (fs: PlatformFS, dataDir: string, sessionID: string, key: string, now: () => number): Promise<Claim> => {
   const own = await claimFile(fs, dataDir, key, stageFile(dataDir, 'session', key, sessionToken(sessionID)), batchIDOf(sessionID, now()), now);
   if (!own.ok || own.value !== null) return own;
-  const listed = await fromPromise(fs.list(spoolDir(dataDir)), toIOError);
+  const listed = await fromPromise(fs.list(spoolDirOf(dataDir)), toIOError);
   if (!listed.ok) return isMissing(listed.error) ? ok(null) : listed;
   const names = listed.value;
   const pending = await claimPending(fs, dataDir, key, [...stageIDs(names, 'pending', key)].sort(byStamp), now);

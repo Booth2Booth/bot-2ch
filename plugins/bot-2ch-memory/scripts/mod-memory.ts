@@ -4,7 +4,7 @@ import type { SpoolEvent } from './events.ts';
 import { flushBatches } from './flush-batches.ts';
 import { runFlush } from './flush.ts';
 import { authorFor, loadIdentity, saveTrip } from './identity.ts';
-import { createFlushLog, lastFlushOf, writeLastFlush, type FlushEnd } from './last-flush.ts';
+import { createFlushLog, lastFlushOf, withUnspooled, writeLastFlush, type FlushEnd, type Unspooled } from './last-flush.ts';
 import { createMCPClient } from './mcp.ts';
 import { checkoutEventsOf, editPathOf, placeOf, promptEventsOf, toolCallEventsOf, turnRecordOf, type ModPrompt, type ModToolCall, type ModTurn } from './mod-events.ts';
 import { budgetedClient, createModFlusher, MOD_BATCH_WINDOW_MS, MOD_FLUSH_BUDGET_MS, summaryMSLeft, type FlushRun, type ModFlusher } from './mod-flush.ts';
@@ -16,10 +16,11 @@ import { PROJECT_CACHE_MS } from './project-cache.ts';
 import { gitBudgetOf } from './project.ts';
 import { canPageAt, recallTimeoutMS, SESSION_START_STOP_MS } from './recall-budget.ts';
 import { recallContext, type ContextBlock } from './recall-context.ts';
-import { fromPromise } from './result.ts';
+import { fromPromise, type Result } from './result.ts';
 import { FLUSH_GIT_TIMEOUT_MS, type Gate } from './runtime.ts';
 import { recallFor, type RecallOutput } from './session-start.ts';
-import { appendEvent, appendMeta, createFileThreadCache } from './spool.ts';
+import { appendEvent, appendMeta, createFileThreadCache, spoolDirOf } from './spool.ts';
+import type { IOError } from './values.ts';
 
 type Recorded = Extract<Gate, { readonly kind: 'recorded' }>;
 
@@ -46,11 +47,28 @@ type Cached = { readonly gate: Promise<Gate>; readonly at: number };
 
 const LOGIN_SCRIPT_FALLBACK = 'scripts/login.ts';
 
-const appendAll = async (platform: ModPlatform, gate: Recorded, sessionID: string, events: readonly SpoolEvent[]): Promise<void> => {
+/** The first append since the last record that the spool did not take; the flush takes it into its record. */
+type UnspooledNote = { readonly note: (gate: Recorded, appended: Result<void, IOError>) => void; readonly take: () => Unspooled | null };
+
+const createUnspooledNote = (): UnspooledNote => {
+  let first: Unspooled | null = null;
+  return {
+    note: (gate, appended) => {
+      if (!appended.ok) first ??= { dir: spoolDirOf(gate.dataDir), error: appended.error };
+    },
+    take: () => {
+      const taken = first;
+      first = null;
+      return taken;
+    },
+  };
+};
+
+const appendAll = async (platform: ModPlatform, unspooled: UnspooledNote, gate: Recorded, sessionID: string, events: readonly SpoolEvent[]): Promise<void> => {
   const [first, ...rest] = events;
   if (first === undefined) return;
-  await appendEvent(platform.fs, gate.dataDir, sessionID, gate.key, first);
-  await appendAll(platform, gate, sessionID, rest);
+  unspooled.note(gate, await appendEvent(platform.fs, gate.dataDir, sessionID, gate.key, first));
+  await appendAll(platform, unspooled, gate, sessionID, rest);
 };
 
 const gitEnvOf = (platform: ModPlatform): Readonly<Record<string, string | undefined>> => ({ BOT2CH_MEMORY_GIT_TIMEOUT_MS: platform.env.get('BOT2CH_MEMORY_GIT_TIMEOUT_MS') });
@@ -117,13 +135,13 @@ async function flushRecorded(host: ModMemoryHost, platform: ModPlatform, run: Fl
 }
 
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
-function createFlusher(host: ModMemoryHost, platform: () => Promise<ModPlatform>, options: Options): ModFlusher {
+function createFlusher(host: ModMemoryHost, platform: () => Promise<ModPlatform>, options: Options, unspooled: UnspooledNote): ModFlusher {
   return createModFlusher({
     now: Date.now,
     // Decided again before posting: a cached gate may be stale, and an opt-out must keep the turn off the board.
     // BOT2CH_MEMORY_GIT_TIMEOUT_MS may ask for more than the run has: the run's deadline caps it.
     gate: async (run) => modGate(host, await platform(), options, { gitTimeoutMS: FLUSH_GIT_TIMEOUT_MS, gitCapMS: Math.max(1, run.deadline - Date.now()) }),
-    flush: async (run, gate) => flushRecorded(host, await platform(), run, gate),
+    flush: async (run, gate) => withUnspooled(await flushRecorded(host, await platform(), run, gate), unspooled.take()),
     log: async (run, end) => {
       const dataDir = await modDataDir(host);
       if (dataDir !== null) await writeLastFlush((await platform()).fs, dataDir, lastFlushOf(end, new Date(), run.sessionID, 'mod'));
@@ -150,6 +168,7 @@ const quietly = async <T>(work: () => Promise<T>, fallback: T): Promise<T> => {
 type Kept = {
   readonly platform: () => Promise<ModPlatform>;
   readonly gateOf: (fresh: boolean) => Promise<Gate>;
+  readonly unspooled: UnspooledNote;
   readonly flusher: ModFlusher;
 };
 
@@ -163,7 +182,7 @@ async function record(host: ModMemoryHost, kept: Kept, events: (gate: Recorded, 
   const gate = await recordedOf(kept);
   if (gate === null) return;
   const ready = await kept.platform();
-  await appendAll(ready, gate, await host.session.id(), await events(gate, ready));
+  await appendAll(ready, kept.unspooled, gate, await host.session.id(), await events(gate, ready));
 }
 
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
@@ -186,8 +205,8 @@ async function completeTurn(host: ModMemoryHost, kept: Kept, e: ModTurn): Promis
   if (gate === null || turn === null) return;
   const sessionID = await host.session.id();
   const checkout = checkoutEventsOf(await host.vcs.detect({ path: gate.root }));
-  await appendAll(ready, gate, sessionID, [...checkout, ...turn.events]);
-  await appendMeta(ready.fs, gate.dataDir, gate.key, { sessionID, agent: gate.agent, model: turn.model });
+  await appendAll(ready, kept.unspooled, gate, sessionID, [...checkout, ...turn.events]);
+  kept.unspooled.note(gate, await appendMeta(ready.fs, gate.dataDir, gate.key, { sessionID, agent: gate.agent, model: turn.model }));
   // Started after the hook returns; a headless run waits for it (and any flush queued behind it) up to 30 s.
   host.session.waitUntil(new Promise<void>((resolve) => host.clock.after(0, () => resolve(kept.flusher.request({ sessionID })))));
 }
@@ -209,7 +228,8 @@ function keep(host: ModMemoryHost, options: Options): Kept {
     gates = new Map([...gates, [root, { gate, at: Date.now() }]]);
     return gate;
   };
-  return { platform, gateOf, flusher: createFlusher(host, platform, options) };
+  const unspooled = createUnspooledNote();
+  return { platform, gateOf, unspooled, flusher: createFlusher(host, platform, options, unspooled) };
 }
 
 /** The memory of one module instance; $ is read at each call through host. */

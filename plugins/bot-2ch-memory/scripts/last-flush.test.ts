@@ -15,8 +15,10 @@ import {
   serializeLastFlush,
   stopReasonOf,
   writeLastFlush,
+  withUnspooled,
   type FlushEnd,
   type LastFlush,
+  type Unspooled,
 } from './last-flush.ts';
 import { writeLastFlushSync } from './last-flush-node.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
@@ -60,7 +62,7 @@ describe('flushOutcomeOf', () => {
     [
       'a data dir not known to be private',
       { kind: 'gateClosed', gate: { kind: 'insecureDir', dir: '/data' } },
-      { outcome: 'insecure-dir', reason: "the data dir is not known to be the owner's alone (chmod 700 failed): nothing is recorded" },
+      { outcome: 'insecure-dir', reason: "/data is not known to be the owner's alone (chmod 700 failed): nothing is recorded" },
     ],
     [
       'an identity it could not load',
@@ -68,6 +70,21 @@ describe('flushOutcomeOf', () => {
       { outcome: 'identity-failed', reason: 'identity: io EACCES', key: 'example.com/o/r' },
     ],
     ['an identity error without a code', { kind: 'identityFailed', key: 'k', error: { kind: 'io', code: null } }, { outcome: 'identity-failed', reason: 'identity: io unknown', key: 'k' }],
+    [
+      'a turn the guard kept out of the spool',
+      { kind: 'unspooled', key: 'k', posted: 0, unspooled: { dir: '/data/spool', error: { kind: 'io', code: 'EINSECURE' } } },
+      { outcome: 'insecure-dir', reason: "/data/spool is not known to be the owner's alone (chmod 700 failed): a turn was not spooled", key: 'k', posted: 0 },
+    ],
+    [
+      'a turn the host would not spool, after a post',
+      { kind: 'unspooled', key: 'k', posted: 1, unspooled: { dir: '/data/spool', error: { kind: 'io', code: 'EACCES' } } },
+      { outcome: 'failed', reason: 'spool: io EACCES; a turn was not spooled', key: 'k', posted: 1 },
+    ],
+    [
+      'a spool error without a code',
+      { kind: 'unspooled', key: 'k', posted: 0, unspooled: { dir: '/data/spool', error: { kind: 'io', code: null } } },
+      { outcome: 'failed', reason: 'spool: io unknown; a turn was not spooled', key: 'k', posted: 0 },
+    ],
   ])('%s', (_name, end, expected) => {
     expect(flushOutcomeOf(end)).toEqual(expected);
   });
@@ -109,6 +126,32 @@ describe('flushOutcomeOf', () => {
     ['a failure the Portal denied', flushed([FAILED], { kind: 'unauthorized', reason: 'portalDenied' }), { outcome: 'unauthorized', reason: 'portalDenied', key: 'example.com/o/r', posted: 0 }],
   ])('%s', (_name, end, expected) => {
     expect(flushOutcomeOf(end)).toEqual(expected);
+  });
+});
+
+describe('withUnspooled', () => {
+  const unspooled: Unspooled = { dir: '/data/spool', error: { kind: 'io', code: 'EINSECURE' } };
+
+  it('leaves the end as it is when every append was spooled', () => {
+    expect(withUnspooled(flushed([{ kind: 'nothing' }]), null)).toEqual(flushed([{ kind: 'nothing' }]));
+  });
+
+  // An empty flush would hide why: the turn never reached the spool.
+  it.each<[string, FlushEnd, number]>([
+    ['nothing to post', flushed([{ kind: 'nothing' }]), 0],
+    ['batches that posted', flushed([POSTED, POSTED, { kind: 'nothing' }]), 2],
+  ])('names the append that failed over %s, with what was posted', (_name, end, posted) => {
+    expect(withUnspooled(end, unspooled)).toEqual({ kind: 'unspooled', key: 'example.com/o/r', posted, unspooled });
+  });
+
+  it.each<[string, FlushEnd]>([
+    ['a post that failed', flushed([FAILED], { kind: 'http', status: 503 })],
+    ['a login that is missing', flushed([FAILED], { kind: 'unauthorized', reason: 'notLoggedIn' })],
+    ['a closed gate', { kind: 'gateClosed', gate: { kind: 'off' } }],
+    ['an identity it could not load', { kind: 'identityFailed', key: 'k', error: { kind: 'io', code: 'EACCES' } }],
+    ['a stopped run', { kind: 'stopped', reason: 'hard stop' }],
+  ])("keeps %s: the flush's own failure comes first", (_name, end) => {
+    expect(withUnspooled(end, unspooled)).toEqual(end);
   });
 });
 
