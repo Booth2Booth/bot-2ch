@@ -64,7 +64,8 @@ describe('flush-child.ts leaves a record of how it ended', () => {
     expect(spoolNames()).toEqual([expect.stringMatching(/^pending-/)]);
   });
 
-  it('asks claude -p for the summary when the summarizer is claude', async () => {
+  // The fake claude is a /bin/sh script, which Windows cannot start (the kind of #59).
+  it.skipIf(process.platform === 'win32')('asks claude -p for the summary when the summarizer is claude', async () => {
     await parkBatch();
     const asked = join(dirs.bin, 'asked.txt');
     writeFileSync(join(dirs.bin, 'claude'), `#!/bin/sh\ncat > '${asked}'\necho '**依頼**: 要約'\n`, { mode: 0o755 });
