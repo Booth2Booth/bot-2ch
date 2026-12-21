@@ -114,11 +114,12 @@ const resolve = async (client: MCPClient, board: string, author: string, key: st
 /** A memory thread the board lists for the key, and whether a post can still go to it. */
 export type FoundThread = ThreadRef & { readonly open: boolean };
 
-/** The newest part of the key's thread, read from the listing alone: a missing board or a failed call is none, and nothing is made. */
-export const findThread = async (client: MCPClient, board: string, key: string): Promise<FoundThread | null> => {
+/** The newest part of the key's thread, read from the listing alone: a missing board is none, and nothing is made. */
+export const findThread = async (client: MCPClient, board: string, key: string): Promise<Result<FoundThread | null, ToolError>> => {
   const parts = await listParts(client, board, key);
-  const newest = parts.ok ? highest(parts.value) : undefined;
-  return newest === undefined ? null : { threadID: newest.threadID, part: newest.part, open: newest.open };
+  if (!parts.ok) return isBoardMissing(parts.error) ? ok(null) : parts;
+  const newest = highest(parts.value);
+  return ok(newest === undefined ? null : { threadID: newest.threadID, part: newest.part, open: newest.open });
 };
 
 /** The only place a memory thread is created. Past a full or gone thread the cache is dropped and the board listed again. */

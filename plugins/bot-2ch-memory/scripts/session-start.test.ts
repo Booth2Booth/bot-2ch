@@ -362,6 +362,25 @@ describe('recallFor: Portal login', () => {
     expect(recalled).toEqual({ text: loginNotice('portalDenied', LOGIN, PORTAL), cursor: null });
   });
 
+  // A new machine with no thread cached and no trip calls only list_threads: its refusal must still be told.
+  it('tells the login notice when the thread lookup is unauthorized and nothing else is called', async () => {
+    const call = vi.fn<MCPClient['call']>(async () => err({ kind: 'unauthorized', reason: 'accessBlocked' }));
+    const recalled = await recallFor({
+      fs: nodeFS,
+      home: dirs.home,
+      loginScript: LOGIN,
+      viewOf: seeAll,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config('given'),
+      key: KEY,
+      dataDir: dirs.data,
+      client: { call },
+      cache: cacheWith(null),
+    });
+    expect([call.mock.calls.map(([name]) => name), recalled]).toEqual([['list_threads'], { text: loginNotice('accessBlocked', LOGIN, null), cursor: null }]);
+  });
+
   it('adds the notice and saves no cursor when a call is unauthorized', async () => {
     storeIdentity('s3cr3t', TRIP);
     await saveSince(nodeFS, dirs.data, TRIP, 'c0');

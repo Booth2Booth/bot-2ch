@@ -63,23 +63,25 @@ describe('findThread', () => {
   it('lists the board as the flush does and answers the newest part, open or not', async () => {
     const threads = [thread('memory: o/r', 'T1', 'full'), thread('memory: o/r Part2', 'T2'), thread('memory: o/r-fork', 'X1')];
     const { calls, client } = fakeClient(() => ok({ threads, next_cursor: null }));
-    expect(await findThread(client, 'agent-memory', KEY)).toEqual({ threadID: 'T2', part: 2, open: true });
+    expect(await findThread(client, 'agent-memory', KEY)).toEqual(ok({ threadID: 'T2', part: 2, open: true }));
     expect(calls).toEqual([{ name: 'list_threads', args: { board: 'agent-memory', query: 'memory: o/r', sort: 'new', direction: 'desc', limit: 50 } }]);
   });
 
   it('answers a full newest part as not open: it is read, not posted to', async () => {
     const { client } = fakeClient(() => ok({ threads: [thread('memory: o/r', 'T1'), thread('memory: o/r Part2', 'T2', 'full')], next_cursor: null }));
-    expect(await findThread(client, 'b', KEY)).toEqual({ threadID: 'T2', part: 2, open: false });
+    expect(await findThread(client, 'b', KEY)).toEqual(ok({ threadID: 'T2', part: 2, open: false }));
   });
 
-  it.each<[string, Result<unknown, ToolError>]>([
-    ['no thread for the key', ok({ threads: [thread('memory: other', 'X1')], next_cursor: null })],
-    ['a listing that fails', err({ kind: 'network', message: 'down' })],
-    ['a missing board, which it does not make', err({ kind: 'tool', code: 'BOARD_NOT_FOUND', body: null })],
-    ['an answer with no threads array', ok({})],
-  ])('answers null for %s, with list_threads its only call', async (_name, answer) => {
+  it.each<[string, Result<unknown, ToolError>, Result<null, ToolError>]>([
+    ['no thread for the key', ok({ threads: [thread('memory: other', 'X1')], next_cursor: null }), ok(null)],
+    ['a missing board, which it does not make', err({ kind: 'tool', code: 'BOARD_NOT_FOUND', body: null }), ok(null)],
+    // The recall tells a refusal (a login notice), so it is handed on, not taken for no thread.
+    ['a refused listing', err({ kind: 'unauthorized', reason: 'portalDenied' }), err({ kind: 'unauthorized', reason: 'portalDenied' })],
+    ['a listing that fails', err({ kind: 'network', message: 'down' }), err({ kind: 'network', message: 'down' })],
+    ['an answer with no threads array', ok({}), err({ kind: 'protocol', message: 'list_threads: no threads array' })],
+  ])('answers %s with list_threads its only call', async (_name, answer, expected) => {
     const { calls, client } = fakeClient(() => answer);
-    expect([await findThread(client, 'b', KEY), calls.map((call) => call.name)]).toEqual([null, ['list_threads']]);
+    expect([await findThread(client, 'b', KEY), calls.map((call) => call.name)]).toEqual([expected, ['list_threads']]);
   });
 });
 
