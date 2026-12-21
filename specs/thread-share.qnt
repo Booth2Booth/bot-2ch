@@ -1,0 +1,169 @@
+// -*- mode: Bluespec; -*-
+/**
+ * Publishing a thread read-only on the share host (docs/superpowers/plans/2026-12-21-public-share.md).
+ *
+ * A reader inside Access publishes a thread (POST /api/threads/:id/share) and the server issues a fresh token;
+ * `share-bot-2ch.<domain>/s/<token>` then shows the thread to anyone. Revoking (DELETE) ends that token for good;
+ * publishing again issues a new one. Publishing twice at once (two tabs, a retry) must leave one live token: the
+ * request reads, then writes, and only the database's partial unique index (one unrevoked share per thread) stops a
+ * second insert. A token resolves only while its share is unrevoked and its thread and board are live.
+ *
+ * Mirrors apps/web/src/server/services/share:
+ *   shares                 <-> thread_shares rows (token, thread_id, revoked_at)
+ *   publishRead/Write      <-> share.publish: find the live share, else insert (ON CONFLICT DO NOTHING + reread)
+ *   revoke                 <-> share.revoke: set revoked_at on the live share (a second revoke is a no-op)
+ *   resolve(token)         <-> share.resolve: the joined read every share-host request starts from
+ *
+ * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
+ *   mise exec -- quint typecheck specs/thread-share.qnt
+ *   mise exec -- quint run specs/thread-share.qnt --main=correct --invariant=safety --max-samples 100000 --max-steps 20              # holds
+ *   mise exec -- quint run specs/thread-share.qnt --main=bugNoUniqueIndex --invariant=atMostOneLive --max-samples 100000 --max-steps 20 # violated (bug instance)
+ *   mise exec -- quint run specs/thread-share.qnt --main=bugReusedToken --invariant=revokedNeverResolves --max-samples 100000 --max-steps 20 # violated (bug instance)
+ *   mise exec -- quint run specs/thread-share.qnt --main=bugIgnoresDeletion --invariant=resolvesOnlyLive --max-samples 100000 --max-steps 20 # violated (bug instance)
+ *   mise exec -- quint run specs/thread-share.qnt --main=correct --invariant=neverResolves --max-samples 10000 --max-steps 10         # violated by design (witness)
+ *   mise exec -- quint run specs/thread-share.qnt --main=correct --invariant=neverReshared --max-samples 100000 --max-steps 20        # violated by design (witness)
+ */
+module threadShare {
+  /** false models a table without the partial unique index: two concurrent publishes both insert. */
+  const UNIQUE_LIVE: bool
+  /** false models a token derived from the thread (not random): publishing again brings a revoked URL back. */
+  const FRESH_TOKEN: bool
+  /** false models a resolve that reads the share row alone, ignoring a deleted thread or board. */
+  const CHECK_LIVE: bool
+
+  pure val THREADS = Set(1, 2)
+
+  type Share = { token: int, thread: int, revoked: bool }
+  /** A publish request between its read and its write: whether it saw a live share. */
+  type Pending = { id: int, thread: int, sawLive: bool }
+  type Resolved = Found(int) | Missing
+
+  var shares: Set[Share]
+  var pending: Set[Pending]
+  var threadLive: int -> bool
+  var boardLive: bool
+  var nextToken: int
+  var nextRequest: int
+  /** Ghost: every token that was ever revoked. */
+  var everRevoked: Set[int]
+
+  def liveSharesOf(s: Set[Share], t: int): Set[Share] = s.filter(sh => sh.thread == t and not(sh.revoked))
+
+  def resolve(token: int): Resolved = {
+    val hits = shares.filter(sh => sh.token == token and not(sh.revoked) and (not(CHECK_LIVE) or (threadLive.get(sh.thread) and boardLive)))
+    if (hits.size() == 0) Missing else Found(hits.fold(0, (acc, sh) => sh.thread))
+  }
+
+  def tokenFor(t: int): int = if (FRESH_TOKEN) nextToken else t
+
+  action init = all {
+    shares' = Set(),
+    pending' = Set(),
+    threadLive' = THREADS.mapBy(_ => true),
+    boardLive' = true,
+    nextToken' = 100,
+    nextRequest' = 0,
+    everRevoked' = Set(),
+  }
+
+  /** The request reads the live share first (a deleted thread or board answers 404 and ends the request). */
+  action publishRead = nondet t = THREADS.oneOf()
+    all {
+      threadLive.get(t),
+      boardLive,
+      pending' = pending.union(Set({ id: nextRequest, thread: t, sawLive: liveSharesOf(shares, t).size() > 0 })),
+      nextRequest' = nextRequest + 1,
+      shares' = shares,
+      threadLive' = threadLive,
+      boardLive' = boardLive,
+      nextToken' = nextToken,
+      everRevoked' = everRevoked,
+    }
+
+  /** Inserts unless it saw a live share; with the index, an insert that meets a live share is dropped (DO NOTHING). */
+  action publishWrite = nondet p = pending.oneOf()
+    val blocked = p.sawLive or (UNIQUE_LIVE and liveSharesOf(shares, p.thread).size() > 0)
+    val token = tokenFor(p.thread)
+    // A reused token replaces its old row (the same primary key), which is how a revoked URL comes back.
+    val kept = shares.filter(sh => sh.token != token)
+    all {
+      pending' = pending.exclude(Set(p)),
+      shares' = if (blocked) shares else kept.union(Set({ token: token, thread: p.thread, revoked: false })),
+      nextToken' = if (blocked) nextToken else nextToken + 1,
+      nextRequest' = nextRequest,
+      threadLive' = threadLive,
+      boardLive' = boardLive,
+      everRevoked' = everRevoked,
+    }
+
+  action revoke = nondet t = THREADS.oneOf()
+    val live = liveSharesOf(shares, t)
+    all {
+      shares' = shares.map(sh => if (sh.thread == t and not(sh.revoked)) { ...sh, revoked: true } else sh),
+      everRevoked' = everRevoked.union(live.map(sh => sh.token)),
+      pending' = pending,
+      threadLive' = threadLive,
+      boardLive' = boardLive,
+      nextToken' = nextToken,
+      nextRequest' = nextRequest,
+    }
+
+  action deleteThread = nondet t = THREADS.oneOf()
+    all {
+      threadLive' = threadLive.set(t, false),
+      shares' = shares,
+      pending' = pending,
+      boardLive' = boardLive,
+      nextToken' = nextToken,
+      nextRequest' = nextRequest,
+      everRevoked' = everRevoked,
+    }
+
+  action deleteBoard = all {
+    boardLive' = false,
+    shares' = shares,
+    pending' = pending,
+    threadLive' = threadLive,
+    nextToken' = nextToken,
+    nextRequest' = nextRequest,
+    everRevoked' = everRevoked,
+  }
+
+  action step = any { publishRead, publishWrite, revoke, deleteThread, deleteBoard }
+
+  /** One unrevoked share per thread: the URL a reader copies is the only one that works. */
+  val atMostOneLive = THREADS.forall(t => liveSharesOf(shares, t).size() <= 1)
+
+  /** A revoked URL never works again, whatever is published later. */
+  val revokedNeverResolves = everRevoked.forall(tok => resolve(tok) == Missing)
+
+  /** Nothing of a deleted thread or board is shown. */
+  val resolvesOnlyLive = shares.forall(sh => match resolve(sh.token) {
+    | Found(t) => threadLive.get(t) and boardLive
+    | Missing => true
+  })
+
+  val safety = atMostOneLive and revokedNeverResolves and resolvesOnlyLive
+
+  /** Witness: some token resolves. */
+  val neverResolves = shares.forall(sh => resolve(sh.token) == Missing)
+
+  /** Witness: a thread is published, revoked and published again. */
+  val neverReshared = THREADS.forall(t => not(shares.exists(sh => sh.thread == t and sh.revoked) and liveSharesOf(shares, t).size() > 0))
+}
+
+module correct {
+  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = true, CHECK_LIVE = true).*
+}
+
+module bugNoUniqueIndex {
+  import threadShare(UNIQUE_LIVE = false, FRESH_TOKEN = true, CHECK_LIVE = true).*
+}
+
+module bugReusedToken {
+  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = false, CHECK_LIVE = true).*
+}
+
+module bugIgnoresDeletion {
+  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = true, CHECK_LIVE = false).*
+}
