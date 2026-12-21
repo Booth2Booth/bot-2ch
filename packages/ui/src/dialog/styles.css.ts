@@ -7,7 +7,7 @@ export const overlay = css({
   width: 'screenW',
   height: 'screenH',
   bg: '[rgba(0,0,0,0.4)]',
-  zIndex: '[200]',
+  zIndex: 'modal',
 });
 
 export const root = css({
@@ -21,7 +21,7 @@ export const root = css({
   borderColor: 'border.subtle',
   borderRadius: 'sm',
   padding: '3',
-  zIndex: '[201]',
+  zIndex: 'modalContent',
   width: '[240px]',
   boxShadow: 'lg',
   display: 'flex',

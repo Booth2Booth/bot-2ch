@@ -90,6 +90,15 @@ export const botUiPreset: Preset = definePreset({
 
   theme: {
     tokens: {
+      // The stacking order. react-aria's Popover and Tooltip set an inline z-index of 100000, above all of these.
+      zIndex: {
+        base: { value: 0 },
+        sticky: { value: 10 },
+        toast: { value: 50 },
+        popover: { value: 100 },
+        modal: { value: 200 },
+        modalContent: { value: 201 },
+      },
       sizes: {
         full: { value: '100%' },
         screenW: { value: '100vw' },

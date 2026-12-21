@@ -32,7 +32,7 @@ export const popover = css({
   borderColor: 'border.subtle',
   borderRadius: 'sm',
   padding: '1',
-  zIndex: '[100]',
+  zIndex: 'popover',
   maxHeight: '[200px]',
   overflowY: 'auto',
 });

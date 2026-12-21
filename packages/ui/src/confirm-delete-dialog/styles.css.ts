@@ -27,7 +27,7 @@ export const overlay = css({
   justifyContent: 'center',
   padding: '4',
   bg: '[oklch(0 0 0 / 0.5)]',
-  zIndex: '[200]',
+  zIndex: 'modal',
 });
 
 export const modal = css({
