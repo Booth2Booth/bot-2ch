@@ -31,12 +31,32 @@ export const gatherFacts = (root: string, env: Readonly<Record<string, string | 
   missingVars: missingVarsOf(env, probe.read(join(root, DEPLOY_ENV_FILE))),
 });
 
+const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD';
+
+export type LookupEnv = {
+  readonly platform: string;
+  /** The PATHEXT value; Windows tries each of its extensions after the bare name. */
+  readonly pathExt: string | undefined;
+};
+
+const namesToTry = (name: string, { platform, pathExt }: LookupEnv): readonly string[] =>
+  platform === 'win32' ? [name, ...(pathExt ?? DEFAULT_PATHEXT).split(';').map((ext) => `${name}${ext}`)] : [name];
+
+const unquote = (dir: string): string => dir.replace(/^"(.*)"$/, '$1');
+
 /** Whether a file called name sits in one of the PATH directories; it is looked up, never run. */
-export const onPATH = (path: string | undefined, name: string): boolean => (path?.split(delimiter) ?? []).some((dir) => dir !== '' && existsSync(join(dir, name)));
+export const onPATH = (path: string | undefined, name: string, lookup: LookupEnv): boolean => {
+  const names = namesToTry(name, lookup);
+  return (path?.split(delimiter) ?? []).map(unquote).some((dir) => dir !== '' && names.some((candidate) => existsSync(join(dir, candidate))));
+};
 
 const readText = (path: string): string => {
   const read: Result<string, string> = fromThrowable(() => readFileSync(path, 'utf8'), String);
   return read.ok ? read.value : '';
 };
 
-export const createProbe = (env: Readonly<Record<string, string | undefined>>): Probe => ({ read: readText, exists: existsSync, onPATH: (name) => onPATH(env['PATH'], name) });
+export const createProbe = (env: Readonly<Record<string, string | undefined>>, platform: string = process.platform): Probe => ({
+  read: readText,
+  exists: existsSync,
+  onPATH: (name) => onPATH(env['PATH'], name, { platform, pathExt: env['PATHEXT'] }),
+});
