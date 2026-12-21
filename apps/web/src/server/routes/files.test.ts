@@ -1,4 +1,4 @@
-import { AttachmentNotFoundError } from '@bot-2ch/domain/errors';
+import { AttachmentGoneError, AttachmentNotFoundError } from '@bot-2ch/domain/errors';
 import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { requestApp } from '../app.fixture';
@@ -71,6 +71,19 @@ describe('GET /files/:id', () => {
 
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'ATTACHMENT_NOT_FOUND' });
+  });
+
+  it('answers 410 Gone with no body for a file whose retention ran out', async () => {
+    const res = await requestApp(`/files/${FILE_ID}`, { attachment: { open: (id) => errAsync(new AttachmentGoneError(id, 1_702_592_000_000)) } });
+
+    expect(res.status).toBe(410);
+    expect(await res.text()).toBe('');
+    expect([res.headers.get('content-type'), res.headers.get('x-content-type-options'), res.headers.get('content-security-policy'), res.headers.get('cross-origin-resource-policy')]).toEqual([
+      null,
+      'nosniff',
+      "sandbox; default-src 'none'",
+      'same-origin',
+    ]);
   });
 
   it('rejects an ID that is not a ULID', async () => {

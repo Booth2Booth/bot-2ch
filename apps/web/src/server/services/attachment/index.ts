@@ -1,18 +1,18 @@
 import { detectKind } from '@bot-2ch/domain/attachment-kind';
 import type { DetectedKind, KindLimits } from '@bot-2ch/domain/attachment-kind';
-import { AttachmentDeniedError, AttachmentNotFoundError, AttachmentTooLargeError, StorageQuotaExceededError, ValidationError } from '@bot-2ch/domain/errors';
+import { AttachmentDeniedError, AttachmentGoneError, AttachmentNotFoundError, AttachmentTooLargeError, StorageQuotaExceededError, ValidationError } from '@bot-2ch/domain/errors';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { normalizeFilename } from '@bot-2ch/domain/filename';
 import { parseByteRange } from '@bot-2ch/domain/byte-range';
 import { entityTagOf } from '@bot-2ch/domain/entity-tag';
 import type { ByteRange } from '@bot-2ch/domain/byte-range';
-import { ATTACHMENT_TTL_MS, maxURLAttachmentBytes } from '@bot-2ch/domain/limits';
+import { ATTACHMENT_TTL_MS, maxURLAttachmentBytes, retentionOf } from '@bot-2ch/domain/limits';
 import type { Attachment, AttachmentID, EpochMillis, Principal } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import type { Result, ResultAsync } from 'neverthrow';
 import type { AttachmentRepository, FileStore, StorageQuota, StoredObject } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
-import type { AttachmentContent, AttachmentService, AttachmentSource, RangeRequest, UploadAttachmentInput } from '../types';
+import type { AttachmentContent, AttachmentOpenError, AttachmentService, AttachmentSource, RangeRequest, UploadAttachmentInput } from '../types';
 import { fetchAttachment, streamOf } from './fetcher';
 import { fx, transition } from './file-object';
 import type { FetchedBody, FetchPorts } from './fetcher';
@@ -85,6 +85,7 @@ export const toAttachment = (
     bytes: upload.bytes,
     sha256: stored.sha256,
     createdAt: upload.now,
+    retainUntil: retentionOf(upload.bytes, upload.now),
     state: { kind: 'pending' as const, expiresAt: upload.now + ATTACHMENT_TTL_MS },
   };
   switch (detected.kind) {
@@ -182,6 +183,10 @@ const requireLive = (
     .require(attachmentID)
     .andThen((record) => (record.attachment === undefined ? errAsync(new AttachmentNotFoundError(attachmentID)) : okAsync({ attachment: record.attachment, key: record.r2Key })));
 
+/** /files/:id streams the bytes, which a retired file no longer has. */
+const requireStored = (deps: AttachmentServiceDeps, attachmentID: AttachmentID): ResultAsync<{ readonly attachment: Attachment; readonly key: string }, AttachmentOpenError> =>
+  requireLive(deps, attachmentID).andThen((found) => (found.attachment.state.kind === 'gone' ? errAsync(new AttachmentGoneError(attachmentID, found.attachment.state.goneAt)) : okAsync(found)));
+
 /** If-Range naming another version (or a date: there is no Last-Modified) asks for the whole object. */
 const rangeOf = (request: RangeRequest, attachment: Attachment): ByteRange =>
   request.ifRange !== undefined && request.ifRange !== entityTagOf(attachment) ? { kind: 'full' } : parseByteRange(request.range, attachment.bytes);
@@ -218,7 +223,7 @@ export const createAttachmentService = (deps: AttachmentServiceDeps): Attachment
   completeUpload: (principal, input) => deps.presigned.complete(principal, input),
   uploadParts: (principal, input) => deps.presigned.parts(principal, input),
   get: (attachmentID) => requireLive(deps, attachmentID).map(({ attachment }) => attachment),
-  open: (attachmentID, request) => requireLive(deps, attachmentID).andThen(({ attachment, key }) => serve(deps, attachment, key, request)),
+  open: (attachmentID, request) => requireStored(deps, attachmentID).andThen(({ attachment, key }) => serve(deps, attachment, key, request)),
   deliver: (attachmentID) => deps.deliver(attachmentID),
   sweepExpired: (now) => deps.sweep(now),
 });

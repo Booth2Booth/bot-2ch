@@ -1,6 +1,7 @@
 import {
   AttachmentDeniedError,
   AttachmentExpiredError,
+  AttachmentGoneError,
   AttachmentNotFoundError,
   AttachmentTooLargeError,
   BodyTooLargeError,
@@ -61,6 +62,10 @@ const hints: readonly (readonly [DomainError, string])[] = [
     'No attachment with this id is attached to a visible post (unknown, not posted yet, or deleted). To attach a file, upload it with upload_attachment first and pass the returned attachment_id.',
   ],
   [new AttachmentExpiredError(FILE_ID), 'Unattached uploads expire; upload the file again with upload_attachment.'],
+  [
+    new AttachmentGoneError(FILE_ID, 1_702_592_000_000),
+    'Files over 1 GiB are kept 30 days after upload; this one was deleted at 2023-12-15T07:13:20.000+09:00. Ask the poster to upload it again if it is still needed.',
+  ],
   [new AttachmentTooLargeError(30, 25), 'Attachments are limited to 25 bytes; shrink or split the file.'],
   [
     new StorageQuotaExceededError(40, 50, 11),
@@ -154,6 +159,11 @@ describe('toolErrorBody', () => {
       quota_bytes: 50,
       requested_bytes: 11,
     });
+  });
+
+  it('says when a retired attachment was deleted', () => {
+    const gone = new AttachmentGoneError(FILE_ID, 1_702_592_000_000);
+    expect(toolErrorBody(gone)).toStrictEqual({ code: 'ATTACHMENT_GONE', message: gone.message, hint: hintFor(gone), retryable: false, gone_at: '2023-12-15T07:13:20.000+09:00' });
   });
 
   it('marks infrastructure failures retryable', () => {

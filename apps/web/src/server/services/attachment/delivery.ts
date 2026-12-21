@@ -1,4 +1,4 @@
-import { AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableError } from '@bot-2ch/domain/errors';
+import { AttachmentGoneError, AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableError } from '@bot-2ch/domain/errors';
 import type { Attachment, AttachmentID, EpochMillis } from '@bot-2ch/domain/model';
 import { errAsync, okAsync, ResultAsync } from 'neverthrow';
 import type { AttachmentRecord, AttachmentRepository, ClaimResult, FileStore, StoredInfo } from '../../repositories/ports';
@@ -23,7 +23,7 @@ export type AttachmentDelivery =
   | { readonly kind: 'inline'; readonly attachment: Attachment; readonly data: string }
   | { readonly kind: 'link'; readonly attachment: Attachment; readonly url: string; readonly expiresAt: EpochMillis; readonly preview: FramePreview };
 
-export type DeliveryError = AttachmentNotFoundError | UploadsUnavailableError | StorageUnavailableError;
+export type DeliveryError = AttachmentNotFoundError | AttachmentGoneError | UploadsUnavailableError | StorageUnavailableError;
 
 export type DeliveryDeps = {
   readonly attachments: Pick<AttachmentRepository, 'require'>;
@@ -39,8 +39,23 @@ export type DeliveryDeps = {
 
 type Attached = { readonly attachment: Attachment; readonly key: string };
 
-const attached = (record: AttachmentRecord): ResultAsync<Attached, AttachmentNotFoundError> =>
-  record.lifecycle.kind === 'attached' && record.attachment !== undefined ? okAsync({ attachment: record.attachment, key: record.r2Key }) : errAsync(new AttachmentNotFoundError(record.id));
+/** Only an attachment of a post is handed over; a retired one is answered as gone (its post still shows it). */
+const attached = (record: AttachmentRecord): ResultAsync<Attached, AttachmentNotFoundError | AttachmentGoneError> => {
+  switch (record.lifecycle.kind) {
+    case 'attached':
+      return record.attachment === undefined ? errAsync(new AttachmentNotFoundError(record.id)) : okAsync({ attachment: record.attachment, key: record.r2Key });
+    case 'retired':
+      return errAsync(new AttachmentGoneError(record.id, record.lifecycle.retiredAt));
+    case 'pending':
+    case 'swept':
+    case 'deleted':
+      return errAsync(new AttachmentNotFoundError(record.id));
+    default: {
+      const _exhaustive: never = record.lifecycle;
+      return _exhaustive;
+    }
+  }
+};
 
 const BASE64_CHUNK_BYTES = 0x8000;
 

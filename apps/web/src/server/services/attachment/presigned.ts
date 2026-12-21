@@ -2,7 +2,7 @@ import { detectKind } from '@bot-2ch/domain/attachment-kind';
 import type { KindLimits } from '@bot-2ch/domain/attachment-kind';
 import { finishDeadlinePassed, fx, partsDeadline, rejectionError, settledAnswer, transition, uploadSessionTTL } from '@bot-2ch/domain/attachment-upload';
 import type { PartsError, SettledError, UploadEffect, UploadEvent, UploadRejection, UploadSession } from '@bot-2ch/domain/attachment-upload';
-import { AttachmentNotFoundError, StorageQuotaExceededError, StorageUnavailableError, UploadsUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
+import { AttachmentExpiredError, AttachmentNotFoundError, StorageQuotaExceededError, StorageUnavailableError, UploadsUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
 import type { AttachmentDeniedError, AttachmentTooLargeError } from '@bot-2ch/domain/errors';
 import { normalizeFilename } from '@bot-2ch/domain/filename';
 import type { Attachment, AttachmentID, EpochMillis, Principal } from '@bot-2ch/domain/model';
@@ -54,7 +54,7 @@ export type UploadPartsInput = { readonly attachmentID: AttachmentID; readonly f
 
 export type CompleteUploadInput = { readonly attachmentID: AttachmentID; readonly parts: readonly UploadedPart[] };
 
-type IssueError = UploadsUnavailableError | WriteGuardError | AttachmentDeniedError | AttachmentTooLargeError | StorageQuotaExceededError | StorageUnavailableError;
+type IssueError = UploadsUnavailableError | WriteGuardError | AttachmentDeniedError | AttachmentTooLargeError | StorageQuotaExceededError | AttachmentExpiredError | StorageUnavailableError;
 type CompleteError = AttachmentNotFoundError | SettledError | ValidationError | StorageUnavailableError;
 type UploadPartsError = AttachmentNotFoundError | PartsError | UploadsUnavailableError | StorageUnavailableError;
 
@@ -83,12 +83,15 @@ export const signPartRange = async (
 
 type Signing = { readonly signer: PartSigner; readonly key: string; readonly uploadID: string; readonly bytes: number; readonly expiresAt: EpochMillis; readonly now: EpochMillis };
 
-/** One page of URLs that expire with the session (the time left from `now`). */
-const signPage = (signing: Signing, attachmentID: AttachmentID, plan: PartPlan, page: PartPage): Storage<IssuedUpload> =>
-  ResultAsync.fromPromise(
-    signPartRange(signing.signer, signing.key, signing.uploadID, plan, signing.bytes, page.from, page.count, Math.floor((signing.expiresAt - signing.now) / 1000)),
+/** One page of URLs that expire with the session (the time left from `now`); under a second left is expired, not a 0 s URL. */
+const signPage = (signing: Signing, attachmentID: AttachmentID, plan: PartPlan, page: PartPage): ResultAsync<IssuedUpload, AttachmentExpiredError | StorageUnavailableError> => {
+  const seconds = Math.floor((signing.expiresAt - signing.now) / 1000);
+  if (seconds < 1) return errAsync(new AttachmentExpiredError(attachmentID));
+  return ResultAsync.fromPromise(
+    signPartRange(signing.signer, signing.key, signing.uploadID, plan, signing.bytes, page.from, page.count, seconds),
     (cause) => new StorageUnavailableError({ cause }),
   ).map((parts) => ({ attachmentID, partBytes: plan.partBytes, partCount: plan.partCount, expiresAt: signing.expiresAt, parts, nextPart: page.nextPart }));
+};
 
 const rejected = (rejection: UploadRejection): Inspection => ({ kind: 'rejected', rejection });
 
@@ -306,7 +309,7 @@ const record = (
   input: IssueUploadInput,
   filename: string,
   plan: PartPlan,
-): ResultAsync<IssuedUpload, StorageQuotaExceededError | StorageUnavailableError> => {
+): ResultAsync<IssuedUpload, StorageQuotaExceededError | AttachmentExpiredError | StorageUnavailableError> => {
   const id = deps.newID() as AttachmentID;
   const key = fileKey(id);
   const now = deps.now();
@@ -342,7 +345,7 @@ const parts = (deps: PresignedDeps, record: UploadRecord, fromPart: number): Res
   return partsDeadline(record.session, now, record.id, record.bytes)
     .andThen((expiresAt) => partPage(plan, fromPart).map((page) => ({ expiresAt, page })))
     .asyncAndThen(
-      ({ expiresAt, page }): ResultAsync<IssuedUpload, UploadsUnavailableError | StorageUnavailableError> =>
+      ({ expiresAt, page }): ResultAsync<IssuedUpload, UploadsUnavailableError | AttachmentExpiredError | StorageUnavailableError> =>
         signer === undefined ? errAsync(new UploadsUnavailableError()) : signPage({ signer, key: record.r2Key, uploadID: record.uploadID, bytes: record.bytes, expiresAt, now }, record.id, plan, page),
     );
 };

@@ -1,5 +1,6 @@
 import {
   AttachmentDeniedError,
+  AttachmentGoneError,
   AttachmentNotFoundError,
   AttachmentTooLargeError,
   PrincipalBannedError,
@@ -8,12 +9,12 @@ import {
   UploadsUnavailableError,
   ValidationError,
 } from '@bot-2ch/domain/errors';
-import { ATTACHMENT_TTL_MS } from '@bot-2ch/domain/limits';
+import { ATTACHMENT_TTL_MS, LARGE_ATTACHMENT_BYTES, LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domain/limits';
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { FileStore } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
-import { A1, ALICE, fakeAttachments, NOW, pendingAttachment } from '../write.fixture';
+import { A1, ALICE, fakeAttachments, largeAttachment, NOW, pendingAttachment, retiredAttachment } from '../write.fixture';
 import { createAttachmentService, decodeBase64, fileKey, toAttachment } from './index';
 import type { AttachmentServiceDeps } from './index';
 import type { FetchPorts } from './fetcher';
@@ -84,6 +85,7 @@ const image = {
   bytes: PNG_HEAD.length,
   sha256: 'hash',
   createdAt: NOW,
+  retainUntil: null,
   state: { kind: 'pending', expiresAt: NOW + ATTACHMENT_TTL_MS },
   width: 4,
   height: 3,
@@ -97,7 +99,7 @@ describe('toAttachment (video)', () => {
   const tkhd = box('tkhd', [0, 0, 0, 7, ...Array.from({ length: 36 }, () => 0), ...identity, ...u32(640 * 65_536), ...u32(360 * 65_536)]);
   const faststart = Uint8Array.from(box('moov', box('trak', tkhd)));
   const upload = { filename: 'demo.mp4', bytes: 500, alt: 'ignored', now: NOW };
-  const base = { id: A1, filename: 'demo.mp4', bytes: 500, sha256: 'h', createdAt: NOW, state: { kind: 'pending', expiresAt: NOW + ATTACHMENT_TTL_MS } };
+  const base = { id: A1, filename: 'demo.mp4', bytes: 500, sha256: 'h', createdAt: NOW, retainUntil: null, state: { kind: 'pending', expiresAt: NOW + ATTACHMENT_TTL_MS } };
 
   it('keeps the size of a faststart MP4', () => {
     expect(toAttachment(A1, { kind: 'video', mime: 'video/mp4' }, { sha256: 'h', head: faststart }, upload)).toEqual({ ...base, kind: 'video', mime: 'video/mp4', width: 640, height: 360 });
@@ -105,6 +107,11 @@ describe('toAttachment (video)', () => {
 
   it('keeps any other file as a file, without a size', () => {
     expect(toAttachment(A1, { kind: 'file', mime: 'application/pdf' }, { sha256: 'h', head: faststart }, upload)).toEqual({ ...base, kind: 'file', mime: 'application/pdf' });
+  });
+
+  it('keeps a file of exactly 1 GiB for good, and deletes one byte more 30 days after upload', () => {
+    const at = (bytes: number) => toAttachment(A1, { kind: 'file', mime: 'application/pdf' }, { sha256: null, head: faststart }, { ...upload, bytes }).retainUntil;
+    expect([at(LARGE_ATTACHMENT_BYTES), at(LARGE_ATTACHMENT_BYTES + 1)]).toEqual([null, NOW + LARGE_ATTACHMENT_RETENTION_MS]);
   });
 
   it('leaves the size unknown when the head does not hold it', () => {
@@ -350,6 +357,7 @@ const tenBytes = () => {
       bytes: 10,
       sha256: 'hash',
       createdAt: NOW,
+      retainUntil: null,
       state: record.lifecycle.kind === 'pending' ? { kind: 'pending' as const, expiresAt: record.lifecycle.expiresAt } : { kind: 'pending' as const, expiresAt: NOW },
     },
   };
@@ -418,6 +426,23 @@ describe('attachment.get / open', () => {
     expect(await service.get(A1)).toEqual(err(new AttachmentNotFoundError(A1)));
     expect(await service.open(A1, {})).toEqual(err(new AttachmentNotFoundError(A1)));
     expect(files.get).not.toHaveBeenCalled();
+  });
+
+  it('reads a retired file as gone metadata, and refuses its bytes as gone', async () => {
+    const { service, attachments, files } = setup();
+    attachments.require.mockReturnValue(okAsync(retiredAttachment(A1, NOW + 3)));
+
+    expect((await service.get(A1)).map((attachment) => attachment.state)).toEqual(ok({ kind: 'gone', goneAt: NOW + 3 }));
+    expect(await service.open(A1, {})).toEqual(err(new AttachmentGoneError(A1, NOW + 3)));
+    expect(files.get).not.toHaveBeenCalled();
+  });
+
+  it('still serves a large file before its retention runs out', async () => {
+    const { service, attachments, files } = setup();
+    attachments.require.mockReturnValue(okAsync(largeAttachment(A1, NOW + 3)));
+
+    expect((await service.open(A1, {})).map((content) => content.kind)).toEqual(ok('whole'));
+    expect(files.get).toHaveBeenCalledWith(`files/${A1}`, undefined);
   });
 });
 

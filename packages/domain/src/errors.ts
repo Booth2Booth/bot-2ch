@@ -1,4 +1,4 @@
-import type { AttachmentDenialReason, AttachmentID, Board, BoardSlug, PostNo, Principal, ThreadID } from './model';
+import type { AttachmentDenialReason, AttachmentID, Board, BoardSlug, EpochMillis, PostNo, Principal, ThreadID } from './model';
 
 // Frozen contract (Phase 1). One class per MCP error code (design spec §8.1).
 // `statusCode` is a literal so route handlers can `satisfies ContentfulStatusCode`; hints live at the MCP boundary.
@@ -155,6 +155,20 @@ export class AttachmentExpiredError extends Error {
   }
 }
 
+/** A file over LARGE_ATTACHMENT_BYTES whose retention ran out: the post keeps its metadata, the bytes are deleted. */
+export class AttachmentGoneError extends Error {
+  override readonly name = 'AttachmentGoneError';
+  readonly code = 'ATTACHMENT_GONE';
+  readonly statusCode = 410;
+  readonly retryable = false;
+  constructor(
+    readonly attachmentID: AttachmentID,
+    readonly goneAt: EpochMillis,
+  ) {
+    super(`attachment ${attachmentID} was deleted when its retention ran out`);
+  }
+}
+
 export class AttachmentTooLargeError extends Error {
   override readonly name = 'AttachmentTooLargeError';
   readonly code = 'ATTACHMENT_TOO_LARGE';
@@ -304,6 +318,7 @@ export type DomainError =
   | BodyTooLargeError
   | AttachmentNotFoundError
   | AttachmentExpiredError
+  | AttachmentGoneError
   | AttachmentTooLargeError
   | StorageQuotaExceededError
   | AttachmentDeniedError

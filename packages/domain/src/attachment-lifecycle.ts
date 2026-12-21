@@ -7,36 +7,47 @@ import type { AttachmentID, AttachmentState, EpochMillis, Principal } from './mo
 // Mirrors specs/attachment-lifecycle.qnt. Rebuilt per request / per sweep from the D1 row: one
 // transition, then fx once when the state changed (ignored events return the same reference).
 // deleteObject must happen: `object` stays 'requested' in D1 until the driver dispatches `objectDeleted`,
-// and the Cron rebuilds such rows and runs fx again.
+// and the Cron rebuilds such rows and runs fx again. A file over 1 GiB carries retainUntil from its INSERT; once it
+// is attached, `retire` at or after that time moves it to `retired` (deleted from R2, shown on its post as gone).
 
-/** Whether R2 still holds the object of a swept or deleted upload. */
+/** Whether R2 still holds the object of a swept, deleted or retired upload. */
 export type ObjectMark = 'requested' | 'done';
 
+/** `retainUntil`: null for a file kept for good (at most LARGE_ATTACHMENT_BYTES). */
 export type AttachmentLifecycle =
-  | { readonly kind: 'pending'; readonly expiresAt: EpochMillis; readonly uploadedBy: Principal }
-  | { readonly kind: 'attached'; readonly attachedAt: EpochMillis }
+  | { readonly kind: 'pending'; readonly expiresAt: EpochMillis; readonly uploadedBy: Principal; readonly retainUntil: EpochMillis | null }
+  | { readonly kind: 'attached'; readonly attachedAt: EpochMillis; readonly retainUntil: EpochMillis | null }
   | { readonly kind: 'swept'; readonly object: ObjectMark }
-  | { readonly kind: 'deleted'; readonly deletedAt: EpochMillis; readonly object: ObjectMark };
+  | { readonly kind: 'deleted'; readonly deletedAt: EpochMillis; readonly object: ObjectMark }
+  | { readonly kind: 'retired'; readonly retiredAt: EpochMillis; readonly object: ObjectMark };
 
 export type AttachmentEvent =
   | { readonly kind: 'attach'; readonly now: EpochMillis }
   | { readonly kind: 'sweep'; readonly now: EpochMillis }
   | { readonly kind: 'delete'; readonly at: EpochMillis }
+  | { readonly kind: 'retire'; readonly now: EpochMillis }
   | { readonly kind: 'objectDeleted' };
 
 /** Remove the object from R2 (the D1 row follows the state). */
 export type AttachmentEffect = { readonly kind: 'deleteObject' };
 
-export const uploaded = (now: EpochMillis, uploadedBy: Principal, ttlMs: number = ATTACHMENT_TTL_MS): AttachmentLifecycle => ({ kind: 'pending', expiresAt: now + ttlMs, uploadedBy });
+export const uploaded = (now: EpochMillis, uploadedBy: Principal, ttlMs: number = ATTACHMENT_TTL_MS, retainUntil: EpochMillis | null = null): AttachmentLifecycle => ({
+  kind: 'pending',
+  expiresAt: now + ttlMs,
+  uploadedBy,
+  retainUntil,
+});
 
 const onPending = (state: Extract<AttachmentLifecycle, { kind: 'pending' }>, event: AttachmentEvent): AttachmentLifecycle => {
   switch (event.kind) {
     case 'attach':
-      return event.now < state.expiresAt ? { kind: 'attached', attachedAt: event.now } : state;
+      return event.now < state.expiresAt ? { kind: 'attached', attachedAt: event.now, retainUntil: state.retainUntil } : state;
     case 'sweep':
       return event.now >= state.expiresAt ? { kind: 'swept', object: 'requested' } : state;
     case 'delete':
       return { kind: 'deleted', deletedAt: event.at, object: 'requested' };
+    // An unattached upload is the sweep's: its TTL is shorter than any retention.
+    case 'retire':
     case 'objectDeleted':
       return state;
     default: {
@@ -54,6 +65,8 @@ const onAttached = (state: Extract<AttachmentLifecycle, { kind: 'attached' }>, e
       return state;
     case 'delete':
       return { kind: 'deleted', deletedAt: event.at, object: 'requested' };
+    case 'retire':
+      return state.retainUntil !== null && event.now >= state.retainUntil ? { kind: 'retired', retiredAt: event.now, object: 'requested' } : state;
     default: {
       const _exhaustive: never = event;
       return _exhaustive;
@@ -61,11 +74,12 @@ const onAttached = (state: Extract<AttachmentLifecycle, { kind: 'attached' }>, e
   }
 };
 
-const onGone = (state: Extract<AttachmentLifecycle, { kind: 'swept' | 'deleted' }>, event: AttachmentEvent): AttachmentLifecycle => {
+const onGone = (state: Extract<AttachmentLifecycle, { kind: 'swept' | 'deleted' | 'retired' }>, event: AttachmentEvent): AttachmentLifecycle => {
   switch (event.kind) {
     case 'attach':
     case 'sweep':
     case 'delete':
+    case 'retire':
       return state;
     case 'objectDeleted':
       return state.object === 'requested' ? { ...state, object: 'done' } : state;
@@ -84,6 +98,7 @@ export const transition = (state: AttachmentLifecycle, event: AttachmentEvent): 
       return onAttached(state, event);
     case 'swept':
     case 'deleted':
+    case 'retired':
       return onGone(state, event);
     default: {
       const _exhaustive: never = state;
@@ -99,6 +114,7 @@ export const fx = (state: AttachmentLifecycle): readonly AttachmentEffect[] => {
       return [];
     case 'swept':
     case 'deleted':
+    case 'retired':
       return state.object === 'requested' ? [{ kind: 'deleteObject' }] : [];
     default: {
       const _exhaustive: never = state;
@@ -107,13 +123,18 @@ export const fx = (state: AttachmentLifecycle): readonly AttachmentEffect[] => {
   }
 };
 
-/** The contract's AttachmentState (pending / attached) is the live subset; the owner comes from uploaded_by_principal. */
-export const fromAttachmentState = (state: AttachmentState, uploadedBy: Principal): AttachmentLifecycle => {
+/**
+ * The contract's AttachmentState is what a post shows; the owner comes from uploaded_by_principal and retainUntil from
+ * retain_until. `gone` does not tell whether R2 dropped the object yet, so it is rebuilt as requested (a repeat delete is harmless).
+ */
+export const fromAttachmentState = (state: AttachmentState, uploadedBy: Principal, retainUntil: EpochMillis | null): AttachmentLifecycle => {
   switch (state.kind) {
     case 'pending':
-      return { ...state, uploadedBy };
+      return { ...state, uploadedBy, retainUntil };
     case 'attached':
-      return state;
+      return { ...state, retainUntil };
+    case 'gone':
+      return { kind: 'retired', retiredAt: state.goneAt, object: 'requested' };
     default: {
       const _exhaustive: never = state;
       return _exhaustive;
@@ -134,6 +155,7 @@ const checkOne = (attachmentID: AttachmentID, state: AttachmentLifecycle | undef
       return err(new AttachmentDeniedError('already-attached'));
     case 'swept':
     case 'deleted':
+    case 'retired':
       return err(new AttachmentNotFoundError(attachmentID));
     default: {
       // A row with an unknown state is not attachable.

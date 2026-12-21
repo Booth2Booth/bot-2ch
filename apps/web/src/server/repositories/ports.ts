@@ -131,7 +131,7 @@ export type AttachmentRecord = {
   readonly id: AttachmentID;
   readonly r2Key: string;
   readonly lifecycle: AttachmentLifecycle;
-  /** The wire value; `undefined` once swept or deleted. */
+  /** The wire value (its state `gone` once retired); `undefined` once swept or deleted. */
   readonly attachment: Attachment | undefined;
 };
 
@@ -166,9 +166,11 @@ export interface AttachmentRepository {
    * it was read in; `false` when another writer moved it first (then the caller must not run fx).
    */
   save(attachmentID: AttachmentID, lifecycle: AttachmentLifecycle, now: EpochMillis): Storage<boolean>;
-  /** Pending uploads past their expiry, and swept / deleted rows whose object is still requested. */
+  /** Pending uploads past their expiry, and swept / deleted / retired rows whose object is still requested. */
   listExpired(now: EpochMillis, limit: number): Storage<readonly AttachmentRecord[]>;
   listObjectRequested(limit: number): Storage<readonly AttachmentRecord[]>;
+  /** Attached, live rows whose retain_until passed and that are not retired yet, oldest retention first. */
+  listRetirable(now: EpochMillis, limit: number): Storage<readonly AttachmentRecord[]>;
 }
 
 // --- moderation ---

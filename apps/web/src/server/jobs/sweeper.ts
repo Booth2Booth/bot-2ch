@@ -9,7 +9,7 @@ import type { PurgeDeps } from '../services/moderation/purge';
 import { sweepBodies } from '../services/post/body-sweep';
 
 // The hourly Cron (design spec §5): rebuild every row whose lifecycle still owes an effect and run its fx again,
-// then walk bodies/ and files/ for objects nothing references.
+// retire large attachments past their retain_until, then walk bodies/ and files/ for objects nothing references.
 // One failing row does not stop the others; the run fails (and is logged by runScheduled) if any did.
 
 /** Rows per list in one run; the rest wait for the next run. */
@@ -59,6 +59,11 @@ export const createSweeper =
         counted(
           'expired uploads',
           each('sweep', deps.attachments.listExpired(now, SWEEP_BATCH), (record) => dispatchAttachment(deps, record, { kind: 'sweep', now }, now)),
+        ),
+      () =>
+        counted(
+          'retired attachments',
+          each('retire', deps.attachments.listRetirable(now, SWEEP_BATCH), (record) => dispatchAttachment(deps, record, { kind: 'retire', now }, now)),
         ),
       () =>
         counted(

@@ -34,12 +34,15 @@ export const toWireThread = (thread: Thread) => ({
   state: thread.state.kind,
 });
 
+/** `expires_at` is the deadline to attach a pending upload; a retired file keeps its metadata but loses its url. */
 const attachmentState = (attachment: Attachment) => {
   switch (attachment.state.kind) {
     case 'pending':
-      return { attached: false, expires_at: toWireTime(attachment.state.expiresAt) };
+      return { url: fileURL(attachment), attached: false, expires_at: toWireTime(attachment.state.expiresAt), gone: false, gone_at: null };
     case 'attached':
-      return { attached: true, expires_at: null };
+      return { url: fileURL(attachment), attached: true, expires_at: null, gone: false, gone_at: null };
+    case 'gone':
+      return { url: null, attached: true, expires_at: null, gone: true, gone_at: toWireTime(attachment.state.goneAt) };
     default: {
       const _exhaustive: never = attachment.state;
       return _exhaustive;
@@ -54,8 +57,8 @@ export const toWireAttachment = (attachment: Attachment) => {
     filename: attachment.filename,
     mime: attachment.mime,
     bytes: attachment.bytes,
-    url: fileURL(attachment),
     ...attachmentState(attachment),
+    retained_until: attachment.retainUntil === null ? null : toWireTime(attachment.retainUntil),
   };
   switch (attachment.kind) {
     case 'image':

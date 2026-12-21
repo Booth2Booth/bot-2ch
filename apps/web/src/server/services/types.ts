@@ -3,6 +3,7 @@ import type { PresignedUploads } from './attachment/presigned';
 import type {
   AttachmentDeniedError,
   AttachmentExpiredError,
+  AttachmentGoneError,
   AttachmentNotFoundError,
   AttachmentTooLargeError,
   StorageQuotaExceededError,
@@ -277,6 +278,8 @@ export type AttachmentContent =
   | { readonly kind: 'part'; readonly attachment: Attachment; readonly range: { readonly offset: number; readonly length: number }; readonly body: ReadableStream<Uint8Array> }
   | { readonly kind: 'unsatisfiable'; readonly attachment: Attachment };
 
+export type AttachmentOpenError = AttachmentNotFoundError | AttachmentGoneError | StorageUnavailableError;
+
 export interface AttachmentService {
   upload(principal: Principal, input: UploadAttachmentInput): ResultAsync<Attachment, AttachmentTooLargeError | AttachmentDeniedError | StorageQuotaExceededError | WriteGuardError>;
   /** upload_attachment({ size }): an R2 multipart upload and one presigned URL per part. */
@@ -286,7 +289,8 @@ export interface AttachmentService {
   /** get_upload_parts: the part URLs of a live upload from `fromPart` on, one page at a time; changes nothing. */
   uploadParts: PresignedUploads['parts'];
   get(attachmentID: AttachmentID): ResultAsync<Attachment, AttachmentNotFoundError | StorageUnavailableError>;
-  open(attachmentID: AttachmentID, request: RangeRequest): ResultAsync<AttachmentContent, AttachmentNotFoundError | StorageUnavailableError>;
+  /** /files/:id: the bytes, or gone once a large file's retention ran out. */
+  open(attachmentID: AttachmentID, request: RangeRequest): ResultAsync<AttachmentContent, AttachmentOpenError>;
   /** fetch_attachment: the contents of an attachment of a post, for MCP clients that cannot pass Access. */
   deliver(attachmentID: AttachmentID): ResultAsync<AttachmentDelivery, DeliveryError>;
   /** Cron: deletes uploads still pending at `now`, and orphaned body objects. */

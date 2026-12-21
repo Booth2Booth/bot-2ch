@@ -11,7 +11,7 @@ import { fromStorage } from './d1';
 import type { AttachmentRecord, AttachmentRepository, NewAttachment, QuotaOutcome, StorageQuota } from './ports';
 import { ATTACHMENT_COLUMNS, attachmentColumnsOf, toAttachmentRecord } from './rows';
 
-const LIVE = 'swept_at IS NULL AND deleted_at IS NULL';
+const LIVE = 'swept_at IS NULL AND deleted_at IS NULL AND retired_at IS NULL';
 
 /** The UPDATE that moves a row into `lifecycle`, guarded by the state it must still be in. */
 const saveStatement = (d1: D1Database, id: AttachmentID, lifecycle: AttachmentLifecycle, now: EpochMillis): D1PreparedStatement | undefined => {
@@ -28,6 +28,11 @@ const saveStatement = (d1: D1Database, id: AttachmentID, lifecycle: AttachmentLi
       return lifecycle.object === 'requested'
         ? d1.prepare(`UPDATE attachments SET deleted_at = ?2 WHERE id = ?1 AND ${LIVE} RETURNING id`).bind(id, lifecycle.deletedAt)
         : d1.prepare('UPDATE attachments SET object_deleted_at = ?2 WHERE id = ?1 AND deleted_at IS NOT NULL AND object_deleted_at IS NULL RETURNING id').bind(id, now);
+    case 'retired':
+      // Only an attached row whose retain_until passed retires (the guard repeats transition's).
+      return lifecycle.object === 'requested'
+        ? d1.prepare(`UPDATE attachments SET retired_at = ?2 WHERE id = ?1 AND attached_at IS NOT NULL AND retain_until <= ?2 AND ${LIVE} RETURNING id`).bind(id, lifecycle.retiredAt)
+        : d1.prepare('UPDATE attachments SET object_deleted_at = ?2 WHERE id = ?1 AND retired_at IS NOT NULL AND object_deleted_at IS NULL RETURNING id').bind(id, now);
     default: {
       const _exhaustive: never = lifecycle;
       return _exhaustive;
@@ -79,6 +84,11 @@ export const insertAttachmentStatement = (d1: D1Database, row: NewAttachment, on
   return d1.prepare(`INSERT INTO attachments (${ATTACHMENT_INSERT_COLUMNS}) SELECT ${values.map(() => '?').join(', ')} WHERE ${onlyIf.sql} RETURNING id`).bind(...values, ...onlyIf.params);
 };
 
+export const OBJECT_REQUESTED_SQL = `SELECT ${ATTACHMENT_COLUMNS} FROM attachments WHERE object_deleted_at IS NULL AND (swept_at IS NOT NULL OR deleted_at IS NOT NULL OR retired_at IS NOT NULL) ORDER BY created_at LIMIT ?`;
+
+/** Binds (now, limit). The partial index's own terms are repeated so the planner can use it. */
+export const RETIRABLE_SQL = `SELECT ${ATTACHMENT_COLUMNS} FROM attachments INDEXED BY attachments_retain_idx WHERE retain_until IS NOT NULL AND retired_at IS NULL AND retain_until <= ? AND attached_at IS NOT NULL AND swept_at IS NULL AND deleted_at IS NULL ORDER BY retain_until LIMIT ?`;
+
 const insertAttachment = (d1: D1Database, row: NewAttachment, quota: StorageQuota): ResultAsync<QuotaOutcome, StorageUnavailableError> =>
   fromStorage(insertAttachmentStatement(d1, row, withinQuota(row.uploadedBy, row.attachment.bytes, quota)).all()).map(({ results }) => quotaOutcome(results));
 
@@ -116,7 +126,7 @@ export const createAttachmentRepository = (db: DB): AttachmentRepository => {
     },
     listExpired: (now, limit) =>
       select(d1.prepare(`SELECT ${ATTACHMENT_COLUMNS} FROM attachments WHERE attached_at IS NULL AND ${LIVE} AND created_at <= ? ORDER BY created_at LIMIT ?`).bind(now - ATTACHMENT_TTL_MS, limit)),
-    listObjectRequested: (limit) =>
-      select(d1.prepare(`SELECT ${ATTACHMENT_COLUMNS} FROM attachments WHERE object_deleted_at IS NULL AND (swept_at IS NOT NULL OR deleted_at IS NOT NULL) ORDER BY created_at LIMIT ?`).bind(limit)),
+    listObjectRequested: (limit) => select(d1.prepare(OBJECT_REQUESTED_SQL).bind(limit)),
+    listRetirable: (now, limit) => select(d1.prepare(RETIRABLE_SQL).bind(now, limit)),
   };
 };

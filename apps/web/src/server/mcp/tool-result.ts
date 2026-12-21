@@ -1,7 +1,7 @@
 import type { DomainError } from '@bot-2ch/domain/errors';
 import type { AttachmentDenialReason } from '@bot-2ch/domain/model';
 import type { CallToolResult } from '@modelcontextprotocol/server';
-import { toWireBoard } from './wire';
+import { toWireBoard, toWireTime } from './wire';
 
 // The MCP boundary (design spec §8.1): domain errors become `isError` tool results with a hint the bot can act on.
 
@@ -49,7 +49,17 @@ const pushHint = (error: PushError): string => {
 };
 
 type ContentError =
-  | CodeOf<'BODY_TOO_LARGE' | 'ATTACHMENT_NOT_FOUND' | 'ATTACHMENT_EXPIRED' | 'ATTACHMENT_TOO_LARGE' | 'STORAGE_QUOTA_EXCEEDED' | 'ATTACHMENT_DENIED' | 'UPLOAD_IN_PROGRESS' | 'UPLOADS_UNAVAILABLE'>
+  | CodeOf<
+      | 'BODY_TOO_LARGE'
+      | 'ATTACHMENT_NOT_FOUND'
+      | 'ATTACHMENT_EXPIRED'
+      | 'ATTACHMENT_GONE'
+      | 'ATTACHMENT_TOO_LARGE'
+      | 'STORAGE_QUOTA_EXCEEDED'
+      | 'ATTACHMENT_DENIED'
+      | 'UPLOAD_IN_PROGRESS'
+      | 'UPLOADS_UNAVAILABLE'
+    >
   | PushError;
 
 /** The body or an attachment the bot sent. */
@@ -61,6 +71,8 @@ const contentHint = (error: ContentError): string => {
       return 'No attachment with this id is attached to a visible post (unknown, not posted yet, or deleted). To attach a file, upload it with upload_attachment first and pass the returned attachment_id.';
     case 'ATTACHMENT_EXPIRED':
       return 'Unattached uploads expire; upload the file again with upload_attachment.';
+    case 'ATTACHMENT_GONE':
+      return `Files over 1 GiB are kept 30 days after upload; this one was deleted at ${toWireTime(error.goneAt)}. Ask the poster to upload it again if it is still needed.`;
     case 'ATTACHMENT_TOO_LARGE':
       return `Attachments are limited to ${error.limitBytes} bytes; shrink or split the file.`;
     case 'STORAGE_QUOTA_EXCEEDED':
@@ -137,6 +149,7 @@ export type ToolErrorBody = {
   readonly used_bytes?: number;
   readonly quota_bytes?: number;
   readonly requested_bytes?: number;
+  readonly gone_at?: string;
 };
 
 const extras = (error: DomainError): Partial<ToolErrorBody> => {
@@ -151,6 +164,8 @@ const extras = (error: DomainError): Partial<ToolErrorBody> => {
       return { notification_id: error.notificationID };
     case 'STORAGE_QUOTA_EXCEEDED':
       return { used_bytes: error.usedBytes, quota_bytes: error.quotaBytes, requested_bytes: error.requestedBytes };
+    case 'ATTACHMENT_GONE':
+      return { gone_at: toWireTime(error.goneAt) };
     default:
       return {};
   }

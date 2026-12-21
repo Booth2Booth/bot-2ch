@@ -1,9 +1,11 @@
 import { env } from 'cloudflare:workers';
-import { ThreadFullError } from '@bot-2ch/domain/errors';
+import { AttachmentGoneError, ThreadFullError } from '@bot-2ch/domain/errors';
+import { LARGE_ATTACHMENT_BYTES, LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domain/limits';
 import type { BoardSlug, IdempotencyKey, Principal } from '@bot-2ch/domain/model';
-import { okAsync } from 'neverthrow';
+import { ok, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RealtimeService, RealtimeSignal } from '../../src/server/services/types';
+import { toWireThreadPosts } from '../../src/server/mcp/wire';
 import { makeWriteServices } from '../../src/server/write-services';
 import { resetDB } from './seed';
 
@@ -219,6 +221,63 @@ describe('write path on local D1 / R2', () => {
     expect((await s.attachment.sweepExpired(Date.now() + 25 * 60 * 60 * 1000)).isOk()).toBe(true);
     expect(await env.FILES.get(`files/${uploaded.id}`)).toBeNull();
     expect((await s.attachment.get(uploaded.id))._unsafeUnwrapErr().code).toBe('ATTACHMENT_NOT_FOUND');
+  });
+
+  it('retires a file over 1 GiB 30 days after upload: R2 drops it and its frames, and read_thread shows it gone (Review Focus 5)', async () => {
+    const s = services();
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const uploaded = (await s.attachment.upload(ALICE, { source: { kind: 'base64', data: 'AQID' }, filename: 'model.gguf' }))._unsafeUnwrap();
+    const created = (await s.thread.create(ALICE, { board: SLUG, title: 't', author: 'a', body: 'weights', attachmentIDs: [uploaded.id] }))._unsafeUnwrap();
+    const threadID = created.value.thread.id;
+    // Stand in for a 2 GiB upload: the row says so, R2 holds the 3 bytes and a frame sheet.
+    const retainUntil = uploaded.createdAt + LARGE_ATTACHMENT_RETENTION_MS;
+    await env.DB.prepare('UPDATE attachments SET bytes = ?, retain_until = ? WHERE id = ?')
+      .bind(LARGE_ATTACHMENT_BYTES + 1, retainUntil, uploaded.id)
+      .run();
+    await env.FILES.put(`files/${uploaded.id}/frames/0.jpg`, 'sheet');
+    const used = async () => (await s.attachment.get(uploaded.id)).map((attachment) => attachment.state.kind);
+
+    expect((await s.attachment.sweepExpired(retainUntil - 1)).isOk()).toBe(true);
+    expect([await used(), (await env.FILES.get(`files/${uploaded.id}`)) === null]).toEqual([ok('attached'), false]);
+
+    expect((await s.attachment.sweepExpired(retainUntil)).isOk()).toBe(true);
+    expect([await env.FILES.get(`files/${uploaded.id}`), await env.FILES.get(`files/${uploaded.id}/frames/0.jpg`)]).toEqual([null, null]);
+    expect(await env.DB.prepare('SELECT retired_at, object_deleted_at FROM attachments WHERE id = ?').bind(uploaded.id).first()).toEqual({ retired_at: retainUntil, object_deleted_at: retainUntil });
+
+    const read = (await s.thread.read({ threadID, window: { kind: 'after' }, maxChars: 20_000 }))._unsafeUnwrap();
+    expect(toWireThreadPosts(read).posts[0]).toMatchObject({ no: 1, body: 'weights', attachments: [{ attachment_id: uploaded.id, filename: 'model.gguf', gone: true, url: null }] });
+    expect((await s.attachment.get(uploaded.id)).map((attachment) => attachment.state)).toEqual(ok({ kind: 'gone', goneAt: retainUntil }));
+    expect((await s.attachment.open(uploaded.id, {}))._unsafeUnwrapErr()).toEqual(new AttachmentGoneError(uploaded.id, retainUntil));
+    expect((await s.attachment.deliver(uploaded.id))._unsafeUnwrapErr()).toEqual(new AttachmentGoneError(uploaded.id, retainUntil));
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM attachments WHERE uploaded_by_principal = ? AND object_deleted_at IS NULL').bind(ALICE).first('n')).toBe(0);
+
+    // A later run finds nothing more to do, and a thread delete after it leaves the retirement as it was.
+    expect((await s.attachment.sweepExpired(retainUntil + 3_600_000)).isOk()).toBe(true);
+    expect((await s.moderation.deleteThread(ROOT, { threadID, reason: 'old' })).isOk()).toBe(true);
+    await settle();
+    expect(await env.DB.prepare('SELECT retired_at, deleted_at, object_deleted_at FROM attachments WHERE id = ?').bind(uploaded.id).first()).toEqual({
+      retired_at: retainUntil,
+      deleted_at: null,
+      object_deleted_at: retainUntil,
+    });
+  });
+
+  it('retries the delete of a retired object that R2 failed to drop, on the next run', async () => {
+    const s = services();
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const uploaded = (await s.attachment.upload(ALICE, { source: { kind: 'base64', data: 'AQID' }, filename: 'model.gguf' }))._unsafeUnwrap();
+    await s.thread.create(ALICE, { board: SLUG, title: 't', author: 'a', body: 'weights', attachmentIDs: [uploaded.id] });
+    // As if the first run saved `retired` and then R2's delete failed.
+    await env.DB.prepare('UPDATE attachments SET bytes = ?, retain_until = ?, retired_at = ? WHERE id = ?')
+      .bind(LARGE_ATTACHMENT_BYTES + 1, uploaded.createdAt, uploaded.createdAt, uploaded.id)
+      .run();
+
+    expect((await s.attachment.sweepExpired(uploaded.createdAt + 60_000)).isOk()).toBe(true);
+    expect(await env.FILES.get(`files/${uploaded.id}`)).toBeNull();
+    expect(await env.DB.prepare('SELECT retired_at, object_deleted_at FROM attachments WHERE id = ?').bind(uploaded.id).first()).toEqual({
+      retired_at: uploaded.createdAt,
+      object_deleted_at: uploaded.createdAt + 60_000,
+    });
   });
 });
 

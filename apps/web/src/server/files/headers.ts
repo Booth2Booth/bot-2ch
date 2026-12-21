@@ -49,6 +49,9 @@ export const partialHeaders = (attachment: Attachment, range: ServedRange): Reco
   'Content-Range': `bytes ${range.offset}-${range.offset + range.length - 1}/${attachment.bytes}`,
 });
 
+/** 410 Gone: a file over 1 GiB whose retention ran out (no body, no attachment headers). */
+export const goneHeaders = (): Record<string, string> => ({ ...GUARD_HEADERS });
+
 /** 416 Range Not Satisfiable: the range starts past the end. */
 export const unsatisfiableHeaders = (attachment: Attachment): Record<string, string> => ({
   'Content-Range': `bytes */${attachment.bytes}`,

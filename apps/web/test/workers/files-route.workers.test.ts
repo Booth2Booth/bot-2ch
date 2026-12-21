@@ -51,6 +51,7 @@ beforeEach(async () => {
         bytes: BYTES.length,
         sha256: 'h',
         createdAt: NOW,
+        retainUntil: null,
         state: { kind: 'pending', expiresAt: NOW + 1 },
         width: null,
         height: null,
@@ -97,6 +98,14 @@ describe('GET /files/:id with Range (real R2)', () => {
   });
 });
 
+describe('GET /files/:id of a retired file (real D1)', () => {
+  it('answers 410 Gone with no body once the retention ran out, without reading R2', async () => {
+    await env.DB.prepare('UPDATE attachments SET attached_at = ?, retain_until = ?, retired_at = ?, object_deleted_at = ? WHERE id = ?').bind(NOW, NOW, NOW, NOW, VIDEO).run();
+    const res = await get();
+    expect([res.status, await res.text(), res.headers.get('content-type'), res.headers.get('x-content-type-options')]).toEqual([410, '', null, 'nosniff']);
+  });
+});
+
 describe('GET /files/:id caching (real D1 + R2)', () => {
   it('tags a file that has a digest with it, cached for good', async () => {
     const res = await get();
@@ -117,7 +126,17 @@ describe('GET /files/:id caching (real D1 + R2)', () => {
   it("writes a digest-less attachment as '' and reads it back as null", async () => {
     const db = await resetDB();
     const id = '01JFZ8Y3X5K7M9N0P1Q2R3S4V2' as AttachmentID;
-    const attachment = { id, kind: 'file', filename: 'model.gguf', mime: 'application/octet-stream', bytes: 10, sha256: null, createdAt: NOW, state: { kind: 'pending', expiresAt: NOW + 1 } } as const;
+    const attachment = {
+      id,
+      kind: 'file',
+      filename: 'model.gguf',
+      mime: 'application/octet-stream',
+      bytes: 10,
+      sha256: null,
+      createdAt: NOW,
+      retainUntil: null,
+      state: { kind: 'pending', expiresAt: NOW + 1 },
+    } as const;
     expect(await createAttachmentRepository(db).insert({ attachment, r2Key: `files/${id}`, uploadedBy: ALICE }, { quotaBytes: 1000 })).toEqual(ok('inserted'));
     expect(await env.DB.prepare('SELECT sha256 FROM attachments WHERE id = ?').bind(id).first('sha256')).toBe('');
     expect((await createAttachmentRepository(db).require(id)).map((record) => record.attachment?.sha256)).toEqual(ok(null));

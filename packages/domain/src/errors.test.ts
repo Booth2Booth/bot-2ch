@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AttachmentDeniedError,
   AttachmentExpiredError,
+  AttachmentGoneError,
   AttachmentNotFoundError,
   AttachmentTooLargeError,
   BodyTooLargeError,
@@ -174,6 +175,15 @@ const rows: readonly Row[] = [
     retryable: false,
     message: `attachment ${attachmentID} expired`,
     fields: { attachmentID },
+  },
+  {
+    error: new AttachmentGoneError(attachmentID, 1_700_000_000_000),
+    name: 'AttachmentGoneError',
+    code: 'ATTACHMENT_GONE',
+    statusCode: 410,
+    retryable: false,
+    message: `attachment ${attachmentID} was deleted when its retention ran out`,
+    fields: { attachmentID, goneAt: 1_700_000_000_000 },
   },
   {
     error: new AttachmentTooLargeError(30, 25),

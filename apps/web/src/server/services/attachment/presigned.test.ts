@@ -12,7 +12,7 @@ import {
   UploadsUnavailableError,
   ValidationError,
 } from '@bot-2ch/domain/errors';
-import { ATTACHMENT_TTL_MS } from '@bot-2ch/domain/limits';
+import { ATTACHMENT_TTL_MS, LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domain/limits';
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { UploadObjects, UploadRecord, UploadRepository } from '../../repositories/ports';
@@ -134,6 +134,12 @@ describe('issue (upload_attachment with size)', () => {
     const { service, sign } = setup({ clock: [NOW, NOW + 30_000] });
     await service.issue(ALICE, { filename: 'a.bin', bytes: 1 });
     expect(sign.mock.calls[0]?.[0].expiresInSeconds).toBe(870);
+  });
+
+  it('answers expired rather than sign 0 s URLs when the session ran out while it was being recorded', async () => {
+    const { service, sign } = setup({ clock: [NOW, NOW + UPLOAD_SESSION_TTL_MS - 999] });
+    expect((await service.issue(ALICE, { filename: 'a.bin', bytes: 1 }))._unsafeUnwrapErr()).toBeInstanceOf(AttachmentExpiredError);
+    expect(sign).not.toHaveBeenCalled();
   });
 
   it('gives a file over 1 GiB a longer session and 64 MiB parts: 20 GiB lasts 10 hours 15 minutes', async () => {
@@ -260,6 +266,20 @@ describe('parts (get_upload_parts)', () => {
     expect(sign.mock.calls.map(([part]) => part.expiresInSeconds)).toEqual([300, 300, 300]);
   });
 
+  it('signs for 1 s when exactly a second is left', async () => {
+    const { service, uploads, sign } = setup({ clock: [NOW + UPLOAD_SESSION_TTL_MS - 1000] });
+    uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW))));
+    expect((await service.parts(ALICE, { attachmentID: A1, fromPart: 1 })).isOk()).toBe(true);
+    expect(sign.mock.calls.map(([part]) => part.expiresInSeconds)).toEqual([1, 1, 1]);
+  });
+
+  it('answers expired, without signing, when under a second is left (a 0 s URL is dead on arrival)', async () => {
+    const { service, uploads, sign } = setup({ clock: [NOW + UPLOAD_SESSION_TTL_MS - 999] });
+    uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW))));
+    expect(await service.parts(ALICE, { attachmentID: A1, fromPart: 1 })).toEqual(err(new AttachmentExpiredError(A1)));
+    expect(sign).not.toHaveBeenCalled();
+  });
+
   it('plans the parts from the recorded size, even after the limit was lowered', async () => {
     const { service, uploads } = setup();
     uploads.require.mockReturnValue(okAsync(large()));
@@ -337,6 +357,7 @@ const video = {
   bytes: 20 * MiB,
   sha256: 'digest',
   createdAt: NOW,
+  retainUntil: null,
   state: { kind: 'pending', expiresAt: NOW + ATTACHMENT_TTL_MS },
   width: null,
   height: null,
@@ -407,7 +428,7 @@ describe('complete (complete_attachment_upload)', () => {
   it('answers a retry of a verified upload with the same attachment, without touching R2', async () => {
     const { service, uploads, objects, attachments } = setup();
     uploads.require.mockReturnValue(okAsync(record({ kind: 'verified' })));
-    attachments.require.mockReturnValue(okAsync({ id: A1, r2Key: KEY, lifecycle: { kind: 'pending', expiresAt: NOW, uploadedBy: ALICE }, attachment: video }));
+    attachments.require.mockReturnValue(okAsync({ id: A1, r2Key: KEY, lifecycle: { kind: 'pending', expiresAt: NOW, uploadedBy: ALICE, retainUntil: null }, attachment: video }));
 
     expect(await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).toEqual(ok(video));
     expect([uploads.save.mock.calls.length, objects.complete.mock.calls.length]).toEqual([0, 0]);
@@ -557,7 +578,7 @@ describe('complete (complete_attachment_upload)', () => {
     const theirs = { ...video, sha256: 'stored by the winner' };
     uploads.require.mockReturnValueOnce(okAsync(record(issuedAt(NOW)))).mockReturnValueOnce(okAsync(record({ kind: 'verified' })));
     uploads.save.mockReturnValueOnce(okAsync(true)).mockReturnValueOnce(okAsync(false));
-    attachments.require.mockReturnValue(okAsync({ id: A1, r2Key: KEY, lifecycle: { kind: 'pending', expiresAt: NOW, uploadedBy: ALICE }, attachment: theirs }));
+    attachments.require.mockReturnValue(okAsync({ id: A1, r2Key: KEY, lifecycle: { kind: 'pending', expiresAt: NOW, uploadedBy: ALICE, retainUntil: null }, attachment: theirs }));
     expect(await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).toEqual(ok(theirs));
   });
 
@@ -566,7 +587,7 @@ describe('complete (complete_attachment_upload)', () => {
     uploads.require.mockReturnValueOnce(okAsync(record(issuedAt(NOW)))).mockReturnValueOnce(okAsync(record({ kind: 'verified' })));
     uploads.save.mockReturnValueOnce(okAsync(true)).mockReturnValueOnce(okAsync(false));
     objects.size.mockReturnValue(okAsync(undefined));
-    attachments.require.mockReturnValue(okAsync({ id: A1, r2Key: KEY, lifecycle: { kind: 'pending', expiresAt: NOW, uploadedBy: ALICE }, attachment: video }));
+    attachments.require.mockReturnValue(okAsync({ id: A1, r2Key: KEY, lifecycle: { kind: 'pending', expiresAt: NOW, uploadedBy: ALICE, retainUntil: null }, attachment: video }));
     expect(await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).toEqual(ok(video));
     await settle();
     expect([objects.abort.mock.calls.length, objects.delete.mock.calls.length]).toEqual([0, 0]);
@@ -644,7 +665,7 @@ describe('complete of a large file', () => {
     objects.size.mockReturnValue(okAsync(GiB + 1));
     digestFails(objects);
 
-    expect(await service.complete(ALICE, { attachmentID: A1, parts: allOf(17) })).toEqual(ok({ ...video, bytes: GiB + 1, sha256: null }));
+    expect(await service.complete(ALICE, { attachmentID: A1, parts: allOf(17) })).toEqual(ok({ ...video, bytes: GiB + 1, sha256: null, retainUntil: NOW + LARGE_ATTACHMENT_RETENTION_MS }));
     expect(objects.sha256).not.toHaveBeenCalled();
   });
 

@@ -84,8 +84,11 @@ export type Post = {
 
 export type AttachmentKind = 'image' | 'video' | 'file';
 
-/** Unattached uploads expire (Cron sweeps them); attaching to a post is final. */
-export type AttachmentState = { readonly kind: 'pending'; readonly expiresAt: EpochMillis } | { readonly kind: 'attached'; readonly attachedAt: EpochMillis };
+/** Unattached uploads expire (Cron sweeps them); attaching to a post is final until a large file's retention runs out (`gone`). */
+export type AttachmentState =
+  | { readonly kind: 'pending'; readonly expiresAt: EpochMillis }
+  | { readonly kind: 'attached'; readonly attachedAt: EpochMillis }
+  | { readonly kind: 'gone'; readonly goneAt: EpochMillis };
 
 type AttachmentBase = {
   readonly id: AttachmentID;
@@ -96,6 +99,8 @@ type AttachmentBase = {
   /** null for a file over 1 GiB: complete does not read it whole. */
   readonly sha256: string | null;
   readonly createdAt: EpochMillis;
+  /** When a file over 1 GiB is deleted (retain_until); null for one kept for good. */
+  readonly retainUntil: EpochMillis | null;
   readonly state: AttachmentState;
 };
 

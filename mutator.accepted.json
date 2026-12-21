@@ -27,10 +27,6 @@
     "reason": "equivalent: runSheetFx only ever gets the state after a make outcome (stored/failed/absent), never 'making', so the 'make' case is not taken; fx(making) = [make] is pinned in packages/domain frame-sheet.test.ts",
     "where": "apps/web/src/server/services/attachment/delivery.ts:109:12 'make' -> ''"
   },
-  "11c16xvh4vn": {
-    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
-    "where": "packages/domain/src/attachment-lifecycle.ts:72:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "11m6ixkmk36": {
     "reason": "equivalent: the never-default of an exhaustive switch over a closed union (ProbeResult, PushEvent, the upsert outcome) is unreachable; the type checker proves every case is handled",
     "where": "apps/web/src/server/services/push/index.ts:146:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
@@ -679,10 +675,6 @@
     "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
     "where": "apps/web/src/features/push/machine.ts:128:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "1xu305tmn5l": {
-    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
-    "where": "packages/domain/src/attachment-lifecycle.ts:74:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
   "1y2og8hn5fg": {
     "reason": "equivalent: without the 'done' case the done state falls to the never default, which returns the same state",
     "where": "plugins/bot-2ch-memory/scripts/portal-call.ts:123:10 'done' -> ''"
@@ -690,10 +682,6 @@
   "1ycy3zdmxcv": {
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of ACCESS_TEAM / ROUTE_HOST / EMAIL is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/deployment-values.ts:49:62 '' -> 'Stryker was here!'"
-  },
-  "1yflu6d7xgd": {
-    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
-    "where": "packages/domain/src/attachment-lifecycle.ts:89:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "1yv3xoxvsj9": {
     "reason": "equivalent: a blank line fails JSON.parse, so lineEvents gives [] for it; the filter only skips that parse",
@@ -710,10 +698,6 @@
   "1zkzl0k9xvs": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/thread/window.ts:22:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
-  },
-  "1zn076xhur9": {
-    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
-    "where": "packages/domain/src/attachment-lifecycle.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1znmunin9d0": {
     "reason": "equivalent: an un-awaited chmod / unlink still runs on the libuv pool in submission order; only a read racing it could tell, and no deterministic test can observe that",
@@ -1583,6 +1567,10 @@
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:101:10 'flushing' -> ''"
   },
+  "ob6kxagzf8": {
+    "reason": "equivalent: checkOne's default also answers AttachmentNotFoundError (an unknown stored state is not attachable), so dropping the 'retired' label gives the same error",
+    "where": "packages/domain/src/attachment-lifecycle.ts:158:10 'retired' -> ''"
+  },
   "oenrb8wi8h": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:105:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -1663,10 +1651,6 @@
     "reason": "never-default: View is built only by readView in checkout-git.ts (kind all or scoped); posts on the board give only a Checkout, never a View, so no public input reaches the default",
     "where": "plugins/bot-2ch-memory/scripts/checkout.ts:47:14 { const _exhaustive: never = view; return _exhaustive; } -> {}"
   },
-  "sax8jy3q26": {
-    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
-    "where": "packages/domain/src/attachment-lifecycle.ts:117:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
   "sbldo6fiyy": {
     "reason": "equivalent: index 0 is the EBML magic (0x1a), never a DocType id",
     "where": "packages/domain/src/attachment-kind.ts:90:7 index < 0 -> index <= 0"
@@ -1702,10 +1686,6 @@
   "tz4y9ctbda": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:121:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
-  "ubwsua4wbk": {
-    "reason": "equivalent: no-op case label in fromAttachmentState (the attached case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/attachment-lifecycle.ts:115:10 'attached' -> ''"
   },
   "ugrtllvwa9": {
     "reason": "equivalent: inside pendingDeleteOf's / pendingList's try/catch, the mutant throws where the original does not, and the catch returns the same [] / no-op",
@@ -1751,10 +1731,6 @@
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/room.ts:81:10 'closing' -> ''"
   },
-  "wcf6pbizqy": {
-    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
-    "where": "packages/domain/src/attachment-lifecycle.ts:57:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "wgsubrzii3": {
     "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:30:131 next !== null -> true"
@@ -1790,6 +1766,10 @@
   "y7f4ms8yyx": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/index.ts:55:14 { const _exhaustive: never = source; return _exhaustive; } -> {}"
+  },
+  "y85xnc1ov4": {
+    "reason": "never-default: record.lifecycle is built only by toLifecycle from a zod-parsed D1 row (rows.ts), never taken from public input; unreachable",
+    "where": "apps/web/src/server/services/attachment/delivery.ts:53:14 { const _exhaustive: never = record.lifecycle; return _exha… -> {}"
   },
   "ydqhkrdjlf": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",

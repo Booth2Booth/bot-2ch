@@ -1,6 +1,7 @@
 import {
   AttachmentDeniedError,
   AttachmentExpiredError,
+  AttachmentGoneError,
   AttachmentNotFoundError,
   StorageUnavailableError,
   UploadInProgressError,
@@ -9,7 +10,7 @@ import {
 } from '@bot-2ch/domain/errors';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
-import { FILE_ID, fileAttachment, imageAttachment, videoAttachment } from '../../attachment.fixture';
+import { FILE_ID, fileAttachment, goneFile, imageAttachment, LARGE_GONE_AT, videoAttachment } from '../../attachment.fixture';
 import { fakeEnv, fakeExecutionContext } from '../../env.fixture';
 import { BASE64_UPLOAD_MAX_BYTES } from '../../limits';
 import type { AttachmentService } from '../../services/types';
@@ -285,6 +286,12 @@ describe('read_attachment', () => {
     expect(get).toHaveBeenCalledWith(imageAttachment.id);
   });
 
+  it('returns a retired file as gone metadata, without a url', async () => {
+    const outcome = await callTool('read_attachment', { attachment_id: goneFile.id }, { attachment: { get: () => okAsync(goneFile) } });
+
+    expect(outcome).toMatchObject({ isError: false, payload: { attachment_id: goneFile.id, gone: true, gone_at: '2023-12-15T08:13:20.000+09:00', url: null } });
+  });
+
   it('maps AttachmentNotFoundError', async () => {
     const outcome = await callTool('read_attachment', { attachment_id: FILE_ID }, { attachment: { get: (id) => errAsync(new AttachmentNotFoundError(id)) } });
 
@@ -405,6 +412,22 @@ describe('fetch_attachment', () => {
 
     expect(JSON.parse(result?.content?.[0]?.text ?? 'null')).toMatchObject({ code: 'STORAGE_UNAVAILABLE' });
     expect(logged).toHaveBeenCalledWith('[mcp] fetch_attachment', imageAttachment.id, cause);
+    logged.mockRestore();
+  });
+
+  it('answers ATTACHMENT_GONE with when for a file over 1 GiB past its 30 days, and does not log it', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { result } = await callFetch((id) => errAsync(new AttachmentGoneError(id, LARGE_GONE_AT)));
+
+    expect(result?.isError).toBe(true);
+    expect(JSON.parse(result?.content?.[0]?.text ?? 'null')).toStrictEqual({
+      code: 'ATTACHMENT_GONE',
+      message: new AttachmentGoneError(imageAttachment.id, LARGE_GONE_AT).message,
+      hint: 'Files over 1 GiB are kept 30 days after upload; this one was deleted at 2023-12-15T08:13:20.000+09:00. Ask the poster to upload it again if it is still needed.',
+      retryable: false,
+      gone_at: '2023-12-15T08:13:20.000+09:00',
+    });
+    expect(logged).not.toHaveBeenCalled();
     logged.mockRestore();
   });
 
