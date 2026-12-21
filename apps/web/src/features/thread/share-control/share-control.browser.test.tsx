@@ -13,6 +13,13 @@ import { createApiClient } from '../../api/client';
 import { routerHref, routerNavigate } from '../../route/router-href';
 import { threadPostsKey, type ThreadPostsData } from '../cache';
 import { ThreadView } from '../thread-view';
+import { DEFAULT_VIEW_POLICY, type ViewPolicy, ViewPolicyProvider } from '../../share/view-policy';
+
+/**
+ * The main host's page without the thread's WebSocket: the test server never answers its handshake, and WebKit holds
+ * every later WebSocket to the same host (the next test file's connection to vitest) behind one still connecting.
+ */
+const STILL: ViewPolicy = { ...DEFAULT_VIEW_POLICY, live: false };
 
 // The publish control in the real thread header (Panda stylesheet, Chromium and WebKit): a phone-width row, the
 // confirm dialog over the fixed Latest button, and where focus goes when one set of buttons replaces the other.
@@ -52,9 +59,11 @@ const setup = async (initial: string | null) => {
     <RouterProvider navigate={navigate} useHref={useHref}>
       <QueryClientProvider client={queryClient}>
         <ApiClientProvider client={createApiClient(fetch)}>
-          <Suspense>
-            <ThreadView threadID={THREAD_ID} />
-          </Suspense>
+          <ViewPolicyProvider policy={STILL}>
+            <Suspense>
+              <ThreadView threadID={THREAD_ID} />
+            </Suspense>
+          </ViewPolicyProvider>
         </ApiClientProvider>
       </QueryClientProvider>
     </RouterProvider>,
