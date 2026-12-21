@@ -460,6 +460,15 @@ describe('createModPlatform process', () => {
     },
   );
 
+  // Every name the gate's git drops must be one the mod reads, or no marker could ever be checked.
+  it("runs the gate's git when the host sets none of the names it drops", async () => {
+    const { host, calls } = fakeHost();
+    const platform = await createModPlatform(host);
+    const runGit = makeRunGit({ run: platform.process.run, now: platform.clock.now }, Date.now() + 1500);
+    expect(await runGit('/r', ['ls-files'])).toEqual(ok({ exitCode: 0, stdout: '' }));
+    expect(calls.filter((call) => call.startsWith('run '))).toEqual(['run git ls-files']);
+  });
+
   it('refuses to run when it cannot read a name it must drop', async () => {
     const { host } = fakeHost();
     const { process } = await createModPlatform(host);

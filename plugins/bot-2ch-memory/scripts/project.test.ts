@@ -124,7 +124,7 @@ describe('readProject', () => {
     git(root, '-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'marker');
     vi.stubEnv('GIT_LITERAL_PATHSPECS', '1');
     // Under a git hook the runner inherits GIT_DIR too; only the pathspec setting may leak here.
-    ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY'].forEach((name) => vi.stubEnv(name, undefined));
+    for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY']) vi.stubEnv(name, undefined);
     const leaky: ProjectIO = { ...io, run: async (argv, init) => io.run(argv, { cwd: init.cwd, timeoutMS: init.timeoutMS }) };
     expect(await readProject(leaky, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
   });

@@ -64,6 +64,15 @@ describe('flush-child.ts leaves a record of how it ended', () => {
     expect(spoolNames()).toEqual([expect.stringMatching(/^pending-/)]);
   });
 
+  it('asks claude -p for the summary when the summarizer is claude', async () => {
+    await parkBatch();
+    const asked = join(dirs.bin, 'asked.txt');
+    writeFileSync(join(dirs.bin, 'claude'), `#!/bin/sh\ncat > '${asked}'\necho '**依頼**: 要約'\n`, { mode: 0o755 });
+    const env = { ...baseEnv(dirs.home, dirs.data), PATH: `${dirs.bin}:${process.env['PATH'] ?? ''}`, BOT2CH_URL: DEAD_URL, BOT2CH_MEMORY_SUMMARIZER: 'claude', BOT2CH_MEMORY_GIT_TIMEOUT_MS: '20000' };
+    expect(await runChild(['session-1234', dirs.repo], env)).toBe(0);
+    expect(readFileSync(asked, 'utf8')).toContain('hello');
+  });
+
   it('writes bad-args when it is started without a session and a cwd', async () => {
     expect(await runChild([], { ...baseEnv(dirs.home, dirs.data), BOT2CH_URL: DEAD_URL })).toBe(0);
     expect(lastFlush()).toMatchObject({ outcome: 'bad-args' });

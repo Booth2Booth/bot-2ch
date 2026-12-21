@@ -46,7 +46,7 @@ describe('modGate', () => {
     dirs.data = tempDir('bot2ch-data-');
   });
   afterEach(() => {
-    [dirs.home, dirs.root, dirs.data].forEach((dir) => rmSync(dir, { recursive: true, force: true }));
+    for (const dir of [dirs.home, dirs.root, dirs.data]) rmSync(dir, { recursive: true, force: true });
   });
 
   const placeMarker = (): void => writeFileSync(join(dirs.root, '.bot2ch-memory'), '');
@@ -231,9 +231,11 @@ describe('modGate', () => {
     mkdirSync(authDir, { recursive: true });
     const recorded = setUp();
     await modGate(recorded.host, recorded.platform, URL_OPTIONS);
+    // Read at once: the gate must have waited for both checks before it answered.
+    const askedOnAnswer = [...recorded.asked];
     const unmarked = setUp({ git: ok({ exitCode: 0, stdout: '' }) });
     await modGate(unmarked.host, unmarked.platform, URL_OPTIONS);
-    expect([recorded.asked, unmarked.asked]).toEqual([[dirs.data, authDir], []]);
+    expect([askedOnAnswer, unmarked.asked]).toEqual([[dirs.data, authDir], []]);
   });
 
   it('leaves a missing auth dir alone: the mod never makes one', async () => {
