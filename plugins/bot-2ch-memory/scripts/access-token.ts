@@ -1,6 +1,8 @@
 import { expiresAtMSOf, refreshTokens, type TokenSet } from './oauth-flow.ts';
 import { isUsableFor, loadPortalAuth, needsRefresh, savePortalAuth, type PortalAuth } from './oauth-store.ts';
+import type { HttpFetch, PlatformFS } from './platform.ts';
 import { err, ok, type Result } from './result.ts';
+import { timeoutSignal } from './values.ts';
 
 /** notLoggedIn: no login, or the server refused the refresh (400 / 401). network: the refresh did not finish (other statuses, timeout, I/O). */
 export type TokenError = 'notLoggedIn' | 'network';
@@ -17,7 +19,7 @@ export type TokenSource = {
   readonly clientID: () => Promise<string | null>;
 };
 
-type TokenSourceDeps = { readonly file: string; readonly portalURL: string; readonly fetchFn: typeof fetch; readonly now: () => number; readonly timeoutMS: number };
+type TokenSourceDeps = { readonly fs: PlatformFS; readonly file: string; readonly portalURL: string; readonly fetchFn: HttpFetch; readonly now: () => number; readonly timeoutMS: number };
 
 const notLoggedIn = err('notLoggedIn' as const);
 
@@ -29,22 +31,22 @@ const withTokens = (auth: PortalAuth, tokens: TokenSet, nowMS: number): PortalAu
 });
 
 const loadUsable = async (deps: TokenSourceDeps): Promise<PortalAuth | null> => {
-  const auth = await loadPortalAuth(deps.file);
+  const auth = await loadPortalAuth(deps.fs, deps.file);
   return isUsableFor(auth, deps.portalURL) ? auth : null;
 };
 
 // A logout or another login that wrote while the refresh ran wins: writing ours would bring back a revoked or older grant.
 const keepUnlessChanged = async (deps: TokenSourceDeps, sentFrom: PortalAuth, next: PortalAuth): Promise<Result<string, TokenError>> => {
-  const latest = await loadPortalAuth(deps.file);
+  const latest = await loadPortalAuth(deps.fs, deps.file);
   if (latest?.accessToken !== sentFrom.accessToken) return isUsableFor(latest, deps.portalURL) ? ok(latest.accessToken) : notLoggedIn;
-  await savePortalAuth(deps.file, next);
+  await savePortalAuth(deps.fs, deps.file, next);
   return ok(next.accessToken);
 };
 
 const refreshFrom = async (deps: TokenSourceDeps, auth: PortalAuth, signal: AbortSignal | undefined): Promise<Result<string, TokenError>> => {
   if (auth.refreshToken === null) return notLoggedIn;
   const params = { clientID: auth.clientID, refreshToken: auth.refreshToken, resource: auth.resource };
-  const refreshed = await refreshTokens(auth.tokenEndpoint, params, deps.fetchFn, signal ?? AbortSignal.timeout(deps.timeoutMS));
+  const refreshed = await refreshTokens(auth.tokenEndpoint, params, deps.fetchFn, signal ?? timeoutSignal(deps.timeoutMS));
   if (!refreshed.ok) return refreshed.error.kind === 'rejected' ? notLoggedIn : err('network');
   return keepUnlessChanged(deps, auth, withTokens(auth, refreshed.value, deps.now()));
 };

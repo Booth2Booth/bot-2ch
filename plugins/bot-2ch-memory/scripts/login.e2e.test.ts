@@ -17,12 +17,12 @@ afterEach(() => {
   homes = [];
 });
 
-// Only PATH and a fresh HOME: this session's BOT2CH_* and CLAUDE_PLUGIN_* must not reach the script.
+// Only PATH and a fresh HOME (USERPROFILE on Windows): this session's BOT2CH_* and CLAUDE_PLUGIN_* must not reach the script.
 const runLogin = (args: readonly string[]): Promise<LoginRun> => {
   const home = tempDir('bot2ch-login-e2e-');
   homes = [...homes, home];
   return new Promise((resolve) => {
-    execFile(process.execPath, [LOGIN_PATH, ...args], { env: { PATH: process.env['PATH'] ?? '', HOME: home } }, (error, stdout, stderr) => {
+    execFile(process.execPath, [LOGIN_PATH, ...args], { env: { PATH: process.env['PATH'] ?? '', HOME: home, USERPROFILE: home } }, (error, stdout, stderr) => {
       resolve({ code: error === null ? 0 : Number(error.code), stdout, stderr });
     });
   });

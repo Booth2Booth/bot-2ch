@@ -8,17 +8,19 @@ export type BatchDeps = {
   readonly saveTrip: (trip: string) => Promise<unknown>;
   readonly now: () => number;
   readonly startedAt: number;
+  /** No batch starts this long after startedAt: BATCH_WINDOW_MS for the flush child, less in the mod. */
+  readonly windowMS: number;
 };
 
 const shouldContinue = (outcome: FlushOutcome): boolean => outcome.kind === 'posted' || outcome.kind === 'empty';
 
 // A batch that posted or held nothing may have a newer one behind it; a failure waits for the next Stop.
 const flushFrom = async (deps: BatchDeps, left: number): Promise<void> => {
-  if (left === 0 || deps.now() - deps.startedAt >= BATCH_WINDOW_MS) return;
+  if (left === 0 || deps.now() - deps.startedAt >= deps.windowMS) return;
   const outcome = await deps.flush();
   if (outcome.kind === 'posted' && outcome.trip !== null) await deps.saveTrip(outcome.trip);
   if (shouldContinue(outcome)) await flushFrom(deps, left - 1);
 };
 
-/** At most MAX_BATCHES batches, and none started after BATCH_WINDOW_MS. */
+/** At most MAX_BATCHES batches, and none started after windowMS. */
 export const flushBatches = (deps: BatchDeps): Promise<void> => flushFrom(deps, MAX_BATCHES);

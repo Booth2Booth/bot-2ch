@@ -1,9 +1,8 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import { detectAgent, isRecorded, resolveConfig, type Agent, type MemoryConfig } from './config.ts';
+import { joinPath } from './path.ts';
+import type { PlatformFS } from './platform.ts';
 import { readProjectCached } from './project-cache.ts';
-import { gitTimeoutOf, readProject } from './project.ts';
+import { gitTimeoutOf, readProject, type ProjectIO } from './project.ts';
 import { fromPromise, fromThrowable } from './result.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -13,9 +12,12 @@ export type Gate =
   | { readonly kind: 'notRecorded'; readonly key: string }
   /** git failed or ran past its deadline: whether the project is recorded is not known. */
   | { readonly kind: 'unknown'; readonly reason: string }
+  /** The mod's data dir is not known to be the owner's alone, so nothing is written into it. */
+  | { readonly kind: 'insecureDir'; readonly dir: string }
   | { readonly kind: 'recorded'; readonly config: MemoryConfig; readonly agent: Agent; readonly key: string; readonly root: string; readonly dataDir: string };
 
-export type GateOptions = { readonly gitTimeoutMS?: number };
+/** gitTimeoutMS is the deadline when the env sets none; gitCapMS bounds it whatever the env says (the mod's flush budget). */
+export type GateOptions = { readonly gitTimeoutMS?: number; readonly gitCapMS?: number };
 
 /** The flush child runs detached, so it can wait out a git slowed by a cold start (issue #38). */
 export const FLUSH_GIT_TIMEOUT_MS = 5000;
@@ -26,11 +28,11 @@ const OFF: Gate = { kind: 'off' };
 
 const nonEmpty = (value: string | undefined): string | undefined => (value === '' ? undefined : value);
 
-export const configDir = (home: string): string => join(home, '.config', 'bot-2ch');
+export const configDir = (home: string): string => joinPath(home, '.config', 'bot-2ch');
 
-export const dataDirOf = (env: Env, home: string): string => nonEmpty(env['CLAUDE_PLUGIN_DATA']) ?? nonEmpty(env['PLUGIN_DATA']) ?? join(configDir(home), 'data');
+export const dataDirOf = (env: Env, home: string): string => nonEmpty(env['CLAUDE_PLUGIN_DATA']) ?? nonEmpty(env['PLUGIN_DATA']) ?? joinPath(configDir(home), 'data');
 
-export const configFileOf = (home: string): string => join(configDir(home), 'memory.json');
+export const configFileOf = (home: string): string => joinPath(configDir(home), 'memory.json');
 
 /** A broken file configures nothing; resolveConfig reads anything that is not an object as {}. */
 export const parseConfigFile = (text: string): unknown => {
@@ -41,9 +43,9 @@ export const parseConfigFile = (text: string): unknown => {
 // An agent that sends no source is starting a session all the same.
 export const isRecallSource = (source: string | undefined): boolean => source === undefined || RECALL_SOURCES.has(source);
 
-export const readConfigFile = async (path: string): Promise<unknown> => {
-  const read = await fromPromise(readFile(path), String);
-  return read.ok ? parseConfigFile(read.value.toString()) : {};
+export const readConfigFile = async (fs: PlatformFS, path: string): Promise<unknown> => {
+  const read = await fromPromise(fs.read(path), String);
+  return read.ok ? parseConfigFile(new TextDecoder().decode(read.value)) : {};
 };
 
 /**
@@ -51,12 +53,12 @@ export const readConfigFile = async (path: string): Promise<unknown> => {
  * With projectMaxAgeMS the git answer may come from the cache (0 asks git and caches); without it git always answers.
  * gitTimeoutMS is the deadline when BOT2CH_MEMORY_GIT_TIMEOUT_MS sets none.
  */
-export const loadGate = async (env: Env, home: string, cwd: string, projectMaxAgeMS?: number, options: GateOptions = {}): Promise<Gate> => {
+export const loadGate = async (io: ProjectIO, env: Env, home: string, cwd: string, projectMaxAgeMS?: number, options: GateOptions = {}): Promise<Gate> => {
   const agent = detectAgent(env);
-  const config = resolveConfig(env, await readConfigFile(configFileOf(home)), agent);
+  const config = resolveConfig(env, await readConfigFile(io.fs, configFileOf(home)), agent);
   if (config === null) return OFF;
-  const read = async (dir: string) => readProject(dir, gitTimeoutOf(env, options.gitTimeoutMS));
-  const project = projectMaxAgeMS === undefined ? await read(cwd) : await readProjectCached(dataDirOf(env, home), cwd, projectMaxAgeMS, Date.now, read);
+  const read = async (dir: string) => readProject(io, dir, gitTimeoutOf(env, options.gitTimeoutMS));
+  const project = projectMaxAgeMS === undefined ? await read(cwd) : await readProjectCached(io.fs, dataDirOf(env, home), cwd, projectMaxAgeMS, io.now, read);
   if (!project.ok) return { kind: 'unknown', reason: project.error.message };
   const { key, root, hasMarker } = project.value;
   if (!isRecorded(key, config.include, hasMarker)) return { kind: 'notRecorded', key };

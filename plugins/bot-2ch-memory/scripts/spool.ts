@@ -1,13 +1,10 @@
-import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { appendFile, mkdir, readdir, readFile, rename, rm, stat, truncate, utimes } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import { isSHA } from './checkout.ts';
 import type { Agent } from './config.ts';
 import type { SessionMeta } from './digest.ts';
 import type { SpoolEvent } from './events.ts';
-import { fromPromise, ok, type Result } from './result.ts';
+import { joinPath } from './path.ts';
+import type { PlatformFS } from './platform.ts';
+import { err, fromPromise, ok, type Result } from './result.ts';
 import type { ThreadCache, ThreadRef } from './thread.ts';
 import { fieldOf, sha16, toIOError, type IOError } from './values.ts';
 
@@ -30,12 +27,12 @@ const sessionToken = (sessionID: string): string => (SAFE_SESSION.test(sessionID
 
 export const batchIDOf = (sessionID: string, now: number): string => `${sessionToken(sessionID)}-${now}`;
 
-const spoolDir = (dataDir: string): string => join(dataDir, 'spool');
+export const spoolDirOf = (dataDir: string): string => joinPath(dataDir, 'spool');
 type Stage = 'session' | 'pending' | 'flushing';
 
 // The data dir is shared by every project, so every spool file carries its project and only that project's flush touches it.
 const stagePrefix = (stage: Stage, key: string): string => `${stage}-${sha16(key)}-`;
-const stageFile = (dataDir: string, stage: Stage, key: string, id: string): string => join(spoolDir(dataDir), `${stagePrefix(stage, key)}${id}.jsonl`);
+const stageFile = (dataDir: string, stage: Stage, key: string, id: string): string => joinPath(spoolDirOf(dataDir), `${stagePrefix(stage, key)}${id}.jsonl`);
 
 // Spool lines carry prompt text: only this user may read them.
 const DIR_MODE = 0o700;
@@ -44,14 +41,16 @@ const FILE_MODE = 0o600;
 type MetaLine = { readonly kind: 'meta' } & SessionMeta;
 
 /** mkdir's own failure shows up again as appendFile's, so only the append is checked. */
-const appendLine = async (dataDir: string, sessionID: string, key: string, line: SpoolEvent | MetaLine): Promise<Result<void, SpoolError>> => {
-  await fromPromise(mkdir(spoolDir(dataDir), { recursive: true, mode: DIR_MODE }), toIOError);
-  return fromPromise(appendFile(stageFile(dataDir, 'session', key, sessionToken(sessionID)), `${JSON.stringify(line)}\n`, { mode: FILE_MODE }), toIOError);
+const appendLine = async (fs: PlatformFS, dataDir: string, sessionID: string, key: string, line: SpoolEvent | MetaLine): Promise<Result<void, SpoolError>> => {
+  await fromPromise(fs.mkdir(spoolDirOf(dataDir), { mode: DIR_MODE }), toIOError);
+  return fromPromise(fs.append(stageFile(dataDir, 'session', key, sessionToken(sessionID)), `${JSON.stringify(line)}\n`, { mode: FILE_MODE }), toIOError);
 };
 
-export const appendEvent = async (dataDir: string, sessionID: string, key: string, event: SpoolEvent): Promise<Result<void, SpoolError>> => appendLine(dataDir, sessionID, key, event);
+export const appendEvent = async (fs: PlatformFS, dataDir: string, sessionID: string, key: string, event: SpoolEvent): Promise<Result<void, SpoolError>> =>
+  appendLine(fs, dataDir, sessionID, key, event);
 
-export const appendMeta = async (dataDir: string, key: string, meta: SessionMeta): Promise<Result<void, SpoolError>> => appendLine(dataDir, meta.sessionID, key, { kind: 'meta', ...meta });
+export const appendMeta = async (fs: PlatformFS, dataDir: string, key: string, meta: SessionMeta): Promise<Result<void, SpoolError>> =>
+  appendLine(fs, dataDir, meta.sessionID, key, { kind: 'meta', ...meta });
 
 type Build = (value: unknown) => SpoolEvent | null;
 
@@ -117,21 +116,84 @@ const parseSpool = (text: string): Pick<ClaimedBatch, 'events' | 'meta'> => {
 /** A flush that has held its batch this long has crashed, and a session that has not written for this long is idle. */
 export const STALE_FLUSH_MS = 5 * 60_000;
 
-const readBatch = async (dataDir: string, key: string, batchID: string): Promise<Result<ClaimedBatch, SpoolError>> => {
-  const text = await fromPromise(readFile(stageFile(dataDir, 'flushing', key, batchID)), toIOError);
-  if (text.ok) return ok({ batchID, ...parseSpool(text.value.toString('utf8')), bytes: text.value.length });
-  await fromPromise(rename(stageFile(dataDir, 'flushing', key, batchID), stageFile(dataDir, 'pending', key, batchID)), toIOError);
+const readBatch = async (fs: PlatformFS, dataDir: string, key: string, batchID: string): Promise<Result<ClaimedBatch, SpoolError>> => {
+  const text = await fromPromise(fs.read(stageFile(dataDir, 'flushing', key, batchID)), toIOError);
+  if (text.ok) return ok({ batchID, ...parseSpool(new TextDecoder().decode(text.value)), bytes: text.value.length });
+  await fromPromise(fs.rename(stageFile(dataDir, 'flushing', key, batchID), stageFile(dataDir, 'pending', key, batchID)), toIOError);
   return text;
 };
 
-/** rename is the lock: when the source is gone, another flush took it. The mtime then marks when it was claimed. */
-const claimFile = async (dataDir: string, key: string, from: string, batchID: string, now: () => number): Promise<Result<ClaimedBatch | null, SpoolError>> => {
-  const target = stageFile(dataDir, 'flushing', key, batchID);
-  const renamed = await fromPromise(rename(from, target), toIOError);
-  if (!renamed.ok) return isMissing(renamed.error) ? ok(null) : renamed;
-  const seconds = now() / 1000;
-  await fromPromise(utimes(target, seconds, seconds), toIOError);
-  return readBatch(dataDir, key, batchID);
+/** go: rename, then release (a no-op without createExclusive); skip: take nothing from this source; failed: an I/O error. */
+type Lock = { readonly kind: 'go'; readonly release: () => Promise<void> } | { readonly kind: 'skip' } | { readonly kind: 'failed'; readonly error: SpoolError };
+
+// Not a .jsonl name, so no stage ever lists a lock as a batch.
+const lockOf = (source: string): string => `${source}.lock`;
+
+const SKIP: Lock = { kind: 'skip' };
+
+/**
+ * Windows answers EPERM for a lock whose delete is still pending, which clears in moments; an EPERM on a spool older
+ * than STALE_FLUSH_MS is a real refusal and fails the claim (#67). EBUSY is kept in case the create meets a sharing violation.
+ */
+const refusedLock = async (fs: PlatformFS, source: string, error: SpoolError, now: number): Promise<Lock> => {
+  if (isMissing(error) || error.code === 'EBUSY') return SKIP;
+  if (error.code === 'EPERM' && !isStale(await mtimeOf(fs, source), now)) return SKIP;
+  return { kind: 'failed', error };
+};
+
+const unlocked = async (): Promise<void> => undefined;
+
+/** A lock is held only for one rename; one older than STALE_FLUSH_MS belongs to a claim that crashed or was suspended, so it is removed and this claim takes nothing. */
+const breakIfStale = async (fs: PlatformFS, path: string, now: number): Promise<Lock> => {
+  if (isStale(await mtimeOf(fs, path), now)) await fromPromise(fs.remove(path), toIOError);
+  return SKIP;
+};
+
+/** Creates `<source>.lock`; release removes it. A lock a failed remove leaves behind is broken once stale, so it only delays a claim. */
+const takeLock = async (fs: PlatformFS, source: string, now: number): Promise<Lock> => {
+  if (fs.createExclusive === undefined) return { kind: 'go', release: unlocked };
+  const path = lockOf(source);
+  const created = await fromPromise(fs.createExclusive(path, { mode: FILE_MODE }), toIOError);
+  if (created.ok)
+    return {
+      kind: 'go',
+      release: async () => {
+        await fromPromise(fs.remove(path), toIOError);
+      },
+    };
+  if (created.error.code === 'EEXIST') return breakIfStale(fs, path, now);
+  return refusedLock(fs, source, created.error, now);
+};
+
+const renameLocked = async (fs: PlatformFS, from: string, target: string, release: () => Promise<void>): Promise<Result<void, SpoolError>> => {
+  const renamed = await fromPromise(fs.rename(from, target), toIOError);
+  await release();
+  return renamed;
+};
+
+/**
+ * Only the holder of `<source>.lock` renames: on Windows two renames of one source can both succeed (#55), so the
+ * rename alone is no lock. A missing source means another flush took it. The mtime then marks when it was claimed.
+ */
+const claimFile = async (fs: PlatformFS, dataDir: string, key: string, from: string, batchID: string, now: () => number): Promise<Result<ClaimedBatch | null, SpoolError>> => {
+  const lock = await takeLock(fs, from, now());
+  switch (lock.kind) {
+    case 'skip':
+      return ok(null);
+    case 'failed':
+      return err(lock.error);
+    case 'go': {
+      const target = stageFile(dataDir, 'flushing', key, batchID);
+      const renamed = await renameLocked(fs, from, target, lock.release);
+      if (!renamed.ok) return isMissing(renamed.error) ? ok(null) : renamed;
+      await fromPromise(fs.setMtime(target, now()), toIOError);
+      return readBatch(fs, dataDir, key, batchID);
+    }
+    default: {
+      const _exhaustive: never = lock;
+      return _exhaustive;
+    }
+  }
 };
 
 const stampOf = (batchID: string): number => {
@@ -149,30 +211,30 @@ const stageIDs = (names: readonly string[], stage: Stage, key: string): readonly
   return names.flatMap((name) => pattern.exec(name)?.[1] ?? []);
 };
 
-const mtimeOf = async (file: string): Promise<number | null> => {
-  const info = await fromPromise(stat(file), toIOError);
+const mtimeOf = async (fs: PlatformFS, file: string): Promise<number | null> => {
+  const info = await fromPromise(fs.stat(file), toIOError);
   return info.ok ? info.value.mtimeMs : null;
 };
 
 const isStale = (mtime: number | null, now: number): mtime is number => mtime !== null && now - mtime > STALE_FLUSH_MS;
 
 /** Parks the batches of crashed flushes (same batch ID) and returns the IDs it parked; rename keeps two reclaimers apart. */
-const parkStale = async (dataDir: string, key: string, batchIDs: readonly string[], now: number): Promise<readonly string[]> => {
+const parkStale = async (fs: PlatformFS, dataDir: string, key: string, batchIDs: readonly string[], now: number): Promise<readonly string[]> => {
   const [first, ...rest] = batchIDs;
   if (first === undefined) return [];
   const from = stageFile(dataDir, 'flushing', key, first);
-  const parked = isStale(await mtimeOf(from), now) && (await fromPromise(rename(from, stageFile(dataDir, 'pending', key, first)), toIOError)).ok;
-  const others = await parkStale(dataDir, key, rest, now);
+  const parked = isStale(await mtimeOf(fs, from), now) && (await fromPromise(fs.rename(from, stageFile(dataDir, 'pending', key, first)), toIOError)).ok;
+  const others = await parkStale(fs, dataDir, key, rest, now);
   return parked ? [first, ...others] : others;
 };
 
 type Idle = { readonly token: string; readonly mtime: number };
 
-const idleSessions = async (dataDir: string, key: string, tokens: readonly string[], now: number): Promise<readonly Idle[]> => {
+const idleSessions = async (fs: PlatformFS, dataDir: string, key: string, tokens: readonly string[], now: number): Promise<readonly Idle[]> => {
   const [first, ...rest] = tokens;
   if (first === undefined) return [];
-  const mtime = await mtimeOf(stageFile(dataDir, 'session', key, first));
-  const others = await idleSessions(dataDir, key, rest, now);
+  const mtime = await mtimeOf(fs, stageFile(dataDir, 'session', key, first));
+  const others = await idleSessions(fs, dataDir, key, rest, now);
   return isStale(mtime, now) ? [{ token: first, mtime }, ...others] : others;
 };
 
@@ -180,26 +242,27 @@ type Claim = Result<ClaimedBatch | null, SpoolError>;
 
 const orNext = async (claimed: Claim, next: () => Promise<Claim>): Promise<Claim> => (!claimed.ok || claimed.value !== null ? claimed : next());
 
-const claimPending = async (dataDir: string, key: string, batchIDs: readonly string[], now: () => number): Promise<Claim> => {
+const claimPending = async (fs: PlatformFS, dataDir: string, key: string, batchIDs: readonly string[], now: () => number): Promise<Claim> => {
   const [first, ...rest] = batchIDs;
   if (first === undefined) return ok(null);
-  const claimed = await claimFile(dataDir, key, stageFile(dataDir, 'pending', key, first), first, now);
-  return orNext(claimed, () => claimPending(dataDir, key, rest, now));
+  const claimed = await claimFile(fs, dataDir, key, stageFile(dataDir, 'pending', key, first), first, now);
+  return orNext(claimed, () => claimPending(fs, dataDir, key, rest, now));
 };
 
-const claimSessions = async (dataDir: string, key: string, tokens: readonly string[], now: () => number): Promise<Claim> => {
+const claimSessions = async (fs: PlatformFS, dataDir: string, key: string, tokens: readonly string[], now: () => number): Promise<Claim> => {
   const [first, ...rest] = tokens;
   if (first === undefined) return ok(null);
-  const claimed = await claimFile(dataDir, key, stageFile(dataDir, 'session', key, first), `${first}-${now()}`, now);
-  return orNext(claimed, () => claimSessions(dataDir, key, rest, now));
+  const claimed = await claimFile(fs, dataDir, key, stageFile(dataDir, 'session', key, first), `${first}-${now()}`, now);
+  return orNext(claimed, () => claimSessions(fs, dataDir, key, rest, now));
 };
 
-const claimCrashed = async (dataDir: string, key: string, names: readonly string[], now: () => number): Promise<Claim> =>
-  claimPending(dataDir, key, [...(await parkStale(dataDir, key, stageIDs(names, 'flushing', key), now()))].sort(byStamp), now);
+const claimCrashed = async (fs: PlatformFS, dataDir: string, key: string, names: readonly string[], now: () => number): Promise<Claim> =>
+  claimPending(fs, dataDir, key, [...(await parkStale(fs, dataDir, key, stageIDs(names, 'flushing', key), now()))].sort(byStamp), now);
 
-const claimIdle = async (dataDir: string, key: string, names: readonly string[], now: () => number): Promise<Claim> => {
-  const idle = await idleSessions(dataDir, key, stageIDs(names, 'session', key), now());
+const claimIdle = async (fs: PlatformFS, dataDir: string, key: string, names: readonly string[], now: () => number): Promise<Claim> => {
+  const idle = await idleSessions(fs, dataDir, key, stageIDs(names, 'session', key), now());
   return claimSessions(
+    fs,
     dataDir,
     key,
     [...idle].sort((a, b) => a.mtime - b.mtime).map((session) => session.token),
@@ -211,43 +274,44 @@ const claimIdle = async (dataDir: string, key: string, names: readonly string[],
  * In order, this project's: own session spool (new batch ID, so a batch that keeps failing never blocks new turns);
  * oldest parked batch; oldest batch of a crashed flush; oldest spool of an idle session (new batch ID).
  */
-export const claim = async (dataDir: string, sessionID: string, key: string, now: () => number): Promise<Claim> => {
-  const own = await claimFile(dataDir, key, stageFile(dataDir, 'session', key, sessionToken(sessionID)), batchIDOf(sessionID, now()), now);
+export const claim = async (fs: PlatformFS, dataDir: string, sessionID: string, key: string, now: () => number): Promise<Claim> => {
+  const own = await claimFile(fs, dataDir, key, stageFile(dataDir, 'session', key, sessionToken(sessionID)), batchIDOf(sessionID, now()), now);
   if (!own.ok || own.value !== null) return own;
-  const listed = await fromPromise(readdir(spoolDir(dataDir)), toIOError);
+  const listed = await fromPromise(fs.list(spoolDirOf(dataDir)), toIOError);
   if (!listed.ok) return isMissing(listed.error) ? ok(null) : listed;
   const names = listed.value;
-  const pending = await claimPending(dataDir, key, [...stageIDs(names, 'pending', key)].sort(byStamp), now);
-  return orNext(pending, async () => orNext(await claimCrashed(dataDir, key, names, now), async () => claimIdle(dataDir, key, names, now)));
+  const pending = await claimPending(fs, dataDir, key, [...stageIDs(names, 'pending', key)].sort(byStamp), now);
+  return orNext(pending, async () => orNext(await claimCrashed(fs, dataDir, key, names, now), async () => claimIdle(fs, dataDir, key, names, now)));
 };
 
 /** Appends whatever was written to the batch file after the claim read it to the session spool; true when there was any. */
-const rescueTail = async (dataDir: string, key: string, file: string, rescue: Rescue): Promise<Result<boolean, SpoolError>> => {
-  const content = await fromPromise(readFile(file), toIOError);
+const rescueTail = async (fs: PlatformFS, dataDir: string, key: string, file: string, rescue: Rescue): Promise<Result<boolean, SpoolError>> => {
+  const content = await fromPromise(fs.read(file), toIOError);
   if (!content.ok) return isMissing(content.error) ? ok(false) : content;
   if (content.value.length <= rescue.bytes) return ok(false);
-  const saved = await fromPromise(appendFile(stageFile(dataDir, 'session', key, sessionToken(rescue.sessionID)), content.value.subarray(rescue.bytes), { mode: FILE_MODE }), toIOError);
+  const saved = await fromPromise(fs.append(stageFile(dataDir, 'session', key, sessionToken(rescue.sessionID)), content.value.subarray(rescue.bytes), { mode: FILE_MODE }), toIOError);
   return saved.ok ? ok(true) : saved;
 };
 
 /** Parks exactly the claimed lines under the batch ID, so a re-send under the same key carries what the first send did. */
-export const restore = async (dataDir: string, batchID: string, key: string, rescue: Rescue): Promise<Result<void, SpoolError>> => {
+export const restore = async (fs: PlatformFS, dataDir: string, batchID: string, key: string, rescue: Rescue): Promise<Result<void, SpoolError>> => {
   const file = stageFile(dataDir, 'flushing', key, batchID);
-  const rescued = await rescueTail(dataDir, key, file, rescue);
+  const rescued = await rescueTail(fs, dataDir, key, file, rescue);
   if (!rescued.ok) return rescued;
   if (rescued.value) {
-    const cut = await fromPromise(truncate(file, rescue.bytes), toIOError);
+    const cut = await fromPromise(fs.truncate(file, rescue.bytes), toIOError);
     if (!cut.ok) return cut;
   }
-  const renamed = await fromPromise(rename(file, stageFile(dataDir, 'pending', key, batchID)), toIOError);
+  const renamed = await fromPromise(fs.rename(file, stageFile(dataDir, 'pending', key, batchID)), toIOError);
   return renamed.ok || isMissing(renamed.error) ? ok(undefined) : renamed;
 };
 
-export const discard = async (dataDir: string, batchID: string, key: string, rescue: Rescue): Promise<Result<void, SpoolError>> => {
+export const discard = async (fs: PlatformFS, dataDir: string, batchID: string, key: string, rescue: Rescue): Promise<Result<void, SpoolError>> => {
   const file = stageFile(dataDir, 'flushing', key, batchID);
-  const rescued = await rescueTail(dataDir, key, file, rescue);
+  const rescued = await rescueTail(fs, dataDir, key, file, rescue);
   if (!rescued.ok) return rescued;
-  return fromPromise(rm(file, { force: true }), toIOError);
+  const removed = await fromPromise(fs.remove(file), toIOError);
+  return removed.ok || isMissing(removed.error) ? ok(undefined) : removed;
 };
 
 const toEntry = ([key, value]: [string, unknown]): [string, ThreadRef][] => {
@@ -256,37 +320,37 @@ const toEntry = ([key, value]: [string, unknown]): [string, ThreadRef][] => {
   return typeof threadID === 'string' && Number.isInteger(part) && Number(part) >= 1 ? [[key, { threadID, part: Number(part) }]] : [];
 };
 
-const readThreads = (file: string): ReadonlyMap<string, ThreadRef> => {
+const readThreads = async (fs: PlatformFS, file: string): Promise<ReadonlyMap<string, ThreadRef>> => {
   try {
-    const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(await fs.read(file)));
     return new Map(Object.entries(Object(parsed)).flatMap(toEntry));
   } catch {
     return new Map();
   }
 };
 
-const writeThreads = (dataDir: string, file: string, threads: ReadonlyMap<string, ThreadRef>): void => {
-  const temp = `${file}.${randomUUID()}.tmp`;
-  mkdirSync(dataDir, { recursive: true, mode: DIR_MODE });
-  writeFileSync(temp, JSON.stringify(Object.fromEntries(threads)));
-  renameSync(temp, file);
+const writeThreads = async (fs: PlatformFS, dataDir: string, file: string, threads: ReadonlyMap<string, ThreadRef>): Promise<void> => {
+  const temp = `${file}.${crypto.randomUUID()}.tmp`;
+  await fs.mkdir(dataDir, { mode: DIR_MODE });
+  await fs.write(temp, JSON.stringify(Object.fromEntries(threads)));
+  await fs.rename(temp, file);
 };
 
 /** threads.json maps a project key to its memory thread; it is only a cache, so a failed write is dropped. */
-export const createFileThreadCache = (dataDir: string): ThreadCache => {
-  const file = join(dataDir, 'threads.json');
+export const createFileThreadCache = (fs: PlatformFS, dataDir: string): ThreadCache => {
+  const file = joinPath(dataDir, 'threads.json');
   return {
-    get: (key) => readThreads(file).get(key) ?? null,
-    set: (key, ref) => {
+    get: async (key) => (await readThreads(fs, file)).get(key) ?? null,
+    set: async (key, ref) => {
       try {
-        writeThreads(dataDir, file, new Map([...readThreads(file), [key, ref]]));
+        await writeThreads(fs, dataDir, file, new Map([...(await readThreads(fs, file)), [key, ref]]));
       } catch {
         // A lost cache entry is found again with list_threads.
       }
     },
-    delete: (key) => {
+    delete: async (key) => {
       try {
-        writeThreads(dataDir, file, new Map([...readThreads(file)].filter(([cached]) => cached !== key)));
+        await writeThreads(fs, dataDir, file, new Map([...(await readThreads(fs, file))].filter(([cached]) => cached !== key)));
       } catch {
         // A stale entry fails its next post again and is dropped then.
       }

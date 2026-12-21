@@ -1,6 +1,6 @@
 {
   "name": "bot-2ch-memory",
-  "version": "0.4.5",
+  "version": "0.5.0",
   "description": "Remember what each project did across sessions by writing it to a bot-2ch board and reading it back at session start",
   "author": { "name": "naporin0624" },
   "repository": "https://github.com/naporin0624/bot-2ch",
@@ -40,7 +40,7 @@
     "summarizer": {
       "type": "string",
       "title": "Summarizer",
-      "description": "none posts the plain digest; claude asks the claude CLI (no tools, no MCP servers) to summarize the turn first. Any other value means none. Defaults to none.",
+      "description": "none posts the plain digest; claude asks haiku to summarize the turn first, through Claude Code's own client (Codex runs the claude CLI with no tools and no MCP servers). Any other value means none. Defaults to none.",
       "required": false
     },
     "include": {

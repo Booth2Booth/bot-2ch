@@ -4,8 +4,10 @@ import { homedir } from 'node:os';
 import { runLoginCommand } from './login-command.ts';
 import { listenForCallback } from './oauth-callback.ts';
 import { openBrowser } from './open-browser.ts';
+import { nodeFS } from './platform-node.ts';
 
 process.exitCode = await runLoginCommand({
+  fs: nodeFS,
   env: process.env,
   home: homedir(),
   argv: process.argv.slice(2),

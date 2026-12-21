@@ -1,30 +1,13 @@
-import { execFile, type ChildProcess, type ExecFileException } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
+import type { PlatformFS, RunError, RunProcess } from './platform.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
-
-export type RunError = { readonly kind: 'timeout' } | { readonly kind: 'failed'; readonly message: string };
-
-/** env is the child's whole environment, not an addition to this process's. */
-export type RunOptions = {
-  readonly input: string;
-  readonly env: Readonly<Record<string, string>>;
-  readonly cwd: string;
-  readonly timeoutMS: number;
-};
+import { toIOError } from './values.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-export type RunCommand = (cmd: string, args: readonly string[], options: RunOptions) => Promise<Result<string, RunError>>;
-
 const SUMMARIZE_TIMEOUT_MS = 60_000;
-const MAX_OUTPUT_BYTES = 1024 * 1024;
 
 // No built-in tools and no MCP servers: the material may carry injected text.
-const CLAUDE_COMMAND = 'claude';
-const CLAUDE_ARGS: readonly string[] = ['-p', '--model', 'haiku', '--tools', '', '--strict-mcp-config'];
+const CLAUDE_ARGV: readonly [string, ...string[]] = ['claude', '-p', '--model', 'haiku', '--tools', '', '--strict-mcp-config'];
 
 const INSTRUCTIONS = [
   '以下は AI エージェントの 1 ターンの作業記録です。依頼と結果を、次の形の Markdown で、日本語で短く要約してください。',
@@ -48,44 +31,28 @@ export const summarizerEnv = (parent: Env): Readonly<Record<string, string>> => 
   BOT2CH_MEMORY_DISABLED: '1',
 });
 
-const runIn = async (cwd: string, material: string, run: RunCommand, parent: Env): Promise<string> => {
-  const output = await run(CLAUDE_COMMAND, CLAUDE_ARGS, { input: summaryPrompt(material), env: summarizerEnv(parent), cwd, timeoutMS: SUMMARIZE_TIMEOUT_MS });
-  return output.ok ? output.value.trim() : '';
+/** A turn's material in, its summary out; the flush posts the plain digest on any error. */
+export type Summarizer = (material: string) => Promise<Result<string, RunError>>;
+
+/** A reply with no words is a failure like any other, under one message for both summarizers. */
+export const summaryOf = (text: string): Result<string, RunError> => {
+  const summary = text.trim();
+  return summary === '' ? err({ kind: 'failed', message: 'empty summary' }) : ok(summary);
 };
 
-/** null on failure, timeout or empty output: the caller then posts the plain digest. Runs in a fresh temp dir, not the project. */
-export const summarize = async (material: string, run: RunCommand, parent: Env = process.env, tempRoot: string = tmpdir()): Promise<string | null> => {
-  const dir = await fromPromise(mkdtemp(join(tempRoot, 'bot2ch-sum-')), String);
-  if (!dir.ok) return null;
-  const summary = await runIn(dir.value, material, run, parent);
-  await fromPromise(rm(dir.value, { recursive: true }), String);
-  return summary === '' ? null : summary;
+const runIn = async (cwd: string, material: string, run: RunProcess, parent: Env): Promise<Result<string, RunError>> => {
+  const output = await run(CLAUDE_ARGV, { stdin: summaryPrompt(material), env: summarizerEnv(parent), cwd, timeoutMS: SUMMARIZE_TIMEOUT_MS });
+  if (!output.ok) return output;
+  return output.value.exitCode === 0 ? summaryOf(output.value.stdout) : err({ kind: 'failed', message: `claude exited ${output.value.exitCode}` });
 };
 
-/** execFile kills the child only for the timeout (or the output cap); anything else is a failed run. */
-const toRunError = (error: ExecFileException): RunError => (error.killed === true ? { kind: 'timeout' } : { kind: 'failed', message: error.message });
-
-const ignore = (): void => undefined;
-
-export type CommandRunner = { readonly run: RunCommand; readonly killAll: () => void; readonly running: () => number };
-
-/** Keeps a handle on every child it starts, so a hard stop can kill a summarizer that is still running. */
-export const createCommandRunner = (): CommandRunner => {
-  let children: readonly ChildProcess[] = [];
-  const run: RunCommand = (cmd, args, { input, env, cwd, timeoutMS }) =>
-    new Promise((resolve) => {
-      const child = execFile(cmd, [...args], { env, cwd, timeout: timeoutMS, maxBuffer: MAX_OUTPUT_BYTES, encoding: 'utf8', windowsHide: true }, (error, stdout) => {
-        children = children.filter((running) => running !== child);
-        resolve(error === null ? ok(stdout) : err(toRunError(error)));
-      });
-      children = [...children, child];
-      child.stdin?.on('error', ignore);
-      child.stdin?.end(input);
-    });
-  const killAll = (): void => {
-    const killing = children;
-    children = [];
-    for (const child of killing) child.kill('SIGKILL');
+/** Codex's summarizer: `claude -p` in a fresh temp dir, not the project, removed afterwards. */
+export const claudeSummarizer =
+  (run: RunProcess, parent: Env, fs: PlatformFS): Summarizer =>
+  async (material) => {
+    const dir = await fromPromise(fs.makeTempDir('bot2ch-sum-'), toIOError);
+    if (!dir.ok) return err({ kind: 'failed', message: `no temp dir: ${dir.error.code ?? 'unknown'}` });
+    const summary = await runIn(dir.value, material, run, parent);
+    await fromPromise(fs.removeTree(dir.value), String);
+    return summary;
   };
-  return { run, killAll, running: () => children.length };
-};

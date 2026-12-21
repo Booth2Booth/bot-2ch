@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -10,9 +10,9 @@ const HOOK_PATH = fileURLToPath(new URL('./hook.ts', import.meta.url));
 
 type HookRun = { readonly code: number | null; readonly stdout: string };
 
-const runHook = (stdin: string): Promise<HookRun> =>
+const runHook = (stdin: string, extraEnv: Readonly<Record<string, string>> = {}): Promise<HookRun> =>
   new Promise((resolve) => {
-    const child = spawn(process.execPath, [HOOK_PATH], { env: { PATH: process.env['PATH'] ?? '', HOME: tmpdir() }, stdio: ['pipe', 'pipe', 'ignore'] });
+    const child = spawn(process.execPath, [HOOK_PATH], { env: { PATH: process.env['PATH'] ?? '', HOME: tmpdir(), USERPROFILE: tmpdir(), ...extraEnv }, stdio: ['pipe', 'pipe', 'ignore'] });
     const chunks: Buffer[] = [];
     child.stdout.on('data', (chunk: Buffer) => chunks.splice(chunks.length, 0, chunk));
     child.stdin.on('error', () => undefined);
@@ -50,6 +50,38 @@ describe('hook.ts outside a bot-2ch checkout', () => {
     ['no cwd', '{"hook_event_name":"SessionStart"}'],
   ])('exits 0 and prints nothing for %s input', async (_label, stdin) => {
     expect(await runHook(stdin)).toEqual({ code: 0, stdout: '' });
+  });
+});
+
+/** NODE_OPTIONS that make the hook log each process.exit it makes. */
+const exitProbe = (dir: string): { readonly env: Readonly<Record<string, string>>; readonly exits: () => number } => {
+  const log = join(dir, 'exits.log');
+  const probe = join(dir, 'exit-probe.mjs');
+  writeFileSync(
+    probe,
+    `import { appendFileSync } from 'node:fs';\nconst exit = process.exit.bind(process);\nprocess.exit = (code) => { appendFileSync(${JSON.stringify(log)}, 'exit\\n'); return exit(code); };\n`,
+  );
+  return { env: { NODE_OPTIONS: `--import "${pathToFileURL(probe).href}"` }, exits: () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').length - 1 : 0) };
+};
+
+// Node on Windows can abort on a process.exit made while handles are closing, so a run lets the event loop drain.
+describe('hook.ts ends', () => {
+  it.each([
+    ['prints nothing', () => sessionStart(dirs.plain)],
+    [
+      'prints a report',
+      () => {
+        writeFileSync(join(dirs.plain, 'package.json'), JSON.stringify({ name: 'bot-2ch' }));
+        mkdirSync(join(dirs.plain, 'apps', 'web'), { recursive: true });
+        writeFileSync(join(dirs.plain, 'apps', 'web', 'cloudflare.config.ts'), '');
+        return sessionStart(dirs.plain);
+      },
+    ],
+  ])('a run that %s without process.exit', async (label, input) => {
+    const probe = exitProbe(dirs.lookalike);
+    const run = await runHook(input(), probe.env);
+    expect({ code: run.code, printed: run.stdout !== '' }).toEqual({ code: 0, printed: label === 'prints a report' });
+    expect(probe.exits()).toBe(0);
   });
 });
 

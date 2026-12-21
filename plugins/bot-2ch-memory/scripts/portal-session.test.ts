@@ -5,6 +5,10 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { nodeFS } from './platform-node.ts';
+import { recordingFS } from './platform.fixture.ts';
+import { settlingFetch } from './http-reply.fixture.ts';
+import type { HttpFetch } from './platform.ts';
 import { createFileSessionStore, openSession } from './portal-session.ts';
 import { err, ok } from './result.ts';
 
@@ -26,40 +30,59 @@ afterEach(async () => {
 });
 
 describe('createFileSessionStore', () => {
+  it('has removed the temp file by the time a failed save answers', async () => {
+    const dir = await freshDir();
+    await mkdir(join(dir, 'portal-session.json', 'blocker'), { recursive: true });
+    const { fs, settled } = recordingFS(new Set(['remove']));
+    await expect(createFileSessionStore(fs, dir, PORTAL, CLIENT_A).save('sess-1')).rejects.toHaveProperty('code');
+    expect(settled()).toContain('remove');
+    expect(await readdir(dir)).toEqual(['portal-session.json']);
+  });
+
+  it('has removed the file by the time clear answers', async () => {
+    const dir = await freshDir();
+    const { fs, settled } = recordingFS(new Set(['remove']));
+    const store = createFileSessionStore(fs, dir, PORTAL, CLIENT_A);
+    await store.save('sess-1');
+    await store.clear();
+    expect(settled()).toContain('remove');
+    expect(await readdir(dir)).toEqual([]);
+  });
+
   it('loads what was saved', async () => {
-    const store = createFileSessionStore(await freshDir(), PORTAL, CLIENT_A);
+    const store = createFileSessionStore(nodeFS, await freshDir(), PORTAL, CLIENT_A);
     await store.save('sess-1');
     expect(await store.load()).toBe('sess-1');
   });
 
   it('loads null before anything was saved', async () => {
-    expect(await createFileSessionStore(await freshDir(), PORTAL, CLIENT_A).load()).toBeNull();
+    expect(await createFileSessionStore(nodeFS, await freshDir(), PORTAL, CLIENT_A).load()).toBeNull();
   });
 
   it('loads null for a store of another portal', async () => {
     const dir = await freshDir();
-    await createFileSessionStore(dir, PORTAL, CLIENT_A).save('sess-1');
-    expect(await createFileSessionStore(dir, 'https://other.example.com/mcp', CLIENT_A).load()).toBeNull();
+    await createFileSessionStore(nodeFS, dir, PORTAL, CLIENT_A).save('sess-1');
+    expect(await createFileSessionStore(nodeFS, dir, 'https://other.example.com/mcp', CLIENT_A).load()).toBeNull();
   });
 
   it('loads null after a login under another client', async () => {
     const dir = await freshDir();
-    await createFileSessionStore(dir, PORTAL, CLIENT_A).save('sess-1');
-    expect(await createFileSessionStore(dir, PORTAL, CLIENT_B).load()).toBeNull();
-    expect(await createFileSessionStore(dir, PORTAL, CLIENT_A).load()).toBe('sess-1');
+    await createFileSessionStore(nodeFS, dir, PORTAL, CLIENT_A).save('sess-1');
+    expect(await createFileSessionStore(nodeFS, dir, PORTAL, CLIENT_B).load()).toBeNull();
+    expect(await createFileSessionStore(nodeFS, dir, PORTAL, CLIENT_A).load()).toBe('sess-1');
   });
 
   it('loads null while logged out, even for a session saved while logged out', async () => {
     const dir = await freshDir();
-    await createFileSessionStore(dir, PORTAL, NO_CLIENT).save('sess-1');
-    expect(await createFileSessionStore(dir, PORTAL, NO_CLIENT).load()).toBeNull();
-    await createFileSessionStore(dir, PORTAL, CLIENT_A).save('sess-2');
-    expect(await createFileSessionStore(dir, PORTAL, NO_CLIENT).load()).toBeNull();
+    await createFileSessionStore(nodeFS, dir, PORTAL, NO_CLIENT).save('sess-1');
+    expect(await createFileSessionStore(nodeFS, dir, PORTAL, NO_CLIENT).load()).toBeNull();
+    await createFileSessionStore(nodeFS, dir, PORTAL, CLIENT_A).save('sess-2');
+    expect(await createFileSessionStore(nodeFS, dir, PORTAL, NO_CLIENT).load()).toBeNull();
   });
 
   it('saves the portal and the client next to the session', async () => {
     const dir = await freshDir();
-    await createFileSessionStore(dir, PORTAL, CLIENT_A).save('sess-1');
+    await createFileSessionStore(nodeFS, dir, PORTAL, CLIENT_A).save('sess-1');
     expect(JSON.parse(readFileSync(join(dir, 'portal-session.json'), 'utf8'))).toEqual({ portalURL: PORTAL, clientID: 'client-a', sessionID: 'sess-1' });
   });
 
@@ -74,11 +97,11 @@ describe('createFileSessionStore', () => {
   ])('loads null for a broken file: %s', async (text) => {
     const dir = await freshDir();
     await writeFile(join(dir, 'portal-session.json'), text);
-    expect(await createFileSessionStore(dir, PORTAL, CLIENT_A).load()).toBeNull();
+    expect(await createFileSessionStore(nodeFS, dir, PORTAL, CLIENT_A).load()).toBeNull();
   });
 
   it('clears, and clearing twice does not throw', async () => {
-    const store = createFileSessionStore(await freshDir(), PORTAL, CLIENT_A);
+    const store = createFileSessionStore(nodeFS, await freshDir(), PORTAL, CLIENT_A);
     await store.save('sess-1');
     await store.clear();
     await store.clear();
@@ -88,13 +111,13 @@ describe('createFileSessionStore', () => {
   it('rejects a save whose rename fails, and leaves no temp file', async () => {
     const dir = await freshDir();
     await mkdir(join(dir, 'portal-session.json'));
-    await expect(createFileSessionStore(dir, PORTAL, CLIENT_A).save('sess-1')).rejects.toThrow(/portal-session\.json/);
+    await expect(createFileSessionStore(nodeFS, dir, PORTAL, CLIENT_A).save('sess-1')).rejects.toThrow(/portal-session\.json/);
     expect(await readdir(dir)).toEqual(['portal-session.json']);
   });
 
   it('leaves no temp file behind and keeps the last save', async () => {
     const dir = await freshDir();
-    const store = createFileSessionStore(dir, PORTAL, CLIENT_A);
+    const store = createFileSessionStore(nodeFS, dir, PORTAL, CLIENT_A);
     await store.save('sess-1');
     await store.save('sess-2');
     expect(await store.load()).toBe('sess-2');
@@ -124,6 +147,25 @@ const initResponse = (sessionID: string | null): Response =>
 const open = (fetchFn: typeof fetch) => openSession({ portalURL: PORTAL, token: TOKEN, fetchFn, timeoutMS: 1000 });
 
 describe('openSession', () => {
+  // An answer dropped unread is cancelled, so no half-read socket outlives the hook's run (#59).
+  it('cancels the body of the initialized acknowledgement, which it never reads', async () => {
+    const ack = settlingFetch(202);
+    let calls = 0;
+    const fetchFn: HttpFetch = async (url, init) => {
+      calls = calls + 1;
+      return calls === 1 ? initResponse('sess-9') : ack.fetchFn(url, init);
+    };
+    expect(await openSession({ portalURL: PORTAL, token: TOKEN, fetchFn, timeoutMS: 1000 })).toEqual(ok('sess-9'));
+    expect({ answers: ack.answers(), unsettled: ack.unsettled() }).toEqual({ answers: 1, unsettled: 0 });
+  });
+
+  it.each([200, 202, 401, 403, 500])('reads or cancels every answer of %i', async (status) => {
+    const answers = settlingFetch(status);
+    await openSession({ portalURL: PORTAL, token: TOKEN, fetchFn: answers.fetchFn, timeoutMS: 1000 });
+    expect(answers.answers()).toBeGreaterThan(0);
+    expect(answers.unsettled()).toBe(0);
+  });
+
   it('sends initialize, then notifications/initialized with the session id and the bearer token', async () => {
     const { fetchFn, seen } = fakeFetch([initResponse('sess-9'), new Response(null, { status: 202 })]);
     expect(await open(fetchFn)).toEqual(ok('sess-9'));

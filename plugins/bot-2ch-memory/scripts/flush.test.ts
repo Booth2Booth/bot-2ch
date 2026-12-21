@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { nodeFS } from './platform-node.ts';
 import { bodyOf, digestOf, renderDigest, type DigestMeta } from './digest.ts';
 import type { SpoolEvent } from './events.ts';
 import { MAX_RESOLVES } from './flush-machine.ts';
@@ -12,7 +13,8 @@ import { failureEvent, isTransient, postFailureEvent, runFlush, type FlushDeps }
 import type { MCPClient, ToolError } from './mcp.ts';
 import { err, ok, type Result } from './result.ts';
 import { appendEvent, appendMeta, claim, STALE_FLUSH_MS } from './spool.ts';
-import type { RunCommand, RunError } from './summarize.ts';
+import type { RunError } from './platform.ts';
+import type { Summarizer } from './summarize.ts';
 import type { ThreadCache, ThreadRef } from './thread.ts';
 
 let dataDir = '';
@@ -50,6 +52,8 @@ const fakeClient = (handler: (call: Call, index: number) => Result<unknown, Tool
   };
   return { calls, client };
 };
+// A cache whose writes land a tick later, as the file cache's do: an unawaited write is seen as missing.
+const nextTick = async (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 const memoryCache = (initial: Record<string, ThreadRef> = {}): ThreadCache & { sets: [string, ThreadRef][]; deletes: string[] } => {
   const store = new Map(Object.entries(initial));
   const sets: [string, ThreadRef][] = [];
@@ -57,21 +61,27 @@ const memoryCache = (initial: Record<string, ThreadRef> = {}): ThreadCache & { s
   return {
     sets,
     deletes,
-    get: (key) => store.get(key) ?? null,
-    set: (key, ref) => {
+    get: async (key) => {
+      await nextTick();
+      return store.get(key) ?? null;
+    },
+    set: async (key, ref) => {
+      await nextTick();
       store.set(key, ref);
       sets.push([key, ref]);
     },
-    delete: (key) => {
+    delete: async (key) => {
+      await nextTick();
       store.delete(key);
       deletes.push(key);
     },
   };
 };
-const unusedRun: RunCommand = async () => {
-  throw new Error('run must not be called');
+const unusedSummarizer: Summarizer = async () => {
+  throw new Error('the summarizer must not be called');
 };
 const depsWith = (client: MCPClient, cache: ThreadCache, overrides: Partial<FlushDeps> = {}): FlushDeps => ({
+  fs: nodeFS,
   dataDir,
   sessionID: 's1',
   client,
@@ -82,14 +92,14 @@ const depsWith = (client: MCPClient, cache: ThreadCache, overrides: Partial<Flus
   agent: 'claude-code',
   home: '/home/u',
   summarizer: 'none',
-  run: unusedRun,
+  summarize: unusedSummarizer,
   now: () => 1000,
   ...overrides,
 });
 const spoolFiles = (): string[] => (existsSync(join(dataDir, 'spool')) ? readdirSync(join(dataDir, 'spool')).sort() : []);
 const spool = async (items: readonly SpoolEvent[] = events, by: DigestMeta = meta): Promise<void> => {
-  for (const event of items) await appendEvent(dataDir, by.sessionID, KEY, event);
-  await appendMeta(dataDir, KEY, { sessionID: by.sessionID, agent: by.agent, model: by.model });
+  for (const event of items) await appendEvent(nodeFS, dataDir, by.sessionID, KEY, event);
+  await appendMeta(nodeFS, dataDir, KEY, { sessionID: by.sessionID, agent: by.agent, model: by.model });
 };
 // What a batch spooled before meta lines existed (or a turn that never reached Stop) is labelled with.
 const unlabelled = (sessionID: string): DigestMeta => ({ sessionID, agent: 'claude-code', model: null, home: '/home/u' });
@@ -325,7 +335,7 @@ describe('runFlush', () => {
   it('posts this session’s spool before a pending batch from another session', async () => {
     await spool();
     await runFlush(depsWith(fakeClient(() => err({ kind: 'http', status: 401 })).client, cached()));
-    await appendEvent(dataDir, 's2', KEY, { kind: 'command', command: 'pnpm lint' });
+    await appendEvent(nodeFS, dataDir, 's2', KEY, { kind: 'command', command: 'pnpm lint' });
     const { calls, client } = fakeClient(() => ok({}));
     await runFlush(depsWith(client, cached(), { sessionID: 's2', now: () => 3000 }));
     await runFlush(depsWith(client, cached(), { sessionID: 's2', now: () => 3000 }));
@@ -398,7 +408,7 @@ describe('runFlush', () => {
   it('keeps posting new turns while a parked batch keeps failing', async () => {
     await spool();
     await runFlush(depsWith(fakeClient(() => err({ kind: 'http', status: 403 })).client, cached()));
-    await appendEvent(dataDir, 's2', KEY, { kind: 'command', command: 'pnpm lint' });
+    await appendEvent(nodeFS, dataDir, 's2', KEY, { kind: 'command', command: 'pnpm lint' });
     const { calls, client } = fakeClient(({ args }) => (args['idempotency_key'] === SENT_KEY ? err({ kind: 'http', status: 403 }) : ok({ no: 3 })));
     expect(await runFlush(depsWith(client, cached(), { sessionID: 's2', now: () => 2000 }))).toEqual({ kind: 'posted', trip: null });
     expect(calls.map((call) => call.args['idempotency_key'])).toEqual(['mem-s2-2000']);
@@ -407,7 +417,7 @@ describe('runFlush', () => {
 
   it('reclaims the batch of a crashed flush and posts it under its original key', async () => {
     await spool();
-    await claim(dataDir, 's1', KEY, () => 1000);
+    await claim(nodeFS, dataDir, 's1', KEY, () => 1000);
     const { calls, client } = fakeClient(() => ok({}));
     expect(await runFlush(depsWith(client, cached(), { sessionID: 's2', now: () => 1000 + STALE_FLUSH_MS }))).toEqual({ kind: 'nothing' });
     expect(calls).toEqual([]);
@@ -435,7 +445,7 @@ describe('runFlush', () => {
       ['create_thread', `mem-thread-${KEY_HASH}-1-${sha16('T1')}`],
       ['post', 'T9'],
     ]);
-    expect(cache.get(KEY)).toEqual({ threadID: 'T9', part: 1 });
+    expect(await cache.get(KEY)).toEqual({ threadID: 'T9', part: 1 });
     expect(spoolFiles()).toEqual([]);
   });
 
@@ -461,8 +471,8 @@ describe('runFlush', () => {
   describe('with a summarizer', () => {
     const runReturning = (result: Result<string, RunError>) => {
       const inputs: string[] = [];
-      const run: RunCommand = async (_cmd, _args, options) => {
-        inputs.push(options.input);
+      const run: Summarizer = async (material) => {
+        inputs.push(material);
         return result;
       };
       return { inputs, run };
@@ -475,9 +485,9 @@ describe('runFlush', () => {
       await spool();
       const { inputs, run } = runReturning(ok('**依頼**: 直した ghp_abcdefghijklmnopqrstuvwxyz0123456789'));
       const { calls, client } = fakeClient(() => ok({}));
-      await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }));
+      await runFlush(depsWith(client, cached(), { summarizer: 'claude', summarize: run }));
       expect(inputs).toHaveLength(1);
-      expect(inputs[0]?.endsWith(`\n\n${parts?.material}`)).toBe(true);
+      expect(inputs).toEqual([parts?.material]);
       expect(parts?.material).toContain('**変更**: `a.ts`');
       expect(calls[0]?.args['body']).toBe(withProse('**依頼**: 直した [redacted]'));
     });
@@ -486,7 +496,7 @@ describe('runFlush', () => {
       await spool();
       const { run } = runReturning(ok('**結果**: /home/u/a.ts'));
       const { calls, client } = fakeClient(() => ok({}));
-      await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }));
+      await runFlush(depsWith(client, cached(), { summarizer: 'claude', summarize: run }));
       expect(calls[0]?.args['body']).toBe(withProse('**結果**: ~/a.ts'));
     });
 
@@ -494,7 +504,7 @@ describe('runFlush', () => {
       await spool();
       const { run } = runReturning(ok('**結果**:\n```ts\nx'));
       const { calls, client } = fakeClient(() => ok({}));
-      await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }));
+      await runFlush(depsWith(client, cached(), { summarizer: 'claude', summarize: run }));
       expect(calls[0]?.args['body']).toBe(withProse('**結果**:\n```ts\nx\n```'));
     });
 
@@ -502,7 +512,7 @@ describe('runFlush', () => {
       await spool([{ kind: 'edit', path: 'a.ts' }]);
       const { inputs, run } = runReturning(ok('要約'));
       const { calls, client } = fakeClient(() => ok({}));
-      await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }));
+      await runFlush(depsWith(client, cached(), { summarizer: 'claude', summarize: run }));
       expect(inputs).toEqual([]);
       expect(calls[0]?.args['body']).toBe(renderDigest([{ kind: 'edit', path: 'a.ts' }], meta));
     });
@@ -511,7 +521,7 @@ describe('runFlush', () => {
       await spool();
       const { run } = runReturning(err({ kind: 'timeout' }));
       const { calls, client } = fakeClient(() => ok({}));
-      await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }));
+      await runFlush(depsWith(client, cached(), { summarizer: 'claude', summarize: run }));
       expect(calls).toEqual([postCall()]);
     });
 
@@ -519,7 +529,7 @@ describe('runFlush', () => {
       await spool([{ kind: 'tool', name: 'Read' }]);
       const { inputs, run } = runReturning(ok('要約'));
       const { client } = fakeClient(() => ok({}));
-      expect(await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }))).toEqual({ kind: 'empty' });
+      expect(await runFlush(depsWith(client, cached(), { summarizer: 'claude', summarize: run }))).toEqual({ kind: 'empty' });
       expect(inputs).toEqual([]);
     });
   });

@@ -5,9 +5,14 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { nodeFS } from './platform-node.ts';
+import { recordingFS } from './platform.fixture.ts';
 import { authFileOf, EXPIRY_MARGIN_MS, isUsableFor, loadPortalAuth, needsRefresh, parsePortalAuth, removePortalAuth, savePortalAuth, type PortalAuth } from './oauth-store.ts';
 
 const PORTAL = 'https://portal.example.com/mcp';
+// Windows has no POSIX modes: chmod there only sets or clears read-only.
+const isPOSIX = process.platform !== 'win32';
+
 const FULL: PortalAuth = {
   resource: PORTAL,
   issuer: 'https://example.cloudflareaccess.com',
@@ -61,43 +66,49 @@ describe('parsePortalAuth', () => {
 });
 
 describe('savePortalAuth / loadPortalAuth / removePortalAuth', () => {
-  it('round-trips with private modes and leaves no temp file', async () => {
+  it('round-trips and leaves no temp file', async () => {
     const dir = await freshDir();
     const file = join(dir, 'auth', 'portal.json');
-    expect((await savePortalAuth(file, FULL)).ok).toBe(true);
-    expect(await loadPortalAuth(file)).toEqual(FULL);
+    expect((await savePortalAuth(nodeFS, file, FULL)).ok).toBe(true);
+    expect(await loadPortalAuth(nodeFS, file)).toEqual(FULL);
+    expect(await readdir(join(dir, 'auth'))).toEqual(['portal.json']);
+  });
+
+  it.runIf(isPOSIX)('saves with private modes: the file 0600, its dir 0700', async () => {
+    const dir = await freshDir();
+    const file = join(dir, 'auth', 'portal.json');
+    await savePortalAuth(nodeFS, file, FULL);
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(statSync(join(dir, 'auth')).mode & 0o777).toBe(0o700);
-    expect(await readdir(join(dir, 'auth'))).toEqual(['portal.json']);
   });
 
   it('overwrites an earlier save', async () => {
     const file = join(await freshDir(), 'auth', 'portal.json');
-    await savePortalAuth(file, FULL);
-    await savePortalAuth(file, { ...FULL, accessToken: 'access-2' });
-    expect((await loadPortalAuth(file))?.accessToken).toBe('access-2');
+    await savePortalAuth(nodeFS, file, FULL);
+    await savePortalAuth(nodeFS, file, { ...FULL, accessToken: 'access-2' });
+    expect((await loadPortalAuth(nodeFS, file))?.accessToken).toBe('access-2');
   });
 
   it('reads a missing or broken file as null', async () => {
     const dir = await freshDir();
-    expect(await loadPortalAuth(join(dir, 'none.json'))).toBeNull();
+    expect(await loadPortalAuth(nodeFS, join(dir, 'none.json'))).toBeNull();
     await writeFile(join(dir, 'bad.json'), '{nope');
-    expect(await loadPortalAuth(join(dir, 'bad.json'))).toBeNull();
+    expect(await loadPortalAuth(nodeFS, join(dir, 'bad.json'))).toBeNull();
   });
 
   it('removes the file, and a second removal is still ok', async () => {
     const file = join(await freshDir(), 'auth', 'portal.json');
-    await savePortalAuth(file, FULL);
-    expect((await removePortalAuth(file)).ok).toBe(true);
-    expect(await loadPortalAuth(file)).toBeNull();
-    expect((await removePortalAuth(file)).ok).toBe(true);
+    await savePortalAuth(nodeFS, file, FULL);
+    expect((await removePortalAuth(nodeFS, file)).ok).toBe(true);
+    expect(await loadPortalAuth(nodeFS, file)).toBeNull();
+    expect((await removePortalAuth(nodeFS, file)).ok).toBe(true);
   });
 
   it('reports an io error naming the path and code, never a token', async () => {
     const dir = await freshDir();
     await writeFile(join(dir, 'blocker'), 'x');
     const file = join(dir, 'blocker', 'portal.json');
-    const saved = await savePortalAuth(file, FULL);
+    const saved = await savePortalAuth(nodeFS, file, FULL);
     expect(saved.ok).toBe(false);
     if (saved.ok) return;
     expect(saved.error.kind).toBe('io');
@@ -107,18 +118,33 @@ describe('savePortalAuth / loadPortalAuth / removePortalAuth', () => {
     expect(saved.error.message).not.toContain('refresh-1');
   });
 
-  it('tightens an existing auth dir that was looser', async () => {
+  it.runIf(isPOSIX)('tightens an existing auth dir that was looser', async () => {
     const dir = await freshDir();
     await mkdir(join(dir, 'auth'), { mode: 0o755 });
     await chmod(join(dir, 'auth'), 0o755);
-    await savePortalAuth(join(dir, 'auth', 'portal.json'), FULL);
+    await savePortalAuth(nodeFS, join(dir, 'auth', 'portal.json'), FULL);
     expect(statSync(join(dir, 'auth')).mode & 0o777).toBe(0o700);
+  });
+
+  it('tightens the dir before it writes the token into it', async () => {
+    const { fs, settled } = recordingFS(new Set(['chmod']));
+    await savePortalAuth(fs, join(await freshDir(), 'auth', 'portal.json'), FULL);
+    expect(settled().indexOf('chmod')).toBeGreaterThanOrEqual(0);
+    expect(settled().indexOf('chmod')).toBeLessThan(settled().indexOf('write'));
+  });
+
+  it('has removed the temp file by the time a failed save answers', async () => {
+    const dir = await freshDir();
+    await mkdir(join(dir, 'auth', 'portal.json'), { recursive: true });
+    const { fs, settled } = recordingFS(new Set(['remove']));
+    expect((await savePortalAuth(fs, join(dir, 'auth', 'portal.json'), FULL)).ok).toBe(false);
+    expect(settled()).toContain('remove');
   });
 
   it('leaves no temp file when the rename fails', async () => {
     const dir = await freshDir();
     await mkdir(join(dir, 'auth', 'portal.json'), { recursive: true });
-    const saved = await savePortalAuth(join(dir, 'auth', 'portal.json'), FULL);
+    const saved = await savePortalAuth(nodeFS, join(dir, 'auth', 'portal.json'), FULL);
     expect(saved.ok).toBe(false);
     expect(await readdir(join(dir, 'auth'))).toEqual(['portal.json']);
   });
@@ -126,16 +152,16 @@ describe('savePortalAuth / loadPortalAuth / removePortalAuth', () => {
   it('keeps one whole record when two saves race', async () => {
     const file = join(await freshDir(), 'auth', 'portal.json');
     const other = { ...FULL, accessToken: 'access-2', refreshToken: 'refresh-2' };
-    const saved = await Promise.all([savePortalAuth(file, FULL), savePortalAuth(file, other)]);
+    const saved = await Promise.all([savePortalAuth(nodeFS, file, FULL), savePortalAuth(nodeFS, file, other)]);
     expect(saved.map((result) => result.ok)).toEqual([true, true]);
     expect(await readdir(join(file, '..'))).toEqual(['portal.json']);
-    const loaded = await loadPortalAuth(file);
+    const loaded = await loadPortalAuth(nodeFS, file);
     expect([FULL, other]).toContainEqual(loaded);
   });
 
   it('reports a removal failure that is not a missing file', async () => {
     const dir = await freshDir();
-    const removed = await removePortalAuth(dir);
+    const removed = await removePortalAuth(nodeFS, dir);
     expect(removed.ok).toBe(false);
   });
 });

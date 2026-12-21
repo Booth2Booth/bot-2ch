@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { nodeFS } from './platform-node.ts';
 import { runFlush } from './flush.ts';
 import type { MCPClient } from './mcp.ts';
 import { err } from './result.ts';
@@ -57,12 +58,13 @@ const spoolFiles = (): string[] => readdirSync(join(dataDir, 'spool')).sort();
 
 describe('a flush settles only after its files are in place', () => {
   it('runFlush waits for the failed batch to be parked', async () => {
-    await appendEvent(dataDir, 's1', KEY, { kind: 'prompt', text: 'x' });
+    await appendEvent(nodeFS, dataDir, 's1', KEY, { kind: 'prompt', text: 'x' });
     const client: MCPClient = { call: async () => err({ kind: 'http', status: 403 }) };
-    const cache = { get: () => ({ threadID: 'T1', part: 1 }), set: () => undefined, delete: () => undefined };
+    const cache = { get: async () => ({ threadID: 'T1', part: 1 }), set: async () => undefined, delete: async () => undefined };
     holdWhen((name, target) => name === 'rename' && target.includes('pending-'));
     const run = settles(
       runFlush({
+        fs: nodeFS,
         dataDir,
         sessionID: 's1',
         client,
@@ -73,7 +75,7 @@ describe('a flush settles only after its files are in place', () => {
         agent: 'claude-code',
         home: '/home/u',
         summarizer: 'none',
-        run: async () => err({ kind: 'timeout' }),
+        summarize: async () => err({ kind: 'timeout' }),
         now: () => 1000,
       }),
     );
@@ -85,9 +87,9 @@ describe('a flush settles only after its files are in place', () => {
   });
 
   it('claim waits for the claimed file to be stamped', async () => {
-    await appendEvent(dataDir, 's1', KEY, { kind: 'prompt', text: 'x' });
+    await appendEvent(nodeFS, dataDir, 's1', KEY, { kind: 'prompt', text: 'x' });
     holdWhen((name) => name === 'utimes');
-    const claimed = settles(claim(dataDir, 's1', KEY, () => 1000));
+    const claimed = settles(claim(nodeFS, dataDir, 's1', KEY, () => 1000));
     await tick();
     expect(claimed.state.done).toBe(false);
     gate.release();
@@ -97,7 +99,7 @@ describe('a flush settles only after its files are in place', () => {
   it('claim waits for an unreadable batch to be put back', async () => {
     mkdirSync(join(dataDir, 'spool', 'session-964584196b5c2751-s1.jsonl'), { recursive: true });
     holdWhen((name, target) => name === 'rename' && target.includes('pending-'));
-    const claimed = settles(claim(dataDir, 's1', KEY, () => 4));
+    const claimed = settles(claim(nodeFS, dataDir, 's1', KEY, () => 4));
     await tick();
     expect(claimed.state.done).toBe(false);
     gate.release();

@@ -1,16 +1,16 @@
-import { randomUUID } from 'node:crypto';
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
-import { mkdir, rename, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import type { FlushOutcome } from './flush.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
+import { joinPath } from './path.ts';
+import type { PlatformFS } from './platform.ts';
 import { redact } from './redact.ts';
 import { fromPromise, fromThrowable, type Result } from './result.ts';
 import type { Gate } from './runtime.ts';
 import { fieldOf, isRecord, toIOError, type IOError } from './values.ts';
 
-export type LastFlushOutcome = 'posted' | 'empty' | 'failed' | 'not-recorded' | 'gate-off' | 'git-failed' | 'identity-failed' | 'bad-args' | 'unauthorized';
+export type LastFlushOutcome = 'posted' | 'empty' | 'failed' | 'not-recorded' | 'gate-off' | 'git-failed' | 'insecure-dir' | 'identity-failed' | 'bad-args' | 'unauthorized';
+
+/** Who wrote a record: Codex's flush child, or Claude Code's mod. */
+export type LastFlushWriter = 'flush-child' | 'mod';
 
 /** One line in <dataDir>/last-flush.json; a reader keeps an outcome or a writer it does not know. */
 export type LastFlush = {
@@ -24,9 +24,13 @@ export type LastFlush = {
   readonly posted?: number;
 };
 
+/** An append the mod could not spool since the last record: the directory it went to and why. */
+export type Unspooled = { readonly dir: string; readonly error: IOError };
+
 /** How a flush child run ended, before it is written down. */
 export type FlushEnd =
   | { readonly kind: 'badArgs' }
+  | { readonly kind: 'unspooled'; readonly key: string; readonly posted: number; readonly unspooled: Unspooled }
   | { readonly kind: 'gateClosed'; readonly gate: Exclude<Gate, { readonly kind: 'recorded' }> }
   | { readonly kind: 'identityFailed'; readonly key: string; readonly error: IOError }
   | { readonly kind: 'flushed'; readonly key: string; readonly outcomes: readonly FlushOutcome[]; readonly lastError: ToolError | null }
@@ -41,14 +45,15 @@ export type FlushLog = {
   readonly endOf: (key: string) => FlushEnd;
 };
 
-const WRITER = 'flush-child';
 const REASON_MAX = 200;
 const SESSION_LENGTH = 8;
 const RETRY = 'the batch waits for the next Stop';
-const DIR_MODE = 0o700;
-const FILE_MODE = 0o600;
+const NOT_PRIVATE = "is not known to be the owner's alone (chmod 700 failed)";
+const UNSPOOLED = 'a turn was not spooled';
+export const LAST_FLUSH_DIR_MODE = 0o700;
+export const LAST_FLUSH_FILE_MODE = 0o600;
 
-export const lastFlushFileOf = (dataDir: string): string => join(dataDir, 'last-flush.json');
+export const lastFlushFileOf = (dataDir: string): string => joinPath(dataDir, 'last-flush.json');
 
 /** At most 200 characters on one line, with anything that looks like a secret redacted. */
 export const reasonOf = (text: string): string => redact(text).replace(/\s+/g, ' ').trim().slice(0, REASON_MAX);
@@ -62,7 +67,8 @@ const errorOf = (error: ToolError | null): string => {
     case 'tool':
       return `tool ${error.code}`;
     case 'unauthorized':
-      return error.reason;
+      // No credential reaches a board straight behind Access: what is missing is the Portal login.
+      return error.reason === 'accessBlocked' ? 'notLoggedIn' : error.reason;
     case 'network':
     case 'protocol':
       return error.kind;
@@ -81,6 +87,8 @@ const closedGateOf = (gate: Extract<FlushEnd, { readonly kind: 'gateClosed' }>['
       return { outcome: 'not-recorded', reason: 'the project is not opted in', key: gate.key };
     case 'unknown':
       return { outcome: 'git-failed', reason: reasonOf(`git: ${gate.reason}; ${RETRY}`) };
+    case 'insecureDir':
+      return { outcome: 'insecure-dir', reason: reasonOf(`${gate.dir} ${NOT_PRIVATE}: nothing is recorded`) };
     default: {
       const _exhaustive: never = gate;
       return _exhaustive;
@@ -99,10 +107,17 @@ const flushedOf = ({ key, outcomes, lastError }: Extract<FlushEnd, { readonly ki
   return posted > 0 ? { outcome: 'posted', reason: `${posted} batch(es) posted`, key, posted } : { outcome: 'empty', reason: 'nothing to post', key, posted };
 };
 
+const unspooledOf = ({ key, posted, unspooled }: Extract<FlushEnd, { readonly kind: 'unspooled' }>): Summary =>
+  unspooled.error.code === 'EINSECURE'
+    ? { outcome: 'insecure-dir', reason: reasonOf(`${unspooled.dir} ${NOT_PRIVATE}: ${UNSPOOLED}`), key, posted }
+    : { outcome: 'failed', reason: `spool: io ${unspooled.error.code ?? 'unknown'}; ${UNSPOOLED}`, key, posted };
+
 export const flushOutcomeOf = (end: FlushEnd): Summary => {
   switch (end.kind) {
     case 'badArgs':
       return { outcome: 'bad-args', reason: 'missing session id or cwd' };
+    case 'unspooled':
+      return unspooledOf(end);
     case 'gateClosed':
       return closedGateOf(end.gate);
     case 'identityFailed':
@@ -118,12 +133,19 @@ export const flushOutcomeOf = (end: FlushEnd): Summary => {
   }
 };
 
-export const lastFlushOf = (end: FlushEnd, at: Date, sessionID: string | undefined): LastFlush => {
+/** A flush that went well names an append that was not spooled instead: an empty record would hide why the turn is missing. */
+export const withUnspooled = (end: FlushEnd, unspooled: Unspooled | null): FlushEnd => {
+  if (unspooled === null || end.kind !== 'flushed') return end;
+  const { outcome, posted = 0 } = flushedOf(end);
+  return outcome === 'posted' || outcome === 'empty' ? { kind: 'unspooled', key: end.key, posted, unspooled } : end;
+};
+
+export const lastFlushOf = (end: FlushEnd, at: Date, sessionID: string | undefined, writer: LastFlushWriter): LastFlush => {
   const { outcome, reason, key, posted } = flushOutcomeOf(end);
   return {
     v: 1,
     at: at.toISOString(),
-    writer: WRITER,
+    writer,
     outcome,
     reason,
     ...(key === undefined ? {} : { key }),
@@ -154,12 +176,12 @@ export const readLastFlush = (text: string): LastFlush | null => {
 };
 
 // Renamed over the run before, so a reader never sees half a record.
-const persist = async (dataDir: string, record: LastFlush): Promise<void> => {
+const persist = async (fs: PlatformFS, dataDir: string, record: LastFlush): Promise<void> => {
   const file = lastFlushFileOf(dataDir);
-  const temp = `${file}.${randomUUID()}.tmp`;
-  await mkdir(dataDir, { recursive: true, mode: DIR_MODE });
-  await writeFile(temp, serializeLastFlush(record), { mode: FILE_MODE });
-  await rename(temp, file);
+  const temp = `${file}.${crypto.randomUUID()}.tmp`;
+  await fs.mkdir(dataDir, { mode: LAST_FLUSH_DIR_MODE });
+  await fs.write(temp, serializeLastFlush(record), { mode: LAST_FLUSH_FILE_MODE });
+  await fs.rename(temp, file);
 };
 
 /** Why the child was stopped: the hard stop passes no value, an uncaught error is named by its name only. */
@@ -168,17 +190,7 @@ export const stopReasonOf = (thrown: unknown, hardStop: boolean): string => {
   return `uncaught: ${thrown instanceof Error ? thrown.name : typeof thrown}`;
 };
 
-// For a process that is about to exit: no await can run there, so the write is synchronous.
-export const writeLastFlushSync = (dataDir: string, record: LastFlush): Result<void, IOError> =>
-  fromThrowable(() => {
-    const file = lastFlushFileOf(dataDir);
-    const temp = `${file}.${randomUUID()}.tmp`;
-    mkdirSync(dataDir, { recursive: true, mode: DIR_MODE });
-    writeFileSync(temp, serializeLastFlush(record), { mode: FILE_MODE });
-    renameSync(temp, file);
-  }, toIOError);
-
-export const writeLastFlush = (dataDir: string, record: LastFlush): Promise<Result<void, IOError>> => fromPromise(persist(dataDir, record), toIOError);
+export const writeLastFlush = (fs: PlatformFS, dataDir: string, record: LastFlush): Promise<Result<void, IOError>> => fromPromise(persist(fs, dataDir, record), toIOError);
 
 export const createFlushLog = (): FlushLog => {
   let outcomes: readonly FlushOutcome[] = [];

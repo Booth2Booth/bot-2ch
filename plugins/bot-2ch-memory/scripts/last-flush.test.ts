@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, normalize } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,17 +15,23 @@ import {
   serializeLastFlush,
   stopReasonOf,
   writeLastFlush,
-  writeLastFlushSync,
+  withUnspooled,
   type FlushEnd,
   type LastFlush,
+  type Unspooled,
 } from './last-flush.ts';
+import { writeLastFlushSync } from './last-flush-node.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
+import { nodeFS } from './platform-node.ts';
 import { err, ok } from './result.ts';
 
 const flushed = (outcomes: readonly FlushOutcome[], lastError: ToolError | null = null): FlushEnd => ({ kind: 'flushed', key: 'example.com/o/r', outcomes, lastError });
 
 const POSTED: FlushOutcome = { kind: 'posted', trip: null };
 const FAILED: FlushOutcome = { kind: 'failed' };
+
+// Windows has no POSIX modes: chmod there only sets or clears read-only.
+const isPOSIX = process.platform !== 'win32';
 
 describe('reasonOf', () => {
   it('folds whitespace and newlines into single spaces and trims the ends', () => {
@@ -57,11 +63,31 @@ describe('flushOutcomeOf', () => {
       { outcome: 'git-failed', reason: 'git: timed out: Command failed: git rev-parse; the batch waits for the next Stop' },
     ],
     [
+      'a data dir not known to be private',
+      { kind: 'gateClosed', gate: { kind: 'insecureDir', dir: '/data' } },
+      { outcome: 'insecure-dir', reason: "/data is not known to be the owner's alone (chmod 700 failed): nothing is recorded" },
+    ],
+    [
       'an identity it could not load',
       { kind: 'identityFailed', key: 'example.com/o/r', error: { kind: 'io', code: 'EACCES' } },
       { outcome: 'identity-failed', reason: 'identity: io EACCES', key: 'example.com/o/r' },
     ],
     ['an identity error without a code', { kind: 'identityFailed', key: 'k', error: { kind: 'io', code: null } }, { outcome: 'identity-failed', reason: 'identity: io unknown', key: 'k' }],
+    [
+      'a turn the guard kept out of the spool',
+      { kind: 'unspooled', key: 'k', posted: 0, unspooled: { dir: '/data/spool', error: { kind: 'io', code: 'EINSECURE' } } },
+      { outcome: 'insecure-dir', reason: "/data/spool is not known to be the owner's alone (chmod 700 failed): a turn was not spooled", key: 'k', posted: 0 },
+    ],
+    [
+      'a turn the host would not spool, after a post',
+      { kind: 'unspooled', key: 'k', posted: 1, unspooled: { dir: '/data/spool', error: { kind: 'io', code: 'EACCES' } } },
+      { outcome: 'failed', reason: 'spool: io EACCES; a turn was not spooled', key: 'k', posted: 1 },
+    ],
+    [
+      'a spool error without a code',
+      { kind: 'unspooled', key: 'k', posted: 0, unspooled: { dir: '/data/spool', error: { kind: 'io', code: null } } },
+      { outcome: 'failed', reason: 'spool: io unknown; a turn was not spooled', key: 'k', posted: 0 },
+    ],
   ])('%s', (_name, end, expected) => {
     expect(flushOutcomeOf(end)).toEqual(expected);
   });
@@ -99,10 +125,37 @@ describe('flushOutcomeOf', () => {
     ],
     ['a failure without an error', flushed([FAILED]), { outcome: 'failed', reason: 'unknown; the batch waits for the next Stop', key: 'example.com/o/r', posted: 0 }],
     ['a failure with no login', flushed([FAILED], { kind: 'unauthorized', reason: 'notLoggedIn' }), { outcome: 'unauthorized', reason: 'notLoggedIn', key: 'example.com/o/r', posted: 0 }],
-    ['a failure Access blocked', flushed([POSTED, FAILED], { kind: 'unauthorized', reason: 'accessBlocked' }), { outcome: 'unauthorized', reason: 'accessBlocked', key: 'example.com/o/r', posted: 1 }],
+    // Straight to an Access-guarded board, with no Portal set up: no login is the cause, not the Access policy (>>325).
+    ['a failure Access blocked', flushed([POSTED, FAILED], { kind: 'unauthorized', reason: 'accessBlocked' }), { outcome: 'unauthorized', reason: 'notLoggedIn', key: 'example.com/o/r', posted: 1 }],
     ['a failure the Portal denied', flushed([FAILED], { kind: 'unauthorized', reason: 'portalDenied' }), { outcome: 'unauthorized', reason: 'portalDenied', key: 'example.com/o/r', posted: 0 }],
   ])('%s', (_name, end, expected) => {
     expect(flushOutcomeOf(end)).toEqual(expected);
+  });
+});
+
+describe('withUnspooled', () => {
+  const unspooled: Unspooled = { dir: '/data/spool', error: { kind: 'io', code: 'EINSECURE' } };
+
+  it('leaves the end as it is when every append was spooled', () => {
+    expect(withUnspooled(flushed([{ kind: 'nothing' }]), null)).toEqual(flushed([{ kind: 'nothing' }]));
+  });
+
+  // An empty flush would hide why: the turn never reached the spool.
+  it.each<[string, FlushEnd, number]>([
+    ['nothing to post', flushed([{ kind: 'nothing' }]), 0],
+    ['batches that posted', flushed([POSTED, POSTED, { kind: 'nothing' }]), 2],
+  ])('names the append that failed over %s, with what was posted', (_name, end, posted) => {
+    expect(withUnspooled(end, unspooled)).toEqual({ kind: 'unspooled', key: 'example.com/o/r', posted, unspooled });
+  });
+
+  it.each<[string, FlushEnd]>([
+    ['a post that failed', flushed([FAILED], { kind: 'http', status: 503 })],
+    ['a login that is missing', flushed([FAILED], { kind: 'unauthorized', reason: 'notLoggedIn' })],
+    ['a closed gate', { kind: 'gateClosed', gate: { kind: 'off' } }],
+    ['an identity it could not load', { kind: 'identityFailed', key: 'k', error: { kind: 'io', code: 'EACCES' } }],
+    ['a stopped run', { kind: 'stopped', reason: 'hard stop' }],
+  ])("keeps %s: the flush's own failure comes first", (_name, end) => {
+    expect(withUnspooled(end, unspooled)).toEqual(end);
   });
 });
 
@@ -124,8 +177,12 @@ describe('the stopped child', () => {
 describe('lastFlushOf', () => {
   const at = new Date('2026-12-21T01:02:03.004Z');
 
+  it('names the writer it is given: the mod writes its own records', () => {
+    expect(lastFlushOf({ kind: 'badArgs' }, new Date(0), 's1', 'mod').writer).toBe('mod');
+  });
+
   it('stamps the record with the version, the time, the writer and the first 8 characters of the session', () => {
-    expect(lastFlushOf(flushed([POSTED]), at, '1a2b3c4d5e6f')).toEqual({
+    expect(lastFlushOf(flushed([POSTED]), at, '1a2b3c4d5e6f', 'flush-child')).toEqual({
       v: 1,
       at: '2026-12-21T01:02:03.004Z',
       writer: 'flush-child',
@@ -138,22 +195,28 @@ describe('lastFlushOf', () => {
   });
 
   it('leaves out the session, the key and the count when there are none', () => {
-    expect(lastFlushOf({ kind: 'badArgs' }, at, undefined)).toStrictEqual({ v: 1, at: '2026-12-21T01:02:03.004Z', writer: 'flush-child', outcome: 'bad-args', reason: 'missing session id or cwd' });
-    expect(lastFlushOf({ kind: 'badArgs' }, at, '')).not.toHaveProperty('session');
+    expect(lastFlushOf({ kind: 'badArgs' }, at, undefined, 'flush-child')).toStrictEqual({
+      v: 1,
+      at: '2026-12-21T01:02:03.004Z',
+      writer: 'flush-child',
+      outcome: 'bad-args',
+      reason: 'missing session id or cwd',
+    });
+    expect(lastFlushOf({ kind: 'badArgs' }, at, '', 'flush-child')).not.toHaveProperty('session');
   });
 
   it('keeps a session shorter than 8 characters whole', () => {
-    expect(lastFlushOf({ kind: 'badArgs' }, at, 's1').session).toBe('s1');
+    expect(lastFlushOf({ kind: 'badArgs' }, at, 's1', 'flush-child').session).toBe('s1');
   });
 });
 
 describe('serializeLastFlush', () => {
   it('writes one JSON line in the agreed order, with the optional fields only when known', () => {
-    const record = lastFlushOf(flushed([POSTED]), new Date('2026-12-21T01:02:03.004Z'), 'abcdefghij');
+    const record = lastFlushOf(flushed([POSTED]), new Date('2026-12-21T01:02:03.004Z'), 'abcdefghij', 'flush-child');
     expect(serializeLastFlush(record)).toBe(
       '{"v":1,"at":"2026-12-21T01:02:03.004Z","writer":"flush-child","outcome":"posted","reason":"1 batch(es) posted","key":"example.com/o/r","session":"abcdefgh","posted":1}\n',
     );
-    expect(serializeLastFlush(lastFlushOf({ kind: 'gateClosed', gate: { kind: 'off' } }, new Date(0), undefined))).toBe(
+    expect(serializeLastFlush(lastFlushOf({ kind: 'gateClosed', gate: { kind: 'off' } }, new Date(0), undefined, 'flush-child'))).toBe(
       '{"v":1,"at":"1970-01-01T00:00:00.000Z","writer":"flush-child","outcome":"gate-off","reason":"memory is off: no board URL, or BOT2CH_MEMORY_DISABLED=1"}\n',
     );
   });
@@ -206,35 +269,41 @@ describe('writeLastFlush', () => {
   afterEach(() => {
     rmSync(dirs.data, { recursive: true, force: true });
   });
-  const record = lastFlushOf({ kind: 'badArgs' }, new Date(0), undefined);
+  const record = lastFlushOf({ kind: 'badArgs' }, new Date(0), undefined, 'flush-child');
 
   it('writes last-flush.json under the data dir, private, and leaves no temp file', async () => {
     dirs.data = join(mkdtempSync(join(tmpdir(), 'bot2ch-data-')), 'nested');
-    expect(await writeLastFlush(dirs.data, record)).toEqual(ok(undefined));
-    expect(lastFlushFileOf(dirs.data)).toBe(join(dirs.data, 'last-flush.json'));
+    expect(await writeLastFlush(nodeFS, dirs.data, record)).toEqual(ok(undefined));
+    // Joined with '/', which Windows reads as a backslash too.
+    expect(normalize(lastFlushFileOf(dirs.data))).toBe(join(dirs.data, 'last-flush.json'));
     expect(readFileSync(join(dirs.data, 'last-flush.json'), 'utf8')).toBe(serializeLastFlush(record));
+    expect(readdirSync(dirs.data)).toEqual(['last-flush.json']);
+  });
+
+  it.runIf(isPOSIX)('writes last-flush.json 0600 in a data dir it makes 0700', async () => {
+    dirs.data = join(mkdtempSync(join(tmpdir(), 'bot2ch-data-')), 'nested');
+    await writeLastFlush(nodeFS, dirs.data, record);
     expect(statSync(join(dirs.data, 'last-flush.json')).mode & 0o777).toBe(0o600);
     expect(statSync(dirs.data).mode & 0o777).toBe(0o700);
-    expect(readdirSync(dirs.data)).toEqual(['last-flush.json']);
   });
 
   it('overwrites the record of the run before', async () => {
     dirs.data = mkdtempSync(join(tmpdir(), 'bot2ch-data-'));
     writeFileSync(join(dirs.data, 'last-flush.json'), 'old');
-    await writeLastFlush(dirs.data, record);
+    await writeLastFlush(nodeFS, dirs.data, record);
     expect(readFileSync(join(dirs.data, 'last-flush.json'), 'utf8')).toBe(serializeLastFlush(record));
   });
 
   it('returns the error of a rename that fails', async () => {
     dirs.data = mkdtempSync(join(tmpdir(), 'bot2ch-data-'));
     mkdirSync(join(dirs.data, 'last-flush.json', 'taken'), { recursive: true });
-    expect(await writeLastFlush(dirs.data, record)).toMatchObject({ ok: false, error: { kind: 'io' } });
+    expect(await writeLastFlush(nodeFS, dirs.data, record)).toMatchObject({ ok: false, error: { kind: 'io' } });
   });
 
   it('returns an IO error when the data dir cannot be made', async () => {
     dirs.data = mkdtempSync(join(tmpdir(), 'bot2ch-data-'));
     writeFileSync(join(dirs.data, 'file'), '');
-    expect(await writeLastFlush(join(dirs.data, 'file', 'data'), record)).toEqual(err({ kind: 'io', code: 'ENOTDIR' }));
+    expect(await writeLastFlush(nodeFS, join(dirs.data, 'file', 'data'), record)).toEqual(err({ kind: 'io', code: 'ENOTDIR' }));
   });
 });
 
@@ -243,17 +312,23 @@ describe('writeLastFlushSync', () => {
   afterEach(() => {
     rmSync(dirs.data, { recursive: true, force: true });
   });
-  const record = lastFlushOf({ kind: 'stopped', reason: 'hard stop' }, new Date(0), 'abcdefghij');
+  const record = lastFlushOf({ kind: 'stopped', reason: 'hard stop' }, new Date(0), 'abcdefghij', 'flush-child');
 
   it('writes the same private file as writeLastFlush, over the one before, and leaves no temp file', () => {
     dirs.data = mkdtempSync(join(tmpdir(), 'bot2ch-data-'));
     const nested = join(dirs.data, 'nested');
-    expect(writeLastFlushSync(nested, lastFlushOf({ kind: 'badArgs' }, new Date(0), undefined))).toEqual(ok(undefined));
+    expect(writeLastFlushSync(nested, lastFlushOf({ kind: 'badArgs' }, new Date(0), undefined, 'flush-child'))).toEqual(ok(undefined));
     expect(writeLastFlushSync(nested, record)).toEqual(ok(undefined));
     expect(readFileSync(lastFlushFileOf(nested), 'utf8')).toBe(serializeLastFlush(record));
+    expect(readdirSync(nested)).toEqual(['last-flush.json']);
+  });
+
+  it.runIf(isPOSIX)('writes the file 0600 in a data dir it makes 0700, as writeLastFlush does', () => {
+    dirs.data = mkdtempSync(join(tmpdir(), 'bot2ch-data-'));
+    const nested = join(dirs.data, 'nested');
+    writeLastFlushSync(nested, record);
     expect(statSync(lastFlushFileOf(nested)).mode & 0o777).toBe(0o600);
     expect(statSync(nested).mode & 0o777).toBe(0o700);
-    expect(readdirSync(nested)).toEqual(['last-flush.json']);
   });
 
   it('returns an IO error instead of throwing when the data dir cannot be made', () => {

@@ -1,10 +1,8 @@
-import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import type { Agent } from './config.ts';
+import { joinPath } from './path.ts';
+import type { PlatformFS } from './platform.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
-import { fieldOf, sha16, toIOError, type IOError } from './values.ts';
+import { fieldOf, randomToken, sha16, toIOError, type IOError } from './values.ts';
 
 export type IdentityError = IOError;
 
@@ -25,7 +23,7 @@ export const authorFor = (name: string, secret: string, agent: Agent): string =>
 /** The board derives the trip from `secret:agent`, so a trip is trusted only for the same pair. */
 export const fingerprintOf = (secret: string, agent: Agent): string => sha16(`${secret}:${agent}`);
 
-const identityPath = (dataDir: string): string => join(dataDir, 'identity.json');
+const identityPath = (dataDir: string): string => joinPath(dataDir, 'identity.json');
 
 const nonEmpty = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
 
@@ -55,22 +53,22 @@ const toStored = (text: string): Stored => {
   }
 };
 
-const readStored = async (dataDir: string): Promise<Stored> => {
-  const file = await fromPromise(readFile(identityPath(dataDir)), toIOError);
-  return file.ok ? toStored(file.value.toString()) : EMPTY;
+const readStored = async (fs: PlatformFS, dataDir: string): Promise<Stored> => {
+  const file = await fromPromise(fs.read(identityPath(dataDir)), toIOError);
+  return file.ok ? toStored(new TextDecoder().decode(file.value)) : EMPTY;
 };
 
 // A new file renamed over the old one: a reader never sees half a file, and the mode is always the private one.
-const persist = async (dataDir: string, body: string): Promise<void> => {
-  const temp = join(dataDir, `.identity-${randomUUID()}.tmp`);
-  await mkdir(dataDir, { recursive: true, mode: DIR_MODE });
-  await writeFile(temp, body, { mode: FILE_MODE });
-  await rename(temp, identityPath(dataDir));
+const persist = async (fs: PlatformFS, dataDir: string, body: string): Promise<void> => {
+  const temp = joinPath(dataDir, `.identity-${crypto.randomUUID()}.tmp`);
+  await fs.mkdir(dataDir, { mode: DIR_MODE });
+  await fs.write(temp, body, { mode: FILE_MODE });
+  await fs.rename(temp, identityPath(dataDir));
 };
 
-const writeStored = (dataDir: string, stored: Stored): Promise<Result<void, IdentityError>> =>
+const writeStored = (fs: PlatformFS, dataDir: string, stored: Stored): Promise<Result<void, IdentityError>> =>
   fromPromise(
-    persist(dataDir, JSON.stringify({ ...(stored.secret === null ? {} : { secret: stored.secret }), ...(Object.keys(stored.trips).length === 0 ? {} : { trips: stored.trips }) })),
+    persist(fs, dataDir, JSON.stringify({ ...(stored.secret === null ? {} : { secret: stored.secret }), ...(Object.keys(stored.trips).length === 0 ? {} : { trips: stored.trips }) })),
     toIOError,
   );
 
@@ -79,17 +77,17 @@ const tripFor = (stored: Stored, secret: string, agent: Agent): string | null =>
   return saved !== undefined && saved.of === fingerprintOf(secret, agent) ? saved.trip : null;
 };
 
-export const loadIdentity = async (dataDir: string, configSecret: string | null, agent: Agent): Promise<Result<Identity, IdentityError>> => {
-  const stored = await readStored(dataDir);
+export const loadIdentity = async (fs: PlatformFS, dataDir: string, configSecret: string | null, agent: Agent): Promise<Result<Identity, IdentityError>> => {
+  const stored = await readStored(fs, dataDir);
   const known = configSecret ?? stored.secret;
   if (known !== null) return ok({ secret: known, generated: false, trip: tripFor(stored, known, agent) });
-  const secret = randomBytes(24).toString('base64url');
-  const saved = await writeStored(dataDir, { ...stored, secret });
+  const secret = randomToken(24);
+  const saved = await writeStored(fs, dataDir, { ...stored, secret });
   return saved.ok ? ok({ secret, generated: true, trip: null }) : err(saved.error);
 };
 
 /** Records the trip the board answered for `secret:agent`; the other agent's trip and the generated secret stay. */
-export const saveTrip = async (dataDir: string, secret: string, agent: Agent, trip: string): Promise<Result<void, IdentityError>> => {
-  const stored = await readStored(dataDir);
-  return writeStored(dataDir, { secret: stored.secret, trips: { ...stored.trips, [agent]: { trip, of: fingerprintOf(secret, agent) } } });
+export const saveTrip = async (fs: PlatformFS, dataDir: string, secret: string, agent: Agent, trip: string): Promise<Result<void, IdentityError>> => {
+  const stored = await readStored(fs, dataDir);
+  return writeStored(fs, dataDir, { secret: stored.secret, trips: { ...stored.trips, [agent]: { trip, of: fingerprintOf(secret, agent) } } });
 };

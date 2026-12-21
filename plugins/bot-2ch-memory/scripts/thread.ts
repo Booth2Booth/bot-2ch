@@ -6,9 +6,9 @@ import { isRecord, sha16 } from './values.ts';
 export type ThreadRef = { readonly threadID: string; readonly part: number };
 
 export type ThreadCache = {
-  readonly get: (key: string) => ThreadRef | null;
-  readonly set: (key: string, ref: ThreadRef) => void;
-  readonly delete: (key: string) => void;
+  readonly get: (key: string) => Promise<ThreadRef | null>;
+  readonly set: (key: string, ref: ThreadRef) => Promise<void>;
+  readonly delete: (key: string) => Promise<void>;
 };
 
 type Listed = { readonly id: string; readonly title: string; readonly state: string };
@@ -111,12 +111,23 @@ const resolve = async (client: MCPClient, board: string, author: string, key: st
   return withBoard(client, board, () => createThread(client, board, author, key, (newest?.part ?? 0) + 1, deletedOf(past, parts.value)));
 };
 
+/** A memory thread the board lists for the key, and whether a post can still go to it. */
+export type FoundThread = ThreadRef & { readonly open: boolean };
+
+/** The newest part of the key's thread, read from the listing alone: a missing board is none, and nothing is made. */
+export const findThread = async (client: MCPClient, board: string, key: string): Promise<Result<FoundThread | null, ToolError>> => {
+  const parts = await listParts(client, board, key);
+  if (!parts.ok) return isBoardMissing(parts.error) ? ok(null) : parts;
+  const newest = highest(parts.value);
+  return ok(newest === undefined ? null : { threadID: newest.threadID, part: newest.part, open: newest.open });
+};
+
 /** The only place a memory thread is created. Past a full or gone thread the cache is dropped and the board listed again. */
 export const ensureThread = async (client: MCPClient, board: string, author: string, key: string, cache: ThreadCache, past: Past | null): Promise<Result<ThreadRef, ToolError>> => {
-  if (past !== null) cache.delete(key);
-  const cached = past === null ? cache.get(key) : null;
+  if (past !== null) await cache.delete(key);
+  const cached = past === null ? await cache.get(key) : null;
   if (cached !== null) return ok(cached);
   const resolved = await resolve(client, board, author, key, past);
-  if (resolved.ok) cache.set(key, resolved.value);
+  if (resolved.ok) await cache.set(key, resolved.value);
   return resolved;
 };

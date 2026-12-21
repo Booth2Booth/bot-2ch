@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { baseEnv, commitIn, gitIn, makeRepo, REPO_KEY, runHook, tempDir } from './hook.fixture.ts';
+import { nodeFS } from './platform-node.ts';
+import { baseEnv, commitIn, exitProbe, gitIn, makeRepo, REPO_KEY, runHook, runHookUnread, tempDir } from './hook.fixture.ts';
 import { authFileOf, savePortalAuth } from './oauth-store.ts';
 import { loginNotice } from './recall.ts';
 import { SECRET_NOTICE } from './session-start.ts';
@@ -30,10 +31,12 @@ const callOf = (message: unknown): Call => {
 
 const toolResult = (value: unknown): unknown => ({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: JSON.stringify(value) }] } });
 
-/** A stateful stand-in for the bot-2ch MCP endpoint: read_thread returns what post stored. */
-const fakeBoard = () => {
+/** A stateful stand-in for the bot-2ch MCP endpoint: read_thread returns what post stored; a refusal answers every call so. */
+const fakeBoard = (refusal: { readonly status: number; readonly body: string } | null = null) => {
   const calls: Call[] = [];
   const posts: Stored[] = [];
+  // When the board last answered: the hook's exit is timed from there, so the child's start-up does not count.
+  const answeredAt = { last: 0 };
   const threads: { id: string; title: string; state: string }[] = [];
   const store = (args: Record<string, unknown>): Stored => {
     const stored = { no: posts.length + 1, author_display: String(args['author']).split('#')[0] ?? '', trip: TRIP, body: String(args['body']) };
@@ -67,13 +70,19 @@ const fakeBoard = () => {
   };
   const respond = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const message = await readJSON(req);
+    answeredAt.last = Date.now();
+    if (refusal !== null) {
+      calls.splice(calls.length, 0, callOf(message));
+      res.writeHead(refusal.status, { 'content-type': 'text/html' });
+      return void res.end(refusal.body);
+    }
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify(toolResult(record(callOf(message)))));
   };
   const handle = (req: IncomingMessage, res: ServerResponse): void => {
     void respond(req, res);
   };
-  return { calls, posts, record, server: createServer(handle) };
+  return { calls, posts, record, answeredAt, server: createServer(handle) };
 };
 
 type Board = ReturnType<typeof fakeBoard>;
@@ -167,21 +176,62 @@ const tripSaved = (): boolean => {
 const noFlushInFlight = (): boolean => !readdirSync(join(dirs.data, 'spool')).some((name) => name.startsWith('flushing-'));
 
 describe('the hook end to end against a fake board', () => {
+  // Windows aborts a process.exit made while fetch's handles are closing (0xC0000409), so the run lets the loop drain.
+  // Node's own start-up is measured on an input that ends at once, so the bound holds on a loaded machine (issue #23).
+  // Timed from the board's last answer, not from the spawn: Windows' process start-up alone varies by seconds.
+  const endsPromptly = async (envOf: () => Readonly<Record<string, string>>, answering: Board) => {
+    const probe = exitProbe(dirs.home);
+    const run = await runHook(event({ hook_event_name: 'SessionStart', source: 'startup' }), { ...envOf(), ...probe.env });
+    const sinceLastAnswer = Date.now() - answering.answeredAt.last;
+    return { code: run.code, asked: answering.calls.length > 0, exits: probe.exits(), within1sOfLastAnswer: sinceLastAnswer < 1000 };
+  };
+  const ENDED = { code: 0, asked: true, exits: 0, within1sOfLastAnswer: true };
+
+  it('ends a SessionStart that asked the board by letting the event loop drain, not with process.exit, and promptly', async () => {
+    expect(await endsPromptly(env, board.fake)).toEqual(ENDED);
+  });
+
+  it('ends as promptly when the board refuses with a 403 and a large page it never reads', async () => {
+    const refusing = fakeBoard({ status: 403, body: 'x'.repeat(4 * 1024 * 1024) });
+    const port = await listen(refusing.server);
+    try {
+      expect(await endsPromptly(() => ({ ...env(), BOT2CH_URL: `http://127.0.0.1:${port}` }), refusing)).toEqual(ENDED);
+    } finally {
+      await close(refusing.server);
+    }
+  });
+
+  // The cursor moves past mentions only once they reached the host: one that stopped reading has seen none of them.
+  it('keeps the mentions cursor when the host stopped reading the SessionStart output', async () => {
+    expect(await runHook(event({ hook_event_name: 'UserPromptSubmit', prompt: 'カーソルの確認' }), env())).toEqual({ code: 0, stdout: '' });
+    expect(await runHook(event({ hook_event_name: 'Stop', last_assistant_message: 'ok' }), env())).toEqual({ code: 0, stdout: '' });
+    expect(await waitFor(() => tripSaved() && noFlushInFlight(), Date.now() + SETTLE_MS)).toBe(true);
+    expect(await runHookUnread(event({ hook_event_name: 'SessionStart', source: 'startup' }), env())).toBe(0);
+    expect(board.fake.calls.some((call) => call.name === 'get_mentions')).toBe(true);
+    expect(existsSync(join(dirs.data, 'mentions.json'))).toBe(false);
+  });
+
   it('posts one digest of the turn and reads it back at the next SessionStart', async () => {
     const prompt = 'hook の配線を確かめる依頼';
     expect(await runHook(event({ hook_event_name: 'UserPromptSubmit', prompt }), env())).toEqual({ code: 0, stdout: '' });
     const edit = event({ hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: join(dirs.repo, 'src', 'wired.ts') } });
     expect(await runHook(edit, env())).toEqual({ code: 0, stdout: '' });
-    expect(await runHook(event({ hook_event_name: 'Stop', last_assistant_message: '配線しました', model: 'opus-e2e' }), env())).toEqual({ code: 0, stdout: '' });
+    // The Stop hook hands its env (and so the probe) to the flush child it starts, which posts to a keep-alive board.
+    const probe = exitProbe(dirs.home);
+    expect(await runHook(event({ hook_event_name: 'Stop', last_assistant_message: '配線しました', model: 'opus-e2e' }), { ...env(), ...probe.env })).toEqual({ code: 0, stdout: '' });
 
     const settled = await waitFor(() => tripSaved() && noFlushInFlight(), Date.now() + SETTLE_MS);
     expect(settled).toBe(true);
+    // The child records how it ended just before it ends; give an exit that would follow the record time to land.
+    expect(await waitFor(() => existsSync(join(dirs.data, 'last-flush.json')), Date.now() + SETTLE_MS)).toBe(true);
+    await sleep(300);
+    expect(probe.exits()).toBe(0);
     const sent = board.fake.calls.filter((call) => call.name === 'post');
     expect(sent).toHaveLength(1);
     expect(sent[0]?.args['body']).toContain(prompt);
     expect(sent[0]?.args['body']).toContain('`src/wired.ts`');
     expect(sent[0]?.args['body']).not.toContain(dirs.repo);
-    expect(String(sent[0]?.args['body']).endsWith('<sub>session sess-e2e · claude-code · opus-e2e</sub>')).toBe(true);
+    expect(String(sent[0]?.args['body']).endsWith('<sub>session sess-e2e · codex · opus-e2e</sub>')).toBe(true);
     expect(board.fake.calls.find((call) => call.name === 'create_thread')?.args['title']).toBe(`memory: ${REPO_KEY}`);
 
     const started = await runHook(event({ hook_event_name: 'SessionStart', source: 'startup' }), env());
@@ -192,26 +242,13 @@ describe('the hook end to end against a fake board', () => {
     expect(JSON.parse(readFileSync(join(dirs.data, 'mentions.json'), 'utf8'))).toEqual({ [TRIP]: 'cursor-1' });
   });
 
-  // Claude Code sends no PostToolUse: the Stop hook reads the turn's tool calls from the transcript.
-  it('takes the edits of a Claude Code turn from the transcript', async () => {
-    const transcript = join(dirs.data, 'transcript.jsonl');
-    writeFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'an earlier turn' } }] } })}\n`);
-    await runHook(event({ hook_event_name: 'UserPromptSubmit', prompt: 'transcript から読む依頼', transcript_path: transcript }), env());
-    appendFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: join(dirs.repo, 'src', 'read.ts') } }] } })}\n`);
-    await runHook(event({ hook_event_name: 'Stop', last_assistant_message: '読みました', transcript_path: transcript }), env());
-    expect(await waitFor(() => tripSaved() && noFlushInFlight(), Date.now() + SETTLE_MS)).toBe(true);
-    const body = String(board.fake.calls.find((call) => call.name === 'post')?.args['body']);
-    expect(body).toContain('`src/read.ts`');
-    expect(body).not.toContain('an earlier turn');
-  });
-
   it('labels the digest with the model an earlier event of the turn carried', async () => {
     const session = (body: object): string => JSON.stringify({ session_id: '9f3c2b1e-4d5a-4c7b-8e2f-1a2b3c4d5e6f', cwd: dirs.repo, ...body });
     await runHook(session({ hook_event_name: 'UserPromptSubmit', prompt: 'model を覚える依頼', model: 'model-a' }), env());
     await runHook(session({ hook_event_name: 'Stop', last_assistant_message: 'はい' }), env());
     expect(await waitFor(() => tripSaved() && noFlushInFlight(), Date.now() + SETTLE_MS)).toBe(true);
     const sent = board.fake.calls.filter((call) => call.name === 'post');
-    expect(sent.map((call) => String(call.args['body']).split('\n').at(-1))).toEqual(['<sub>session 3c4d5e6f · claude-code · model-a</sub>']);
+    expect(sent.map((call) => String(call.args['body']).split('\n').at(-1))).toEqual(['<sub>session 3c4d5e6f · codex · model-a</sub>']);
   });
 });
 
@@ -227,7 +264,7 @@ describe('the hook end to end on a repository with commits', () => {
     const sha = commitIn(dirs.repo, 'first');
     await turn('trunk の作業');
     const sent = board.fake.calls.filter((call) => call.name === 'post');
-    expect(sent.map((call) => String(call.args['body']).split('\n').at(-1))).toEqual([`<sub>session sess-e2e · claude-code · unknown · trunk@${sha}</sub>`]);
+    expect(sent.map((call) => String(call.args['body']).split('\n').at(-1))).toEqual([`<sub>session sess-e2e · codex · unknown · trunk@${sha}</sub>`]);
   });
 
   it('leaves out at session start the posts of another branch that HEAD has not merged', async () => {
@@ -269,7 +306,7 @@ describe('the hook end to end through a fake Portal', () => {
       .map((name) => readFileSync(join(dirs.data, 'spool', name), 'utf8'))
       .join('\n');
   const login = () =>
-    savePortalAuth(authFileOf(dirs.home), {
+    savePortalAuth(nodeFS, authFileOf(dirs.home), {
       resource: portalURL(),
       issuer: 'http://127.0.0.1',
       tokenEndpoint: 'http://127.0.0.1/token',
@@ -293,13 +330,12 @@ describe('the hook end to end through a fake Portal', () => {
 
     expect(await login()).toEqual({ ok: true, value: undefined });
     const after = 'ログイン後の依頼';
-    const transcript = join(dirs.data, 'transcript.jsonl');
-    writeFileSync(transcript, '');
-    expect(await runHook(event({ hook_event_name: 'UserPromptSubmit', prompt: after, transcript_path: transcript }), portalEnv())).toEqual({ code: 0, stdout: '' });
+    expect(await runHook(event({ hook_event_name: 'UserPromptSubmit', prompt: after }), portalEnv())).toEqual({ code: 0, stdout: '' });
     expect(spoolText()).toContain(after);
     expect(spoolText()).not.toContain(PORTAL_TOKEN);
-    appendFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: join(dirs.repo, 'src', 'portal.ts') } }] } })}\n`);
-    expect(await runHook(event({ hook_event_name: 'Stop', last_assistant_message: 'はい', transcript_path: transcript }), portalEnv())).toEqual({ code: 0, stdout: '' });
+    const edit = event({ hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: join(dirs.repo, 'src', 'portal.ts') } });
+    expect(await runHook(edit, portalEnv())).toEqual({ code: 0, stdout: '' });
+    expect(await runHook(event({ hook_event_name: 'Stop', last_assistant_message: 'はい' }), portalEnv())).toEqual({ code: 0, stdout: '' });
     expect(await waitFor(() => tripSaved() && noFlushInFlight() && spoolNames().length === 0, Date.now() + SETTLE_MS)).toBe(true);
 
     expect(portal.fake.hits.filter((hit) => hit.method === 'tools/call').map((hit) => hit.name)).toContain('bot2ch_post');

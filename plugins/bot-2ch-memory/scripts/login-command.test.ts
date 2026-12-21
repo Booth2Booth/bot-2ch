@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { nodeFS } from './platform-node.ts';
 import { authorizationEndpointProblem, LOGIN_TIMEOUT_MS, parseCommand, runLoginCommand, statusOf, type LoginDeps } from './login-command.ts';
 import { createFakeOAuth, FAKE_ENDPOINTS, FAKE_ISSUER, FAKE_PORTAL_URL, type FakeOAuth } from './oauth.fixture.ts';
 import { listenForCallback, type CallbackError, type CallbackListener } from './oauth-callback.ts';
@@ -49,6 +50,7 @@ const harness = (home: string, oauth: FakeOAuth, overrides: Partial<LoginDeps>):
   let output: readonly string[] = [];
   let opened: readonly URL[] = [];
   const deps: LoginDeps = {
+    fs: nodeFS,
     env: {},
     home,
     argv: [],
@@ -85,7 +87,7 @@ const seededAuth = (oauth: FakeOAuth, overrides: Partial<PortalAuth> = {}): Port
 };
 
 const saveAuth = async (home: string, auth: PortalAuth): Promise<string> => {
-  const saved = await savePortalAuth(authFileOf(home), auth);
+  const saved = await savePortalAuth(nodeFS, authFileOf(home), auth);
   if (!saved.ok) throw new Error(saved.error.message);
   return readFile(authFileOf(home), 'utf8');
 };

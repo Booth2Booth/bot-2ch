@@ -1,11 +1,13 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import path, { join } from 'node:path';
 
 import { afterAll, expect } from 'vitest';
 
+import { isPluginTest } from './plugin-test-path.ts';
+
 // Mutants turn path strings into "xyzzy" or "": a relative path then lands in the cwd, so plugin tests run in a temp dir.
-const PLUGINS_DIR = join(process.cwd(), 'plugins') + sep;
+const ROOT = process.cwd();
 
 const isolate = (): void => {
   const home = process.cwd();
@@ -17,4 +19,4 @@ const isolate = (): void => {
   });
 };
 
-if ((expect.getState().testPath ?? '').startsWith(PLUGINS_DIR)) isolate();
+if (isPluginTest(path, ROOT, expect.getState().testPath ?? '')) isolate();

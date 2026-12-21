@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { CALLBACK_PATH, listenForCallback, parseCallback, type CallbackError, type CallbackListener } from './oauth-callback.ts';
 import { err, ok, type Result } from './result.ts';
@@ -140,13 +140,22 @@ describe('listenForCallback', () => {
     expect(timers()).toBe(before);
   });
 
+  // The listener's own timer, found by its delay: the worker's timer count also moves with fetch's sockets under load.
   it('clears its timer once the answer came', async () => {
-    const timers = (): number => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length;
-    const before = timers();
-    const listener = await listening('s-1', 60_000);
-    await fetch(`${listener.redirectURI}?code=c-4&state=s-1`);
-    await listener.code;
-    expect(timers()).toBe(before);
+    const set = vi.spyOn(globalThis, 'setTimeout');
+    const clear = vi.spyOn(globalThis, 'clearTimeout');
+    try {
+      const listener = await listening('s-1', 60_000);
+      const timer = set.mock.results[set.mock.calls.findIndex(([, ms]) => ms === 60_000)]?.value;
+      const cleared = (): boolean => clear.mock.calls.some(([id]) => id === timer);
+      expect({ found: timer !== undefined, cleared: cleared() }).toEqual({ found: true, cleared: false });
+      await fetch(`${listener.redirectURI}?code=c-4&state=s-1`);
+      expect(await listener.code).toEqual(ok('c-4'));
+      expect(cleared()).toBe(true);
+    } finally {
+      set.mockRestore();
+      clear.mockRestore();
+    }
   });
 });
 
