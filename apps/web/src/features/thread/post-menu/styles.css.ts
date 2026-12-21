@@ -40,6 +40,8 @@ export const item = css({
   borderRadius: 'sm',
   color: 'text.primary',
   fontSize: 'sm',
+  // Near the right edge the popover shrinks to fit; the one item stays on one line.
+  whiteSpace: 'nowrap',
   cursor: 'pointer',
   outline: 'none',
   '&[data-focused]': { bg: 'bg.hover' },

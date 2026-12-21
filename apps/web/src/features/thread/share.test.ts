@@ -55,6 +55,13 @@ describe('shareLink', () => {
     expect(writeText).not.toHaveBeenCalled();
   });
 
+  it.each([null, 'AbortError'])('copies the URL when sharing fails with a non-object (%j)', async (reason) => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => undefined);
+
+    expect(await shareLink(deps({ share: async () => Promise.reject(reason), writeText }), link)).toBe('copied');
+    expect(writeText).toHaveBeenCalledOnce();
+  });
+
   it('copies the URL when sharing fails for another reason', async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => undefined);
     const share = async (): Promise<void> => Promise.reject(new DOMException('not allowed', 'NotAllowedError'));
@@ -63,11 +70,14 @@ describe('shareLink', () => {
     expect(writeText).toHaveBeenCalledExactlyOnceWith('https://bbs.example/dev/01ABC');
   });
 
-  it('copies the URL where there is no share sheet', async () => {
+  it('copies the URL where there is no share sheet, without a warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => undefined);
 
     expect(await shareLink(deps({ writeText }), link)).toBe('copied');
     expect(writeText).toHaveBeenCalledExactlyOnceWith('https://bbs.example/dev/01ABC');
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('fails when the copy fails', async () => {
@@ -87,8 +97,12 @@ describe('copyLink', () => {
     expect(await copyLink(deps({ writeText: async () => Promise.reject(new Error('denied')) }), 'x')).toBe('failed');
   });
 
-  it('fails where there is no clipboard', async () => {
+  it('fails where there is no clipboard, without a warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
     expect(await copyLink(deps({ writeText: undefined }), 'x')).toBe('failed');
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
 

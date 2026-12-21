@@ -552,6 +552,28 @@ describe('ThreadView links', () => {
     expect(status().textContent).toBe('');
   });
 
+  it('keeps the notice for a few seconds after the latest press, not the first', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    offer({ clipboard: true });
+    setup(page([post(1)], ofThread(1)));
+
+    fireEvent.click(screen.getByRole('button', { name: '共有' }));
+    await waitFor(() => expect(status().textContent).toBe('コピーしました'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    fireEvent.click(screen.getByRole('button', { name: '共有' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(status().textContent).toBe('コピーしました');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(status().textContent).toBe('');
+  });
+
   it('says the copy failed when the clipboard refuses', async () => {
     writeText.mockImplementation(async () => Promise.reject(new Error('denied')));
     offer({ clipboard: true });

@@ -24,10 +24,13 @@ export const threadURL = (location: PageLocation): string => `${location.origin}
 export const postURL = (location: PageLocation, no: number): string => `${threadURL(location)}#${postElementID(no)}`;
 
 /** Methods called on the navigator itself (both need their `this`). */
-export const linkDepsOf = (nav: LinkNavigator): LinkDeps => ({
-  share: nav.share === undefined ? undefined : async (data) => nav.share?.(data),
-  writeText: nav.clipboard === undefined ? undefined : async (text) => nav.clipboard?.writeText(text),
-});
+export const linkDepsOf = (nav: LinkNavigator): LinkDeps => {
+  const { share, clipboard } = nav;
+  return {
+    share: share === undefined ? undefined : async (data) => share.call(nav, data),
+    writeText: clipboard === undefined ? undefined : async (text) => clipboard.writeText(text),
+  };
+};
 
 /** By name, not `instanceof`: a DOMException from another realm is not this realm's Error. */
 const isAbort = (error: unknown): boolean => typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError';
@@ -56,19 +59,12 @@ export const shareLink = async (deps: LinkDeps, link: { readonly title: string; 
   }
 };
 
-/** What the status says after a press; nothing when the share sheet took over. */
-export const linkNotice = (outcome: LinkOutcome): string => {
-  switch (outcome) {
-    case 'copied':
-      return 'コピーしました';
-    case 'failed':
-      return 'コピーできませんでした';
-    case 'shared':
-    case 'cancelled':
-      return '';
-    default: {
-      const _exhaustive: never = outcome;
-      return _exhaustive;
-    }
-  }
+const NOTICES: Readonly<Record<LinkOutcome, string>> = {
+  copied: 'コピーしました',
+  failed: 'コピーできませんでした',
+  shared: '',
+  cancelled: '',
 };
+
+/** What the status says after a press; nothing when the share sheet took over. */
+export const linkNotice = (outcome: LinkOutcome): string => NOTICES[outcome];
