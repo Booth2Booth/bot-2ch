@@ -8,7 +8,7 @@ const SCRIPTS = dirname(fileURLToPath(import.meta.url));
 
 const MOD = '../hooks/mod.ts';
 
-// What mod.ts imports: the logic that sees only the Platform port. Node-only files (platform-node, hook, flush-child, login, transcripts) are not here.
+// What mod.ts imports: the logic that sees only the Platform port. Node-only files (platform-node, hook, flush-child, login) are not here.
 const CORE = [
   'access-token.ts',
   'checkout-git.ts',

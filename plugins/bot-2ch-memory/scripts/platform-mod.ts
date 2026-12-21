@@ -79,7 +79,7 @@ const ensurePrivateDir = async (privateDir: PrivateDirs, path: string): Promise<
 /** What one `$.fs.read` copies at most. */
 export const MAX_READ_BYTES = 4 * 1024 * 1024;
 
-/** What a ranged read gathers at most: the 64 MiB one Stop reads of a transcript. */
+/** What a ranged read gathers at most: a spool past this is not read in one claim. */
 export const MAX_RANGED_BYTES = 64 * 1024 * 1024;
 
 /** The variables the config and the git deadline read, the repository ones git must not inherit, and the two a home directory comes from. */

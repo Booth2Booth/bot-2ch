@@ -51,6 +51,12 @@ describe('hook.ts stops on its own', () => {
 });
 
 describe('hook.ts gates', () => {
+  // Claude Code records through the mod (hooks/mod.ts); a command hook it still ran would record the turn twice.
+  it('does nothing for Claude Code, which runs no PLUGIN_ROOT', async () => {
+    const claudeEnv = { PATH: process.env['PATH'] ?? '', HOME: dirs.home, CLAUDE_PLUGIN_DATA: dirs.data, BOT2CH_URL: DEAD_URL };
+    expect(await runHook(sessionStart(), claudeEnv)).toEqual({ code: 0, stdout: '' });
+  });
+
   it('prints only the not-recorded notice at SessionStart in a project without the marker', async () => {
     expect(await runHook(sessionStart(), env())).toEqual({ code: 0, stdout: `${notRecordedNotice(REPO_KEY)}\n` });
   });

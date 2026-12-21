@@ -6,6 +6,7 @@ import { saveSince } from './cursor.ts';
 import { parseHookInput, sessionMetaOf, toLastEvent, toPromptEvent, toToolEvents, type HookInput, type SpoolEvent } from './events.ts';
 import { spawnFlush } from './flush-spawn.ts';
 import { createMCPClient } from './mcp.ts';
+import { detectAgent } from './config.ts';
 import { createNodeProcess, nodeFS, nodeRealPath } from './platform-node.ts';
 import { PROJECT_CACHE_MS } from './project-cache.ts';
 import { gitBudgetOf } from './project.ts';
@@ -14,7 +15,6 @@ import { notRecordedNotice } from './recall.ts';
 import { isRecallSource, loadGate, type Gate } from './runtime.ts';
 import { recallFor, type RecallOutput } from './session-start.ts';
 import { appendEvent, appendMeta, createFileThreadCache } from './spool.ts';
-import { markTurnStart, takeTurnTools } from './transcript-cursor.ts';
 import type { Place } from './events.ts';
 
 type Recorded = Extract<Gate, { readonly kind: 'recorded' }>;
@@ -104,14 +104,6 @@ const sessionStart = async (gate: Gate, input: HookInput): Promise<Output> => {
   }
 };
 
-// Claude Code has no PostToolUse hook from this plugin; Codex keeps it, as its transcript holds tool calls as code.
-const transcriptOf = (gate: Recorded, input: HookInput): string | null => (gate.agent === 'claude-code' ? (input.transcript_path ?? null) : null);
-
-const turnTools = async (gate: Recorded, input: HookInput, place: Place): Promise<readonly SpoolEvent[]> => {
-  const transcript = transcriptOf(gate, input);
-  return transcript === null ? [] : takeTurnTools(nodeFS, gate.dataDir, input.session_id, transcript, place);
-};
-
 const checkoutEvents = async (cwd: string): Promise<readonly SpoolEvent[]> => {
   const checkout = await readCheckout(io, cwd, gitBudgetOf(process.env, msLeftBefore(HARD_STOP_MS)));
   return checkout === null ? [] : [{ kind: 'checkout', ...checkout }];
@@ -121,8 +113,6 @@ const record = async (gate: Recorded, input: HookInput): Promise<void> => {
   const place: Place = { root: gate.root, home: homedir(), realPath: nodeRealPath };
   switch (input.hook_event_name) {
     case 'UserPromptSubmit': {
-      const transcript = transcriptOf(gate, input);
-      if (transcript !== null) await markTurnStart(nodeFS, gate.dataDir, input.session_id, transcript);
       await appendAll(gate, input.session_id, [toPromptEvent(input, place) ?? []].flat());
       await appendMeta(nodeFS, gate.dataDir, gate.key, sessionMetaOf(input, gate.agent));
       return undefined;
@@ -131,10 +121,7 @@ const record = async (gate: Recorded, input: HookInput): Promise<void> => {
       return appendAll(gate, input.session_id, toToolEvents(input, place));
     case 'Stop': {
       // stop_hook_active is ignored: this hook never blocks a stop, so it cannot loop.
-      // git runs while the transcript is read: together they stay inside the 4 s hard stop.
-      const checkout = checkoutEvents(input.cwd);
-      const tools = await turnTools(gate, input, place);
-      await appendAll(gate, input.session_id, [...tools, ...(await checkout), toLastEvent(input, place) ?? []].flat());
+      await appendAll(gate, input.session_id, [...(await checkoutEvents(input.cwd)), toLastEvent(input, place) ?? []].flat());
       await appendMeta(nodeFS, gate.dataDir, gate.key, sessionMetaOf(input, gate.agent));
       spawnFlush(input.session_id, input.cwd);
       return undefined;
@@ -166,7 +153,8 @@ const emit = (output: Output): void => {
 };
 
 const main = async (): Promise<void> => {
-  if (process.env['BOT2CH_MEMORY_DISABLED'] === '1') exit();
+  // Codex only: Claude Code records through the mod (hooks/mod.ts), and this would record its turns twice.
+  if (process.env['BOT2CH_MEMORY_DISABLED'] === '1' || detectAgent(process.env) !== 'codex') exit();
   const raw = await readStdin();
   const input = raw === null ? null : parseHookInput(raw);
   if (input === null) return exit();

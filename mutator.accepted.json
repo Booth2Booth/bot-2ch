@@ -67,10 +67,6 @@
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:560:14 { const _exhaustive: never = step; return _exhaustive; } -> {}"
   },
-  "13dbvreyam9": {
-    "reason": "equivalent: toToolEvents passes only tool_name, tool_input and place on to toolEventsFor; session_id is never read",
-    "where": "plugins/bot-2ch-memory/scripts/transcript.ts:20:69 '' -> 'Stryker was here!'"
-  },
   "13o1mk986zn": {
     "reason": "equivalent: with an empty region aws4fetch infers auto from the r2.cloudflarestorage.com host (the GET signature test checks the scope)",
     "where": "apps/web/src/server/services/attachment/presign.ts:51:141 'auto' -> ''"
@@ -134,10 +130,6 @@
   "16ftietcrz": {
     "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent); not reachable from public input",
     "where": "packages/domain/src/frame-sheet.ts:113:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
-  "16k7kxa7o2f": {
-    "reason": "equivalent: handle.read stops at the end of the file, so bytesRead is min(size - offset, MAX_READ_BYTES) either way; only bytes appended between stat and read could differ, which no test can time",
-    "where": "plugins/bot-2ch-memory/scripts/transcript.ts:43:27 size - offset -> size + offset"
   },
   "16oqygke4vh": {
     "reason": "equivalent: a placeholder batch ID for a name that is not this project's file names a file that does not exist; stat fails (not stale) or the pending rename is ENOENT, so it is skipped",
@@ -403,10 +395,6 @@
     "reason": "equivalent: the regex group (\\d*) always participates in a match, so the destructuring default never applies",
     "where": "packages/domain/src/byte-range.ts:35:43 '' -> 'Stryker was here!'"
   },
-  "1izwvv4tzmf": {
-    "reason": "equivalent: every line the mutant keeps besides the original's is blank and fails JSON.parse, so lineEvents gives [] for it",
-    "where": "plugins/bot-2ch-memory/scripts/transcript.ts:65:39 '' -> 'Stryker was here!'"
-  },
   "1j0nbxnzhsq": {
     "reason": "equivalent: a deleted record has no bodyChars, so undefined <= maxChars is false and it is left out either way; the guard is kept for type narrowing",
     "where": "apps/web/src/server/services/thread/window.ts:31:40 record.state.kind === 'visible' -> true"
@@ -506,10 +494,6 @@
   "1nhtelhvk0": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:173:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
-  "1nhzw668wgb": {
-    "reason": "equivalent: close goes through fromPromise, which never rejects, and its result is discarded; only the moment the fd closes changes",
-    "where": "plugins/bot-2ch-memory/scripts/transcript.ts:52:3 await fromPromise(handle.value.close(), String) -> fromPromise(handle.value.close(), String)"
   },
   "1nminv6gox1": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
@@ -694,10 +678,6 @@
   "1ycy3zdmxcv": {
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of ACCESS_TEAM / ROUTE_HOST / EMAIL is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/deployment-values.ts:49:62 '' -> 'Stryker was here!'"
-  },
-  "1yv3xoxvsj9": {
-    "reason": "equivalent: a blank line fails JSON.parse, so lineEvents gives [] for it; the filter only skips that parse",
-    "where": "plugins/bot-2ch-memory/scripts/transcript.ts:65:23 line.trim() !== '' -> true"
   },
   "1z5dhhsiplw": {
     "reason": "equivalent: createMcpHandler treats every legacy value except reject as the stateless fallback (server dist index.mjs)",
@@ -902,10 +882,6 @@
   "272j31821mg": {
     "reason": "equivalent: execFile always pipes stdin (no stdio option is passed), so child.stdin is never null and ?. never short-circuits",
     "where": "plugins/bot-2ch-memory/scripts/platform-node.ts:71:18 ?. -> ."
-  },
-  "276y34blnwg": {
-    "reason": "equivalent: a blank line fails JSON.parse, so lineEvents gives [] for it; the filter only skips that parse",
-    "where": "plugins/bot-2ch-memory/scripts/transcript.ts:61:18 chunk .subarray(0, length) .toString('utf8') .split('\\n') .… -> chunk .subarray(0, length) .toString('utf8') .split('\\n')"
   },
   "27asdzm8dm": {
     "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
@@ -1131,10 +1107,6 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:41:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "3zymemmwa1": {
-    "reason": "equivalent: toToolEvents passes only tool_name, tool_input and place on to toolEventsFor; cwd is never read",
-    "where": "plugins/bot-2ch-memory/scripts/transcript.ts:20:78 '' -> 'Stryker was here!'"
-  },
   "476qywih8k": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/moderation/purge.ts:35:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
@@ -1211,10 +1183,6 @@
     "reason": "never-default: GateStep comes only from GATE_STEPS via gateSteps in scripts/push-gate.ts; no public input reaches fixedCommand",
     "where": "scripts/lib/push-gate.ts:63:23 `unknown gate step ${String(unknownStep)}` -> ``"
   },
-  "7fhesksa1y": {
-    "reason": "equivalent: Number.isSafeInteger is false for every non-number, so the typeof check never decides the result",
-    "where": "plugins/bot-2ch-memory/scripts/transcript-cursor.ts:22:10 typeof offset === 'number' -> true"
-  },
   "87lph8s0as": {
     "reason": "equivalent: an empty catch block also returns undefined",
     "where": "apps/web/src/features/api/client.ts:41:11 { return undefined; } -> {}"
@@ -1246,10 +1214,6 @@
   "9ldftzjtpt": {
     "reason": "equivalent: the extractable flag of a WebCrypto key used only inside one function (HMAC, ECDH peer, AES-GCM, ES256 signing, ephemeral ECDH) never changes any output; the one key that leaves its function (importServerKeyPair) is pinned non-extractable by a test",
     "where": "apps/web/src/server/services/push/encrypt.ts:53:109 false -> true"
-  },
-  "aaf2uh9nl5": {
-    "reason": "not observable: rest.nextOffset is 0 only when the transcript shrinks or disappears between two reads of one Stop (the first read ended inside the file); no test can schedule that between the awaits without mocking the reader",
-    "where": "plugins/bot-2ch-memory/scripts/transcript-cursor.ts:55:10 rest.nextOffset === 0 -> false"
   },
   "ae5bqfn5o2": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
@@ -1302,10 +1266,6 @@
   "cf7m30j8vv": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/content.ts:72:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
-  },
-  "cl0nhdvfei": {
-    "reason": "equivalent: a failed read is { ok: false } with no value, and JSON.parse(undefined) throws, which fromThrowable turns into the same missing cursor",
-    "where": "plugins/bot-2ch-memory/scripts/transcript-cursor.ts:20:18 read.ok -> true"
   },
   "crc13hhae2": {
     "reason": "never-default: the effect comes from fx(state) in flush-machine.ts and isTerminal narrowed it to discard/restore/none; unreachable",
@@ -1515,10 +1475,6 @@
     "reason": "equivalent: without the 'detached' label a detached state falls into the never-default branch, which returns the same state the case returns",
     "where": "apps/web/src/features/board/board-delete/machine.ts:156:10 'detached' -> ''"
   },
-  "lrbxnk7nsm": {
-    "reason": "equivalent: past the end size - offset is negative, Buffer.alloc throws, and readChunk's fromPromise turns it into the same null",
-    "where": "plugins/bot-2ch-memory/scripts/transcript.ts:42:7 offset > size -> false"
-  },
   "lvkfuyub8f": {
     "reason": "never-default: CompleteOutcome is built only by the R2 adapter (classifyComplete)",
     "where": "apps/web/src/server/services/attachment/presigned.ts:170:18 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
@@ -1566,10 +1522,6 @@
   "n4ea6geqid": {
     "reason": "equivalent: a non-string frame (ArrayBuffer / Blob) stringifies to '[object ...]', which JSON.parse rejects, so decodeRoomMessage still returns undefined",
     "where": "apps/web/src/server/services/realtime/wire.ts:65:7 typeof data !== 'string' -> false"
-  },
-  "n5i1zo09an": {
-    "reason": "equivalent: a whitespace-only line kept by the mutant fails JSON.parse, so lineEvents gives [] for it",
-    "where": "plugins/bot-2ch-memory/scripts/transcript.ts:65:23 line.trim() -> line"
   },
   "nex5zawupc": {
     "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",
@@ -1666,10 +1618,6 @@
   "rcntmz5eph": {
     "reason": "equivalent: without the 'done' label the terminal done state falls to the never-default, which returns the state unchanged, the same as the terminal case",
     "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:128:10 'done' -> ''"
-  },
-  "rf00oj7soe": {
-    "reason": "equivalent: toToolEvents returns [] for an undefined tool_name (nonEmpty in events.ts), the same as the early return",
-    "where": "plugins/bot-2ch-memory/scripts/transcript.ts:19:48 name === undefined -> false"
   },
   "rg9labnlus": {
     "reason": "equivalent: undefined is not '', so the second check already returns undefined unchanged",

@@ -51,7 +51,6 @@ describe('parseHookInput', () => {
       last_assistant_message: 'l',
       source: 's',
       model: 'm',
-      transcript_path: '/t/s.jsonl',
     };
     expect(parseHookInput(JSON.stringify(full))).toStrictEqual(full);
     expect(parseHookInput(JSON.stringify({ ...base, hook_event_name: 'Stop' }))).toStrictEqual({ ...base, hook_event_name: 'Stop' });

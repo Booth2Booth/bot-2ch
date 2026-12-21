@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 export const HOOK_PATH = fileURLToPath(new URL('./hook.ts', import.meta.url));
 
+const PLUGIN_ROOT = fileURLToPath(new URL('..', import.meta.url));
+
 export type HookRun = { readonly code: number | null; readonly stdout: string };
 
 type Env = Readonly<Record<string, string>>;
@@ -13,7 +15,8 @@ type Env = Readonly<Record<string, string>>;
 const ignore = (): void => undefined;
 
 // Only what the hook needs: this session's CLAUDE_PLUGIN_*, BOT2CH_* or GIT_DIR must not reach it.
-export const baseEnv = (home: string, dataDir: string): Env => ({ PATH: process.env['PATH'] ?? '', HOME: home, CLAUDE_PLUGIN_DATA: dataDir });
+/** Codex's env: only Codex runs hook.ts, which it knows by PLUGIN_ROOT. */
+export const baseEnv = (home: string, dataDir: string): Env => ({ PATH: process.env['PATH'] ?? '', HOME: home, PLUGIN_ROOT: PLUGIN_ROOT, PLUGIN_DATA: dataDir });
 
 /** stdin null leaves the pipe open, as an agent that never closes it would. */
 export const runHook = (stdin: string | Buffer | null, env: Env): Promise<HookRun> =>
