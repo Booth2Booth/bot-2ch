@@ -494,6 +494,33 @@ describe('claim where a rename is no lock', () => {
   });
 });
 
+// A pending delete clears in moments; an EPERM on a spool that has waited longer than STALE_FLUSH_MS is a real refusal (#67).
+describe('the claim lock refused with EPERM', () => {
+  const DIR = '/data';
+  const refusing = async (code: string, spooledAt: number) => {
+    const windows = windowsLikeFS(() => spooledAt);
+    await appendEvent(windows.fs, DIR, 's1', KEY, prompt);
+    const refuse = async (): Promise<never> => Promise.reject(Object.assign(new Error(`${code}: createExclusive`), { code }));
+    return { ...windows, fs: { ...windows.fs, createExclusive: refuse } };
+  };
+
+  it('fails the claim once the spool has waited longer than STALE_FLUSH_MS, and leaves the spool', async () => {
+    const { fs, names } = await refusing('EPERM', 0);
+    expect(await claim(fs, DIR, 's1', KEY, at(STALE_FLUSH_MS + 1))).toEqual(err({ kind: 'io', code: 'EPERM' }));
+    expect(names()).toEqual([`${DIR}/spool/${SESSION}s1.jsonl`]);
+  });
+
+  it('reads it as busy while the spool is no older than STALE_FLUSH_MS', async () => {
+    const { fs } = await refusing('EPERM', 1000);
+    expect(await claim(fs, DIR, 's1', KEY, at(1000 + STALE_FLUSH_MS))).toEqual(ok(null));
+  });
+
+  it('reads EBUSY as busy however old the spool is', async () => {
+    const { fs } = await refusing('EBUSY', 0);
+    expect(await claim(fs, DIR, 's1', KEY, at(10 * STALE_FLUSH_MS))).toEqual(ok(null));
+  });
+});
+
 describe('the claim lock', () => {
   const LOCK = `${SESSION}s1.jsonl.lock`;
   const lockAt = (mtimeMS: number): void => {

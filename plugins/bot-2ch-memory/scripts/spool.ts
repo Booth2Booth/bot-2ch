@@ -131,8 +131,15 @@ const lockOf = (source: string): string => `${source}.lock`;
 
 const SKIP: Lock = { kind: 'skip' };
 
-// Windows: EPERM for a lock whose delete is still pending; EBUSY is kept in case the create meets a sharing violation. Both pass soon.
-const BUSY_CODES: ReadonlySet<string | null> = new Set(['EPERM', 'EBUSY']);
+/**
+ * Windows answers EPERM for a lock whose delete is still pending, which clears in moments; an EPERM on a spool older
+ * than STALE_FLUSH_MS is a real refusal and fails the claim (#67). EBUSY is kept in case the create meets a sharing violation.
+ */
+const refusedLock = async (fs: PlatformFS, source: string, error: SpoolError, now: number): Promise<Lock> => {
+  if (isMissing(error) || error.code === 'EBUSY') return SKIP;
+  if (error.code === 'EPERM' && !isStale(await mtimeOf(fs, source), now)) return SKIP;
+  return { kind: 'failed', error };
+};
 
 const unlocked = async (): Promise<void> => undefined;
 
@@ -155,7 +162,7 @@ const takeLock = async (fs: PlatformFS, source: string, now: number): Promise<Lo
       },
     };
   if (created.error.code === 'EEXIST') return breakIfStale(fs, path, now);
-  return isMissing(created.error) || BUSY_CODES.has(created.error.code) ? SKIP : { kind: 'failed', error: created.error };
+  return refusedLock(fs, source, created.error, now);
 };
 
 const renameLocked = async (fs: PlatformFS, from: string, target: string, release: () => Promise<void>): Promise<Result<void, SpoolError>> => {
