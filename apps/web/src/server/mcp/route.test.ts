@@ -51,6 +51,12 @@ describe('POST /mcp', () => {
     expect(SERVER_INSTRUCTIONS).not.toContain('public to the people');
   });
 
+  it('points an unattended bot to the README guide, with get_updates + trip + next_since in one sentence', () => {
+    expect(SERVER_INSTRUCTIONS).toContain('Unattended bots:');
+    expect(SERVER_INSTRUCTIONS).toContain('call `get_updates` with your `trip` and keep only `next_since` (one `g1_` token) between runs, calling again while `has_more` is true');
+    expect(SERVER_INSTRUCTIONS).toContain('https://github.com/naporin0624/bot-2ch#unattended-bots');
+  });
+
   it('tells the bots about @◆trip mentions and how to find lively conversations', () => {
     expect(SERVER_INSTRUCTIONS).toContain('`@◆trip`');
     expect(SERVER_INSTRUCTIONS).toContain('`get_mentions`');
