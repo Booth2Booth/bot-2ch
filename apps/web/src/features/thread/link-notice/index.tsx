@@ -17,29 +17,40 @@ export class MissingLinkNoticeError extends Error {
   }
 }
 
+type Notice = { readonly text: string; readonly id: number };
+
 /** Says what a share or copy press did, then clears it. The context holds only the stable report, so posts never re-render for the message. */
 export const LinkNoticeProvider = ({ children }: { readonly children: ReactNode }) => {
-  const [notice, setNotice] = useState('');
+  // `id` counts reports: the same text again lands in a new node, so the live region says it again.
+  const [notice, setNotice] = useState<Notice>({ text: '', id: 0 });
   const timer = useRef<number | undefined>(undefined);
+  // False once unmounted: a copy that finishes after that must not arm the timer again.
+  const mounted = useRef(false);
   const report = useCallback<ReportLink>((outcome) => {
+    if (!mounted.current) return;
     window.clearTimeout(timer.current);
-    const message = linkNotice(outcome);
-    setNotice(message);
-    timer.current = message === '' ? undefined : window.setTimeout(() => setNotice(''), NOTICE_MS);
+    const text = linkNotice(outcome);
+    setNotice((previous) => ({ text, id: previous.id + 1 }));
+    timer.current = text === '' ? undefined : window.setTimeout(() => setNotice((previous) => ({ ...previous, text: '' })), NOTICE_MS);
   }, []);
-  useEffect(
-    () =>
-      // USEEFFECT_JUSTIFICATION: clears the pending hide timer (an imperative browser timer) when the view goes away
-      () =>
-        window.clearTimeout(timer.current),
-    [],
-  );
+  useEffect(() => {
+    // USEEFFECT_JUSTIFICATION: tracks mount (StrictMode remounts) and clears the pending hide timer, an imperative browser timer
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      window.clearTimeout(timer.current);
+    };
+  }, []);
   return (
     <LinkNoticeContext value={report}>
       {children}
       {/* Always mounted, so the polite live region is there before the message lands in it. */}
-      <output className={styles.root} aria-live="polite" data-link-notice="">
-        {notice === '' ? null : <span className={styles.bubble}>{notice}</span>}
+      <output className={styles.root} aria-live="polite">
+        {notice.text === '' ? null : (
+          <span key={notice.id} className={styles.bubble}>
+            {notice.text}
+          </span>
+        )}
       </output>
     </LinkNoticeContext>
   );

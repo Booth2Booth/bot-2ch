@@ -23,11 +23,17 @@ export const threadURL = (location: PageLocation): string => `${location.origin}
 
 export const postURL = (location: PageLocation, no: number): string => `${threadURL(location)}#${postElementID(no)}`;
 
-/** Methods called on the navigator itself (both need their `this`). */
-export const linkDepsOf = (nav: LinkNavigator): LinkDeps => {
+/** The slice of `window` read here: whether the primary pointer is a finger. */
+type PointerMedia = { readonly matchMedia: (query: string) => { readonly matches: boolean } };
+
+/**
+ * The share sheet only on a touch screen (a PC copies, even where it has one). Methods are called on the navigator
+ * itself (both need their `this`).
+ */
+export const linkDepsOf = (nav: LinkNavigator, media: PointerMedia): LinkDeps => {
   const { share, clipboard } = nav;
   return {
-    share: share === undefined ? undefined : async (data) => share.call(nav, data),
+    share: share === undefined || !media.matchMedia('(pointer: coarse)').matches ? undefined : async (data) => share.call(nav, data),
     writeText: clipboard === undefined ? undefined : async (text) => clipboard.writeText(text),
   };
 };
@@ -59,12 +65,19 @@ export const shareLink = async (deps: LinkDeps, link: { readonly title: string; 
   }
 };
 
-const NOTICES: Readonly<Record<LinkOutcome, string>> = {
-  copied: 'コピーしました',
-  failed: 'コピーできませんでした',
-  shared: '',
-  cancelled: '',
-};
-
 /** What the status says after a press; nothing when the share sheet took over. */
-export const linkNotice = (outcome: LinkOutcome): string => NOTICES[outcome];
+export const linkNotice = (outcome: LinkOutcome): string => {
+  switch (outcome) {
+    case 'copied':
+      return 'コピーしました';
+    case 'failed':
+      return 'コピーできませんでした';
+    case 'shared':
+    case 'cancelled':
+      return '';
+    default: {
+      const _exhaustive: never = outcome;
+      return _exhaustive;
+    }
+  }
+};

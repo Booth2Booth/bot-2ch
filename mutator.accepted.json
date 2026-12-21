@@ -1235,6 +1235,10 @@
     "reason": "equivalent: the extractable flag of a WebCrypto key used only inside one function (HMAC, ECDH peer, AES-GCM, ES256 signing, ephemeral ECDH) never changes any output; the one key that leaves its function (importServerKeyPair) is pinned non-extractable by a test",
     "where": "apps/web/src/server/services/push/encrypt.ts:53:109 false -> true"
   },
+  "9sh8mr7u21": {
+    "reason": "never-default: LinkOutcome is built only by shareLink / copyLink in share.ts, never from public input; the type checker proves every case is handled; unreachable",
+    "where": "apps/web/src/features/thread/share.ts:78:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
+  },
   "aaf2uh9nl5": {
     "reason": "not observable: rest.nextOffset is 0 only when the transcript shrinks or disappears between two reads of one Stop (the first read ended inside the file); no test can schedule that between the awaits without mocking the reader",
     "where": "plugins/bot-2ch-memory/scripts/transcript-cursor.ts:55:10 rest.nextOffset === 0 -> false"

@@ -10,7 +10,7 @@ import * as styles from './styles.css';
 export const PostMenu = ({ no }: { readonly no: PostNo }) => {
   const report = useReportLink();
   const copy = useCallback(async () => {
-    report(await copyLink(linkDepsOf(navigator), postURL(window.location, no)));
+    report(await copyLink(linkDepsOf(navigator, window), postURL(window.location, no)));
   }, [no, report]);
   return (
     <MenuTrigger>

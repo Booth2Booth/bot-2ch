@@ -16,6 +16,6 @@ export const root = css({
   fontSize: 'sm',
   cursor: 'pointer',
   outline: 'none',
-  '&[data-hovered]': { bg: 'bg.hover' },
+  '&[data-hovered]': { bg: 'bg.muted' },
   '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
 });

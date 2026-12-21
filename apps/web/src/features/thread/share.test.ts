@@ -117,9 +117,27 @@ describe('linkNotice', () => {
   });
 });
 
+/** A screen whose primary pointer is coarse (a finger) or fine (a mouse); only the pointer query is asked. */
+const pointer = (coarse: boolean) => ({
+  matchMedia: vi.fn<(query: string) => { readonly matches: boolean }>((query) => ({ matches: query === '(pointer: coarse)' && coarse })),
+});
+
+const sharing = () => ({ share: vi.fn<(data?: ShareData) => Promise<void>>(async () => undefined) });
+
 describe('linkDepsOf', () => {
   it('has neither where the navigator has neither', () => {
-    expect(linkDepsOf({})).toEqual({ share: undefined, writeText: undefined });
+    expect(linkDepsOf({}, pointer(true))).toEqual({ share: undefined, writeText: undefined });
+  });
+
+  it('offers the share sheet on a touch screen', () => {
+    expect(linkDepsOf(sharing(), pointer(true)).share).toBeTypeOf('function');
+  });
+
+  it('leaves the share sheet out where the pointer is a mouse, so a PC copies', () => {
+    const screen = pointer(false);
+
+    expect(linkDepsOf(sharing(), screen).share).toBeUndefined();
+    expect(screen.matchMedia).toHaveBeenCalledWith('(pointer: coarse)');
   });
 
   it('calls the navigator share and the clipboard on the navigator itself', async () => {
@@ -136,7 +154,7 @@ describe('linkDepsOf', () => {
         },
       },
     };
-    const found = linkDepsOf(nav);
+    const found = linkDepsOf(nav, pointer(true));
 
     await found.share?.(link);
     await found.writeText?.('u');

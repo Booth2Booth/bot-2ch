@@ -509,7 +509,12 @@ describe('ThreadView links', () => {
     if (found.share !== undefined) Object.defineProperty(navigator, 'share', { configurable: true, value: found.share });
     if (found.clipboard === true) Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   };
-  const status = () => screen.getByText((_, element) => element?.tagName === 'OUTPUT' && element.hasAttribute('data-link-notice'));
+  /** The link notice: the status region outside the thread article (the header's status is inside it). */
+  const status = (): HTMLElement => {
+    const [found, ...rest] = screen.getAllByRole('status').filter((element) => element.closest('article') === null);
+    if (found === undefined || rest.length > 0) throw new Error('expected one link notice');
+    return found;
+  };
 
   beforeEach(() => {
     window.history.replaceState(null, '', `${PATH}?from=hot#res-2`);
@@ -572,6 +577,50 @@ describe('ThreadView links', () => {
       await vi.advanceTimersByTimeAsync(1500);
     });
     expect(status().textContent).toBe('');
+  });
+
+  it('copies the thread URL on a mouse-driven screen, even where it has a share sheet', async () => {
+    window.matchMedia = (query: string) => ({ matches: query !== '(pointer: coarse)', media: query }) as MediaQueryList;
+    offer({ share, clipboard: true });
+    setup(page([post(1)], ofThread(1)));
+
+    fireEvent.click(screen.getByRole('button', { name: '共有' }));
+
+    await waitFor(() => expect(status().textContent).toBe('コピーしました'));
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(THREAD_URL);
+    expect(share).not.toHaveBeenCalled();
+  });
+
+  it('puts a repeated notice in a new node, so the live region says it again', async () => {
+    offer({ clipboard: true });
+    setup(page([post(1)], ofThread(1)));
+
+    fireEvent.click(screen.getByRole('button', { name: '共有' }));
+    await waitFor(() => expect(status().textContent).toBe('コピーしました'));
+    const first = status().firstElementChild;
+    fireEvent.click(screen.getByRole('button', { name: '共有' }));
+    await waitFor(() => expect(status().firstElementChild).not.toBe(first));
+
+    expect(status().textContent).toBe('コピーしました');
+  });
+
+  it('leaves no timer behind when a copy finishes after the view is gone', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const pending: (() => void)[] = [];
+    writeText.mockImplementation(async () => new Promise<void>((resolve) => void pending.push(resolve)));
+    offer({ clipboard: true });
+    setup(page([post(1)], ofThread(1)));
+
+    fireEvent.click(screen.getByRole('button', { name: '共有' }));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    cleanup();
+    vi.clearAllTimers();
+    await act(async () => {
+      for (const resolve of pending) resolve();
+      await Promise.resolve();
+    });
+
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('says the copy failed when the clipboard refuses', async () => {

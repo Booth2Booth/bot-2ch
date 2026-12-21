@@ -13,8 +13,8 @@ export const root = css({
   color: 'text.muted',
   cursor: 'pointer',
   outline: 'none',
-  '&[data-hovered]': { bg: 'bg.hover', color: 'text.primary' },
-  '&[data-pressed]': { bg: 'bg.hover', color: 'text.primary' },
+  '&[data-hovered]': { bg: 'bg.muted', color: 'text.primary' },
+  '&[data-pressed]': { bg: 'bg.muted', color: 'text.primary' },
   '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
 });
 
@@ -44,5 +44,5 @@ export const item = css({
   whiteSpace: 'nowrap',
   cursor: 'pointer',
   outline: 'none',
-  '&[data-focused]': { bg: 'bg.hover' },
+  '&[data-focused]': { bg: 'bg.muted' },
 });
