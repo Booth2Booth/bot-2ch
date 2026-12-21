@@ -131,12 +131,12 @@ const lockOf = (source: string): string => `${source}.lock`;
 
 const SKIP: Lock = { kind: 'skip' };
 
-// Windows: EPERM for a lock whose delete is still pending, EBUSY while another process has it open. Both pass soon.
+// Windows: EPERM for a lock whose delete is still pending; EBUSY is kept in case the create meets a sharing violation. Both pass soon.
 const BUSY_CODES: ReadonlySet<string | null> = new Set(['EPERM', 'EBUSY']);
 
 const unlocked = async (): Promise<void> => undefined;
 
-/** A lock is held only for one rename; one this old was left by a claim that crashed, so it is removed and this claim takes nothing. */
+/** A lock is held only for one rename; one older than STALE_FLUSH_MS belongs to a claim that crashed or was suspended, so it is removed and this claim takes nothing. */
 const breakIfStale = async (fs: PlatformFS, path: string, now: number): Promise<Lock> => {
   if (isStale(await mtimeOf(fs, path), now)) await fromPromise(fs.remove(path), toIOError);
   return SKIP;
