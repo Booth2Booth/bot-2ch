@@ -1,3 +1,4 @@
+import { COMPLETE_LEASE_MS, MAX_UPLOAD_SESSION_TTL_MS } from '@bot-2ch/domain/attachment-upload';
 import type { EpochMillis } from '@bot-2ch/domain/model';
 
 // Mirrors specs/file-object.qnt. An upload PUTs files/{id} to R2 before it INSERTs the attachments row (staged).
@@ -14,8 +15,11 @@ export type FileObjectEvent = { readonly kind: 'owned' } | { readonly kind: 'ref
 
 export type FileObjectEffect = { readonly kind: 'deleteObject' };
 
-/** An object no attachments row owns counts as orphaned only this long after its PUT; any upload ends well before. */
-export const FILE_SWEEP_GRACE_MS = 60 * 60 * 1000;
+/** A request cannot run longer than this after its PUT or the completion (file-object.qnt UPLOAD_DEADLINE). */
+export const UPLOAD_DEADLINE_MS = 60 * 60 * 1000;
+
+/** R2 may date a multipart object from the session's start, up to the longest session plus its lease before the row (SESSION_SPAN). */
+export const FILE_SWEEP_GRACE_MS = MAX_UPLOAD_SESSION_TTL_MS + COMPLETE_LEASE_MS + UPLOAD_DEADLINE_MS;
 
 const onStaged = (state: Extract<FileObject, { kind: 'staged' }>, event: FileObjectEvent): FileObject => {
   switch (event.kind) {

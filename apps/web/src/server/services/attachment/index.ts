@@ -5,7 +5,7 @@ import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { normalizeFilename } from '@bot-2ch/domain/filename';
 import { parseByteRange } from '@bot-2ch/domain/byte-range';
 import type { ByteRange } from '@bot-2ch/domain/byte-range';
-import { ATTACHMENT_TTL_MS } from '@bot-2ch/domain/limits';
+import { ATTACHMENT_TTL_MS, maxURLAttachmentBytes } from '@bot-2ch/domain/limits';
 import type { Attachment, AttachmentID, EpochMillis, Principal } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import type { Result, ResultAsync } from 'neverthrow';
@@ -60,7 +60,7 @@ const acquire = (source: AttachmentSource, deps: AttachmentServiceDeps): ResultA
       return decodeBase64(source.data).asyncAndThen((bytes) => okAsync({ body: streamOf([bytes]), length: bytes.length, failed: () => false }));
     case 'url':
       return URL.canParse(source.url)
-        ? fetchAttachment(new URL(source.url), deps.fetch, deps.limits.maxAttachmentBytes)
+        ? fetchAttachment(new URL(source.url), deps.fetch, maxURLAttachmentBytes(deps.limits))
         : errAsync(new ValidationError([{ path: 'url', message: 'must be an https URL' }]));
     default: {
       const _exhaustive: never = source;
@@ -128,7 +128,8 @@ type Written = { readonly stored: StoredObject; readonly bytes: number };
 
 /** A known length streams through FixedLengthStream; an unknown one goes part by part and is cut at the cap. */
 const write = (deps: AttachmentServiceDeps, key: string, fetched: FetchedBody): ResultAsync<Written, UploadError> => {
-  const maxBytes = deps.limits.maxAttachmentBytes;
+  // Only a url source has an unknown length (a base64 payload is measured), so this cap is the url cap.
+  const maxBytes = maxURLAttachmentBytes(deps.limits);
   const written: ResultAsync<Written, UploadError> =
     fetched.length === undefined
       ? deps.files

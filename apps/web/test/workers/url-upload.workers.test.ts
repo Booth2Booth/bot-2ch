@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { AttachmentDeniedError, StorageUnavailableError, UploadsUnavailableError } from '@bot-2ch/domain/errors';
+import { AttachmentDeniedError, AttachmentTooLargeError, StorageUnavailableError, UploadsUnavailableError } from '@bot-2ch/domain/errors';
 import type { Principal } from '@bot-2ch/domain/model';
 import { err, errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
@@ -17,14 +17,16 @@ const ALICE = 'alice@example.com' as Principal;
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 3, 8, 2, 0, 0, 0]);
 let ids = 0;
 
-const service = async (request: FetchPorts['request']) => {
+const GiB = 1024 ** 3;
+
+const service = async (request: FetchPorts['request'], maxAttachmentBytes: number = 2000) => {
   const db = await resetDB();
   return createAttachmentService({
     attachments: createAttachmentRepository(db),
     files: createFileStore(env.FILES),
     fetch: { resolve: async () => ['93.184.216.34'], request, timeoutMs: 5000 },
     guard: () => okAsync(undefined),
-    limits: { maxImageBytes: 1000, maxAttachmentBytes: 2000, denylist: [] },
+    limits: { maxImageBytes: 1000, maxAttachmentBytes, denylist: [] },
     newID: () => {
       ids = ids + 1;
       return `01JFZ8Y3X5K7M9N0P1Q2R3S${String(ids).padStart(3, '0')}`;
@@ -37,7 +39,8 @@ const service = async (request: FetchPorts['request']) => {
   });
 };
 
-const upload = async (request: FetchPorts['request']) => (await service(request)).upload(ALICE, { source: { kind: 'url', url: 'https://example.com/cat.png' }, filename: 'cat.png' });
+const upload = async (request: FetchPorts['request'], maxAttachmentBytes?: number) =>
+  (await service(request, maxAttachmentBytes)).upload(ALICE, { source: { kind: 'url', url: 'https://example.com/cat.png' }, filename: 'cat.png' });
 
 /** The id the next upload gets. */
 const nextID = () => `01JFZ8Y3X5K7M9N0P1Q2R3S${String(ids + 1).padStart(3, '0')}`;
@@ -66,6 +69,13 @@ describe('url upload into R2', () => {
   it('refuses a body shorter than it declared as fetch-failed, and stores nothing', async () => {
     const id = nextID();
     expect(await upload(async () => new Response(PNG.subarray(0, 10), { headers: { 'content-length': String(PNG.length) } }))).toEqual(err(new AttachmentDeniedError('fetch-failed')));
+    expect(await env.FILES.head(fileKey(id))).toBeNull();
+  });
+
+  it('stops a url source at 1 GiB however high the attachment limit is, and stores nothing', async () => {
+    const id = nextID();
+    const result = await upload(async () => new Response(PNG, { headers: { 'content-length': String(GiB + 1) } }), 20 * GiB);
+    expect(result).toEqual(err(new AttachmentTooLargeError(GiB + 1, GiB)));
     expect(await env.FILES.head(fileKey(id))).toBeNull();
   });
 

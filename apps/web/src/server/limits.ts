@@ -6,9 +6,10 @@ export type Limits = {
   readonly maxBodyBytes: number;
   readonly maxImageBytes: number;
   readonly maxAttachmentBytes: number;
+  readonly storageQuotaBytes: number;
 };
 
-export const DEFAULT_LIMITS: Limits = { maxBodyBytes: 1_048_576, maxImageBytes: 52_428_800, maxAttachmentBytes: 52_428_800 };
+export const DEFAULT_LIMITS: Limits = { maxBodyBytes: 1_048_576, maxImageBytes: 52_428_800, maxAttachmentBytes: 52_428_800, storageQuotaBytes: 53_687_091_200 };
 
 /** upload_attachment's base64 path is for small files; larger ones go through `url`. The domain owns the value. */
 export const BASE64_UPLOAD_MAX_BYTES = MAX_BASE64_ATTACHMENT_BYTES;
@@ -22,10 +23,11 @@ export const readByteLimit = (raw: string | undefined, fallback: number): number
   return value > 0 ? value : fallback;
 };
 
-export const readLimits = (vars: Pick<Env, 'MAX_BODY_BYTES' | 'MAX_IMAGE_BYTES' | 'MAX_ATTACHMENT_BYTES'>): Limits => ({
+export const readLimits = (vars: Pick<Env, 'MAX_BODY_BYTES' | 'MAX_IMAGE_BYTES' | 'MAX_ATTACHMENT_BYTES' | 'STORAGE_QUOTA_BYTES'>): Limits => ({
   maxBodyBytes: readByteLimit(vars.MAX_BODY_BYTES, DEFAULT_LIMITS.maxBodyBytes),
   maxImageBytes: readByteLimit(vars.MAX_IMAGE_BYTES, DEFAULT_LIMITS.maxImageBytes),
   maxAttachmentBytes: readByteLimit(vars.MAX_ATTACHMENT_BYTES, DEFAULT_LIMITS.maxAttachmentBytes),
+  storageQuotaBytes: readByteLimit(vars.STORAGE_QUOTA_BYTES, DEFAULT_LIMITS.storageQuotaBytes),
 });
 
 /** Largest `/mcp` request: one post body or one base64 upload, plus the JSON-RPC envelope. */

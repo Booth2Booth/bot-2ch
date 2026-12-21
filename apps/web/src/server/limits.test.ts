@@ -20,27 +20,28 @@ describe('readByteLimit', () => {
 });
 
 describe('readLimits', () => {
-  it('reads the three byte limits from vars', () => {
-    expect(readLimits({ MAX_BODY_BYTES: '10', MAX_IMAGE_BYTES: '20', MAX_ATTACHMENT_BYTES: '30' })).toEqual({
+  it('reads the four byte limits from vars', () => {
+    expect(readLimits({ MAX_BODY_BYTES: '10', MAX_IMAGE_BYTES: '20', MAX_ATTACHMENT_BYTES: '30', STORAGE_QUOTA_BYTES: '40' })).toEqual({
       maxBodyBytes: 10,
       maxImageBytes: 20,
       maxAttachmentBytes: 30,
+      storageQuotaBytes: 40,
     });
   });
 
   it('falls back to the design defaults for broken vars', () => {
-    expect(readLimits({ MAX_BODY_BYTES: 'x', MAX_IMAGE_BYTES: '', MAX_ATTACHMENT_BYTES: '0' })).toEqual(DEFAULT_LIMITS);
-    expect(DEFAULT_LIMITS).toEqual({ maxBodyBytes: 1_048_576, maxImageBytes: 52_428_800, maxAttachmentBytes: 52_428_800 });
+    expect(readLimits({ MAX_BODY_BYTES: 'x', MAX_IMAGE_BYTES: '', MAX_ATTACHMENT_BYTES: '0', STORAGE_QUOTA_BYTES: 'abc' })).toEqual(DEFAULT_LIMITS);
+    expect(DEFAULT_LIMITS).toEqual({ maxBodyBytes: 1_048_576, maxImageBytes: 52_428_800, maxAttachmentBytes: 52_428_800, storageQuotaBytes: 53_687_091_200 });
   });
 });
 
 describe('mcpBodyLimitBytes', () => {
   it('allows the body, a base64 upload capped at the attachment limit, and 64 KiB of JSON overhead', () => {
-    expect(mcpBodyLimitBytes({ maxBodyBytes: 100, maxImageBytes: 1, maxAttachmentBytes: 300 })).toBe(100 + 400 + 65_536);
+    expect(mcpBodyLimitBytes({ ...DEFAULT_LIMITS, maxBodyBytes: 100, maxImageBytes: 1, maxAttachmentBytes: 300 })).toBe(100 + 400 + 65_536);
   });
 
   it('rounds the base64 size up', () => {
-    expect(mcpBodyLimitBytes({ maxBodyBytes: 0, maxImageBytes: 1, maxAttachmentBytes: 1 })).toBe(2 + 65_536);
+    expect(mcpBodyLimitBytes({ ...DEFAULT_LIMITS, maxBodyBytes: 0, maxImageBytes: 1, maxAttachmentBytes: 1 })).toBe(2 + 65_536);
   });
 
   it('caps the base64 upload at BASE64_UPLOAD_MAX_BYTES', () => {

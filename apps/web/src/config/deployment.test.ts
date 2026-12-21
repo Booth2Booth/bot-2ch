@@ -12,6 +12,8 @@ describe('readDeployment', () => {
       adminPrincipals: '',
       rateLimitNamespaces: { write: '1001', websocket: '1002', search: '1003' },
       r2AccountID: '',
+      maxAttachmentBytes: '52428800',
+      storageQuotaBytes: '53687091200',
     });
   });
 
@@ -27,6 +29,8 @@ describe('readDeployment', () => {
         BOT2CH_WS_RATE_LIMITER_NAMESPACE: '',
         BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE: '',
         BOT2CH_R2_ACCOUNT_ID: '',
+        BOT2CH_MAX_ATTACHMENT_BYTES: '',
+        BOT2CH_STORAGE_QUOTA_BYTES: '',
         CLOUDFLARE_ACCOUNT_ID: '',
       }),
     ).toEqual(readDeployment({}));
@@ -44,6 +48,8 @@ describe('readDeployment', () => {
         BOT2CH_WS_RATE_LIMITER_NAMESPACE: '2002',
         BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE: '2003',
         BOT2CH_R2_ACCOUNT_ID: 'r2-account',
+        BOT2CH_MAX_ATTACHMENT_BYTES: '4096',
+        BOT2CH_STORAGE_QUOTA_BYTES: '8192',
         CLOUDFLARE_ACCOUNT_ID: 'deploy-account',
       }),
     ).toEqual({
@@ -54,6 +60,8 @@ describe('readDeployment', () => {
       adminPrincipals: 'a@example.com,b@example.com',
       rateLimitNamespaces: { write: '2001', websocket: '2002', search: '2003' },
       r2AccountID: 'r2-account',
+      maxAttachmentBytes: '4096',
+      storageQuotaBytes: '8192',
     });
   });
 

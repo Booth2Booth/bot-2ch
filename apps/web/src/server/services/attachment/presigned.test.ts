@@ -40,7 +40,7 @@ const record = (session: UploadSession, fields: Partial<UploadRecord> = {}): Upl
 
 const issuedAt = (now: number): UploadSession => ({ kind: 'issued', expiresAt: now + UPLOAD_SESSION_TTL_MS });
 
-const setup = (options: { readonly guard?: WriteGuard; readonly signer?: 'none'; readonly clock?: readonly number[] } = {}) => {
+const setup = (options: { readonly guard?: WriteGuard; readonly signer?: 'none'; readonly clock?: readonly number[]; readonly limits?: typeof LIMITS } = {}) => {
   let deferred: readonly Promise<unknown>[] = [];
   let ticks = options.clock ?? [];
   const uploads = {
@@ -68,7 +68,7 @@ const setup = (options: { readonly guard?: WriteGuard; readonly signer?: 'none';
     attachments,
     signer: options.signer === 'none' ? undefined : sign,
     guard: options.guard ?? (() => okAsync(undefined)),
-    limits: LIMITS,
+    limits: options.limits ?? LIMITS,
     newID: () => A1,
     now: () => {
       const [next, ...rest] = ticks;
@@ -126,6 +126,19 @@ describe('issue (upload_attachment with size)', () => {
     const { service, sign } = setup({ clock: [NOW, NOW + 30_000] });
     await service.issue(ALICE, { filename: 'a.bin', bytes: 1 });
     expect(sign.mock.calls[0]?.[0].expiresInSeconds).toBe(870);
+  });
+
+  it('gives a file over 1 GiB a longer session and 64 MiB parts: 20 GiB lasts 10 hours 15 minutes', async () => {
+    const GiB = 1024 * MiB;
+    const { service, uploads, sign } = setup({ limits: { ...LIMITS, maxAttachmentBytes: 20 * GiB } });
+
+    const issued = await service.issue(ALICE, { filename: 'a.bin', bytes: 20 * GiB });
+
+    const expiresAt = NOW + 615 * 60_000;
+    expect(issued._unsafeUnwrap()).toEqual(expect.objectContaining({ partBytes: 64 * MiB, expiresAt }));
+    expect(uploads.insert).toHaveBeenCalledWith(expect.objectContaining({ expiresAt }));
+    expect(sign).toHaveBeenCalledTimes(320);
+    expect(sign.mock.calls[0]?.[0].expiresInSeconds).toBe(615 * 60);
   });
 
   it('fails closed without R2 credentials, before spending the rate limit', async () => {

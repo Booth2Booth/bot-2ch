@@ -1,6 +1,6 @@
-import { COMPLETE_LEASE_MS, UPLOAD_SESSION_TTL_MS } from '@bot-2ch/domain/attachment-upload';
+import { COMPLETE_LEASE_MS, MAX_UPLOAD_SESSION_TTL_MS, uploadSessionTTL } from '@bot-2ch/domain/attachment-upload';
 import { describe, expect, it } from 'vitest';
-import { FILE_SWEEP_GRACE_MS, fromListing, fx, transition } from './file-object';
+import { FILE_SWEEP_GRACE_MS, UPLOAD_DEADLINE_MS, fromListing, fx, transition } from './file-object';
 import type { FileObject, FileObjectEvent } from './file-object';
 
 const staged: FileObject = { kind: 'staged' };
@@ -63,13 +63,33 @@ describe('fromListing (the Cron rebuilds a listed object)', () => {
     expect(fromListing(NOW - 4, false, NOW, 5)).toEqual(staged);
   });
 
-  it('waits an hour by default, well past any upload request', () => {
-    expect(FILE_SWEEP_GRACE_MS).toBe(60 * 60 * 1000);
+  it('waits the longest session, its lease and an hour for the row by default', () => {
+    expect(UPLOAD_DEADLINE_MS).toBe(60 * 60 * 1000);
+    expect(FILE_SWEEP_GRACE_MS).toBe(MAX_UPLOAD_SESSION_TTL_MS + COMPLETE_LEASE_MS + UPLOAD_DEADLINE_MS);
+    expect(FILE_SWEEP_GRACE_MS).toBe(12 * 3_600_000 + 2 * 60_000 + 3_600_000);
   });
 });
 
-describe('FILE_SWEEP_GRACE_MS (specs/file-object.qnt SWEEP_GRACE)', () => {
-  it('outlasts a presigned session and its complete lease, since R2 may date the object from the session start', () => {
-    expect(FILE_SWEEP_GRACE_MS).toBeGreaterThan(UPLOAD_SESSION_TTL_MS + COMPLETE_LEASE_MS);
+describe('FILE_SWEEP_GRACE_MS (specs/file-object.qnt SWEEP_GRACE > SESSION_SPAN + UPLOAD_DEADLINE)', () => {
+  const SESSION_SPAN = uploadSessionTTL(Number.MAX_SAFE_INTEGER) + COMPLETE_LEASE_MS;
+  const UPLOADED_AT = 5_000_000;
+
+  it('never cleans the object of the longest session before the row can be written', () => {
+    // R2 dates the object from the multipart upload's creation; the last claim starts just before the expiry, the
+    // lease runs out SESSION_SPAN after the creation, and the row follows within the upload deadline.
+    const lastRowAt = UPLOADED_AT + SESSION_SPAN + UPLOAD_DEADLINE_MS - 1;
+    expect(fromListing(UPLOADED_AT, false, lastRowAt)).toEqual(staged);
+  });
+
+  it('cleans it from that deadline on', () => {
+    expect(fromListing(UPLOADED_AT, false, UPLOADED_AT + SESSION_SPAN + UPLOAD_DEADLINE_MS)).toEqual(requested);
+  });
+
+  it('keeps an unowned object dated 11 hours back, as when a 12-hour upload has just completed', () => {
+    expect(fromListing(UPLOADED_AT, false, UPLOADED_AT + 11 * 3_600_000)).toEqual(staged);
+  });
+
+  it('is exactly the span plus the deadline: the 1 hour is the upload deadline, not spare margin', () => {
+    expect(FILE_SWEEP_GRACE_MS).toBe(SESSION_SPAN + UPLOAD_DEADLINE_MS);
   });
 });

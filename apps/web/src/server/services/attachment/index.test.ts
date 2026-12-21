@@ -22,7 +22,7 @@ const PNG_HEAD = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
 const LIMITS = { maxImageBytes: 100, maxAttachmentBytes: 200, denylist: ['exe'] };
 const base64Of = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 
-const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
+const setup = (guard: WriteGuard = () => okAsync(undefined), limits: typeof LIMITS = LIMITS) => {
   let deferred: readonly Promise<unknown>[] = [];
   let written: readonly Uint8Array[] = [];
   const attachments = fakeAttachments();
@@ -59,7 +59,7 @@ const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
     files,
     fetch: { resolve: async () => ['93.184.216.34'], request, timeoutMs: 1000 },
     guard,
-    limits: LIMITS,
+    limits,
     newID: () => A1,
     now: () => NOW,
     defer: (promise) => {
@@ -241,6 +241,16 @@ describe('attachment.upload', () => {
     );
     expect(files.putCapped.mock.calls[0]?.slice(2)).toEqual([LIMITS.maxAttachmentBytes, 'application/octet-stream']);
     expect(files.put).not.toHaveBeenCalled();
+  });
+
+  it('caps a url body of unknown length at 1 GiB when the attachment limit is higher', async () => {
+    const GiB = 1024 ** 3;
+    const { service, files, request } = setup(undefined, { ...LIMITS, maxAttachmentBytes: 20 * GiB });
+    request.mockResolvedValue(new Response(PNG_HEAD));
+
+    await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/cat.png' }, filename: 'cat.png' });
+
+    expect(files.putCapped.mock.calls[0]?.slice(2)).toEqual([GiB, 'application/octet-stream']);
   });
 
   it('refuses a url body of unknown length that passed the cap', async () => {

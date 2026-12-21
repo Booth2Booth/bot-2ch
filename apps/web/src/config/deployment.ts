@@ -16,6 +16,10 @@ export type Deployment = {
   readonly rateLimitNamespaces: RateLimitNamespaces;
   /** The account of the R2 S3 endpoint presigned uploads go to; empty turns the presigned path off. */
   readonly r2AccountID: string;
+  /** MAX_ATTACHMENT_BYTES as the Worker var's text: one file's cap (50 MiB unless the deployment raises it). */
+  readonly maxAttachmentBytes: string;
+  /** STORAGE_QUOTA_BYTES as text: what one principal may keep in R2 (50 GiB unless the deployment changes it). */
+  readonly storageQuotaBytes: string;
 };
 
 export type Environment = 'development' | 'production';
@@ -39,6 +43,11 @@ const toDomains = (raw: string): readonly string[] =>
 /** BOT2CH_R2_ACCOUNT_ID, else the account the deploy itself targets. */
 const r2AccountOf = (env: DeploymentEnv): string => valueOf(env, 'BOT2CH_R2_ACCOUNT_ID') ?? valueOf(env, 'CLOUDFLARE_ACCOUNT_ID') ?? '';
 
+const limitsOf = (env: DeploymentEnv): Pick<Deployment, 'maxAttachmentBytes' | 'storageQuotaBytes'> => ({
+  maxAttachmentBytes: valueOf(env, 'BOT2CH_MAX_ATTACHMENT_BYTES') ?? '52428800',
+  storageQuotaBytes: valueOf(env, 'BOT2CH_STORAGE_QUOTA_BYTES') ?? '53687091200',
+});
+
 export const readDeployment = (env: DeploymentEnv): Deployment => ({
   d1: { name: D1_NAME, id: valueOf(env, 'BOT2CH_D1_ID') ?? LOCAL_D1_ID },
   filesBucket: valueOf(env, 'BOT2CH_FILES_BUCKET') ?? 'bot-2ch-files',
@@ -51,6 +60,7 @@ export const readDeployment = (env: DeploymentEnv): Deployment => ({
     search: valueOf(env, 'BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE') ?? '1003',
   },
   r2AccountID: r2AccountOf(env),
+  ...limitsOf(env),
 });
 
 // Only an explicit development mode (Vite's default for `vite dev`) bypasses Access; every other mode fails closed.

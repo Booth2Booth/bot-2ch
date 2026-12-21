@@ -1,6 +1,6 @@
 import { detectKind } from '@bot-2ch/domain/attachment-kind';
 import type { KindLimits } from '@bot-2ch/domain/attachment-kind';
-import { UPLOAD_SESSION_TTL_MS, finishDeadlinePassed, fx, rejectionError, settledAnswer, transition } from '@bot-2ch/domain/attachment-upload';
+import { finishDeadlinePassed, fx, rejectionError, settledAnswer, transition, uploadSessionTTL } from '@bot-2ch/domain/attachment-upload';
 import type { SettledError, UploadEffect, UploadEvent, UploadRejection, UploadSession } from '@bot-2ch/domain/attachment-upload';
 import { AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
 import type { AttachmentDeniedError, AttachmentTooLargeError } from '@bot-2ch/domain/errors';
@@ -250,7 +250,7 @@ const record = (deps: PresignedDeps, signer: PartSigner, principal: Principal, i
   const id = deps.newID() as AttachmentID;
   const key = fileKey(id);
   const now = deps.now();
-  const expiresAt = now + UPLOAD_SESSION_TTL_MS;
+  const expiresAt = now + uploadSessionTTL(input.bytes);
   return deps.objects.create(key).andThen((uploadID) =>
     deps.uploads
       .insert({ id, r2Key: key, uploadID, filename, bytes: input.bytes, alt: input.alt, uploadedBy: principal, createdAt: now, expiresAt })

@@ -1,6 +1,17 @@
 import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
-import { COMPLETE_LEASE_MS, UPLOAD_SESSION_TTL_MS, finishDeadlinePassed, fx, issued, rejectionError, settledAnswer, transition } from './attachment-upload';
+import {
+  COMPLETE_LEASE_MS,
+  MAX_UPLOAD_SESSION_TTL_MS,
+  UPLOAD_SESSION_TTL_MS,
+  finishDeadlinePassed,
+  fx,
+  issued,
+  rejectionError,
+  settledAnswer,
+  transition,
+  uploadSessionTTL,
+} from './attachment-upload';
 import type { UploadEvent, UploadRejection, UploadSession } from './attachment-upload';
 import { AttachmentDeniedError, AttachmentExpiredError, AttachmentTooLargeError, UploadInProgressError } from './errors';
 import type { AttachmentID } from './model';
@@ -135,5 +146,28 @@ describe('settledAnswer (a call that could not claim)', () => {
 
   it('rejectionError names the reason', () => {
     expect(rejectionError({ kind: 'denied', reason: 'size-mismatch' })).toEqual(new AttachmentDeniedError('size-mismatch'));
+  });
+});
+
+describe('uploadSessionTTL (15 minutes + 30 per whole GiB, at most 12 hours)', () => {
+  const GiB = 1024 ** 3;
+  const MINUTE = 60_000;
+
+  it.each([
+    { name: '1 B', bytes: 1, minutes: 15 },
+    { name: '1 GiB - 1', bytes: GiB - 1, minutes: 15 },
+    { name: '1 GiB', bytes: GiB, minutes: 45 },
+    { name: '2 GiB - 1', bytes: 2 * GiB - 1, minutes: 45 },
+    { name: '20 GiB', bytes: 20 * GiB, minutes: 615 },
+    { name: '1 TiB', bytes: 1024 * GiB, minutes: 720 },
+  ])('$name -> $minutes minutes', ({ bytes, minutes }) => {
+    expect(uploadSessionTTL(bytes)).toBe(minutes * MINUTE);
+  });
+
+  it('stops at 12 hours, reached from 23 GiB on', () => {
+    expect(MAX_UPLOAD_SESSION_TTL_MS).toBe(12 * 3_600_000);
+    expect(uploadSessionTTL(23 * GiB)).toBe(705 * MINUTE);
+    expect(uploadSessionTTL(24 * GiB)).toBe(MAX_UPLOAD_SESSION_TTL_MS);
+    expect(uploadSessionTTL(25 * GiB)).toBe(MAX_UPLOAD_SESSION_TTL_MS);
   });
 });

@@ -1,14 +1,19 @@
 import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import { AttachmentTooLargeError } from './errors';
-import { MAX_UPLOAD_PARTS, MIN_PART_BYTES, PART_BYTES, checkPartNumbers, partLength, planParts } from './part-plan';
+import { LARGE_PART_BYTES, MAX_UPLOAD_PARTS, MIN_PART_BYTES, PART_BYTES, checkPartNumbers, partLength, planParts } from './part-plan';
 import { ValidationError } from './errors';
 
 const MiB = 1024 * 1024;
+const GiB = 1024 * MiB;
 
 describe('part plan constants (R2 multipart limits)', () => {
   it('keeps every part but the last at or over R2 minimum', () => {
     expect([MIN_PART_BYTES, PART_BYTES, MAX_UPLOAD_PARTS]).toEqual([5 * MiB, 8 * MiB, 10_000]);
+  });
+
+  it('cuts a file over 1 GiB into 64 MiB parts', () => {
+    expect(LARGE_PART_BYTES).toBe(64 * MiB);
   });
 });
 
@@ -18,8 +23,11 @@ describe('planParts', () => {
     { bytes: 8 * MiB, expected: { partBytes: 8 * MiB, partCount: 1 } },
     { bytes: 8 * MiB + 1, expected: { partBytes: 8 * MiB, partCount: 2 } },
     { bytes: 50 * MiB, expected: { partBytes: 8 * MiB, partCount: 7 } },
-    { bytes: 80_000 * MiB, expected: { partBytes: 8 * MiB, partCount: 10_000 } },
-    { bytes: 80_000 * MiB + 1, expected: { partBytes: 9 * MiB, partCount: 8889 } },
+    { bytes: GiB, expected: { partBytes: 8 * MiB, partCount: 128 } },
+    { bytes: GiB + 1, expected: { partBytes: 64 * MiB, partCount: 17 } },
+    { bytes: 20 * GiB, expected: { partBytes: 64 * MiB, partCount: 320 } },
+    { bytes: 640_000 * MiB, expected: { partBytes: 64 * MiB, partCount: 10_000 } },
+    { bytes: 640_000 * MiB + 1, expected: { partBytes: 65 * MiB, partCount: 9847 } },
   ])('$bytes bytes', ({ bytes, expected }) => {
     expect(planParts(bytes, Number.MAX_SAFE_INTEGER)).toEqual(ok(expected));
   });

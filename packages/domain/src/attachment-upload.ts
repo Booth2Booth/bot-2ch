@@ -9,6 +9,14 @@ import type { AttachmentDenialReason, AttachmentID, EpochMillis } from './model'
 
 /** A session must be completed within this time of upload_attachment({ size }); its part URLs expire with it. */
 export const UPLOAD_SESSION_TTL_MS = 15 * 60 * 1000;
+/** The longest session, reached from 24 GiB on. */
+export const MAX_UPLOAD_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+
+const GiB = 1024 ** 3;
+
+/** 15 minutes, plus 30 for each whole GiB (a 0.5 MB/s floor), up to 12 hours: 20 GiB lasts 10 hours 15 minutes. */
+export const uploadSessionTTL = (bytes: number): number => Math.min(MAX_UPLOAD_SESSION_TTL_MS, UPLOAD_SESSION_TTL_MS + Math.floor(bytes / GiB) * 30 * 60 * 1000);
+
 /** How long one complete_attachment_upload call owns the session; it gives up R2 work past this. */
 export const COMPLETE_LEASE_MS = 2 * 60 * 1000;
 
