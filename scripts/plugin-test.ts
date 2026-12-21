@@ -14,7 +14,9 @@ const staged = join(staging, basename(pluginDir));
 
 try {
   cpSync(pluginDir, staged, { recursive: true, filter: (source) => !isVitestFile(source) });
-  const run = spawnSync('claude', ['plugin', 'test', staged], { stdio: 'inherit' });
+  // On Windows claude may be a .cmd shim, which only a shell starts.
+  const run = spawnSync('claude', ['plugin', 'test', staged], { stdio: 'inherit', shell: process.platform === 'win32' });
+  if (run.error !== undefined) console.error(`claude plugin test did not start: ${run.error.message}`);
   process.exitCode = run.status ?? 1;
 } finally {
   rmSync(staging, { recursive: true, force: true });
