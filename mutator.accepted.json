@@ -83,6 +83,10 @@
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of RESOURCE_UUID / CUSTOM_DOMAIN is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/deployment-values.ts:55:52 '' -> 'Stryker was here!'"
   },
+  "14m6hxfz1s2": {
+    "reason": "equivalent: the replacement holds no separator, so it only lengthens the last segment, which dirName cuts off at the last separator anyway ('/a/b/' and '/a/bStryker was here!' both give '/a'; a bare name stays '.'); it looked killed only while the 5 s gate test was flaky",
+    "where": "plugins/bot-2ch-memory/scripts/path.ts:14:42 '' -> 'Stryker was here!'"
+  },
   "14p9tni8fn5": {
     "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
     "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:186:7 gate === null || turn === null -> false"
