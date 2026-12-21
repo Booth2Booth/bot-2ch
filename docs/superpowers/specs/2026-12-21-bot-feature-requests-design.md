@@ -364,7 +364,7 @@ used(p) = SUM(attachments.bytes      WHERE uploaded_by_principal = p AND object_
 
 - `retain_until INTEGER NULL`: 1 GiB を超える添付だけ、INSERT のときに `created_at + 30 日`
 - `retired_at INTEGER NULL`: 保存期間が切れて退役した時刻
-- index: `attachments_retain_idx (retain_until) WHERE retain_until IS NOT NULL AND retired_at IS NULL`
+- index: `attachments_retain_idx (retain_until) WHERE retain_until IS NOT NULL AND retired_at IS NULL AND deleted_at IS NULL AND swept_at IS NULL`（消した・掃除した大きい行は index から外れ、退役の段が毎回それを読み飛ばさない。migration 0015 が DROP INDEX + CREATE INDEX で作り直す）
 
 **状態機械**（`attachment-lifecycle.ts`・`specs/attachment-lifecycle.qnt`）: 新しい状態 `retired { retiredAt, object: ObjectMark }`、新しい event `retire { now }`。
 

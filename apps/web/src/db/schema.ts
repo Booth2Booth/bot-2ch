@@ -120,9 +120,10 @@ export const attachments = sqliteTable(
     index('attachments_object_idx').on(table.objectDeletedAt, table.sweptAt, table.deletedAt),
     // The storage quota sums a principal's stored bytes from this index alone (covering).
     index('attachments_principal_idx').on(table.uploadedByPrincipal, table.objectDeletedAt, table.bytes),
+    // Only rows the retire stage can still take: a deleted or swept large file leaves it, so no run walks past them.
     index('attachments_retain_idx')
       .on(table.retainUntil)
-      .where(sql`${table.retainUntil} IS NOT NULL AND ${table.retiredAt} IS NULL`),
+      .where(sql`${table.retainUntil} IS NOT NULL AND ${table.retiredAt} IS NULL AND ${table.deletedAt} IS NULL AND ${table.sweptAt} IS NULL`),
     check('attachments_kind', sql`${table.kind} IN ('image', 'file')`),
     check('attachments_image_size', sql`${table.kind} = 'file' OR (${table.width} IS NOT NULL AND ${table.height} IS NOT NULL)`),
   ],

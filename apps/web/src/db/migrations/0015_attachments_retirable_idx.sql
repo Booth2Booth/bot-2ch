@@ -1,0 +1,2 @@
+DROP INDEX `attachments_retain_idx`;--> statement-breakpoint
+CREATE INDEX `attachments_retain_idx` ON `attachments` (`retain_until`) WHERE "attachments"."retain_until" IS NOT NULL AND "attachments"."retired_at" IS NULL AND "attachments"."deleted_at" IS NULL AND "attachments"."swept_at" IS NULL;

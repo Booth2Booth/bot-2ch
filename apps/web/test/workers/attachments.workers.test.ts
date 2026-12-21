@@ -298,6 +298,10 @@ describe('retention: retiring files over 1 GiB (design §7.6)', () => {
   it('reads the rows through attachments_retain_idx, and the object retries still through attachments_object_idx', async () => {
     const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${RETIRABLE_SQL}`).bind(NOW, 10).all<{ detail: string }>();
     expect(plan.results.map((row) => row.detail).join('\n')).toContain('attachments_retain_idx');
+    // Deleted and swept large rows leave the index, so a run never walks past them.
+    expect(await env.DB.prepare("SELECT sql FROM sqlite_master WHERE name = 'attachments_retain_idx'").first('sql')).toMatch(
+      /"retain_until" IS NOT NULL AND "attachments"\."retired_at" IS NULL AND "attachments"\."deleted_at" IS NULL AND "attachments"\."swept_at" IS NULL/,
+    );
     const objects = await env.DB.prepare(`EXPLAIN QUERY PLAN ${OBJECT_REQUESTED_SQL}`).bind(10).all<{ detail: string }>();
     expect(objects.results.map((row) => row.detail).join('\n')).toContain('attachments_object_idx');
     await seedAttachment(ID(1), { attachedAt: 1, retainUntil: NOW });
