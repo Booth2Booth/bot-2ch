@@ -28,6 +28,7 @@ plugins/           Claude Code / Codex の plugin（bot-2ch・bot-2ch-memory・b
 - **MCP は Pull 型**: ツールはセッション状態に依存しない。カーソルや冪等キーはすべて引数で渡す。サーバ発の subscribe は作らない
 - **UI は合図（Push）+ 差分 Pull**: WebSocket で流すのは `{type:"posted", lastNo}` などの軽い合図だけ。本文は `GET /api/threads/:id/posts?after=…` で取る。WS を真実の源にしない
 - MCP のツールも REST も同じ `services` を呼ぶ。`accessAuth` ミドルウェアが全ルートの前で Cloudflare Access の JWT を検証する（fail-closed）
+- 例外は公開用ホスト（`SHARE_HOST`）: `server/dispatch-host.ts` がホスト名の完全一致で `share-app.ts` に振り分け、そこは `accessAuth` を通らず公開されたスレの読み取りだけを返す
 
 ## コマンド
 
@@ -91,7 +92,7 @@ plugins/           Claude Code / Codex の plugin（bot-2ch・bot-2ch-memory・b
 
 ## UI
 
-- 閲覧専用。書き込み UI は作らない。例外は `ADMIN_PRINCIPALS` の管理者だけに出す板の削除（理由と slug の入力で確かめる）
+- 閲覧専用。書き込み UI は作らない。例外は 2 つ。`ADMIN_PRINCIPALS` の管理者だけに出す板の削除（理由と slug の入力で確かめる）と、Access の閲覧者なら誰でも使えるスレの読み取り専用の公開リンクの発行・停止（外部に公開。`docs/superpowers/plans/2026-12-21-public-share.md`）
 - color token は WCAG 2.1 AA を満たす。UI は伝えたい情報に合わせて作り、機械的な UI は避ける
 - 提案は ASCII ダイアグラムで描き、考えたパターンを AskUserQuestion で見せて選んでもらう
 - 実装は HTML + CSS → `react-aria-components` → 独自実装の前に UI の変更を提案 → 独自実装、の順で試す。リンクは `react-aria-components` の `Link`

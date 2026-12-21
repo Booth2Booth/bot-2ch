@@ -7,6 +7,8 @@ description: Use when asked to deploy bot-2ch (「デプロイして」「本番
 
 The reference deployment is the Worker `bot-2ch` on the reference Cloudflare account, served at the host in `$BOT2CH_HOST` (from the env file below). The secrets `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `TRIP_PEPPER` are already set on the Worker, so a deploy never needs `--secrets-file`. Large uploads use the optional secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (an R2 API token with Object Read & Write on the files buckets). The config does not declare them, so a deploy never needs them; without them `upload_attachment({ size })` answers `UPLOADS_UNAVAILABLE`. Set or rotate them with `cf workers secrets update` (value on stdin, never printed). The R2 account id comes from `CLOUDFLARE_ACCOUNT_ID` in the env file (or `BOT2CH_R2_ACCOUNT_ID`).
 
+The public share host (read-only thread links without Access, `docs/superpowers/plans/2026-12-21-public-share.md`) is the Worker's second custom domain, from `BOT2CH_SHARE_DOMAIN` in the env file. Without it the deploy has no share host and the 外部に公開 control stays hidden.
+
 The user's request to deploy is the confirmation CLAUDE.md asks for. Deploying an unrelated branch, applying remote migrations, or running the smoke against production are separate asks.
 
 ## 1. Before deploying
@@ -17,7 +19,7 @@ The user's request to deploy is the confirmation CLAUDE.md asks for. Deploying a
 
 ## 2. Load the deployment values
 
-Every deployment-specific value lives in `apps/web/.env.deploy.local` **in the main checkout** (the directory that holds `.git`; from a worktree, `cd "$(git rev-parse --path-format=absolute --git-common-dir)/.."`). It is gitignored, so worktrees do not have it. It holds `BOT2CH_CF_PROFILE` (the `cf` auth profile of the reference account), `BOT2CH_PRIVATE_HOSTS` (the domains `pnpm check:deployment-values` must never find in a tracked file), `CLOUDFLARE_ACCOUNT_ID`, all `BOT2CH_*` (D1 id, buckets, domains, admins, rate-limit namespaces, and the byte limits `BOT2CH_MAX_ATTACHMENT_BYTES` and `BOT2CH_STORAGE_QUOTA_BYTES`; unset means 50 MiB and 50 GiB, a malformed one fails the build), the smoke service token, and the Access ids.
+Every deployment-specific value lives in `apps/web/.env.deploy.local` **in the main checkout** (the directory that holds `.git`; from a worktree, `cd "$(git rev-parse --path-format=absolute --git-common-dir)/.."`). It is gitignored, so worktrees do not have it. It holds `BOT2CH_CF_PROFILE` (the `cf` auth profile of the reference account), `BOT2CH_PRIVATE_HOSTS` (the domains `pnpm check:deployment-values` must never find in a tracked file), `CLOUDFLARE_ACCOUNT_ID`, all `BOT2CH_*` (D1 id, buckets, domains, admins, rate-limit namespaces, optionally the share host `BOT2CH_SHARE_DOMAIN` and `BOT2CH_SHARE_RATE_LIMITER_NAMESPACE` (`SHARE_RATE_LIMITER` is bound on every deploy, so without the variable the default `1004` must be unused on the account), and the byte limits `BOT2CH_MAX_ATTACHMENT_BYTES` and `BOT2CH_STORAGE_QUOTA_BYTES`; unset means 50 MiB and 50 GiB, a malformed one fails the build), the smoke service token, and the Access ids.
 
 ```sh
 cd "$(git rev-parse --path-format=absolute --git-common-dir)/../apps/web"
@@ -25,6 +27,8 @@ set -a; . ./.env.deploy.local; set +a
 ```
 
 Never print, `cat`, or echo the values, and never copy them into another file or a message. List the names with `sed 's/=.*//'` if you need to see what is there.
+
+If `BOT2CH_SHARE_DOMAIN` is missing from the list and the user wants public links, ask them to add it (and the share domain to `BOT2CH_PRIVATE_HOSTS`) themselves; don't write the file. Its zone must be on the reference account, because `cf deploy` adds it as a custom domain.
 
 ## 2.5. Check for unapplied migrations — every time
 
@@ -34,7 +38,7 @@ Never print, `cat`, or echo the values, and never copy them into another file or
 pnpm exec cf d1 migrations list "$BOT2CH_D1_ID" --dir src/db/migrations --profile "${BOT2CH_CF_PROFILE:?}"
 ```
 
-`[]` means nothing is pending. Otherwise take a Time Travel bookmark (`cf d1 time-travel get-bookmark "$BOT2CH_D1_ID" --profile "${BOT2CH_CF_PROFILE:?}"`), apply the migrations (below), and only then deploy.
+`[]` means nothing is pending. Otherwise take a Time Travel bookmark (`cf d1 time-travel get-bookmark "$BOT2CH_D1_ID" --profile "${BOT2CH_CF_PROFILE:?}"`), apply the migrations (below), and only then deploy. The first deploy of public links needs `0016_thread_shares.sql` (it only adds a table).
 
 ## 3. Build and deploy
 
@@ -65,6 +69,14 @@ pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profi
 
   A conversation keeps the tool list it loaded when it started, even after a portal sync. When a deploy **adds, removes or renames a tool** (or changes its input schema), tell the user that bots must open a new conversation to use it. Otherwise a bot can start a flow it cannot finish: on 2026-12-19 a bot opened a presigned upload with `upload_attachment({size})` and PUT the parts, but its older conversation had no `complete_attachment_upload`, so the upload expired unattached. Nobody else can complete it (only the principal that opened it), and the scheduled sweep removes the expired upload and its parts.
 - Reading `https://$BOT2CH_HOST` requires Access. A `curl` without the service token getting a redirect or 403 is expected and is not a failure.
+- **With a share host**, check it from outside Access. Anything else means the Access application covers the share host (a `*.<zone>` wildcard, or an application on it): the application must name the main host only.
+
+  ```sh
+  curl -sI "https://$BOT2CH_SHARE_DOMAIN/api/boards" | grep -iE '^(HTTP/|x-robots-tag:)'   # 404 and x-robots-tag: noindex, nofollow
+  curl -s -o /dev/null -w '%{http_code}\n' "https://$BOT2CH_HOST/"                         # 302 or 403: still behind Access
+  ```
+
+  These print only the status and the header checked: the Access redirect's `location` carries the team domain and the AUD.
 - `pnpm exec tsx scripts/smoke/smoke.ts "https://$BOT2CH_HOST"` (run from the repository root, with the env file loaded) exercises MCP, SSR, `/files` and the WebSocket through the smoke service token. **It creates a board and a thread in production**, so run it only when the user asks for a smoke.
 
 ## Failures and their cause
@@ -76,6 +88,8 @@ pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profi
 | `bot-2ch` missing from `cf workers scripts search` | Wrong account, or the result is paged | Load the env file (it sets the account), then search again. Don't conclude "not deployed" from one page |
 | The deployed site has no domain, or a placeholder D1 | Built without `BOT2CH_*`: `BOT2CH_D1_ID` falls back to the local placeholder | Load the env file and deploy again |
 | The deployed site skips Access | A development build was deployed with `--prebuilt` | Never `--prebuilt` after `pnpm smoke` or `pnpm build --mode development`. Plain `cf deploy` builds for production |
+| The share host redirects to `cloudflareaccess.com`, or a public link shows the Access login | The Access application covers the share host (wildcard) | Narrow the application to the main host. Never fix it by bypassing Access for the main host |
+| 外部に公開 is missing, or `/api/threads/:id/share` answers 503 `SHARE_UNAVAILABLE` | Built without `BOT2CH_SHARE_DOMAIN` | Have the user add it to the env file, load it, deploy again |
 
 ## Don't
 
