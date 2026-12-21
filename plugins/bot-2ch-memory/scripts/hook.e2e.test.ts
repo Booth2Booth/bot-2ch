@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { nodeFS } from './platform-node.ts';
-import { baseEnv, commitIn, gitIn, makeRepo, REPO_KEY, runHook, tempDir } from './hook.fixture.ts';
+import { baseEnv, commitIn, exitProbe, gitIn, makeRepo, REPO_KEY, runHook, tempDir } from './hook.fixture.ts';
 import { authFileOf, savePortalAuth } from './oauth-store.ts';
+import { SESSION_START_STOP_MS } from './recall-budget.ts';
 import { loginNotice } from './recall.ts';
 import { SECRET_NOTICE } from './session-start.ts';
 
@@ -168,6 +169,17 @@ const tripSaved = (): boolean => {
 const noFlushInFlight = (): boolean => !readdirSync(join(dirs.data, 'spool')).some((name) => name.startsWith('flushing-'));
 
 describe('the hook end to end against a fake board', () => {
+  // Windows aborts a process.exit made while fetch's handles are closing (0xC0000409), so the run lets the loop drain.
+  it('ends a SessionStart that asked the board by letting the event loop drain, not with process.exit, and promptly', async () => {
+    const probe = exitProbe(dirs.home);
+    const started = Date.now();
+    const run = await runHook(event({ hook_event_name: 'SessionStart', source: 'startup' }), { ...env(), ...probe.env });
+    expect(run.code).toBe(0);
+    expect(board.fake.calls.length).toBeGreaterThan(0);
+    expect(probe.exits()).toBe(0);
+    expect(Date.now() - started).toBeLessThan(SESSION_START_STOP_MS);
+  });
+
   it('posts one digest of the turn and reads it back at the next SessionStart', async () => {
     const prompt = 'hook の配線を確かめる依頼';
     expect(await runHook(event({ hook_event_name: 'UserPromptSubmit', prompt }), env())).toEqual({ code: 0, stdout: '' });

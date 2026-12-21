@@ -8,13 +8,16 @@ import { fromThrowable } from './result.ts';
 const HARD_STOP_MS = 5000;
 const STDIN_CAP_BYTES = 1024 * 1024;
 
-const exit = (): never => process.exit(0);
+const ignore = (): void => undefined;
 
-// Fail-open: nothing this hook meets may fail or hold up the session, so every way out is exit 0.
-process.on('uncaughtException', exit);
-process.on('unhandledRejection', exit);
-process.stdout.on('error', exit);
-setTimeout(exit, HARD_STOP_MS);
+// Fail-open: nothing this hook meets may fail or hold up the session, so every way out is exit 0. A run ends by
+// letting the event loop drain (Node on Windows can abort on a process.exit while handles close); the unref'd hard
+// stop forces the exit only when something still holds the loop open.
+process.exitCode = 0;
+process.on('uncaughtException', ignore);
+process.on('unhandledRejection', ignore);
+process.stdout.on('error', ignore);
+setTimeout(() => process.exit(0), HARD_STOP_MS).unref();
 
 const readStdin = async (): Promise<string> => {
   const chunks: Buffer[] = [];
@@ -45,10 +48,9 @@ const readPackageJSON = (root: string): unknown => {
 
 const main = async (): Promise<void> => {
   const root = cwdOf(await readStdin());
-  if (!isBot2chCheckout(readPackageJSON(root), existsSync(join(root, 'apps', 'web', 'cloudflare.config.ts')))) return exit();
+  if (!isBot2chCheckout(readPackageJSON(root), existsSync(join(root, 'apps', 'web', 'cloudflare.config.ts')))) return;
   const report = assessPreflight(gatherFacts(root, process.env, process.version, createProbe(process.env)));
-  if (report === null) return exit();
-  process.stdout.write(`${report}\n`, exit);
+  if (report !== null) process.stdout.write(`${report}\n`);
 };
 
 await main();

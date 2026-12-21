@@ -30,19 +30,23 @@ const LOGIN_SCRIPT = fileURLToPath(new URL('./login.ts', import.meta.url));
 const NOTHING: Output = { text: '', cursor: null };
 const io = { run: createNodeProcess().run, fs: nodeFS, now: Date.now };
 
-const exit = (): never => process.exit(0);
+// A run ends by letting the event loop drain: on Windows a process.exit made while fetch's handles are still closing
+// aborts Node (0xC0000409). The unref'd hard stop forces the exit only when something still holds the loop open.
+const forceExit = (): never => process.exit(0);
+const ignore = (): void => undefined;
 
 // Fail-open: nothing this hook meets may fail or hold up the agent, so every way out is exit 0.
-process.on('uncaughtException', exit);
-process.on('unhandledRejection', exit);
-process.stdout.on('error', exit);
+process.exitCode = 0;
+process.on('uncaughtException', ignore);
+process.on('unhandledRejection', ignore);
+process.stdout.on('error', ignore);
 const startedAt = Date.now();
-let hardStop = setTimeout(exit, HARD_STOP_MS);
+let hardStop = setTimeout(forceExit, HARD_STOP_MS).unref();
 
 // SessionStart has a 10 s hook timeout and the recall needs the room; every other event stays at 4 s.
 const extendForSessionStart = (): void => {
   clearTimeout(hardStop);
-  hardStop = setTimeout(exit, SESSION_START_STOP_MS - (Date.now() - startedAt));
+  hardStop = setTimeout(forceExit, SESSION_START_STOP_MS - (Date.now() - startedAt)).unref();
 };
 
 type Read = { readonly chunks: readonly Buffer[]; readonly size: number };
@@ -139,27 +143,26 @@ const handle = async (input: HookInput): Promise<Output> => {
   return NOTHING;
 };
 
-const saveCursor = async (cursor: Cursor | null): Promise<void> => {
-  if (cursor !== null) await saveSince(nodeFS, cursor.dataDir, cursor.trip, cursor.since);
-  exit();
-};
-
-const emit = (output: Output): void => {
-  if (output.text === '') exit();
-  clearTimeout(hardStop);
-  process.stdout.write(`${output.text}\n`, () => {
-    void saveCursor(output.cursor);
+const written = async (text: string): Promise<void> =>
+  new Promise((resolve) => {
+    process.stdout.write(text, () => resolve());
   });
+
+const emit = async (output: Output): Promise<void> => {
+  if (output.text === '') return;
+  clearTimeout(hardStop);
+  await written(`${output.text}\n`);
+  if (output.cursor !== null) await saveSince(nodeFS, output.cursor.dataDir, output.cursor.trip, output.cursor.since);
 };
 
 const main = async (): Promise<void> => {
   // Codex only: Claude Code records through the mod (hooks/mod.ts), and this would record its turns twice.
-  if (process.env['BOT2CH_MEMORY_DISABLED'] === '1' || detectAgent(process.env) !== 'codex') exit();
+  if (process.env['BOT2CH_MEMORY_DISABLED'] === '1' || detectAgent(process.env) !== 'codex') return;
   const raw = await readStdin();
   const input = raw === null ? null : parseHookInput(raw);
-  if (input === null) return exit();
+  if (input === null) return;
   if (input.hook_event_name === 'SessionStart') extendForSessionStart();
-  emit(await handle(input));
+  await emit(await handle(input));
 };
 
 await main();

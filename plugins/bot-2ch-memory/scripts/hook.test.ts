@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { baseEnv, makeRepo, REPO_KEY, runHook, tempDir } from './hook.fixture.ts';
+import { baseEnv, exitProbe, makeRepo, REPO_KEY, runHook, tempDir } from './hook.fixture.ts';
 import { notRecordedNotice } from './recall.ts';
 
 // Nothing listens here: a hook that reached the network would fail, not hang.
@@ -38,6 +38,18 @@ describe('hook.ts fails open on whatever stdin brings', () => {
 });
 
 describe('hook.ts stops on its own', () => {
+  // Windows aborts a process.exit made while fetch's handles are closing (0xC0000409), so a run lets the loop drain.
+  it.each([
+    ['prints', () => sessionStart(), `${notRecordedNotice(REPO_KEY)}\n`],
+    ['prints nothing', () => JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's1', cwd: dirs.repo, prompt: 'hello' }), ''],
+    ['is disabled', () => sessionStart(), ''],
+  ])('ends a run that %s without process.exit', async (label, input, stdout) => {
+    const probe = exitProbe(dirs.home);
+    const disabled: Readonly<Record<string, string>> = label === 'is disabled' ? { BOT2CH_MEMORY_DISABLED: '1' } : {};
+    expect(await runHook(input(), { ...env(disabled), ...probe.env })).toEqual({ code: 0, stdout });
+    expect(probe.exits()).toBe(0);
+  });
+
   it('exits 0 within the 4 s bound when stdin never closes', async () => {
     // Node's own start-up is measured on an input that ends at once, so the bound holds on a loaded machine (issue #23).
     const startedEmpty = Date.now();

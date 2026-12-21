@@ -1,8 +1,8 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const HOOK_PATH = fileURLToPath(new URL('./hook.ts', import.meta.url));
 
@@ -33,6 +33,20 @@ export const runHook = (stdin: string | Buffer | null, env: Env): Promise<HookRu
   });
 
 // native: on Windows tmpdir() may be an 8.3 short name (NAPOCH~1), while git answers the long one.
+/**
+ * NODE_OPTIONS that make a Node child log each process.exit it makes. On Windows, a process.exit while fetch's handles
+ * are still closing aborts Node (libuv async.c assertion, 0xC0000409), so a run must end by letting the loop drain.
+ */
+export const exitProbe = (dir: string): { readonly env: Env; readonly exits: () => number } => {
+  const log = join(dir, 'exits.log');
+  const probe = join(dir, 'exit-probe.mjs');
+  writeFileSync(
+    probe,
+    `import { appendFileSync } from 'node:fs';\nconst exit = process.exit.bind(process);\nprocess.exit = (code) => { appendFileSync(${JSON.stringify(log)}, 'exit\\n'); return exit(code); };\n`,
+  );
+  return { env: { NODE_OPTIONS: `--import "${pathToFileURL(probe).href}"` }, exits: () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').length - 1 : 0) };
+};
+
 export const tempDir = (prefix: string): string => mkdtempSync(join(realpathSync.native(tmpdir()), prefix));
 
 const git = (cwd: string, args: readonly string[]): void => {
