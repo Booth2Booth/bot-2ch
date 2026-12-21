@@ -30,7 +30,7 @@ const setup = () => {
   return { deps, service: createModerationService(deps), settle: async () => Promise.allSettled(deferred) };
 };
 
-const attached: AttachmentRecord = { ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: 1 } };
+const attached: AttachmentRecord = { ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: 1, retainUntil: null } };
 
 describe('admin guard', () => {
   it.each([

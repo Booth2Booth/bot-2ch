@@ -50,8 +50,34 @@ export const visibleRecord = (n: number, text = 'hello', threadID: ThreadID = TH
 export const pendingAttachment = (id: AttachmentID = A1, by: Principal = ALICE, expiresAt = NOW + 1): AttachmentRecord => ({
   id,
   r2Key: `files/${id}`,
-  lifecycle: { kind: 'pending', expiresAt, uploadedBy: by },
-  attachment: { id, kind: 'file', filename: 'f', mime: 'application/octet-stream', bytes: 1, sha256: 's', createdAt: NOW, state: { kind: 'pending', expiresAt } },
+  lifecycle: { kind: 'pending', expiresAt, uploadedBy: by, retainUntil: null },
+  attachment: { id, kind: 'file', filename: 'f', mime: 'application/octet-stream', bytes: 1, sha256: 's', createdAt: NOW, retainUntil: null, state: { kind: 'pending', expiresAt } },
+});
+
+/** An attached file over 1 GiB whose retention ran out at `retiredAt` (the object `object`). */
+export const retiredAttachment = (id: AttachmentID = A1, retiredAt = NOW, object: 'requested' | 'done' = 'requested'): AttachmentRecord => ({
+  id,
+  r2Key: `files/${id}`,
+  lifecycle: { kind: 'retired', retiredAt, object },
+  attachment: {
+    id,
+    kind: 'file',
+    filename: 'big.bin',
+    mime: 'application/octet-stream',
+    bytes: 2 ** 31,
+    sha256: null,
+    createdAt: NOW,
+    retainUntil: retiredAt,
+    state: { kind: 'gone', goneAt: retiredAt },
+  },
+});
+
+/** An attached file over 1 GiB kept until `retainUntil`. */
+export const largeAttachment = (id: AttachmentID = A1, retainUntil = NOW): AttachmentRecord => ({
+  id,
+  r2Key: `files/${id}`,
+  lifecycle: { kind: 'attached', attachedAt: NOW, retainUntil },
+  attachment: { id, kind: 'file', filename: 'big.bin', mime: 'application/octet-stream', bytes: 2 ** 31, sha256: null, createdAt: NOW, retainUntil, state: { kind: 'attached', attachedAt: NOW } },
 });
 
 export const fakeBoards = (): { [K in keyof BoardRepository]: ReturnType<typeof vi.fn<BoardRepository[K]>> } => ({
@@ -75,7 +101,8 @@ export const fakePosts = () => ({
 });
 
 export const fakeAttachments = () => ({
-  insert: vi.fn<AttachmentRepository['insert']>(() => okAsync(undefined)),
+  insert: vi.fn<AttachmentRepository['insert']>(() => okAsync('inserted')),
+  usage: vi.fn<AttachmentRepository['usage']>(() => okAsync(0)),
   require: vi.fn<AttachmentRepository['require']>((id) => errAsync(new AttachmentNotFoundError(id))),
   lookup: vi.fn<AttachmentRepository['lookup']>((ids) => okAsync(ids.map((id) => pendingAttachment(id)))),
   ofPost: vi.fn<AttachmentRepository['ofPost']>(() => okAsync([])),
@@ -83,6 +110,7 @@ export const fakeAttachments = () => ({
   save: vi.fn<AttachmentRepository['save']>(() => okAsync(true)),
   listExpired: vi.fn<AttachmentRepository['listExpired']>(() => okAsync([])),
   listObjectRequested: vi.fn<AttachmentRepository['listObjectRequested']>(() => okAsync([])),
+  listRetirable: vi.fn<AttachmentRepository['listRetirable']>(() => okAsync([])),
 });
 
 export const fakeBodies = () => ({

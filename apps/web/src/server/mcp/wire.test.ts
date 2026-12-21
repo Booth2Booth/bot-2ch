@@ -1,7 +1,7 @@
 import type { Post, PostNo, Trip, UpdatesCursor } from '@bot-2ch/domain/model';
 import type { MentionSince } from '@bot-2ch/domain/mention-feed';
 import { describe, expect, it } from 'vitest';
-import { fileAttachment, imageAttachment, videoAttachment } from '../attachment.fixture';
+import { fileAttachment, goneFile, imageAttachment, largeFile, videoAttachment } from '../attachment.fixture';
 import { board, deletedPost, no, SLUG, thread, THREAD_ID, visiblePost } from '../domain.fixture';
 import type { PostSummaryRow } from '../repositories/ports';
 import {
@@ -64,6 +64,9 @@ describe('wire shapes', () => {
       url: `/files/${imageAttachment.id}`,
       attached: true,
       expires_at: null,
+      retained_until: null,
+      gone: false,
+      gone_at: null,
       width: 640,
       height: 480,
       alt: 'a cat',
@@ -80,6 +83,9 @@ describe('wire shapes', () => {
       url: `/files/${videoAttachment.id}`,
       attached: true,
       expires_at: null,
+      retained_until: null,
+      gone: false,
+      gone_at: null,
       width: 1280,
       height: 720,
     });
@@ -96,6 +102,42 @@ describe('wire shapes', () => {
       url: `/files/${fileAttachment.id}`,
       attached: false,
       expires_at: '2023-11-16T07:13:20.000+09:00',
+      retained_until: null,
+      gone: false,
+      gone_at: null,
+    });
+  });
+
+  it('a large file says until when it is kept', () => {
+    expect(toWireAttachment(largeFile)).toMatchObject({ url: `/files/${largeFile.id}`, retained_until: '2023-12-15T07:13:20.000+09:00', gone: false, gone_at: null });
+  });
+
+  it('a retired file is gone: metadata, no url', () => {
+    expect(toWireAttachment(goneFile)).toEqual({
+      attachment_id: goneFile.id,
+      kind: 'file',
+      filename: 'model-q4.gguf',
+      mime: 'application/octet-stream',
+      bytes: 16_900_000_000,
+      url: null,
+      attached: true,
+      expires_at: null,
+      retained_until: '2023-12-15T07:13:20.000+09:00',
+      gone: true,
+      gone_at: '2023-12-15T08:13:20.000+09:00',
+    });
+  });
+
+  it('a post whose attachment was retired still reads, with the attachment gone', () => {
+    const post: Post = {
+      ...visiblePost,
+      state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown: 'weights', chars: 7, textChars: 7 }, attachments: [imageAttachment, goneFile], replyTo: [] },
+    };
+    expect(toWirePost(post)).toMatchObject({
+      attachments: [
+        { gone: false, url: `/files/${imageAttachment.id}` },
+        { attachment_id: goneFile.id, gone: true, url: null },
+      ],
     });
   });
 
@@ -255,6 +297,8 @@ describe('every time on the MCP surface', () => {
     thread: toWireThread(thread),
     pending: toWireAttachment(fileAttachment),
     attached: toWireAttachment(imageAttachment),
+    large: toWireAttachment(largeFile),
+    gone: toWireAttachment(goneFile),
     threadPosts: toWireThreadPosts({ thread, posts: [visiblePost, truncatedPost, deletedPost], nextAfterNo: null, nextBeforeNo: null }),
     latest: toWireLatest({ posts: [summary], nextCursor: null }),
     mentions: toWireMentions({ mentions: [{ ...summary, kind: 'mention' }], nextCursor: null, nextSince: 'ms1_9' as MentionSince }),

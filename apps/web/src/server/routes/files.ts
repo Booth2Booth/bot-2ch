@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { fileHeaders, partialHeaders, unsatisfiableHeaders } from '../files/headers';
+import { fileHeaders, goneHeaders, partialHeaders, unsatisfiableHeaders } from '../files/headers';
 import { errorBody, errorHeaders } from '../http-error';
+import { AttachmentGoneError } from '@bot-2ch/domain/errors';
 import { attachmentIDSchema } from '@bot-2ch/domain/schemas';
 import type { AttachmentContent, HonoEnv, RangeRequest } from '../services/types';
 import { validate } from './validate';
@@ -27,7 +28,8 @@ const toResponse = (content: AttachmentContent): Response => {
 };
 
 export const fileRoutes = new Hono<HonoEnv>().get('/:id', validate('param', z.object({ id: attachmentIDSchema })), async (c) =>
-  c.var.services.attachment
-    .open(c.req.valid('param').id, rangeRequest(c.req.header('range'), c.req.header('if-range')))
-    .match(toResponse, (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error))),
+  c.var.services.attachment.open(c.req.valid('param').id, rangeRequest(c.req.header('range'), c.req.header('if-range'))).match(toResponse, (error) =>
+    // A retired file (its retention ran out) is gone for good: 410 with no body.
+    error instanceof AttachmentGoneError ? c.body(null, 410, goneHeaders()) : c.json(errorBody(error), error.statusCode, errorHeaders(error)),
+  ),
 );

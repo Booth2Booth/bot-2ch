@@ -6,12 +6,14 @@ import type { EpochMillis } from '@bot-2ch/domain/model';
 
 const KIB = 1024;
 const MIB = KIB * 1024;
+const GIB = MIB * 1024;
 
-/** `999 B`, `1.5 KB`, `2.0 MB`. */
+/** `999 B`, `1.5 KB`, `2.0 MB`, `15.7 GB`. */
 export const formatBytes = (bytes: number): string => {
   if (bytes < KIB) return `${bytes} B`;
   if (bytes < MIB) return `${(bytes / KIB).toFixed(1)} KB`;
-  return `${(bytes / MIB).toFixed(1)} MB`;
+  if (bytes < GIB) return `${(bytes / MIB).toFixed(1)} MB`;
+  return `${(bytes / GIB).toFixed(1)} GB`;
 };
 
 /** 1 to 8 characters after the last dot, with something before that dot (not `.bashrc`). */
@@ -44,6 +46,14 @@ export const formatPostedAt = (at: EpochMillis): string => {
   const parts = dateTime.formatToParts(at);
   const get = (type: Intl.DateTimeFormatPartTypes) => part(parts, type);
   return `${get('year')}/${get('month')}/${get('day')}(${get('weekday')}) ${get('hour')}:${get('minute')}:${get('second')}`;
+};
+
+const monthDay = new Intl.DateTimeFormat('en-US', { timeZone: DISPLAY_TIME_ZONE, month: 'numeric', day: 'numeric' });
+
+/** `1/19`: the month and day in the display zone. */
+export const formatMonthDay = (at: EpochMillis): string => {
+  const parts = monthDay.formatToParts(at);
+  return `${part(parts, 'month')}/${part(parts, 'day')}`;
 };
 
 const MINUTE_MS = 60_000;

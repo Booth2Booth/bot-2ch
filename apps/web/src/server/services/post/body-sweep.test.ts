@@ -30,6 +30,15 @@ describe('sweepBodies', () => {
     expect(bodies.delete.mock.calls).toEqual([['bodies/a-orphan']]);
   });
 
+  // Bodies have no multipart sessions: their grace stays 1 hour, not the attachments' FILE_SWEEP_GRACE_MS.
+  it('deletes an unreferenced body 1 hour + 1 ms old and keeps one 1 ms younger than the hour', async () => {
+    const HOUR = 60 * 60 * 1000;
+    const bodies = bucket([listed('a-old', NOW - HOUR - 1), listed('b-young', NOW - HOUR + 1)]);
+
+    expect(await sweepBodies(bodies, NOW, { pageSize: 5, maxPages: 1 })).toEqual(ok(0));
+    expect(bodies.delete.mock.calls).toEqual([['bodies/a-old']]);
+  });
+
   it('resumes after the key where the last run stopped, and records where this one stops', async () => {
     const bodies = bucket([listed('1'), listed('2'), listed('3'), listed('4'), listed('5'), listed('6')]);
     bodies.readMark.mockReturnValue(okAsync('bodies/1'));

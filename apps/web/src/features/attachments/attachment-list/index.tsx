@@ -1,9 +1,10 @@
-import type { Attachment, FileAttachment, ImageAttachment, VideoAttachment } from '@bot-2ch/domain/model';
+import { LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domain/limits';
+import type { Attachment, EpochMillis, FileAttachment, ImageAttachment, VideoAttachment } from '@bot-2ch/domain/model';
 import { ImageGalleryProvider, ImageGalleryTrigger } from '@bot-2ch/ui/image-gallery';
 import type { GalleryImage } from '@bot-2ch/ui/image-gallery';
 import { memo, useMemo } from 'react';
 import { Link } from 'react-aria-components';
-import { fileKindLabel, formatBytes } from '../../format';
+import { fileKindLabel, formatBytes, formatMonthDay, isoOf } from '../../format';
 import * as styles from './styles.css';
 
 const fileURL = (attachment: Attachment): string => `/files/${attachment.id}`;
@@ -20,7 +21,52 @@ const toGalleryImage = (image: ImageAttachment): GalleryImage => ({
   height: image.height,
 });
 
-const isImage = (attachment: Attachment): attachment is ImageAttachment => attachment.kind === 'image';
+const isGone = (attachment: Attachment): boolean => attachment.state.kind === 'gone';
+
+/** A gone image has no preview to open, so it stays out of the gallery. */
+const isLiveImage = (attachment: Attachment): attachment is ImageAttachment => attachment.kind === 'image' && !isGone(attachment);
+
+const RETENTION_DAYS = LARGE_ATTACHMENT_RETENTION_MS / (24 * 60 * 60 * 1000);
+
+const DateText = ({ at }: { readonly at: EpochMillis }) => <time dateTime={isoOf(at)}>{formatMonthDay(at)}</time>;
+
+/** What the chip says about a large attachment's retention: until when it is kept, or when it was deleted. */
+const RetentionNote = ({ attachment }: { readonly attachment: Attachment }) => {
+  if (attachment.state.kind === 'gone') {
+    return (
+      <small className={styles.note} data-gone="">
+        保存期間（{RETENTION_DAYS} 日）を過ぎたため削除されました（
+        <DateText at={attachment.state.goneAt} />）
+      </small>
+    );
+  }
+  if (attachment.retainUntil === null) return null;
+  return (
+    <small className={styles.note}>
+      <DateText at={attachment.retainUntil} /> まで保存
+    </small>
+  );
+};
+
+const ChipLabel = ({ attachment }: { readonly attachment: Attachment }) => (
+  <>
+    <span className={styles.kind}>{fileKindLabel(attachment.filename, attachment.mime)}</span>
+    <span className={styles.name}>{attachment.filename}</span>
+    <span className={styles.size}>{formatBytes(attachment.bytes)}</span>
+  </>
+);
+
+/** A file the Cron deleted after its retention: no link (/files/:id answers 410), faded; also stands in for a gone image or video. */
+const GoneItem = ({ attachment }: { readonly attachment: Attachment }) => (
+  <li className={styles.item}>
+    <div className={styles.retainedRoot} data-gone="">
+      <span className={styles.chipRow}>
+        <ChipLabel attachment={attachment} />
+      </span>
+      <RetentionNote attachment={attachment} />
+    </div>
+  </li>
+);
 
 /** Inline image that opens the post's gallery; width / height reserve its box before it loads (no layout shift). */
 const ImageItem = ({ image }: { readonly image: ImageAttachment }) => (
@@ -60,17 +106,26 @@ const VideoItem = ({ video }: { readonly video: VideoAttachment }) => {
 };
 
 /** Download chip: /files/:id answers files with Content-Disposition: attachment. */
-const FileItem = ({ file }: { readonly file: FileAttachment }) => (
-  <li className={styles.item}>
-    <Link className={styles.chip} href={fileURL(file)} download={file.filename}>
-      <span className={styles.kind}>{fileKindLabel(file.filename, file.mime)}</span>
-      <span className={styles.name}>{file.filename}</span>
-      <span className={styles.size}>{formatBytes(file.bytes)}</span>
-    </Link>
-  </li>
-);
+const FileItem = ({ file }: { readonly file: FileAttachment }) =>
+  file.retainUntil === null ? (
+    <li className={styles.item}>
+      <Link className={styles.chip} href={fileURL(file)} download={file.filename}>
+        <ChipLabel attachment={file} />
+      </Link>
+    </li>
+  ) : (
+    <li className={styles.item}>
+      <div className={styles.retainedRoot}>
+        <Link className={styles.chipRow} href={fileURL(file)} download={file.filename}>
+          <ChipLabel attachment={file} />
+        </Link>
+        <RetentionNote attachment={file} />
+      </div>
+    </li>
+  );
 
 const AttachmentItem = ({ attachment }: { readonly attachment: Attachment }) => {
+  if (isGone(attachment)) return <GoneItem attachment={attachment} />;
   switch (attachment.kind) {
     case 'image':
       return <ImageItem image={attachment} />;
@@ -87,7 +142,7 @@ const AttachmentItem = ({ attachment }: { readonly attachment: Attachment }) => 
 
 /** A post's attachments (design spec §5): images and videos inline, other files as download chips. The post's images form one gallery. */
 export const AttachmentList = memo(({ attachments }: { readonly attachments: readonly Attachment[] }) => {
-  const images = useMemo(() => attachments.filter(isImage).map(toGalleryImage), [attachments]);
+  const images = useMemo(() => attachments.filter(isLiveImage).map(toGalleryImage), [attachments]);
   if (attachments.length === 0) return null;
   return (
     <ImageGalleryProvider images={images}>

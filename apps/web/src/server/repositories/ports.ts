@@ -137,7 +137,7 @@ export type AttachmentRecord = {
   readonly id: AttachmentID;
   readonly r2Key: string;
   readonly lifecycle: AttachmentLifecycle;
-  /** The wire value; `undefined` once swept or deleted. */
+  /** The wire value (its state `gone` once retired); `undefined` once swept or deleted. */
   readonly attachment: Attachment | undefined;
 };
 
@@ -147,8 +147,20 @@ export type NewAttachment = {
   readonly uploadedBy: Principal;
 };
 
+/** STORAGE_QUOTA_BYTES: how many bytes one principal may keep in R2 (design §7.5). */
+export type StorageQuota = { readonly quotaBytes: number };
+
+/** A conditional INSERT: written, or refused because the principal's used bytes plus this one would pass the quota. */
+export type QuotaOutcome = 'inserted' | 'overQuota';
+
 export interface AttachmentRepository {
-  insert(attachment: NewAttachment): Storage<void>;
+  /** Inserts only while used(principal) + bytes <= quota, in one statement (no check-then-insert race). */
+  insert(attachment: NewAttachment, quota: StorageQuota): Storage<QuotaOutcome>;
+  /**
+   * used(principal): the bytes R2 still holds for its attachments plus its open presigned reservations (not verified,
+   * not cleaned); `excludeUpload` leaves that session's own reservation out.
+   */
+  usage(principal: Principal, excludeUpload?: AttachmentID): Storage<number>;
   require(attachmentID: AttachmentID): ResultAsync<AttachmentRecord, AttachmentNotFoundError | StorageUnavailableError>;
   /** The rows of the given ids that exist (missing ids are left out). */
   lookup(ids: readonly AttachmentID[]): Storage<readonly AttachmentRecord[]>;
@@ -160,9 +172,11 @@ export interface AttachmentRepository {
    * it was read in; `false` when another writer moved it first (then the caller must not run fx).
    */
   save(attachmentID: AttachmentID, lifecycle: AttachmentLifecycle, now: EpochMillis): Storage<boolean>;
-  /** Pending uploads past their expiry, and swept / deleted rows whose object is still requested. */
+  /** Pending uploads past their expiry, and swept / deleted / retired rows whose object is still requested. */
   listExpired(now: EpochMillis, limit: number): Storage<readonly AttachmentRecord[]>;
   listObjectRequested(limit: number): Storage<readonly AttachmentRecord[]>;
+  /** Attached, live rows whose retain_until passed and that are not retired yet, oldest retention first. */
+  listRetirable(now: EpochMillis, limit: number): Storage<readonly AttachmentRecord[]>;
 }
 
 // --- moderation ---
@@ -324,7 +338,8 @@ export type UploadRecord = {
 export type NewUpload = Omit<UploadRecord, 'session'> & { readonly createdAt: EpochMillis; readonly expiresAt: EpochMillis };
 
 export interface UploadRepository {
-  insert(upload: NewUpload): Storage<void>;
+  /** Inserts only while used(principal) + the declared bytes <= quota, in one statement (no check-then-insert race). */
+  insert(upload: NewUpload, quota: StorageQuota): Storage<QuotaOutcome>;
   require(attachmentID: AttachmentID): ResultAsync<UploadRecord, AttachmentNotFoundError | StorageUnavailableError>;
   /**
    * Persist `to`, reached from `from` by a transition, only if the row is still in `from` (the claim time included);

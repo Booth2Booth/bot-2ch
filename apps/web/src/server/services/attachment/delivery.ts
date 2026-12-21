@@ -1,11 +1,11 @@
-import { AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableError } from '@bot-2ch/domain/errors';
+import { AttachmentGoneError, AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableError } from '@bot-2ch/domain/errors';
 import type { Attachment, AttachmentID, EpochMillis } from '@bot-2ch/domain/model';
 import { errAsync, okAsync, ResultAsync } from 'neverthrow';
 import type { AttachmentRecord, AttachmentRepository, ClaimResult, FileStore, StoredInfo } from '../../repositories/ports';
 import { FRAME_CLAIM_TTL_MS, frameKeys, fx as sheetFx, markerBlocks, parseReason, transition as sheetTransition } from '@bot-2ch/domain/frame-sheet';
 import type { FrameKeys, FrameSheet, FrameSheetEvent } from '@bot-2ch/domain/frame-sheet';
 import type { FrameMaker } from '../../repositories/media';
-import { FRAME_COUNT } from '../../repositories/media';
+import { FRAME_COUNT, MEDIA_INPUT_LIMIT_BYTES } from '../../repositories/media';
 import { streamOf } from './fetcher';
 import type { ObjectURLSigner } from './presign';
 
@@ -17,13 +17,18 @@ export const INLINE_IMAGE_MAX_BYTES = 3 * 1024 * 1024;
 export const DOWNLOAD_URL_TTL_SECONDS = 15 * 60;
 
 /** A few frames of a video (issue #6): one JPEG sheet the client can look at, or being made after this response. */
-export type FramePreview = { readonly kind: 'none' } | { readonly kind: 'pending' } | { readonly kind: 'frames'; readonly count: number; readonly data: string };
+export type FramePreview =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'pending' }
+  | { readonly kind: 'frames'; readonly count: number; readonly data: string }
+  /** Media refuses an input this big, so no make (and no retry marker) is started. */
+  | { readonly kind: 'tooLarge'; readonly limitBytes: number };
 
 export type AttachmentDelivery =
   | { readonly kind: 'inline'; readonly attachment: Attachment; readonly data: string }
   | { readonly kind: 'link'; readonly attachment: Attachment; readonly url: string; readonly expiresAt: EpochMillis; readonly preview: FramePreview };
 
-export type DeliveryError = AttachmentNotFoundError | UploadsUnavailableError | StorageUnavailableError;
+export type DeliveryError = AttachmentNotFoundError | AttachmentGoneError | UploadsUnavailableError | StorageUnavailableError;
 
 export type DeliveryDeps = {
   readonly attachments: Pick<AttachmentRepository, 'require'>;
@@ -39,8 +44,23 @@ export type DeliveryDeps = {
 
 type Attached = { readonly attachment: Attachment; readonly key: string };
 
-const attached = (record: AttachmentRecord): ResultAsync<Attached, AttachmentNotFoundError> =>
-  record.lifecycle.kind === 'attached' && record.attachment !== undefined ? okAsync({ attachment: record.attachment, key: record.r2Key }) : errAsync(new AttachmentNotFoundError(record.id));
+/** Only an attachment of a post is handed over; a retired one is answered as gone (its post still shows it). */
+const attached = (record: AttachmentRecord): ResultAsync<Attached, AttachmentNotFoundError | AttachmentGoneError> => {
+  switch (record.lifecycle.kind) {
+    case 'attached':
+      return record.attachment === undefined ? errAsync(new AttachmentNotFoundError(record.id)) : okAsync({ attachment: record.attachment, key: record.r2Key });
+    case 'retired':
+      return errAsync(new AttachmentGoneError(record.id, record.lifecycle.retiredAt));
+    case 'pending':
+    case 'swept':
+    case 'deleted':
+      return errAsync(new AttachmentNotFoundError(record.id));
+    default: {
+      const _exhaustive: never = record.lifecycle;
+      return _exhaustive;
+    }
+  }
+};
 
 const BASE64_CHUNK_BYTES = 0x8000;
 
@@ -64,6 +84,7 @@ const inline = (deps: DeliveryDeps, { attachment, key }: Attached): ResultAsync<
 
 const NO_PREVIEW: FramePreview = { kind: 'none' };
 const PENDING: FramePreview = { kind: 'pending' };
+const TOO_LARGE_FOR_MEDIA: FramePreview = { kind: 'tooLarge', limitBytes: MEDIA_INPUT_LIMIT_BYTES };
 
 /** What a make produced; only a made sheet carries bytes. */
 type Outcome = { readonly kind: 'made'; readonly sheet: Uint8Array } | { readonly kind: 'mediaFailed' } | { readonly kind: 'abandoned' };
@@ -191,10 +212,11 @@ const readSheet = (deps: DeliveryDeps, make: FrameMaker, found: Attached): Resul
   });
 };
 
-/** Frames of an MP4 (what Media takes: H.264, up to 10 minutes) are a bonus: any failure leaves the link alone. */
+/** Frames of an MP4 (what Media takes: H.264, up to 10 minutes, under 100 MB) are a bonus: any failure leaves the link alone. */
 const previewOf = (deps: DeliveryDeps, found: Attached): ResultAsync<FramePreview, never> => {
   const { attachment } = found;
   if (attachment.kind !== 'video' || attachment.mime !== 'video/mp4' || deps.frames === undefined) return okAsync(NO_PREVIEW);
+  if (attachment.bytes >= MEDIA_INPUT_LIMIT_BYTES) return okAsync(TOO_LARGE_FOR_MEDIA);
   return readSheet(deps, deps.frames, found).orElse((error) => {
     console.error('[attachment] frames: R2 read failed', attachment.id, error.cause);
     return okAsync(NO_PREVIEW);

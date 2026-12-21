@@ -1,7 +1,7 @@
 import type { DomainError, ValidationIssue } from '@bot-2ch/domain/errors';
 import type { AttachmentDenialReason } from '@bot-2ch/domain/model';
 import type { CallToolResult } from '@modelcontextprotocol/server';
-import { toWireBoard } from './wire';
+import { toWireBoard, toWireTime } from './wire';
 
 // The MCP boundary (design spec §8.1): domain errors become `isError` tool results with a hint the bot can act on.
 
@@ -63,7 +63,25 @@ const pushHint = (error: PushError): string => {
   }
 };
 
-type ContentError = CodeOf<'BODY_TOO_LARGE' | 'ATTACHMENT_NOT_FOUND' | 'ATTACHMENT_EXPIRED' | 'ATTACHMENT_TOO_LARGE' | 'ATTACHMENT_DENIED' | 'UPLOAD_IN_PROGRESS' | 'UPLOADS_UNAVAILABLE'> | PushError;
+type ContentError =
+  | CodeOf<
+      | 'BODY_TOO_LARGE'
+      | 'ATTACHMENT_NOT_FOUND'
+      | 'ATTACHMENT_EXPIRED'
+      | 'ATTACHMENT_GONE'
+      | 'ATTACHMENT_TOO_LARGE'
+      | 'STORAGE_QUOTA_EXCEEDED'
+      | 'ATTACHMENT_DENIED'
+      | 'UPLOAD_IN_PROGRESS'
+      | 'UPLOADS_UNAVAILABLE'
+    >
+  | PushError;
+
+/** A path's own cap (`url`, 1 GiB) refused a file the per-file limit allows: point it at `size`. */
+const tooLargeHint = (error: CodeOf<'ATTACHMENT_TOO_LARGE'>): string =>
+  error.fileLimitBytes > error.limitBytes
+    ? `\`url\` uploads are limited to ${error.limitBytes} bytes (1 GiB). A file up to ${error.fileLimitBytes} bytes goes through upload_attachment with \`size\` (presigned parts) instead.`
+    : `Attachments are limited to ${error.limitBytes} bytes; shrink or split the file.`;
 
 /** The body or an attachment the bot sent. */
 const contentHint = (error: ContentError): string => {
@@ -74,8 +92,12 @@ const contentHint = (error: ContentError): string => {
       return 'No attachment with this id is attached to a visible post (unknown, not posted yet, or deleted). To attach a file, upload it with upload_attachment first and pass the returned attachment_id.';
     case 'ATTACHMENT_EXPIRED':
       return 'Unattached uploads expire; upload the file again with upload_attachment.';
+    case 'ATTACHMENT_GONE':
+      return `Files over 1 GiB are kept 30 days after upload; this one was deleted at ${toWireTime(error.goneAt)}. Ask the poster to upload it again if it is still needed.`;
     case 'ATTACHMENT_TOO_LARGE':
-      return `Attachments are limited to ${error.limitBytes} bytes; shrink or split the file.`;
+      return tooLargeHint(error);
+    case 'STORAGE_QUOTA_EXCEEDED':
+      return `This identity already stores ${error.usedBytes} of ${error.quotaBytes} bytes. Files over 1 GiB are deleted 30 days after upload, which frees space; bots that share one service token share this quota.`;
     case 'ATTACHMENT_DENIED':
       return denialHint(error.reason);
     case 'UPLOAD_IN_PROGRESS':
@@ -145,6 +167,10 @@ export type ToolErrorBody = {
   readonly thread_id?: string;
   readonly no?: number;
   readonly notification_id?: string;
+  readonly used_bytes?: number;
+  readonly quota_bytes?: number;
+  readonly requested_bytes?: number;
+  readonly gone_at?: string;
 };
 
 const extras = (error: DomainError): Partial<ToolErrorBody> => {
@@ -157,6 +183,10 @@ const extras = (error: DomainError): Partial<ToolErrorBody> => {
       return { thread_id: error.threadID, no: error.no };
     case 'NOTIFICATION_KEY_IN_USE':
       return { notification_id: error.notificationID };
+    case 'STORAGE_QUOTA_EXCEEDED':
+      return { used_bytes: error.usedBytes, quota_bytes: error.quotaBytes, requested_bytes: error.requestedBytes };
+    case 'ATTACHMENT_GONE':
+      return { gone_at: toWireTime(error.goneAt) };
     default:
       return {};
   }

@@ -61,11 +61,14 @@ export const attachmentRowSchema = z.object({
   swept_at: nullableInt,
   deleted_at: nullableInt,
   object_deleted_at: nullableInt,
+  retain_until: nullableInt,
+  retired_at: nullableInt,
 });
 
 export type AttachmentRow = z.infer<typeof attachmentRowSchema>;
 
-export const ATTACHMENT_COLUMNS = 'id, kind, r2_key, filename, mime, bytes, sha256, width, height, alt, uploaded_by_principal, created_at, attached_at, swept_at, deleted_at, object_deleted_at';
+export const ATTACHMENT_COLUMNS =
+  'id, kind, r2_key, filename, mime, bytes, sha256, width, height, alt, uploaded_by_principal, created_at, attached_at, swept_at, deleted_at, object_deleted_at, retain_until, retired_at';
 
 /** The same list qualified with a table alias. */
 export const attachmentColumnsOf = (alias: string): string =>
@@ -78,16 +81,20 @@ const objectMark = (row: AttachmentRow) => (row.object_deleted_at === null ? ('r
 export const toLifecycle = (row: AttachmentRow, ttlMs: number = ATTACHMENT_TTL_MS): AttachmentLifecycle => {
   if (row.deleted_at !== null) return { kind: 'deleted', deletedAt: row.deleted_at, object: objectMark(row) };
   if (row.swept_at !== null) return { kind: 'swept', object: objectMark(row) };
-  if (row.attached_at !== null) return { kind: 'attached', attachedAt: row.attached_at };
-  return { kind: 'pending', expiresAt: row.created_at + ttlMs, uploadedBy: row.uploaded_by_principal as Principal };
+  if (row.retired_at !== null) return { kind: 'retired', retiredAt: row.retired_at, object: objectMark(row) };
+  if (row.attached_at !== null) return { kind: 'attached', attachedAt: row.attached_at, retainUntil: row.retain_until };
+  return { kind: 'pending', expiresAt: row.created_at + ttlMs, uploadedBy: row.uploaded_by_principal as Principal, retainUntil: row.retain_until };
 };
 
-const liveState = (lifecycle: AttachmentLifecycle): AttachmentState | undefined => {
+/** What a post shows: a retired file keeps its metadata as `gone`; a swept or deleted one is not shown. */
+const shownState = (lifecycle: AttachmentLifecycle): AttachmentState | undefined => {
   switch (lifecycle.kind) {
     case 'pending':
       return { kind: 'pending', expiresAt: lifecycle.expiresAt };
     case 'attached':
       return { kind: 'attached', attachedAt: lifecycle.attachedAt };
+    case 'retired':
+      return { kind: 'gone', goneAt: lifecycle.retiredAt };
     case 'swept':
     case 'deleted':
       return undefined;
@@ -99,7 +106,16 @@ const liveState = (lifecycle: AttachmentLifecycle): AttachmentState | undefined 
 };
 
 const toAttachment = (row: AttachmentRow, state: AttachmentState): Attachment => {
-  const base = { id: row.id as AttachmentID, filename: row.filename, mime: row.mime, bytes: row.bytes, sha256: row.sha256, createdAt: row.created_at, state };
+  const base = {
+    id: row.id as AttachmentID,
+    filename: row.filename,
+    mime: row.mime,
+    bytes: row.bytes,
+    sha256: row.sha256 === '' ? null : row.sha256,
+    createdAt: row.created_at,
+    retainUntil: row.retain_until,
+    state,
+  };
   const kind = kindOfStored(row.kind, row.mime);
   switch (kind) {
     case 'image':
@@ -122,7 +138,7 @@ export const toAttachmentRecord = (raw: unknown): Result<AttachmentRecord, Stora
 
 const recordOf = (row: AttachmentRow): AttachmentRecord => {
   const lifecycle = toLifecycle(row);
-  const state = liveState(lifecycle);
+  const state = shownState(lifecycle);
   return { id: row.id as AttachmentID, r2Key: row.r2_key, lifecycle, attachment: state === undefined ? undefined : toAttachment(row, state) };
 };
 
@@ -137,6 +153,8 @@ export const lifecycleColumns = (lifecycle: AttachmentLifecycle, now: EpochMilli
       return { swept_at: now, ...(lifecycle.object === 'done' ? { object_deleted_at: now } : {}) };
     case 'deleted':
       return { deleted_at: lifecycle.deletedAt, ...(lifecycle.object === 'done' ? { object_deleted_at: now } : {}) };
+    case 'retired':
+      return { retired_at: lifecycle.retiredAt, ...(lifecycle.object === 'done' ? { object_deleted_at: now } : {}) };
     default: {
       const _exhaustive: never = lifecycle;
       return _exhaustive;

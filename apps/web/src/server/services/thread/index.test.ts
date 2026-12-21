@@ -163,7 +163,7 @@ describe('thread.create', () => {
   it('answers a create_thread resend that raced its first attempt (attachments already attached) as the duplicate', async () => {
     const { service, deps } = setup();
     deps.posts.findByKey.mockReturnValueOnce(okAsync({ kind: 'miss' })).mockReturnValue(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(1) } }));
-    deps.attachments.lookup.mockReturnValue(okAsync([{ ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: NOW } }]));
+    deps.attachments.lookup.mockReturnValue(okAsync([{ ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: NOW, retainUntil: null } }]));
 
     expect(await service.create(ALICE, input({ attachmentIDs: [A1], idempotencyKey: KEY }))).toEqual(ok({ kind: 'duplicate', value: { thread: thread(), post: wholePost(1, 'hello') } }));
     expect(deps.posts.createThread).not.toHaveBeenCalled();
@@ -171,7 +171,7 @@ describe('thread.create', () => {
 
   it('still refuses an already-attached upload on create_thread when the key stays free', async () => {
     const { service, deps } = setup();
-    deps.attachments.lookup.mockReturnValue(okAsync([{ ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: NOW } }]));
+    deps.attachments.lookup.mockReturnValue(okAsync([{ ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: NOW, retainUntil: null } }]));
 
     expect(await service.create(ALICE, input({ attachmentIDs: [A1], idempotencyKey: KEY }))).toEqual(err(new AttachmentDeniedError('already-attached')));
     expect(await service.create(ALICE, input({ attachmentIDs: [A1] }))).toEqual(err(new AttachmentDeniedError('already-attached')));
@@ -224,7 +224,9 @@ describe('thread.create', () => {
   it('explains a rolled-back attachment', async () => {
     const { service, deps } = setup();
     deps.posts.createThread.mockReturnValue(okAsync({ kind: 'attachmentRejected' }));
-    deps.attachments.lookup.mockReturnValueOnce(okAsync([pendingAttachment()])).mockReturnValueOnce(okAsync([{ ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: 1 } }]));
+    deps.attachments.lookup
+      .mockReturnValueOnce(okAsync([pendingAttachment()]))
+      .mockReturnValueOnce(okAsync([{ ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: 1, retainUntil: null } }]));
 
     expect(await service.create(ALICE, input({ attachmentIDs: [A1] }))).toEqual(err(new AttachmentDeniedError('already-attached')));
   });

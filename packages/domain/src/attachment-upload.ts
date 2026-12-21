@@ -1,6 +1,6 @@
 import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
-import { AttachmentDeniedError, AttachmentExpiredError, AttachmentTooLargeError, UploadInProgressError } from './errors';
+import { AttachmentDeniedError, AttachmentExpiredError, AttachmentTooLargeError, StorageQuotaExceededError, UploadInProgressError, ValidationError } from './errors';
 import type { AttachmentDenialReason, AttachmentID, EpochMillis } from './model';
 
 // Mirrors specs/attachment-upload.qnt. One presigned multipart upload, rebuilt from its attachment_uploads row
@@ -9,10 +9,22 @@ import type { AttachmentDenialReason, AttachmentID, EpochMillis } from './model'
 
 /** A session must be completed within this time of upload_attachment({ size }); its part URLs expire with it. */
 export const UPLOAD_SESSION_TTL_MS = 15 * 60 * 1000;
+/** The longest session, reached from 24 GiB on. */
+export const MAX_UPLOAD_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+
+const GiB = 1024 ** 3;
+
+/** 15 minutes, plus 30 for each whole GiB (a 0.5 MB/s floor), up to 12 hours: 20 GiB lasts 10 hours 15 minutes. */
+export const uploadSessionTTL = (bytes: number): number => Math.min(MAX_UPLOAD_SESSION_TTL_MS, UPLOAD_SESSION_TTL_MS + Math.floor(bytes / GiB) * 30 * 60 * 1000);
+
 /** How long one complete_attachment_upload call owns the session; it gives up R2 work past this. */
 export const COMPLETE_LEASE_MS = 2 * 60 * 1000;
 
-export type UploadRejection = { readonly kind: 'tooLarge'; readonly bytes: number; readonly limitBytes: number } | { readonly kind: 'denied'; readonly reason: AttachmentDenialReason };
+export type UploadRejection =
+  | { readonly kind: 'tooLarge'; readonly bytes: number; readonly limitBytes: number }
+  | { readonly kind: 'denied'; readonly reason: AttachmentDenialReason }
+  /** The quota was lowered after the session was admitted: the stored file no longer fits. */
+  | { readonly kind: 'overQuota'; readonly usedBytes: number; readonly quotaBytes: number };
 
 /** Whether the multipart upload and the object of a refused or expired session are gone yet. */
 export type CleanupMark = 'requested' | 'done';
@@ -140,12 +152,15 @@ export const fx = (state: UploadSession): readonly UploadEffect[] => {
 /** A completer past its lease must not call R2 any more: the session may have been claimed again or swept. */
 export const finishDeadlinePassed = (since: EpochMillis, now: EpochMillis): boolean => leaseRanOut(since, now);
 
-export const rejectionError = (rejection: UploadRejection): AttachmentTooLargeError | AttachmentDeniedError => {
+/** The error a rejected session answers; `bytes` is the size the bot declared (and stored). */
+export const rejectionError = (rejection: UploadRejection, bytes: number): AttachmentTooLargeError | AttachmentDeniedError | StorageQuotaExceededError => {
   switch (rejection.kind) {
     case 'tooLarge':
       return new AttachmentTooLargeError(rejection.bytes, rejection.limitBytes);
     case 'denied':
       return new AttachmentDeniedError(rejection.reason);
+    case 'overQuota':
+      return new StorageQuotaExceededError(rejection.usedBytes, rejection.quotaBytes, bytes);
     default: {
       const _exhaustive: never = rejection;
       return _exhaustive;
@@ -153,10 +168,10 @@ export const rejectionError = (rejection: UploadRejection): AttachmentTooLargeEr
   }
 };
 
-export type SettledError = AttachmentExpiredError | UploadInProgressError | AttachmentTooLargeError | AttachmentDeniedError;
+export type SettledError = AttachmentExpiredError | UploadInProgressError | AttachmentTooLargeError | AttachmentDeniedError | StorageQuotaExceededError;
 
 /** The answer of a complete call that could not claim the session: the stored verdict, or why it cannot finish. */
-export const settledAnswer = (state: UploadSession, attachmentID: AttachmentID): Result<'verified', SettledError> => {
+export const settledAnswer = (state: UploadSession, attachmentID: AttachmentID, bytes: number): Result<'verified', SettledError> => {
   switch (state.kind) {
     case 'issued':
     case 'expired':
@@ -166,7 +181,29 @@ export const settledAnswer = (state: UploadSession, attachmentID: AttachmentID):
     case 'verified':
       return ok('verified');
     case 'rejected':
-      return err(rejectionError(state.rejection));
+      return err(rejectionError(state.rejection, bytes));
+    default: {
+      const _exhaustive: never = state;
+      return _exhaustive;
+    }
+  }
+};
+
+export type PartsError = SettledError | ValidationError;
+
+/** get_upload_parts: only a live issued session signs part URLs, valid until its expiry. Reading moves no state. */
+export const partsDeadline = (state: UploadSession, now: EpochMillis, attachmentID: AttachmentID, bytes: number): Result<EpochMillis, PartsError> => {
+  switch (state.kind) {
+    case 'issued':
+      return now < state.expiresAt ? ok(state.expiresAt) : err(new AttachmentExpiredError(attachmentID));
+    case 'completing':
+      return err(new UploadInProgressError(attachmentID));
+    case 'verified':
+      return err(new ValidationError([{ path: 'attachment_id', message: 'this upload is already complete; post the attachment_id' }]));
+    case 'rejected':
+      return err(rejectionError(state.rejection, bytes));
+    case 'expired':
+      return err(new AttachmentExpiredError(attachmentID));
     default: {
       const _exhaustive: never = state;
       return _exhaustive;

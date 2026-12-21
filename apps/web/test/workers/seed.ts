@@ -71,32 +71,37 @@ export const seedThread = async (threadID: string, fields: ThreadSeed = {}) => {
 export type AttachmentSeed = {
   readonly kind?: 'image' | 'file';
   readonly by?: string;
+  readonly bytes?: number;
   readonly createdAt?: number;
   readonly attachedAt?: number;
   readonly sweptAt?: number;
   readonly deletedAt?: number;
   readonly objectDeletedAt?: number;
+  readonly retainUntil?: number;
+  readonly retiredAt?: number;
 };
 
 /** mime, width, height of the seeded bytes: a 4x3 png, or an opaque file. */
 const contentColumns = (kind: 'image' | 'file'): readonly [string, number | null, number | null] => (kind === 'image' ? ['image/png', 4, 3] : ['application/octet-stream', null, null]);
 
-/** uploaded_by_principal, created_at, attached_at, swept_at, deleted_at, object_deleted_at. */
-const lifecycleColumns = (fields: AttachmentSeed): readonly [string, number, number | null, number | null, number | null, number | null] => [
+/** uploaded_by_principal, created_at, attached_at, swept_at, deleted_at, object_deleted_at, retain_until, retired_at. */
+const lifecycleColumns = (fields: AttachmentSeed): readonly [string, number, number | null, number | null, number | null, number | null, number | null, number | null] => [
   fields.by ?? ALICE,
   fields.createdAt ?? NOW,
   fields.attachedAt ?? null,
   fields.sweptAt ?? null,
   fields.deletedAt ?? null,
   fields.objectDeletedAt ?? null,
+  fields.retainUntil ?? null,
+  fields.retiredAt ?? null,
 ];
 
 export const seedAttachment = async (id: string, fields: AttachmentSeed = {}) => {
   const kind = fields.kind ?? 'file';
   await env.DB.prepare(
-    `INSERT INTO attachments (id, kind, r2_key, filename, mime, bytes, sha256, width, height, alt, uploaded_by_principal, created_at, attached_at, swept_at, deleted_at, object_deleted_at)
-     VALUES (?, ?, ?, 'f.bin', ?, 3, 'abc', ?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO attachments (id, kind, r2_key, filename, mime, bytes, sha256, width, height, alt, uploaded_by_principal, created_at, attached_at, swept_at, deleted_at, object_deleted_at, retain_until, retired_at)
+     VALUES (?, ?, ?, 'f.bin', ?, ?, 'abc', ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(id, kind, `files/${id}`, ...contentColumns(kind), ...lifecycleColumns(fields))
+    .bind(id, kind, `files/${id}`, contentColumns(kind)[0], fields.bytes ?? 3, ...contentColumns(kind).slice(1), ...lifecycleColumns(fields))
     .run();
 };

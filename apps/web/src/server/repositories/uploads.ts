@@ -5,7 +5,7 @@ import type { AttachmentID, EpochMillis, Principal } from '@bot-2ch/domain/model
 import { err, errAsync, ok, okAsync, Result } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import { z } from 'zod';
-import { insertAttachmentStatement } from './attachments';
+import { insertAttachmentStatement, quotaOutcome, withinQuota } from './attachments';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
 import type { NewAttachment, UploadRecord, UploadRepository } from './ports';
@@ -40,6 +40,7 @@ type UploadRow = z.infer<typeof rowSchema>;
 
 const rejectionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('tooLarge'), bytes: z.number().int(), limitBytes: z.number().int() }),
+  z.object({ kind: z.literal('overQuota'), usedBytes: z.number().int(), quotaBytes: z.number().int() }),
   z.object({
     kind: z.literal('denied'),
     reason: z.enum(['denylisted-extension', 'denylisted-content', 'unsafe-url', 'fetch-failed', 'already-attached', 'size-mismatch', 'upload-incomplete']),
@@ -136,13 +137,18 @@ export const createUploadRepository = (db: DB): UploadRepository => {
   const select = (statement: D1PreparedStatement): ResultAsync<readonly UploadRecord[], StorageUnavailableError> =>
     fromStorage(statement.all()).andThen(({ results }) => Result.combine(results.map(toRecord)));
   return {
-    insert: (upload) =>
-      fromStorage(
+    // One statement: D1 runs them one at a time, so two sessions opened at once cannot both pass the quota.
+    insert: (upload, quota) => {
+      const admit = withinQuota(upload.uploadedBy, upload.bytes, quota);
+      return fromStorage(
         d1
-          .prepare('INSERT INTO attachment_uploads (id, r2_key, upload_id, filename, bytes, alt, uploaded_by_principal, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-          .bind(upload.id, upload.r2Key, upload.uploadID, upload.filename, upload.bytes, upload.alt ?? null, upload.uploadedBy, upload.createdAt, upload.expiresAt)
-          .run(),
-      ).map(() => undefined),
+          .prepare(
+            `INSERT INTO attachment_uploads (id, r2_key, upload_id, filename, bytes, alt, uploaded_by_principal, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${admit.sql} RETURNING id`,
+          )
+          .bind(upload.id, upload.r2Key, upload.uploadID, upload.filename, upload.bytes, upload.alt ?? null, upload.uploadedBy, upload.createdAt, upload.expiresAt, ...admit.params)
+          .all(),
+      ).map(({ results }) => quotaOutcome(results));
+    },
     require: (attachmentID) =>
       select(d1.prepare(`SELECT ${COLUMNS} FROM attachment_uploads WHERE id = ?`).bind(attachmentID)).andThen(([record]) =>
         record === undefined ? errAsync(new AttachmentNotFoundError(attachmentID)) : okAsync(record),

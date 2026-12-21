@@ -16,7 +16,7 @@ const setup = () => {
   return deps;
 };
 
-const attached: AttachmentRecord = { ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: 1 } };
+const attached: AttachmentRecord = { ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: 1, retainUntil: null } };
 const outage = new StorageUnavailableError();
 
 describe('sequence', () => {

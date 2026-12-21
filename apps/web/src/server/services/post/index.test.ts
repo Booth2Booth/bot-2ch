@@ -117,7 +117,7 @@ describe('post.create', () => {
   it('answers a resend that raced its first attempt (its attachments already attached by it) as the duplicate', async () => {
     const { service, deps } = setup();
     deps.posts.findByKey.mockReturnValueOnce(okAsync({ kind: 'miss' })).mockReturnValue(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(5) } }));
-    deps.attachments.lookup.mockReturnValue(okAsync([{ ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: NOW } }]));
+    deps.attachments.lookup.mockReturnValue(okAsync([{ ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: NOW, retainUntil: null } }]));
     deps.posts.require.mockReturnValue(okAsync(visibleRecord(5, 'first')));
 
     expect(await service.create(ALICE, input({ attachmentIDs: [A1], idempotencyKey: KEY }))).toEqual(ok({ kind: 'duplicate', value: visibleRecordAsPost(5, 'first') }));
@@ -126,7 +126,7 @@ describe('post.create', () => {
 
   it('still refuses an already-attached upload when the key is not taken, or when there is no key', async () => {
     const { service, deps } = setup();
-    deps.attachments.lookup.mockReturnValue(okAsync([{ ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: NOW } }]));
+    deps.attachments.lookup.mockReturnValue(okAsync([{ ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: NOW, retainUntil: null } }]));
 
     expect(await service.create(ALICE, input({ attachmentIDs: [A1], idempotencyKey: KEY }))).toEqual(err(new AttachmentDeniedError('already-attached')));
     expect(deps.posts.findByKey).toHaveBeenCalledTimes(2);

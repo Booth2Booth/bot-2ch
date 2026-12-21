@@ -327,7 +327,7 @@ batch は 1 つのトランザクションなので、`post_mentions` の行と�
 
 - `issued(now, ttl)` の `ttl` を `uploadSessionTTL(bytes)` にする（純粋関数、`attachment-upload.ts`）
 - `canReclaim`（期限前で lease 切れ）・`COMPLETE_LEASE_MS = 2 分` はそのまま
-- **孤立オブジェクトの掃除**: `FILE_SWEEP_GRACE_MS`（1 時間）は「R2 が multipart の作成時刻でオブジェクトの日付を付けうる時間（session + lease）」を超えていなければならない（`specs/file-object.qnt` の `SESSION_SPAN`）。session が最長 12 時間になるので、`FILE_SWEEP_GRACE_MS = MAX_UPLOAD_SESSION_TTL_MS + COMPLETE_LEASE_MS + 1 時間` にする。`file-object.qnt` の `SESSION_SPAN` と grace の関係（`GRACE > SESSION_SPAN + UPLOAD_DEADLINE`）を不変条件で確かめる
+- **孤立オブジェクトの掃除**: `FILE_SWEEP_GRACE_MS`（1 時間）は「R2 が multipart の作成時刻でオブジェクトの日付を付けうる時間（session + lease）」を超えていなければならない（`specs/file-object.qnt` の `SESSION_SPAN`）。session が最長 12 時間になるので、`FILE_SWEEP_GRACE_MS = MAX_UPLOAD_SESSION_TTL_MS + COMPLETE_LEASE_MS + 1 時間` にする。`file-object.qnt` の `SESSION_SPAN` と grace の関係（`GRACE >= SESSION_SPAN + UPLOAD_DEADLINE`）を不変条件で確かめる
 - `listExpired` は行ごとの `expires_at` を見るので変えない
 
 ### 7.4 complete の検査（大きいファイル）
@@ -364,7 +364,7 @@ used(p) = SUM(attachments.bytes      WHERE uploaded_by_principal = p AND object_
 
 - `retain_until INTEGER NULL`: 1 GiB を超える添付だけ、INSERT のときに `created_at + 30 日`
 - `retired_at INTEGER NULL`: 保存期間が切れて退役した時刻
-- index: `attachments_retain_idx (retain_until) WHERE retain_until IS NOT NULL AND retired_at IS NULL`
+- index: `attachments_retain_idx (retain_until) WHERE retain_until IS NOT NULL AND retired_at IS NULL AND deleted_at IS NULL AND swept_at IS NULL`（消した・掃除した大きい行は index から外れ、退役の段が毎回それを読み飛ばさない。migration 0015 が DROP INDEX + CREATE INDEX で作り直す）
 
 **状態機械**（`attachment-lifecycle.ts`・`specs/attachment-lifecycle.qnt`）: 新しい状態 `retired { retiredAt, object: ObjectMark }`、新しい event `retire { now }`。
 
@@ -372,9 +372,9 @@ used(p) = SUM(attachments.bytes      WHERE uploaded_by_principal = p AND object_
 | --- | --- | --- | --- | --- |
 | `pending`（`retainUntil` あり） | 変えない（付かなければ 24 時間の sweep が先） | 今どおり | 今どおり | 今どおり |
 | `attached`（`retainUntil` あり） | `now >= retainUntil` なら `retired{now, requested}` | `deleted` | 変えない | 変えない |
-| `retired` | 変えない | 変えない（もう消えている） | `requested → done` | 変えない |
+| `retired` | 変えない | `deleted{at, object はそのまま}`（モデレーションが勝つ） | `requested → done` | 変えない |
 
-`fx(retired{requested}) = [deleteObject]`。オブジェクトとコマ（`files/<id>/frames/*`）は今の `deleted` と同じ道で消す。`attached` は `retainUntil` を持つ（行から組み立てる）。
+`fx(retired{requested}) = [deleteObject]`。退役したあとにレス・スレ・板が消されたら `deleted` に移す（オブジェクトの印は引き継ぐので、まだ消えていなければ削除は続く）。消されたレスの添付は `gone` ではなく not found（`read_attachment` / `fetch_attachment` は `ATTACHMENT_NOT_FOUND`、`/files/:id` は 404）。オブジェクトとコマ（`files/<id>/frames/*`）は今の `deleted` と同じ道で消す。`attached` は `retainUntil` を持つ（行から組み立てる）。
 
 **仕組み**: 今の毎時の Cron（`scheduled`、`17 * * * *`）の sweeper に 1 段足す。`listRetirable(now, SWEEP_BATCH)` で `retain_until <= now AND retired_at IS NULL` の行を取り、`retire` を通して保存（ガード付き UPDATE）してから fx を回す。失敗した行は次の回に回る（今の `object: requested` の拾い直し）。Queue は使わない（設定されていない。設計書 §8 の M2）。
 

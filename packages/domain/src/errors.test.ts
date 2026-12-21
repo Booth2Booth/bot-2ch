@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AttachmentDeniedError,
   AttachmentExpiredError,
+  AttachmentGoneError,
   AttachmentNotFoundError,
   AttachmentTooLargeError,
   BodyTooLargeError,
@@ -19,6 +20,7 @@ import {
   PushEndpointTakenError,
   PushSubscriptionLimitError,
   NotificationKeyInUseError,
+  StorageQuotaExceededError,
   StorageUnavailableError,
   ThreadArchivedError,
   ThreadFullError,
@@ -175,13 +177,31 @@ const rows: readonly Row[] = [
     fields: { attachmentID },
   },
   {
+    error: new AttachmentGoneError(attachmentID, 1_700_000_000_000),
+    name: 'AttachmentGoneError',
+    code: 'ATTACHMENT_GONE',
+    statusCode: 410,
+    retryable: false,
+    message: `attachment ${attachmentID} was deleted when its retention ran out`,
+    fields: { attachmentID, goneAt: 1_700_000_000_000 },
+  },
+  {
     error: new AttachmentTooLargeError(30, 25),
     name: 'AttachmentTooLargeError',
     code: 'ATTACHMENT_TOO_LARGE',
     statusCode: 413,
     retryable: false,
     message: 'attachment is 30 bytes; limit is 25',
-    fields: { bytes: 30, limitBytes: 25 },
+    fields: { bytes: 30, limitBytes: 25, fileLimitBytes: 25 },
+  },
+  {
+    error: new StorageQuotaExceededError(40, 50, 11),
+    name: 'StorageQuotaExceededError',
+    code: 'STORAGE_QUOTA_EXCEEDED',
+    statusCode: 413,
+    retryable: false,
+    message: 'storing 11 more bytes would pass the quota: 40 of 50 bytes are used',
+    fields: { usedBytes: 40, quotaBytes: 50, requestedBytes: 11 },
   },
   {
     error: new AttachmentDeniedError('denylisted-extension'),
@@ -294,6 +314,10 @@ describe('domain errors', () => {
       { path: 'attachment_ids', message: 'too many' },
     ]);
     expect(error.message).toBe('invalid input: author, attachment_ids');
+  });
+
+  it('names a per-file limit above the cap that refused (the url path stops at 1 GiB)', () => {
+    expect(new AttachmentTooLargeError(30, 25, 40)).toMatchObject({ bytes: 30, limitBytes: 25, fileLimitBytes: 40, message: 'attachment is 30 bytes; limit is 25' });
   });
 
   it('gives every error a distinct code', () => {

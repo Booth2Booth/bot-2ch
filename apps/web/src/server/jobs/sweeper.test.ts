@@ -4,7 +4,7 @@ import type { ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { AttachmentRecord, FileStore } from '../repositories/ports';
 import type { RealtimeService } from '../services/types';
-import { A1, fakeAttachments, fakeBodies, fakeFileListing, fakeModeration, NOW, pendingAttachment, THREAD_ID, threadRecord } from '../services/write.fixture';
+import { A1, fakeAttachments, fakeBodies, fakeFileListing, fakeModeration, largeAttachment, NOW, pendingAttachment, THREAD_ID, threadRecord } from '../services/write.fixture';
 import { createSweeper, FILE_PAGES_PER_RUN, SWEEP_BATCH } from './sweeper';
 
 const setup = () => {
@@ -21,6 +21,8 @@ const setup = () => {
 };
 
 const outage = new StorageUnavailableError();
+const A2 = '01JFZ8Y3X5K7M9N0P1Q2R3S4A2' as typeof A1;
+const A3 = '01JFZ8Y3X5K7M9N0P1Q2R3S4A3' as typeof A1;
 
 describe('createSweeper', () => {
   it('sweeps expired uploads, retries requested objects and purges, and cleans bodies', async () => {
@@ -89,6 +91,7 @@ describe('createSweeper', () => {
     const requested: AttachmentRecord = { ...pendingAttachment(), lifecycle: { kind: 'deleted', deletedAt: 1, object: 'requested' }, attachment: undefined };
     deps.attachments.listExpired.mockReturnValue(okAsync([pendingAttachment(A1, undefined, NOW)]));
     deps.attachments.listObjectRequested.mockReturnValue(okAsync([requested]));
+    deps.attachments.listRetirable.mockReturnValue(okAsync([largeAttachment(A2, NOW)]));
     deps.moderation.listUnpurged.mockReturnValue(okAsync([threadRecord({ state: { kind: 'deleted', deletedAt: 1 } })]));
     deps.attachments.save.mockReturnValue(errAsync(outage));
     deps.files.delete.mockReturnValue(errAsync(outage));
@@ -99,21 +102,79 @@ describe('createSweeper', () => {
     await sweep(NOW);
     deps.attachments.listExpired.mockReturnValue(errAsync(outage));
     deps.attachments.listObjectRequested.mockReturnValue(errAsync(outage));
+    deps.attachments.listRetirable.mockReturnValue(errAsync(outage));
     deps.moderation.listUnpurged.mockReturnValue(errAsync(outage));
     await sweep(NOW);
 
     expect(logged.mock.calls.map(([message]) => message)).toEqual([
       '[sweeper] sweep failed',
+      '[sweeper] retire failed',
       '[sweeper] deleteObject failed',
       '[sweeper] purge failed',
       '[sweeper] orphaned bodies failed',
       '[sweeper] orphaned files failed',
       '[sweeper] expired uploads failed',
+      '[sweeper] retired attachments failed',
       '[sweeper] attachment objects failed',
       '[sweeper] thread purges failed',
       '[sweeper] orphaned bodies failed',
       '[sweeper] orphaned files failed',
     ]);
+    logged.mockRestore();
+  });
+
+  it('retires the large attachments whose retention ran out: saves retired, then deletes the object and its frames', async () => {
+    const { deps, sweep } = setup();
+    deps.attachments.listRetirable.mockReturnValue(okAsync([largeAttachment(A3, NOW)]));
+
+    expect(await sweep(NOW)).toEqual(ok(undefined));
+    expect(deps.attachments.listRetirable).toHaveBeenCalledWith(NOW, SWEEP_BATCH);
+    expect(deps.attachments.save.mock.calls).toEqual([
+      [A3, { kind: 'retired', retiredAt: NOW, object: 'requested' }, NOW],
+      [A3, { kind: 'retired', retiredAt: NOW, object: 'done' }, NOW],
+    ]);
+    expect(deps.files.delete.mock.calls).toEqual([[`files/${A3}`], [`files/${A3}/frames/0.jpg`], [`files/${A3}/frames/none`], [`files/${A3}/frames/making`]]);
+  });
+
+  it('runs the retire stage after the expired uploads and before the object retries', async () => {
+    const { deps, sweep } = setup();
+    await sweep(NOW);
+    const order = (fn: { mock: { invocationCallOrder: number[] } }) => fn.mock.invocationCallOrder[0] ?? 0;
+    expect([order(deps.attachments.listExpired) < order(deps.attachments.listRetirable), order(deps.attachments.listRetirable) < order(deps.attachments.listObjectRequested)]).toEqual([true, true]);
+  });
+
+  it('does not delete an object whose retire another writer already saved', async () => {
+    const { deps, sweep } = setup();
+    deps.attachments.listRetirable.mockReturnValue(okAsync([largeAttachment(A3, NOW)]));
+    deps.attachments.save.mockReturnValue(okAsync(false));
+
+    expect(await sweep(NOW)).toEqual(ok(undefined));
+    expect(deps.files.delete).not.toHaveBeenCalled();
+  });
+
+  it('goes on retiring past a failing row and past the other stages failing, and counts each', async () => {
+    const { deps, sweep } = setup();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    deps.sweepUploads.mockReturnValue(errAsync(outage));
+    deps.attachments.listExpired.mockReturnValue(errAsync(outage));
+    deps.attachments.listRetirable.mockReturnValue(okAsync([largeAttachment(A2, NOW), largeAttachment(A3, NOW)]));
+    deps.attachments.save.mockReturnValueOnce(errAsync(outage)).mockReturnValue(okAsync(true));
+    deps.moderation.listUnpurged.mockReturnValue(errAsync(outage));
+
+    expect((await sweep(NOW))._unsafeUnwrapErr().cause).toEqual(new Error('4 sweep steps failed'));
+    expect(deps.files.delete).toHaveBeenCalledWith(`files/${A3}`);
+    expect(deps.fileListing.list).toHaveBeenCalled();
+    logged.mockRestore();
+  });
+
+  it('counts a failed retire listing as one failure and goes on', async () => {
+    const { deps, sweep } = setup();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    deps.attachments.listRetirable.mockReturnValue(errAsync(outage));
+
+    expect((await sweep(NOW))._unsafeUnwrapErr().cause).toEqual(new Error('1 sweep steps failed'));
+    expect(logged).toHaveBeenCalledWith('[sweeper] retired attachments failed', outage);
+    expect(deps.attachments.listObjectRequested).toHaveBeenCalled();
     logged.mockRestore();
   });
 
