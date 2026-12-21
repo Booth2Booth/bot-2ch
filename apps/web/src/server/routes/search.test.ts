@@ -60,7 +60,7 @@ describe('GET /api/search', () => {
 });
 
 describe('GET /api/updates', () => {
-  const updates = { threads: [{ threadID: THREAD_ID, board: SLUG, title: '雑談スレ', lastNo: no(5), newCount: 2 }], nextSince: 'since-2' as UpdatesCursor };
+  const updates = { threads: [{ threadID: THREAD_ID, board: SLUG, title: '雑談スレ', lastNo: no(5), newCount: 2, posters: [], postersOmitted: 0 }], nextSince: 'since-2' as UpdatesCursor };
 
   it('lists threads updated since the cursor', async () => {
     const spy = vi.fn<ThreadService['updates']>(() => okAsync(updates));

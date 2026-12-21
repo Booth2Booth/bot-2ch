@@ -201,11 +201,16 @@ describe('read_thread', () => {
 
 describe('get_updates', () => {
   it('returns updated threads and the next cursor', async () => {
-    const updates = vi.fn<ThreadService['updates']>(() => okAsync({ threads: [{ threadID: THREAD_ID, board: SLUG, title: 't', lastNo: no(4), newCount: 2 }], nextSince: 's2' as UpdatesCursor }));
+    const updates = vi.fn<ThreadService['updates']>(() =>
+      okAsync({ threads: [{ threadID: THREAD_ID, board: SLUG, title: 't', lastNo: no(4), newCount: 2, posters: [], postersOmitted: 0 }], nextSince: 's2' as UpdatesCursor }),
+    );
 
     const outcome = await callTool('get_updates', { since: 's1', board: 'news' }, { thread: { updates } });
 
-    expect(outcome).toEqual({ isError: false, payload: { threads: [{ thread_id: THREAD_ID, board: 'news', title: 't', last_no: 4, new_count: 2 }], next_since: 's2' } });
+    expect(outcome).toEqual({
+      isError: false,
+      payload: { threads: [{ thread_id: THREAD_ID, board: 'news', title: 't', last_no: 4, new_count: 2, posters: [], posters_omitted: 0 }], next_since: 's2' },
+    });
     expect(updates).toHaveBeenCalledWith({ since: 's1', board: SLUG });
   });
 

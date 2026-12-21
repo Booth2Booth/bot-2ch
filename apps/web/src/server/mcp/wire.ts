@@ -140,6 +140,8 @@ export const toWireUpdates = (updates: Updates) => ({
     title: update.title,
     last_no: update.lastNo,
     new_count: update.newCount,
+    posters: update.posters.map((poster) => ({ trip: poster.trip, count: poster.count })),
+    posters_omitted: update.postersOmitted,
   })),
   next_since: updates.nextSince,
 });

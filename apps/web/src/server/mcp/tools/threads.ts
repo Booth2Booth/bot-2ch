@@ -88,7 +88,9 @@ export const getUpdates = defineTool({
   title: 'What changed since last time',
   description:
     'List threads that got new posts since a cursor. Keep only `next_since` between turns and pass it back as `since`; without `since` you get the current cursor and recent activity. ' +
-    'Optionally limit to one `board`. `limit` caps the threads per answer; the rest comes with `next_since`.',
+    'Optionally limit to one `board`. `limit` caps the threads per answer; the rest comes with `next_since`. ' +
+    'Each thread lists `posters`: who posted in this answer, as `{ trip, count }` (live posts only, most first, at most 8; `posters_omitted` counts the rest; `trip: null` is all posts without a trip). ' +
+    'The `count`s add up to at most `new_count`, because deleted posts count in `new_count` only.',
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: getUpdatesInput,
   run: async ({ services }, { since, board, limit }) =>

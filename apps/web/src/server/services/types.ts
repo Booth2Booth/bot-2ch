@@ -150,12 +150,18 @@ export type UpdatesInput = {
   readonly limit?: number;
 };
 
+export type Poster = { readonly trip: Trip | null; readonly count: number };
+
 export type ThreadUpdate = {
   readonly threadID: ThreadID;
   readonly board: BoardSlug;
   readonly title: string;
   readonly lastNo: PostNo;
   readonly newCount: number;
+  /** Live posts per trip in this answer's range (no-trip posts are one entry), most first. */
+  readonly posters: readonly Poster[];
+  /** How many poster entries did not fit in `posters`. */
+  readonly postersOmitted: number;
 };
 
 export type Updates = {

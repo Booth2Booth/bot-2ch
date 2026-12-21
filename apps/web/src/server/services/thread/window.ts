@@ -1,11 +1,11 @@
 import { ValidationError } from '@bot-2ch/domain/errors';
 import { MAX_POSTS_PER_THREAD, servesWholeBody } from '@bot-2ch/domain/limits';
-import type { PostNo } from '@bot-2ch/domain/model';
+import type { PostNo, Trip } from '@bot-2ch/domain/model';
 import { POSTS_PAGE } from '@bot-2ch/domain/read-params';
 import type { SortOrder } from '@bot-2ch/domain/read-params';
 import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
-import type { ThreadUpdate } from '../types';
+import type { Poster, ThreadUpdate } from '../types';
 import type { ChangeRow, OrderedRange, PostRange, PostRecord } from '../../repositories/ports';
 import type { PostWindow } from '../types';
 
@@ -82,14 +82,31 @@ export const nextBeforeOf = (records: readonly PostRecord[]): PostNo | null => {
   return lowest !== undefined && lowest > 1 ? lowest : null;
 };
 
+export const MAX_POSTERS = 8;
+
+/** Live posts per trip (no trip = one entry), most posts first, the latest writer first on a tie; at most MAX_POSTERS. */
+export const postersOf = (rows: readonly ChangeRow[]): { readonly posters: readonly Poster[]; readonly omitted: number } => {
+  const byTrip = rows
+    .filter((row) => row.live)
+    .reduce((acc, row) => new Map([...acc, [row.trip, { count: (acc.get(row.trip)?.count ?? 0) + 1, seq: row.seq }]]), new Map<Trip | null, { readonly count: number; readonly seq: number }>());
+  const ordered = [...byTrip].toSorted(([, a], [, b]) => b.count - a.count || b.seq - a.seq).map(([trip, { count }]): Poster => ({ trip, count }));
+  return { posters: ordered.slice(0, MAX_POSTERS), omitted: Math.max(0, ordered.length - MAX_POSTERS) };
+};
+
+const toPosters = (rows: readonly ChangeRow[]) => {
+  const { posters, omitted } = postersOf(rows);
+  return { posters, postersOmitted: omitted };
+};
+
 /** get_updates: one entry per thread, most recently active first. */
 export const groupChanges = (rows: readonly ChangeRow[]): readonly ThreadUpdate[] => {
-  const byThread = rows.reduce((acc, row) => {
-    const seen = acc.get(row.threadID);
-    const entry = { threadID: row.threadID, board: row.board, title: row.title, lastNo: row.no, newCount: (seen?.update.newCount ?? 0) + 1 };
-    return new Map([...acc, [row.threadID, { update: entry, seq: row.seq }]]);
-  }, new Map<string, { readonly update: ThreadUpdate; readonly seq: number }>());
-  return [...byThread.values()].toSorted((a, b) => b.seq - a.seq).map((entry) => entry.update);
+  const byThread = rows.reduce(
+    (acc, row) => new Map([...acc, [row.threadID, { last: row, rows: [...(acc.get(row.threadID)?.rows ?? []), row] }]]),
+    new Map<string, { readonly last: ChangeRow; readonly rows: readonly ChangeRow[] }>(),
+  );
+  return [...byThread.values()]
+    .toSorted((a, b) => b.last.seq - a.last.seq)
+    .map(({ last, rows: threadRows }) => ({ threadID: last.threadID, board: last.board, title: last.title, lastNo: last.no, newCount: threadRows.length, ...toPosters(threadRows) }));
 };
 
 /** Where the next get_updates starts: after the last row when the page was full, else at the snapshot's max. */

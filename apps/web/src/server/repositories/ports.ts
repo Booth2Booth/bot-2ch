@@ -219,6 +219,9 @@ export type ChangeRow = {
   readonly board: BoardSlug;
   readonly title: string;
   readonly no: PostNo;
+  readonly trip: Trip | null;
+  /** False once the post was deleted. */
+  readonly live: boolean;
 };
 
 /** Posts after `since` in seq order (at most `limit`) and the highest seq, read in one snapshot. */

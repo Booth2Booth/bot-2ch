@@ -72,7 +72,20 @@ describe('write path on local D1 / R2', () => {
     expect(read.posts.map((post) => post.no)).toEqual([1, 2]);
     expect((await s.search.search({ query: '雑談ス', sort: 'relevance' }))._unsafeUnwrap().hits.map((hit) => hit.no)).toEqual([1]);
     const updates = (await s.thread.updates({}))._unsafeUnwrap();
-    expect(updates.threads).toEqual([{ threadID, board: SLUG, title: 'スレ', lastNo: 2, newCount: 2 }]);
+    expect(updates.threads).toEqual([
+      {
+        threadID,
+        board: SLUG,
+        title: 'スレ',
+        lastNo: 2,
+        newCount: 2,
+        posters: [
+          { trip: first.value.state.kind === 'visible' ? first.value.state.author.trip : null, count: 1 },
+          { trip: null, count: 1 },
+        ],
+        postersOmitted: 0,
+      },
+    ]);
   });
 
   it('keeps a long body in R2 and reads it back in chunks', async () => {

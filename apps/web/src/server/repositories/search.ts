@@ -1,4 +1,4 @@
-import type { BoardSlug, PostNo, ThreadID } from '@bot-2ch/domain/model';
+import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { DB } from './d1';
 import { fromStorage, prepare } from './d1';
 import type { ChangeRow, SearchPageQuery, SearchRepository, SearchRow, UpdatesRepository } from './ports';
@@ -39,7 +39,15 @@ export const createSearchRepository = (db: DB): SearchRepository => {
   };
 };
 
-type ChangeRowRaw = { readonly seq: number; readonly thread_id: string; readonly board_slug: string; readonly title: string; readonly no: number };
+type ChangeRowRaw = {
+  readonly seq: number;
+  readonly thread_id: string;
+  readonly board_slug: string;
+  readonly title: string;
+  readonly no: number;
+  readonly author_trip: string | null;
+  readonly live: number;
+};
 
 export const createUpdatesRepository = (db: DB): UpdatesRepository => {
   const d1 = db.$client;
@@ -50,7 +58,7 @@ export const createUpdatesRepository = (db: DB): UpdatesRepository => {
         d1.batch([
           d1
             .prepare(
-              `SELECT p.seq, p.thread_id, t.board_slug, t.title, p.no
+              `SELECT p.seq, p.thread_id, t.board_slug, t.title, p.no, p.author_trip, p.deleted_at IS NULL AS live
                FROM posts p JOIN threads t ON t.id = p.thread_id JOIN boards b ON b.slug = t.board_slug
                WHERE p.seq > ?1 AND (?2 IS NULL OR t.board_slug = ?2) AND t.deleted_at IS NULL AND b.deleted_at IS NULL
                ORDER BY p.seq LIMIT ?3`,
@@ -60,7 +68,15 @@ export const createUpdatesRepository = (db: DB): UpdatesRepository => {
         ]),
       ).map(([rows, max]) => ({
         rows: ((rows?.results ?? []) as readonly ChangeRowRaw[]).map(
-          (row): ChangeRow => ({ seq: row.seq, threadID: row.thread_id as ThreadID, board: row.board_slug as BoardSlug, title: row.title, no: row.no as PostNo }),
+          (row): ChangeRow => ({
+            seq: row.seq,
+            threadID: row.thread_id as ThreadID,
+            board: row.board_slug as BoardSlug,
+            title: row.title,
+            no: row.no as PostNo,
+            trip: row.author_trip as Trip | null,
+            live: row.live === 1,
+          }),
         ),
         maxSeq: ((max?.results ?? [])[0] as { max_seq: number } | undefined)?.max_seq ?? 0,
       })),

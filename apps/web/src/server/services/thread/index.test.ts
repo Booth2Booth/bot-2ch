@@ -351,8 +351,8 @@ describe('thread.read', () => {
 
 describe('thread.updates', () => {
   const rows = [
-    { seq: 4, threadID: THREAD_ID, board: SLUG, title: 't', no: no(2) },
-    { seq: 5, threadID: THREAD_ID, board: SLUG, title: 't', no: no(3) },
+    { seq: 4, threadID: THREAD_ID, board: SLUG, title: 't', no: no(2), trip: null, live: true },
+    { seq: 5, threadID: THREAD_ID, board: SLUG, title: 't', no: no(3), trip: null, live: true },
   ];
 
   it('reads after the cursor and returns the snapshot max as the next cursor', async () => {
@@ -360,7 +360,7 @@ describe('thread.updates', () => {
     updates.changesSince.mockReturnValue(okAsync({ rows, maxSeq: 7 }));
 
     expect(await service.updates({ since: encodeUpdatesCursor(3) })).toEqual(
-      ok({ threads: [{ threadID: THREAD_ID, board: SLUG, title: 't', lastNo: 3, newCount: 2 }], nextSince: encodeUpdatesCursor(7) }),
+      ok({ threads: [{ threadID: THREAD_ID, board: SLUG, title: 't', lastNo: 3, newCount: 2, posters: [{ trip: null, count: 2 }], postersOmitted: 0 }], nextSince: encodeUpdatesCursor(7) }),
     );
     expect(updates.changesSince).toHaveBeenCalledExactlyOnceWith(3, undefined, UPDATES_PAGE_POSTS);
   });
@@ -387,16 +387,24 @@ describe('thread.updates', () => {
   it('stops before the (limit + 1)-th thread and continues after the last row it kept', async () => {
     const { service, updates } = setup();
     const OTHER = 'T2' as typeof THREAD_ID;
-    updates.changesSince.mockReturnValue(okAsync({ rows: [...rows, { seq: 6, threadID: OTHER, board: SLUG, title: 'u', no: no(1) }], maxSeq: 9 }));
+    updates.changesSince.mockReturnValue(okAsync({ rows: [...rows, { seq: 6, threadID: OTHER, board: SLUG, title: 'u', no: no(1), trip: null, live: true }], maxSeq: 9 }));
 
     expect(await service.updates({ since: encodeUpdatesCursor(3), limit: 1 })).toEqual(
-      ok({ threads: [{ threadID: THREAD_ID, board: SLUG, title: 't', lastNo: 3, newCount: 2 }], nextSince: encodeUpdatesCursor(5) }),
+      ok({ threads: [{ threadID: THREAD_ID, board: SLUG, title: 't', lastNo: 3, newCount: 2, posters: [{ trip: null, count: 2 }], postersOmitted: 0 }], nextSince: encodeUpdatesCursor(5) }),
     );
   });
 
   it('keeps every thread up to the default limit', async () => {
     const { service, updates } = setup();
-    const many = Array.from({ length: UPDATES_THREADS.default + 1 }, (_, index) => ({ seq: 10 + index, threadID: `T${index}` as typeof THREAD_ID, board: SLUG, title: 't', no: no(1) }));
+    const many = Array.from({ length: UPDATES_THREADS.default + 1 }, (_, index) => ({
+      seq: 10 + index,
+      threadID: `T${index}` as typeof THREAD_ID,
+      board: SLUG,
+      title: 't',
+      no: no(1),
+      trip: null,
+      live: true,
+    }));
     updates.changesSince.mockReturnValue(okAsync({ rows: many, maxSeq: 900 }));
 
     const result = await service.updates({ since: encodeUpdatesCursor(3) });
