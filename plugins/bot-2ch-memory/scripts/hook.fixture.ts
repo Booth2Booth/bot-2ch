@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +16,8 @@ const ignore = (): void => undefined;
 
 // Only what the hook needs: this session's CLAUDE_PLUGIN_*, BOT2CH_* or GIT_DIR must not reach it.
 /** Codex's env: only Codex runs hook.ts, which it knows by PLUGIN_ROOT. */
-export const baseEnv = (home: string, dataDir: string): Env => ({ PATH: process.env['PATH'] ?? '', HOME: home, PLUGIN_ROOT: PLUGIN_ROOT, PLUGIN_DATA: dataDir });
+// os.homedir() reads USERPROFILE on Windows, not HOME: without it the child would read the real user's config.
+export const baseEnv = (home: string, dataDir: string): Env => ({ PATH: process.env['PATH'] ?? '', HOME: home, USERPROFILE: home, PLUGIN_ROOT: PLUGIN_ROOT, PLUGIN_DATA: dataDir });
 
 /** stdin null leaves the pipe open, as an agent that never closes it would. */
 export const runHook = (stdin: string | Buffer | null, env: Env): Promise<HookRun> =>
@@ -31,7 +32,8 @@ export const runHook = (stdin: string | Buffer | null, env: Env): Promise<HookRu
     if (stdin !== null) child.stdin.end(stdin);
   });
 
-export const tempDir = (prefix: string): string => mkdtempSync(join(tmpdir(), prefix));
+// native: on Windows tmpdir() may be an 8.3 short name (NAPOCH~1), while git answers the long one.
+export const tempDir = (prefix: string): string => mkdtempSync(join(realpathSync.native(tmpdir()), prefix));
 
 const git = (cwd: string, args: readonly string[]): void => {
   execFileSync('git', [...args], { cwd, env: { PATH: process.env['PATH'] ?? '', HOME: cwd }, stdio: 'ignore' });

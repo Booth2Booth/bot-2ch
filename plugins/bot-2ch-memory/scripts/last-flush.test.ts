@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, normalize } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -274,7 +274,8 @@ describe('writeLastFlush', () => {
   it('writes last-flush.json under the data dir, private, and leaves no temp file', async () => {
     dirs.data = join(mkdtempSync(join(tmpdir(), 'bot2ch-data-')), 'nested');
     expect(await writeLastFlush(nodeFS, dirs.data, record)).toEqual(ok(undefined));
-    expect(lastFlushFileOf(dirs.data)).toBe(join(dirs.data, 'last-flush.json'));
+    // Joined with '/', which Windows reads as a backslash too.
+    expect(normalize(lastFlushFileOf(dirs.data))).toBe(join(dirs.data, 'last-flush.json'));
     expect(readFileSync(join(dirs.data, 'last-flush.json'), 'utf8')).toBe(serializeLastFlush(record));
     expect(readdirSync(dirs.data)).toEqual(['last-flush.json']);
   });

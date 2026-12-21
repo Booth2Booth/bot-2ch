@@ -1,6 +1,6 @@
 import { appendFileSync, chmodSync, existsSync, statSync, symlinkSync, utimesSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, normalize } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -574,7 +574,8 @@ describe('the claim lock', () => {
     await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
     const createExclusive = vi.fn<NonNullable<typeof nodeFS.createExclusive>>(async () => undefined);
     await claim({ ...nodeFS, createExclusive }, dataDir, 's1', KEY, at(1));
-    expect(createExclusive).toHaveBeenCalledWith(join(dataDir, 'spool', LOCK), { mode: 0o600 });
+    // The spool joins with '/', which Windows reads as a backslash too.
+    expect(createExclusive.mock.calls.map(([path, options]) => [normalize(path), options])).toEqual([[join(dataDir, 'spool', LOCK), { mode: 0o600 }]]);
   });
 
   it('removes the lock before it reads the batch', async () => {

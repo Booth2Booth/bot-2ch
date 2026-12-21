@@ -8,7 +8,8 @@ import { makeRepo, REPO_KEY, tempDir } from './hook.fixture.ts';
 import { createNodeProcess, nodeFS } from './platform-node.ts';
 import { PROJECT_CACHE_MS } from './project-cache.ts';
 import type { ProjectIO } from './project.ts';
-import { configFileOf, dataDirOf, isRecallSource, loadGate, parseConfigFile } from './runtime.ts';
+import { toSlashes } from './path.ts';
+import { configFileOf, dataDirOf, isRecallSource, loadGate, parseConfigFile, type Gate } from './runtime.ts';
 
 const fake = createFakeGit(createNodeProcess().run);
 const io: ProjectIO = { run: fake.run, fs: nodeFS, now: Date.now };
@@ -48,6 +49,9 @@ describe('isRecallSource', () => {
 });
 
 // Inside a git hook GIT_DIR points at this repository; the temp repos must be the ones git reads.
+// git answers its root with '/' on Windows too, and the data dir is joined with '/': compare both with '/'.
+const slashed = (gate: Gate): Gate => (gate.kind === 'recorded' ? { ...gate, root: toSlashes(gate.root), dataDir: toSlashes(gate.dataDir) } : gate);
+
 const GIT_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR'];
 
 describe('loadGate', () => {
@@ -117,10 +121,10 @@ describe('loadGate', () => {
   it('opens for a project with the marker', async () => {
     dirs.repo = makeRepo(true);
     const gate = await loadGate(io, env, dirs.home, dirs.repo);
-    expect(gate).toEqual({
+    expect(slashed(gate)).toEqual({
       kind: 'recorded',
       key: REPO_KEY,
-      root: realpathSync(dirs.repo),
+      root: toSlashes(realpathSync.native(dirs.repo)),
       agent: 'claude-code',
       dataDir: '/data',
       config: expect.objectContaining({ url: 'https://bbs.example.com', name: 'claude-code' }),
@@ -153,12 +157,12 @@ describe('loadGate', () => {
     mkdirSync(join(dirs.home, '.config', 'bot-2ch'), { recursive: true });
     writeFileSync(join(dirs.home, '.config', 'bot-2ch', 'memory.json'), JSON.stringify({ url: 'https://bbs.example.com', include: ['example.com/o/*'] }));
     const gate = await loadGate(io, { PLUGIN_ROOT: '/p', BOT2CH_MEMORY_GIT_TIMEOUT_MS: '15000' }, dirs.home, dirs.repo);
-    expect(gate).toEqual({
+    expect(slashed(gate)).toEqual({
       kind: 'recorded',
       key: REPO_KEY,
-      root: realpathSync(dirs.repo),
+      root: toSlashes(realpathSync.native(dirs.repo)),
       agent: 'codex',
-      dataDir: join(dirs.home, '.config', 'bot-2ch', 'data'),
+      dataDir: toSlashes(join(dirs.home, '.config', 'bot-2ch', 'data')),
       config: expect.objectContaining({ name: 'codex' }),
     });
   });

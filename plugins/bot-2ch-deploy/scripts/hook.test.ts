@@ -12,7 +12,7 @@ type HookRun = { readonly code: number | null; readonly stdout: string };
 
 const runHook = (stdin: string): Promise<HookRun> =>
   new Promise((resolve) => {
-    const child = spawn(process.execPath, [HOOK_PATH], { env: { PATH: process.env['PATH'] ?? '', HOME: tmpdir() }, stdio: ['pipe', 'pipe', 'ignore'] });
+    const child = spawn(process.execPath, [HOOK_PATH], { env: { PATH: process.env['PATH'] ?? '', HOME: tmpdir(), USERPROFILE: tmpdir() }, stdio: ['pipe', 'pipe', 'ignore'] });
     const chunks: Buffer[] = [];
     child.stdout.on('data', (chunk: Buffer) => chunks.splice(chunks.length, 0, chunk));
     child.stdin.on('error', () => undefined);

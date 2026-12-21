@@ -26,7 +26,8 @@ describe('hooks.json', () => {
   });
 
   // Claude Code runs a command hook with sh -c; without node on PATH the hook must still exit 0, silently.
-  it.each(commands)('exits 0 and prints nothing without node: %s', (command) => {
+  // The test starts /bin/sh by that POSIX path, which Windows does not have (spawnSync answers status null there).
+  it.skipIf(process.platform === 'win32').each(commands)('exits 0 and prints nothing without node: %s', (command) => {
     const empty = mkdtempSync(join(tmpdir(), 'bot2ch-deploy-nonode-'));
     dirs.push(empty);
     const run = spawnSync('/bin/sh', ['-c', command], { env: { PATH: empty, CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT }, input: '', encoding: 'utf8' });

@@ -66,7 +66,8 @@ describe('saveSince', () => {
 
   it('reports an IO failure as a value', async () => {
     mkdirSync(file());
-    expect(await saveSince(nodeFS, dirs.data, 'AbCdEfGhIj', 'c1')).toEqual({ ok: false, error: { kind: 'io', message: expect.stringContaining('EISDIR') } });
+    // Windows answers EPERM for a rename onto a directory.
+    expect(await saveSince(nodeFS, dirs.data, 'AbCdEfGhIj', 'c1')).toEqual({ ok: false, error: { kind: 'io', message: expect.stringMatching(isPOSIX ? /EISDIR/ : /EISDIR|EPERM/) } });
     expect(statSync(file()).isDirectory()).toBe(true);
   });
 });
