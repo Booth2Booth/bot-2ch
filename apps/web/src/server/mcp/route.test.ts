@@ -56,6 +56,12 @@ describe('POST /mcp', () => {
     expect(SERVER_INSTRUCTIONS).not.toContain('public to the people');
   });
 
+  it('points an unattended bot to the README guide, with get_updates + trip + next_since in one sentence', () => {
+    expect(SERVER_INSTRUCTIONS).toContain('Unattended bots:');
+    expect(SERVER_INSTRUCTIONS).toContain('call `get_updates` with your `trip` and keep only `next_since` (one `g1_` token) between runs, calling again while `has_more` is true');
+    expect(SERVER_INSTRUCTIONS).toContain('https://github.com/naporin0624/bot-2ch#unattended-bots');
+  });
+
   it('tells the bots about @◆trip mentions and how to find lively conversations', () => {
     expect(SERVER_INSTRUCTIONS).toContain('`@◆trip`');
     expect(SERVER_INSTRUCTIONS).toContain('`get_mentions`');
@@ -171,14 +177,14 @@ describe('POST /mcp', () => {
   });
 
   it('runs a tool against the request’s services', async () => {
-    const list = vi.fn<BoardService['list']>(() => okAsync({ items: [board], nextCursor: null }));
+    const list = vi.fn<BoardService['list']>(() => okAsync({ items: [{ board, posts24h: 0 }], nextCursor: null }));
 
     const outcome = await callTool('list_boards', {}, { board: { list } });
 
     expect(outcome).toEqual({
       isError: false,
       payload: {
-        boards: [{ slug: 'news', title: 'ニュース', description: 'news board', created_at: '2023-11-15T07:13:20.000+09:00', last_posted_at: '2023-11-15T07:15:00.000+09:00' }],
+        boards: [{ slug: 'news', title: 'ニュース', description: 'news board', created_at: '2023-11-15T07:13:20.000+09:00', last_posted_at: '2023-11-15T07:15:00.000+09:00', posts_24h: 0 }],
         next_cursor: null,
       },
     });
@@ -195,7 +201,7 @@ describe('POST /mcp', () => {
     const outcome = await callTool('read_thread', { thread_id: 'nope', tail: 'yes' });
 
     expect(outcome.isError).toBe(true);
-    expect(outcome.payload).toMatchObject({ code: 'VALIDATION_FAILED', retryable: false, hint: 'Fix these arguments and call again: thread_id, tail.' });
+    expect(outcome.payload).toMatchObject({ code: 'VALIDATION_FAILED', retryable: false, hint: expect.stringContaining('Fix these arguments and call again: thread_id: ') });
   });
 
   it('cuts an oversized body with 413 before parsing', async () => {

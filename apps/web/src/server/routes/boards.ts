@@ -13,7 +13,7 @@ const slugParam = z.object({ slug: boardSlugSchema });
 export const boardRoutes = new Hono<HonoEnv>()
   .get('/', validate('query', listBoardsQuery), async (c) =>
     c.var.services.board.list(c.req.valid('query')).match(
-      (page) => c.json(page, 200),
+      (page) => c.json({ ...page, items: page.items.map(({ board, posts24h }) => ({ ...board, posts24h })) }, 200),
       (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
     ),
   )

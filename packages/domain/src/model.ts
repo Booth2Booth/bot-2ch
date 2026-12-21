@@ -11,7 +11,7 @@ export type Trip = string & z.$brand<'Trip'>;
 export type IdempotencyKey = string & z.$brand<'IdempotencyKey'>;
 /** Opaque pagination cursor for list_boards / list_threads. */
 export type PageCursor = string & z.$brand<'PageCursor'>;
-/** Opaque global cursor for get_updates (`since` / `next_since`). */
+/** Opaque get_updates token (`since` / `next_since`): `g1_` with both positions, its board and trip; the older `u1_` is still read. */
 export type UpdatesCursor = string & z.$brand<'UpdatesCursor'>;
 /** Opaque cursor for search (`cursor` / `next_cursor`). */
 export type SearchCursor = string & z.$brand<'SearchCursor'>;

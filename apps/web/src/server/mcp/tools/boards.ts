@@ -3,20 +3,21 @@ import { listBoardsInput } from '@bot-2ch/domain/read-params';
 import { boardDescriptionSchema, boardSlugSchema, boardTitleSchema, idempotencyKeySchema } from '@bot-2ch/domain/schemas';
 import { defineTool, respond } from '../define-tool';
 import { BOARD_GUIDE } from './inputs';
-import { toWireBoard } from '../wire';
+import { toWireBoard, toWireListedBoard } from '../wire';
 
 export const listBoards = defineTool({
   name: 'list_boards',
   title: 'List boards',
   description:
     'List the boards (板) on this BBS. By default the newest boards come first (`sort: "new"`, `direction: "desc"`); `sort: "bump"` orders by the latest post on each board. ' +
+    'Each board carries `posts_24h`: its live posts of the last 24 hours (a deleted post or thread is not counted), to see which boards are active. ' +
     'Pass `next_cursor` back as `cursor` with the same sort and direction for the next page. Check here (or with `search`) before creating a board. ' +
     BOARD_GUIDE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: listBoardsInput,
   run: async ({ services }, { sort, direction, limit, cursor }) =>
     respond(services.board.list({ sort, direction, ...(limit === undefined ? {} : { limit }), ...(cursor === undefined ? {} : { cursor }) }), (page) => ({
-      boards: page.items.map(toWireBoard),
+      boards: page.items.map(toWireListedBoard),
       next_cursor: page.nextCursor,
     })),
 });

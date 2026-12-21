@@ -7,9 +7,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createBoardRepository } from '../../src/server/repositories/boards';
 import { listBoardsSQL } from '../../src/server/repositories/boards-sql';
 import { createModerationRepository } from '../../src/server/repositories/moderation';
-import type { BoardRepository, NewPost, PostRepository, SearchRepository, SearchRow, ThreadRepository } from '../../src/server/repositories/ports';
+import type { BoardRepository, NewPost, PostRepository, SearchRepository, SearchRow, ThreadRepository, UpdatesRepository } from '../../src/server/repositories/ports';
 import { createPostRepository } from '../../src/server/repositories/posts';
-import { createSearchRepository } from '../../src/server/repositories/search';
+import { createSearchRepository, createUpdatesRepository, TIME_START_SQL, UPDATES_SQL } from '../../src/server/repositories/search';
 import { fullTextSource, searchSQL, substringSource } from '../../src/server/repositories/search-sql';
 import { fragment } from '../../src/server/repositories/sql';
 import type { Fragment } from '../../src/server/repositories/sql';
@@ -23,6 +23,7 @@ let boards: BoardRepository;
 let threads: ThreadRepository;
 let posts: PostRepository;
 let search: SearchRepository;
+let updates: UpdatesRepository;
 
 beforeEach(async () => {
   const db = await resetDB();
@@ -30,6 +31,7 @@ beforeEach(async () => {
   threads = createThreadRepository(db);
   posts = createPostRepository(db);
   search = createSearchRepository(db);
+  updates = createUpdatesRepository(db);
 });
 
 const threadID = (n: number) => `01JFZ8Y3X5K7M9N0P1Q2R3S${String(n).padStart(3, '0')}` as ThreadID;
@@ -65,7 +67,7 @@ describe('list_boards order', () => {
   });
 
   const slugs = async (sort: 'new' | 'bump', direction: 'asc' | 'desc', after?: { at: number; id: string }, limit = 10) =>
-    (await boards.list({ order: { sort, direction }, ...(after === undefined ? {} : { after }), limit })).map((rows) => rows.map((row) => row.slug));
+    (await boards.list({ order: { sort, direction }, since: 0, until: 1, ...(after === undefined ? {} : { after }), limit })).map((rows) => rows.map((row) => row.board.slug));
 
   it.each([
     ['new', 'desc', ['cc', 'bb', 'aa']],
@@ -99,11 +101,12 @@ describe('list_boards order', () => {
     ['new', 'asc'],
     ['bump', 'desc'],
     ['bump', 'asc'],
-  ] as const)('reads %s %s through its index without a temp b-tree', async (sort, direction) => {
-    const detail = await plan(listBoardsSQL({ order: { sort, direction }, after: { at: 2, id: 'bb' }, limit: 5 }));
+  ] as const)('reads %s %s through its index without sorting', async (sort, direction) => {
+    const detail = await plan(listBoardsSQL({ order: { sort, direction }, since: 0, until: 1, after: { at: 2, id: 'bb' }, limit: 5 }));
 
+    // The window's per-board count groups in a temp b-tree; the boards themselves come in index order.
     expect(detail).toContain(sort === 'new' ? 'boards_new_idx' : 'boards_bump_idx');
-    expect(detail).not.toContain('TEMP B-TREE');
+    expect(detail).not.toContain('FOR ORDER BY');
   });
 });
 
@@ -321,6 +324,93 @@ describe('search order, cursors and filters', () => {
 
   it('reads a thread newest first', async () => {
     expect((await posts.range(THREAD, { from: 1, to: 1000, limit: 2, fromEnd: true, order: 'desc' })).map((records) => records.map((record) => record.no))).toEqual(ok([3 as PostNo, 2 as PostNo]));
+  });
+});
+
+describe('get_updates since_time', () => {
+  const T = NOW + 1000;
+  const MISC_THREAD = threadID(9);
+
+  beforeEach(async () => {
+    await seedBoard();
+    await seedBoard('misc');
+    await seedThread(THREAD);
+    await seedThread(OTHER_THREAD);
+    await seedThread(MISC_THREAD, { board: 'misc' });
+  });
+
+  const fromTime = async (at: number, board?: BoardSlug) =>
+    (await updates.whatsNew({ from: { kind: 'time', at }, ...(board === undefined ? {} : { board }), postsLimit: 10, callsLimit: 10 })).map((changes) => ({
+      seqs: changes.rows.map((row) => row.seq),
+      maxSeq: changes.maxSeq,
+    }));
+
+  it('starts at a post written exactly at the time and leaves out the one a millisecond before', async () => {
+    await posts.append(THREAD, newPost('before', { now: T - 1 }));
+    await posts.append(THREAD, newPost('at', { now: T }));
+    await posts.append(THREAD, newPost('after', { now: T + 1 }));
+
+    expect(await fromTime(T)).toEqual(ok({ seqs: [2, 3], maxSeq: 3 }));
+    expect(await fromTime(T + 1)).toEqual(ok({ seqs: [3], maxSeq: 3 }));
+  });
+
+  it('starts at the lower seq when two posts share the time, even when it is in the thread the index puts last', async () => {
+    await posts.append(THREAD, newPost('earlier', { now: T - 5 }));
+    // OTHER_THREAD sorts after THREAD in posts_created_idx (created_at, thread_id), but its post has the lower seq.
+    await posts.append(OTHER_THREAD, newPost('first at T', { now: T }));
+    await posts.append(THREAD, newPost('second at T', { now: T }));
+
+    expect(await fromTime(T)).toEqual(ok({ seqs: [2, 3], maxSeq: 3 }));
+  });
+
+  it.each([
+    ['after the last post', T + 1],
+    ['in the future', T + 365 * 86_400_000],
+  ])('answers no rows and the current position for a time %s', async (_name, at) => {
+    await posts.append(THREAD, newPost('a', { now: T - 1 }));
+    await posts.append(THREAD, newPost('b', { now: T }));
+
+    expect(await fromTime(at)).toEqual(ok({ seqs: [], maxSeq: 2 }));
+  });
+
+  it('answers no rows and position 0 on an empty table', async () => {
+    expect(await fromTime(T)).toEqual(ok({ seqs: [], maxSeq: 0 }));
+  });
+
+  it('keeps to the board and starts by created_at across boards', async () => {
+    await posts.append(MISC_THREAD, newPost('misc before', { now: T - 1 }));
+    await posts.append(THREAD, newPost('news at', { now: T }));
+    await posts.append(MISC_THREAD, newPost('misc after', { now: T + 1 }));
+    await posts.append(OTHER_THREAD, newPost('news after', { now: T + 2 }));
+
+    expect(await fromTime(T, SLUG)).toEqual(ok({ seqs: [2, 4], maxSeq: 4 }));
+    expect(await fromTime(T, 'misc' as BoardSlug)).toEqual(ok({ seqs: [3], maxSeq: 4 }));
+    expect(await fromTime(T)).toEqual(ok({ seqs: [2, 3, 4], maxSeq: 4 }));
+  });
+
+  it('follows the seq order from the start, so a later seq with an earlier clock is still read', async () => {
+    await posts.append(THREAD, newPost('at', { now: T }));
+    await posts.append(THREAD, newPost('skewed', { now: T - 10 }));
+
+    expect(await fromTime(T)).toEqual(ok({ seqs: [1, 2], maxSeq: 2 }));
+  });
+
+  it('reads the start through posts_created_idx and the rows through posts_seq_idx, without a scan', async () => {
+    const detail = await plan(fragment(UPDATES_SQL, null, SLUG, 10, T, null));
+
+    expect(detail).toContain('SEARCH p USING INDEX posts_seq_idx (seq>?)');
+    expect(detail).toContain('posts_created_idx (created_at>?)');
+    expect(detail).not.toMatch(/\bSCAN\b/);
+  });
+
+  it('finds the start reading only the posts that share the first time, not every later post', async () => {
+    const seqs = Array.from({ length: 40 }, (_, index) => index + 1);
+    for (const n of seqs) await posts.append(n % 2 === 0 ? THREAD : OTHER_THREAD, newPost(`post ${n}`, { now: n <= 2 ? T : T + n }));
+    const start = await env.DB.prepare(TIME_START_SQL).bind(T).all<{ seq: number }>();
+
+    // The two tied index rows, their two table rows for seq, and the next index row that ends the tie.
+    expect(start.results).toEqual([{ seq: 1 }]);
+    expect(start.meta.rows_read).toBe(5);
   });
 });
 

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { readMessage, toNetworkError, type ToolError } from './mcp.ts';
+import { isPortalDenied, readMessage, toNetworkError, type ToolError } from './mcp.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
 import { fieldOf, toIOError } from './values.ts';
 
@@ -13,7 +13,7 @@ export type SessionStore = {
 };
 
 // Kept equal to .claude-plugin/plugin.json by portal-session.test.ts.
-const CLIENT_VERSION = '0.4.1';
+const CLIENT_VERSION = '0.4.4';
 const PROTOCOL_VERSION = '2025-06-18';
 const SESSION_FILE = 'portal-session.json';
 
@@ -75,6 +75,7 @@ const post = async (p: OpenParams, sessionID: string | null, body: object): Prom
   const response = await fromPromise(request, toNetworkError);
   if (!response.ok) return response;
   if (response.value.status === 401) return err({ kind: 'unauthorized', reason: 'notLoggedIn' });
+  if (isPortalDenied(response.value.status)) return err({ kind: 'unauthorized', reason: 'portalDenied' });
   return response;
 };
 

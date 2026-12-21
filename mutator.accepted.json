@@ -63,10 +63,6 @@
     "reason": "never-default: DetectedKind is built only by detectKind (domain); not reachable from public input",
     "where": "apps/web/src/server/services/attachment/index.ts:96:14 { const _exhaustive: never = detected; return _exhaustive; } -> {}"
   },
-  "13374tni5gx": {
-    "reason": "never-default: UnauthorizedReason comes only from ToolError, which mcp.ts builds from typed branches; no public input reaches loginNotice with another reason",
-    "where": "plugins/bot-2ch-memory/scripts/recall.ts:49:14 { const _exhaustive: never = reason; return _exhaustive; } -> {}"
-  },
   "13b07ycqhey": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:560:14 { const _exhaustive: never = step; return _exhaustive; } -> {}"
@@ -106,6 +102,10 @@
   "154nuqerl0h": {
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
     "where": "plugins/bot-2ch-memory/scripts/oauth-callback.ts:54:88 { kind: 'listen', message: '127.0.0.1: no port' } -> {}"
+  },
+  "15qyegim5ki": {
+    "reason": "never-default: FlushEnd is built only by flush-child.ts and createFlushLog; unreachable (moved from fkaqvrrjvz)",
+    "where": "plugins/bot-2ch-memory/scripts/last-flush.ts:114:14 { const _exhaustive: never = end; return _exhaustive; } -> {}"
   },
   "160bzc5jbz4": {
     "reason": "equivalent: only tool errors have a code; for http/network/protocol errors code is undefined and is never BOARD_EXISTS",
@@ -807,10 +807,6 @@
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
     "where": "plugins/bot-2ch-memory/scripts/oauth-callback.ts:54:15 typeof address === 'object' -> true"
   },
-  "24u48p3zyho": {
-    "reason": "equivalent: without the await the event carries the Promise as its result, and driveCall's async step returns it from finish, so the caller's await flattens it to the same Result",
-    "where": "plugins/bot-2ch-memory/scripts/mcp.ts:114:19 await readToolAnswer(response) -> readToolAnswer(response)"
-  },
   "24u4ngyksou": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:228:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -831,6 +827,10 @@
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
     "where": "packages/domain/src/attachment-upload.ts:130:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "25imotg5yi": {
+    "reason": "equivalent: only an unauthorized ToolError has a reason; for every other kind opened.error.reason is undefined, so the reason === 'notLoggedIn' check alone already makes the condition false; the kind check only narrows the type",
+    "where": "plugins/bot-2ch-memory/scripts/mcp.ts:118:10 opened.error.kind === 'unauthorized' -> true"
+  },
   "25knmmym6th": {
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of RESOURCE_UUID / CUSTOM_DOMAIN is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/deployment-values.ts:44:59 '' -> 'Stryker was here!'"
@@ -846,6 +846,10 @@
   "25wrkczl9uj": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:138:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "25z8xccz6kh": {
+    "reason": "never-default: the closed gate is built only by loadGate in runtime.ts (off / notRecorded / unknown); unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/last-flush.ts:82:14 { const _exhaustive: never = gate; return _exhaustive; } -> {}"
   },
   "2656ue1mqyp": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
@@ -1331,6 +1335,10 @@
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:73:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "eo3tl92ifm": {
+    "reason": "equivalent: without the await the event carries the Promise as its result, and driveCall's async step returns it from finish, so the caller's await flattens it to the same Result",
+    "where": "plugins/bot-2ch-memory/scripts/mcp.ts:126:19 await readToolAnswer(response) -> readToolAnswer(response)"
+  },
   "er4bdo3hbl": {
     "reason": "equivalent: for a null trip TRIP_PATTERN.test(null) tests the string 'null', which is not 10 characters, so the result is the same",
     "where": "plugins/bot-2ch-memory/scripts/recall.ts:52:10 trip === null -> false"
@@ -1415,6 +1423,10 @@
     "reason": "equivalent: match.slice(1) holds exactly one capture group, so the join separator is never placed",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:91:110 '' -> 'Stryker was here!'"
   },
+  "ip9qcaxa5d": {
+    "reason": "equivalent: message is read only on a failed run (gitOutput / isUntracked return it inside err); messageOf(null) belongs to a successful run, whose message is never read (moved from k2pr6ojf72)",
+    "where": "plugins/bot-2ch-memory/scripts/project.ts:42:141 '' -> 'Stryker was here!'"
+  },
   "irluv2p6dt": {
     "reason": "equivalent: with no storage, storage.getItem/setItem/removeItem throws a TypeError inside the same try, whose catch gives the same answer (not off / nothing written)",
     "where": "apps/web/src/features/push/browser.ts:61:19 ?. -> ."
@@ -1438,10 +1450,6 @@
   "jyussvty47": {
     "reason": "equivalent: unreachable, the guard before it returns [] when tool_name is undefined or empty",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:112:126 '' -> 'Stryker was here!'"
-  },
-  "k2pr6ojf72": {
-    "reason": "equivalent: message is read only on a failed run (gitOutput / isUntracked return it inside err), and a successful run's message is never read",
-    "where": "plugins/bot-2ch-memory/scripts/project.ts:33:118 '' -> 'Stryker was here!'"
   },
   "k4jxbxg0n4": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
@@ -1487,6 +1495,10 @@
     "reason": "equivalent: the error value of fromPromise is never read, only ok is checked",
     "where": "plugins/bot-2ch-memory/scripts/recall.ts:102:67 null -> undefined"
   },
+  "llu23xsowc": {
+    "reason": "never-default: UnauthorizedReason comes only from ToolError, which mcp.ts builds from typed branches; no public input reaches loginNotice with another reason",
+    "where": "plugins/bot-2ch-memory/scripts/recall.ts:58:14 { const _exhaustive: never = reason; return _exhaustive; } -> {}"
+  },
   "ln1zqu4qem": {
     "reason": "equivalent: without the 'detached' label a detached state falls into the never-default branch, which returns the same state the case returns",
     "where": "apps/web/src/features/board/board-delete/machine.ts:156:10 'detached' -> ''"
@@ -1522,6 +1534,10 @@
   "mo2grwxvrq": {
     "reason": "equivalent: a placeholder entry in the idle list has no mtime or token, so it names session-<key>-undefined.jsonl, which does not exist; its rename is ENOENT and claimSessions moves on",
     "where": "plugins/bot-2ch-memory/scripts/spool.ts:138:35 [] -> [\"Stryker was here!\"]"
+  },
+  "msi8kme982": {
+    "reason": "never-default: ToolError is built only inside mcp.ts (http / network / tool / protocol / unauthorized constructors), never taken raw from public input; unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/last-flush.ts:67:14 { const _exhaustive: never = error; return _exhaustive; } -> {}"
   },
   "msldnaifah": {
     "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",

@@ -5,9 +5,9 @@ import { toPostSummary } from './latest';
 import type { PostSummaryDBRow } from './latest';
 import type { MentionRepository, MentionRow } from './ports';
 
-type MentionDBRow = PostSummaryDBRow & { readonly kind: string };
+export type MentionDBRow = PostSummaryDBRow & { readonly kind: string };
 
-const toMentionRow = (row: MentionDBRow): MentionRow => ({ ...toPostSummary(row), kind: row.kind as MentionKind });
+export const toMentionRow = (row: MentionDBRow): MentionRow => ({ ...toPostSummary(row), kind: row.kind as MentionKind });
 
 /** ?1 trip, ?2 floor, ?3 before (NULL: no upper bound), ?4 limit. The primary key (trip, seq) serves both ends of the range. */
 export const MENTIONS_SQL = `SELECT m.seq, m.kind, m.thread_id, t.board_slug, t.title, m.no, p.author_name, p.author_trip, p.excerpt, p.created_at

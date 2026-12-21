@@ -8,6 +8,7 @@ import { spawnFlush } from './flush-spawn.ts';
 import { createMCPClient } from './mcp.ts';
 import { PROJECT_CACHE_MS } from './project-cache.ts';
 import { gitBudgetOf } from './project.ts';
+import { canPageAt, recallTimeoutMS, SESSION_START_STOP_MS } from './recall-budget.ts';
 import { notRecordedNotice } from './recall.ts';
 import { isRecallSource, loadGate, type Gate } from './runtime.ts';
 import { recallFor, type RecallOutput } from './session-start.ts';
@@ -24,9 +25,6 @@ type Output = { readonly text: string; readonly cursor: Cursor | null };
 
 const STDIN_CAP_BYTES = 2 * 1024 * 1024;
 const HARD_STOP_MS = 4000;
-const SESSION_START_STOP_MS = 8000;
-// One deadline for a whole call: a refresh, a Portal session open and the tool call itself.
-const RECALL_TIMEOUT_MS = 3500;
 const LOGIN_SCRIPT = fileURLToPath(new URL('./login.ts', import.meta.url));
 const NOTHING: Output = { text: '', cursor: null };
 
@@ -70,9 +68,9 @@ const appendAll = async (gate: Recorded, sessionID: string, events: readonly Spo
 const msLeftBefore = (stopMS: number): number => startedAt + stopMS - Date.now();
 
 const recall = async (gate: Recorded): Promise<Output> => {
-  const client = createMCPClient(gate.config, { home: homedir(), dataDir: gate.dataDir, fetchFn: fetch, timeoutMS: RECALL_TIMEOUT_MS, now: Date.now });
+  const client = createMCPClient(gate.config, { home: homedir(), dataDir: gate.dataDir, fetchFn: fetch, timeoutMS: () => recallTimeoutMS(startedAt, Date.now()), now: Date.now });
   const recalled = await recallFor({
-    canPage: () => Date.now() + RECALL_TIMEOUT_MS < startedAt + SESSION_START_STOP_MS,
+    canPage: () => canPageAt(startedAt, Date.now()),
     viewOf: async (checkouts) => readView(gate.root, checkouts, gitBudgetOf(process.env, msLeftBefore(SESSION_START_STOP_MS))),
     config: gate.config,
     agent: gate.agent,
@@ -89,6 +87,7 @@ const recall = async (gate: Recorded): Promise<Output> => {
 const sessionStart = async (gate: Gate, input: HookInput): Promise<Output> => {
   switch (gate.kind) {
     case 'off':
+    case 'unknown':
       return NOTHING;
     case 'notRecorded':
       return { text: notRecordedNotice(gate.key), cursor: null };

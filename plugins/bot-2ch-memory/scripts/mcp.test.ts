@@ -14,7 +14,17 @@ import { createFileSessionStore, type SessionStore } from './portal-session.ts';
 import { isRecord } from './values.ts';
 
 const BOARD = 'https://bbs.example.com';
-const config: MemoryConfig = { url: BOARD, portalURL: null, toolPrefix: 'bot2ch_', board: 'agent-memory', name: 'claude-code', summarizer: 'none', include: [], secret: null };
+const config: MemoryConfig = {
+  url: BOARD,
+  portalURL: null,
+  toolPrefix: 'bot2ch_',
+  board: 'agent-memory',
+  name: 'claude-code',
+  summarizer: 'none',
+  include: [],
+  secret: null,
+  legacyServiceToken: false,
+};
 
 type Seen = { url: string; init: RequestInit };
 const respondWith = (response: Response | (() => Promise<Response>)) => {
@@ -394,9 +404,42 @@ describe('createPortalClient', () => {
     expect(portal.requests()).toEqual([]);
   });
 
-  it.each([302, 403, 500])('reads a Portal %i as an http error, without following it', async (code) => {
+  it('reads a Portal 403 to tools/call as portalDenied, without a refresh', async () => {
     const { portal, clientOf } = await setupPortal();
-    portal.answerNext('tools/call', status(code, { location: 'https://elsewhere.example.com/' }));
+    portal.answerNext('tools/call', status(403));
+    expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'unauthorized', reason: 'portalDenied' } });
+    expect(refreshes(portal)).toBe(0);
+    expect(toolCalls(portal)).toHaveLength(1);
+  });
+
+  it.each(['initialize', 'notifications/initialized'] as const)('reads a Portal 403 to %s as portalDenied, without a refresh', async (method) => {
+    const { portal, clientOf } = await setupPortal();
+    portal.answerNext(method, status(403));
+    expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'unauthorized', reason: 'portalDenied' } });
+    expect(refreshes(portal)).toBe(0);
+    expect(portal.requestsOf('initialize')).toHaveLength(1);
+    expect(toolCalls(portal)).toHaveLength(0);
+  });
+
+  it.each([300, 302, 399])('reads a Portal %i to tools/call as portalDenied, without following it or a refresh', async (code) => {
+    const { portal, clientOf } = await setupPortal();
+    portal.answerNext('tools/call', status(code, { location: 'https://example.cloudflareaccess.com/cdn-cgi/access/login' }));
+    expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'unauthorized', reason: 'portalDenied' } });
+    expect(refreshes(portal)).toBe(0);
+    expect(toolCalls(portal)).toHaveLength(1);
+  });
+
+  it.each(['initialize', 'notifications/initialized'] as const)('reads a Portal 302 to %s as portalDenied, without a refresh', async (method) => {
+    const { portal, clientOf } = await setupPortal();
+    portal.answerNext(method, status(302, { location: 'https://example.cloudflareaccess.com/cdn-cgi/access/login' }));
+    expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'unauthorized', reason: 'portalDenied' } });
+    expect(refreshes(portal)).toBe(0);
+    expect(toolCalls(portal)).toHaveLength(0);
+  });
+
+  it.each([299, 400, 500])('reads a Portal %i to tools/call as an http error', async (code) => {
+    const { portal, clientOf } = await setupPortal();
+    portal.answerNext('tools/call', status(code));
     expect(await clientOf().call('post', {})).toEqual({ ok: false, error: { kind: 'http', status: code } });
     expect(toolCalls(portal)).toHaveLength(1);
   });
@@ -496,6 +539,8 @@ describe('createPortalClient', () => {
       ...(await run((portal) => portal.keepDroppingSessions())),
       ...(await run((portal) => portal.answerTool(() => ({ isError: true, value: { code: 'X' } })))),
       ...(await run((portal) => portal.answerNext('tools/call', status(500)))),
+      ...(await run((portal) => portal.answerNext('tools/call', status(403)))),
+      ...(await run((portal) => portal.answerNext('tools/call', status(302, { location: 'https://example.cloudflareaccess.com/' })))),
       ...(await run((portal) => portal.answerNext('initialize', new Response('{', { status: 200, headers: { 'mcp-session-id': 's' } })))),
       ...(await run((portal) => portal.rejectToken(portal.oauth.issued()[0]?.accessToken ?? ''))),
       ...(await run((portal) => portal.delayAnswers(100), 30)),
@@ -538,6 +583,39 @@ describe('createMCPClient', () => {
     portal.delayAnswers(200);
     const client = createMCPClient({ ...config, portalURL: FAKE_PORTAL_URL }, { home, dataDir: join(home, 'data'), fetchFn: portal.fetchFn, timeoutMS: 50, now: () => NOW });
     expect(await client.call('post', {})).toMatchObject({ ok: false, error: { kind: 'network' } });
+  });
+});
+
+describe('createMCPClient: a deadline read when each call starts', () => {
+  // A fake clock: the time left changes between the two calls.
+  const leftOf =
+    (left: { ms: number }): (() => number) =>
+    () =>
+      left.ms;
+
+  it('reads the Portal deadline again for every call', async () => {
+    const portal = createFakePortal();
+    const home = await freshHome();
+    await savePortalAuth(authFileOf(home), authOf(portal.oauth.seed(), FRESH));
+    portal.delayAnswers(100);
+    const left = { ms: 30 };
+    const client = createMCPClient({ ...config, portalURL: FAKE_PORTAL_URL }, { home, dataDir: join(home, 'data'), fetchFn: portal.fetchFn, timeoutMS: leftOf(left), now: () => NOW });
+    expect(await client.call('post', {})).toMatchObject({ ok: false, error: { kind: 'network' } });
+    left.ms = 1000;
+    expect(await client.call('post', {})).toEqual({ ok: true, value: { called: 'bot2ch_post' } });
+  });
+
+  it('reads the direct deadline again for every call', async () => {
+    const fetchFn: typeof fetch = async (_input, init) => {
+      await delay(100, init?.signal ?? null);
+      return jsonRPC(textResult({ no: 1 }));
+    };
+    const home = await freshHome();
+    const left = { ms: 30 };
+    const client = createMCPClient(config, { home, dataDir: join(home, 'data'), fetchFn, timeoutMS: leftOf(left), now: () => NOW });
+    expect(await client.call('post', {})).toMatchObject({ ok: false, error: { kind: 'network' } });
+    left.ms = 1000;
+    expect(await client.call('post', {})).toEqual({ ok: true, value: { no: 1 } });
   });
 });
 

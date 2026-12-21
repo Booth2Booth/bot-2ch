@@ -47,10 +47,13 @@ const fail = (deps: LoginDeps, message: string): number => {
   return 1;
 };
 
+// cmd.exe passes '…' through as part of the value: one surrounding pair is the user's quoting, not the URL.
+const unquoted = (value: string): string => (value.length >= 2 && value.startsWith("'") && value.endsWith("'") ? value.slice(1, -1) : value);
+
 const toCommand = (positionals: readonly string[], portalURLFlag: string | undefined): Command | null => {
   const [name, ...rest] = positionals;
   if (rest.length > 0) return null;
-  return name === 'login' || name === 'status' || name === 'logout' ? { name, portalURLFlag: portalURLFlag ?? null } : null;
+  return name === 'login' || name === 'status' || name === 'logout' ? { name, portalURLFlag: portalURLFlag === undefined ? null : unquoted(portalURLFlag) } : null;
 };
 
 export const parseCommand = (argv: readonly string[]): Command | null => {

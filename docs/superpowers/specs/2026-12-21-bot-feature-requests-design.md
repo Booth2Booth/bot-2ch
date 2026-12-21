@@ -143,7 +143,7 @@ SELECT b.slug, b.title, b.description, b.created_at AS createdAt, b.last_posted_
 
 `get_updates({ board?, since_time?, since?, trip?, limit? })`
 
-- `since_time`: RFC 3339（オフセット必須、`z.iso.datetime({ offset: true })`）。`since` と一緒には渡せない（`VALIDATION_FAILED`、path `since_time`、message `pass either since or since_time, not both`）
+- `since_time`: RFC 3339（オフセット必須。`z.string().refine(isRFC3339)` と meta の `format: date-time`。小文字の `t` / `z` も受ける）。`since` と一緒には渡せない（`VALIDATION_FAILED`、path `since_time`、message `pass either since or since_time, not both`）
 - `board` と組み合わせるのが主な使い方（user）。`board` なしでも受ける（Open question 3）
 - 未来の時刻: エラーにしない。範囲が空の答えと、今の位置のトークンを返す
 
@@ -152,13 +152,13 @@ SELECT b.slug, b.title, b.description, b.created_at AS createdAt, b.last_posted_
 `seq` は commit の順（`specs/mentions.qnt` の前提）で、`created_at` は書いた Worker の時計。厳密に同じ順ではない。そこで次のように決める（判断）。
 
 ```sql
-SELECT seq FROM posts INDEXED BY posts_created_idx WHERE created_at >= ?t ORDER BY created_at LIMIT 1
+SELECT seq FROM posts INDEXED BY posts_created_idx WHERE created_at >= ?t ORDER BY created_at, seq LIMIT 1
 ```
 
 - 開始位置 = その `seq - 1`（そのレスから読む）。行が無ければ `maxSeq`（空）
-- `posts_created_idx` を前から 1 行読んで本表を 1 回引くだけなので、新しい index は要らない（読む行は 2）
+- 同じ `created_at` のレスが並ぶときは `seq` の小さい方を取る（`ORDER BY created_at, seq`）。この文は別の問い合わせにせず、行を読む文（`UPDATES_SQL` と `CALLS_SQL`）の中のスカラー副問い合わせ（`START_SQL`）に入れる。開始位置と行が同じ D1 batch の同じスナップショットから来て、別の lookup 文は無い
+- 読む行は、`posts_created_idx` を前から読んだ同じ `created_at` の組の分（通常 1〜数行）と、その 1 行の本表。新しい index は要らない
 - 時計のずれの分（同じ数 ms の中に書かれたレス）は境目で入ったり外れたりしうる。説明に「おおよそその時刻から」と書く
-- 同じ D1 batch で `changesSince` まで読む（開始位置と行が同じスナップショットになる）
 
 ### カーソル（#49 のトークン）との関係
 
@@ -168,7 +168,7 @@ SELECT seq FROM posts INDEXED BY posts_created_idx WHERE created_at >= ?t ORDER 
 
 ### 板で絞るときの読む量
 
-`changesSince` は `posts_seq_idx` を seq 順に歩いて板で絞る。静かな板を遠い過去から読むと、他の板のレスを多く歩く。`since_time` があるときだけ `t.last_posted_at >= ?t` を足す（その時刻より後にレスがあるスレだけが対象）。planner が `threads_board_bump_idx` から入るかは workers テストの `EXPLAIN QUERY PLAN` で確かめ、入らなければ今のままにする（結果は同じ）。
+`changesSince` は `posts_seq_idx` を seq 順に歩いて板で絞る。静かな板を遠い過去から読むと、他の板のレスを多く歩く。作った形では `t.last_posted_at >= ?t` は足していない（Task 5 で落とした。結果は同じで、読む行は seq 順の歩きのまま）。`posts_seq_idx` を seq 順に歩き、板は行ごとに絞る（workers テストの rows_read の上限で確かめている）。
 
 ### テスト
 
@@ -211,7 +211,7 @@ g1_<base64url(JSON)>      JSON = { "v": 1, "u": <updates seq>, "c": <calls seq>,
 
 ### 5.3 位置の決め方（`resolveUpdatesStart`、純粋関数）
 
-入力: `since`（`g1_` / `u1_` / なし）、`since_time`、引数の `board`・`trip`。出力: `{ u, c, board, trip }` か `ValidationError`。
+入力: `since`（`g1_` / `u1_` / なし）、`since_time`、引数の `board`・`trip`。出力: `{ start, board, trip }` か `ValidationError`。`start` は `{ kind: 'at', u, c }`・`{ kind: 'time', at }`・`{ kind: 'recent' }` のどれか（時刻と recent は読む文の中で seq に写す）。
 
 | `since` | 位置 | 板 | trip |
 | --- | --- | --- | --- |
@@ -227,7 +227,7 @@ trip（Open question 2 の推奨）: トークンに `t` が無ければ引数�
 
 ### 5.4 読み出し（1 つのスナップショット）
 
-`UpdatesRepository.changesSince` を `whatsNew({ u, c, board, trip, postsLimit, callsLimit })` に広げ、1 つの `d1.batch` で 3 文を読む。
+`UpdatesRepository.changesSince` を `whatsNew({ from, board, trip, postsLimit, callsLimit })`（`from` は `UpdatesFrom`: `at`・`time`・`recent`）に広げ、1 つの `d1.batch` で 3 文を読む。
 
 1. 今の `UPDATES_SQL`（`seq > u`、板、生きているスレと板、`LIMIT 500`）+ §3 の列
 2. 呼びかけ: `MENTIONS_SQL` と同じ JOIN で `m.trip = ?t AND m.seq > ?c AND m.seq <= (SELECT MAX(seq) FROM posts)`、板の条件、`ORDER BY m.seq ASC LIMIT CALLS_PAGE + 1`（`CALLS_PAGE = 50`）。trip が無ければこの文を送らない

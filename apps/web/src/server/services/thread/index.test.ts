@@ -9,15 +9,17 @@ import {
   ValidationError,
 } from '@bot-2ch/domain/errors';
 import { encodePageCursor, encodeUpdatesCursor } from '@bot-2ch/domain/cursor';
-import type { Board, BoardSlug, IdempotencyKey, PageCursor, UpdatesCursor } from '@bot-2ch/domain/model';
+import type { Board, BoardSlug, IdempotencyKey, PageCursor, Trip, UpdatesCursor } from '@bot-2ch/domain/model';
+import { encodeUpdatesToken } from '@bot-2ch/domain/updates-token';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
-import type { PostRecord, UpdatesRepository } from '../../repositories/ports';
+import type { MentionRow, PostRecord, UpdatesRepository } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
 import { A1, ALICE, fakeBoards, fakeWriteDeps, NOW, no, OTHER_ID, pendingAttachment, SLUG, thread, THREAD_ID, threadRecord, visibleRecord } from '../write.fixture';
 import type { PageOrder } from '@bot-2ch/domain/cursor';
 import { THREADS_PAGE, UPDATES_THREADS } from '@bot-2ch/domain/read-params';
 import { createThreadService, RECENT_POSTS, UPDATES_PAGE_POSTS } from './index';
+import { CALLS_PAGE } from './window';
 
 const hmac = async () => new Uint8Array(32);
 const KEY = 'k' as IdempotencyKey;
@@ -28,7 +30,7 @@ const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
   const world = fakeWriteDeps();
   const boards = fakeBoards();
   boards.require.mockImplementation((slug) => (slug === SLUG ? okAsync(board) : errAsync(new BoardNotFoundError(slug))));
-  const updates = { changesSince: vi.fn<UpdatesRepository['changesSince']>(() => okAsync({ rows: [], maxSeq: 0 })) };
+  const updates = { whatsNew: vi.fn<UpdatesRepository['whatsNew']>(() => okAsync({ rows: [], calls: [], maxSeq: 0 })) };
   const service = createThreadService({ ...world.deps, boards, updates, guard, hmac, maxBodyBytes: 1_048_576 });
   return { ...world, boards, updates, service };
 };
@@ -353,63 +355,129 @@ describe('thread.read', () => {
 
 describe('thread.updates', () => {
   const rows = [
-    { seq: 4, threadID: THREAD_ID, board: SLUG, title: 't', no: no(2) },
-    { seq: 5, threadID: THREAD_ID, board: SLUG, title: 't', no: no(3) },
+    { seq: 4, threadID: THREAD_ID, board: SLUG, title: 't', no: no(2), trip: null, live: true },
+    { seq: 5, threadID: THREAD_ID, board: SLUG, title: 't', no: no(3), trip: null, live: true },
   ];
+  const update = { threadID: THREAD_ID, board: SLUG, title: 't', lastNo: 3, newCount: 2, posters: [{ trip: null, count: 2 }], postersOmitted: 0 };
+  const TRIP = 'AbCdEfGhIj' as Trip;
+  const OTHER_TRIP = 'KlMnOpQrSt' as Trip;
+  const call = (seq: number): MentionRow => ({ seq, threadID: THREAD_ID, board: SLUG, title: 't', no: no(seq), author: { name: 'a', trip: null }, excerpt: 'e', createdAt: NOW, kind: 'mention' });
+  const calls = (count: number, from = 10) => Array.from({ length: count }, (_, index) => call(from + index));
+  const PAGES = { postsLimit: UPDATES_PAGE_POSTS, callsLimit: CALLS_PAGE + 1 };
 
-  it('reads after the cursor and returns the snapshot max as the next cursor', async () => {
+  it('reads both streams after a u1_ cursor and answers a g1_ token at the snapshot max', async () => {
     const { service, updates } = setup();
-    updates.changesSince.mockReturnValue(okAsync({ rows, maxSeq: 7 }));
+    updates.whatsNew.mockReturnValue(okAsync({ rows, calls: [], maxSeq: 7 }));
 
-    expect(await service.updates({ since: encodeUpdatesCursor(3) })).toEqual(
-      ok({ threads: [{ threadID: THREAD_ID, board: SLUG, title: 't', lastNo: 3, newCount: 2 }], nextSince: encodeUpdatesCursor(7) }),
-    );
-    expect(updates.changesSince).toHaveBeenCalledExactlyOnceWith(3, undefined, UPDATES_PAGE_POSTS);
+    expect(await service.updates({ since: encodeUpdatesCursor(3) })).toEqual(ok({ threads: [update], calls: [], nextSince: encodeUpdatesToken({ u: 7, c: 7 }), hasMore: false }));
+    expect(updates.whatsNew).toHaveBeenCalledExactlyOnceWith({ from: { kind: 'at', u: 3, c: 3 }, ...PAGES });
   });
 
-  it('starts shortly before the newest post without a cursor', async () => {
+  it('reads u and c of a g1_ token apart', async () => {
     const { service, updates } = setup();
-    updates.changesSince.mockReturnValueOnce(okAsync({ rows: [], maxSeq: RECENT_POSTS + 30 })).mockReturnValueOnce(okAsync({ rows: [], maxSeq: RECENT_POSTS + 30 }));
+
+    await service.updates({ since: encodeUpdatesToken({ u: 9, c: 4 }) });
+
+    expect(updates.whatsNew).toHaveBeenCalledExactlyOnceWith({ from: { kind: 'at', u: 9, c: 4 }, ...PAGES });
+  });
+
+  it('reads from since_time on a board in one call and binds the board into the token', async () => {
+    const { service, updates } = setup();
+    updates.whatsNew.mockReturnValue(okAsync({ rows, calls: [], maxSeq: 7 }));
+
+    expect(await service.updates({ sinceTime: 1_766_275_200_000, board: SLUG })).toEqual(
+      ok({ threads: [update], calls: [], nextSince: encodeUpdatesToken({ u: 7, c: 7, board: SLUG }), hasMore: false }),
+    );
+    expect(updates.whatsNew).toHaveBeenCalledExactlyOnceWith({ from: { kind: 'time', at: 1_766_275_200_000 }, board: SLUG, ...PAGES });
+  });
+
+  it('starts RECENT_POSTS before the newest post without a cursor, in the one read', async () => {
+    const { service, updates } = setup();
 
     await service.updates({ board: SLUG });
 
-    expect(updates.changesSince).toHaveBeenNthCalledWith(1, Number.MAX_SAFE_INTEGER, SLUG, 1);
-    expect(updates.changesSince).toHaveBeenNthCalledWith(2, 30, SLUG, UPDATES_PAGE_POSTS);
+    expect(RECENT_POSTS).toBe(100);
+    expect(updates.whatsNew).toHaveBeenCalledExactlyOnceWith({ from: { kind: 'recent', posts: RECENT_POSTS }, board: SLUG, ...PAGES });
   });
 
-  it('starts at 0 on a young board', async () => {
+  it('returns the calls of the trip and binds the trip into the token', async () => {
     const { service, updates } = setup();
-    updates.changesSince.mockReturnValue(okAsync({ rows: [], maxSeq: 5 }));
+    updates.whatsNew.mockReturnValue(okAsync({ rows: [], calls: calls(3), maxSeq: 20 }));
 
-    await service.updates({});
-
-    expect(updates.changesSince).toHaveBeenLastCalledWith(0, undefined, UPDATES_PAGE_POSTS);
+    expect(await service.updates({ since: encodeUpdatesCursor(3), trip: TRIP })).toEqual(
+      ok({ threads: [], calls: calls(3), nextSince: encodeUpdatesToken({ u: 20, c: 20, trip: TRIP }), hasMore: false }),
+    );
+    expect(updates.whatsNew).toHaveBeenCalledExactlyOnceWith({ from: { kind: 'at', u: 3, c: 3 }, trip: TRIP, ...PAGES });
   });
 
-  it('stops before the (limit + 1)-th thread and continues after the last row it kept', async () => {
+  it('keeps the trip of the token when the call leaves it out', async () => {
+    const { service, updates } = setup();
+
+    await service.updates({ since: encodeUpdatesToken({ u: 9, c: 4, trip: TRIP }) });
+
+    expect(updates.whatsNew).toHaveBeenCalledExactlyOnceWith({ from: { kind: 'at', u: 9, c: 4 }, trip: TRIP, ...PAGES });
+  });
+
+  it('returns CALLS_PAGE calls of the CALLS_PAGE + 1 read, continues the calls after the last one returned and has more', async () => {
+    const { service, updates } = setup();
+    updates.whatsNew.mockReturnValue(okAsync({ rows: [], calls: calls(CALLS_PAGE + 1), maxSeq: 900 }));
+
+    expect(await service.updates({ since: encodeUpdatesCursor(3), trip: TRIP })).toEqual(
+      ok({ threads: [], calls: calls(CALLS_PAGE), nextSince: encodeUpdatesToken({ u: 900, c: 10 + CALLS_PAGE - 1, trip: TRIP }), hasMore: true }),
+    );
+  });
+
+  it('stops before the (limit + 1)-th thread, continues after the last row it kept and has more, while the calls reach the max', async () => {
     const { service, updates } = setup();
     const OTHER = 'T2' as typeof THREAD_ID;
-    updates.changesSince.mockReturnValue(okAsync({ rows: [...rows, { seq: 6, threadID: OTHER, board: SLUG, title: 'u', no: no(1) }], maxSeq: 9 }));
+    updates.whatsNew.mockReturnValue(okAsync({ rows: [...rows, { seq: 6, threadID: OTHER, board: SLUG, title: 'u', no: no(1), trip: null, live: true }], calls: calls(2), maxSeq: 9 }));
 
-    expect(await service.updates({ since: encodeUpdatesCursor(3), limit: 1 })).toEqual(
-      ok({ threads: [{ threadID: THREAD_ID, board: SLUG, title: 't', lastNo: 3, newCount: 2 }], nextSince: encodeUpdatesCursor(5) }),
+    expect(await service.updates({ since: encodeUpdatesCursor(3), trip: TRIP, limit: 1 })).toEqual(
+      ok({ threads: [update], calls: calls(2), nextSince: encodeUpdatesToken({ u: 5, c: 9, trip: TRIP }), hasMore: true }),
     );
   });
 
   it('keeps every thread up to the default limit', async () => {
     const { service, updates } = setup();
-    const many = Array.from({ length: UPDATES_THREADS.default + 1 }, (_, index) => ({ seq: 10 + index, threadID: `T${index}` as typeof THREAD_ID, board: SLUG, title: 't', no: no(1) }));
-    updates.changesSince.mockReturnValue(okAsync({ rows: many, maxSeq: 900 }));
+    const many = Array.from({ length: UPDATES_THREADS.default + 1 }, (_, index) => ({
+      seq: 10 + index,
+      threadID: `T${index}` as typeof THREAD_ID,
+      board: SLUG,
+      title: 't',
+      no: no(1),
+      trip: null,
+      live: true,
+    }));
+    updates.whatsNew.mockReturnValue(okAsync({ rows: many, calls: [], maxSeq: 900 }));
 
     const result = await service.updates({ since: encodeUpdatesCursor(3) });
 
-    expect(result.map((value) => [value.threads.length, value.nextSince])).toEqual(ok([UPDATES_THREADS.default, encodeUpdatesCursor(10 + UPDATES_THREADS.default - 1)]));
+    expect(result.map((value) => [value.threads.length, value.nextSince, value.hasMore])).toEqual(
+      ok([UPDATES_THREADS.default, encodeUpdatesToken({ u: 10 + UPDATES_THREADS.default - 1, c: 900 }), true]),
+    );
   });
 
-  it('refuses a bad cursor and a missing board', async () => {
-    const { service } = setup();
+  it.each([
+    ['since with since_time', { since: encodeUpdatesCursor(3), sinceTime: 1 }, 'since_time'],
+    ['another trip than the token’s', { since: encodeUpdatesToken({ u: 9, c: 4, trip: TRIP }), trip: OTHER_TRIP }, 'trip'],
+    ['a board with a token for all boards', { since: encodeUpdatesToken({ u: 9, c: 4 }), board: SLUG }, 'board'],
+    ['no board with a board-scoped token', { since: encodeUpdatesToken({ u: 9, c: 4, board: SLUG }) }, 'board'],
+    ['a broken cursor, before looking the board up', { since: 'x' as UpdatesCursor, board: 'nope' as BoardSlug }, 'since'],
+  ])('refuses %s before reading', async (_name, input, path) => {
+    const { service, updates, boards } = setup();
 
-    expect((await service.updates({ since: 'x' as UpdatesCursor }))._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
+    const result = await service.updates(input);
+
+    expect(result._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
+    expect((result._unsafeUnwrapErr() as ValidationError).issues.map((issue) => issue.path)).toEqual([path]);
+    expect(updates.whatsNew).not.toHaveBeenCalled();
+    expect(boards.require).not.toHaveBeenCalled();
+  });
+
+  it('refuses a missing board', async () => {
+    const { service, updates } = setup();
+
     expect(await service.updates({ board: 'nope' as BoardSlug })).toEqual(err(new BoardNotFoundError('nope' as BoardSlug)));
+    expect(updates.whatsNew).not.toHaveBeenCalled();
   });
 });

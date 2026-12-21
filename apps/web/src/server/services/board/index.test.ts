@@ -1,6 +1,6 @@
 import { BoardExistsError, BoardNotFoundError, PrincipalBannedError, StorageUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
 import { encodePageCursor } from '@bot-2ch/domain/cursor';
-import type { Board, BoardSlug, PageCursor, Principal } from '@bot-2ch/domain/model';
+import type { Board, BoardSlug, EpochMillis, PageCursor, Principal } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { BoardRepository } from '../../repositories/ports';
@@ -12,6 +12,9 @@ import { createBoardService } from './index';
 const NOW = 1_700_000_000_000;
 const alice = 'alice' as Principal;
 const board = (slug: string, createdAt = NOW, lastPostedAt = createdAt + 7): Board => ({ slug: slug as BoardSlug, title: slug, description: '', createdAt, lastPostedAt });
+const listed = (value: Board, posts24h = 0) => ({ board: value, posts24h });
+const DAY = 86_400_000;
+const WINDOW = { since: NOW - DAY, until: NOW };
 const NEW_DESC: PageOrder = { sort: 'new', direction: 'desc' };
 const defaults = { sort: 'new', direction: 'desc' } as const;
 
@@ -27,10 +30,10 @@ const service = (repo: BoardRepository, guard: WriteGuard = () => okAsync(undefi
 
 describe('board.list', () => {
   it('reads one more than the default page to know whether another page follows', async () => {
-    const list = vi.fn<BoardRepository['list']>(() => okAsync([board('aa')]));
+    const list = vi.fn<BoardRepository['list']>(() => okAsync([listed(board('aa'), 4)]));
 
-    expect(await service(repository({ list })).list(defaults)).toEqual(ok({ items: [board('aa')], nextCursor: null }));
-    expect(list).toHaveBeenCalledWith({ order: NEW_DESC, limit: BOARDS_PAGE.default + 1 });
+    expect(await service(repository({ list })).list(defaults)).toEqual(ok({ items: [listed(board('aa'), 4)], nextCursor: null }));
+    expect(list).toHaveBeenCalledWith({ order: NEW_DESC, limit: BOARDS_PAGE.default + 1, ...WINDOW });
   });
 
   it('passes the order and the requested limit', async () => {
@@ -38,18 +41,27 @@ describe('board.list', () => {
 
     await service(repository({ list })).list({ sort: 'bump', direction: 'asc', limit: 3 });
 
-    expect(list).toHaveBeenCalledWith({ order: { sort: 'bump', direction: 'asc' }, limit: 4 });
+    expect(list).toHaveBeenCalledWith({ order: { sort: 'bump', direction: 'asc' }, limit: 4, ...WINDOW });
   });
 
   it.each<{ sort: 'new' | 'bump'; at: number }>([
     { sort: 'new', at: NOW - 2 },
     { sort: 'bump', at: NOW - 2 + 7 },
   ])('gives a $sort cursor at the last board of a full page', async ({ sort, at }) => {
-    const rows = [board('b0', NOW), board('b1', NOW - 1), board('b2', NOW - 2), board('b3', NOW - 3)];
+    const rows = [board('b0', NOW), board('b1', NOW - 1), board('b2', NOW - 2), board('b3', NOW - 3)].map((value) => listed(value));
     const page = await service(repository({ list: () => okAsync(rows) })).list({ sort, direction: 'desc', limit: 3 });
 
     expect(page.map((value) => value.items)).toEqual(ok(rows.slice(0, 3)));
     expect(page.map((value) => value.nextCursor)).toEqual(ok(encodePageCursor({ sort, direction: 'desc' }, { at, id: 'b2' })));
+  });
+
+  it('reads the 24 hours up to now, from the service clock', async () => {
+    const list = vi.fn<BoardRepository['list']>(() => okAsync([]));
+    const later = 100_000_000;
+
+    await createBoardService({ boards: repository({ list }), guard: () => okAsync(undefined), now: () => later as EpochMillis }).list(defaults);
+
+    expect(list.mock.calls[0]?.[0]).toMatchObject({ since: later - 86_400_000, until: later });
   });
 
   it('decodes the cursor into the keyset position', async () => {
@@ -57,7 +69,7 @@ describe('board.list', () => {
 
     await service(repository({ list })).list({ ...defaults, cursor: encodePageCursor(NEW_DESC, { at: 5, id: 'zz' }) });
 
-    expect(list).toHaveBeenCalledWith({ order: NEW_DESC, after: { at: 5, id: 'zz' }, limit: BOARDS_PAGE.default + 1 });
+    expect(list).toHaveBeenCalledWith({ order: NEW_DESC, after: { at: 5, id: 'zz' }, limit: BOARDS_PAGE.default + 1, ...WINDOW });
   });
 
   it.each(['nope', encodePageCursor({ sort: 'new', direction: 'asc' }, { at: 5, id: 'zz' })])('rejects the cursor %j', async (cursor) => {

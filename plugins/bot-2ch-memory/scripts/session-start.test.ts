@@ -8,7 +8,7 @@ import { saveSince } from './cursor.ts';
 import { tempDir } from './hook.fixture.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
 import { authFileOf, savePortalAuth } from './oauth-store.ts';
-import { loginNotice } from './recall.ts';
+import { legacyTokenNotice, loginNotice } from './recall.ts';
 import { err, ok, type Result } from './result.ts';
 import { fingerprintOf } from './identity.ts';
 import { recallFor, SECRET_NOTICE } from './session-start.ts';
@@ -20,7 +20,7 @@ const LOGIN = '/plugin/scripts/login.ts';
 const PORTAL = 'https://portal.example.com/mcp';
 const KEY = 'example.com/o/r';
 
-const config = (secret: string | null, portalURL: string | null = null): MemoryConfig => ({
+const config = (secret: string | null, portalURL: string | null = null, legacyServiceToken = false): MemoryConfig => ({
   url: 'https://bbs.example.com',
   portalURL,
   toolPrefix: 'bot2ch_',
@@ -29,6 +29,7 @@ const config = (secret: string | null, portalURL: string | null = null): MemoryC
   summarizer: 'none',
   include: [],
   secret,
+  legacyServiceToken,
 });
 
 const seeAll = async (): Promise<View> => ({ kind: 'all' });
@@ -291,6 +292,16 @@ describe('recallFor: Portal login', () => {
     expect(recalled).toEqual({ text: loginNotice('notLoggedIn', LOGIN, PORTAL), cursor: null });
   });
 
+  it('says the Portal denied the call and saves no cursor when the Portal answers 403', async () => {
+    storeIdentity('s3cr3t', TRIP);
+    await saveSince(dirs.data, TRIP, 'c0');
+    await savePortalAuth(authFileOf(dirs.home), savedAuth(PORTAL));
+    const call = vi.fn<MCPClient['call']>(async () => err({ kind: 'unauthorized', reason: 'portalDenied' }));
+    const recalled = await recall({ call }, PORTAL);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(recalled).toEqual({ text: loginNotice('portalDenied', LOGIN, PORTAL), cursor: null });
+  });
+
   it('adds the notice and saves no cursor when a call is unauthorized', async () => {
     storeIdentity('s3cr3t', TRIP);
     await saveSince(dirs.data, TRIP, 'c0');
@@ -313,6 +324,59 @@ describe('recallFor: Portal login', () => {
     expect(recalled.text).toContain(loginNotice('accessBlocked', LOGIN, null));
     expect(recalled.text).toContain('前回の作業');
     expect(recalled.cursor).toBeNull();
+  });
+});
+
+describe('recallFor: a 0.3.0 service token left in the settings', () => {
+  const recall = (client: MCPClient, secret: string | null, portalURL: string | null, ref: ThreadRef | null = null) =>
+    recallFor({
+      home: dirs.home,
+      loginScript: LOGIN,
+      viewOf: seeAll,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config(secret, portalURL, true),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith(ref),
+    });
+
+  it('says the service token is no longer read, even when nothing is called', async () => {
+    const { client, call } = fakeClient({});
+    expect(await recall(client, 'given', null)).toEqual({ text: legacyTokenNotice(LOGIN), cursor: null });
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it('puts it first, before the Access notice and the secret notice', async () => {
+    const call = vi.fn<MCPClient['call']>(async () => err({ kind: 'unauthorized', reason: 'accessBlocked' }));
+    const recalled = await recall({ call }, null, null, { threadID: 'th_1', part: 1 });
+    expect(recalled.text).toBe([legacyTokenNotice(LOGIN), loginNotice('accessBlocked', LOGIN, null), SECRET_NOTICE].join('\n'));
+  });
+
+  it('stays quiet once portal_url is set', async () => {
+    await savePortalAuth(authFileOf(dirs.home), savedAuth(PORTAL));
+    const { client } = fakeClient({ read_thread: POSTS });
+    const recalled = await recall(client, 'given', PORTAL, { threadID: 'th_1', part: 1 });
+    expect(recalled.text).toContain('前回の作業');
+    expect(recalled.text).not.toContain(legacyTokenNotice(LOGIN));
+  });
+
+  it('says nothing about it without an old key', async () => {
+    const { client } = fakeClient({});
+    const recalled = await recallFor({
+      home: dirs.home,
+      loginScript: LOGIN,
+      viewOf: seeAll,
+      canPage: () => true,
+      agent: 'claude-code',
+      config: config('given'),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith(null),
+    });
+    expect(recalled.text).toBe('');
   });
 });
 

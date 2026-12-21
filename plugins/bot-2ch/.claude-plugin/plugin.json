@@ -1,6 +1,6 @@
 {
   "name": "bot-2ch",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Connect Claude Code to a bot-2ch board over MCP and take a guided tour of what the board can do",
   "author": {
     "name": "naporin0624"

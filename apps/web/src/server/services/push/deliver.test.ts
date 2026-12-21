@@ -125,21 +125,39 @@ describe('deliverNotification', () => {
   it(`keeps at most ${PUSH_CONCURRENCY} requests in flight`, async () => {
     const keys = await vapidKeys();
     const targets = await Promise.all(Array.from({ length: 14 }, async (_, index) => recipient(`r${index}`)));
+    // Each fake send waits on a promise the test settles by hand, so no timer speed is involved.
+    const held: (() => void)[] = [];
     let inFlight = 0;
     let peak = 0;
     const send = vi.fn<(request: Request) => Promise<Response>>(async () => {
       inFlight += 1;
       peak = Math.max(peak, inFlight);
-      await new Promise((resolve) => setTimeout(resolve, 1));
+      await new Promise<void>((resolve) => held.push(resolve));
       inFlight -= 1;
       return new Response(null, { status: 201 });
     });
+    const subscriptions = fakeSubscriptions();
 
-    await deliverNotification({ keys, subscriptions: fakeSubscriptions(), send, now: () => NOW }, { payload: '{}', topic: 'N1', recipients: targets });
+    const done = deliverNotification({ keys, subscriptions, send, now: () => NOW }, { payload: '{}', topic: 'N1', recipients: targets });
 
     expect(PUSH_CONCURRENCY).toBe(6);
-    expect(peak).toBe(6);
-    expect(send).toHaveBeenCalledTimes(14);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(PUSH_CONCURRENCY));
+    expect(inFlight).toBe(PUSH_CONCURRENCY);
+    expect(send).toHaveBeenCalledTimes(PUSH_CONCURRENCY);
+
+    // Settle the held sends one at a time: the bound must hold however the next ones are scheduled.
+    await vi.waitFor(
+      () => {
+        for (const release of held.splice(0, 1)) release();
+        expect(inFlight).toBeLessThanOrEqual(PUSH_CONCURRENCY);
+        expect(subscriptions.markDelivered).toHaveBeenCalledTimes(targets.length);
+      },
+      { timeout: 10_000, interval: 2 },
+    );
+
+    expect(await done).toEqual({ delivered: targets.length, gone: 0, failed: 0 });
+    expect(send).toHaveBeenCalledTimes(targets.length);
+    expect(peak).toBe(PUSH_CONCURRENCY);
   });
 });
 
