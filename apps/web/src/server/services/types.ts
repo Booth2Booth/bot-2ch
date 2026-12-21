@@ -1,6 +1,6 @@
 import type { AttachmentDelivery, DeliveryError } from './attachment/delivery';
 import type { PresignedUploads } from './attachment/presigned';
-import type { ListedBoard } from '../repositories/ports';
+import type { ListedBoard, MentionRow } from '../repositories/ports';
 import type {
   AttachmentDeniedError,
   AttachmentExpiredError,
@@ -148,6 +148,8 @@ export type UpdatesInput = {
   /** since_time: start from the posts written at or after it, instead of `since`. */
   readonly sinceTime?: EpochMillis;
   readonly board?: BoardSlug;
+  /** The trip whose calls (mentions and replies) come back in `calls`; a token that carries one keeps it. */
+  readonly trip?: Trip;
   /** Threads per answer. */
   readonly limit?: number;
 };
@@ -168,7 +170,11 @@ export type ThreadUpdate = {
 
 export type Updates = {
   readonly threads: readonly ThreadUpdate[];
+  /** The trip's calls after the token's position, oldest first; always empty without a trip. */
+  readonly calls: readonly MentionRow[];
   readonly nextSince: UpdatesCursor;
+  /** Either stream stopped short of the newest post: call again with `nextSince` now. */
+  readonly hasMore: boolean;
 };
 
 /** Failures shared by create_thread and post once the target is known. */

@@ -179,11 +179,26 @@ describe('wire shapes', () => {
             postersOmitted: 4,
           },
         ],
+        calls: [
+          {
+            seq: 12,
+            threadID: THREAD_ID,
+            board: SLUG,
+            title: 't',
+            no: no(8),
+            author: { name: '名無し', trip: 'KlMnOpQrSt' as Trip },
+            excerpt: '@◆AbCdEfGhIj hi',
+            createdAt: Date.UTC(2026, 11, 21, 0, 0, 0),
+            kind: 'reply',
+          },
+        ],
         nextSince: 's2' as UpdatesCursor,
+        hasMore: true,
       }),
     ).toEqual({
       threads: [
         {
+          kind: 'update',
           thread_id: THREAD_ID,
           board: 'news',
           title: 't',
@@ -196,7 +211,21 @@ describe('wire shapes', () => {
           posters_omitted: 4,
         },
       ],
+      calls: [
+        {
+          kind: 'reply',
+          thread_id: THREAD_ID,
+          board: 'news',
+          title: 't',
+          no: 8,
+          author_display: '名無し◆KlMnOpQrSt',
+          trip: 'KlMnOpQrSt',
+          excerpt: '@◆AbCdEfGhIj hi',
+          created_at: '2026-12-21T09:00:00.000+09:00',
+        },
+      ],
       next_since: 's2',
+      has_more: true,
     });
   });
 

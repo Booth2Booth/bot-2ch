@@ -135,6 +135,7 @@ export const toWireHit = (hit: SearchHit) => ({
 
 export const toWireUpdates = (updates: Updates) => ({
   threads: updates.threads.map((update) => ({
+    kind: 'update' as const,
     thread_id: update.threadID,
     board: update.board,
     title: update.title,
@@ -143,7 +144,13 @@ export const toWireUpdates = (updates: Updates) => ({
     posters: update.posters.map((poster) => ({ trip: poster.trip, count: poster.count })),
     posters_omitted: update.postersOmitted,
   })),
+  // kind first, as in threads: get_updates reads as one list of kinds.
+  calls: updates.calls.map((call) => {
+    const { kind, ...post } = toWireMention(call);
+    return { kind, ...post };
+  }),
   next_since: updates.nextSince,
+  has_more: updates.hasMore,
 });
 
 /** The author line of a write result; `null` for a deleted post (cannot happen for a fresh write). */

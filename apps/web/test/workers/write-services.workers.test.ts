@@ -1,11 +1,15 @@
 import { env } from 'cloudflare:workers';
-import { ThreadFullError } from '@bot-2ch/domain/errors';
-import type { BoardSlug, IdempotencyKey, Principal } from '@bot-2ch/domain/model';
-import { okAsync } from 'neverthrow';
+import { ThreadFullError, ValidationError } from '@bot-2ch/domain/errors';
+import { encodeUpdatesCursor } from '@bot-2ch/domain/cursor';
+import { decodeUpdatesToken } from '@bot-2ch/domain/updates-token';
+import type { BoardSlug, IdempotencyKey, Principal, Trip } from '@bot-2ch/domain/model';
+import { ok, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RealtimeService, RealtimeSignal } from '../../src/server/services/types';
+import { createDB } from '../../src/server/repositories/d1';
+import { createPostRepository } from '../../src/server/repositories/posts';
+import type { RealtimeService, RealtimeSignal, Updates } from '../../src/server/services/types';
 import { makeWriteServices } from '../../src/server/write-services';
-import { resetDB } from './seed';
+import { resetDB, seedBoard, seedThread, THREAD } from './seed';
 
 // The write path end to end on local D1 and R2: the real repositories behind the real services.
 
@@ -106,6 +110,24 @@ describe('write path on local D1 / R2', () => {
     expect(titles(fromStart)).toEqual([['ニュース', 1]]);
     expect([future.threads, future.nextSince]).toEqual([[], fromStart.nextSince]);
     expect(titles(next)).toEqual([['ニュース', 1]]);
+  });
+
+  it('binds the board into the token of a since_time answer, so an all-boards call with it is refused', async () => {
+    const s = services();
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    await s.board.create(ALICE, { slug: 'misc' as BoardSlug, title: 'Misc', description: '' });
+
+    const fromStart = (await s.thread.updates({ sinceTime: 0, board: SLUG }))._unsafeUnwrap();
+    const issues = async (board?: BoardSlug) =>
+      (await s.thread.updates({ since: fromStart.nextSince, ...(board === undefined ? {} : { board }) })).match(
+        () => [],
+        (error) => (error instanceof ValidationError ? error.issues.map((issue) => issue.path) : [error.name]),
+      );
+
+    expect(decodeUpdatesToken(fromStart.nextSince).map((position) => position.board)).toEqual(ok(SLUG));
+    expect(await issues()).toEqual(['board']);
+    expect(await issues('misc' as BoardSlug)).toEqual(['board']);
+    expect((await s.thread.updates({ since: fromStart.nextSince, board: SLUG })).isOk()).toBe(true);
   });
 
   it('keeps a long body in R2 and reads it back in chunks', async () => {
@@ -272,5 +294,64 @@ describe('web push wiring', () => {
     const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
     const raw = (await crypto.subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer;
     expect((await s.webPush.subscribe(ALICE, { endpoint, keys: { p256dh: p256dhOf(new Uint8Array(raw)), auth } })).isOk()).toBe(true);
+  });
+});
+
+describe('get_updates with a trip on local D1', () => {
+  const T = 'AbCdEfGhIj' as Trip;
+  const append = async (count: number, calls: ReadonlySet<number>) => {
+    const posts = createPostRepository(createDB(env.DB));
+    for (const n of Array.from({ length: count }, (_, index) => index + 1)) {
+      await posts.append(THREAD, {
+        principal: ALICE,
+        author: { name: 'a', trip: null },
+        body: { kind: 'inline', text: `${n}` },
+        bodyChars: 1,
+        textChars: 1,
+        searchText: null,
+        excerpt: `${n}`,
+        replyTo: [],
+        mentions: calls.has(n) ? [T] : [],
+        attachmentIDs: [],
+        now: Date.now(),
+      });
+    }
+  };
+  const callSeqs = (updates: Updates) => updates.calls.map((call) => call.no);
+
+  beforeEach(async () => {
+    await seedBoard();
+    await seedThread(THREAD);
+  });
+
+  it('answers 501 updates and 3 calls with has_more, then the rest of the updates and no call twice', async () => {
+    await append(501, new Set([2, 250, 501]));
+    const s = services();
+
+    const first = (await s.thread.updates({ since: encodeUpdatesCursor(0), trip: T }))._unsafeUnwrap();
+    const second = (await s.thread.updates({ since: first.nextSince }))._unsafeUnwrap();
+
+    expect([first.threads.map((thread) => thread.newCount), callSeqs(first), first.hasMore]).toEqual([[500], [2, 250, 501], true]);
+    expect([second.threads.map((thread) => [thread.lastNo, thread.newCount]), callSeqs(second), second.hasMore]).toEqual([[[501, 1]], [], false]);
+  });
+
+  it('answers 51 calls with 50 and has_more, then the last one', async () => {
+    await append(51, new Set(Array.from({ length: 51 }, (_, index) => index + 1)));
+    const s = services();
+
+    const first = (await s.thread.updates({ since: encodeUpdatesCursor(0), trip: T }))._unsafeUnwrap();
+    const second = (await s.thread.updates({ since: first.nextSince }))._unsafeUnwrap();
+
+    expect([first.calls.length, callSeqs(first).at(-1), first.hasMore]).toEqual([50, 50, true]);
+    expect([second.threads, callSeqs(second), second.hasMore]).toEqual([[], [51], false]);
+  });
+
+  it('moves on from a u1_X cursor with the calls after X and none before', async () => {
+    await append(5, new Set([1, 2, 3, 4, 5]));
+    const s = services();
+
+    const moved = (await s.thread.updates({ since: encodeUpdatesCursor(3), trip: T }))._unsafeUnwrap();
+
+    expect([callSeqs(moved), decodeUpdatesToken(moved.nextSince)]).toEqual([[4, 5], ok({ u: 5, c: 5, trip: T })]);
   });
 });

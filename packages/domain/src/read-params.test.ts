@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { z } from 'zod';
+import { z } from 'zod';
 import {
   BOARDS_PAGE,
   getUpdatesInput,
@@ -134,6 +134,31 @@ describe('get_updates', () => {
   it.each(['2026-12-21T00:00:00+09:00', '2026-12-21T00:00:00Z', '2026-12-20T15:00:00.123-05:30'])('takes since_time %j', (sinceTime) => {
     expect(getUpdatesInput.parse({ since_time: sinceTime, board: 'news' })).toEqual({ since_time: sinceTime, board: 'news' });
     expect(getUpdatesQuery.parse({ since_time: sinceTime })).toEqual({ since_time: sinceTime });
+  });
+
+  it.each(['2026-12-21t00:00:00z', '2026-12-21t00:00:00+09:00'])('takes since_time %j with a lowercase t / z, as RFC 3339 allows', (sinceTime) => {
+    expect(getUpdatesInput.parse({ since_time: sinceTime })).toEqual({ since_time: sinceTime });
+    expect(getUpdatesQuery.parse({ since_time: sinceTime })).toEqual({ since_time: sinceTime });
+  });
+
+  it('says what since_time expects when it is not RFC 3339', () => {
+    expect(getUpdatesInput.safeParse({ since_time: 'yesterday' }).error?.issues.map((issue) => ({ path: issue.path, message: issue.message }))).toEqual([
+      { path: ['since_time'], message: 'must be RFC 3339 with an offset, like 2026-12-21T09:00:00+09:00' },
+    ]);
+  });
+
+  it('describes since_time as a date-time without the regex of a pattern', () => {
+    const { since_time: sinceTime } = (z.toJSONSchema(getUpdatesInput) as { properties: Record<string, Record<string, unknown>> }).properties;
+
+    expect(sinceTime).toMatchObject({ type: 'string', format: 'date-time' });
+    expect(sinceTime).not.toHaveProperty('pattern');
+    expect(sinceTime?.['description']).toContain('RFC 3339');
+  });
+
+  it('takes a trip, and refuses one that is not 10 base64url characters', () => {
+    expect(getUpdatesInput.parse({ trip: 'AbCdEfGhIj' })).toEqual({ trip: 'AbCdEfGhIj' });
+    expect(getUpdatesQuery.parse({ trip: 'AbCdEfGhIj' })).toEqual({ trip: 'AbCdEfGhIj' });
+    expect(passes(getUpdatesInput, { trip: 'AbCdEfGhI' })).toBe(false);
   });
 
   it.each(['2026-12-21T00:00:00', '2026-12-21', '2026-02-30T00:00:00Z', 'yesterday', ''])('rejects since_time %j (an offset is required)', (sinceTime) => {

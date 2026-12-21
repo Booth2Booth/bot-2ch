@@ -225,14 +225,23 @@ export type ChangeRow = {
   readonly live: boolean;
 };
 
-/** Posts after `since` in seq order (at most `limit`) and the highest seq, read in one snapshot. */
-export type Changes = { readonly rows: readonly ChangeRow[]; readonly maxSeq: number };
+/** Where both streams start: after `u` / `c`, from a time, or `posts` before the newest post (the last two in the read's snapshot). */
+export type UpdatesFrom = Exclude<UpdatesStart, { readonly kind: 'recent' }> | { readonly kind: 'recent'; readonly posts: number };
 
-/** Where the rows start: after a seq, or from the first post written at or after a time (resolved in the same snapshot). */
-export type UpdatesFrom = Extract<UpdatesStart, { readonly kind: 'seq' | 'time' }>;
+export type WhatsNewQuery = {
+  readonly from: UpdatesFrom;
+  readonly board?: BoardSlug;
+  /** Without a trip no calls are read. */
+  readonly trip?: Trip;
+  readonly postsLimit: number;
+  readonly callsLimit: number;
+};
+
+/** Posts after u in seq order, the trip's live calls in (c, maxSeq] oldest first, and the highest seq, read in one snapshot. */
+export type WhatsNew = { readonly rows: readonly ChangeRow[]; readonly calls: readonly MentionRow[]; readonly maxSeq: number };
 
 export interface UpdatesRepository {
-  changesSince(from: UpdatesFrom, board: BoardSlug | undefined, limit: number): Storage<Changes>;
+  whatsNew(query: WhatsNewQuery): Storage<WhatsNew>;
 }
 
 // --- R2 ---

@@ -6,7 +6,7 @@ import type { SortOrder } from '@bot-2ch/domain/read-params';
 import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import type { Poster, ThreadUpdate } from '../types';
-import type { ChangeRow, OrderedRange, PostRange, PostRecord } from '../../repositories/ports';
+import type { ChangeRow, MentionRow, OrderedRange, PostRange, PostRecord } from '../../repositories/ports';
 import type { PostWindow } from '../types';
 
 export const DEFAULT_WINDOW_POSTS = POSTS_PAGE.default;
@@ -127,3 +127,15 @@ export const nextSinceOf = (page: { readonly rows: readonly ChangeRow[]; readonl
   const last = page.rows.at(-1);
   return page.cut && last !== undefined ? last.seq : nextSeqOf(page.rows, pagePosts, maxSeq);
 };
+
+/** get_updates returns at most this many calls per answer (it reads one more to know whether it cut). */
+export const CALLS_PAGE = 50;
+
+/** Where the next calls start: after the last one returned when more than `limit` were read, else at the snapshot's max. */
+export const nextCallsOf = (calls: readonly MentionRow[], limit: number, maxSeq: number): number => {
+  const last = calls.slice(0, limit).at(-1);
+  return calls.length > limit && last !== undefined ? last.seq : maxSeq;
+};
+
+/** Either stream stopped short of the snapshot: call again with `next_since` now. */
+export const hasMoreOf = (u: number, c: number, maxSeq: number): boolean => u < maxSeq || c < maxSeq;

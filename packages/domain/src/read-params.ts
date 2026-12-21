@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isRFC3339 } from './ui-spec/instant';
 import { boardSlugSchema, pageCursorSchema, searchModeSchema, searchQuerySchema, threadIDSchema, threadSortSchema, updatesCursorSchema } from './schemas';
 
 // Parameters of the read tools, shared by the MCP tools (`…Input`, numbers as JSON numbers) and the REST validators
@@ -65,8 +66,13 @@ export const listThreadsQuery = z.object(listThreadsFields(queryLimitSchema(THRE
 
 const getUpdatesFields = <L extends z.ZodType<number>>(limit: L) => ({
   since: updatesCursorSchema.optional().describe('`next_since` from the previous call'),
-  since_time: z.iso.datetime({ offset: true }).optional().describe('RFC 3339 with an offset (`2026-12-21T09:00:00+09:00`): start from the posts written at or after it, instead of `since`'),
+  since_time: z
+    .string()
+    .refine(isRFC3339, 'must be RFC 3339 with an offset, like 2026-12-21T09:00:00+09:00')
+    .optional()
+    .meta({ format: 'date-time', description: 'RFC 3339 with an offset (`2026-12-21T09:00:00+09:00`): start from the posts written at or after it, instead of `since`' }),
   board: boardSlugSchema.optional(),
+  trip: tripSchema.optional().describe('Your trip (the 10 characters after ◆, without ◆): `calls` lists the posts that mention it or reply to its posts. A `since` that carries a trip keeps it'),
   limit: limit.optional().describe(`Threads per answer (default ${UPDATES_THREADS.default}, at most ${UPDATES_THREADS.max}); the rest comes with \`next_since\``),
 });
 /** since and since_time are two ways to say where to start: one call takes one. */

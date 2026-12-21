@@ -5,7 +5,25 @@ import type { ChangeRow, PostRecord } from '../../repositories/ports';
 import { visibleRecord } from '../write.fixture';
 import { ValidationError } from '@bot-2ch/domain/errors';
 import { err, ok } from 'neverthrow';
-import { cutToThreads, DEFAULT_WINDOW_POSTS, groupChanges, MAX_POSTERS, MAX_WINDOW_POSTS, nextAfterOf, nextBeforeOf, nextSeqOf, nextSinceOf, planBodies, planRead, postersOf, toRange } from './window';
+import {
+  CALLS_PAGE,
+  cutToThreads,
+  DEFAULT_WINDOW_POSTS,
+  groupChanges,
+  hasMoreOf,
+  MAX_POSTERS,
+  MAX_WINDOW_POSTS,
+  nextAfterOf,
+  nextBeforeOf,
+  nextCallsOf,
+  nextSeqOf,
+  nextSinceOf,
+  planBodies,
+  planRead,
+  postersOf,
+  toRange,
+} from './window';
+import type { MentionRow } from '../../repositories/ports';
 
 const no = (n: number) => n as PostNo;
 
@@ -219,5 +237,51 @@ describe('postersOf', () => {
     expect(postersOf(nine).posters).toHaveLength(MAX_POSTERS);
     expect(postersOf(nine).omitted).toBe(1);
     expect(postersOf(nine).posters.map((poster) => poster.trip)).not.toContain(tripOf(0));
+  });
+});
+
+describe('nextCallsOf', () => {
+  const call = (seq: number): MentionRow => ({
+    seq,
+    threadID: 'T' as ThreadID,
+    board: 'news' as BoardSlug,
+    title: 't',
+    no: no(1),
+    author: { name: 'a', trip: null },
+    excerpt: '',
+    createdAt: 0,
+    kind: 'mention',
+  });
+  const calls = (count: number) => Array.from({ length: count }, (_, index) => call(10 + index));
+
+  it('reads 50 calls a page', () => {
+    expect(CALLS_PAGE).toBe(50);
+  });
+
+  it.each([
+    ['more than a page: after the last one returned', calls(CALLS_PAGE + 1), 10 + CALLS_PAGE - 1],
+    ['exactly a page: at the snapshot max', calls(CALLS_PAGE), 900],
+    ['fewer: at the snapshot max', calls(3), 900],
+    ['none: at the snapshot max', [], 900],
+  ])('continues %s', (_name, page, next) => {
+    expect(nextCallsOf(page, CALLS_PAGE, 900)).toBe(next);
+  });
+
+  it('cuts at the limit it is given', () => {
+    expect(nextCallsOf(calls(3), 2, 900)).toBe(11);
+    expect(nextCallsOf(calls(2), 2, 900)).toBe(900);
+    expect(nextCallsOf(calls(1), 0, 900)).toBe(900);
+  });
+});
+
+describe('hasMoreOf', () => {
+  it.each([
+    [9, 9, 9, false],
+    [8, 9, 9, true],
+    [9, 8, 9, true],
+    [8, 8, 9, true],
+    [0, 0, 0, false],
+  ])('u %i, c %i under max %i: %s', (u, c, maxSeq, more) => {
+    expect(hasMoreOf(u, c, maxSeq)).toBe(more);
   });
 });

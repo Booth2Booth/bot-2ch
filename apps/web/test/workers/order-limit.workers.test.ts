@@ -340,7 +340,10 @@ describe('get_updates since_time', () => {
   });
 
   const fromTime = async (at: number, board?: BoardSlug) =>
-    (await updates.changesSince({ kind: 'time', at }, board, 10)).map((changes) => ({ seqs: changes.rows.map((row) => row.seq), maxSeq: changes.maxSeq }));
+    (await updates.whatsNew({ from: { kind: 'time', at }, ...(board === undefined ? {} : { board }), postsLimit: 10, callsLimit: 10 })).map((changes) => ({
+      seqs: changes.rows.map((row) => row.seq),
+      maxSeq: changes.maxSeq,
+    }));
 
   it('starts at a post written exactly at the time and leaves out the one a millisecond before', async () => {
     await posts.append(THREAD, newPost('before', { now: T - 1 }));
@@ -393,7 +396,7 @@ describe('get_updates since_time', () => {
   });
 
   it('reads the start through posts_created_idx and the rows through posts_seq_idx, without a scan', async () => {
-    const detail = await plan(fragment(UPDATES_SQL, null, SLUG, 10, T));
+    const detail = await plan(fragment(UPDATES_SQL, null, SLUG, 10, T, null));
 
     expect(detail).toContain('SEARCH p USING INDEX posts_seq_idx (seq>?)');
     expect(detail).toContain('posts_created_idx (created_at>?)');
