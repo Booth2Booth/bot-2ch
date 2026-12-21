@@ -17,6 +17,7 @@ const revoking: ShareControlState = { kind: 'revoking', url, request: 'requested
 const revokeSent: ShareControlState = { kind: 'revoking', url, request: 'sent' };
 const publishFailed: ShareControlState = { kind: 'failed', retry: { kind: 'publish' } };
 const revokeFailed: ShareControlState = { kind: 'failed', retry: { kind: 'revoke', url } };
+const unknown: ShareControlState = { kind: 'unknown' };
 
 const STATES: readonly (readonly [string, ShareControlState])[] = [
   ['idle', idle],
@@ -32,14 +33,17 @@ const STATES: readonly (readonly [string, ShareControlState])[] = [
   ['revoking sent', revokeSent],
   ['failed publish', publishFailed],
   ['failed revoke', revokeFailed],
+  ['unknown', unknown],
 ];
 
 const EVENTS: readonly (readonly [string, ShareControlEvent])[] = [
   ['mounted', { kind: 'mounted' }],
   ['issued', { kind: 'issued' }],
+  ['focused', { kind: 'focused' }],
   ['loaded private', { kind: 'answered', answer: { kind: 'loaded', url: null } }],
   ['loaded public', { kind: 'answered', answer: { kind: 'loaded', url: other } }],
-  ['loadFailed', { kind: 'answered', answer: { kind: 'loadFailed' } }],
+  ['loadFailed unavailable', { kind: 'answered', answer: { kind: 'loadFailed', failure: 'unavailable' } }],
+  ['loadFailed failed', { kind: 'answered', answer: { kind: 'loadFailed', failure: 'failed' } }],
   ['published', { kind: 'answered', answer: { kind: 'published', url: other } }],
   ['revoked', { kind: 'answered', answer: { kind: 'revoked' } }],
   ['rejected unavailable', { kind: 'answered', answer: { kind: 'rejected', failure: 'unavailable' } }],
@@ -57,10 +61,14 @@ const MOVES: Readonly<Record<string, ShareControlState>> = {
   'loading requested + issued': loadSent,
   'loading requested + loaded private': unshared,
   'loading requested + loaded public': { kind: 'public', url: other },
-  'loading requested + loadFailed': unavailable,
+  'loading requested + loadFailed unavailable': unavailable,
+  'loading requested + loadFailed failed': unknown,
   'loading sent + loaded private': unshared,
   'loading sent + loaded public': { kind: 'public', url: other },
-  'loading sent + loadFailed': unavailable,
+  'loading sent + loadFailed unavailable': unavailable,
+  'loading sent + loadFailed failed': unknown,
+
+  'unknown + focused': loading,
 
   'private + publishPressed': publishing,
 
@@ -135,6 +143,7 @@ describe('fx', () => {
     ['revoking sent', revokeSent, []],
     ['failed publish', publishFailed, []],
     ['failed revoke', revokeFailed, []],
+    ['unknown', unknown, []],
   ])('%s', (_name, state, expected) => {
     expect(fx(state)).toEqual(expected);
   });

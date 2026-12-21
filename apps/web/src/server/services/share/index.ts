@@ -1,10 +1,10 @@
-import { ShareNotFoundError, ShareUnavailableError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
-import type { EpochMillis, Principal, ThreadID } from '@bot-2ch/domain/model';
+import { BoardNotFoundError, ShareNotFoundError, ShareUnavailableError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
+import type { EpochMillis, Principal, Thread, ThreadID } from '@bot-2ch/domain/model';
 import { encodeShareToken, SHARE_TOKEN_BYTES, shareTokenSchema } from '@bot-2ch/domain/share-token';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import type { Result, ResultAsync } from 'neverthrow';
-import type { ShareRepository, ThreadRepository } from '../../repositories/ports';
+import type { BoardRepository, ShareRepository, ThreadRepository } from '../../repositories/ports';
 import type { ShareLink, ShareService } from '../types';
 
 // Public read-only links of threads (specs/thread-share.qnt): one live share per thread, a fresh token per publish.
@@ -14,6 +14,8 @@ export type ShareServiceDeps = {
   readonly shareHost: string | undefined;
   readonly shares: ShareRepository;
   readonly threads: Pick<ThreadRepository, 'require'>;
+  /** `require` answers live boards only, the same condition `shares.resolve` joins on. */
+  readonly boards: Pick<BoardRepository, 'require'>;
   readonly now: () => EpochMillis;
   readonly randomBytes: (length: number) => Uint8Array;
 };
@@ -27,8 +29,15 @@ export const shareHostOf = (env: object): string | undefined => {
 
 const requireHost = (host: string | undefined): Result<string, ShareUnavailableError> => (host === undefined ? err(new ShareUnavailableError()) : ok(host));
 
+/** A thread on a deleted board is as gone as a deleted thread: its URL would be a 404 from the start. */
+const requireLiveBoard = (deps: ShareServiceDeps, thread: Thread): ResultAsync<void, ThreadNotFoundError | StorageUnavailableError> =>
+  deps.boards
+    .require(thread.board)
+    .map(() => undefined)
+    .mapErr((cause) => (cause instanceof BoardNotFoundError ? new ThreadNotFoundError(thread.id) : cause));
+
 const requireLive = (deps: ShareServiceDeps, threadID: ThreadID): ResultAsync<void, ThreadNotFoundError | StorageUnavailableError> =>
-  deps.threads.require(threadID).andThen((record) => (record.thread.state.kind === 'deleted' ? errAsync(new ThreadNotFoundError(threadID)) : okAsync(undefined)));
+  deps.threads.require(threadID).andThen((record) => (record.thread.state.kind === 'deleted' ? errAsync(new ThreadNotFoundError(threadID)) : requireLiveBoard(deps, record.thread)));
 
 const linkOf = (host: string, token: ShareToken): ShareLink => ({ url: `https://${host}/s/${token}` });
 

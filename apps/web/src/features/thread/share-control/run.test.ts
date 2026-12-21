@@ -86,6 +86,25 @@ describe('createShareControl', () => {
     expect(driver.getState()).toEqual({ kind: 'unavailable' });
   });
 
+  it('reads the status again on focus after a transient failure, and not after a 503', async () => {
+    let fail = true;
+    const load = vi.fn<ShareControlDeps['load']>(async () => (fail ? Promise.reject(new TypeError('Failed to fetch')) : { url }));
+    const { driver } = setup({ load });
+    driver.dispatch({ kind: 'mounted' });
+    await flush();
+    expect(driver.getState()).toEqual({ kind: 'unknown' });
+
+    fail = false;
+    driver.dispatch({ kind: 'focused' });
+    await flush();
+
+    expect(driver.getState()).toEqual({ kind: 'public', url });
+    expect(load).toHaveBeenCalledTimes(2);
+    driver.dispatch({ kind: 'focused' });
+    await flush();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it('sends the publish again after a failure (the server answers the same share)', async () => {
     let fail = true;
     const publish = vi.fn<ShareControlDeps['publish']>(async () => (fail ? Promise.reject(new TypeError('Failed to fetch')) : { url }));

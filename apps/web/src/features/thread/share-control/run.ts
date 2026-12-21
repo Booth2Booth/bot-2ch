@@ -29,9 +29,10 @@ const load = async (deps: ShareControlDeps, dispatch: Dispatch): Promise<void> =
     const share = await deps.load();
     dispatch({ kind: 'answered', answer: { kind: 'loaded', url: share === null ? null : share.url } });
   } catch (error) {
+    const failure = failureOf(error);
     // No share host is the normal answer of a deployment without one; anything else is worth a look.
-    if (failureOf(error) === 'failed') console.warn('[share-control] load', error);
-    dispatch({ kind: 'answered', answer: { kind: 'loadFailed' } });
+    if (failure === 'failed') console.warn('[share-control] load', error);
+    dispatch({ kind: 'answered', answer: { kind: 'loadFailed', failure } });
   }
 };
 

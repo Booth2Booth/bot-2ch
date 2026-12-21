@@ -1,10 +1,10 @@
-import { ShareNotFoundError, ShareUnavailableError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
+import { BoardNotFoundError, ShareNotFoundError, ShareUnavailableError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import type { EpochMillis } from '@bot-2ch/domain/model';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { ShareRepository } from '../../repositories/ports';
-import { A1, ALICE, fakeThreads, NOW, OTHER_ID, THREAD_ID, threadRecord } from '../write.fixture';
+import { A1, ALICE, fakeBoards, fakeThreads, NOW, OTHER_ID, SLUG, THREAD_ID, threadRecord } from '../write.fixture';
 import { createShareService, shareHostOf } from './index';
 import type { ShareServiceDeps } from './index';
 
@@ -23,8 +23,10 @@ const setup = (overrides: Partial<ShareServiceDeps> = {}) => {
   };
   const randomBytes = vi.fn<(length: number) => Uint8Array>((length) => new Uint8Array(length));
   const threads = fakeThreads();
-  const deps: ShareServiceDeps = { shareHost: HOST, shares, threads, now: () => NOW as EpochMillis, randomBytes, ...overrides };
-  return { shares, threads, randomBytes, service: createShareService(deps) };
+  const boards = fakeBoards();
+  boards.require.mockImplementation((slug) => okAsync({ slug, title: 'ニュース', description: '', createdAt: 1, lastPostedAt: 1 }));
+  const deps: ShareServiceDeps = { shareHost: HOST, shares, threads, boards, now: () => NOW as EpochMillis, randomBytes, ...overrides };
+  return { shares, threads, boards, randomBytes, service: createShareService(deps) };
 };
 
 const deletedThread = () => okAsync(threadRecord({ state: { kind: 'deleted', deletedAt: NOW } }));
@@ -90,6 +92,31 @@ describe('status', () => {
     expect(await service.status(THREAD_ID)).toEqual(err(new ThreadNotFoundError(THREAD_ID)));
   });
 
+  it('is THREAD_NOT_FOUND for a live thread on a deleted board, even with a share left', async () => {
+    const { service, shares, boards } = setup();
+    boards.require.mockReturnValue(errAsync(new BoardNotFoundError(SLUG)));
+    shares.liveOf.mockReturnValue(okAsync(OLD_TOKEN));
+
+    expect(await service.status(THREAD_ID)).toEqual(err(new ThreadNotFoundError(THREAD_ID)));
+    expect(boards.require).toHaveBeenCalledWith(SLUG);
+    expect(shares.liveOf).not.toHaveBeenCalled();
+  });
+
+  it('passes a storage failure of the board read on', async () => {
+    const { service, boards } = setup();
+    boards.require.mockReturnValue(errAsync(new StorageUnavailableError()));
+
+    expect(await service.status(THREAD_ID)).toEqual(err(new StorageUnavailableError()));
+  });
+
+  it('does not read the board of a deleted thread', async () => {
+    const { service, threads, boards } = setup();
+    threads.require.mockReturnValue(deletedThread());
+
+    await service.status(THREAD_ID);
+    expect(boards.require).not.toHaveBeenCalled();
+  });
+
   it('passes a storage failure on', async () => {
     const { service, shares } = setup();
     shares.liveOf.mockReturnValue(errAsync(new StorageUnavailableError()));
@@ -148,6 +175,15 @@ describe('publish', () => {
   it('is THREAD_NOT_FOUND for a deleted thread, and inserts nothing', async () => {
     const { service, shares, threads } = setup();
     threads.require.mockReturnValue(deletedThread());
+
+    expect(await service.publish(THREAD_ID, ALICE)).toEqual(err(new ThreadNotFoundError(THREAD_ID)));
+    expect(shares.liveOf).not.toHaveBeenCalled();
+    expect(shares.insert).not.toHaveBeenCalled();
+  });
+
+  it('is THREAD_NOT_FOUND for a live thread on a deleted board, and inserts nothing', async () => {
+    const { service, shares, boards } = setup();
+    boards.require.mockReturnValue(errAsync(new BoardNotFoundError(SLUG)));
 
     expect(await service.publish(THREAD_ID, ALICE)).toEqual(err(new ThreadNotFoundError(THREAD_ID)));
     expect(shares.liveOf).not.toHaveBeenCalled();

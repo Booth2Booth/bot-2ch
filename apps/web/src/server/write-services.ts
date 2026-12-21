@@ -89,7 +89,7 @@ const makePushService = (env: Env, db: ReturnType<typeof makeRepositories>['db']
   });
 
 /** Public links of threads; SHARE_HOST is optional (unset answers SHARE_UNAVAILABLE). */
-const makeShareService = (env: Env, db: ReturnType<typeof makeRepositories>['db'], deps: Pick<ShareServiceDeps, 'threads' | 'now'>) =>
+const makeShareService = (env: Env, db: ReturnType<typeof makeRepositories>['db'], deps: Pick<ShareServiceDeps, 'threads' | 'boards' | 'now'>) =>
   createShareService({ ...deps, shareHost: shareHostOf(env), shares: createShareRepository(db), randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)) });
 
 /**
@@ -144,6 +144,6 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
     moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),
     social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), activity: createBoardActivityRepository(db), now }),
     webPush: makePushService(env, db, { threads, posts, guard, now, defer }),
-    share: makeShareService(env, db, { threads, now }),
+    share: makeShareService(env, db, { threads, boards, now }),
   };
 };

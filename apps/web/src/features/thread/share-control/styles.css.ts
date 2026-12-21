@@ -56,8 +56,8 @@ export const overlay = css({
   justifyContent: 'center',
   padding: '4',
   bg: '[color-mix(in oklch, var(--colors-bg-subtle) 70%, transparent)]',
-  // Above Latest and the link notice; the same layer as the board delete dialog (the preset has no zIndex tokens).
-  zIndex: '[200]',
+  // Above Latest and the link notice; the same layer as the board delete dialog.
+  zIndex: 'modal',
 });
 
 export const modal = css({

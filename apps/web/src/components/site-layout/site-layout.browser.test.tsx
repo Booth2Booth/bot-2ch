@@ -135,3 +135,11 @@ describe('SiteHeader', () => {
     }
   });
 });
+
+describe('the header layer', () => {
+  it('has a real z-index, so posts scrolling under it stay under it', async () => {
+    await renderHeader(null);
+
+    expect(getComputedStyle(headerBox()).zIndex).toBe('10');
+  });
+});

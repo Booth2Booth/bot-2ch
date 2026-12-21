@@ -1,3 +1,4 @@
+import { maskSharePath } from '@bot-2ch/domain/share-token';
 import { Hono, type Context } from 'hono';
 import { createFactory } from 'hono/factory';
 import { mcpRoutes } from './mcp/route';
@@ -86,7 +87,8 @@ export const createApp = (makeServices: MakeServices, deps: AppDeps) => {
 
   const app = factory
     .createApp()
-    .use(requestLog(deps.print))
+    // /s/<token> is in the shared route tree, so the main host can see a share token too.
+    .use(requestLog(deps.print, { maskPath: maskSharePath }))
     .use(accessAuth(deps.verifyAccessToken))
     .route('/', apiRoutes)
     // An API path that no route matched stays a JSON 404 and never reaches the SSR renderer.

@@ -3,7 +3,7 @@ import { css } from '#styled/css';
 export const overlay = css({
   position: 'fixed',
   inset: '0',
-  zIndex: '[200]',
+  zIndex: 'modal',
   bg: '[color-mix(in oklch, var(--colors-bg-subtle) 94%, transparent)]',
 });
 

@@ -12,6 +12,13 @@ describe('botUiPreset', () => {
     expect(botUiPreset.theme?.keyframes).toBeUndefined();
   });
 
+  it('orders the layers: sticky < toast < popover < modal < modal content', () => {
+    const zIndex = botUiPreset.theme?.tokens?.zIndex ?? {};
+    const layers = ['base', 'sticky', 'toast', 'popover', 'modal', 'modalContent'].map((name) => Number(zIndex[name]?.value));
+
+    expect(layers).toEqual([0, 10, 50, 100, 200, 201]);
+  });
+
   it('ships the ring utility', () => {
     expect(botUiPreset.utilities?.extend?.ringInset?.className).toBe('ring-inset');
   });
