@@ -24,7 +24,10 @@ export const threadURL = (location: PageLocation): string => `${location.origin}
 export const postURL = (location: PageLocation, no: number): string => `${threadURL(location)}#${postElementID(no)}`;
 
 /** The slice of `window` read here: whether the primary pointer is a finger. */
-type PointerMedia = { readonly matchMedia: (query: string) => { readonly matches: boolean } };
+type PointerMedia = { readonly matchMedia?: (query: string) => { readonly matches: boolean } };
+
+/** False where matchMedia is missing: the press copies instead of throwing. */
+const isCoarse = (media: PointerMedia): boolean => typeof media.matchMedia === 'function' && media.matchMedia('(pointer: coarse)').matches;
 
 /**
  * The share sheet only on a touch screen (a PC copies, even where it has one). Methods are called on the navigator
@@ -33,7 +36,7 @@ type PointerMedia = { readonly matchMedia: (query: string) => { readonly matches
 export const linkDepsOf = (nav: LinkNavigator, media: PointerMedia): LinkDeps => {
   const { share, clipboard } = nav;
   return {
-    share: share === undefined || !media.matchMedia('(pointer: coarse)').matches ? undefined : async (data) => share.call(nav, data),
+    share: share !== undefined && isCoarse(media) ? async (data) => share.call(nav, data) : undefined,
     writeText: clipboard === undefined ? undefined : async (text) => clipboard.writeText(text),
   };
 };

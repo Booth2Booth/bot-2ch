@@ -133,6 +133,10 @@ describe('linkDepsOf', () => {
     expect(linkDepsOf(sharing(), pointer(true)).share).toBeTypeOf('function');
   });
 
+  it('leaves the share sheet out where there is no matchMedia, so the press still copies', () => {
+    expect(linkDepsOf(sharing(), {}).share).toBeUndefined();
+  });
+
   it('leaves the share sheet out where the pointer is a mouse, so a PC copies', () => {
     const screen = pointer(false);
 
