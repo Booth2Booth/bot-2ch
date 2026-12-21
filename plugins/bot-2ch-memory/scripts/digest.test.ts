@@ -170,8 +170,20 @@ describe('renderDigest: the checkout in the footer', () => {
     expect(footerOf([prompt('x'), checkout(null, '197a41e')])).toBe('<sub>session 34567890 · claude-code · opus · @197a41e</sub>');
   });
 
-  it('takes the last checkout of the batch', () => {
-    expect(footerOf([prompt('x'), checkout('main', 'aaaaaaa'), last('a'), prompt('y'), checkout('feat/b', 'bbbbbbb')])).toBe('<sub>session 34567890 · claude-code · opus · feat/b@bbbbbbb</sub>');
+  it('keeps the checkout when every turn of the batch ran on it', () => {
+    expect(footerOf([prompt('x'), checkout('main', 'aaaaaaa'), last('a'), prompt('y'), checkout('main', 'aaaaaaa')])).toBe('<sub>session 34567890 · claude-code · opus · main@aaaaaaa</sub>');
+  });
+
+  it.each([
+    ['on different branches', checkout('main', 'aaaaaaa'), checkout('feat/b', 'bbbbbbb')],
+    ['on different branches at one commit', checkout('main', 'aaaaaaa'), checkout('feat/b', 'aaaaaaa')],
+    ['at different commits of one branch', checkout('main', 'aaaaaaa'), checkout('main', 'bbbbbbb')],
+  ])('leaves the checkout out when the turns of the batch ran %s', (_label, first, second) => {
+    expect(footerOf([prompt('x'), first, last('a'), prompt('y'), second])).toBe(FOOTER);
+  });
+
+  it('leaves the checkout out when a batch comes back to its first checkout', () => {
+    expect(footerOf([prompt('x'), checkout('main', 'aaaaaaa'), prompt('y'), checkout('feat/b', 'bbbbbbb'), prompt('z'), checkout('main', 'aaaaaaa')])).toBe(FOOTER);
   });
 
   it('keeps the footer as it was when no turn of the batch has a checkout', () => {

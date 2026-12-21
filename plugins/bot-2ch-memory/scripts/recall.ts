@@ -44,6 +44,9 @@ export const notRecordedNotice = (key: string): string => `${key} は記録し�
 const LOGIN_TAIL = 'それまでの記録は手元に溜めておきます。';
 const PLACEHOLDER = "'<Portal の MCP URL>'";
 
+export const legacyTokenNotice = (loginScript: string): string =>
+  `bot-2ch-memory: 0.4.0 から service token（client_id / client_secret）は読みません。portal_url を設定して \`node "${loginScript}" login --portal-url ${PLACEHOLDER}\` を実行してください。`;
+
 // Single quotes keep a URL with ? or & one shell word; a quote inside closes, escapes and reopens.
 const shellQuoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
@@ -53,6 +56,8 @@ export const loginNotice = (reason: UnauthorizedReason, loginScript: string, por
       return `bot-2ch-memory: Portal にログインしていません。\`node "${loginScript}" login --portal-url ${portalURL === null ? PLACEHOLDER : shellQuoted(portalURL)}\` を実行してください（Claude Code では /bot-2ch-memory:login）。${LOGIN_TAIL}`;
     case 'accessBlocked':
       return `bot-2ch-memory: 板が Access で守られていて直接つなげません。portal_url を設定して \`node "${loginScript}" login --portal-url ${PLACEHOLDER}\` を実行してください。${LOGIN_TAIL}`;
+    case 'portalDenied':
+      return `bot-2ch-memory: Portal が Access のポリシーでこの呼び出しを拒みました。Access で自分のアカウントが Portal を使えるか確かめてください。${LOGIN_TAIL}`;
     default: {
       const _exhaustive: never = reason;
       return _exhaustive;

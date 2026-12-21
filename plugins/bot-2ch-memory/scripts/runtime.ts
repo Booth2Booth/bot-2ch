@@ -11,7 +11,14 @@ type Env = Readonly<Record<string, string | undefined>>;
 export type Gate =
   | { readonly kind: 'off' }
   | { readonly kind: 'notRecorded'; readonly key: string }
+  /** git failed or ran past its deadline: whether the project is recorded is not known. */
+  | { readonly kind: 'unknown'; readonly reason: string }
   | { readonly kind: 'recorded'; readonly config: MemoryConfig; readonly agent: Agent; readonly key: string; readonly root: string; readonly dataDir: string };
+
+export type GateOptions = { readonly gitTimeoutMS?: number };
+
+/** The flush child runs detached, so it can wait out a git slowed by a cold start (issue #38). */
+export const FLUSH_GIT_TIMEOUT_MS = 5000;
 
 const RECALL_SOURCES: ReadonlySet<string> = new Set(['startup', 'resume', 'clear', 'compact']);
 
@@ -42,14 +49,15 @@ export const readConfigFile = async (path: string): Promise<unknown> => {
 /**
  * The same three gates for the hook and the flush child: a board URL, a git answer, and the project's opt-in.
  * With projectMaxAgeMS the git answer may come from the cache (0 asks git and caches); without it git always answers.
+ * gitTimeoutMS is the deadline when BOT2CH_MEMORY_GIT_TIMEOUT_MS sets none.
  */
-export const loadGate = async (env: Env, home: string, cwd: string, projectMaxAgeMS?: number): Promise<Gate> => {
+export const loadGate = async (env: Env, home: string, cwd: string, projectMaxAgeMS?: number, options: GateOptions = {}): Promise<Gate> => {
   const agent = detectAgent(env);
   const config = resolveConfig(env, await readConfigFile(configFileOf(home)), agent);
   if (config === null) return OFF;
-  const read = async (dir: string) => readProject(dir, gitTimeoutOf(env));
+  const read = async (dir: string) => readProject(dir, gitTimeoutOf(env, options.gitTimeoutMS));
   const project = projectMaxAgeMS === undefined ? await read(cwd) : await readProjectCached(dataDirOf(env, home), cwd, projectMaxAgeMS, Date.now, read);
-  if (!project.ok) return OFF;
+  if (!project.ok) return { kind: 'unknown', reason: project.error.message };
   const { key, root, hasMarker } = project.value;
   if (!isRecorded(key, config.include, hasMarker)) return { kind: 'notRecorded', key };
   return { kind: 'recorded', config, agent, key, root, dataDir: dataDirOf(env, home) };

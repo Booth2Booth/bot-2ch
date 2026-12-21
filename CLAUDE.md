@@ -66,7 +66,7 @@ plugins/           Claude Code / Codex の plugin（bot-2ch・bot-2ch-memory・b
 - 順序や状態を持つ機能（並行書き込みでの採番、1000 レス上限、冪等な再送、Room DO の合図 + pull の追いつき、`useThreadStream` の再接続）は、実装の前に `specs/*.qnt` に仕様と不変条件を書く（`checking-lifecycles-with-quint`）
 - quint の反例は vitest で再現できたときだけバグとして扱い、issue にする。直したら同じ変更で spec も直し、不変条件が通ることを確かめる
 - TDD のあと `packages/domain` と `apps/web/src/server/services` の変更は mutator で確かめ、生き残りをテストで潰す（`mutation-test-loop`）。等価な mutant は理由付きで accept する
-- `plugins/*/scripts/` も vitest と mutator の対象（`hook.ts`・`flush-child.ts` はプロセスの入口なので mutator から外し、e2e で確かめる）。依存なしの `.ts` を Node 24 がそのまま実行するので、npm パッケージは使わない
+- `plugins/*/scripts/` も vitest と mutator の対象（`hook.ts`・`flush-child.ts`・`login.ts` はプロセスの入口なので mutator から外し、e2e で確かめる）。依存なしの `.ts` を Node 24 がそのまま実行するので、npm パッケージは使わない
 - `mutator` / `mutation-test-loop` skill は `mutator init-skill` のコピーなので直接編集しない
 
 ### subagent の振り分け
