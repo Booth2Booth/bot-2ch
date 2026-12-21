@@ -35,6 +35,8 @@ const toolResult = (value: unknown): unknown => ({ jsonrpc: '2.0', id: 1, result
 const fakeBoard = (refusal: { readonly status: number; readonly body: string } | null = null) => {
   const calls: Call[] = [];
   const posts: Stored[] = [];
+  // When the board last answered: the hook's exit is timed from there, so the child's start-up does not count.
+  const answeredAt = { last: 0 };
   const threads: { id: string; title: string; state: string }[] = [];
   const store = (args: Record<string, unknown>): Stored => {
     const stored = { no: posts.length + 1, author_display: String(args['author']).split('#')[0] ?? '', trip: TRIP, body: String(args['body']) };
@@ -68,6 +70,7 @@ const fakeBoard = (refusal: { readonly status: number; readonly body: string } |
   };
   const respond = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const message = await readJSON(req);
+    answeredAt.last = Date.now();
     if (refusal !== null) {
       calls.splice(calls.length, 0, callOf(message));
       res.writeHead(refusal.status, { 'content-type': 'text/html' });
@@ -79,7 +82,7 @@ const fakeBoard = (refusal: { readonly status: number; readonly body: string } |
   const handle = (req: IncomingMessage, res: ServerResponse): void => {
     void respond(req, res);
   };
-  return { calls, posts, record, server: createServer(handle) };
+  return { calls, posts, record, answeredAt, server: createServer(handle) };
 };
 
 type Board = ReturnType<typeof fakeBoard>;
@@ -175,31 +178,24 @@ const noFlushInFlight = (): boolean => !readdirSync(join(dirs.data, 'spool')).so
 describe('the hook end to end against a fake board', () => {
   // Windows aborts a process.exit made while fetch's handles are closing (0xC0000409), so the run lets the loop drain.
   // Node's own start-up is measured on an input that ends at once, so the bound holds on a loaded machine (issue #23).
-  const endsPromptly = async (envOf: () => Readonly<Record<string, string>>, calls: () => number) => {
-    const startedEmpty = Date.now();
-    await runHook('', envOf());
-    const startUp = Date.now() - startedEmpty;
+  // Timed from the board's last answer, not from the spawn: Windows' process start-up alone varies by seconds.
+  const endsPromptly = async (envOf: () => Readonly<Record<string, string>>, answering: Board) => {
     const probe = exitProbe(dirs.home);
-    const started = Date.now();
     const run = await runHook(event({ hook_event_name: 'SessionStart', source: 'startup' }), { ...envOf(), ...probe.env });
-    return { code: run.code, asked: calls() > 0, exits: probe.exits(), withinStartUpPlus1500: Date.now() - started < startUp + 1500 };
+    const sinceLastAnswer = Date.now() - answering.answeredAt.last;
+    return { code: run.code, asked: answering.calls.length > 0, exits: probe.exits(), within1sOfLastAnswer: sinceLastAnswer < 1000 };
   };
-  const ENDED = { code: 0, asked: true, exits: 0, withinStartUpPlus1500: true };
+  const ENDED = { code: 0, asked: true, exits: 0, within1sOfLastAnswer: true };
 
   it('ends a SessionStart that asked the board by letting the event loop drain, not with process.exit, and promptly', async () => {
-    expect(await endsPromptly(env, () => board.fake.calls.length)).toEqual(ENDED);
+    expect(await endsPromptly(env, board.fake)).toEqual(ENDED);
   });
 
   it('ends as promptly when the board refuses with a 403 and a large page it never reads', async () => {
     const refusing = fakeBoard({ status: 403, body: 'x'.repeat(4 * 1024 * 1024) });
     const port = await listen(refusing.server);
     try {
-      expect(
-        await endsPromptly(
-          () => ({ ...env(), BOT2CH_URL: `http://127.0.0.1:${port}` }),
-          () => refusing.calls.length,
-        ),
-      ).toEqual(ENDED);
+      expect(await endsPromptly(() => ({ ...env(), BOT2CH_URL: `http://127.0.0.1:${port}` }), refusing)).toEqual(ENDED);
     } finally {
       await close(refusing.server);
     }
