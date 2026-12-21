@@ -141,12 +141,17 @@ describe('nodeFS', () => {
 
 describe('nodeRealPath', () => {
   it('follows a symlink, keeps a new file under its real parent, and keeps a path with no real parent as written', () => {
-    const real = realpathSync(dir);
+    const real = realpathSync.native(dir);
     writeFileSync(join(real, 'a.ts'), '');
     symlinkSync(join(real, 'a.ts'), join(real, 'link.ts'));
     expect(nodeRealPath(join(real, 'link.ts'))).toBe(join(real, 'a.ts'));
     expect(nodeRealPath(join(dir, 'new.ts'))).toBe(join(real, 'new.ts'));
     expect(nodeRealPath(join(dir, 'missing', 'new.ts'))).toBe(join(dir, 'missing', 'new.ts'));
+  });
+
+  // Where tmpdir() is an 8.3 short name (C:\Users\NAPOCH~1), an edit path written through it names a file under the long root git reports.
+  it.runIf(process.platform === 'win32')('spells a path the long way git does, not as an 8.3 short name', () => {
+    expect(nodeRealPath(join(tmpdir(), 'new.ts'))).toBe(join(realpathSync.native(tmpdir()), 'new.ts'));
   });
 });
 

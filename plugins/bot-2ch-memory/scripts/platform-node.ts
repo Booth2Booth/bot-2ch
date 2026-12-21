@@ -33,11 +33,11 @@ export const nodeFS: PlatformFS = {
   },
 };
 
-/** The file a path names with every symlink followed; a new file has only a real parent; else the path as written. */
+/** The file a path names with every symlink followed (native: an 8.3 short name spelled out); a new file has only a real parent; else the path as written. */
 export const nodeRealPath = (path: string): string => {
-  const real = fromThrowable(() => realpathSync(path), String);
+  const real = fromThrowable(() => realpathSync.native(path), String);
   if (real.ok) return real.value;
-  const parent = fromThrowable(() => realpathSync(dirname(path)), String);
+  const parent = fromThrowable(() => realpathSync.native(dirname(path)), String);
   return parent.ok ? join(parent.value, basename(path)) : path;
 };
 
