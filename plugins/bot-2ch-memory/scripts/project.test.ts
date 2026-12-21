@@ -96,6 +96,23 @@ describe('readProject', () => {
     expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
   });
 
+  // macOS and Windows clone onto a case-insensitive disk: the committed file answers to .bot2ch-memory there too.
+  it('ignores a marker committed in another case', async () => {
+    const root = tmp();
+    git(root, 'init', '-q');
+    writeFileSync(join(root, '.Bot2ch-Memory'), '');
+    git(root, 'add', '.Bot2ch-Memory');
+    git(root, '-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'marker');
+    expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
+  });
+
+  it('opts in only for a file named exactly .bot2ch-memory', async () => {
+    const root = tmp();
+    git(root, 'init', '-q');
+    writeFileSync(join(root, '.BOT2CH-MEMORY'), '');
+    expect(await readProject(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: false } });
+  });
+
   it('ignores a marker that is only staged', async () => {
     const root = tmp();
     git(root, 'init', '-q');

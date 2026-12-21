@@ -160,7 +160,7 @@ describe('modGate', () => {
     placeMarker();
     const { host, platform, runs } = setUp({ env: { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '700' } });
     await modGate(host, platform, URL_OPTIONS);
-    expect(runs.map((run) => [run.argv, run.init.cwd, run.init.timeoutMS])).toEqual([[['git', 'ls-files', '--error-unmatch', '.bot2ch-memory'], dirs.root, 700]]);
+    expect(runs.map((run) => [run.argv, run.init.cwd, run.init.timeoutMS])).toEqual([[['git', 'ls-files', '--error-unmatch', '--', ':(icase).bot2ch-memory'], dirs.root, 700]]);
   });
 
   it('gives git the caller deadline when the env sets none', async () => {
@@ -174,6 +174,19 @@ describe('modGate', () => {
     const { host, platform, runs } = setUp();
     expect(await modGate(host, platform, URL_OPTIONS)).toEqual({ kind: 'notRecorded', key: 'github.com/owner/repo' });
     expect(runs).toEqual([]);
+  });
+
+  it('does not record a marker file in another case, which a case-insensitive disk would also answer to', async () => {
+    writeFileSync(join(dirs.root, '.Bot2ch-Memory'), '');
+    const { host, platform, runs } = setUp();
+    expect(await modGate(host, platform, URL_OPTIONS)).toEqual({ kind: 'notRecorded', key: 'github.com/owner/repo' });
+    expect(runs).toEqual([]);
+  });
+
+  it('does not know, and records nothing, when git cannot drop an inherited repository variable', async () => {
+    placeMarker();
+    const { host, platform } = setUp({ git: err({ kind: 'failed', message: 'GIT_DIR is set and a mod cannot drop it from git' }) });
+    expect(await modGate(host, platform, URL_OPTIONS)).toEqual({ kind: 'unknown', reason: 'GIT_DIR is set and a mod cannot drop it from git' });
   });
 
   it('does not record a marker the repository tracks', async () => {
@@ -191,7 +204,7 @@ describe('modGate', () => {
   it('does not know when git cannot run, so a flush leaves the spool alone', async () => {
     placeMarker();
     const { host, platform } = setUp({ git: err({ kind: 'timeout' }) });
-    expect(await modGate(host, platform, URL_OPTIONS)).toEqual({ kind: 'unknown', reason: 'timed out: git ls-files --error-unmatch .bot2ch-memory' });
+    expect(await modGate(host, platform, URL_OPTIONS)).toEqual({ kind: 'unknown', reason: 'timed out: git ls-files --error-unmatch -- :(icase).bot2ch-memory' });
   });
 
   it('records a project the include globs name, without asking git', async () => {

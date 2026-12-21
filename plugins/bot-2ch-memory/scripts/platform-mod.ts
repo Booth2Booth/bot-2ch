@@ -70,7 +70,7 @@ export const MAX_READ_BYTES = 4 * 1024 * 1024;
 /** What a ranged read gathers at most: the 64 MiB one Stop reads of a transcript. */
 export const MAX_RANGED_BYTES = 64 * 1024 * 1024;
 
-/** The variables the config and the git deadline read, and the two a home directory comes from. */
+/** The variables the config and the git deadline read, the repository ones git must not inherit, and the two a home directory comes from. */
 export const MOD_ENV_NAMES = [
   'BOT2CH_MEMORY_DISABLED',
   'BOT2CH_URL',
@@ -84,6 +84,11 @@ export const MOD_ENV_NAMES = [
   'BOT2CH_CLIENT_ID',
   'BOT2CH_CLIENT_SECRET',
   'BOT2CH_MEMORY_GIT_TIMEOUT_MS',
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_COMMON_DIR',
+  'GIT_OBJECT_DIRECTORY',
   'HOME',
   'USERPROFILE',
 ] as const;
@@ -258,10 +263,19 @@ function modFetch(host: ModHost): HttpFetch {
 
 const TIMED_OUT = /timed? ?out/i;
 
-/** $.process.run's env is laid over the host's own, so withoutEnv cannot drop a name there. */
+/** Why a name withoutEnv drops would still reach the child, or null when the host does not set any. */
+const undroppable = (env: ModEnv, names: ReadonlySet<string> | undefined): string | null => {
+  const blocked = [...(names ?? [])].find((name) => !Object.hasOwn(env, name) || Reflect.get(env, name) !== undefined);
+  if (blocked === undefined) return null;
+  return Object.hasOwn(env, blocked) ? `${blocked} is set and a mod cannot drop it from git` : `${blocked} is not read by the mod, so it cannot be dropped from git`;
+};
+
+/** $.process.run's env is laid over the host's own, so withoutEnv cannot drop a name: a run that needs one dropped fails unstarted. */
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
-function modRun(host: ModHost): RunProcess {
+function modRun(host: ModHost, env: ModEnv): RunProcess {
   return async (argv, init) => {
+    const blocked = undroppable(env, init.withoutEnv);
+    if (blocked !== null) return err({ kind: 'failed', message: blocked });
     try {
       const answer = await host.process.run(argv, {
         cwd: init.cwd,
@@ -292,6 +306,11 @@ async function readModEnv(host: ModHost): Promise<ModEnv> {
     BOT2CH_CLIENT_ID: await host.env.get('BOT2CH_CLIENT_ID'),
     BOT2CH_CLIENT_SECRET: await host.env.get('BOT2CH_CLIENT_SECRET'),
     BOT2CH_MEMORY_GIT_TIMEOUT_MS: await host.env.get('BOT2CH_MEMORY_GIT_TIMEOUT_MS'),
+    GIT_DIR: await host.env.get('GIT_DIR'),
+    GIT_WORK_TREE: await host.env.get('GIT_WORK_TREE'),
+    GIT_INDEX_FILE: await host.env.get('GIT_INDEX_FILE'),
+    GIT_COMMON_DIR: await host.env.get('GIT_COMMON_DIR'),
+    GIT_OBJECT_DIRECTORY: await host.env.get('GIT_OBJECT_DIRECTORY'),
     HOME: await host.env.get('HOME'),
     USERPROFILE: await host.env.get('USERPROFILE'),
   };
@@ -316,7 +335,7 @@ export async function createModPlatform(host: ModHost): Promise<ModPlatform> {
     privateDir,
     fs: modFS(host, privateDir),
     http: { fetch: modFetch(host) },
-    process: { run: modRun(host) },
+    process: { run: modRun(host, env) },
     clock: { now: Date.now },
     env: { get: envGetter(env) },
     home: nonEmpty(env.HOME) ?? nonEmpty(env.USERPROFILE) ?? '',

@@ -145,7 +145,7 @@ plugins/
 **記録するプロジェクトは opt-in。** 次のどちらかに当たるプロジェクトだけで、追記・flush・recall を行う。
 
 - 設定 `include`（プロジェクト名 `host/owner/repo` の glob の配列。`*` は `/` をまたがない 1 階層、`**` はまたぐ。環境変数では `BOT2CH_MEMORY_INCLUDE` をカンマ区切り）に当たる
-- git の root に `.bot2ch-memory` ファイルがあり（中身は空でよい）、**git が追跡していない**。コミットされた目印はリポジトリの中身であって利用者の opt-in ではないので数えない（clone しただけで記録が始まらないように）。`git ls-files --error-unmatch` が exit 1 のときだけ「追跡していない」とみなし、git の失敗は opt-in にしない。git の外（`rev-parse` が失敗する。展開しただけのアーカイブや、持ち主が違って git が読まないリポジトリ）では目印を数えない。そこでは `include` だけが opt-in になる（キーは root のディレクトリ名）
+- git の root に `.bot2ch-memory` ファイルがあり（中身は空でよい）、**git が追跡していない**。コミットされた目印はリポジトリの中身であって利用者の opt-in ではないので数えない（clone しただけで記録が始まらないように）。`git ls-files --error-unmatch -- ':(icase).bot2ch-memory'` が exit 1 のときだけ「追跡していない」とみなし、git の失敗は opt-in にしない。大小の違う名前（`.Bot2ch-Memory`）が追跡されていれば数えず、目印は root の一覧にちょうど `.bot2ch-memory` の名前で在るものだけを数える（macOS・Windows の大小を区別しないディスクでは、コミットされた `.Bot2ch-Memory` も `.bot2ch-memory` で開けてしまうため）。git の外（`rev-parse` が失敗する。展開しただけのアーカイブや、持ち主が違って git が読まないリポジトリ）では目印を数えない。そこでは `include` だけが opt-in になる（キーは root のディレクトリ名）
 
 当たらないプロジェクトでは、SessionStart で「このプロジェクトは記録していない。有効にするには `.bot2ch-memory` を置いて git に追跡させない、または `include` に入れる」と 1 行だけ出し、他の hook はすぐ exit 0。
 

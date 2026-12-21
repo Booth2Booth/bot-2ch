@@ -430,6 +430,32 @@ describe('createModPlatform process', () => {
     ]);
   });
 
+  // $.process.run lays env over the host's own, so a name to drop is honoured only when the host does not set it.
+  it('refuses to run, and starts nothing, while the host sets a name it must drop', async () => {
+    const seen: unknown[] = [];
+    const { host } = fakeHost({}, { GIT_DIR: '/elsewhere/.git' });
+    const run: ModHost['process']['run'] = async (argv) => {
+      seen.push(argv);
+      return { exitCode: 0, stdout: '', stderr: '' };
+    };
+    const { process } = await createModPlatform({ ...host, process: { ...host.process, run } });
+    expect(await process.run(['git', 'ls-files'], { cwd: '/r', timeoutMS: 1500, withoutEnv: new Set(['GIT_WORK_TREE', 'GIT_DIR']) })).toEqual(
+      err({ kind: 'failed', message: 'GIT_DIR is set and a mod cannot drop it from git' }),
+    );
+    expect(await process.run(['git'], { cwd: '/r', timeoutMS: 1500, withoutEnv: new Set(['GIT_DIR']), env: { GIT_DIR: '' } })).toEqual(
+      err({ kind: 'failed', message: 'GIT_DIR is set and a mod cannot drop it from git' }),
+    );
+    expect(seen).toEqual([]);
+  });
+
+  it('refuses to run when it cannot read a name it must drop', async () => {
+    const { host } = fakeHost();
+    const { process } = await createModPlatform(host);
+    expect(await process.run(['git'], { cwd: '/r', timeoutMS: 1500, withoutEnv: new Set(['GIT_DIR', 'SOME_OTHER']) })).toEqual(
+      err({ kind: 'failed', message: 'SOME_OTHER is not read by the mod, so it cannot be dropped from git' }),
+    );
+  });
+
   it('reads a rejection that names the timeout as a timeout, and any other as failed', async () => {
     const { host } = fakeHost();
     const failing = (message: string): ModHost => ({ ...host, process: { ...host.process, run: async () => Promise.reject(new Error(message)) } });
@@ -472,6 +498,11 @@ describe('createModPlatform env, home and clock', () => {
         'BOT2CH_PORTAL_URL',
         'BOT2CH_TOOL_PREFIX',
         'BOT2CH_URL',
+        'GIT_COMMON_DIR',
+        'GIT_DIR',
+        'GIT_INDEX_FILE',
+        'GIT_OBJECT_DIRECTORY',
+        'GIT_WORK_TREE',
         'HOME',
         'USERPROFILE',
       ].sort(),

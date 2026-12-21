@@ -1,5 +1,4 @@
 import { projectKey } from './config.ts';
-import { joinPath } from './path.ts';
 import type { PlatformFS, RunError, RunOutput, RunProcess } from './platform.ts';
 import { err, fromPromise, ok } from './result.ts';
 import type { Result } from './result.ts';
@@ -55,19 +54,22 @@ export const gitOutput = (args: readonly string[], outcome: GitOutcome): Result<
   return ok(outcome.value.exitCode === 0 && stdout !== '' ? stdout : null);
 };
 
-const exists = async (fs: PlatformFS, path: string): Promise<boolean> => (await fromPromise(fs.stat(path), String)).ok;
+// The root's own listing, not a stat: on a case-insensitive disk .Bot2ch-Memory answers to the marker's name too.
+const hasMarkerFile = async (fs: PlatformFS, root: string): Promise<boolean> => {
+  const names = await fromPromise(fs.list(root), String);
+  return names.ok && names.value.includes(MARKER);
+};
 
-// Only exit 1 means "not tracked"; any other failure must not opt the user in.
-// A marker committed to the repository is repository content, not the user's opt-in.
+// Only exit 1 means "not tracked"; any other failure must not opt the user in. A tracked file in any case is repository content, not the opt-in.
 const isUntracked = async (runGit: RunGit, root: string): Promise<Result<boolean, ProjectError>> => {
-  const args = ['ls-files', '--error-unmatch', MARKER];
+  const args = ['ls-files', '--error-unmatch', '--', `:(icase)${MARKER}`];
   const outcome = await runGit(root, args);
   return outcome.ok ? ok(outcome.value.exitCode === 1) : err(gitError(args, outcome.error));
 };
 
 // Outside git (an unpacked archive, or a repository git refuses to read) nothing says the file is the user's own.
 export const hasOwnMarker = async (io: ProjectIO, runGit: RunGit, root: string, inGit: boolean): Promise<Result<boolean, ProjectError>> => {
-  if (!inGit || !(await exists(io.fs, joinPath(root, MARKER)))) return ok(false);
+  if (!inGit || !(await hasMarkerFile(io.fs, root))) return ok(false);
   return isUntracked(runGit, root);
 };
 
