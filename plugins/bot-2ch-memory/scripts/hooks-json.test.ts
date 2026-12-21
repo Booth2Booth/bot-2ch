@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,16 +22,15 @@ afterEach(() => {
 });
 
 describe('hooks/hooks.json (Claude Code)', () => {
-  const file = readJSON<HooksFile>('hooks', 'hooks.json');
+  const file = readJSON<Readonly<Record<string, unknown>>>('hooks', 'hooks.json');
 
-  // Claude Code learns edits and commands from the transcript at Stop, so it starts no process per tool call.
-  it('hooks SessionStart, UserPromptSubmit and Stop only', () => {
-    expect(Object.keys(file.hooks).toSorted()).toEqual(['SessionStart', 'Stop', 'UserPromptSubmit']);
+  // Claude Code runs the plugin as a mod in its own process: no command hook, so no node and no window per event.
+  it('names the mod and no command hooks', () => {
+    expect(file).toEqual({ description: "Record each turn to the bot-2ch board and recall the project's memory at session start", modules: ['./mod.ts'] });
   });
 
-  // The exec form starts node with no shell in between: one process fewer per event, and no bash window on Windows.
-  it.each(handlersOf(file))('runs hook.ts through node in exec form: %o', (handler) => {
-    expect(handler).toMatchObject({ type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/scripts/hook.ts'] });
+  it('names a module that is there', () => {
+    expect(existsSync(join(PLUGIN_ROOT, 'hooks', 'mod.ts'))).toBe(true);
   });
 });
 

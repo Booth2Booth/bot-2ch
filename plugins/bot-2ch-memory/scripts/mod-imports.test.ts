@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest';
 
 const SCRIPTS = dirname(fileURLToPath(import.meta.url));
 
-// What mod.ts will import: the logic that sees only the Platform port. Node-only files (platform-node, hook, flush-child, login, transcripts) are not here.
+const MOD = '../hooks/mod.ts';
+
+// What mod.ts imports: the logic that sees only the Platform port. Node-only files (platform-node, hook, flush-child, login, transcripts) are not here.
 const CORE = [
   'access-token.ts',
   'checkout-git.ts',
@@ -30,7 +32,6 @@ const CORE = [
   'oauth-store.ts',
   'path.ts',
   'platform-mod.ts',
-  'platform.ts',
   'portal-call.ts',
   'portal-session.ts',
   'project-cache.ts',
@@ -54,7 +55,9 @@ const RUNTIME_IMPORT = /^\s*(?:import|export)\s+(?!type\s)(?:[^'";]*?\s+from\s+)
 
 const importsOf = (source: string): readonly string[] => Array.from(source.matchAll(RUNTIME_IMPORT), (match) => match[1] ?? '');
 
-const isLocal = (specifier: string): boolean => specifier.startsWith('./');
+const isLocal = (specifier: string): boolean => specifier.startsWith('./') || specifier.startsWith('../scripts/');
+
+const fileOf = (specifier: string): string => specifier.replace(/^(?:\.\.\/scripts|\.)\//, '');
 
 /** Every file the core reaches at run time, the core included. */
 const reachable = (pending: readonly string[], seen: ReadonlySet<string>): ReadonlySet<string> => {
@@ -63,11 +66,11 @@ const reachable = (pending: readonly string[], seen: ReadonlySet<string>): Reado
   if (seen.has(file)) return reachable(rest, seen);
   const next = importsOf(readFileSync(join(SCRIPTS, file), 'utf8'))
     .filter(isLocal)
-    .map((specifier) => specifier.slice(2));
+    .map(fileOf);
   return reachable([...rest, ...next], new Set([...seen, file]));
 };
 
-const FILES = [...reachable(CORE, new Set())].sort();
+const FILES = [...reachable([MOD], new Set())].filter((file) => file !== MOD).sort();
 
 const sourceOf = (file: string): string => readFileSync(join(SCRIPTS, file), 'utf8');
 
@@ -77,12 +80,12 @@ describe('the files a mod loads', () => {
   });
 
   it('import nothing but each other: no node:* and no package', () => {
-    const outside = FILES.flatMap((file) => importsOf(sourceOf(file)).flatMap((specifier) => (isLocal(specifier) ? [] : [`${file}: ${specifier}`])));
+    const outside = [MOD, ...FILES].flatMap((file) => importsOf(sourceOf(file)).flatMap((specifier) => (isLocal(specifier) ? [] : [`${file}: ${specifier}`])));
     expect(outside).toEqual([]);
   });
 
   it('use none of the Node globals a mod does not have', () => {
-    const globals = FILES.flatMap((file) => Array.from(sourceOf(file).matchAll(/(?<![.\w])(?:process\.[A-Za-z_]|Buffer\b|require\(|__dirname)/g), (match) => `${file}: ${match[0]}`));
+    const globals = [MOD, ...FILES].flatMap((file) => Array.from(sourceOf(file).matchAll(/(?<![.\w])(?:process\.[A-Za-z_]|Buffer\b|require\(|__dirname)/g), (match) => `${file}: ${match[0]}`));
     expect(globals).toEqual([]);
   });
 });

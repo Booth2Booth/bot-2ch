@@ -11,11 +11,19 @@ export const parseURL = (text: string): URL | null => (URL.canParse(text) ? new 
 
 const timedOut = (): Error => Object.assign(new Error('The operation timed out.'), { name: 'TimeoutError' });
 
+type Later = (fn: () => void, ms: number) => unknown;
+
+// The mod's types name no setTimeout, though its runtime has one.
+const laterOf = (): Later | null => {
+  const later: unknown = Reflect.get(globalThis, 'setTimeout');
+  return typeof later === 'function' ? (fn, ms) => Reflect.apply(later, globalThis, [fn, ms]) : null;
+};
+
 /** AbortSignal.timeout where the runtime has it; the mod's test kit does not, so a timer aborts the signal there. */
 export const timeoutSignal = (ms: number): AbortSignal => {
   if (typeof Reflect.get(AbortSignal, 'timeout') === 'function') return AbortSignal.timeout(ms);
   const controller = new AbortController();
-  setTimeout(() => controller.abort(timedOut()), ms);
+  laterOf()?.(() => controller.abort(timedOut()), ms);
   return controller.signal;
 };
 

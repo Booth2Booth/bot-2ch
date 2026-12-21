@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "test:workers": "pnpm -F @bot-2ch/web test:workers",
     "test:coverage": "vitest run --coverage",
+    "test:mod": "node scripts/plugin-test.ts plugins/bot-2ch-memory",
     "mutate": "mutator --since origin/main",
     "spec:typecheck": "for f in specs/*.qnt; do [ -e \"$f\" ] || continue; quint typecheck \"$f\" || exit 1; done",
     "prepare": "husky",
