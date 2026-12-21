@@ -14,7 +14,7 @@ export const root = css({
 export const bubble = css({
   paddingBlock: '2',
   paddingInline: '4',
-  borderRadius: 'full',
+  borderRadius: 'sm',
   bg: 'bg.elevated',
   borderWidth: '1px',
   borderStyle: 'solid',

@@ -10,7 +10,7 @@ export const root = css({
   borderWidth: '1px',
   borderStyle: 'solid',
   borderColor: 'border.default',
-  borderRadius: 'full',
+  borderRadius: 'sm',
   bg: 'bg.canvas',
   color: 'bbs.link',
   fontSize: 'sm',
