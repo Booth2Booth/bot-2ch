@@ -43,11 +43,13 @@ const resultOf = (answer: ModelAnswer): Result<string, RunError> => {
   }
 };
 
-/** Claude Code's summarizer: haiku through the session's own client, so no `claude -p` process starts. */
+/** Claude Code's summarizer: haiku through the session's own client, so no `claude -p` process starts; msLeft is what the flush can give it. */
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
-export function modSummarizer(host: ModModelHost): Summarizer {
+export function modSummarizer(host: ModModelHost, msLeft: () => number): Summarizer {
   return async (material) => {
-    const answer = await fromPromise(host.model.complete({ model: 'haiku', prompt: summaryPrompt(material), timeoutMs: MOD_SUMMARIZE_TIMEOUT_MS }), messageOf);
+    const timeoutMs = Math.min(MOD_SUMMARIZE_TIMEOUT_MS, msLeft());
+    if (timeoutMs <= 0) return err({ kind: 'timeout' });
+    const answer = await fromPromise(host.model.complete({ model: 'haiku', prompt: summaryPrompt(material), timeoutMs }), messageOf);
     return answer.ok ? resultOf(answer.value) : err({ kind: 'failed', message: answer.error });
   };
 }

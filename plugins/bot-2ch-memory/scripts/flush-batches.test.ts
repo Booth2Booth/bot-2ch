@@ -5,13 +5,13 @@ import { BATCH_WINDOW_MS, flushBatches, MAX_BATCHES, type BatchDeps } from './fl
 
 const POSTED: FlushOutcome = { kind: 'posted', trip: null };
 
-const fakes = (outcomes: readonly FlushOutcome[], times: readonly number[] = [], startedAt = 0) => {
+const fakes = (outcomes: readonly FlushOutcome[], times: readonly number[] = [], startedAt = 0, windowMS = BATCH_WINDOW_MS) => {
   const pending = [...outcomes];
   const clock = [...times];
   const flush = vi.fn<() => Promise<FlushOutcome>>(async () => pending.shift() ?? POSTED);
   const saveTrip = vi.fn<(trip: string) => Promise<void>>(async () => undefined);
   const now = vi.fn<() => number>(() => clock.shift() ?? 0);
-  const deps: BatchDeps = { flush, saveTrip, now, startedAt };
+  const deps: BatchDeps = { flush, saveTrip, now, startedAt, windowMS };
   return { deps, flush, saveTrip };
 };
 
@@ -48,6 +48,7 @@ describe('flushBatches', () => {
       },
       now: () => 0,
       startedAt: 0,
+      windowMS: BATCH_WINDOW_MS,
     };
     await flushBatches(deps);
     expect(order).toEqual(['flush', 'saved', 'flush']);
@@ -57,6 +58,13 @@ describe('flushBatches', () => {
     const { deps, flush } = fakes([], [1000, 1000 + BATCH_WINDOW_MS - 1, 1000 + BATCH_WINDOW_MS], 1000);
     await flushBatches(deps);
     expect(BATCH_WINDOW_MS).toBe(120_000);
+    expect(flush).toHaveBeenCalledTimes(2);
+  });
+
+  // The mod's flush has to end inside the 30 s $.session.waitUntil gives it.
+  it('starts no batch once the window it is given has passed', async () => {
+    const { deps, flush } = fakes([], [1000, 1000 + 9_999, 1000 + 10_000], 1000, 10_000);
+    await flushBatches(deps);
     expect(flush).toHaveBeenCalledTimes(2);
   });
 });

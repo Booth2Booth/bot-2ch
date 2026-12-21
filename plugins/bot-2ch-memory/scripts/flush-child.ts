@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 
-import { flushBatches } from './flush-batches.ts';
+import { BATCH_WINDOW_MS, flushBatches } from './flush-batches.ts';
 import { runFlush } from './flush.ts';
 import { authorFor, loadIdentity, saveTrip } from './identity.ts';
 import { writeLastFlushSync } from './last-flush-node.ts';
@@ -55,6 +55,7 @@ const flushRecorded = async (gate: Extract<Gate, { readonly kind: 'recorded' }>,
     saveTrip: (trip) => saveTrip(nodeFS, gate.dataDir, identity.value.secret, gate.agent, trip),
     now: Date.now,
     startedAt,
+    windowMS: BATCH_WINDOW_MS,
   });
   return log.endOf(gate.key);
 };
