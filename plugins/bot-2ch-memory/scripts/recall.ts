@@ -41,6 +41,9 @@ const MAX_NAME_CHARS = 64;
 
 export const notRecordedNotice = (key: string): string => `${key} は記録していません。有効にするには git の root に .bot2ch-memory を置いて git に追跡させないか、設定 include に入れてください`;
 
+export const insecureDirNotice = (dir: string): string =>
+  `${dir} を自分だけが読めるフォルダにできなかった（chmod 700 が失敗した）ので、このプロジェクトのターンは記録していません。フォルダの持ち主と権限を確かめてください`;
+
 const LOGIN_TAIL = 'それまでの記録は手元に溜めておきます。';
 const PLACEHOLDER = "'<Portal の MCP URL>'";
 

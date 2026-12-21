@@ -1,4 +1,4 @@
-import { notRecordedNotice } from './recall.ts';
+import { insecureDirNotice, notRecordedNotice } from './recall.ts';
 import type { Gate } from './runtime.ts';
 import type { RecallOutput } from './session-start.ts';
 
@@ -21,13 +21,15 @@ const withRecall = (blocks: readonly ContextBlock[], text: string): readonly Con
 
 const nothingFor = (blocks: readonly ContextBlock[]): ContextRecall => ({ blocks: withRecall(blocks, ''), cursor: null });
 
-/** What the SessionStart hook printed, as a `prompt.context` block: the recall, the opt-in notice, or nothing. */
+/** What the SessionStart hook printed, as a `prompt.context` block: the recall, the opt-in or data dir notice, or nothing. */
 export const recallContext = async (blocks: readonly ContextBlock[], gate: Gate, recall: (gate: Recorded) => Promise<RecallOutput>): Promise<ContextRecall> => {
   switch (gate.kind) {
     case 'off':
     case 'unknown':
-    case 'insecureDir':
       return nothingFor(blocks);
+    // last-flush.json cannot be written into such a dir, so this is where the person hears why nothing is recorded.
+    case 'insecureDir':
+      return { blocks: withRecall(blocks, insecureDirNotice(gate.dir)), cursor: null };
     case 'notRecorded':
       return { blocks: withRecall(blocks, notRecordedNotice(gate.key)), cursor: null };
     case 'recorded': {

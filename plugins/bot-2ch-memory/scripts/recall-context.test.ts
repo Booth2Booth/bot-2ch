@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { MemoryConfig } from './config.ts';
 import { RECALL_BLOCK_NAME, recallContext } from './recall-context.ts';
-import { notRecordedNotice } from './recall.ts';
+import { insecureDirNotice, notRecordedNotice } from './recall.ts';
 import type { Gate } from './runtime.ts';
 import type { RecallOutput } from './session-start.ts';
 
@@ -68,10 +68,19 @@ describe('recallContext', () => {
   it.each<[string, Gate]>([
     ['memory is off', { kind: 'off' }],
     ['git could not answer', { kind: 'unknown', reason: 'timed out' }],
-    ['the data dir is not private', { kind: 'insecureDir', dir: '/d' }],
   ])('leaves the blocks alone when %s', async (_name, gate) => {
     const { recall, asked } = recallAnswering({ text: 'unused', cursor: null });
     expect(await recallContext(CORE_BLOCKS, gate, recall)).toEqual({ blocks: CORE_BLOCKS, cursor: null });
+    expect(asked).toEqual([]);
+  });
+
+  // last-flush.json cannot go into a data dir that is not private, so the person hears it here.
+  it('says the turns are not recorded when the data dir is not private, without a recall', async () => {
+    const { recall, asked } = recallAnswering({ text: 'unused', cursor: null });
+    expect(await recallContext(CORE_BLOCKS, { kind: 'insecureDir', dir: '/d' }, recall)).toEqual({
+      blocks: [...CORE_BLOCKS, { name: RECALL_BLOCK_NAME, text: insecureDirNotice('/d') }],
+      cursor: null,
+    });
     expect(asked).toEqual([]);
   });
 
