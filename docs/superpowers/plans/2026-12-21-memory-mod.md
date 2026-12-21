@@ -161,6 +161,11 @@ Codex        .codex-plugin/plugin.json → hooks/codex.json           今のま�
    - Codex 版: 今の `claude -p`（platform-node の run）
    - mod 版: `$.model.complete({ model: 'haiku', prompt: summaryPrompt(material) })`。`isAnswered: false` は failed にする
    - Red: どちらも `summaryPrompt` を渡し、失敗を同じ RunError に写す
+   - **やったこと（Mac、2026-12-21）**: `summarize.ts` の `Summarizer` 型と `claudeSummarizer(run, parentEnv, fs)`（Codex。今の `claude -p` を temp dir で）、`mod-summarize.ts` の `modSummarizer(host)`（`$.model.complete`）。`FlushDeps` は `run`・`parentEnv` の代わりに `summarize: Summarizer` を受け、`summarizer: 'claude'` のときだけ呼ぶ。失敗はどれも digest の文面に戻る（今と同じ）
+     - 失敗の写し方（両方で同じ文面）: 空・空白だけの答え → `failed 'empty summary'`（mod の `empty-reply` も同じ）、時間切れ → `timeout`（mod の `aborted`。自分の `timeoutMs` で切れたときも session の abort もここ）、`claude` の exit が 0 でない → `failed 'claude exited N'`、temp dir を作れない → `failed 'no temp dir: <errno>'`、mod の `api-error` → `failed 'api-error <status か none> <error の種類>'`、`$.model.complete` の reject → `failed <message>`。答えの本文は message に入れない
+     - **計画から変えたこと**: 計画は「`isAnswered: false` は failed」としていたが、`aborted` は `timeout` にした（RunError に timeout の種類があり、Codex の時間切れと同じ扱いになる）
+     - scratchpad の spike（core の 38 ファイルを写し、`createModPlatform($)`・`modGate($, platform, options)`・`modSummarizer($)` を呼ぶ）で、2.1.353 の `claude plugin validate` が `$` の型を通すことを確かめた。**タスク 9 へ**: そのとき `oauth-flow.ts` の `URL.parse`（3 か所）が mod の型に無い（TS2339。validate は warning として通すが `--strict` では落ちる。実行時にも無いかもしれない）。`new URL` を try で包むか `URL.canParse` にする
+     - **mod の要約の deadline は 20 秒**（`MOD_SUMMARIZE_TIMEOUT_MS`）。`$.model.complete` は既定で時間を切らない。headless の run で `$.session.waitUntil` が flush を待つのは最大 30 秒なので、その中で要約のあとに post する余裕を残す（タスク 9 はこの数を前提にする）。Codex 側は今の 60 秒のまま
 8. recall を `prompt.context` のブロックにする関数
    - Red: `recallFor` の text をそのままブロックにする。text が空ならブロックを足さない。notRecorded なら今の 1 行の通知をブロックにする
 9. mod.ts（薄い入口）と hooks.json

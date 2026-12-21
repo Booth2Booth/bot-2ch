@@ -1,5 +1,6 @@
-import type { PlatformFS, RunProcess } from './platform.ts';
-import { fromPromise } from './result.ts';
+import type { PlatformFS, RunError, RunProcess } from './platform.ts';
+import { err, fromPromise, ok, type Result } from './result.ts';
+import { toIOError } from './values.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -30,16 +31,28 @@ export const summarizerEnv = (parent: Env): Readonly<Record<string, string>> => 
   BOT2CH_MEMORY_DISABLED: '1',
 });
 
-const runIn = async (cwd: string, material: string, run: RunProcess, parent: Env): Promise<string> => {
-  const output = await run(CLAUDE_ARGV, { stdin: summaryPrompt(material), env: summarizerEnv(parent), cwd, timeoutMS: SUMMARIZE_TIMEOUT_MS });
-  return output.ok && output.value.exitCode === 0 ? output.value.stdout.trim() : '';
+/** A turn's material in, its summary out; the flush posts the plain digest on any error. */
+export type Summarizer = (material: string) => Promise<Result<string, RunError>>;
+
+/** A reply with no words is a failure like any other, under one message for both summarizers. */
+export const summaryOf = (text: string): Result<string, RunError> => {
+  const summary = text.trim();
+  return summary === '' ? err({ kind: 'failed', message: 'empty summary' }) : ok(summary);
 };
 
-/** null on failure, timeout or empty output: the caller then posts the plain digest. Runs in a fresh temp dir, not the project. */
-export const summarize = async (material: string, run: RunProcess, parent: Env, fs: PlatformFS): Promise<string | null> => {
-  const dir = await fromPromise(fs.makeTempDir('bot2ch-sum-'), String);
-  if (!dir.ok) return null;
-  const summary = await runIn(dir.value, material, run, parent);
-  await fromPromise(fs.removeTree(dir.value), String);
-  return summary === '' ? null : summary;
+const runIn = async (cwd: string, material: string, run: RunProcess, parent: Env): Promise<Result<string, RunError>> => {
+  const output = await run(CLAUDE_ARGV, { stdin: summaryPrompt(material), env: summarizerEnv(parent), cwd, timeoutMS: SUMMARIZE_TIMEOUT_MS });
+  if (!output.ok) return output;
+  return output.value.exitCode === 0 ? summaryOf(output.value.stdout) : err({ kind: 'failed', message: `claude exited ${output.value.exitCode}` });
 };
+
+/** Codex's summarizer: `claude -p` in a fresh temp dir, not the project, removed afterwards. */
+export const claudeSummarizer =
+  (run: RunProcess, parent: Env, fs: PlatformFS): Summarizer =>
+  async (material) => {
+    const dir = await fromPromise(fs.makeTempDir('bot2ch-sum-'), toIOError);
+    if (!dir.ok) return err({ kind: 'failed', message: `no temp dir: ${dir.error.code ?? 'unknown'}` });
+    const summary = await runIn(dir.value, material, run, parent);
+    await fromPromise(fs.removeTree(dir.value), String);
+    return summary;
+  };

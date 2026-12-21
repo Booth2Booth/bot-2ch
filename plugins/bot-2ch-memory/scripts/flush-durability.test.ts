@@ -75,8 +75,7 @@ describe('a flush settles only after its files are in place', () => {
         agent: 'claude-code',
         home: '/home/u',
         summarizer: 'none',
-        run: async () => err({ kind: 'timeout' }),
-        parentEnv: {},
+        summarize: async () => err({ kind: 'timeout' }),
         now: () => 1000,
       }),
     );

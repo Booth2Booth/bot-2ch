@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { nodeFS } from './platform-node.ts';
 import type { PlatformFS, RunError, RunInit, RunOutput, RunProcess } from './platform.ts';
 import { err, ok, type Result } from './result.ts';
-import { summarize, summarizerEnv, summaryPrompt } from './summarize.ts';
+import { claudeSummarizer, summarizerEnv, summaryPrompt } from './summarize.ts';
 
 type Run = { argv: readonly string[]; init: RunInit };
 const fakeRun = (result: Result<RunOutput, RunError>) => {
@@ -61,10 +61,10 @@ describe('summarizerEnv', () => {
   });
 });
 
-describe('summarize', () => {
+describe('claudeSummarizer', () => {
   it('runs claude -p --model haiku with no tools and no MCP servers, the prompt on stdin and a 60 s timeout', async () => {
     const { runs, run } = fakeRun(answered('  **依頼**: 要約  \n'));
-    expect(await summarize('材料', run, PARENT_ENV, nodeFS)).toBe('**依頼**: 要約');
+    expect(await claudeSummarizer(run, PARENT_ENV, nodeFS)('材料')).toEqual(ok('**依頼**: 要約'));
     expect(runs).toEqual([
       {
         argv: ['claude', '-p', '--model', 'haiku', '--tools', '', '--strict-mcp-config'],
@@ -79,8 +79,8 @@ describe('summarize', () => {
       seen.push({ cwd: init.cwd, existed: existsSync(init.cwd) });
       return answered('要約');
     };
-    await summarize('材料', run, PARENT_ENV, nodeFS);
-    await summarize('材料', run, PARENT_ENV, nodeFS);
+    await claudeSummarizer(run, PARENT_ENV, nodeFS)('材料');
+    await claudeSummarizer(run, PARENT_ENV, nodeFS)('材料');
     const [first, second] = seen;
     expect(first?.existed).toBe(true);
     expect(realpathSync(join(first?.cwd ?? '', '..'))).toBe(realpathSync(tmpdir()));
@@ -95,24 +95,40 @@ describe('summarize', () => {
       seen.push(init.cwd);
       return err({ kind: 'timeout' });
     };
-    expect(await summarize('材料', run, PARENT_ENV, nodeFS)).toBeNull();
+    expect(await claudeSummarizer(run, PARENT_ENV, nodeFS)('材料')).toEqual(err({ kind: 'timeout' }));
     expect(existsSync(seen[0] ?? '')).toBe(false);
+  });
+
+  it('waits for the run before it removes the directory', async () => {
+    const seen: boolean[] = [];
+    const run: RunProcess = async (_argv, init) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      seen.push(existsSync(init.cwd));
+      return answered('要約');
+    };
+    expect(await claudeSummarizer(run, PARENT_ENV, nodeFS)('材料')).toEqual(ok('要約'));
+    expect(seen).toEqual([true]);
+  });
+
+  it('names a temp dir failure without an errno as unknown', async () => {
+    const noTemp: PlatformFS = { ...nodeFS, makeTempDir: async () => Promise.reject(new Error('nope')) };
+    expect(await claudeSummarizer(fakeRun(answered('要約')).run, PARENT_ENV, noTemp)('材料')).toEqual(err({ kind: 'failed', message: 'no temp dir: unknown' }));
   });
 
   it('gives up without running when no temp directory can be made', async () => {
     const { runs, run } = fakeRun(answered('要約'));
     const noTemp: PlatformFS = { ...nodeFS, makeTempDir: async () => Promise.reject(Object.assign(new Error('nope'), { code: 'EACCES' })) };
-    expect(await summarize('材料', run, PARENT_ENV, noTemp)).toBeNull();
+    expect(await claudeSummarizer(run, PARENT_ENV, noTemp)('材料')).toEqual(err({ kind: 'failed', message: 'no temp dir: EACCES' }));
     expect(runs).toEqual([]);
   });
 
-  it.each([
-    ['a timeout', err<RunError>({ kind: 'timeout' })],
-    ['a run that did not start', err<RunError>({ kind: 'failed', message: 'spawn claude ENOENT' })],
-    ['a non-zero exit', answered('要約', 1)],
-    ['empty output', answered('')],
-    ['blank output', answered(' \n\t ')],
-  ])('returns null on %s', async (_name, result) => {
-    expect(await summarize('材料', fakeRun(result).run, PARENT_ENV, nodeFS)).toBeNull();
+  it.each<[string, Result<RunOutput, RunError>, RunError]>([
+    ['a timeout', err({ kind: 'timeout' }), { kind: 'timeout' }],
+    ['a run that did not start', err({ kind: 'failed', message: 'spawn claude ENOENT' }), { kind: 'failed', message: 'spawn claude ENOENT' }],
+    ['a non-zero exit', answered('要約', 1), { kind: 'failed', message: 'claude exited 1' }],
+    ['empty output', answered(''), { kind: 'failed', message: 'empty summary' }],
+    ['blank output', answered(' \n\t '), { kind: 'failed', message: 'empty summary' }],
+  ])('fails on %s', async (_name, result, error) => {
+    expect(await claudeSummarizer(fakeRun(result).run, PARENT_ENV, nodeFS)('材料')).toEqual(err(error));
   });
 });

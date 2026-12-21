@@ -5,8 +5,8 @@ import { isKeyInUse, postedTrip, type MCPClient, type ToolError } from './mcp.ts
 import { tildeHome } from './events.ts';
 import { redact } from './redact.ts';
 import { claim, discard, restore, sessionOfBatch, type ClaimedBatch } from './spool.ts';
-import type { PlatformFS, RunProcess } from './platform.ts';
-import { summarize } from './summarize.ts';
+import type { PlatformFS } from './platform.ts';
+import type { Summarizer } from './summarize.ts';
 import { ensureThread, type ThreadCache } from './thread.ts';
 import { fieldOf } from './values.ts';
 
@@ -25,9 +25,8 @@ export type FlushDeps = {
   readonly agent: Agent;
   readonly home: string;
   readonly summarizer: MemoryConfig['summarizer'];
-  readonly run: RunProcess;
-  /** The summarizer's environment is this one without the board's credentials. */
-  readonly parentEnv: Readonly<Record<string, string | undefined>>;
+  /** Asked only when summarizer is 'claude': `claude -p` for Codex, `$.model.complete` in the mod. */
+  readonly summarize: Summarizer;
   readonly now: () => number;
 };
 
@@ -81,8 +80,8 @@ const eventOnly = (event: FlushEvent): Step => ({ event, outcome: null });
 /** A summary replaces only the prose; the folded work and the footer stay as the digest wrote them. */
 const proseOf = async (digest: Digest, deps: FlushDeps): Promise<string | null> => {
   if (digest.prose === null || deps.summarizer === 'none') return digest.prose;
-  const summary = await summarize(digest.material, deps.run, deps.parentEnv, deps.fs);
-  return summary === null ? digest.prose : closeOpenFence(tildeHome(redact(summary), deps.home));
+  const summary = await deps.summarize(digest.material);
+  return summary.ok ? closeOpenFence(tildeHome(redact(summary.value), deps.home)) : digest.prose;
 };
 
 /** A batch is labelled with the session that spooled it; one without a meta line claims no model it cannot know. */

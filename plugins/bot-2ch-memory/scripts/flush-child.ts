@@ -9,6 +9,7 @@ import { createMCPClient } from './mcp.ts';
 import { createNodeProcess, nodeFS } from './platform-node.ts';
 import { dataDirOf, FLUSH_GIT_TIMEOUT_MS, loadGate, type Gate } from './runtime.ts';
 import { createFileThreadCache } from './spool.ts';
+import { claudeSummarizer } from './summarize.ts';
 
 const CALL_TIMEOUT_MS = 5000;
 // Below spool's STALE_FLUSH_MS, so a child that hangs is gone before another flush may reclaim its batch.
@@ -46,8 +47,7 @@ const flushRecorded = async (gate: Extract<Gate, { readonly kind: 'recorded' }>,
     agent: gate.agent,
     home: homedir(),
     summarizer: gate.config.summarizer,
-    run: runner.run,
-    parentEnv: process.env,
+    summarize: claudeSummarizer(runner.run, process.env, nodeFS),
     now: Date.now,
   };
   await flushBatches({

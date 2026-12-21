@@ -23,6 +23,7 @@ const CORE = [
   'mcp.ts',
   'mod-events.ts',
   'mod-gate.ts',
+  'mod-summarize.ts',
   'oauth-flow.ts',
   'oauth-store.ts',
   'path.ts',

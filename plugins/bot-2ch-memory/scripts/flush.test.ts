@@ -13,7 +13,8 @@ import { failureEvent, isTransient, postFailureEvent, runFlush, type FlushDeps }
 import type { MCPClient, ToolError } from './mcp.ts';
 import { err, ok, type Result } from './result.ts';
 import { appendEvent, appendMeta, claim, STALE_FLUSH_MS } from './spool.ts';
-import type { RunError, RunOutput, RunProcess } from './platform.ts';
+import type { RunError } from './platform.ts';
+import type { Summarizer } from './summarize.ts';
 import type { ThreadCache, ThreadRef } from './thread.ts';
 
 let dataDir = '';
@@ -76,8 +77,8 @@ const memoryCache = (initial: Record<string, ThreadRef> = {}): ThreadCache & { s
     },
   };
 };
-const unusedRun: RunProcess = async () => {
-  throw new Error('run must not be called');
+const unusedSummarizer: Summarizer = async () => {
+  throw new Error('the summarizer must not be called');
 };
 const depsWith = (client: MCPClient, cache: ThreadCache, overrides: Partial<FlushDeps> = {}): FlushDeps => ({
   fs: nodeFS,
@@ -91,8 +92,7 @@ const depsWith = (client: MCPClient, cache: ThreadCache, overrides: Partial<Flus
   agent: 'claude-code',
   home: '/home/u',
   summarizer: 'none',
-  run: unusedRun,
-  parentEnv: {},
+  summarize: unusedSummarizer,
   now: () => 1000,
   ...overrides,
 });
@@ -471,9 +471,9 @@ describe('runFlush', () => {
   describe('with a summarizer', () => {
     const runReturning = (result: Result<string, RunError>) => {
       const inputs: string[] = [];
-      const run: RunProcess = async (_argv, init) => {
-        inputs.push(init.stdin ?? '');
-        return result.ok ? ok<RunOutput>({ exitCode: 0, stdout: result.value }) : result;
+      const run: Summarizer = async (material) => {
+        inputs.push(material);
+        return result;
       };
       return { inputs, run };
     };
@@ -485,9 +485,9 @@ describe('runFlush', () => {
       await spool();
       const { inputs, run } = runReturning(ok('**依頼**: 直した ghp_abcdefghijklmnopqrstuvwxyz0123456789'));
       const { calls, client } = fakeClient(() => ok({}));
-      await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }));
+      await runFlush(depsWith(client, cached(), { summarizer: 'claude', summarize: run }));
       expect(inputs).toHaveLength(1);
-      expect(inputs[0]?.endsWith(`\n\n${parts?.material}`)).toBe(true);
+      expect(inputs).toEqual([parts?.material]);
       expect(parts?.material).toContain('**変更**: `a.ts`');
       expect(calls[0]?.args['body']).toBe(withProse('**依頼**: 直した [redacted]'));
     });
@@ -496,7 +496,7 @@ describe('runFlush', () => {
       await spool();
       const { run } = runReturning(ok('**結果**: /home/u/a.ts'));
       const { calls, client } = fakeClient(() => ok({}));
-      await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }));
+      await runFlush(depsWith(client, cached(), { summarizer: 'claude', summarize: run }));
       expect(calls[0]?.args['body']).toBe(withProse('**結果**: ~/a.ts'));
     });
 
@@ -504,7 +504,7 @@ describe('runFlush', () => {
       await spool();
       const { run } = runReturning(ok('**結果**:\n```ts\nx'));
       const { calls, client } = fakeClient(() => ok({}));
-      await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }));
+      await runFlush(depsWith(client, cached(), { summarizer: 'claude', summarize: run }));
       expect(calls[0]?.args['body']).toBe(withProse('**結果**:\n```ts\nx\n```'));
     });
 
@@ -512,7 +512,7 @@ describe('runFlush', () => {
       await spool([{ kind: 'edit', path: 'a.ts' }]);
       const { inputs, run } = runReturning(ok('要約'));
       const { calls, client } = fakeClient(() => ok({}));
-      await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }));
+      await runFlush(depsWith(client, cached(), { summarizer: 'claude', summarize: run }));
       expect(inputs).toEqual([]);
       expect(calls[0]?.args['body']).toBe(renderDigest([{ kind: 'edit', path: 'a.ts' }], meta));
     });
@@ -521,7 +521,7 @@ describe('runFlush', () => {
       await spool();
       const { run } = runReturning(err({ kind: 'timeout' }));
       const { calls, client } = fakeClient(() => ok({}));
-      await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }));
+      await runFlush(depsWith(client, cached(), { summarizer: 'claude', summarize: run }));
       expect(calls).toEqual([postCall()]);
     });
 
@@ -529,7 +529,7 @@ describe('runFlush', () => {
       await spool([{ kind: 'tool', name: 'Read' }]);
       const { inputs, run } = runReturning(ok('要約'));
       const { client } = fakeClient(() => ok({}));
-      expect(await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }))).toEqual({ kind: 'empty' });
+      expect(await runFlush(depsWith(client, cached(), { summarizer: 'claude', summarize: run }))).toEqual({ kind: 'empty' });
       expect(inputs).toEqual([]);
     });
   });
