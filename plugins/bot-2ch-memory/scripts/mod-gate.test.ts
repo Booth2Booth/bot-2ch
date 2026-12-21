@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { tempDir } from './hook.fixture.ts';
 import { modGate, optionsEnv, type ModGateHost } from './mod-gate.ts';
+import { joinPath } from './path.ts';
 import type { ModPlatform } from './platform-mod.ts';
 import { nodeFS } from './platform-node.ts';
 import type { RunError, RunInit, RunOutput } from './platform.ts';
@@ -12,17 +13,37 @@ import { err, ok, type Result } from './result.ts';
 
 type Run = { readonly argv: readonly string[]; readonly init: RunInit };
 
-type Repo = { readonly root: string; readonly remote: string | null } | null;
+type Detected = {
+  readonly vcs: string;
+  readonly root: string;
+  readonly mainRoot: string | null;
+  readonly revision: string | null;
+  readonly branch: string | null;
+  readonly defaultBranch: string | null;
+  readonly remote: string | null;
+} | null;
 
 type Setup = {
   readonly env?: Readonly<Record<string, string>>;
-  readonly repo?: Repo;
+  readonly detected?: Detected;
   readonly dataDir?: string | undefined;
   readonly git?: Result<RunOutput, RunError>;
   readonly privateDirs?: ReadonlySet<string>;
 };
 
 const URL_OPTIONS = { url: 'https://bbs.example.com/' };
+
+const SESSION_ROOT = '/session/root';
+
+const gitRepo = (fields: Partial<NonNullable<Detected>> & { readonly root: string }): NonNullable<Detected> => ({
+  vcs: 'git',
+  mainRoot: null,
+  revision: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678',
+  branch: 'trunk',
+  defaultBranch: 'trunk',
+  remote: 'git@github.com:owner/repo.git',
+  ...fields,
+});
 
 describe('optionsEnv', () => {
   it('names each string option as the command hook read it', () => {
@@ -79,11 +100,18 @@ describe('modGate', () => {
         return (setup.privateDirs ?? new Set([dirs.data])).has(dir);
       },
     };
+    const detectedAt: string[] = [];
     const host: ModGateHost = {
-      session: { repo: async () => (setup.repo === undefined ? { root: dirs.root, remote: 'git@github.com:owner/repo.git' } : setup.repo) },
+      session: { root: async () => SESSION_ROOT },
+      vcs: {
+        detect: async ({ path }) => {
+          detectedAt.push(path);
+          return setup.detected === undefined ? gitRepo({ root: dirs.root }) : setup.detected;
+        },
+      },
       process: { hookEnv: async () => ({ CLAUDE_PLUGIN_DATA: 'dataDir' in setup ? setup.dataDir : dirs.data }) },
     };
-    return { platform, host, runs, asked };
+    return { platform, host, runs, asked, detectedAt };
   };
 
   it('is off with no board URL in the options, the env or memory.json', async () => {
@@ -146,14 +174,53 @@ describe('modGate', () => {
 
   it('is off outside a git repository', async () => {
     placeMarker();
-    const { host, platform, runs } = setUp({ repo: null });
+    const { host, platform, runs } = setUp({ detected: null });
     expect(await modGate(host, platform, URL_OPTIONS)).toEqual({ kind: 'off' });
     expect(runs).toEqual([]);
   });
 
   it('keys a repository without origin by its root folder, as projectKey does', async () => {
-    const { host, platform } = setUp({ repo: { root: '/work/my-tool', remote: null } });
+    const { host, platform } = setUp({ detected: gitRepo({ root: '/work/my-tool', remote: null }) });
     expect(await modGate(host, platform, URL_OPTIONS)).toEqual({ kind: 'notRecorded', key: 'my-tool' });
+  });
+
+  // $.session.repo() answers a worktree's main checkout; vcs.detect answers the worktree the session runs in.
+  it('asks vcs.detect about the session root', async () => {
+    placeMarker();
+    const { host, platform, detectedAt } = setUp();
+    await modGate(host, platform, URL_OPTIONS);
+    expect(detectedAt).toEqual([SESSION_ROOT]);
+  });
+
+  it('looks for the marker and runs git in a worktree, not in its main checkout', async () => {
+    const main = tempDir('bot2ch-main-');
+    try {
+      writeFileSync(join(main, '.bot2ch-memory'), '');
+      const { host, platform, runs } = setUp({ detected: gitRepo({ root: dirs.root, mainRoot: main }) });
+      const before = await modGate(host, platform, URL_OPTIONS);
+      placeMarker();
+      const after = await modGate(host, platform, URL_OPTIONS);
+      expect([before, after.kind, after.kind === 'recorded' ? [after.root, after.key] : null, runs.map((run) => run.init.cwd)]).toEqual([
+        { kind: 'notRecorded', key: 'github.com/owner/repo' },
+        'recorded',
+        [dirs.root, 'github.com/owner/repo'],
+        [dirs.root],
+      ]);
+    } finally {
+      rmSync(main, { recursive: true, force: true });
+    }
+  });
+
+  it('records a detached HEAD as any other checkout', async () => {
+    placeMarker();
+    const { host, platform } = setUp({ detected: gitRepo({ root: dirs.root, branch: null }) });
+    expect((await modGate(host, platform, URL_OPTIONS)).kind).toBe('recorded');
+  });
+
+  it('is off in a repository of another version control system', async () => {
+    placeMarker();
+    const { host, platform, runs } = setUp({ detected: gitRepo({ root: dirs.root, vcs: 'hg' }) });
+    expect([await modGate(host, platform, URL_OPTIONS), runs]).toEqual([{ kind: 'off' }, []]);
   });
 
   it('runs git once, in the root, to see that the marker is untracked', async () => {
@@ -227,7 +294,7 @@ describe('modGate', () => {
 
   it('makes the data dir and an existing auth dir private, and never asks for a project it does not record', async () => {
     placeMarker();
-    const authDir = join(dirs.home, '.config', 'bot-2ch', 'auth');
+    const authDir = joinPath(dirs.home, '.config', 'bot-2ch', 'auth');
     mkdirSync(authDir, { recursive: true });
     const recorded = setUp();
     await modGate(recorded.host, recorded.platform, URL_OPTIONS);

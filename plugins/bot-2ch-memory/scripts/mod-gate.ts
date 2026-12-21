@@ -1,15 +1,15 @@
 import { isRecorded, projectKey, resolveConfig, type Env, type MemoryConfig } from './config.ts';
 import { authFileOf } from './oauth-store.ts';
 import { dirName } from './path.ts';
-import { modDataDir, MOD_ENV_NAMES, type ModHost, type ModPlatform } from './platform-mod.ts';
+import { modDataDir, MOD_ENV_NAMES, type ModHost, type ModPlatform, type VcsCheckout } from './platform-mod.ts';
 import { gitTimeoutOf, hasOwnMarker, makeRunGit } from './project.ts';
 import { fromPromise } from './result.ts';
 import { configFileOf, readConfigFile, type Gate, type GateOptions } from './runtime.ts';
 
-/** The part of `$` the gate reads: the session's repository and the data dir. */
-export type ModGateHost = Pick<ModHost, 'session'> & { readonly process: Pick<ModHost['process'], 'hookEnv'> };
+/** The part of `$` the gate reads: the session's checkout and the data dir. */
+export type ModGateHost = Pick<ModHost, 'session' | 'vcs'> & { readonly process: Pick<ModHost['process'], 'hookEnv'> };
 
-type Repo = NonNullable<Awaited<ReturnType<ModHost['session']['repo']>>>;
+type Repo = VcsCheckout;
 
 type Recorded = Extract<Gate, { readonly kind: 'recorded' }>;
 
@@ -49,7 +49,7 @@ const privateGate = async (platform: ModPlatform, recorded: Recorded): Promise<G
 };
 
 /**
- * Whether the mod records the session's project: a board URL, the repository `$` reports, the opt-in, and a data dir only the owner can read.
+ * Whether the mod records the session's project: a board URL, the git checkout the session runs in, the opt-in, and a data dir only the owner can read.
  * A git that cannot answer is unknown, never a no: a flush then leaves the spool for the next turn.
  */
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
@@ -57,8 +57,9 @@ export async function modGate(host: ModGateHost, platform: ModPlatform, options:
   const env = envOf(platform, options);
   const config = resolveConfig(env, await readConfigFile(platform.fs, configFileOf(platform.home)), 'claude-code');
   if (config === null) return OFF;
-  const repo = await host.session.repo();
-  if (repo === null) return OFF;
+  // $.session.repo() would answer a worktree's main checkout, whose marker is not this worktree's.
+  const repo = await host.vcs.detect({ path: await host.session.root() });
+  if (repo?.vcs !== 'git') return OFF;
   const answer = await projectAnswer(platform, env, config, repo, gateOptions);
   if (answer.kind !== 'optedIn') return answer;
   const dataDir = await modDataDir(host);

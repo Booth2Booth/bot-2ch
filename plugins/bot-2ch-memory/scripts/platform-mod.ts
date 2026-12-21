@@ -30,9 +30,21 @@ export interface ModHost {
     readonly hookEnv: () => Promise<Readonly<Record<string, string | undefined>>>;
   };
   readonly env: { readonly get: (name: string) => Promise<string | undefined> };
-  /** The session's repository, read without starting git; null outside one. */
-  readonly session: { readonly repo: () => Promise<{ readonly root: string; readonly remote: string | null } | null> };
+  /** The folder the session started in; a shell `cd` does not move it. */
+  readonly session: { readonly root: () => Promise<string> };
+  /** The checkout a path is in, read without starting git: a worktree's own root, with its main checkout beside it. */
+  readonly vcs: { readonly detect: (request: { readonly path: string }) => Promise<VcsCheckout | null> };
 }
+
+/** What `$.vcs.detect` answers: branch is null on a detached HEAD, mainRoot names a worktree's main checkout. */
+export type VcsCheckout = {
+  readonly vcs: string;
+  readonly root: string;
+  readonly mainRoot: string | null;
+  readonly revision: string | null;
+  readonly branch: string | null;
+  readonly remote: string | null;
+};
 
 const WINDOWS_PATH = /^[A-Za-z]:[\\/]/;
 
