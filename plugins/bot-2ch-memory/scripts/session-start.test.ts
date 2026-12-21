@@ -110,7 +110,15 @@ describe('recallFor', () => {
   ])('%s and reads it', async (_name, state, expectedSets) => {
     storeIdentity('s3cr3t', TRIP);
     const sets: [string, ThreadRef][] = [];
-    const cache: ThreadCache = { get: async () => null, set: async (key, ref) => void sets.push([key, ref]), delete: async () => undefined };
+    // set lands a tick late, as a file write does: the recall must wait for it before it answers.
+    const cache: ThreadCache = {
+      get: async () => null,
+      set: async (key, ref) => {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        sets.push([key, ref]);
+      },
+      delete: async () => undefined,
+    };
     const { client, call } = fakeClient({ list_threads: { threads: [{ id: 'th_9', title: `memory: ${KEY} Part2`, state }] }, read_thread: POSTS, get_mentions: { mentions: [] } });
     const recalled = await recallFor({
       fs: nodeFS,
