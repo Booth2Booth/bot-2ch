@@ -23,6 +23,7 @@ const CORE = [
   'oauth-flow.ts',
   'oauth-store.ts',
   'path.ts',
+  'platform-mod.ts',
   'platform.ts',
   'portal-call.ts',
   'portal-session.ts',

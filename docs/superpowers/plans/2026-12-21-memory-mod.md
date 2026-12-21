@@ -90,6 +90,7 @@ Codex        .codex-plugin/plugin.json → hooks/codex.json           今のま�
      - したがって Mac の 2.1.325 では、タスク 4 以降の mod（claim の rename・data dir の hookEnv・flush の waitUntil）が動かない。タスク 1〜3（Node 側の port と依存外し）は進められる。タスク 9・11 を Mac で確かめる前に Claude Code を上げる（user が行う）。README の必要な version は 2.1.353 以上（それより前で足りるかは確かめていない）
      - **追記（同じ日、Mac の Claude Code を 2.1.353 に上げたあと）**: 同じ spike で `$.fs.rename`・`$.fs.remove`・`$.process.hookEnv`・`$.session.waitUntil` は validate を通る（TS2339 が出ない）。`description` と `modules` の同居も通る（exit 0）。上の 2.1.325 の結果は履歴として残す。Mac でもタスク 9・11 を確かめられる。README の必要な version は 2.1.353 以上のまま
      - 2.1.353 の `HttpInit` は `redirect` と `timeoutMs` を受ける（validate が excess property を出さない）。`signal` は無い（TS2353）。`redirect: 'manual'` が実際に守られるかは、307 を返す token endpoint で確かめる（タスク 4 の前、Mac でも Windows でもよい）
+     - **Windows の結果（2.1.353、board >>259）: go**。`$.http.fetch` は既定では 307 / 308 を辿り（5 回まで）、POST の body も送り直す。`redirect: 'manual'` を付けると 3xx をそのまま返し（status 307 / 308、ok false、`location` あり、text は空）、先には何も送らない。mod は Portal の refresh を送ってよい。platform-mod は Platform の `redirect: 'manual'` を必ず `$.http.fetch` に渡す（「ログインし直して」に切り替える分岐は作らない）
      - mod の環境の global: `crypto.randomUUID`・`crypto.getRandomValues`・`crypto.subtle`・`AbortSignal.timeout`・`TextEncoder`・`TextDecoder`・`URL`・`URLSearchParams`・`atob`・`btoa` はある。`fetch`・`Response`・`Headers`・`Buffer`・`process` は無い
    - **oauth が入った main で（Mac、コードを読んで）: 条件付きの go**
      - token のファイルは `~/.config/bot-2ch/auth/portal.json`（`authFileOf(home)`）。data dir の外にあるが、`$.fs.read` は絶対パスを読めるので読める。home は `HOME ?? USERPROFILE`
@@ -121,6 +122,11 @@ Codex        .codex-plugin/plugin.json → hooks/codex.json           今のま�
 4. `platform-mod.ts`: `$` から `Platform` を作る
    - `ModHost` 型（`$.fs`・`$.http`・`$.process`・`$.clock`・`$.env`・`$.session` の使う部分だけ）を自前で書く
    - Red: 偽の `ModHost` を渡し、read・write・rename・fetch・run がそれぞれの `$` の呼び出しに写る。`$.fs.read` が無いファイルで reject したら、Node 版と同じエラーの形になる
+   - **やったこと（Mac、2026-12-21）**: `platform-mod.ts` の `createModPlatform(host)` と `modDataDir(host)`（`hookEnv().CLAUDE_PLUGIN_DATA`、無ければ null）。`ModHost` は自前の型で、scratchpad の spike mod から `createModPlatform($)` を呼び、2.1.353 の `claude plugin validate` が型と `$` の使い方を通すことを確かめた
+   - **validate の約束（タスク 9 も守る）**: `$` は呼ぶ場所で `$.noun.method(...)` と書く。noun を値として渡さない（`host.env` を渡すと落ちる）。import の先では、`$` は function 宣言の中にだけ辿られる（arrow の const に渡すと落ちる）。そのため platform-mod の `$` を受ける関数だけは function 宣言にし、`oxlint-disable-next-line func-style` に理由を書いた。`$.env.get` は名前ごとに literal で 1 回ずつ呼ぶ（`readModEnv`。名前は `MOD_ENV_NAMES`。validate の「env reads」に出る）。validate は plugin.json の `network.hosts` も求める（タスク 9）
+   - 写し方: env は作るときに 1 回読む（core は同期で読む）。home は `HOME`、無ければ `USERPROFILE`。clock は `Date.now`。read は `{ as: 'bytes' }`。reject の文面に errno（`ENOENT` など）があれば `code` にする。errno の無い reject は stat で大きさを見て、4 MiB を超えていれば `EFBIG`。write・append・truncate・setMtime は UTF-8 の text で書く（spool も cache もすべて text）。append は path ごとに順番に read → write（前の append が失敗しても次は進む）。setMtime は同じ中身を書き直す（mtime は今になる。claim の直後に呼ぶので claim の時刻になる）。mkdir と chmod は何もしない（`$.fs.write` がディレクトリを作る。中身は data dir の 0700 が守る）。makeTempDir と removeTree は `ENOTSUP`（Codex の要約だけが使う）。http は signal と答えを競わせる（`$.http.fetch` に signal は無い）。process は `$.process.run(argv, { cwd, timeoutMs, stdin, env })`。reject の文面が timed out なら timeout、それ以外は failed。`withoutEnv` は写せない（`$.process.run` の env は host の env に足すだけ）
+   - 4 MiB を超えた spool は mod では claim の読みで `EFBIG` になり、pending に戻る（毎回の flush で同じことが起きる）。spool の 1 行は短いので届くのはまれだが、タスク 9 の前に扱いを決める
+   - Windows で見つかった claim の競合（同時の 2 つの claim が同じ batch を取る。main にもある）は別の issue。この branch では直さない。claim は `spool.ts` の 1 か所で Platform の上にあるので、直すときはそこだけを変える
 5. gate を mod 用に決める `modGate(host, options, cwd)`（cwd ごとに呼ぶ。flush の直前にも呼ぶ）
    - Red: `$.session.repo()` が null なら off。remote が null なら root のパスで key を作る（`projectKey` と同じ）
    - Red: マーカーは `git ls-files --error-unmatch .bot2ch-memory` を 1 回だけ run する。失敗したら notRecorded

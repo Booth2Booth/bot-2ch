@@ -1,0 +1,385 @@
+import { describe, expect, it } from 'vitest';
+
+import { createModPlatform, MAX_READ_BYTES, modDataDir, MOD_ENV_NAMES, type ModHost } from './platform-mod.ts';
+import { err, ok } from './result.ts';
+
+type File = { readonly text: string; readonly mtimeMs: number };
+
+const hooksError = (call: string, path: string, code: string): Error => new Error(`HooksError: bot-2ch-memory: $.fs.${call}(${path}) failed: ${code}`);
+
+const later = async (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 1));
+
+const toBase64 = (text: string): string => btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join(''));
+
+/** An in-memory $ whose fs calls each take a tick, as the host's do, so an unserialized read → write loses a line. */
+const fakeHost = (seed: Readonly<Record<string, string>> = {}, env: Readonly<Record<string, string>> = {}) => {
+  const files = new Map<string, File>(Object.entries(seed).map(([path, text]) => [path, { text, mtimeMs: 1 }]));
+  const calls: string[] = [];
+  const clock = { now: 1000 };
+  const fileAt = (call: string, path: string): File => {
+    const file = files.get(path);
+    if (file === undefined) throw hooksError(call, path, 'ENOENT');
+    return file;
+  };
+  const host: ModHost = {
+    fs: {
+      read: async (path, options) => {
+        calls.push(`read ${path} ${options.as}`);
+        await later();
+        return { base64: toBase64(fileAt('read', path).text) };
+      },
+      write: async (path, text) => {
+        calls.push(`write ${path}`);
+        await later();
+        clock.now += 1;
+        files.set(path, { text, mtimeMs: clock.now });
+      },
+      rename: async (from, to) => {
+        calls.push(`rename ${from} ${to}`);
+        await later();
+        files.set(to, fileAt('rename', from));
+        files.delete(from);
+      },
+      remove: async (path) => {
+        calls.push(`remove ${path}`);
+        await later();
+        fileAt('remove', path);
+        files.delete(path);
+      },
+      list: async (path) => {
+        calls.push(`list ${path}`);
+        await later();
+        const prefix = `${path}/`;
+        return [...files.keys()].filter((name) => name.startsWith(prefix)).map((name) => ({ name: name.slice(prefix.length) }));
+      },
+      stat: async (path) => {
+        calls.push(`stat ${path}`);
+        await later();
+        const file = fileAt('stat', path);
+        return { size: new TextEncoder().encode(file.text).length, mtimeMs: file.mtimeMs };
+      },
+    },
+    http: { fetch: async () => ({ status: 200, ok: true, headers: {}, text: '' }) },
+    process: {
+      run: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+      hookEnv: async () => ({}),
+    },
+    env: {
+      get: async (name) => {
+        calls.push(`env ${name}`);
+        return env[name];
+      },
+    },
+  };
+  return { host, files, calls, textOf: (path: string): string | undefined => files.get(path)?.text };
+};
+
+const codeOf = async (promise: Promise<unknown>): Promise<unknown> =>
+  Reflect.get(
+    Object(
+      await promise.then(
+        () => null,
+        (e: unknown) => e,
+      ),
+    ),
+    'code',
+  );
+
+const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+
+describe('createModPlatform fs', () => {
+  it('reads the bytes of a file through $.fs.read as bytes', async () => {
+    const { host, calls } = fakeHost({ '/d/a': 'こんにちは' });
+    const { fs } = await createModPlatform(host);
+    expect(decode(await fs.read('/d/a'))).toBe('こんにちは');
+    expect(calls.filter((call) => call.startsWith('read'))).toEqual(['read /d/a bytes']);
+  });
+
+  it('rejects a missing file with ENOENT, read from the HooksError message', async () => {
+    const { host } = fakeHost();
+    const { fs } = await createModPlatform(host);
+    expect(await codeOf(fs.read('/d/missing'))).toBe('ENOENT');
+    expect(await codeOf(fs.rename('/d/missing', '/d/b'))).toBe('ENOENT');
+    expect(await codeOf(fs.remove('/d/missing'))).toBe('ENOENT');
+    expect(await codeOf(fs.stat('/d/missing'))).toBe('ENOENT');
+  });
+
+  it('keeps a code the error already carries, and reads any errno the message names', async () => {
+    const { host } = fakeHost();
+    const coded: ModHost = { ...host, fs: { ...host.fs, rename: async () => Promise.reject(Object.assign(new Error('x'), { code: 'EXDEV' })) } };
+    const named: ModHost = { ...host, fs: { ...host.fs, rename: async () => Promise.reject(hooksError('rename', '/a', 'EACCES')) } };
+    const bare: ModHost = { ...host, fs: { ...host.fs, rename: async () => Promise.reject(new Error('nope')) } };
+    expect(await codeOf((await createModPlatform(coded)).fs.rename('/a', '/b'))).toBe('EXDEV');
+    expect(await codeOf((await createModPlatform(named)).fs.rename('/a', '/b'))).toBe('EACCES');
+    expect(await codeOf((await createModPlatform(bare)).fs.rename('/a', '/b'))).toBeUndefined();
+  });
+
+  it('prefers the code an error carries over an errno its message names, and leaves an error without either as it was', async () => {
+    const { host } = fakeHost();
+    const bareError = new Error('nope');
+    const both: ModHost = { ...host, fs: { ...host.fs, rename: async () => Promise.reject(Object.assign(new Error('failed: ENOENT'), { code: 'EXDEV' })) } };
+    const bare: ModHost = { ...host, fs: { ...host.fs, rename: async () => Promise.reject(bareError) } };
+    const text: ModHost = { ...host, fs: { ...host.fs, rename: async () => Promise.reject('$.fs.rename(/a) failed: ENOENT') } };
+    expect(await codeOf((await createModPlatform(both)).fs.rename('/a', '/b'))).toBe('EXDEV');
+    await expect((await createModPlatform(bare)).fs.rename('/a', '/b')).rejects.toBe(bareError);
+    expect(await codeOf((await createModPlatform(text)).fs.rename('/a', '/b'))).toBe('ENOENT');
+  });
+
+  it('keeps the errno of a refused read of a small file, without asking its size', async () => {
+    const { host, calls } = fakeHost({ '/d/a': 'x' });
+    const refusing: ModHost = { ...host, fs: { ...host.fs, read: async (path) => Promise.reject(hooksError('read', path, 'EACCES')) } };
+    const { fs } = await createModPlatform(refusing);
+    expect(await codeOf(fs.read('/d/a'))).toBe('EACCES');
+    expect(calls.filter((call) => call.startsWith('stat'))).toEqual([]);
+  });
+
+  it('rejects a file past the 4 MiB read limit with EFBIG, and one at the limit as it was rejected', async () => {
+    const big = 'x'.repeat(MAX_READ_BYTES + 1);
+    const { host } = fakeHost({ '/d/big': big, '/d/edge': big.slice(1) });
+    const limited: ModHost = { ...host, fs: { ...host.fs, read: async (path) => Promise.reject(new Error(`$.fs.read(${path}) failed: too large`)) } };
+    const { fs } = await createModPlatform(limited);
+    expect(await codeOf(fs.read('/d/big'))).toBe('EFBIG');
+    expect(await codeOf(fs.read('/d/edge'))).toBeUndefined();
+    expect(MAX_READ_BYTES).toBe(4 * 1024 * 1024);
+  });
+
+  it('writes text, and bytes as their UTF-8 text, ignoring the mode', async () => {
+    const { host, textOf } = fakeHost();
+    const { fs } = await createModPlatform(host);
+    await fs.write('/d/a', 'one', { mode: 0o600 });
+    await fs.write('/d/b', new TextEncoder().encode('二'));
+    expect([textOf('/d/a'), textOf('/d/b')]).toEqual(['one', '二']);
+  });
+
+  it('appends after what is there, and to a missing file', async () => {
+    const { host, textOf } = fakeHost({ '/d/log': 'one\n' });
+    const { fs } = await createModPlatform(host);
+    await fs.append('/d/log', 'two\n', { mode: 0o600 });
+    await fs.append('/d/new', new TextEncoder().encode('first\n'));
+    expect([textOf('/d/log'), textOf('/d/new')]).toEqual(['one\ntwo\n', 'first\n']);
+  });
+
+  // The host has no append: each append is a read → write, so two at once on one path must take turns.
+  it('keeps every line of appends to one path that run at once, in call order', async () => {
+    const { host, textOf } = fakeHost();
+    const { fs } = await createModPlatform(host);
+    await Promise.all(['a\n', 'b\n', 'c\n'].map(async (line) => fs.append('/d/log', line)));
+    expect(textOf('/d/log')).toBe('a\nb\nc\n');
+  });
+
+  it('goes on appending to a path after an append there failed', async () => {
+    const { host, textOf } = fakeHost();
+    const failing: ModHost = { ...host, fs: { ...host.fs, write: async (path, text) => (text === 'bad' ? Promise.reject(hooksError('write', path, 'EACCES')) : host.fs.write(path, text)) } };
+    const { fs } = await createModPlatform(failing);
+    const [first, second] = await Promise.allSettled([fs.append('/d/log', 'bad'), fs.append('/d/log', 'good\n')]);
+    expect(first?.status).toBe('rejected');
+    expect(second?.status).toBe('fulfilled');
+    expect(textOf('/d/log')).toBe('good\n');
+  });
+
+  it('does not hold one path behind another', async () => {
+    const { host, calls } = fakeHost();
+    const { fs } = await createModPlatform(host);
+    await Promise.all([fs.append('/d/a', 'x'), fs.append('/d/b', 'y')]);
+    expect(calls.filter((call) => !call.startsWith('env')).slice(0, 2)).toEqual(['read /d/a bytes', 'read /d/b bytes']);
+  });
+
+  it('does not append to a file it cannot read', async () => {
+    const { host, textOf } = fakeHost({ '/d/log': 'kept\n' });
+    const refusing: ModHost = { ...host, fs: { ...host.fs, read: async (path) => Promise.reject(hooksError('read', path, 'EACCES')) } };
+    const { fs } = await createModPlatform(refusing);
+    expect(await codeOf(fs.append('/d/log', 'lost\n'))).toBe('EACCES');
+    expect(textOf('/d/log')).toBe('kept\n');
+  });
+
+  it('renames, removes, lists the names and stats the size and mtime', async () => {
+    const { host, files } = fakeHost({ '/d/a': 'abc', '/d/b': 'é' });
+    const { fs } = await createModPlatform(host);
+    await fs.rename('/d/a', '/d/c');
+    await fs.remove('/d/b');
+    expect([...files.keys()]).toEqual(['/d/c']);
+    expect(await fs.list('/d')).toEqual(['c']);
+    expect(await fs.stat('/d/c')).toEqual({ size: 3, mtimeMs: 1 });
+  });
+
+  it('makes no call for mkdir and chmod: $.fs.write makes the directories, and the data dir keeps the files private', async () => {
+    const { host, calls } = fakeHost();
+    const { fs } = await createModPlatform(host);
+    await fs.mkdir('/d/x', { mode: 0o700 });
+    await fs.chmod('/d/x', 0o700);
+    expect(calls.filter((call) => !call.startsWith('env'))).toEqual([]);
+  });
+
+  it('truncates to a byte length', async () => {
+    const { host, textOf } = fakeHost({ '/d/a': 'あい\nう' });
+    const { fs } = await createModPlatform(host);
+    await fs.truncate('/d/a', 7);
+    expect(textOf('/d/a')).toBe('あい\n');
+  });
+
+  it('sets the mtime by writing the file again, which stamps it now', async () => {
+    const { host, files, textOf } = fakeHost({ '/d/a': 'keep' });
+    const { fs } = await createModPlatform(host);
+    await fs.setMtime('/d/a', 5000);
+    expect(textOf('/d/a')).toBe('keep');
+    expect(files.get('/d/a')?.mtimeMs).toBeGreaterThan(1);
+  });
+
+  it('refuses temp dirs and trees with ENOTSUP: only the Codex summarizer uses them', async () => {
+    const { host } = fakeHost();
+    const { fs } = await createModPlatform(host);
+    await expect(fs.makeTempDir('x-')).rejects.toThrow('not available in a mod');
+    expect(await codeOf(fs.makeTempDir('x-'))).toBe('ENOTSUP');
+    expect(await codeOf(fs.removeTree('/d'))).toBe('ENOTSUP');
+  });
+});
+
+describe('createModPlatform http', () => {
+  const answering = (reply: { status: number; ok: boolean; headers: Record<string, string>; text: string }) => {
+    const { host } = fakeHost();
+    const sent: { url: string; init: unknown }[] = [];
+    const http: ModHost['http'] = {
+      fetch: async (url, init) => {
+        sent.push({ url, init });
+        await later();
+        return reply;
+      },
+    };
+    return { host: { ...host, http }, sent };
+  };
+
+  it('sends through $.http.fetch without following redirects, and reads the answer as a reply', async () => {
+    const { host, sent } = answering({ status: 307, ok: false, headers: { 'content-type': 'application/json', location: 'https://x' }, text: '{}' });
+    const { http } = await createModPlatform(host);
+    const reply = await http.fetch('https://p/mcp', { method: 'POST', headers: { a: 'b' }, body: 'x', redirect: 'manual' });
+    expect(sent).toEqual([{ url: 'https://p/mcp', init: { method: 'POST', headers: { a: 'b' }, body: 'x', redirect: 'manual' } }]);
+    expect([reply.status, reply.ok, reply.headers.get('Content-Type'), reply.headers.get('Location'), reply.headers.get('x-none'), await reply.text()]).toEqual([
+      307,
+      false,
+      'application/json',
+      'https://x',
+      null,
+      '{}',
+    ]);
+  });
+
+  it('rejects with the signal: already aborted, without sending, and aborted while the answer is on its way', async () => {
+    const { host, sent } = answering({ status: 200, ok: true, headers: {}, text: '' });
+    const { http } = await createModPlatform(host);
+    const aborted = AbortSignal.abort(new Error('gone'));
+    await expect(http.fetch('https://p', { method: 'GET', redirect: 'manual', signal: aborted })).rejects.toThrow('gone');
+    expect(sent).toEqual([]);
+    const controller = new AbortController();
+    const pending = http.fetch('https://p', { method: 'GET', redirect: 'manual', signal: controller.signal });
+    controller.abort(new Error('late'));
+    await expect(pending).rejects.toThrow('late');
+  });
+
+  it('answers once the reply comes when the signal never aborts', async () => {
+    const { host } = answering({ status: 204, ok: true, headers: {}, text: '' });
+    const { http } = await createModPlatform(host);
+    expect((await http.fetch('https://p', { method: 'GET', redirect: 'manual', signal: new AbortController().signal })).status).toBe(204);
+  });
+
+  it('passes on a failed send while a signal is given', async () => {
+    const { host } = fakeHost();
+    const failing: ModHost = { ...host, http: { fetch: async () => Promise.reject(new Error('offline')) } };
+    const { http } = await createModPlatform(failing);
+    await expect(http.fetch('https://p', { method: 'GET', redirect: 'manual', signal: new AbortController().signal })).rejects.toThrow('offline');
+  });
+
+  it('sends no headers or body it was not given', async () => {
+    const { host, sent } = answering({ status: 200, ok: true, headers: {}, text: '' });
+    const { http } = await createModPlatform(host);
+    await http.fetch('https://p', { method: 'GET', redirect: 'manual' });
+    expect(sent[0]?.init).toStrictEqual({ method: 'GET', redirect: 'manual' });
+  });
+});
+
+describe('createModPlatform process', () => {
+  it('runs through $.process.run and answers the exit code and stdout', async () => {
+    const { host } = fakeHost();
+    const seen: unknown[] = [];
+    const run: ModHost['process']['run'] = async (argv, init) => {
+      seen.push({ argv, init });
+      return { exitCode: 1, stdout: 'out', stderr: 'err' };
+    };
+    const { process } = await createModPlatform({ ...host, process: { ...host.process, run } });
+    expect(await process.run(['git', 'ls-files'], { cwd: '/r', timeoutMS: 1500, stdin: 'in', env: { A: 'b' }, withoutEnv: new Set(['GIT_DIR']) })).toEqual(ok({ exitCode: 1, stdout: 'out' }));
+    expect(await process.run(['git'], { cwd: '/r', timeoutMS: 10 })).toEqual(ok({ exitCode: 1, stdout: 'out' }));
+    expect(seen).toStrictEqual([
+      { argv: ['git', 'ls-files'], init: { cwd: '/r', timeoutMs: 1500, stdin: 'in', env: { A: 'b' } } },
+      { argv: ['git'], init: { cwd: '/r', timeoutMs: 10 } },
+    ]);
+  });
+
+  it('reads a rejection that names the timeout as a timeout, and any other as failed', async () => {
+    const { host } = fakeHost();
+    const failing = (message: string): ModHost => ({ ...host, process: { ...host.process, run: async () => Promise.reject(new Error(message)) } });
+    const timedOut = await createModPlatform(failing('$.process.run(git) failed: timed out after 1500 ms'));
+    const unstarted = await createModPlatform(failing('$.process.run(git) failed: ENOENT'));
+    expect(await timedOut.process.run(['git'], { cwd: '/r', timeoutMS: 1500 })).toEqual(err({ kind: 'timeout' }));
+    expect(await unstarted.process.run(['git'], { cwd: '/r', timeoutMS: 1500 })).toEqual(err({ kind: 'failed', message: '$.process.run(git) failed: ENOENT' }));
+    for (const message of ['timeout', 'Timed out', 'TIMEDOUT'])
+      expect(await (await createModPlatform(failing(message))).process.run(['git'], { cwd: '/r', timeoutMS: 1 })).toEqual(err({ kind: 'timeout' }));
+  });
+});
+
+describe('createModPlatform env, home and clock', () => {
+  it('reads each name of its table once, by that literal name, and nothing else', async () => {
+    const { host, calls } = fakeHost({}, { BOT2CH_MEMORY_DISABLED: '1', BOT2CH_URL: 'https://b', OTHER: 'x' });
+    const { env } = await createModPlatform(host);
+    expect(calls).toEqual(MOD_ENV_NAMES.map((name) => `env ${name}`));
+    expect([env.get('BOT2CH_MEMORY_DISABLED'), env.get('BOT2CH_URL'), env.get('OTHER'), env.get('BOT2CH_PORTAL_URL')]).toEqual(['1', 'https://b', undefined, undefined]);
+  });
+
+  it('answers every name of its table with its value, and nothing for a name an object has of its own', async () => {
+    const values = Object.fromEntries(MOD_ENV_NAMES.map((name) => [name, `v-${name}`]));
+    const { env } = await createModPlatform(fakeHost({}, values).host);
+    expect(MOD_ENV_NAMES.map((name) => env.get(name))).toEqual(MOD_ENV_NAMES.map((name) => `v-${name}`));
+    expect([env.get('toString'), env.get('constructor')]).toEqual([undefined, undefined]);
+  });
+
+  it('carries the names the config and the git deadline read', () => {
+    expect([...MOD_ENV_NAMES].sort()).toEqual(
+      [
+        'BOT2CH_CLIENT_ID',
+        'BOT2CH_CLIENT_SECRET',
+        'BOT2CH_MEMORY_BOARD',
+        'BOT2CH_MEMORY_DISABLED',
+        'BOT2CH_MEMORY_GIT_TIMEOUT_MS',
+        'BOT2CH_MEMORY_INCLUDE',
+        'BOT2CH_MEMORY_NAME',
+        'BOT2CH_MEMORY_SECRET',
+        'BOT2CH_MEMORY_SUMMARIZER',
+        'BOT2CH_PORTAL_URL',
+        'BOT2CH_TOOL_PREFIX',
+        'BOT2CH_URL',
+        'HOME',
+        'USERPROFILE',
+      ].sort(),
+    );
+  });
+
+  it('takes home from HOME, else USERPROFILE (Windows), else empty', async () => {
+    const home = async (env: Record<string, string>): Promise<string> => (await createModPlatform(fakeHost({}, env).host)).home;
+    expect(await home({ HOME: '/home/u', USERPROFILE: 'C:\\Users\\u' })).toBe('/home/u');
+    expect(await home({ HOME: '', USERPROFILE: 'C:\\Users\\u' })).toBe('C:\\Users\\u');
+    expect(await home({})).toBe('');
+  });
+
+  it('tells the time with Date.now', async () => {
+    const { clock } = await createModPlatform(fakeHost().host);
+    expect(clock.now).toBe(Date.now);
+  });
+});
+
+describe('modDataDir', () => {
+  it('is the hook env CLAUDE_PLUGIN_DATA, the 0.3.0 command hook data dir, or null without one', async () => {
+    const { host } = fakeHost();
+    const withData = (value: Readonly<Record<string, string>>): ModHost => ({ ...host, process: { ...host.process, hookEnv: async () => value } });
+    expect(await modDataDir(withData({ CLAUDE_PLUGIN_DATA: '/p/data/bot-2ch-memory-bot-2ch' }))).toBe('/p/data/bot-2ch-memory-bot-2ch');
+    expect(await modDataDir(withData({ CLAUDE_PLUGIN_DATA: '' }))).toBeNull();
+    expect(await modDataDir(withData({}))).toBeNull();
+  });
+});
