@@ -2,7 +2,7 @@ import { isPortalDenied, readMessage, toNetworkError, type ToolError } from './m
 import { joinPath } from './path.ts';
 import type { HttpFetch, HttpReply, PlatformFS } from './platform.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
-import { fieldOf, toIOError } from './values.ts';
+import { fieldOf, timeoutSignal, toIOError } from './values.ts';
 
 export type SessionStore = {
   readonly load: () => Promise<string | null>;
@@ -68,7 +68,7 @@ const post = async (p: OpenParams, sessionID: string | null, body: object): Prom
     },
     body: JSON.stringify(body),
     redirect: 'manual',
-    signal: p.signal ?? AbortSignal.timeout(p.timeoutMS),
+    signal: p.signal ?? timeoutSignal(p.timeoutMS),
   });
   const response = await fromPromise(request, toNetworkError);
   if (!response.ok) return response;

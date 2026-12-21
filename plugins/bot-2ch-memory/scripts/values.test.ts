@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createHash, randomBytes } from 'node:crypto';
 
-import { base64url, fieldOf, isRecord, parseURL, randomToken, sha16, toIOError } from './values.ts';
+import { base64url, fieldOf, isRecord, parseURL, randomToken, sha16, timeoutSignal, toIOError } from './values.ts';
 
 describe('isRecord', () => {
   it.each<[unknown, boolean]>([
@@ -86,5 +86,28 @@ describe('parseURL', () => {
     } finally {
       Reflect.set(URL, 'parse', parse);
     }
+  });
+});
+
+// The mod's test kit has no AbortSignal.timeout: the deadline must hold without it.
+describe('timeoutSignal', () => {
+  it('aborts with a TimeoutError once the time is up, with or without AbortSignal.timeout', async () => {
+    const native = Reflect.get(AbortSignal, 'timeout');
+    const reasons: unknown[] = [];
+    for (const timeout of [native, undefined]) {
+      Reflect.set(AbortSignal, 'timeout', timeout);
+      try {
+        const signal = timeoutSignal(5);
+        const early = signal.aborted;
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        reasons.push([early, signal.aborted, Reflect.get(Object(signal.reason), 'name')]);
+      } finally {
+        Reflect.set(AbortSignal, 'timeout', native);
+      }
+    }
+    expect(reasons).toEqual([
+      [false, true, 'TimeoutError'],
+      [false, true, 'TimeoutError'],
+    ]);
   });
 });

@@ -2,6 +2,7 @@ import { expiresAtMSOf, refreshTokens, type TokenSet } from './oauth-flow.ts';
 import { isUsableFor, loadPortalAuth, needsRefresh, savePortalAuth, type PortalAuth } from './oauth-store.ts';
 import type { HttpFetch, PlatformFS } from './platform.ts';
 import { err, ok, type Result } from './result.ts';
+import { timeoutSignal } from './values.ts';
 
 /** notLoggedIn: no login, or the server refused the refresh (400 / 401). network: the refresh did not finish (other statuses, timeout, I/O). */
 export type TokenError = 'notLoggedIn' | 'network';
@@ -45,7 +46,7 @@ const keepUnlessChanged = async (deps: TokenSourceDeps, sentFrom: PortalAuth, ne
 const refreshFrom = async (deps: TokenSourceDeps, auth: PortalAuth, signal: AbortSignal | undefined): Promise<Result<string, TokenError>> => {
   if (auth.refreshToken === null) return notLoggedIn;
   const params = { clientID: auth.clientID, refreshToken: auth.refreshToken, resource: auth.resource };
-  const refreshed = await refreshTokens(auth.tokenEndpoint, params, deps.fetchFn, signal ?? AbortSignal.timeout(deps.timeoutMS));
+  const refreshed = await refreshTokens(auth.tokenEndpoint, params, deps.fetchFn, signal ?? timeoutSignal(deps.timeoutMS));
   if (!refreshed.ok) return refreshed.error.kind === 'rejected' ? notLoggedIn : err('network');
   return keepUnlessChanged(deps, auth, withTokens(auth, refreshed.value, deps.now()));
 };

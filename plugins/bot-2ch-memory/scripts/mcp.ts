@@ -5,7 +5,7 @@ import { driveCall, type CallEvent, type PendingEffect } from './portal-call.ts'
 import type { HttpFetch, HttpReply, PlatformFS } from './platform.ts';
 import { createFileSessionStore, openSession, type SessionStore } from './portal-session.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
-import { isRecord, toIOError } from './values.ts';
+import { isRecord, timeoutSignal, toIOError } from './values.ts';
 
 export type ToolError =
   | { readonly kind: 'http'; readonly status: number }
@@ -95,7 +95,7 @@ const directAnswer = async (response: HttpReply): Promise<Result<unknown, ToolEr
 /** bot-2ch's own /mcp, stateless and session-less. A 401 / 403 / 3xx there is Access in front of it. */
 export const createDirectClient = (boardURL: string, fetchFn: HttpFetch, timeoutMS: Deadline): MCPClient => ({
   call: async (name, args) => {
-    const response = await postToolCall(fetchFn, `${boardURL}/mcp`, {}, toolCallBody(name, args), AbortSignal.timeout(msOf(timeoutMS)));
+    const response = await postToolCall(fetchFn, `${boardURL}/mcp`, {}, toolCallBody(name, args), timeoutSignal(msOf(timeoutMS)));
     return response.ok ? directAnswer(response.value) : response;
   },
 });
@@ -182,7 +182,7 @@ type PortalClientDeps = Omit<PortalDeps, 'timeoutMS'> & { readonly timeoutMS: De
 export const createPortalClient = (deps: PortalClientDeps): MCPClient => ({
   call: (name, args) => {
     const timeoutMS = msOf(deps.timeoutMS);
-    return driveCall(performer({ ...deps, timeoutMS }, toolCallBody(`${deps.toolPrefix}${name}`, args), AbortSignal.timeout(timeoutMS)));
+    return driveCall(performer({ ...deps, timeoutMS }, toolCallBody(`${deps.toolPrefix}${name}`, args), timeoutSignal(timeoutMS)));
   },
 });
 

@@ -9,6 +9,16 @@ export const isRecord = (value: unknown): value is Record<string, unknown> => ty
 /** A URL, or null for text that is none; a mod's types have no URL.parse. */
 export const parseURL = (text: string): URL | null => (URL.canParse(text) ? new URL(text) : null);
 
+const timedOut = (): Error => Object.assign(new Error('The operation timed out.'), { name: 'TimeoutError' });
+
+/** AbortSignal.timeout where the runtime has it; the mod's test kit does not, so a timer aborts the signal there. */
+export const timeoutSignal = (ms: number): AbortSignal => {
+  if (typeof Reflect.get(AbortSignal, 'timeout') === 'function') return AbortSignal.timeout(ms);
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(timedOut()), ms);
+  return controller.signal;
+};
+
 export const fieldOf = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined);
 
 export const toIOError = (e: unknown): IOError => {

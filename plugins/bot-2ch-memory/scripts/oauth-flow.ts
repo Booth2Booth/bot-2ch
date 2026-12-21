@@ -2,7 +2,7 @@ import type { PortalAuth } from './oauth-store.ts';
 import type { HttpFetch, HttpReply, HttpRequest } from './platform.ts';
 import { err, fromPromise, fromThrowable, ok, type Result } from './result.ts';
 import { sha256 } from './sha256.ts';
-import { base64url, fieldOf, parseURL, randomToken } from './values.ts';
+import { base64url, fieldOf, parseURL, randomToken, timeoutSignal } from './values.ts';
 
 /** Messages hold URLs, statuses and fetch's own error text only: never a request or response body. */
 export type OAuthError =
@@ -22,7 +22,7 @@ export type TokenSet = { readonly accessToken: string; readonly refreshToken: st
 
 export const OAUTH_TIMEOUT_MS = 10_000;
 
-const defaultSignal = (): AbortSignal => AbortSignal.timeout(OAUTH_TIMEOUT_MS);
+const defaultSignal = (): AbortSignal => timeoutSignal(OAUTH_TIMEOUT_MS);
 
 const network = (message: string): OAuthError => ({ kind: 'network', message });
 const discovery = (message: string): OAuthError => ({ kind: 'discovery', message });
