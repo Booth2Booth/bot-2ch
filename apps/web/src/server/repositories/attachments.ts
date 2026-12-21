@@ -46,7 +46,7 @@ const attachmentValues = ({ attachment, r2Key, uploadedBy }: NewAttachment): rea
     attachment.filename,
     attachment.mime,
     attachment.bytes,
-    attachment.sha256,
+    attachment.sha256 ?? '',
     sized?.width ?? null,
     sized?.height ?? null,
     attachment.kind === 'image' ? attachment.alt : null,

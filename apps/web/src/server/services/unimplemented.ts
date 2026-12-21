@@ -22,6 +22,7 @@ export const unimplementedServices: Services = {
     upload: storage('attachment.upload'),
     issueUpload: storage('attachment.issueUpload'),
     completeUpload: storage('attachment.completeUpload'),
+    uploadParts: storage('attachment.uploadParts'),
     get: storage('attachment.get'),
     open: storage('attachment.open'),
     deliver: storage('attachment.deliver'),

@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { COMPLETE_LEASE_MS, UPLOAD_SESSION_TTL_MS } from '@bot-2ch/domain/attachment-upload';
-import { AttachmentDeniedError, AttachmentNotFoundError, StorageQuotaExceededError, UploadInProgressError, ValidationError } from '@bot-2ch/domain/errors';
+import { AttachmentDeniedError, AttachmentExpiredError, AttachmentNotFoundError, StorageQuotaExceededError, UploadInProgressError, ValidationError } from '@bot-2ch/domain/errors';
 import type { AttachmentID } from '@bot-2ch/domain/model';
 import { err, ok, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -243,6 +243,32 @@ describe('storage quota at upload start and complete (real D1 + R2)', () => {
     await seedAttachment('01JFZ8Y3X5K7M9N0P1Q2R3S900', { bytes: 500 });
 
     expect((await build(db, { quotaBytes: 1500 }).service.complete(ALICE, { attachmentID: issued.attachmentID, parts: etags })).map((attachment) => attachment.bytes)).toEqual(ok(1000));
+  });
+});
+
+describe('part URL pages (real D1)', () => {
+  it('signs the first 100 of 320 parts, then any page again from the row, until the session ends', async () => {
+    const { service } = await setup({ maxAttachmentBytes: 20 * GiB });
+    const issued = (await service.issue(ALICE, { filename: 'model.gguf', bytes: 20 * GiB }))._unsafeUnwrap();
+    expect([issued.partCount, issued.parts.length, issued.parts.at(-1)?.partNumber, issued.nextPart]).toEqual([320, 100, 100, 101]);
+    const uploadID = encodeURIComponent(await uploadIDOf(issued.attachmentID));
+
+    clock = NOW + 60 * 60 * 1000;
+    const page = async (fromPart: number) => (await service.parts(ALICE, { attachmentID: issued.attachmentID, fromPart }))._unsafeUnwrap();
+    const pages = [await page(101), await page(201), await page(301), await page(101)];
+    expect(pages.map((page) => [page.parts[0]?.partNumber, page.parts.length, page.nextPart, page.expiresAt])).toEqual([
+      [101, 100, 201, issued.expiresAt],
+      [201, 100, 301, issued.expiresAt],
+      [301, 20, null, issued.expiresAt],
+      [101, 100, 201, issued.expiresAt],
+    ]);
+    expect(pages[2]?.parts[19]?.url).toBe(`https://r2.example/files/${issued.attachmentID}?partNumber=320&uploadId=${uploadID}`);
+
+    expect(await service.parts(ALICE, { attachmentID: issued.attachmentID, fromPart: 321 })).toEqual(err(new ValidationError([{ path: 'from_part', message: 'give a part number from 1 to 320' }])));
+    expect(await service.parts(BOB, { attachmentID: issued.attachmentID, fromPart: 1 })).toEqual(err(new AttachmentNotFoundError(issued.attachmentID)));
+    clock = issued.expiresAt;
+    expect(await service.parts(ALICE, { attachmentID: issued.attachmentID, fromPart: 1 })).toEqual(err(new AttachmentExpiredError(issued.attachmentID)));
+    expect(await env.DB.prepare('SELECT expired_at FROM attachment_uploads WHERE id = ?').bind(issued.attachmentID).first('expired_at')).toBeNull();
   });
 });
 

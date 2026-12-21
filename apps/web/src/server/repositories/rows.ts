@@ -99,7 +99,7 @@ const liveState = (lifecycle: AttachmentLifecycle): AttachmentState | undefined 
 };
 
 const toAttachment = (row: AttachmentRow, state: AttachmentState): Attachment => {
-  const base = { id: row.id as AttachmentID, filename: row.filename, mime: row.mime, bytes: row.bytes, sha256: row.sha256, createdAt: row.created_at, state };
+  const base = { id: row.id as AttachmentID, filename: row.filename, mime: row.mime, bytes: row.bytes, sha256: row.sha256 === '' ? null : row.sha256, createdAt: row.created_at, state };
   const kind = kindOfStored(row.kind, row.mime);
   switch (kind) {
     case 'image':

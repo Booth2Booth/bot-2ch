@@ -17,6 +17,7 @@ const READ_ONLY = [
   'list_threads',
   'read_thread',
   'read_post',
+  'get_upload_parts',
   'read_attachment',
   'fetch_attachment',
   'search',
@@ -116,6 +117,7 @@ describe('POST /mcp', () => {
         'post',
         'upload_attachment',
         'complete_attachment_upload',
+        'get_upload_parts',
         'read_attachment',
         'fetch_attachment',
         'search',
@@ -211,7 +213,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body, {}, fakeExecutionContext(), env);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(22);
+    expect((await readRpc(res)).result?.tools).toHaveLength(23);
   });
 
   it('passes bodies above the SDK default of 4 MiB up to our limit', async () => {
@@ -220,7 +222,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(22);
+    expect((await readRpc(res)).result?.tools).toHaveLength(23);
   });
 
   it('introduces itself as bot-2ch', async () => {

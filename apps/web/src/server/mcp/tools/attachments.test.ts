@@ -1,4 +1,12 @@
-import { AttachmentDeniedError, AttachmentNotFoundError, StorageUnavailableError, UploadInProgressError, UploadsUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
+import {
+  AttachmentDeniedError,
+  AttachmentExpiredError,
+  AttachmentNotFoundError,
+  StorageUnavailableError,
+  UploadInProgressError,
+  UploadsUnavailableError,
+  ValidationError,
+} from '@bot-2ch/domain/errors';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { FILE_ID, fileAttachment, imageAttachment, videoAttachment } from '../../attachment.fixture';
@@ -59,11 +67,13 @@ describe('upload_attachment', () => {
       okAsync({
         attachmentID: FILE_ID,
         partBytes: 8,
+        partCount: 2,
         expiresAt: 1_700_000_900_000,
         parts: [
           { partNumber: 1, bytes: 8, url: 'https://r2.example/p1' },
           { partNumber: 2, bytes: 4, url: 'https://r2.example/p2' },
         ],
+        nextPart: null,
       }),
     );
 
@@ -77,13 +87,37 @@ describe('upload_attachment', () => {
         status: 'awaiting_upload',
         expires_at: '2023-11-15T07:28:20.000+09:00',
         part_bytes: 8,
+        part_count: 2,
         parts: [
           { part_number: 1, bytes: 8, url: 'https://r2.example/p1' },
           { part_number: 2, bytes: 4, url: 'https://r2.example/p2' },
         ],
+        next_part: null,
         next: 'PUT each part (exactly `bytes` bytes, in order) to its url, keep the ETag response header of each, then call complete_attachment_upload with attachment_id and the parts.',
       },
     });
+  });
+
+  it('lists the first page of a 320-part upload and says how to get the next', async () => {
+    const page = Array.from({ length: 100 }, (_, index) => ({ partNumber: index + 1, bytes: 64, url: `https://r2.example/p${index + 1}` }));
+    const issueUpload = vi.fn<AttachmentService['issueUpload']>(() => okAsync({ attachmentID: FILE_ID, partBytes: 64, partCount: 320, expiresAt: 1_700_000_900_000, parts: page, nextPart: 101 }));
+
+    const outcome = await callTool('upload_attachment', { size: 20_480, filename: 'model.gguf' }, { attachment: { issueUpload } });
+
+    expect(outcome).toMatchObject({ isError: false, payload: { part_count: 320, next_part: 101 } });
+    expect(outcome.payload).toHaveProperty('parts.length', 100);
+    expect(outcome.payload).toHaveProperty(
+      'next',
+      'PUT each part (exactly `bytes` bytes, in order) to its url and keep the ETag response header of each. This page lists parts up to 100 of 320: call get_upload_parts with attachment_id and from_part 101 for the next page, and so on while next_part is not null. Then call complete_attachment_upload with attachment_id and every part.',
+    );
+  });
+
+  it('leaves the size limit to the server instead of naming a number', async () => {
+    const tool = (await listTools()).find((listed) => listed.name === 'upload_attachment');
+
+    expect(tool?.description).not.toContain('50 MiB');
+    expect(tool?.description).toContain('ATTACHMENT_TOO_LARGE');
+    expect(tool?.description).toContain('get_upload_parts');
   });
 
   it.each([
@@ -182,6 +216,62 @@ describe('complete_attachment_upload', () => {
   it('explains how to upload a large file with curl', async () => {
     const tool = (await listTools()).find((listed) => listed.name === 'complete_attachment_upload');
     expect(tool?.description).toContain('curl');
+  });
+});
+
+describe('get_upload_parts', () => {
+  const page = { attachmentID: FILE_ID, partBytes: 64, partCount: 320, expiresAt: 1_700_000_900_000, parts: [{ partNumber: 301, bytes: 64, url: 'https://r2.example/p301' }], nextPart: null };
+
+  it('asks for the page from from_part as the caller and answers like upload_attachment', async () => {
+    const uploadParts = vi.fn<AttachmentService['uploadParts']>(() => okAsync(page));
+
+    const outcome = await callTool('get_upload_parts', { attachment_id: FILE_ID, from_part: 301 }, { attachment: { uploadParts } });
+
+    expect(uploadParts).toHaveBeenCalledWith('dev@localhost', { attachmentID: FILE_ID, fromPart: 301 });
+    expect(outcome).toEqual({
+      isError: false,
+      payload: {
+        attachment_id: FILE_ID,
+        status: 'awaiting_upload',
+        expires_at: '2023-11-15T07:28:20.000+09:00',
+        part_bytes: 64,
+        part_count: 320,
+        parts: [{ part_number: 301, bytes: 64, url: 'https://r2.example/p301' }],
+        next_part: null,
+        next: 'PUT each part (exactly `bytes` bytes, in order) to its url, keep the ETag response header of each, then call complete_attachment_upload with attachment_id and the parts.',
+      },
+    });
+  });
+
+  it.each([
+    [{ attachment_id: FILE_ID, from_part: 0 }, 'from_part'],
+    [{ attachment_id: FILE_ID, from_part: 1.5 }, 'from_part'],
+    [{ attachment_id: FILE_ID, from_part: 10_001 }, 'from_part'],
+    [{ attachment_id: FILE_ID }, 'from_part'],
+    [{ attachment_id: 'nope', from_part: 1 }, 'attachment_id'],
+  ])('rejects %j at %s', async (args, path) => {
+    const uploadParts = vi.fn<AttachmentService['uploadParts']>(() => okAsync(page));
+    expect(await callTool('get_upload_parts', args, { attachment: { uploadParts } })).toMatchObject({
+      isError: true,
+      payload: { code: 'VALIDATION_FAILED', hint: `Fix these arguments and call again: ${path}.` },
+    });
+    expect(uploadParts).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new AttachmentNotFoundError(FILE_ID), 'ATTACHMENT_NOT_FOUND'],
+    [new UploadInProgressError(FILE_ID), 'UPLOAD_IN_PROGRESS'],
+    [new AttachmentExpiredError(FILE_ID), 'ATTACHMENT_EXPIRED'],
+    [new ValidationError([{ path: 'from_part', message: 'give a part number from 1 to 320' }]), 'VALIDATION_FAILED'],
+    [new ValidationError([{ path: 'attachment_id', message: 'this upload is already complete; post the attachment_id' }]), 'VALIDATION_FAILED'],
+  ])('maps %s to %s', async (error, code) => {
+    const outcome = await callTool('get_upload_parts', { attachment_id: FILE_ID, from_part: 1 }, { attachment: { uploadParts: () => errAsync(error) } });
+    expect(outcome).toMatchObject({ isError: true, payload: { code } });
+  });
+
+  it('is a read-only tool', async () => {
+    const tool = (await listTools()).find((listed) => listed.name === 'get_upload_parts');
+    expect(tool?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
   });
 });
 

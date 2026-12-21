@@ -4,6 +4,7 @@ import { AttachmentDeniedError, AttachmentNotFoundError, AttachmentTooLargeError
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { normalizeFilename } from '@bot-2ch/domain/filename';
 import { parseByteRange } from '@bot-2ch/domain/byte-range';
+import { entityTagOf } from '@bot-2ch/domain/entity-tag';
 import type { ByteRange } from '@bot-2ch/domain/byte-range';
 import { ATTACHMENT_TTL_MS, maxURLAttachmentBytes } from '@bot-2ch/domain/limits';
 import type { Attachment, AttachmentID, EpochMillis, Principal } from '@bot-2ch/domain/model';
@@ -31,7 +32,7 @@ export type AttachmentServiceDeps = {
   readonly now: () => EpochMillis;
   readonly defer: (promise: Promise<unknown>) => void;
   /** Presigned multipart uploads (presigned.ts). */
-  readonly presigned: Pick<PresignedUploads, 'issue' | 'complete'>;
+  readonly presigned: Pick<PresignedUploads, 'issue' | 'complete' | 'parts'>;
   /** fetch_attachment: an attached image inline, anything else as a presigned GET URL (delivery.ts). */
   readonly deliver: AttachmentService['deliver'];
   /** The Cron sweep (jobs/sweeper). */
@@ -74,7 +75,7 @@ const acquire = (source: AttachmentSource, deps: AttachmentServiceDeps): ResultA
 export const toAttachment = (
   id: AttachmentID,
   detected: DetectedKind,
-  stored: StoredObject,
+  stored: { readonly sha256: string | null; readonly head: Uint8Array },
   upload: { readonly filename: string; readonly bytes: number; readonly alt: string | undefined; readonly now: EpochMillis },
 ): Attachment => {
   const base = {
@@ -183,7 +184,7 @@ const requireLive = (
 
 /** If-Range naming another version (or a date: there is no Last-Modified) asks for the whole object. */
 const rangeOf = (request: RangeRequest, attachment: Attachment): ByteRange =>
-  request.ifRange !== undefined && request.ifRange !== `"${attachment.sha256}"` ? { kind: 'full' } : parseByteRange(request.range, attachment.bytes);
+  request.ifRange !== undefined && request.ifRange !== entityTagOf(attachment) ? { kind: 'full' } : parseByteRange(request.range, attachment.bytes);
 
 const serve = (deps: AttachmentServiceDeps, attachment: Attachment, key: string, request: RangeRequest): ResultAsync<AttachmentContent, StorageUnavailableError> => {
   const range = rangeOf(request, attachment);
@@ -215,6 +216,7 @@ export const createAttachmentService = (deps: AttachmentServiceDeps): Attachment
   },
   issueUpload: (principal, input) => deps.presigned.issue(principal, input),
   completeUpload: (principal, input) => deps.presigned.complete(principal, input),
+  uploadParts: (principal, input) => deps.presigned.parts(principal, input),
   get: (attachmentID) => requireLive(deps, attachmentID).map(({ attachment }) => attachment),
   open: (attachmentID, request) => requireLive(deps, attachmentID).andThen(({ attachment, key }) => serve(deps, attachment, key, request)),
   deliver: (attachmentID) => deps.deliver(attachmentID),

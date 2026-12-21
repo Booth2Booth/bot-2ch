@@ -44,7 +44,7 @@ const service = async (request: FetchPorts['request'], maxAttachmentBytes: numbe
       deferred = [...deferred, promise];
     },
     sweep: () => okAsync(undefined),
-    presigned: { issue: () => errAsync(new UploadsUnavailableError()), complete: () => errAsync(new StorageUnavailableError()) },
+    presigned: { issue: () => errAsync(new UploadsUnavailableError()), complete: () => errAsync(new StorageUnavailableError()), parts: () => errAsync(new StorageUnavailableError()) },
     deliver: () => errAsync(new UploadsUnavailableError()),
   });
 };

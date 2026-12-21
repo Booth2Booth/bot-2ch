@@ -1,7 +1,7 @@
 import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import { AttachmentTooLargeError } from './errors';
-import { LARGE_PART_BYTES, MAX_UPLOAD_PARTS, MIN_PART_BYTES, PART_BYTES, checkPartNumbers, partLength, planParts } from './part-plan';
+import { LARGE_PART_BYTES, MAX_UPLOAD_PARTS, MIN_PART_BYTES, PART_BYTES, PART_URLS_PAGE, checkPartNumbers, pageAt, partLength, partPage, planOf, planParts } from './part-plan';
 import { ValidationError } from './errors';
 
 const MiB = 1024 * 1024;
@@ -64,5 +64,40 @@ describe('checkPartNumbers (complete_attachment_upload must name every part once
     { numbers: [], bytes: 1, expected: missing(1) },
   ])('$numbers for $bytes bytes', ({ numbers, bytes, expected }) => {
     expect(checkPartNumbers(numbers, bytes)).toEqual(expected);
+  });
+});
+
+describe('planOf (the plan of a recorded session, whatever the limit is now)', () => {
+  it('is the plan planParts gives under any limit', () => {
+    expect([planOf(20 * MiB), planOf(20 * GiB)]).toEqual([
+      { partBytes: 8 * MiB, partCount: 3 },
+      { partBytes: 64 * MiB, partCount: 320 },
+    ]);
+  });
+});
+
+describe('pageAt / partPage (presigned part URLs, PART_URLS_PAGE at a time)', () => {
+  it('lists 100 URLs per page', () => {
+    expect(PART_URLS_PAGE).toBe(100);
+  });
+
+  it.each([
+    { partCount: 1, from: 1, expected: { from: 1, count: 1, nextPart: null } },
+    { partCount: 100, from: 1, expected: { from: 1, count: 100, nextPart: null } },
+    { partCount: 101, from: 1, expected: { from: 1, count: 100, nextPart: 101 } },
+    { partCount: 101, from: 101, expected: { from: 101, count: 1, nextPart: null } },
+    { partCount: 320, from: 1, expected: { from: 1, count: 100, nextPart: 101 } },
+    { partCount: 320, from: 201, expected: { from: 201, count: 100, nextPart: 301 } },
+    { partCount: 320, from: 301, expected: { from: 301, count: 20, nextPart: null } },
+    { partCount: 320, from: 320, expected: { from: 320, count: 1, nextPart: null } },
+    { partCount: 320, from: 150, expected: { from: 150, count: 100, nextPart: 250 } },
+  ])('$from of $partCount', ({ partCount, from, expected }) => {
+    const plan = { partBytes: 64 * MiB, partCount };
+    expect(pageAt(plan, from)).toEqual(expected);
+    expect(partPage(plan, from)).toEqual(ok(expected));
+  });
+
+  it.each([0, 321, -1, 1.5])('refuses from_part %s outside 1..320', (from) => {
+    expect(partPage({ partBytes: 64 * MiB, partCount: 320 }, from)).toEqual(err(new ValidationError([{ path: 'from_part', message: 'give a part number from 1 to 320' }])));
   });
 });

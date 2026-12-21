@@ -53,6 +53,7 @@ const setup = (guard: WriteGuard = () => okAsync(undefined), limits: typeof LIMI
   const presigned = {
     issue: vi.fn<PresignedUploads['issue']>(() => errAsync(new UploadsUnavailableError())),
     complete: vi.fn<PresignedUploads['complete']>(() => errAsync(new StorageUnavailableError())),
+    parts: vi.fn<PresignedUploads['parts']>(() => errAsync(new StorageUnavailableError())),
   };
   const sweep = vi.fn<(now: number) => ReturnType<FileStore['delete']>>(() => okAsync(undefined));
   const deliver = vi.fn<AttachmentServiceDeps['deliver']>(() => errAsync(new UploadsUnavailableError()));
@@ -391,6 +392,17 @@ describe('attachment.get / open', () => {
     expect((await service.open(A1, { range: 'bytes=0-0', ifRange })).map((content) => content.kind)).toEqual(ok(kind));
   });
 
+  it.each([
+    { ifRange: `"${A1}"`, kind: 'part' },
+    { ifRange: '"null"', kind: 'whole' },
+  ])('If-Range $ifRange of a file stored without a digest → $kind', async ({ ifRange, kind }) => {
+    const { service, attachments } = setup();
+    const record = tenBytes();
+    attachments.require.mockReturnValue(okAsync({ ...record, attachment: record.attachment === undefined ? undefined : { ...record.attachment, sha256: null } }));
+
+    expect((await service.open(A1, { range: 'bytes=0-0', ifRange })).map((content) => content.kind)).toEqual(ok(kind));
+  });
+
   it('serves the whole object for a malformed Range header', async () => {
     const { service, attachments, files } = setup();
     attachments.require.mockReturnValue(okAsync(tenBytes()));
@@ -409,12 +421,17 @@ describe('attachment.get / open', () => {
   });
 });
 
-describe('attachment.issueUpload / completeUpload', () => {
-  it('hands both to the presigned uploads', async () => {
+describe('attachment.issueUpload / completeUpload / uploadParts', () => {
+  it('hands all three to the presigned uploads', async () => {
     const { service, presigned } = setup();
     await service.issueUpload(ALICE, { filename: 'a', bytes: 1 });
     await service.completeUpload(ALICE, { attachmentID: A1, parts: [] });
-    expect([presigned.issue.mock.calls, presigned.complete.mock.calls]).toEqual([[[ALICE, { filename: 'a', bytes: 1 }]], [[ALICE, { attachmentID: A1, parts: [] }]]]);
+    await service.uploadParts(ALICE, { attachmentID: A1, fromPart: 101 });
+    expect([presigned.issue.mock.calls, presigned.complete.mock.calls, presigned.parts.mock.calls]).toEqual([
+      [[ALICE, { filename: 'a', bytes: 1 }]],
+      [[ALICE, { attachmentID: A1, parts: [] }]],
+      [[ALICE, { attachmentID: A1, fromPart: 101 }]],
+    ]);
   });
 });
 

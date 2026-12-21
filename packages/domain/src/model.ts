@@ -93,7 +93,8 @@ type AttachmentBase = {
   /** Detected from magic bytes, never the declared type. */
   readonly mime: string;
   readonly bytes: number;
-  readonly sha256: string;
+  /** null for a file over 1 GiB: complete does not read it whole. */
+  readonly sha256: string | null;
   readonly createdAt: EpochMillis;
   readonly state: AttachmentState;
 };

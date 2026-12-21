@@ -7,13 +7,14 @@ import {
   finishDeadlinePassed,
   fx,
   issued,
+  partsDeadline,
   rejectionError,
   settledAnswer,
   transition,
   uploadSessionTTL,
 } from './attachment-upload';
 import type { UploadEvent, UploadRejection, UploadSession } from './attachment-upload';
-import { AttachmentDeniedError, AttachmentExpiredError, AttachmentTooLargeError, StorageQuotaExceededError, UploadInProgressError } from './errors';
+import { AttachmentDeniedError, AttachmentExpiredError, AttachmentTooLargeError, StorageQuotaExceededError, UploadInProgressError, ValidationError } from './errors';
 import type { AttachmentID } from './model';
 
 const ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4U1' as AttachmentID;
@@ -174,5 +175,29 @@ describe('uploadSessionTTL (15 minutes + 30 per whole GiB, at most 12 hours)', (
     expect(uploadSessionTTL(23 * GiB)).toBe(705 * MINUTE);
     expect(uploadSessionTTL(24 * GiB)).toBe(MAX_UPLOAD_SESSION_TTL_MS);
     expect(uploadSessionTTL(25 * GiB)).toBe(MAX_UPLOAD_SESSION_TTL_MS);
+  });
+});
+
+describe('partsDeadline (get_upload_parts reads a session without moving it)', () => {
+  it.each<{ name: string; state: UploadSession; now: number; expected: ReturnType<typeof partsDeadline> }>([
+    { name: 'issued, before its expiry', state: iss, now: EXP - 1, expected: ok(EXP) },
+    { name: 'issued, at its expiry', state: iss, now: EXP, expected: err(new AttachmentExpiredError(ID)) },
+    { name: 'completing', state: comp, now: T, expected: err(new UploadInProgressError(ID)) },
+    {
+      name: 'verified',
+      state: ver,
+      now: T,
+      expected: err(new ValidationError([{ path: 'attachment_id', message: 'this upload is already complete; post the attachment_id' }])),
+    },
+    { name: 'rejected', state: rejDone, now: T, expected: err(new AttachmentDeniedError('denylisted-content')) },
+    {
+      name: 'rejected over the quota',
+      state: { kind: 'rejected', rejection: { kind: 'overQuota', usedBytes: 40, quotaBytes: 50 }, cleanup: 'done' },
+      now: T,
+      expected: err(new StorageQuotaExceededError(40, 50, 20)),
+    },
+    { name: 'expired', state: expReq, now: T, expected: err(new AttachmentExpiredError(ID)) },
+  ])('$name', ({ state, now, expected }) => {
+    expect(partsDeadline(state, now, ID, 20)).toEqual(expected);
   });
 });

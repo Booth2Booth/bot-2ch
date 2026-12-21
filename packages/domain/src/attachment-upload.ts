@@ -1,6 +1,6 @@
 import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
-import { AttachmentDeniedError, AttachmentExpiredError, AttachmentTooLargeError, StorageQuotaExceededError, UploadInProgressError } from './errors';
+import { AttachmentDeniedError, AttachmentExpiredError, AttachmentTooLargeError, StorageQuotaExceededError, UploadInProgressError, ValidationError } from './errors';
 import type { AttachmentDenialReason, AttachmentID, EpochMillis } from './model';
 
 // Mirrors specs/attachment-upload.qnt. One presigned multipart upload, rebuilt from its attachment_uploads row
@@ -182,6 +182,28 @@ export const settledAnswer = (state: UploadSession, attachmentID: AttachmentID, 
       return ok('verified');
     case 'rejected':
       return err(rejectionError(state.rejection, bytes));
+    default: {
+      const _exhaustive: never = state;
+      return _exhaustive;
+    }
+  }
+};
+
+export type PartsError = SettledError | ValidationError;
+
+/** get_upload_parts: only a live issued session signs part URLs, valid until its expiry. Reading moves no state. */
+export const partsDeadline = (state: UploadSession, now: EpochMillis, attachmentID: AttachmentID, bytes: number): Result<EpochMillis, PartsError> => {
+  switch (state.kind) {
+    case 'issued':
+      return now < state.expiresAt ? ok(state.expiresAt) : err(new AttachmentExpiredError(attachmentID));
+    case 'completing':
+      return err(new UploadInProgressError(attachmentID));
+    case 'verified':
+      return err(new ValidationError([{ path: 'attachment_id', message: 'this upload is already complete; post the attachment_id' }]));
+    case 'rejected':
+      return err(rejectionError(state.rejection, bytes));
+    case 'expired':
+      return err(new AttachmentExpiredError(attachmentID));
     default: {
       const _exhaustive: never = state;
       return _exhaustive;

@@ -17,7 +17,8 @@ export const MAX_UPLOAD_PARTS = 10_000;
 
 export type PartPlan = { readonly partBytes: number; readonly partCount: number };
 
-const planOf = (bytes: number): PartPlan => {
+/** The plan of `bytes`; a recorded session keeps it even after the limit changed. */
+export const planOf = (bytes: number): PartPlan => {
   const floor = bytes > LARGE_ATTACHMENT_BYTES ? LARGE_PART_BYTES : PART_BYTES;
   const partBytes = Math.max(floor, Math.ceil(bytes / MAX_UPLOAD_PARTS / MiB) * MiB);
   return { partBytes, partCount: Math.ceil(bytes / partBytes) };
@@ -36,3 +37,20 @@ export const checkPartNumbers = (partNumbers: readonly number[], bytes: number):
 
 /** Bytes of part `partNumber` (1-based); the last part holds the rest. */
 export const partLength = (plan: PartPlan, bytes: number, partNumber: number): number => (partNumber < plan.partCount ? plan.partBytes : bytes - plan.partBytes * (plan.partCount - 1));
+
+/** Part URLs per answer of upload_attachment / get_upload_parts: about 60–70 KB, small enough for a model's context. */
+export const PART_URLS_PAGE = 100;
+
+/** Parts `from` to `from + count - 1`; `nextPart` starts the next page, null after the last. */
+export type PartPage = { readonly from: number; readonly count: number; readonly nextPart: number | null };
+
+/** The page that starts at `from` (a part number of the plan). */
+export const pageAt = (plan: PartPlan, from: number): PartPage => {
+  const count = Math.min(PART_URLS_PAGE, plan.partCount - from + 1);
+  const next = from + count;
+  return { from, count, nextPart: next > plan.partCount ? null : next };
+};
+
+/** get_upload_parts: `from_part` must name a part of the plan. */
+export const partPage = (plan: PartPlan, from: number): Result<PartPage, ValidationError> =>
+  Number.isInteger(from) && from >= 1 && from <= plan.partCount ? ok(pageAt(plan, from)) : err(new ValidationError([{ path: 'from_part', message: `give a part number from 1 to ${plan.partCount}` }]));

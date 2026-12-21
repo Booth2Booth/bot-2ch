@@ -61,6 +61,12 @@ describe('fileHeaders', () => {
   });
 });
 
+describe('fileHeaders of a file over 1 GiB (no digest)', () => {
+  it('tags it with its attachment id, cached the same', () => {
+    expect(fileHeaders({ ...videoAttachment, sha256: null })).toEqual({ ...fileHeaders(videoAttachment), ETag: `"${videoAttachment.id}"` });
+  });
+});
+
 describe('partialHeaders (206)', () => {
   it.each([
     { offset: 0, length: 1, range: 'bytes 0-0/40055603' },

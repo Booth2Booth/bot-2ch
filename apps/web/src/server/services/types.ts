@@ -283,6 +283,8 @@ export interface AttachmentService {
   issueUpload: PresignedUploads['issue'];
   /** complete_attachment_upload: complete, check the stored object, and only then make it attachable. */
   completeUpload: PresignedUploads['complete'];
+  /** get_upload_parts: the part URLs of a live upload from `fromPart` on, one page at a time; changes nothing. */
+  uploadParts: PresignedUploads['parts'];
   get(attachmentID: AttachmentID): ResultAsync<Attachment, AttachmentNotFoundError | StorageUnavailableError>;
   open(attachmentID: AttachmentID, request: RangeRequest): ResultAsync<AttachmentContent, AttachmentNotFoundError | StorageUnavailableError>;
   /** fetch_attachment: the contents of an attachment of a post, for MCP clients that cannot pass Access. */

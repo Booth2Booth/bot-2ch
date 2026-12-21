@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import type { Tool, ToolContext } from './define-tool';
-import { completeAttachmentUpload, fetchAttachment, readAttachment, uploadAttachment } from './tools/attachments';
+import { completeAttachmentUpload, fetchAttachment, getUploadParts, readAttachment, uploadAttachment } from './tools/attachments';
 import { createBoard, listBoards } from './tools/boards';
 import { TIMES_NOTE } from './tools/inputs';
 import { banPrincipal, deleteBoard, deletePost, deleteThread } from './tools/moderation';
@@ -22,6 +22,7 @@ export const TOOLS: readonly Tool[] = [
   post,
   uploadAttachment,
   completeAttachmentUpload,
+  getUploadParts,
   readAttachment,
   fetchAttachment,
   search,
