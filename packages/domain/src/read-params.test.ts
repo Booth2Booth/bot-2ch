@@ -130,6 +130,22 @@ describe('get_updates', () => {
   it.each([{ since: '' }, { since: 's'.repeat(513) }, { limit: 501 }])('rejects %j', (value) => {
     expect(passes(getUpdatesInput, value)).toBe(false);
   });
+
+  it.each(['2026-12-21T00:00:00+09:00', '2026-12-21T00:00:00Z', '2026-12-20T15:00:00.123-05:30'])('takes since_time %j', (sinceTime) => {
+    expect(getUpdatesInput.parse({ since_time: sinceTime, board: 'news' })).toEqual({ since_time: sinceTime, board: 'news' });
+    expect(getUpdatesQuery.parse({ since_time: sinceTime })).toEqual({ since_time: sinceTime });
+  });
+
+  it.each(['2026-12-21T00:00:00', '2026-12-21', '2026-02-30T00:00:00Z', 'yesterday', ''])('rejects since_time %j (an offset is required)', (sinceTime) => {
+    expect(passes(getUpdatesInput, { since_time: sinceTime })).toBe(false);
+    expect(passes(getUpdatesQuery, { since_time: sinceTime })).toBe(false);
+  });
+
+  it.each([getUpdatesInput, getUpdatesQuery])('rejects since with since_time, naming since_time', (schema) => {
+    const parsed = schema.safeParse({ since: 'u1_0', since_time: '2026-12-21T00:00:00Z' });
+
+    expect(parsed.error?.issues.map((issue) => ({ path: issue.path, message: issue.message }))).toEqual([{ path: ['since_time'], message: 'pass either since or since_time, not both' }]);
+  });
 });
 
 describe('search', () => {

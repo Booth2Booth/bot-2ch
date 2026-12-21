@@ -88,6 +88,26 @@ describe('write path on local D1 / R2', () => {
     ]);
   });
 
+  it('reads one board from since_time, answers a future time with the current position, and continues from next_since', async () => {
+    const s = services();
+    const MISC = 'misc' as BoardSlug;
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    await s.board.create(ALICE, { slug: MISC, title: 'Misc', description: '' });
+    const news = (await s.thread.create(ALICE, { board: SLUG, title: 'ニュース', author: 'a', body: 'n1', attachmentIDs: [] }))._unsafeUnwrap().value.thread.id;
+    await s.thread.create(ALICE, { board: MISC, title: '雑談', author: 'a', body: 'm1', attachmentIDs: [] });
+    const titles = (updates: { readonly threads: readonly { readonly title: string; readonly newCount: number }[] }) => updates.threads.map((thread) => [thread.title, thread.newCount]);
+
+    const fromStart = (await s.thread.updates({ sinceTime: 0, board: SLUG }))._unsafeUnwrap();
+    const future = (await s.thread.updates({ sinceTime: Date.now() + 86_400_000, board: SLUG }))._unsafeUnwrap();
+    await s.post.create(ALICE, { threadID: news, author: 'a', body: 'n2', attachmentIDs: [] });
+    await s.thread.create(ALICE, { board: MISC, title: '別の雑談', author: 'a', body: 'm2', attachmentIDs: [] });
+    const next = (await s.thread.updates({ since: fromStart.nextSince, board: SLUG }))._unsafeUnwrap();
+
+    expect(titles(fromStart)).toEqual([['ニュース', 1]]);
+    expect([future.threads, future.nextSince]).toEqual([[], fromStart.nextSince]);
+    expect(titles(next)).toEqual([['ニュース', 1]]);
+  });
+
   it('keeps a long body in R2 and reads it back in chunks', async () => {
     const s = services();
     await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });

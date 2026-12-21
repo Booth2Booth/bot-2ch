@@ -17,6 +17,8 @@
  * The environment is stricter than D1 (§5.4 reads one batch): the answer's maxSeq and updates rows may come from an
  * older snapshot than the calls rows, so the calls' bound `seq <= maxSeq` is what keeps them exactly once.
  *
+ * has_more (u' < maxSeq or c' < maxSeq) is pinned in apps/web/src/server/services/thread/window.test.ts, not modelled here.
+ *
  * Reader automaton (the client loop): Idle --Begin(token)--> Waiting(token) --Replied(answer)--> Answered(answer)
  *   --Read--> Waiting(answer.next); Refused keeps Waiting. fx(Waiting(t)) = Fetch(t), fx(Answered(a)) = Deliver(a).
  *
@@ -31,6 +33,8 @@
  *   mise exec -- quint run specs/updates-token.qnt --main=bugCallsAboveMax --invariant=callsExactlyOnce --max-samples 5000 --max-steps 16 # violated (bug instance)
  *   mise exec -- quint run specs/updates-token.qnt --main=bugLooseScope --invariant=scopeKept --max-samples 5000 --max-steps 16           # violated (bug instance)
  *   mise exec -- quint run specs/updates-token.qnt --main=bugLooseScope --invariant=updatesExactlyOnce --max-samples 5000 --max-steps 16  # violated (bug instance)
+ *   mise exec -- quint run specs/updates-token.qnt --main=bugLooseScope --invariant=callsExactlyOnce --max-samples 5000 --max-steps 16    # violated (bug instance: the trip binding matters)
+ *   mise exec -- quint run specs/updates-token.qnt --main=bugLegacyCToMax --invariant=legacyNoGap --max-samples 5000 --max-steps 16       # violated (bug instance)
  *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverCallsCut --max-samples 5000 --max-steps 16             # violated by design (witness)
  *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverUpdatesCutAlone --max-samples 5000 --max-steps 16      # violated by design (witness)
  *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverRefusedBoardOnGlobal --max-samples 5000 --max-steps 16 # violated by design (witness)
@@ -49,6 +53,8 @@ module updatesToken {
   const CALLS_ABOVE_MAX: bool
   /** true models resolveUpdatesStart taking the board and trip arguments over the token's. */
   const LOOSE_SCOPE: bool
+  /** true models a legacy u1_X token resolving to c = maxSeq instead of c = X. */
+  const LEGACY_C_TO_MAX: bool
 
   type Scope = AllBoards | OnBoard(str)
   type TripArg = NoTrip | ForTrip(str)
@@ -128,7 +134,7 @@ module updatesToken {
     | Fresh(time) =>
       val at = match time { | NoTime => max(0, ps.length() - RECENT_POSTS) | At(t) => timeStart(ps, t) }
       Start({ u: at, c: at, b: board, t: trip })
-    | Legacy(x) => Start({ u: x, c: x, b: board, t: trip })
+    | Legacy(x) => Start({ u: x, c: if (LEGACY_C_TO_MAX) ps.length() else x, b: board, t: trip })
     | G1(p) =>
       if (LOOSE_SCOPE) Start({ ...p, b: board, t: if (trip == NoTrip) p.t else trip })
       else if (board != p.b) Rejected(if (p.b == AllBoards) BoardOnGlobal else OtherBoard)
@@ -320,21 +326,25 @@ module updatesToken {
 }
 
 module correct {
-  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false).*
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false).*
 }
 
 module bugCallsToMax {
-  import updatesToken(CALLS_TO_MAX = true, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false).*
+  import updatesToken(CALLS_TO_MAX = true, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false).*
 }
 
 module bugSharedPosition {
-  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = true, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false).*
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = true, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false).*
 }
 
 module bugCallsAboveMax {
-  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = true, LOOSE_SCOPE = false).*
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = true, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false).*
 }
 
 module bugLooseScope {
-  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = true).*
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = true, LEGACY_C_TO_MAX = false).*
+}
+
+module bugLegacyCToMax {
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = true).*
 }

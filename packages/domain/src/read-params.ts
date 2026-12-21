@@ -65,11 +65,15 @@ export const listThreadsQuery = z.object(listThreadsFields(queryLimitSchema(THRE
 
 const getUpdatesFields = <L extends z.ZodType<number>>(limit: L) => ({
   since: updatesCursorSchema.optional().describe('`next_since` from the previous call'),
+  since_time: z.iso.datetime({ offset: true }).optional().describe('RFC 3339 with an offset (`2026-12-21T09:00:00+09:00`): start from the posts written at or after it, instead of `since`'),
   board: boardSlugSchema.optional(),
   limit: limit.optional().describe(`Threads per answer (default ${UPDATES_THREADS.default}, at most ${UPDATES_THREADS.max}); the rest comes with \`next_since\``),
 });
-export const getUpdatesInput = z.object(getUpdatesFields(limitSchema(UPDATES_THREADS)));
-export const getUpdatesQuery = z.object(getUpdatesFields(queryLimitSchema(UPDATES_THREADS)));
+/** since and since_time are two ways to say where to start: one call takes one. */
+const oneStart = (input: { readonly since?: unknown; readonly since_time?: unknown }): boolean => input.since === undefined || input.since_time === undefined;
+const ONE_START = { path: ['since_time'], message: 'pass either since or since_time, not both' };
+export const getUpdatesInput = z.object(getUpdatesFields(limitSchema(UPDATES_THREADS))).refine(oneStart, ONE_START);
+export const getUpdatesQuery = z.object(getUpdatesFields(queryLimitSchema(UPDATES_THREADS))).refine(oneStart, ONE_START);
 
 const searchFields = <L extends z.ZodType<number>>(limit: L) => ({
   board: boardSlugSchema.optional(),

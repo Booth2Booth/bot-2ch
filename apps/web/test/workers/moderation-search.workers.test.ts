@@ -181,7 +181,7 @@ describe('updates repository', () => {
     await posts.append(OTHER_THREAD, post('b'));
     await posts.append(THREAD, { ...post('c'), author: { name: 'a', trip: 'AbCdEfGhIj' as Trip } });
 
-    expect(await updates.changesSince(1, undefined, 10)).toEqual(
+    expect(await updates.changesSince({ kind: 'seq', seq: 1 }, undefined, 10)).toEqual(
       ok({
         rows: [
           { seq: 2, threadID: OTHER_THREAD, board: 'misc', title: '別', no: 1, trip: null, live: true },
@@ -190,7 +190,7 @@ describe('updates repository', () => {
         maxSeq: 3,
       }),
     );
-    expect((await updates.changesSince(0, SLUG, 1)).map((changes) => [changes.rows.map((row) => row.seq), changes.maxSeq])).toEqual(ok([[1], 3]));
+    expect((await updates.changesSince({ kind: 'seq', seq: 0 }, SLUG, 1)).map((changes) => [changes.rows.map((row) => row.seq), changes.maxSeq])).toEqual(ok([[1], 3]));
   });
 
   it('says whether each post is still live', async () => {
@@ -198,7 +198,7 @@ describe('updates repository', () => {
     await posts.append(THREAD, post('b'));
     await moderation.deletePost(THREAD, no(1), 'x', 1);
 
-    expect((await updates.changesSince(0, undefined, 10)).map((changes) => changes.rows.map((row) => [row.no, row.live]))).toEqual(
+    expect((await updates.changesSince({ kind: 'seq', seq: 0 }, undefined, 10)).map((changes) => changes.rows.map((row) => [row.no, row.live]))).toEqual(
       ok([
         [1, false],
         [2, true],
@@ -207,11 +207,11 @@ describe('updates repository', () => {
   });
 
   it('skips deleted threads and starts from 0 on an empty table', async () => {
-    expect(await updates.changesSince(0, undefined, 10)).toEqual(ok({ rows: [], maxSeq: 0 }));
+    expect(await updates.changesSince({ kind: 'seq', seq: 0 }, undefined, 10)).toEqual(ok({ rows: [], maxSeq: 0 }));
     await posts.append(THREAD, post('a'));
     await moderation.deleteThread(THREAD, 'x', 1);
 
-    expect(await updates.changesSince(0, undefined, 10)).toEqual(ok({ rows: [], maxSeq: 1 }));
+    expect(await updates.changesSince({ kind: 'seq', seq: 0 }, undefined, 10)).toEqual(ok({ rows: [], maxSeq: 1 }));
   });
 });
 

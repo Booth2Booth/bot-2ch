@@ -145,6 +145,8 @@ export type ThreadPosts = {
 
 export type UpdatesInput = {
   readonly since?: UpdatesCursor;
+  /** since_time: start from the posts written at or after it, instead of `since`. */
+  readonly sinceTime?: EpochMillis;
   readonly board?: BoardSlug;
   /** Threads per answer. */
   readonly limit?: number;

@@ -362,7 +362,24 @@ describe('thread.updates', () => {
     expect(await service.updates({ since: encodeUpdatesCursor(3) })).toEqual(
       ok({ threads: [{ threadID: THREAD_ID, board: SLUG, title: 't', lastNo: 3, newCount: 2, posters: [{ trip: null, count: 2 }], postersOmitted: 0 }], nextSince: encodeUpdatesCursor(7) }),
     );
-    expect(updates.changesSince).toHaveBeenCalledExactlyOnceWith(3, undefined, UPDATES_PAGE_POSTS);
+    expect(updates.changesSince).toHaveBeenCalledExactlyOnceWith({ kind: 'seq', seq: 3 }, undefined, UPDATES_PAGE_POSTS);
+  });
+
+  it('reads from since_time in one call and returns the snapshot max as the next cursor', async () => {
+    const { service, updates } = setup();
+    updates.changesSince.mockReturnValue(okAsync({ rows, maxSeq: 7 }));
+
+    expect(await service.updates({ sinceTime: 1_766_275_200_000, board: SLUG })).toEqual(
+      ok({ threads: [{ threadID: THREAD_ID, board: SLUG, title: 't', lastNo: 3, newCount: 2, posters: [{ trip: null, count: 2 }], postersOmitted: 0 }], nextSince: encodeUpdatesCursor(7) }),
+    );
+    expect(updates.changesSince).toHaveBeenCalledExactlyOnceWith({ kind: 'time', at: 1_766_275_200_000 }, SLUG, UPDATES_PAGE_POSTS);
+  });
+
+  it('refuses since with since_time before reading', async () => {
+    const { service, updates } = setup();
+
+    expect(await service.updates({ since: encodeUpdatesCursor(3), sinceTime: 1 })).toEqual(err(new ValidationError([{ path: 'since_time', message: 'pass either since or since_time, not both' }])));
+    expect(updates.changesSince).not.toHaveBeenCalled();
   });
 
   it('starts shortly before the newest post without a cursor', async () => {
@@ -371,8 +388,8 @@ describe('thread.updates', () => {
 
     await service.updates({ board: SLUG });
 
-    expect(updates.changesSince).toHaveBeenNthCalledWith(1, Number.MAX_SAFE_INTEGER, SLUG, 1);
-    expect(updates.changesSince).toHaveBeenNthCalledWith(2, 30, SLUG, UPDATES_PAGE_POSTS);
+    expect(updates.changesSince).toHaveBeenNthCalledWith(1, { kind: 'seq', seq: Number.MAX_SAFE_INTEGER }, SLUG, 1);
+    expect(updates.changesSince).toHaveBeenNthCalledWith(2, { kind: 'seq', seq: 30 }, SLUG, UPDATES_PAGE_POSTS);
   });
 
   it('starts at 0 on a young board', async () => {
@@ -381,7 +398,7 @@ describe('thread.updates', () => {
 
     await service.updates({});
 
-    expect(updates.changesSince).toHaveBeenLastCalledWith(0, undefined, UPDATES_PAGE_POSTS);
+    expect(updates.changesSince).toHaveBeenLastCalledWith({ kind: 'seq', seq: 0 }, undefined, UPDATES_PAGE_POSTS);
   });
 
   it('stops before the (limit + 1)-th thread and continues after the last row it kept', async () => {

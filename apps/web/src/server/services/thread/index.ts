@@ -1,15 +1,17 @@
 import { BoardNotFoundError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import type { IdempotencyKeyInUseError, ValidationError } from '@bot-2ch/domain/errors';
-import { decodeUpdatesCursor, encodeUpdatesCursor } from '@bot-2ch/domain/cursor';
+import { encodeUpdatesCursor } from '@bot-2ch/domain/cursor';
 import type { PageKey } from '@bot-2ch/domain/cursor';
-import type { BoardSlug, Post, Principal, Thread, ThreadID, ThreadSort, UpdatesCursor, WriteOutcome } from '@bot-2ch/domain/model';
+import type { BoardSlug, Post, Principal, Thread, ThreadID, ThreadSort, WriteOutcome } from '@bot-2ch/domain/model';
 import { THREADS_PAGE, UPDATES_THREADS } from '@bot-2ch/domain/read-params';
+import { resolveUpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
+import type { UpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import { decideCreateThread } from '@bot-2ch/domain/thread-lifecycle';
 import type { CreateThreadDecision } from '@bot-2ch/domain/thread-lifecycle';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
 import { errAsync, ok, okAsync, Result } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
-import type { BoardRepository, Changes, CreateThreadOutcome, PostRecord, TextMatch, ThreadRecord, UpdatesRepository } from '../../repositories/ports';
+import type { BoardRepository, Changes, CreateThreadOutcome, PostRecord, TextMatch, ThreadRecord, UpdatesFrom, UpdatesRepository } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
 import { pageOf, readCursor } from '../page';
 import { loadText, prepareContent, stageBody, toNewPost } from '../post/content';
@@ -135,10 +137,19 @@ const loadPlanned = (deps: ThreadServiceDeps, records: readonly PostRecord[], ma
   );
 };
 
-const readSince = (raw: UpdatesCursor | undefined, deps: ThreadServiceDeps, board: BoardSlug | undefined): ResultAsync<number, ValidationError | StorageUnavailableError> => {
-  if (raw !== undefined) return decodeUpdatesCursor(raw).asyncAndThen((seq) => okAsync(seq));
-  // No cursor: start a little before the newest post so the answer shows recent activity.
-  return deps.updates.changesSince(Number.MAX_SAFE_INTEGER, board, 1).map((changes) => Math.max(0, changes.maxSeq - RECENT_POSTS));
+const readFrom = (start: UpdatesStart, deps: ThreadServiceDeps, board: BoardSlug | undefined): ResultAsync<UpdatesFrom, StorageUnavailableError> => {
+  switch (start.kind) {
+    case 'seq':
+    case 'time':
+      return okAsync(start);
+    case 'recent':
+      // Start a little before the newest post so the answer shows recent activity.
+      return deps.updates.changesSince({ kind: 'seq', seq: Number.MAX_SAFE_INTEGER }, board, 1).map((changes) => ({ kind: 'seq', seq: Math.max(0, changes.maxSeq - RECENT_POSTS) }));
+    default: {
+      const _exhaustive: never = start;
+      return _exhaustive;
+    }
+  }
 };
 
 const requireBoardIfGiven = (deps: ThreadServiceDeps, board: BoardSlug | undefined): ResultAsync<void, BoardNotFoundError | StorageUnavailableError> =>
@@ -193,9 +204,12 @@ export const createThreadService = (deps: ThreadServiceDeps): ThreadService => (
         ),
       ),
     ),
-  updates: ({ since, board, limit = UPDATES_THREADS.default }) =>
-    requireBoardIfGiven(deps, board)
-      .andThen(() => readSince(since, deps, board))
-      .andThen((seq) => deps.updates.changesSince(seq, board, UPDATES_PAGE_POSTS))
-      .map((changes) => toUpdates(changes, limit)),
+  updates: (input) => {
+    const { board, limit = UPDATES_THREADS.default } = input;
+    return requireBoardIfGiven(deps, board)
+      .andThen(() => resolveUpdatesStart(input))
+      .andThen((start) => readFrom(start, deps, board))
+      .andThen((from) => deps.updates.changesSince(from, board, UPDATES_PAGE_POSTS))
+      .map((changes) => toUpdates(changes, limit));
+  },
 });

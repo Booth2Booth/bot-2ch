@@ -223,6 +223,39 @@ describe('get_updates', () => {
     expect(updates).toHaveBeenCalledExactlyOnceWith({ limit: 3 });
     expect(refused).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
   });
+
+  it.each([
+    ['2026-12-21T09:00:00+09:00', Date.UTC(2026, 11, 21, 0, 0, 0)],
+    ['2026-12-21T00:00:00.250Z', Date.UTC(2026, 11, 21, 0, 0, 0, 250)],
+  ])('passes since_time %s on to the service as epoch milliseconds', async (sinceTime, at) => {
+    const updates = vi.fn<ThreadService['updates']>(() => okAsync({ threads: [], nextSince: 's2' as UpdatesCursor }));
+
+    const outcome = await callTool('get_updates', { board: 'news', since_time: sinceTime }, { thread: { updates } });
+
+    expect(outcome).toEqual({ isError: false, payload: { threads: [], next_since: 's2' } });
+    expect(updates).toHaveBeenCalledExactlyOnceWith({ board: SLUG, sinceTime: at });
+  });
+
+  it('refuses since with since_time and says to pass one of them', async () => {
+    const updates = vi.fn<ThreadService['updates']>(() => okAsync({ threads: [], nextSince: 's2' as UpdatesCursor }));
+
+    const outcome = await callTool('get_updates', { since: 's1', since_time: '2026-12-21T00:00:00Z' }, { thread: { updates } });
+
+    expect(outcome).toMatchObject({
+      isError: true,
+      payload: { code: 'VALIDATION_FAILED', hint: 'Fix these arguments and call again: since_time: pass either since or since_time, not both.' },
+    });
+    expect(updates).not.toHaveBeenCalled();
+  });
+
+  it('refuses a since_time without an offset', async () => {
+    const updates = vi.fn<ThreadService['updates']>(() => okAsync({ threads: [], nextSince: 's2' as UpdatesCursor }));
+
+    const outcome = await callTool('get_updates', { since_time: '2026-12-21T00:00:00' }, { thread: { updates } });
+
+    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
+    expect(updates).not.toHaveBeenCalled();
+  });
 });
 
 describe('read_thread with a ui fence', () => {

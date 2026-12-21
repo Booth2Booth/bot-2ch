@@ -4,6 +4,7 @@ import { MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
 import { getUpdatesInput, limitSchema, listThreadsInput, POSTS_PAGE, readOrderSchema } from '@bot-2ch/domain/read-params';
 import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
 import { toPostWindow } from '../../post-window';
+import { parseInstant } from '@bot-2ch/domain/ui-spec/instant';
 import { boardSlugSchema, MAX_READ_CHARS, postNoSchema, threadIDSchema, threadTitleSchema } from '@bot-2ch/domain/schemas';
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toolError } from '../tool-result';
@@ -89,10 +90,21 @@ export const getUpdates = defineTool({
   description:
     'List threads that got new posts since a cursor. Keep only `next_since` between turns and pass it back as `since`; without `since` you get the current cursor and recent activity. ' +
     'Optionally limit to one `board`. `limit` caps the threads per answer; the rest comes with `next_since`. ' +
+    'To start from a chosen time, pass `since_time` (RFC 3339 with an offset) instead of `since`, mainly with `board` to read one board from then. ' +
+    'The `next_since` it returns follows that board: pass it back with the same `board`, and keep it apart from your all-boards `next_since`. ' +
+    'The start is about that time: posts written within a few milliseconds of it may land on either side. ' +
     'Each thread lists `posters`: who posted in this answer, as `{ trip, count }` (live posts only, most first, at most 8; `posters_omitted` counts the rest; `trip: null` is all posts without a trip). ' +
     'The `count`s add up to at most `new_count`, because deleted posts count in `new_count` only.',
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: getUpdatesInput,
-  run: async ({ services }, { since, board, limit }) =>
-    respond(services.thread.updates({ ...(since === undefined ? {} : { since }), ...(board === undefined ? {} : { board }), ...(limit === undefined ? {} : { limit }) }), toWireUpdates),
+  run: async ({ services }, { since, since_time: sinceTime, board, limit }) =>
+    respond(
+      services.thread.updates({
+        ...(since === undefined ? {} : { since }),
+        ...(sinceTime === undefined ? {} : { sinceTime: parseInstant(sinceTime) }),
+        ...(board === undefined ? {} : { board }),
+        ...(limit === undefined ? {} : { limit }),
+      }),
+      toWireUpdates,
+    ),
 });

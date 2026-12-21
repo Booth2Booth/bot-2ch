@@ -81,6 +81,24 @@ describe('GET /api/updates', () => {
     expect(refused.status).toBe(400);
   });
 
+  it('passes since_time on to the service as epoch milliseconds', async () => {
+    const spy = vi.fn<ThreadService['updates']>(() => okAsync(updates));
+
+    const res = await requestApp(`/api/updates?board=news&since_time=${encodeURIComponent('2026-12-21T09:00:00+09:00')}`, { thread: { updates: spy } });
+
+    expect(res.status).toBe(200);
+    expect(spy).toHaveBeenCalledExactlyOnceWith({ board: SLUG, sinceTime: Date.UTC(2026, 11, 21, 0, 0, 0) });
+  });
+
+  it('refuses since with since_time', async () => {
+    const spy = vi.fn<ThreadService['updates']>(() => okAsync(updates));
+
+    const res = await requestApp('/api/updates?since=since-1&since_time=2026-12-21T00:00:00Z', { thread: { updates: spy } });
+
+    expect(res.status).toBe(400);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it('maps BoardNotFoundError to 404', async () => {
     const res = await requestApp('/api/updates?board=news', { thread: { updates: (input) => errAsync(new BoardNotFoundError(input.board ?? SLUG)) } });
 

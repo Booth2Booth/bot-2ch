@@ -8,6 +8,7 @@ import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, IdempotencyKey, PostNo, Principal, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { MentionKind } from '@bot-2ch/domain/mention';
 import type { MentionBounds } from '@bot-2ch/domain/mention-feed';
+import type { UpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import type { EarlierPost, PurgeMark } from '@bot-2ch/domain/thread-lifecycle';
 import type { ResultAsync } from 'neverthrow';
 
@@ -227,8 +228,11 @@ export type ChangeRow = {
 /** Posts after `since` in seq order (at most `limit`) and the highest seq, read in one snapshot. */
 export type Changes = { readonly rows: readonly ChangeRow[]; readonly maxSeq: number };
 
+/** Where the rows start: after a seq, or from the first post written at or after a time (resolved in the same snapshot). */
+export type UpdatesFrom = Extract<UpdatesStart, { readonly kind: 'seq' | 'time' }>;
+
 export interface UpdatesRepository {
-  changesSince(since: number, board: BoardSlug | undefined, limit: number): Storage<Changes>;
+  changesSince(from: UpdatesFrom, board: BoardSlug | undefined, limit: number): Storage<Changes>;
 }
 
 // --- R2 ---
