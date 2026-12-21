@@ -1,4 +1,5 @@
-import type { HttpFetch, HttpReply, Platform, PlatformFS, RunProcess } from './platform.ts';
+import { dirName } from './path.ts';
+import type { FileOptions, HttpFetch, HttpReply, Platform, PlatformFS, RunProcess } from './platform.ts';
 import { err, ok } from './result.ts';
 import { fieldOf } from './values.ts';
 
@@ -13,7 +14,8 @@ export interface ModHost {
     readonly rename: (from: string, to: string) => Promise<void>;
     readonly remove: (path: string) => Promise<void>;
     readonly list: (path: string) => Promise<readonly { readonly name: string }[]>;
-    readonly stat: (path: string) => Promise<{ readonly size: number; readonly mtimeMs: number }>;
+    /** 2.1.353 tells no mode; a host that does lets private files be written. */
+    readonly stat: (path: string) => Promise<{ readonly size: number; readonly mtimeMs: number; readonly mode?: number }>;
   };
   readonly http: {
     readonly fetch: (
@@ -29,6 +31,38 @@ export interface ModHost {
     readonly hookEnv: () => Promise<Readonly<Record<string, string | undefined>>>;
   };
   readonly env: { readonly get: (name: string) => Promise<string | undefined> };
+}
+
+export type DirPrivacy = 'private' | 'open' | 'unknown';
+
+const WINDOWS_PATH = /^[A-Za-z]:[\\/]/;
+
+const isOwnerOnly = (mode: number): boolean => (mode & 0o077) === 0;
+
+/**
+ * Whether only the owner can reach into dir. A Windows path counts as private: POSIX modes do not apply there and the
+ * profile directory's ACL keeps it the user's. A missing directory, or a host that tells no mode, is unknown.
+ */
+// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
+export async function dirPrivacy(host: ModHost, dir: string): Promise<DirPrivacy> {
+  if (WINDOWS_PATH.test(dir)) return 'private';
+  try {
+    const { mode } = await host.fs.stat(dir);
+    if (mode === undefined) return 'unknown';
+    return isOwnerOnly(mode) ? 'private' : 'open';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/** A file Node writes owner-only (0600): identity, the Portal login, the spool. */
+const isPrivateFile = (options: FileOptions | undefined): boolean => options?.mode !== undefined && isOwnerOnly(options.mode);
+
+// $.fs.write takes no mode and makes missing directories, so a private file goes only where nobody else can read it.
+// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
+async function ensurePrivateDir(host: ModHost, path: string): Promise<void> {
+  const dir = dirName(path);
+  if ((await dirPrivacy(host, dir)) !== 'private') throw coded(`${dir} is not known to be the owner's alone`, 'EINSECURE');
 }
 
 /** What one `$.fs.read` copies at most. */
@@ -121,13 +155,14 @@ const settle = async (previous: Promise<void> | undefined): Promise<void> => {
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
 function modAppend(host: ModHost): PlatformFS['append'] {
   let tails: ReadonlyMap<string, Promise<void>> = new Map();
-  const appendAfter = async (previous: Promise<void> | undefined, path: string, text: string): Promise<void> => {
+  const appendAfter = async (previous: Promise<void> | undefined, path: string, text: string, options: FileOptions | undefined): Promise<void> => {
     await settle(previous);
+    if (isPrivateFile(options)) await ensurePrivateDir(host, path);
     const before = await readTextOrEmpty(host, path);
     await mapped(async () => host.fs.write(path, before + text));
   };
-  return async (path, data) => {
-    const next = appendAfter(tails.get(path), path, textOf(data));
+  return async (path, data, options) => {
+    const next = appendAfter(tails.get(path), path, textOf(data), options);
     tails = new Map([...tails, [path, next]]);
     return next;
   };
@@ -135,7 +170,15 @@ function modAppend(host: ModHost): PlatformFS['append'] {
 
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
 function modFS(host: ModHost): PlatformFS {
-  const write = async (path: string, data: string | Uint8Array): Promise<void> => mapped(async () => host.fs.write(path, textOf(data)));
+  const write = async (path: string, data: string | Uint8Array, options?: FileOptions): Promise<void> => {
+    if (isPrivateFile(options)) await ensurePrivateDir(host, path);
+    await mapped(async () => host.fs.write(path, textOf(data)));
+  };
+  // Only the spool is cut or restamped, and it is written owner-only.
+  const rewrite = async (path: string, data: Uint8Array): Promise<void> => {
+    await ensurePrivateDir(host, path);
+    await mapped(async () => host.fs.write(path, textOf(data)));
+  };
   return {
     read: async (path) => readBytes(host, path),
     write,
@@ -151,8 +194,8 @@ function modFS(host: ModHost): PlatformFS {
     mkdir: async () => undefined,
     makeTempDir: notSupported,
     chmod: async () => undefined,
-    truncate: async (path, length) => write(path, (await readBytes(host, path)).subarray(0, length)),
-    setMtime: async (path) => write(path, await readBytes(host, path)),
+    truncate: async (path, length) => rewrite(path, (await readBytes(host, path)).subarray(0, length)),
+    setMtime: async (path) => rewrite(path, await readBytes(host, path)),
   };
 }
 

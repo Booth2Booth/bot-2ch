@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createModPlatform, MAX_READ_BYTES, modDataDir, MOD_ENV_NAMES, type ModHost } from './platform-mod.ts';
+import { createModPlatform, dirPrivacy, MAX_READ_BYTES, modDataDir, MOD_ENV_NAMES, type ModHost } from './platform-mod.ts';
 import { err, ok } from './result.ts';
 
 type File = { readonly text: string; readonly mtimeMs: number };
@@ -12,7 +12,7 @@ const later = async (): Promise<void> => new Promise((resolve) => setTimeout(res
 const toBase64 = (text: string): string => btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join(''));
 
 /** An in-memory $ whose fs calls each take a tick, as the host's do, so an unserialized read → write loses a line. */
-const fakeHost = (seed: Readonly<Record<string, string>> = {}, env: Readonly<Record<string, string>> = {}) => {
+const fakeHost = (seed: Readonly<Record<string, string>> = {}, env: Readonly<Record<string, string>> = {}, dirModes: Readonly<Record<string, number | null>> = {}) => {
   const files = new Map<string, File>(Object.entries(seed).map(([path, text]) => [path, { text, mtimeMs: 1 }]));
   const calls: string[] = [];
   const clock = { now: 1000 };
@@ -55,6 +55,8 @@ const fakeHost = (seed: Readonly<Record<string, string>> = {}, env: Readonly<Rec
       stat: async (path) => {
         calls.push(`stat ${path}`);
         await later();
+        const dirMode = dirModes[path];
+        if (dirMode !== undefined) return { size: 0, mtimeMs: 0, ...(dirMode === null ? {} : { mode: dirMode }) };
         const file = fileAt('stat', path);
         return { size: new TextEncoder().encode(file.text).length, mtimeMs: file.mtimeMs };
       },
@@ -143,8 +145,8 @@ describe('createModPlatform fs', () => {
     expect(MAX_READ_BYTES).toBe(4 * 1024 * 1024);
   });
 
-  it('writes text, and bytes as their UTF-8 text, ignoring the mode', async () => {
-    const { host, textOf } = fakeHost();
+  it('writes text, and bytes as their UTF-8 text', async () => {
+    const { host, textOf } = fakeHost({}, {}, { '/d': 0o700 });
     const { fs } = await createModPlatform(host);
     await fs.write('/d/a', 'one', { mode: 0o600 });
     await fs.write('/d/b', new TextEncoder().encode('二'));
@@ -152,7 +154,7 @@ describe('createModPlatform fs', () => {
   });
 
   it('appends after what is there, and to a missing file', async () => {
-    const { host, textOf } = fakeHost({ '/d/log': 'one\n' });
+    const { host, textOf } = fakeHost({ '/d/log': 'one\n' }, {}, { '/d': 0o700 });
     const { fs } = await createModPlatform(host);
     await fs.append('/d/log', 'two\n', { mode: 0o600 });
     await fs.append('/d/new', new TextEncoder().encode('first\n'));
@@ -211,14 +213,14 @@ describe('createModPlatform fs', () => {
   });
 
   it('truncates to a byte length', async () => {
-    const { host, textOf } = fakeHost({ '/d/a': 'あい\nう' });
+    const { host, textOf } = fakeHost({ '/d/a': 'あい\nう' }, {}, { '/d': 0o700 });
     const { fs } = await createModPlatform(host);
     await fs.truncate('/d/a', 7);
     expect(textOf('/d/a')).toBe('あい\n');
   });
 
   it('sets the mtime by writing the file again, which stamps it now', async () => {
-    const { host, files, textOf } = fakeHost({ '/d/a': 'keep' });
+    const { host, files, textOf } = fakeHost({ '/d/a': 'keep' }, {}, { '/d': 0o700 });
     const { fs } = await createModPlatform(host);
     await fs.setMtime('/d/a', 5000);
     expect(textOf('/d/a')).toBe('keep');
@@ -231,6 +233,79 @@ describe('createModPlatform fs', () => {
     await expect(fs.makeTempDir('x-')).rejects.toThrow('not available in a mod');
     expect(await codeOf(fs.makeTempDir('x-'))).toBe('ENOTSUP');
     expect(await codeOf(fs.removeTree('/d'))).toBe('ENOTSUP');
+  });
+});
+
+// $.fs.write takes no mode and makes missing directories: a file Node writes 0600 is written only into a directory known to be the owner's alone.
+describe('createModPlatform private files', () => {
+  const PRIVATE = { mode: 0o600 };
+
+  it('writes and appends a private file into an owner-only directory', async () => {
+    const { host, textOf } = fakeHost({}, {}, { '/d': 0o40700 });
+    const { fs } = await createModPlatform(host);
+    await fs.write('/d/secret', 's', PRIVATE);
+    await fs.append('/d/spool', 'line\n', PRIVATE);
+    expect([textOf('/d/secret'), textOf('/d/spool')]).toEqual(['s', 'line\n']);
+  });
+
+  it.each([
+    ['group bits', 0o750],
+    ['other bits', 0o701],
+    ['a world-readable dir', 0o755],
+  ])('refuses a private file in a directory with %s, writing nothing', async (_name, mode) => {
+    const { host, textOf } = fakeHost({}, {}, { '/d': mode });
+    const { fs } = await createModPlatform(host);
+    expect(await codeOf(fs.write('/d/secret', 's', PRIVATE))).toBe('EINSECURE');
+    expect(await codeOf(fs.append('/d/spool', 'x', PRIVATE))).toBe('EINSECURE');
+    await expect(fs.write('/d/secret', 's', PRIVATE)).rejects.toThrow("/d is not known to be the owner's alone");
+    expect([textOf('/d/secret'), textOf('/d/spool')]).toEqual([undefined, undefined]);
+  });
+
+  it('refuses a private file when the host tells no mode, or the directory is missing (it would be made with the default mode)', async () => {
+    const { host, textOf } = fakeHost({}, {}, { '/d': null });
+    const { fs } = await createModPlatform(host);
+    expect(await codeOf(fs.write('/d/secret', 's', PRIVATE))).toBe('EINSECURE');
+    expect(await codeOf(fs.write('/missing/secret', 's', PRIVATE))).toBe('EINSECURE');
+    expect([textOf('/d/secret'), textOf('/missing/secret')]).toEqual([undefined, undefined]);
+  });
+
+  it('refuses to cut or restamp a file in a directory it cannot tell is private: both write the spool again', async () => {
+    const { host, textOf } = fakeHost({ '/d/spool': 'a\nb\n' }, {}, { '/d': null });
+    const { fs } = await createModPlatform(host);
+    expect(await codeOf(fs.truncate('/d/spool', 2))).toBe('EINSECURE');
+    expect(await codeOf(fs.setMtime('/d/spool', 1))).toBe('EINSECURE');
+    expect(textOf('/d/spool')).toBe('a\nb\n');
+  });
+
+  it('writes a file Node writes with the default mode anywhere', async () => {
+    const { host, textOf } = fakeHost({}, {}, { '/d': 0o755 });
+    const { fs } = await createModPlatform(host);
+    await fs.write('/d/threads.json', '{}');
+    await fs.write('/d/loose', 'x', { mode: 0o644 });
+    expect([textOf('/d/threads.json'), textOf('/d/loose')]).toEqual(['{}', 'x']);
+  });
+
+  // POSIX modes do not apply on Windows: the profile directory's ACL keeps the files the user's.
+  it('does not ask for a mode under a Windows path', async () => {
+    const { host, textOf, calls } = fakeHost({}, {}, { 'C:\\Users\\u\\data': null });
+    const { fs } = await createModPlatform(host);
+    await fs.write('C:\\Users\\u\\data\\identity.json', 's', PRIVATE);
+    expect(textOf('C:\\Users\\u\\data\\identity.json')).toBe('s');
+    expect(calls.filter((call) => call.startsWith('stat'))).toEqual([]);
+  });
+});
+
+describe('dirPrivacy', () => {
+  it('reads owner-only, open and unknown from the directory stat', async () => {
+    const { host } = fakeHost({}, {}, { '/own': 0o700, '/open': 0o711, '/unknown': null, '/mnt/C:/data': null });
+    expect(await Promise.all(['/own', '/open', '/unknown', '/missing', 'C:\\Users\\u', '/mnt/C:/data'].map(async (dir) => dirPrivacy(host, dir)))).toEqual([
+      'private',
+      'open',
+      'unknown',
+      'unknown',
+      'private',
+      'unknown',
+    ]);
   });
 });
 
