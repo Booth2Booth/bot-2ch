@@ -125,21 +125,45 @@ describe('deliverNotification', () => {
   it(`keeps at most ${PUSH_CONCURRENCY} requests in flight`, async () => {
     const keys = await vapidKeys();
     const targets = await Promise.all(Array.from({ length: 14 }, async (_, index) => recipient(`r${index}`)));
+    // Each fake send waits on a promise the test settles by hand, so no timer speed is involved.
+    const held: (() => void)[] = [];
     let inFlight = 0;
     let peak = 0;
     const send = vi.fn<(request: Request) => Promise<Response>>(async () => {
       inFlight += 1;
       peak = Math.max(peak, inFlight);
-      await new Promise((resolve) => setTimeout(resolve, 1));
+      await new Promise<void>((resolve) => held.push(resolve));
       inFlight -= 1;
       return new Response(null, { status: 201 });
     });
+    const subscriptions = fakeSubscriptions();
 
-    await deliverNotification({ keys, subscriptions: fakeSubscriptions(), send, now: () => NOW }, { payload: '{}', topic: 'N1', recipients: targets });
+    const done = deliverNotification({ keys, subscriptions, send, now: () => NOW }, { payload: '{}', topic: 'N1', recipients: targets });
 
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(PUSH_CONCURRENCY));
     expect(PUSH_CONCURRENCY).toBe(6);
+    expect(inFlight).toBe(6);
+
+    // A batch ends when all of its sends settle: five released leave the 7th waiting on the sixth.
+    for (const release of held.splice(0, 5)) release();
+    await vi.waitFor(() => expect(subscriptions.markDelivered).toHaveBeenCalledTimes(5));
+    expect(send).toHaveBeenCalledTimes(6);
+    expect(inFlight).toBe(1);
+
+    // The sixth settles: the second batch (7th to 12th) starts together, again six in flight.
+    for (const release of held.splice(0)) release();
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(12));
+    expect(inFlight).toBe(6);
+
+    // Release whatever is held until every recipient has been sent to.
+    await vi.waitFor(() => {
+      for (const release of held.splice(0)) release();
+      expect(send).toHaveBeenCalledTimes(14);
+      expect(subscriptions.markDelivered).toHaveBeenCalledTimes(14);
+    });
+
+    expect(await done).toEqual({ delivered: 14, gone: 0, failed: 0 });
     expect(peak).toBe(6);
-    expect(send).toHaveBeenCalledTimes(14);
   });
 });
 
