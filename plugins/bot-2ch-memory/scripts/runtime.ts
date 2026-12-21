@@ -12,6 +12,8 @@ export type Gate =
   | { readonly kind: 'notRecorded'; readonly key: string }
   /** git failed or ran past its deadline: whether the project is recorded is not known. */
   | { readonly kind: 'unknown'; readonly reason: string }
+  /** The mod's data dir is not known to be the owner's alone, so nothing is written into it. */
+  | { readonly kind: 'insecureDir'; readonly dir: string }
   | { readonly kind: 'recorded'; readonly config: MemoryConfig; readonly agent: Agent; readonly key: string; readonly root: string; readonly dataDir: string };
 
 export type GateOptions = { readonly gitTimeoutMS?: number };

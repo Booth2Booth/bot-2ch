@@ -1,0 +1,66 @@
+import { isRecorded, projectKey, resolveConfig, type Env, type MemoryConfig } from './config.ts';
+import { authFileOf } from './oauth-store.ts';
+import { dirName } from './path.ts';
+import { modDataDir, MOD_ENV_NAMES, type ModHost, type ModPlatform } from './platform-mod.ts';
+import { gitTimeoutOf, hasOwnMarker, makeRunGit } from './project.ts';
+import { fromPromise } from './result.ts';
+import { configFileOf, readConfigFile, type Gate, type GateOptions } from './runtime.ts';
+
+/** The part of `$` the gate reads: the session's repository and the data dir. */
+export type ModGateHost = Pick<ModHost, 'session'> & { readonly process: Pick<ModHost['process'], 'hookEnv'> };
+
+type Repo = NonNullable<Awaited<ReturnType<ModHost['session']['repo']>>>;
+
+type Recorded = Extract<Gate, { readonly kind: 'recorded' }>;
+
+/** What the repository says before the data dir is looked at. */
+type ProjectAnswer = { readonly kind: 'optedIn'; readonly key: string } | Extract<Gate, { readonly kind: 'notRecorded' | 'unknown' }>;
+
+const OFF: Gate = { kind: 'off' };
+
+/** register's options under the names the command hook read them by (CLAUDE_PLUGIN_OPTION_URL, …). */
+export const optionsEnv = (options: Readonly<Record<string, unknown>>): Env =>
+  Object.fromEntries(Object.entries(options).flatMap(([name, value]) => (typeof value === 'string' ? [[`CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`, value]] : [])));
+
+const envOf = (platform: ModPlatform, options: Readonly<Record<string, unknown>>): Env => ({
+  ...Object.fromEntries(MOD_ENV_NAMES.map((name) => [name, platform.env.get(name)])),
+  ...optionsEnv(options),
+});
+
+const exists = async (platform: ModPlatform, path: string): Promise<boolean> => (await fromPromise(platform.fs.stat(path), String)).ok;
+
+// The include globs need no git; otherwise one ls-files run tells the user's own marker from a committed one.
+const projectAnswer = async (platform: ModPlatform, env: Env, config: MemoryConfig, repo: Repo, options: GateOptions): Promise<ProjectAnswer> => {
+  const key = projectKey(repo.remote, repo.root);
+  const optedIn = { kind: 'optedIn', key } as const;
+  if (isRecorded(key, config.include, false)) return optedIn;
+  const io = { run: platform.process.run, fs: platform.fs, now: platform.clock.now };
+  const marker = await hasOwnMarker(io, makeRunGit(io, io.now() + gitTimeoutOf(env, options.gitTimeoutMS)), repo.root, true);
+  if (!marker.ok) return { kind: 'unknown', reason: marker.error.message };
+  return marker.value ? optedIn : { kind: 'notRecorded', key };
+};
+
+// chmod runs only for a project that is recorded; the auth dir only when login made it, as the mod makes none.
+const privateGate = async (platform: ModPlatform, recorded: Recorded): Promise<Gate> => {
+  if (!(await platform.privateDir(recorded.dataDir))) return { kind: 'insecureDir', dir: recorded.dataDir };
+  const authDir = dirName(authFileOf(platform.home));
+  if (await exists(platform, authDir)) await platform.privateDir(authDir);
+  return recorded;
+};
+
+/**
+ * Whether the mod records the session's project: a board URL, the repository `$` reports, the opt-in, and a data dir only the owner can read.
+ * A git that cannot answer is unknown, never a no: a flush then leaves the spool for the next turn.
+ */
+// oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
+export async function modGate(host: ModGateHost, platform: ModPlatform, options: Readonly<Record<string, unknown>>, gateOptions: GateOptions = {}): Promise<Gate> {
+  const env = envOf(platform, options);
+  const config = resolveConfig(env, await readConfigFile(platform.fs, configFileOf(platform.home)), 'claude-code');
+  if (config === null) return OFF;
+  const repo = await host.session.repo();
+  if (repo === null) return OFF;
+  const answer = await projectAnswer(platform, env, config, repo, gateOptions);
+  if (answer.kind !== 'optedIn') return answer;
+  const dataDir = await modDataDir(host);
+  return dataDir === null ? OFF : privateGate(platform, { kind: 'recorded', config, agent: 'claude-code', key: answer.key, root: repo.root, dataDir });
+}

@@ -21,6 +21,7 @@ const CORE = [
   'identity.ts',
   'last-flush.ts',
   'mcp.ts',
+  'mod-gate.ts',
   'oauth-flow.ts',
   'oauth-store.ts',
   'path.ts',

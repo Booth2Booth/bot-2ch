@@ -58,6 +58,11 @@ describe('flushOutcomeOf', () => {
       { outcome: 'git-failed', reason: 'git: timed out: Command failed: git rev-parse; the batch waits for the next Stop' },
     ],
     [
+      'a data dir not known to be private',
+      { kind: 'gateClosed', gate: { kind: 'insecureDir', dir: '/data' } },
+      { outcome: 'insecure-dir', reason: "the data dir is not known to be the owner's alone (chmod 700 failed): nothing is recorded" },
+    ],
+    [
       'an identity it could not load',
       { kind: 'identityFailed', key: 'example.com/o/r', error: { kind: 'io', code: 'EACCES' } },
       { outcome: 'identity-failed', reason: 'identity: io EACCES', key: 'example.com/o/r' },

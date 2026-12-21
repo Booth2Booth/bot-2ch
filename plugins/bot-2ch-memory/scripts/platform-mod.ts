@@ -30,6 +30,8 @@ export interface ModHost {
     readonly hookEnv: () => Promise<Readonly<Record<string, string | undefined>>>;
   };
   readonly env: { readonly get: (name: string) => Promise<string | undefined> };
+  /** The session's repository, read without starting git; null outside one. */
+  readonly session: { readonly repo: () => Promise<{ readonly root: string; readonly remote: string | null } | null> };
 }
 
 const WINDOWS_PATH = /^[A-Za-z]:[\\/]/;
@@ -323,6 +325,6 @@ export async function createModPlatform(host: ModHost): Promise<ModPlatform> {
 
 /** The data dir the 0.3.0 command hook used, so its identity and pending spool carry over. Not in `$.env`. */
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
-export async function modDataDir(host: ModHost): Promise<string | null> {
+export async function modDataDir(host: { readonly process: Pick<ModHost['process'], 'hookEnv'> }): Promise<string | null> {
   return nonEmpty((await host.process.hookEnv())['CLAUDE_PLUGIN_DATA']) ?? null;
 }

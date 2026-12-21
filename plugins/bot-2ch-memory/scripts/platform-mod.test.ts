@@ -75,6 +75,7 @@ const fakeHost = (seed: Readonly<Record<string, string>> = {}, env: Readonly<Rec
         return env[name];
       },
     },
+    session: { repo: async () => null },
   };
   return { host, files, calls, textOf: (path: string): string | undefined => files.get(path)?.text };
 };

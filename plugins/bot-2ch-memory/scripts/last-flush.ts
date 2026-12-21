@@ -7,7 +7,7 @@ import { fromPromise, fromThrowable, type Result } from './result.ts';
 import type { Gate } from './runtime.ts';
 import { fieldOf, isRecord, toIOError, type IOError } from './values.ts';
 
-export type LastFlushOutcome = 'posted' | 'empty' | 'failed' | 'not-recorded' | 'gate-off' | 'git-failed' | 'identity-failed' | 'bad-args' | 'unauthorized';
+export type LastFlushOutcome = 'posted' | 'empty' | 'failed' | 'not-recorded' | 'gate-off' | 'git-failed' | 'insecure-dir' | 'identity-failed' | 'bad-args' | 'unauthorized';
 
 /** One line in <dataDir>/last-flush.json; a reader keeps an outcome or a writer it does not know. */
 export type LastFlush = {
@@ -78,6 +78,8 @@ const closedGateOf = (gate: Extract<FlushEnd, { readonly kind: 'gateClosed' }>['
       return { outcome: 'not-recorded', reason: 'the project is not opted in', key: gate.key };
     case 'unknown':
       return { outcome: 'git-failed', reason: reasonOf(`git: ${gate.reason}; ${RETRY}`) };
+    case 'insecureDir':
+      return { outcome: 'insecure-dir', reason: "the data dir is not known to be the owner's alone (chmod 700 failed): nothing is recorded" };
     default: {
       const _exhaustive: never = gate;
       return _exhaustive;

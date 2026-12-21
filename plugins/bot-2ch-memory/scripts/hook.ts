@@ -91,6 +91,7 @@ const sessionStart = async (gate: Gate, input: HookInput): Promise<Output> => {
   switch (gate.kind) {
     case 'off':
     case 'unknown':
+    case 'insecureDir':
       return NOTHING;
     case 'notRecorded':
       return { text: notRecordedNotice(gate.key), cursor: null };

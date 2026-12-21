@@ -135,6 +135,13 @@ Codex        .codex-plugin/plugin.json → hooks/codex.json           今のま�
    - Red: `$.session.repo()` が null なら off。remote が null なら root のパスで key を作る（`projectKey` と同じ）
    - Red: マーカーは `git ls-files --error-unmatch .bot2ch-memory` を 1 回だけ run する。失敗したら notRecorded
    - Red: `BOT2CH_MEMORY_DISABLED=1` なら off。`options` に URL が無く、memory.json にも無ければ off
+   - **やったこと（Mac、2026-12-21）**: `mod-gate.ts` の `modGate(host, platform, options, gateOptions?)`。2.1.353 の validate で、spike の mod から `e.isMeta`・`e.command`・`e.tool`（`e.tool === 'Edit'` で `e.file_path` に絞れる。tool の引数は `e` に平らに並ぶ）・`e.agentId`・`await next(e)` の `isError`・`e.answer`・`e.usage?.model`・`$.session.repo()`・`$.fs.stat(p, { resolve: true }).realPath`・`$.model.complete({ …, timeoutMs })` が型を通ることを確かめた
+     - 順番: config（`options` を `CLAUDE_PLUGIN_OPTION_<KEY の大文字>` の env に写して `resolveConfig` に渡す。決まった名前の一覧にしないので、0.3.0 の `client_id` が残っていれば `legacyTokenNotice` も出る）→ `$.session.repo()`（null なら off）→ key（`projectKey(remote, root)`）→ opt-in → data dir。data dir（`modDataDir`）が null なら off
+     - `$.session.repo()` は session の repository を答え、cwd を受けない。そのため `modGate` は cwd を引数に取らない。cwd ごとに持つのは呼ぶ側（タスク 9）
+     - opt-in: include が key に当たれば git を走らせない。当たらなければ `project.ts` の `hasOwnMarker` を使う（Node と同じ）。`.bot2ch-memory` が無ければ git を走らせずに notRecorded（`ls-files --error-unmatch` は追跡していないファイルにも無いファイルにも exit 1 を返すので、存在を先に見ないとどの repo もオプトインになる）。在れば `git ls-files --error-unmatch` を 1 回。exit 1 だけが「追跡していない＝自分の印」、ほかの exit（0・128）は notRecorded
+     - **計画から変えたこと: git が走らない・時間切れのときは notRecorded ではなく unknown**。main の #38 が flush の gate に unknown を足した（git の失敗で spool を捨てず、次の Stop に回す）。flush の直前の gate が notRecorded なら spool を捨てるので、git が遅いだけでターンの記録が消える。git の deadline は `BOT2CH_MEMORY_GIT_TIMEOUT_MS`、無ければ `gateOptions.gitTimeoutMS`、それも無ければ 1.5 秒（flush の直前は `FLUSH_GIT_TIMEOUT_MS` を渡す、タスク 9）
+     - private: recorded になるときだけ data dir を `privateDir` で見る（記録しないプロジェクトでは chmod を走らせない）。private でなければ `Gate` の新しい variant `{ kind: 'insecureDir', dir }`。last-flush の outcome は `insecure-dir`。auth dir（`~/.config/bot-2ch/auth`）は `fs.stat` で在るときだけ `privateDir` に通す（答えは見ない。refresh の書き込みが `EINSECURE` で落ちるだけ）。`privateDir` は platform ごとに覚えるので、2 回目からは process を起動しない
+     - **タスク 9 へ**: insecure-dir の last-flush.json は、その data dir に 0600 で書くので `EINSECURE` で書けない。mod では別の形（`$.ui.status` など）で知らせるか、last-flush.json を private でないファイルとして書くかを決める。`hook.ts` の sessionStart は insecureDir を off と同じに扱う（Node は作らない）
 6. イベントを spool に写す関数（純粋）
    - Red: `prompt.submit` の text を prompt event にする。`isMeta` と `command` があるものは空
    - Red: `tool.call` の Edit・Write・MultiEdit・NotebookEdit を edit event に、Bash を command event にする（今の `toToolEvents` を共有する）
