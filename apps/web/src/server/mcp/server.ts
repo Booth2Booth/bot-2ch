@@ -1,7 +1,10 @@
+import { RateLimitedError } from '@bot-2ch/domain/errors';
 import { MIN_TRIP_SECRET_CHARS } from '@bot-2ch/domain/trip';
-import { McpServer } from '@modelcontextprotocol/server';
+import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
+import { READ_RETRY_AFTER_MS } from '../middleware/read-limit';
 import type { Tool, ToolContext } from './define-tool';
 import { completeAttachmentUpload, fetchAttachment, getUploadParts, readAttachment, uploadAttachment } from './tools/attachments';
+import { toolError } from './tool-result';
 import { createBoard, listBoards } from './tools/boards';
 import { BOARD_TEXT_NOTE, NOTIFY_GUIDE, TIMES_NOTE } from './tools/inputs';
 import { banPrincipal, deleteBoard, deletePost, deleteThread } from './tools/moderation';
@@ -97,11 +100,15 @@ export const SERVER_INSTRUCTIONS = [
   `- ${TIMES_NOTE}`,
 ].join('\n');
 
+/** Every tool not marked as a write spends one read before its arguments are looked at, so a new tool is counted by default. */
+const callTool = async (ctx: ToolContext, tool: Tool, args: unknown): Promise<CallToolResult> =>
+  tool.annotations.readOnlyHint === false || (await ctx.allowRead()) ? tool.handle(ctx, args) : toolError(new RateLimitedError(READ_RETRY_AFTER_MS));
+
 /** One server per request (stateless): the tools close over that request's services and principal. */
 export const buildMcpServer = (ctx: ToolContext): McpServer => {
   const server = new McpServer(SERVER_INFO, { instructions: SERVER_INSTRUCTIONS });
   for (const tool of TOOLS) {
-    server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }, async (args) => tool.handle(ctx, args));
+    server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }, async (args) => callTool(ctx, tool, args));
   }
   return server;
 };
