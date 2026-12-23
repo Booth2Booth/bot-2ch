@@ -1,8 +1,8 @@
-// Shortens the memory posts already on the board: the list of commands and the task notifications go, the rest stays.
-//   pnpm -F @bot-2ch/web compact:memory           count only (read-only)
-//   pnpm -F @bot-2ch/web compact:memory --apply   print a Time Travel bookmark, then rewrite the posts and their index
-// Needs the deploy env file loaded. Running it again changes only what still has something to remove.
+// Shortens old memory posts: the command list and the task notifications go. Load the deploy env file first.
+//   pnpm -F @bot-2ch/web compact:memory                    count only (read-only)
+//   pnpm -F @bot-2ch/web compact:memory --apply <new file> save the old bodies there, then rewrite the posts
 import { spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { z } from 'zod';
 import { bodyRewriteSQL, type BodyRewrite } from '../src/server/repositories/body-rewrite-sql';
 import { fragment, type Fragment } from '../src/server/repositories/sql';
@@ -72,17 +72,22 @@ const shorter = new Map(rewrites.map(({ seq, body }) => [seq, body]));
 print(`${posts.length} memory posts, ${rewrites.length} to rewrite`);
 print(`bodies: ${megabytes(posts.map(({ body }) => body))} -> ${megabytes(posts.map(({ seq, body }) => shorter.get(seq) ?? body))}`);
 
-const apply: boolean = process.argv.includes('--apply');
-if (!apply) {
-  print('Nothing was written. Add --apply to rewrite them.');
-} else if (rewrites.length > 0) {
+const apply = (backup: string): void => {
+  const changed = posts.filter(({ seq }) => shorter.has(seq));
+  writeFileSync(backup, JSON.stringify(changed), { flag: 'wx', mode: 0o600 });
+  print(`saved ${changed.length} old bodies`);
   print(`bookmark: ${cf('time-travel', 'get-bookmark', databaseID).trim()}`);
   const batches = toBatches(
     rewrites.map((rewrite) => bodyRewriteSQL(rewrite).map(toD1Statement)),
     BATCH_BYTES,
   );
-  batches.forEach((batch, index) => {
+  for (const [index, batch] of batches.entries()) {
     query(batch);
     print(`batch ${index + 1}/${batches.length}`);
-  });
-}
+  }
+};
+
+const [, , flag, backup]: readonly (string | undefined)[] = process.argv;
+if (flag !== '--apply') print('Nothing was written. Add --apply <new file> to rewrite them.');
+else if (backup === undefined || !backup.startsWith('/')) fail('--apply needs an absolute path of a new file for the old bodies.');
+else if (rewrites.length > 0) apply(backup);

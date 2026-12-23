@@ -47,6 +47,14 @@ describe('bodyRewriteSQL', () => {
     expect([hits(db, 'plain summary'), hits(db, 'short answer')]).toEqual([[1], []]);
   });
 
+  // The body decides whether a rerun picks the post up, so it must be the last thing written.
+  it('leaves the old body in place until the index is written', () => {
+    const db = seeded();
+    for (const { sql, binds } of bodyRewriteSQL(rewrite).slice(0, -1)) db.prepare(sql).run(...binds);
+    expect(rowsOf(db, fragment('SELECT body_inline FROM posts WHERE seq = 1'))).toEqual([{ body_inline: 'answer with commands' }]);
+    expect(hits(db, 'short answer')).toEqual([1]);
+  });
+
   it('indexes the post once when it runs twice', () => {
     const db = seeded();
     run(db, rewrite);
@@ -69,5 +77,6 @@ describe('bodyRewriteSQL', () => {
     seedPost(db, { thread: 't1', no: 3, seq: 3, text: 'long', body: null });
     run(db, { ...rewrite, seq: 3 });
     expect(rowsOf(db, fragment('SELECT body_inline, excerpt FROM posts WHERE seq = 3'))).toEqual([{ body_inline: null, excerpt: 'long' }]);
+    expect([hits(db, 'long'), hits(db, 'short answer')]).toEqual([[3], []]);
   });
 });

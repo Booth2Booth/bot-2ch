@@ -1,3 +1,4 @@
+import { Result } from 'neverthrow';
 import { z } from 'zod';
 import { findUIFences } from './ui-spec/fences';
 
@@ -5,45 +6,42 @@ import { findUIFences } from './ui-spec/fences';
 // Only the shapes that plugin wrote are touched, and only in a post that ends with its footer.
 
 const FOOTER = /(?:^|\n\n)<sub>session [^\n]*<\/sub>$/;
+const ONLY_FOOTER = /^\n\n<sub>session [^\n]*<\/sub>$/;
 const NOTICE = '<task-notification>';
+const NOTICE_END = '</task-notification>';
+// The line of commands as the plugin wrote it: code spans, then how many were left out.
+const COMMAND_LINE = /(?:^|(?<=\n\n))\*\*実行\*\*:(?: (`+)(?!`)(?:(?!(?<!`)\1(?!`))[\s\S])+(?<!`)\1(?!`))+(?: …（\+\d+）)?\n\n$/;
 const SECTION_START = /\n\n(?=\*\*(?:変更|実行|結果)\*\*: |```ui\n|<sub>session )/;
 const CODE_SPAN = /(`+)( ?)(.+?)\2\1(?!`)/g;
+// The folders of a path in a code span; a path that ends in a slash keeps its own name.
+const FOLDERS = /(`+ ?).*\/(?=[^` ])/;
 
 const text = z.object({ props: z.object({ markdown: z.string() }) });
 const workSpec = z.object({ root: z.literal('work'), elements: z.object({ work: z.object({ type: z.literal('Disclosure') }), edits: text.optional() }) });
 
-const parseJSON = z.string().transform((source, ctx): unknown => {
-  try {
-    return JSON.parse(source);
-  } catch {
-    ctx.addIssue('not JSON');
-    return z.NEVER;
-  }
-});
-
-/** The last segment of a path, or the path itself when it ends in a slash. */
-const fileName = (path: string): string => path.slice(path.lastIndexOf('/') + 1) || path;
+const parseJSON = Result.fromThrowable((source: string): unknown => JSON.parse(source));
 
 /** The line of changed paths with the names only, each once. */
 const namesOnly = (edits: string): string => {
-  const names = Array.from(edits.matchAll(CODE_SPAN), ([, ticks = '', space = '', path = '']) => `${ticks}${space}${fileName(path)}${space}${ticks}`);
+  const names = Array.from(edits.matchAll(CODE_SPAN), ([span]) => span.replace(FOLDERS, '$1'));
   const omitted = / …（\+\d+）$/.exec(edits)?.[0] ?? '';
   return `**変更**: ${[...new Set(names)].join(' ')}${omitted}`;
 };
 
 const hasFilesLine = (body: string): boolean => /(?:^|\n\n)\*\*変更\*\*: /.test(body);
 
+/** The work fence the plugin wrote stands right in front of the footer; any other is a quote. */
 const withoutWorkFence = (body: string): string => {
-  const work = findUIFences(body).flatMap(({ start, end, source }) => {
-    const spec = parseJSON.pipe(workSpec).safeParse(source);
-    return spec.success ? [{ start, end, edits: spec.data.elements.edits?.props.markdown }] : [];
-  });
-  const [found] = work;
-  if (found === undefined) return body;
   const points = Array.from(body);
-  const before = points.slice(0, found.start).join('');
-  const after = points.slice(found.end).join('').replace(/^\n\n/, '');
-  return found.edits === undefined || hasFilesLine(before) ? `${before}${after}` : `${before}${namesOnly(found.edits)}\n\n${after}`;
+  const last = findUIFences(body).at(-1);
+  if (last === undefined) return body;
+  const after = points.slice(last.end).join('');
+  const spec = workSpec.safeParse(parseJSON(last.source).unwrapOr(null));
+  if (!spec.success || !ONLY_FOOTER.test(after)) return body;
+  const before = points.slice(0, last.start).join('');
+  const edits = spec.data.elements.edits?.props.markdown;
+  const files = edits === undefined || hasFilesLine(before) ? '' : `${namesOnly(edits)}\n\n`;
+  return `${before}${files}${after.slice(2)}`;
 };
 
 /** The head of a body up to its answer: what the plugin wrote before the agent's own words. */
@@ -54,25 +52,45 @@ const splitAtResult = (body: string): readonly [head: string, rest: string] => {
 
 const withoutCommandLine = (body: string): string => {
   const [head, rest] = splitAtResult(body);
-  const at = head.search(/(?:^|(?<=\n\n))\*\*実行\*\*: /);
-  return at === -1 ? body : `${head.slice(0, at)}${rest}`;
+  return `${head.replace(COMMAND_LINE, '')}${rest}`;
+};
+
+/** What is left of a text once the notifications it starts with are gone; nothing when one was cut short. */
+const afterNotices = (text: string): string => {
+  if (!text.startsWith(NOTICE)) return text;
+  const end = text.indexOf(NOTICE_END);
+  return end === -1 ? '' : afterNotices(text.slice(end + NOTICE_END.length).trim());
 };
 
 const withoutNoticeItems = (request: string): string => {
   const [heading, ...items] = request.split('\n');
-  const kept = items.filter((item) => !item.startsWith(`- ${NOTICE}`));
+  const kept = items.flatMap((item) => {
+    if (!item.startsWith(`- ${NOTICE}`)) return [item];
+    const said = afterNotices(item.slice('- '.length));
+    return said === '' ? [] : [`- ${said}`];
+  });
   return kept.length === 0 ? '' : [heading, ...kept].join('\n');
 };
 
-const withoutNotices = (body: string): string => {
-  const end = body.search(SECTION_START);
-  if (end === -1) return body;
-  const request = body.slice(0, end);
-  if (request.startsWith(`**依頼**: ${NOTICE}`)) return body.slice(end + 2);
-  if (!request.startsWith('**依頼**:\n')) return body;
-  const kept = withoutNoticeItems(request);
-  return kept === '' ? body.slice(end + 2) : `${kept}${body.slice(end)}`;
+const withoutNotice = (request: string): string => {
+  if (request.startsWith('**依頼**:\n')) return withoutNoticeItems(request);
+  if (!request.startsWith(`**依頼**: ${NOTICE}`)) return request;
+  const said = afterNotices(request.slice('**依頼**: '.length));
+  return said === '' ? '' : `**依頼**: ${said}`;
 };
 
+/** Only the first section can be a request: the others start with the marker they were split at. */
+const withoutNotices = (body: string): string =>
+  body
+    .split(SECTION_START)
+    .map(withoutNotice)
+    .filter((section) => section !== '')
+    .join('\n\n');
+
 /** A memory post without the list of commands and without the task notifications it took for requests. */
-export const compactMemoryBody = (body: string): string => (FOOTER.test(body) ? withoutNotices(withoutCommandLine(withoutWorkFence(body))) : body);
+export const compactMemoryBody = (body: string): string => {
+  if (!FOOTER.test(body)) return body;
+  const unfenced = withoutWorkFence(body);
+  // A post with the fence never had the unfolded line, so one found there is a quote.
+  return withoutNotices(unfenced === body ? withoutCommandLine(body) : unfenced);
+};
