@@ -93,7 +93,7 @@ export const createApp = (makeServices: MakeServices, deps: AppDeps) => {
   const app = factory
     .createApp()
     // /s/<token> is in the shared route tree, so the main host can see a share token too.
-    .use(requestLog(deps.print, { maskPath: maskSharePath }))
+    .use(requestLog(deps.print, { maskPath: maskSharePath, summarizeMCP: true }))
     .use(accessAuth(deps.verifyAccessToken))
     .route('/', apiRoutes)
     // An API path that no route matched stays a JSON 404 and never reaches the SSR renderer.

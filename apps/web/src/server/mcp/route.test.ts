@@ -374,3 +374,30 @@ describe('POST /mcp', () => {
     expect(res.status).toBe(401);
   });
 });
+
+describe('the MCP error log', () => {
+  it('keeps request text on one short line', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const app = createApp(() => fakeServices(), quietDeps);
+
+    await app.request(
+      '/mcp',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/list',
+          params: { _meta: { 'io.modelcontextprotocol/protocolVersion': `9999-01-01\nx\u202ey${'c'.repeat(5000)}`, 'io.modelcontextprotocol/clientCapabilities': {} } },
+        }),
+      },
+      fakeEnv({ ENVIRONMENT: 'development' }),
+      fakeExecutionContext(),
+    );
+    const lines = logged.mock.calls.map((args) => args.join(' '));
+    logged.mockRestore();
+
+    expect(lines).toEqual([expect.stringMatching(/^\[mcp\] .{0,200}9999-01-01xyc+…$/)]);
+  });
+});

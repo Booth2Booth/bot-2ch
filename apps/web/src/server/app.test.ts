@@ -46,6 +46,21 @@ describe('createApp', () => {
     expect(get).not.toHaveBeenCalled();
   });
 
+  it('logs an MCP call with its tool and masked author', async () => {
+    const print = vi.fn<(line: string) => void>();
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'post', arguments: { author: 'a#b' } } });
+    const app = createApp(() => fakeServices(), { ...quietDeps, print });
+
+    await app.request(
+      '/mcp',
+      { method: 'POST', body, headers: { 'content-type': 'application/json', 'content-length': String(body.length) } },
+      fakeEnv({ ENVIRONMENT: 'development' }),
+      fakeExecutionContext(),
+    );
+
+    expect(print.mock.calls[0]?.[0]).toMatch(/^POST \/mcp tools\/call post author=a#\*\*\* -> \d+ \d+ms$/);
+  });
+
   it('uses the injected verifier and logs through the injected printer', async () => {
     const print = vi.fn<(line: string) => void>();
     const verifyAccessToken = vi.fn<VerifyAccessToken>(() => okAsync({ email: 'bot@example.com' }));
