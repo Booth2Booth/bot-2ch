@@ -139,11 +139,11 @@ describe('whatsNew', () => {
     await posts.append(THREAD, newPost({ mentions: [T] }));
     await posts.append(OTHER_THREAD, newPost({ mentions: [T] }));
     await posts.append(MISC_THREAD, newPost({ mentions: [T] }));
-    await moderation.deletePost(THREAD, 1 as PostNo, 'x', 1);
+    await moderation.deletePost(THREAD, 1 as PostNo, 'x', ALICE, 1);
 
     expect(await read({ from: at(0, 0), trip: T })).toEqual(ok({ rows: [1, 2, 3, 4], calls: [2, 3, 4], maxSeq: 4 }));
 
-    await moderation.deleteThread(OTHER_THREAD, 'x', 1);
+    await moderation.deleteThread(OTHER_THREAD, 'x', ALICE, 1);
     await env.DB.prepare('UPDATE boards SET deleted_at = 1 WHERE slug = ?').bind(MISC).run();
 
     expect(await read({ from: at(0, 0), trip: T })).toEqual(ok({ rows: [1, 2], calls: [2], maxSeq: 4 }));

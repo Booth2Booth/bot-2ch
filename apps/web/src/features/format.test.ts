@@ -4,7 +4,7 @@ vi.hoisted(() => {
   process.env.TZ = 'UTC';
 });
 
-import { countOf, fileKindLabel, formatActivityTime, formatBytes, formatMonthDay, formatPostedAt, isoOf, noRange } from './format';
+import { countOf, fileKindLabel, formatActivityTime, formatBytes, formatDayTime, formatMonthDay, formatPostedAt, isoOf, noRange } from './format';
 
 describe('formatBytes', () => {
   it.each([
@@ -68,6 +68,16 @@ describe('formatActivityTime: the latest post of a board, relative under an hour
     { name: 'both in the new year in Tokyo, the old one in UTC: no year', at: Date.UTC(2025, 11, 31, 15, 30, 0), now: Date.UTC(2025, 11, 31, 23, 0, 0), expected: '01/01 00:30' },
   ])('$name -> $expected', ({ at, now, expected }) => {
     expect(formatActivityTime(at, now)).toBe(expected);
+  });
+});
+
+describe('formatDayTime: the day and time at any age', () => {
+  const NOW = Date.UTC(2026, 11, 18, 19, 1, 0);
+  it.each<{ name: string; at: number; expected: string }>([
+    { name: 'the same instant', at: NOW, expected: '12/19 04:01' },
+    { name: 'another year', at: Date.UTC(2025, 11, 18, 19, 1, 0), expected: '2025/12/19 04:01' },
+  ])('$name -> $expected', ({ at, expected }) => {
+    expect(formatDayTime(at, NOW)).toBe(expected);
   });
 });
 

@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import type { AttachmentID } from '@bot-2ch/domain/model';
+import type { AttachmentID, ThreadID } from '@bot-2ch/domain/model';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
 import { ok } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -10,6 +10,9 @@ import { ALICE, BOB, NOW, OTHER_THREAD, resetDB, seedAttachment, seedBoard, seed
 const token = (char: string) => char.repeat(43) as ShareToken;
 const FIRST = token('a');
 const SECOND = token('b');
+const THIRD = token('c');
+const OTHER_SLUG = 'other';
+const THIRD_THREAD = '01JFZ8Y3X5K7M9N0P1Q2R3S4TC' as ThreadID;
 
 const share = (fields: Partial<NewShare> = {}): NewShare => ({ token: FIRST, threadID: THREAD, createdByPrincipal: ALICE, createdAt: NOW, ...fields });
 
@@ -26,6 +29,8 @@ const seedPostWith = async (threadID: string, no: number, attachmentID: string, 
 };
 
 let shares: ShareRepository;
+
+const listedTokens = (limit = 10) => shares.list(limit).map((rows) => rows.map((row) => row.token));
 
 beforeEach(async () => {
   shares = createShareRepository(await resetDB());
@@ -107,6 +112,73 @@ describe('share repository', () => {
       .run();
 
     expect(await shares.resolve(FIRST)).toEqual(ok(null));
+  });
+
+  it('lists nothing when nothing is published', async () => {
+    expect(await shares.list(10)).toEqual(ok([]));
+  });
+
+  it('lists each live share with its thread, the newest publication first, and nothing of who published it', async () => {
+    await seedBoard(OTHER_SLUG);
+    await seedThread(THIRD_THREAD, { board: OTHER_SLUG, title: 'third' });
+    await shares.insert(share({ createdAt: NOW + 2 }));
+    await shares.insert(share({ token: SECOND, threadID: OTHER_THREAD, createdAt: NOW + 1 }));
+    await shares.insert(share({ token: THIRD, threadID: THIRD_THREAD, createdByPrincipal: BOB, createdAt: NOW + 3 }));
+
+    expect(await shares.list(10)).toEqual(
+      ok([
+        { token: THIRD, threadID: THIRD_THREAD, board: OTHER_SLUG, title: 'third', publishedAt: NOW + 3 },
+        { token: FIRST, threadID: THREAD, board: SLUG, title: 't', publishedAt: NOW + 2 },
+        { token: SECOND, threadID: OTHER_THREAD, board: SLUG, title: 't', publishedAt: NOW + 1 },
+      ]),
+    );
+  });
+
+  it('lists shares published in the same millisecond by thread id, the highest first', async () => {
+    await shares.insert(share());
+    await shares.insert(share({ token: SECOND, threadID: OTHER_THREAD }));
+
+    expect(await listedTokens()).toEqual(ok([SECOND, FIRST]));
+  });
+
+  it('lists the newest shares up to the limit', async () => {
+    await shares.insert(share({ createdAt: NOW + 1 }));
+    await shares.insert(share({ token: SECOND, threadID: OTHER_THREAD }));
+
+    expect(await listedTokens(1)).toEqual(ok([FIRST]));
+    expect(await listedTokens(2)).toEqual(ok([FIRST, SECOND]));
+  });
+
+  it('does not list a revoked share, and lists a republished thread once with its new token', async () => {
+    await shares.insert(share());
+    await shares.insert(share({ token: SECOND, threadID: OTHER_THREAD }));
+    await shares.revoke(THREAD, NOW + 5);
+
+    expect(await listedTokens()).toEqual(ok([SECOND]));
+    await shares.insert(share({ token: THIRD, createdAt: NOW + 6 }));
+    expect(await listedTokens()).toEqual(ok([THIRD, SECOND]));
+  });
+
+  it('does not list the share of a deleted thread', async () => {
+    await shares.insert(share());
+    await shares.insert(share({ token: SECOND, threadID: OTHER_THREAD }));
+    await env.DB.prepare('UPDATE threads SET deleted_at = ?2 WHERE id = ?1')
+      .bind(THREAD, NOW + 1)
+      .run();
+
+    expect(await listedTokens()).toEqual(ok([SECOND]));
+  });
+
+  it('does not list the share of a thread on a deleted board, even while the thread row is not deleted', async () => {
+    await seedBoard(OTHER_SLUG);
+    await seedThread(THIRD_THREAD, { board: OTHER_SLUG });
+    await shares.insert(share());
+    await shares.insert(share({ token: THIRD, threadID: THIRD_THREAD }));
+    await env.DB.prepare('UPDATE boards SET deleted_at = ?2 WHERE slug = ?1')
+      .bind(SLUG, NOW + 1)
+      .run();
+
+    expect(await listedTokens()).toEqual(ok([THIRD]));
   });
 
   it('owns an attachment of a live post of the thread only', async () => {

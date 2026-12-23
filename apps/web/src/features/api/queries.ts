@@ -2,8 +2,9 @@ import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
 import type { BoardSlug, PageCursor, PostNo, ThreadID, ThreadSort } from '@bot-2ch/domain/model';
 import { infiniteQueryOptions, isServer, queryOptions } from '@tanstack/react-query';
 import { threadListKey } from '../board/cache';
+import { type SharesAnswer, sharesKey } from '../share/cache';
 import { type ThreadPostsData, threadPostsKey } from '../thread/cache';
-import { type ApiClient, ApiError, type PostsWindow, getBoard, getPost, getThreadShare, getViewer, listThreads, readPosts, search } from './client';
+import { type ApiClient, ApiError, type PostsWindow, getBoard, getPost, getShares, getThreadShare, getViewer, listThreads, readPosts, search } from './client';
 
 const MAX_RETRIES = 3;
 
@@ -49,6 +50,18 @@ export const threadPostsQueryOptions = (client: ApiClient, threadID: ThreadID) =
 /** Read fresh on every mount and never retried: a 503 (no share host) or 404 is final, and the control just stays hidden. */
 export const threadShareQueryOptions = (client: ApiClient, threadID: ThreadID) =>
   queryOptions({ queryKey: ['thread', threadID, 'share'] as const, queryFn: async () => getThreadShare(client, threadID), staleTime: 0, retry: false });
+
+const readShares = async (client: ApiClient): Promise<SharesAnswer> => {
+  try {
+    return { kind: 'listed', ...(await getShares(client)) };
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'SHARE_UNAVAILABLE') return { kind: 'unavailable' };
+    throw error;
+  }
+};
+
+/** Read fresh on every mount: any reader can publish or revoke. No share host is an answer, not a failure to retry. */
+export const sharesQueryOptions = (client: ApiClient) => queryOptions({ queryKey: sharesKey, queryFn: async () => readShares(client), staleTime: 0 });
 
 /** The key of one post's query; the realtime stream writes a re-read (deleted) post there too. */
 export const postQueryKey = (threadID: ThreadID, no: PostNo) => ['thread', threadID, 'post', no] as const;

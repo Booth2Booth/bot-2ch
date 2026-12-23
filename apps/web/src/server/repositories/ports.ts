@@ -195,11 +195,11 @@ export interface ModerationRepository {
   isBanned(principal: Principal): Storage<boolean>;
   ban(principal: Principal, reason: string, by: Principal, now: EpochMillis): Storage<void>;
   /** Soft-deletes a visible post and marks its attachments deleted (object requested) in one batch; `false` when it was already deleted. */
-  deletePost(threadID: ThreadID, no: PostNo, reason: string, now: EpochMillis): Storage<boolean>;
+  deletePost(threadID: ThreadID, no: PostNo, reason: string, by: Principal, now: EpochMillis): Storage<boolean>;
   /** Soft-deletes a live thread; `false` when it was already deleted. */
-  deleteThread(threadID: ThreadID, reason: string, now: EpochMillis): Storage<boolean>;
+  deleteThread(threadID: ThreadID, reason: string, by: Principal, now: EpochMillis): Storage<boolean>;
   /** Soft-deletes a live board and its live threads in one batch; the ids of the threads it deleted. */
-  deleteBoard(board: BoardSlug, reason: string, now: EpochMillis): Storage<readonly ThreadID[]>;
+  deleteBoard(board: BoardSlug, reason: string, by: Principal, now: EpochMillis): Storage<readonly ThreadID[]>;
   markPurged(threadID: ThreadID, now: EpochMillis): Storage<void>;
   /** Deleted threads whose attachments are not purged yet. */
   listUnpurged(limit: number): Storage<readonly ThreadRecord[]>;
@@ -503,6 +503,9 @@ export interface PushNotificationRepository {
 
 export type NewShare = { readonly token: ShareToken; readonly threadID: ThreadID; readonly createdByPrincipal: Principal; readonly createdAt: EpochMillis };
 
+/** A live share with its thread. Who published it is an email address and stays in the table. */
+export type ListedShare = { readonly token: ShareToken; readonly threadID: ThreadID; readonly board: BoardSlug; readonly title: string; readonly publishedAt: EpochMillis };
+
 export interface ShareRepository {
   /** The thread's unrevoked token, whatever the thread's own state. */
   liveOf(threadID: ThreadID): Storage<ShareToken | null>;
@@ -512,6 +515,8 @@ export interface ShareRepository {
   revoke(threadID: ThreadID, now: EpochMillis): Storage<void>;
   /** The thread of an unrevoked token whose thread and board are both live. */
   resolve(token: ShareToken): Storage<ThreadID | null>;
+  /** The shares whose token `resolve` answers, the newest publication first (then by thread id, descending). */
+  list(limit: number): Storage<readonly ListedShare[]>;
   /** Whether the attachment belongs to a live post of the thread. */
   ownsAttachment(threadID: ThreadID, attachmentID: AttachmentID): Storage<boolean>;
 }
