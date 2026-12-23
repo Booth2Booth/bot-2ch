@@ -6,7 +6,7 @@ import { page as browser, userEvent } from 'vitest/browser';
 import { ringsOf } from '../../../components/site-layout/controls.fixture';
 import { THREAD_ID, visiblePost } from '../../../server/domain.fixture';
 import { type ThreadPostsData, appendPosts, threadPostsKey } from '../cache';
-import { LAST, leavePhone, openThreadPage } from '../thread-view/controls.fixture';
+import { LAST, type ThreadPageOptions, leavePhone, openThreadPage } from '../thread-view/controls.fixture';
 import { WAIT_MS } from './opening';
 
 // The digest's row in the thread page (Panda stylesheet, Chromium and WebKit): its lines, the height it reserves, and
@@ -76,9 +76,11 @@ const arrive = (queryClient: QueryClient, no: number): void => {
   });
 };
 
-const show = async (digest: ThreadDigest, width = 1280, digestHeld?: Promise<void>) => {
+const refusal = (status: number): Response => Response.json({ error: status === 404 ? 'THREAD_DIGEST_NOT_FOUND' : 'STORAGE_UNAVAILABLE' }, { status });
+
+const show = async (digest: ThreadDigest, width = 1280, digestHeld?: Promise<void>, digestAnswer?: ThreadPageOptions['digestAnswer']) => {
   await browser.viewport(width, 667);
-  const page = await openThreadPage({ digest, digestHeld });
+  const page = await openThreadPage({ digest, digestHeld, digestAnswer });
   await expect.element(trigger()).toBeVisible();
   await expect.element(browser.getByRole('button', { name: 'スレの操作', exact: true })).toBeVisible();
   await twoFrames();
@@ -225,6 +227,68 @@ describe('opening the row', () => {
     await vi.advanceTimersByTimeAsync(WAIT_MS);
     await twoFrames();
     expect([firstPost().top, triggerRect().top, window.scrollY]).toEqual([opened, row.top, 0]);
+  });
+
+  it.each([
+    ['is gone', 404, 'この要約は削除されました。'],
+    ['cannot be read', 503, '要約を読み込めませんでした。'],
+  ])('opens no taller than its message when the text %s', async (_name, status, message) => {
+    await show(DIGEST, 375, undefined, async () => refusal(status));
+    await press();
+    await expect.element(browser.getByText(message)).toBeVisible();
+
+    const said = document.querySelector('[role="group"] [role="alert"]') ?? document.body;
+    expect(textBox().height - rectOf(said).height).toBeLessThanOrEqual(24);
+  });
+
+  it.each([404, 503])('keeps the reserved height when the text turns out not to come after the panel opened (%i)', async (status) => {
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await show(DIGEST, 375, undefined, async () => {
+      await held;
+      return refusal(status);
+    });
+    await press();
+    await openedOnSkeleton();
+    const before = firstPost().top;
+
+    answer();
+    await expect.element(browser.getByRole('alert')).toBeVisible();
+    await twoFrames();
+
+    expect(firstPost().top).toBe(before);
+  });
+
+  it('reserves the height for a text read again, and leaves the row where it is', async () => {
+    const short = { ...DIGEST, deletedNos: [], body: '決まったこと 0 >>1' };
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let read = async (): Promise<Response> => refusal(503);
+    await show(short, 375, undefined, async () => read());
+    const { top } = triggerRect();
+    await press();
+    const retry = browser.getByRole('button', { name: 'もう一度読む' });
+    await expect.element(retry).toBeVisible();
+
+    read = async () => {
+      await held;
+      return Response.json({ digest: short });
+    };
+    retry.element().focus({ preventScroll: true });
+    await userEvent.keyboard('{Enter}');
+    await openedOnSkeleton();
+    expect(textBox().height).toBeGreaterThanOrEqual(192);
+    expect([triggerRect().top, window.scrollY]).toEqual([top, 0]);
+    const reserved = firstPost().top;
+
+    answer();
+    await expect.element(browser.getByText('決まったこと 0')).toBeVisible();
+    await twoFrames();
+    expect([firstPost().top, triggerRect().top, window.scrollY]).toEqual([reserved, top, 0]);
   });
 
   it('goes on to the first post after the digest', async () => {

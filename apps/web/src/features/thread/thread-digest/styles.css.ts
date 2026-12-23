@@ -116,10 +116,10 @@ export const panel = css({
   paddingBlockEnd: '2',
 });
 
-/** Reserved while the text is read, and kept when it is shorter or fails. */
+/** Reserved while the text is read, and kept when it is shorter or fails; what is known at opening takes its own height. */
 export const text = css({
-  minHeight: '[12rem]',
   minWidth: '[0]',
+  '&[data-reserved]': { minHeight: '[12rem]' },
 });
 
 export const deleted = css({

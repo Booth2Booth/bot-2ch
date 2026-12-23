@@ -95,14 +95,20 @@ const ReadOn = ({ no, hasNewer }: { readonly no: number; readonly hasNewer: bool
   );
 };
 
-const PanelText = ({ view, onGrow }: { readonly view: DigestView; readonly onGrow: () => void }) => {
+type PanelTextProps = { readonly view: DigestView; readonly onRetry: () => void; readonly onGrow: () => void };
+
+const PanelText = ({ view, onRetry, onGrow }: PanelTextProps) => {
   const { reset } = useQueryErrorResetBoundary();
+  const handleReset = useCallback(() => {
+    reset();
+    onRetry();
+  }, [reset, onRetry]);
   switch (view.kind) {
     case 'removed':
       return <RemovedText />;
     case 'text':
       return (
-        <ErrorBoundary FallbackComponent={TextError} onReset={reset}>
+        <ErrorBoundary FallbackComponent={TextError} onReset={handleReset}>
           <Suspense fallback={<TextSkeleton />}>
             <DigestText status={view.status} onGrow={onGrow} />
           </Suspense>
@@ -115,15 +121,29 @@ const PanelText = ({ view, onGrow }: { readonly view: DigestView; readonly onGro
   }
 };
 
-type PanelProps = { readonly view: DigestView; readonly coversTo: number; readonly newer: number; readonly onGrow: () => void };
+type PanelProps = {
+  readonly view: DigestView;
+  /** The text, its removal or a failure is known, so the panel opens at the height of that. */
+  readonly isSettled: boolean;
+  readonly coversTo: number;
+  readonly newer: number;
+  readonly onGrow: () => void;
+};
 
 /** Mounted on opening and gone on closing (react-aria keeps a folded panel in the DOM): what it shows is settled for that time. */
-const DigestPanel = ({ view, coversTo, newer, onGrow }: PanelProps) => {
+const DigestPanel = ({ view, isSettled, coversTo, newer, onGrow }: PanelProps) => {
   const [opened] = useState(view);
+  // Once the panel has stood on the skeleton it keeps that height, so that nothing moves up under the reader.
+  const [isReserved, setIsReserved] = useState(!isSettled);
+  const handleRetry = useCallback(() => setIsReserved(true), []);
+  useLayoutEffect(() => {
+    // USEEFFECT_JUSTIFICATION: a retry has just reserved height above the posts; the view's place is an imperative measurement of the DOM
+    if (isReserved) onGrow();
+  }, [isReserved, onGrow]);
   return (
     <div className={styles.panel}>
-      <div className={styles.text}>
-        <PanelText view={opened} onGrow={onGrow} />
+      <div className={styles.text} data-reserved={isReserved || undefined}>
+        <PanelText view={opened} onRetry={handleRetry} onGrow={onGrow} />
       </div>
       <ReadOn no={coversTo + 1} hasNewer={newer > 0} />
     </div>
@@ -202,12 +222,16 @@ const useDigestRead = ({ threadID, version }: DigestStatus) => {
     const state = queryClient.getQueryState(options.queryKey);
     return state?.data !== undefined || isDigestGone(state?.error);
   }, [queryClient, options]);
+  const isSettled = useCallback(() => {
+    const status = queryClient.getQueryState(options.queryKey)?.status;
+    return status === 'success' || status === 'error';
+  }, [queryClient, options]);
   const read = useCallback(async () => queryClient.prefetchQuery(options), [queryClient, options]);
   const readAhead = useCallback(() => {
     // A read that failed waits for a press: the pointer moves many times.
     if (queryClient.getQueryState(options.queryKey) === undefined) void read();
   }, [queryClient, options, read]);
-  return { isAnswered, read, readAhead };
+  return { isAnswered, isSettled, read, readAhead };
 };
 
 type RowProps = {
@@ -223,7 +247,7 @@ const DigestRow = ({ digest, latest, now, end, onGrow }: RowProps) => {
   const section = useRef<HTMLElement>(null);
   const [state, send] = useReducer(transition, initialOpening);
   const view = viewOf(digest, latest);
-  const { isAnswered, read, readAhead } = useDigestRead(digest);
+  const { isAnswered, isSettled, read, readAhead } = useDigestRead(digest);
   const newer = newerPosts(digest, end);
   // Growth below a row in view is the reader's own; with the row above the viewport the view still holds the posts.
   const handleGrow = useCallback(() => {
@@ -259,7 +283,7 @@ const DigestRow = ({ digest, latest, now, end, onGrow }: RowProps) => {
           </h2>
           <Busy isBusy={state.kind === 'waiting'} />
         </div>
-        <DisclosurePanel>{isExpanded ? <DigestPanel view={view} coversTo={digest.coversTo} newer={newer} onGrow={handleGrow} /> : null}</DisclosurePanel>
+        <DisclosurePanel>{isExpanded ? <DigestPanel view={view} isSettled={isRemoved || isSettled()} coversTo={digest.coversTo} newer={newer} onGrow={handleGrow} /> : null}</DisclosurePanel>
       </Disclosure>
     </section>
   );

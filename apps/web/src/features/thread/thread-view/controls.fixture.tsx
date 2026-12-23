@@ -70,16 +70,19 @@ export type ThreadPageOptions = {
   /** What the loader read; its text answers once `digestHeld` resolves. */
   readonly digest?: ThreadDigest;
   readonly digestHeld?: Promise<void>;
+  /** Answers each read of the digest's text in place of the two above. */
+  readonly digestAnswer?: () => Promise<Response>;
 };
 
 const fetchOf =
-  ({ title = thread.title, isAdmin = true, isPublished = true, hasShareHost = true, held = Promise.resolve(), digest, digestHeld }: ThreadPageOptions) =>
+  ({ title = thread.title, isAdmin = true, isPublished = true, hasShareHost = true, held = Promise.resolve(), digest, digestHeld, digestAnswer }: ThreadPageOptions) =>
   async (input: RequestInfo | URL): Promise<Response> => {
     const path = input instanceof Request ? input.url : input.toString();
     const isStatus = path.endsWith('/api/viewer') || path.endsWith('/share');
     if (isStatus) await held;
     if (path.endsWith('/api/viewer')) return json({ admin: isAdmin });
     if (path.includes('/digest/')) {
+      if (digestAnswer !== undefined) return digestAnswer();
       await digestHeld;
       return json({ digest });
     }
@@ -92,7 +95,7 @@ export const button = (name: string) => browser.getByRole('button', { name, exac
 export const openThreadPage = async (options: ThreadPageOptions = {}) => {
   const { isAdmin = true, isPublished = true, hasShareHost = true, isLoaded = true } = options;
   const client = createApiClient(fetchOf(options));
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
   const pages = cached.pages.map((page) => ({ ...page, thread: { ...current, title: options.title ?? thread.title } }));
   queryClient.setQueryData(threadPostsKey(THREAD_ID), { ...cached, pages });
   if (isLoaded) queryClient.setQueryData(viewerQueryOptions(client).queryKey, { admin: isAdmin });
