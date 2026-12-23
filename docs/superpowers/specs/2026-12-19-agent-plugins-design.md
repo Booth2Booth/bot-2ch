@@ -142,22 +142,23 @@ plugins/
 
 `url` が無ければ何もしない（exit 0）。既定値: board `agent-memory`、summarizer `none`（= A。`claude` 以外の値はすべて `none`）、`name` はエージェント名。
 
-**記録するプロジェクトは opt-in。** 次のどちらかに当たるプロジェクトだけで、追記・flush・recall を行う。
+**記録するプロジェクトは opt-in。** 次のどちらかに当たり、利用者がその root を承認している（下の「承認」）プロジェクトだけで、追記・flush・recall を行う。
 
 - 設定 `include`（プロジェクト名 `host/owner/repo` の glob の配列。`*` は `/` をまたがない 1 階層、`**` はまたぐ。環境変数では `BOT2CH_MEMORY_INCLUDE` をカンマ区切り）に当たる
-- git の root に `.bot2ch-memory` ファイルがあり（中身は空でよい）、**git が追跡していない**。加えて、利用者がその root を承認している（下の「承認」）。コミットされた目印はリポジトリの中身であって利用者の opt-in ではないので数えない（clone しただけで記録が始まらないように）。`git --icase-pathspecs ls-files --error-unmatch -- .bot2ch-memory` が exit 1 のときだけ「追跡していない」とみなし、git の失敗は opt-in にしない。大小の違う名前（`.Bot2ch-Memory`）が追跡されていれば数えず、目印は root の一覧にちょうど `.bot2ch-memory` の名前で在るものだけを数える（macOS・Windows の大小を区別しないディスクでは、コミットされた `.Bot2ch-Memory` も `.bot2ch-memory` で開けてしまうため）。継いだ `GIT_*_PATHSPECS` は git に渡さない（`GIT_LITERAL_PATHSPECS` が届いても `--icase-pathspecs` と合わずに exit 128 になり、opt-in にはならない）。git の外（`rev-parse` が失敗する。展開しただけのアーカイブや、持ち主が違って git が読まないリポジトリ）では目印を数えない。そこでは `include` だけが opt-in になる（キーは root のディレクトリ名）
+- git の root に `.bot2ch-memory` ファイルがあり（中身は空でよい）、**git が追跡していない**。コミットされた目印はリポジトリの中身であって利用者の opt-in ではないので数えない（clone しただけで記録が始まらないように）。`git --icase-pathspecs ls-files --error-unmatch -- .bot2ch-memory` が exit 1 のときだけ「追跡していない」とみなし、git の失敗は opt-in にしない。大小の違う名前（`.Bot2ch-Memory`）が追跡されていれば数えず、目印は root の一覧にちょうど `.bot2ch-memory` の名前で在るものだけを数える（macOS・Windows の大小を区別しないディスクでは、コミットされた `.Bot2ch-Memory` も `.bot2ch-memory` で開けてしまうため）。継いだ `GIT_*_PATHSPECS` は git に渡さない（`GIT_LITERAL_PATHSPECS` が届いても `--icase-pathspecs` と合わずに exit 128 になり、opt-in にはならない）。git の外（`rev-parse` が失敗する。展開しただけのアーカイブや、持ち主が違って git が読まないリポジトリ）では目印を数えない。そこでは `include` だけが opt-in になる（キーは root のディレクトリ名。Codex だけ。Claude Code の mod は git の外では何もしない）
 
-**承認。** 目印はプロジェクトの中にあるので、それだけでは利用者の意思とみなさない。承認は data dir の `approvals.json`（`{v:1, projects:[{root, key}]}`）に置き、symlink を解いた root とプロジェクト名の両方が一致し、作業フォルダが実際にその root の中にあるときだけ効く。
+**承認。** 目印はプロジェクトの中にあり、`include` と照合するプロジェクト名もリポジトリの `origin` から作るので、どちらもそれだけでは利用者の意思とみなさない。承認は data dir の `approvals.json`（`{v:1, projects:[{root, key}]}`）に置き、symlink を解いた root とプロジェクト名の両方が一致し、作業フォルダが実際にその root の中にあるときだけ効く。
 
-- 承認するのは `scripts/approve.ts` だけ。プロジェクトのフォルダで人が端末から実行し、root とキーを見て `y` と答える。キーは、通知のコマンドが `--key` で渡す「そのセッションが確かめたキー」を使う（必須）。Claude Code の `$.vcs.detect()` は設定のままの remote（push の URL が先、`insteadOf` は使わない）、git は解決した fetch の URL を答えるので、読み直すと合わないことがあるため。git の読みと違えば両方を見せ、見せたとおりのものだけを保存し、そのまま表示できない root とキーは断る。端末が無ければ断る。hook は承認を書かない。端末の確認は人に気付かせるためのもので、利用者の権限でシェルを動かせるエージェントを止める境界ではない
+- 承認するのは `scripts/approve.ts` だけ。プロジェクトのフォルダで人が端末から実行し、root とキーを見て `y` と答える。キーは、通知のコマンドが `--key` で渡す「そのセッションが確かめたキー」を使う（必須）。Claude Code の `$.vcs.detect()` は設定のままの remote（push の URL が先、`insteadOf` は使わない）、git は解決した fetch の URL を答えるので、読み直すと合わないことがあるため。git の読みと違えば両方を見せ、見せたとおりのものだけを保存し、そのまま表示できない root とキーは断る。自分で置いた目印が無いフォルダでは、`include` に当たるか、あとで目印を置くと記録すると見せたうえで承認する（端末からは plugin の設定が読めず、`include` に当たるかを確かめられないため。承認だけでは opt-in にならない）。git の外（Codex だけ）では、フォルダの実際のパスとディレクトリ名で承認する。端末が無ければ断る。hook は承認を書かない。端末の確認は人に気付かせるためのもので、利用者の権限でシェルを動かせるエージェントを止める境界ではない
 - `approvals.json` がまだ無いときだけ、以前の版の `projects.json` から目印のあった root を 1 度引き継ぐ。書くのは「無いときだけ作る」作成（`createWith`）で、同時に始まった hook は先に作られたほうを読む。今の cache は `project-cache.json` で、承認には使わない
+- `include` で記録していたプロジェクトは引き継がない。`projects.json` には開いただけのフォルダも入り、どれを記録したかが分からないため。0.5.5 への更新のあと 1 度だけ承認を求める。0.5.4 の `approvals.json` はそのまま使う
 - `approvals.json` が壊れているか読めないときは承認なしとし、引き継ぎ直さない（取り消した承認が戻らないように）。順序と不変条件は `specs/memory-approval.qnt`
-- 目印があって承認が無い状態は `unapproved` として `notRecorded` と分ける。SessionStart で利用者に宛てて承認のコマンドを 1 行で知らせ、`last-flush.json` には `not-approved` と書く
+- 目印があるか `include` に当たっていて、承認が無い状態は `unapproved` として `notRecorded` と分ける。SessionStart で利用者に宛てて承認のコマンドを 1 行で知らせ、`last-flush.json` には `not-approved` と書く
 - 通知に出すキーは `[A-Za-z0-9._/~-]` だけを見せ、ほかは `?` にする（origin はリポジトリが決めるので）。コマンドの中のキーは percent-encoding にし、パスは shell が読み替えない引用にする
 - 同時に 2 つ承認すると、後に書いたほうだけが残ることがある（読んでから rename するため）。残らなかったほうは未承認のままで、次のセッションがもう一度知らせる
 - Claude Code と Codex は data dir が違うので、承認も別々
 
-当たらないプロジェクトでは、SessionStart で「このプロジェクトは記録していない。有効にするには `.bot2ch-memory` を置いて git に追跡させない、または `include` に入れる」と 1 行だけ出し、他の hook はすぐ exit 0。
+当たらないプロジェクトでは、SessionStart で「このプロジェクトは記録していない。有効にするには `.bot2ch-memory` を置いて git に追跡させないか `include` に入れ、次のセッションに出るコマンドで承認する」と 1 行だけ出し、他の hook はすぐ exit 0。
 
 ### 8.2 識別
 
@@ -265,7 +266,7 @@ Stop が async で重なること、post の失敗、THREAD_FULL があるので
 実装とレビューで決めたこと。理由の詳細は commit message にある。
 
 - **プロジェクト名は `host/full/path`**（最初は `owner/repo`）。別ホストの同名リポジトリが同じスレに混ざること、`include` が別ホストに当たることを防ぐ。スレ名も `memory: <host/owner/repo>` になる
-- **opt-in の目印は git が追跡していないものだけ**。コミットされた `.bot2ch-memory` は数えない（clone しただけで記録が始まると §2 の反目標に当たる）。チームで共有したいときは各自の `include` を使う。git の外（`rev-parse` が失敗する）でも目印は数えない: 追跡されているかを確かめられず、展開したアーカイブに入った目印や持ち主の違うリポジトリの目印で記録が始まるため
+- **opt-in の目印は git が追跡していないものだけ**。コミットされた `.bot2ch-memory` は数えない（clone しただけで記録が始まると §2 の反目標に当たる）。チームで共有したいときは各自の `include` を使う（承認も各自でする）。git の外（`rev-parse` が失敗する）でも目印は数えない: 追跡されているかを確かめられず、展開したアーカイブに入った目印や持ち主の違うリポジトリの目印で記録が始まるため
 - **codex の要約は外した**（summarizer は `none | claude`）。read-only の sandbox でも絶対パスは読めるため。claude の要約はツールも MCP サーバーも無しで動かし、資格情報の環境変数を渡さない
 - **deploy の preflight は何も実行しない**。`cf` のログイン確認と `autoInstall` をやめた。checkout の中のバイナリを SessionStart で動かすと、clone したリポジトリを開いただけでそのコードが走るため。ログイン状態は setup skill が対話で確かめ、install はコマンドを示すだけにした
 - **spool の名前と claim の順を決めた**（§8.4）: `session-` / `flushing-` / `pending-` の 3 段階をプロジェクトの hash で分け、自分の session → pending → 落ちた flushing → 止まった session の順で取る。失敗した batch は同じ id で park し、再送が同じ `idempotency_key` になるようにした

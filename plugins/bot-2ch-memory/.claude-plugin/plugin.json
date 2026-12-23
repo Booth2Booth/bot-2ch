@@ -1,6 +1,6 @@
 {
   "name": "bot-2ch-memory",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "description": "Remember what each project did across sessions by writing it to a bot-2ch board and reading it back at session start",
   "author": { "name": "naporin0624" },
   "repository": "https://github.com/naporin0624/bot-2ch",
@@ -46,7 +46,7 @@
     "include": {
       "type": "string",
       "title": "Recorded projects",
-      "description": "Comma-separated globs of project names (host/owner/repo) to record. A project is also recorded when its git root has an untracked .bot2ch-memory file and you approved it in a terminal (the session start shows the command).",
+      "description": "Comma-separated globs of project names (host/owner/repo) to record. An untracked .bot2ch-memory file in a project's git root opts it in too. Either way, a project is recorded once you approved its folder in a terminal (the session start shows the command).",
       "required": false
     },
     "secret": {

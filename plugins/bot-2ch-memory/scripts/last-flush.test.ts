@@ -58,9 +58,9 @@ describe('flushOutcomeOf', () => {
       { outcome: 'not-recorded', reason: 'the project is not opted in', key: 'example.com/o/r' },
     ],
     [
-      'a project with a marker the person has not approved',
+      'an opted-in project the person has not approved',
       { kind: 'gateClosed', gate: { kind: 'unapproved', key: 'example.com/o/r', dataDir: '/data' } },
-      { outcome: 'not-approved', reason: 'the project has a marker, but nobody approved it (approve.ts)', key: 'example.com/o/r' },
+      { outcome: 'not-approved', reason: 'the project is opted in, but nobody approved it (approve.ts)', key: 'example.com/o/r' },
     ],
     [
       'a git that failed',
