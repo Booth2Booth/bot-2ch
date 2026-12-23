@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
+import { type ShareControlState, shareControlFrom } from './machine';
 import { createShareControl, failureOf } from './run';
 import type { ShareControlDeps } from './run';
 
@@ -9,7 +10,7 @@ const flush = async () => {
   for (let i = 0; i < 5; i += 1) await Promise.resolve();
 };
 
-const setup = (overrides: Partial<ShareControlDeps> = {}) => {
+const setup = (overrides: Partial<ShareControlDeps> = {}, initial?: ShareControlState) => {
   let calls: readonly string[] = [];
   const log = (entry: string) => {
     calls = [...calls, entry];
@@ -30,7 +31,7 @@ const setup = (overrides: Partial<ShareControlDeps> = {}) => {
     report: vi.fn<ShareControlDeps['report']>(),
     ...overrides,
   };
-  return { driver: createShareControl(deps), deps, calls: () => calls };
+  return { driver: createShareControl(deps, initial), deps, calls: () => calls };
 };
 
 describe('failureOf', () => {
@@ -268,5 +269,67 @@ describe('createShareControl', () => {
     driver.dispatch({ kind: 'pressed', button: 'confirm' });
     await flush();
     expect([driver.getState(), log.mock.calls]).toEqual([{ kind: 'private' }, [[`revoke ${url}`], ['load']]]);
+  });
+});
+
+describe('createShareControl from a cached status', () => {
+  it.each<[string, string | null, { readonly url: string } | null, ShareControlState]>([
+    ['published since', null, { url }, { kind: 'public', url, copy: 'settled' }],
+    ['revoked since', url, null, { kind: 'private' }],
+  ])('reads it once more on mount and shows what it is now: %s', async (_name, cached, now, expected) => {
+    const load = vi.fn<ShareControlDeps['load']>(async () => now);
+    const { driver } = setup({ load }, shareControlFrom(cached));
+    expect(load).not.toHaveBeenCalled();
+
+    driver.dispatch({ kind: 'mounted' });
+    driver.dispatch({ kind: 'mounted' });
+    await flush();
+
+    expect(driver.getState()).toEqual(expected);
+    expect(load).toHaveBeenCalledOnce();
+  });
+
+  it('hides when the thread has no share host any more, without a warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    warn.mockClear();
+    const { driver } = setup({ load: async () => Promise.reject(new ApiError(503, 'SHARE_UNAVAILABLE')) }, shareControlFrom(url));
+
+    driver.dispatch({ kind: 'mounted' });
+    await flush();
+
+    expect(driver.getState()).toEqual({ kind: 'unavailable' });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('keeps the cached status and warns when the read fails on the way', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    warn.mockClear();
+    const error = new TypeError('Failed to fetch');
+    const { driver } = setup({ load: async () => Promise.reject(error) }, shareControlFrom(url));
+
+    driver.dispatch({ kind: 'mounted' });
+    await flush();
+
+    expect(driver.getState()).toEqual({ kind: 'checking', url, request: 'lost' });
+    expect(warn).toHaveBeenCalledExactlyOnceWith('[share-control] check', error);
+  });
+
+  it('does not take a late check for the read after a revoke: the ended link stays gone', async () => {
+    let answerCheck: (share: { readonly url: string }) => void = () => undefined;
+    const held = new Promise<{ readonly url: string }>((resolve) => (answerCheck = resolve));
+    const load = vi
+      .fn<ShareControlDeps['load']>()
+      .mockReturnValueOnce(held)
+      .mockReturnValueOnce(new Promise(() => undefined));
+    const { driver } = setup({ load }, shareControlFrom(url));
+    driver.dispatch({ kind: 'mounted' });
+
+    driver.dispatch({ kind: 'pressed', button: 'revoke' });
+    driver.dispatch({ kind: 'pressed', button: 'confirm' });
+    await flush();
+    answerCheck({ url });
+    await flush();
+
+    expect(driver.getState()).toEqual({ kind: 'refreshing', request: 'sent' });
   });
 });

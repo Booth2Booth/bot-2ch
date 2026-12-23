@@ -202,10 +202,17 @@ const PanelBell = ({ state, onPress, bell }: BellProps) => (
   </DialogTrigger>
 );
 
+/** The bell's place before the browser has answered, and where it has no Web Push: the header's other icons stay put. */
+const BellSlot = ({ state }: { readonly state: PushState }) => (
+  <span className={styles.slot} aria-hidden="true">
+    {state.kind === 'unsupported' ? null : <BellIcon look="off" />}
+  </span>
+);
+
 const View = ({ state, onPress }: { readonly state: PushState; readonly onPress: () => void }) => {
   const mode = bellMode(state);
   const bell = useFocusAcrossModes(mode);
-  if (mode === 'hidden') return null;
+  if (mode === 'hidden') return <BellSlot state={state} />;
   // The status sits beside the bell, outside the popover: a failure found on mount is said without opening it.
   return (
     <>
@@ -220,7 +227,7 @@ export const NotifyToggle = ({ makeDeps }: { readonly makeDeps: () => PushDeps }
   const [driver] = useState(() => createPushDriver(makeDeps));
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
   useEffect(() => {
-    // USEEFFECT_JUSTIFICATION: the browser's push state exists only after hydration; the server render stays empty
+    // USEEFFECT_JUSTIFICATION: the browser's push state exists only after hydration; the server render draws the bell's place
     driver.dispatch({ kind: 'mounted' });
   }, [driver]);
   const [press] = useState(() => () => driver.dispatch({ kind: 'pressed' }));

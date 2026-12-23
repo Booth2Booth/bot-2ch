@@ -1,6 +1,6 @@
 import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import '../../styles.css';
@@ -142,5 +142,41 @@ describe('the header layer', () => {
     await renderHeader(null);
 
     expect(getComputedStyle(headerBox()).zIndex).toBe('10');
+  });
+});
+
+describe('the place of the bell', () => {
+  const hotLeft = (): number => page.getByRole('link', { name: 'Hot', exact: true }).element().getBoundingClientRect().left;
+  const slot = (): Element | null => document.querySelector('nav > :last-child');
+
+  it('is taken while the browser is still being asked, so nothing in the header moves when the bell comes', async () => {
+    let answer: (current: BrowserSubscription | null) => void = () => undefined;
+    const current = async () =>
+      new Promise<BrowserSubscription | null>((resolve) => {
+        answer = resolve;
+      });
+    await renderHeader(<NotifyToggle makeDeps={() => deps({ current })} />);
+    const before = hotLeft();
+    expect(slot()?.querySelector('svg')).not.toBeNull();
+    // Not a control yet: nothing to press, focus or read out.
+    expect(page.getByRole('button').elements()).toHaveLength(0);
+
+    answer(subscription);
+
+    await expect.element(page.getByRole('button', { name: '通知を受け取る' })).toHaveAttribute('aria-pressed', 'true');
+    expect(hotLeft()).toBe(before);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('stays, empty, where the browser has no Web Push', async () => {
+    const support = vi.fn<PushDeps['support']>(() => 'unsupported');
+    await renderHeader(<NotifyToggle makeDeps={() => deps({ support })} />);
+    const before = hotLeft();
+
+    await expect.poll(() => slot()?.querySelector('svg') ?? null).toBeNull();
+
+    expect(support).toHaveBeenCalled();
+    expect(hotLeft()).toBe(before);
+    expect(slot()?.getBoundingClientRect().width).toBe(44);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type ShareControlEvent, type ShareControlState, fx, initialShareControl, transition } from './machine';
+import { type ShareControlEvent, type ShareControlState, fx, initialShareControl, transition, shareControlFrom } from './machine';
 
 const url = 'https://share.example/s/token';
 const other = 'https://share.example/s/other';
@@ -23,6 +23,12 @@ const refreshSent: ShareControlState = { kind: 'refreshing', request: 'sent' };
 const publishFailed: ShareControlState = { kind: 'failed', retry: { kind: 'publish' } };
 const revokeFailed: ShareControlState = { kind: 'failed', retry: { kind: 'revoke', url } };
 const unknown: ShareControlState = { kind: 'unknown' };
+const checkingPrivate: ShareControlState = { kind: 'checking', url: null, request: 'requested' };
+const checkingPrivateSent: ShareControlState = { kind: 'checking', url: null, request: 'sent' };
+const checkingPrivateLost: ShareControlState = { kind: 'checking', url: null, request: 'lost' };
+const checkingPublic: ShareControlState = { kind: 'checking', url, request: 'requested' };
+const checkingPublicSent: ShareControlState = { kind: 'checking', url, request: 'sent' };
+const checkingPublicLost: ShareControlState = { kind: 'checking', url, request: 'lost' };
 
 const STATES: readonly (readonly [string, ShareControlState])[] = [
   ['idle', idle],
@@ -44,6 +50,12 @@ const STATES: readonly (readonly [string, ShareControlState])[] = [
   ['failed publish', publishFailed],
   ['failed revoke', revokeFailed],
   ['unknown', unknown],
+  ['checking private requested', checkingPrivate],
+  ['checking private sent', checkingPrivateSent],
+  ['checking private lost', checkingPrivateLost],
+  ['checking public requested', checkingPublic],
+  ['checking public sent', checkingPublicSent],
+  ['checking public lost', checkingPublicLost],
 ];
 
 const EVENTS: readonly (readonly [string, ShareControlEvent])[] = [
@@ -54,6 +66,10 @@ const EVENTS: readonly (readonly [string, ShareControlEvent])[] = [
   ['loaded public', { kind: 'answered', answer: { kind: 'loaded', url: other } }],
   ['loadFailed unavailable', { kind: 'answered', answer: { kind: 'loadFailed', failure: 'unavailable' } }],
   ['loadFailed failed', { kind: 'answered', answer: { kind: 'loadFailed', failure: 'failed' } }],
+  ['checked private', { kind: 'answered', answer: { kind: 'checked', url: null } }],
+  ['checked public', { kind: 'answered', answer: { kind: 'checked', url: other } }],
+  ['checkFailed unavailable', { kind: 'answered', answer: { kind: 'checkFailed', failure: 'unavailable' } }],
+  ['checkFailed failed', { kind: 'answered', answer: { kind: 'checkFailed', failure: 'failed' } }],
   ['published', { kind: 'answered', answer: { kind: 'published', url: other } }],
   ['revoked', { kind: 'answered', answer: { kind: 'revoked' } }],
   ['rejected unavailable', { kind: 'answered', answer: { kind: 'rejected', failure: 'unavailable' } }],
@@ -130,6 +146,42 @@ const MOVES: Readonly<Record<string, ShareControlState>> = {
 
   'failed revoke + confirmed': revoking,
   'failed revoke + cancelled': shared,
+
+  // A cached status keeps its buttons working while it is read again; a press leaves the read behind.
+  'checking private requested + issued': checkingPrivateSent,
+  'checking private requested + publishPressed': publishing,
+  'checking private requested + checked private': unshared,
+  'checking private requested + checked public': { kind: 'public', url: other, copy: 'settled' },
+  'checking private requested + checkFailed unavailable': unavailable,
+  'checking private requested + checkFailed failed': checkingPrivateLost,
+  'checking private sent + publishPressed': publishing,
+  'checking private sent + checked private': unshared,
+  'checking private sent + checked public': { kind: 'public', url: other, copy: 'settled' },
+  'checking private sent + checkFailed unavailable': unavailable,
+  'checking private sent + checkFailed failed': checkingPrivateLost,
+  'checking private lost + focused': checkingPrivate,
+  'checking private lost + publishPressed': publishing,
+  'checking private lost + checked private': unshared,
+  'checking private lost + checked public': { kind: 'public', url: other, copy: 'settled' },
+  'checking private lost + checkFailed unavailable': unavailable,
+  'checking private lost + checkFailed failed': checkingPrivateLost,
+  'checking public requested + issued': checkingPublicSent,
+  'checking public requested + revokePressed': confirming,
+  'checking public requested + checked private': unshared,
+  'checking public requested + checked public': { kind: 'public', url: other, copy: 'settled' },
+  'checking public requested + checkFailed unavailable': unavailable,
+  'checking public requested + checkFailed failed': checkingPublicLost,
+  'checking public sent + revokePressed': confirming,
+  'checking public sent + checked private': unshared,
+  'checking public sent + checked public': { kind: 'public', url: other, copy: 'settled' },
+  'checking public sent + checkFailed unavailable': unavailable,
+  'checking public sent + checkFailed failed': checkingPublicLost,
+  'checking public lost + focused': checkingPublic,
+  'checking public lost + revokePressed': confirming,
+  'checking public lost + checked private': unshared,
+  'checking public lost + checked public': { kind: 'public', url: other, copy: 'settled' },
+  'checking public lost + checkFailed unavailable': unavailable,
+  'checking public lost + checkFailed failed': checkingPublicLost,
 };
 
 const TABLE = STATES.flatMap(([stateName, state]) =>
@@ -182,7 +234,16 @@ describe('fx', () => {
     ['failed publish', publishFailed, []],
     ['failed revoke', revokeFailed, []],
     ['unknown', unknown, []],
+    ['checking requested: read the cached status again', checkingPublic, [{ kind: 'check' }]],
+    ['checking sent', checkingPublicSent, []],
+    ['checking lost: waits for the focus', checkingPublicLost, []],
   ])('%s', (_name, state, expected) => {
     expect(fx(state)).toEqual(expected);
+  });
+});
+
+describe('shareControlFrom', () => {
+  it.each([null, url])('shows the cached status %s and reads it again', (cached) => {
+    expect(shareControlFrom(cached)).toEqual({ kind: 'checking', url: cached, request: 'requested' });
   });
 });

@@ -2,12 +2,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { THREAD_ID } from '../../../server/domain.fixture';
 import { ApiClientProvider } from '../../api/api-context';
 import { type ApiFetch, createApiClient } from '../../api/client';
+import { threadShareQueryOptions } from '../../api/queries';
 import { LinkNoticeProvider } from '../link-notice';
-import { PublishActions, PublishBadge, useShareControl } from './index';
+import { PublicActions, PublishActions, PublishBadge, usePublishedControl, useShareControl } from './index';
 
 const URL_ = 'https://share.example/s/token';
 const SHARE_PATH = `/api/threads/${THREAD_ID}/share`;
@@ -43,17 +45,26 @@ const Harness = () => {
   );
 };
 
-const setup = (fetch: ApiFetch, { strict = false }: { readonly strict?: boolean } = {}) => {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const app = (
-    <QueryClientProvider client={queryClient}>
-      <ApiClientProvider client={createApiClient(fetch)}>
-        <LinkNoticeProvider>
-          <Harness />
-        </LinkNoticeProvider>
-      </ApiClientProvider>
-    </QueryClientProvider>
-  );
+const revoked = async (): Promise<void> => undefined;
+
+/** A row of the published list. */
+const ListedHarness = () => {
+  const { state, dispatch } = usePublishedControl({ threadID: THREAD_ID, url: URL_, onRevoked: revoked });
+  return <PublicActions state={state} dispatch={dispatch} />;
+};
+
+const newQueryClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+const appOf = (fetch: ApiFetch, queryClient: QueryClient, control = <Harness />) => (
+  <QueryClientProvider client={queryClient}>
+    <ApiClientProvider client={createApiClient(fetch)}>
+      <LinkNoticeProvider>{control}</LinkNoticeProvider>
+    </ApiClientProvider>
+  </QueryClientProvider>
+);
+
+const setup = (fetch: ApiFetch, { strict = false, queryClient = newQueryClient() }: { readonly strict?: boolean; readonly queryClient?: QueryClient } = {}) => {
+  const app = appOf(fetch, queryClient);
   render(strict ? <StrictMode>{app}</StrictMode> : app);
 };
 
@@ -290,5 +301,153 @@ describe('ShareControl', () => {
     fireEvent.click(await screen.findByRole('button', { name: '外部に公開' }));
 
     await waitFor(() => expect(screen.queryAllByRole('button')).toEqual([]));
+  });
+});
+
+describe('ShareControl after the route loader read the status', () => {
+  /** The cache as the loader leaves it, with that read already counted out of `fetch`. */
+  const loaded = async (fetch: ReturnType<typeof fakeAPI>) => {
+    const queryClient = newQueryClient();
+    await queryClient.prefetchQuery(threadShareQueryOptions(createApiClient(fetch), THREAD_ID));
+    fetch.mockClear();
+    return queryClient;
+  };
+
+  const statusOf = (queryClient: QueryClient) => queryClient.getQueryData(['thread', THREAD_ID, 'share']);
+
+  it.each([
+    ['private', null, ['外部に公開']],
+    ['public', { url: URL_ }, ['公開URLをコピー', '公開をやめる']],
+  ])('draws the buttons of a %s thread in the server HTML, hydrates them as they are and reads the status once more', async (_name, share, names) => {
+    const fetch = fakeAPI({ get: () => json({ share }) });
+    const queryClient = await loaded(fetch);
+    const consoleError = vi.spyOn(console, 'error');
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    container.innerHTML = renderToString(appOf(fetch, queryClient));
+    const served = [...container.querySelectorAll('button')];
+    expect(served.map((button) => button.getAttribute('aria-label'))).toEqual(names);
+    expect(container.textContent?.includes('公開中')).toBe(share !== null);
+
+    render(appOf(fetch, queryClient), { container, hydrate: true });
+    await act(async () => Promise.resolve());
+
+    expect([...container.querySelectorAll('button')]).toEqual(served);
+    expect(consoleError).not.toHaveBeenCalled();
+    expect(methods(fetch)).toEqual(['GET']);
+    consoleError.mockRestore();
+  });
+
+  it('reads the status itself when the last read failed, even with an older answer in the cache', async () => {
+    let fail = false;
+    const fetch = fakeAPI({ get: () => (fail ? json({ error: 'INTERNAL' }, 500) : json({ share: { url: URL_ } })) });
+    const queryClient = await loaded(fetch);
+    fail = true;
+    await queryClient.prefetchQuery(threadShareQueryOptions(createApiClient(fetch), THREAD_ID));
+    fetch.mockClear();
+
+    expect(renderToString(appOf(fetch, queryClient))).not.toContain('公開中');
+    setup(fetch, { queryClient });
+
+    await waitFor(() => expect(methods(fetch)).toEqual(['GET']));
+  });
+
+  it('keeps what a publish and a revoke answered, so the next visit does not start from the old status', async () => {
+    const fetch = fakeAPI({ get: () => json({ share: null }) });
+    const queryClient = await loaded(fetch);
+    setup(fetch, { queryClient });
+
+    fireEvent.click(screen.getByRole('button', { name: '外部に公開' }));
+    fireEvent.click(await screen.findByRole('button', { name: '公開をやめる' }));
+    expect(statusOf(queryClient)).toEqual({ url: URL_ });
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+
+    await screen.findByRole('button', { name: '外部に公開' });
+    // Null once the read after the revoke has answered.
+    await waitFor(() => expect(statusOf(queryClient)).toBeNull());
+  });
+
+  it('forgets the status on a revoke in the published list: the thread may be private, or have a newer link, so it is read again', async () => {
+    const fetch = fakeAPI({ get: () => json({ share: { url: URL_ } }) });
+    const queryClient = await loaded(fetch);
+    render(appOf(fetch, queryClient, <ListedHarness />));
+
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+
+    await waitFor(() => expect(methods(fetch)).toEqual(['DELETE']));
+    await waitFor(() => expect(statusOf(queryClient)).toBeUndefined());
+  });
+
+  /** A GET that answers when the test says so. */
+  const heldAPI = () => {
+    let answerNow: (response: Response) => void = () => undefined;
+    const held = new Promise<Response>((resolve) => {
+      answerNow = resolve;
+    });
+    const fetch = vi.fn<ApiFetch>(async (_input, init) => (init?.method === 'POST' ? json({ share: { url: URL_ } }) : held));
+    return { fetch, answer: async (response: Response) => act(async () => answerNow(response)) };
+  };
+
+  it.each([
+    ['published', null, { url: URL_ }, ['公開URLをコピー', '公開をやめる']],
+    ['revoked', { url: URL_ }, null, ['外部に公開']],
+  ])('corrects a cached status when the thread was %s elsewhere since, without taking the focus', async (_name, before, now, names) => {
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: before }) }));
+    setup(fakeAPI({ get: () => json({ share: now }) }), { queryClient });
+
+    await waitFor(() => expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(names));
+
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('shows the cached status as it is, ready to press, while it is read again', async () => {
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: null }) }));
+    const { fetch, answer } = heldAPI();
+    setup(fetch, { queryClient });
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+
+    const button = screen.getByRole('button', { name: '外部に公開' });
+    expect(button.getAttribute('data-pending')).toBeNull();
+    expect(button.getAttribute('aria-disabled')).toBeNull();
+    await answer(json({ share: null }));
+
+    expect(screen.getByRole('button', { name: '外部に公開' })).toBe(button);
+  });
+
+  it('keeps the cached status when reading it again fails, and tries once more on focus', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
+    let fail = true;
+    const fetch = fakeAPI({ get: () => (fail ? json({ error: 'INTERNAL' }, 500) : json({ share: null })) });
+    setup(fetch, { queryClient });
+    await waitFor(() => expect(warn).toHaveBeenCalledOnce());
+    expect(screen.getByText('公開中')).toBeTruthy();
+
+    fail = false;
+    fireEvent.focus(window);
+
+    expect(await screen.findByRole('button', { name: '外部に公開' })).toBeTruthy();
+    expect(methods(fetch)).toEqual(['GET', 'GET']);
+    warn.mockRestore();
+  });
+
+  it('drops its own read of the status that was still out when the publish answered: that answer is older', async () => {
+    const warn = vi.spyOn(console, 'warn');
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: null }) }));
+    const { fetch, answer } = heldAPI();
+    setup(fetch, { queryClient });
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+
+    fireEvent.click(screen.getByRole('button', { name: '外部に公開' }));
+    await screen.findByText('公開中');
+    await answer(json({ share: null }));
+
+    expect(screen.getByText('公開中')).toBeTruthy();
+    expect(statusOf(queryClient)).toEqual({ url: URL_ });
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
