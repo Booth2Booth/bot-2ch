@@ -87,7 +87,7 @@ describe('icon buttons under a finger', () => {
     await expect.element(page.getByRole('menuitem', { name: 'スレを削除' })).toBeVisible();
   });
 
-  it('open the menu with rows of 44 px, and a tap on one copies inside the press', async () => {
+  it('open the menu with rows of 36 px, and a tap on one copies inside the press', async () => {
     const written = vi.fn<(isActive: boolean) => void>();
     const writeText = async (): Promise<void> => written(navigator.userActivation.isActive);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
@@ -103,9 +103,9 @@ describe('icon buttons under a finger', () => {
             .elements()
             .map((row) => row.getBoundingClientRect().height),
         )
-        .toEqual([44, 44, 44]);
+        .toEqual([36, 36, 36]);
 
-      await commands.tap('[role="menuitem"]:first-child', { x: 60, y: 22 });
+      await commands.tap('[role="menuitem"]:first-child', { x: 60, y: 18 });
 
       await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
       await expect.element(page.getByText('コピーしました')).toBeVisible();

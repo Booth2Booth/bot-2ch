@@ -117,17 +117,33 @@ describe('IconMenu', () => {
     expect(page.getByRole('menu').elements()).toHaveLength(0);
   });
 
-  it('has rows of 24 px under a mouse and 44 px under a finger', async () => {
-    const heights = () =>
-      page
-        .getByRole('menuitem')
-        .elements()
-        .map((row) => row.getBoundingClientRect().height);
+  /** The rows' heights, what lies between them, and what the menu adds around them (block, inline). */
+  const layout = () => {
+    const menu = page.getByRole('menu').element().getBoundingClientRect();
+    const rows = page
+      .getByRole('menuitem')
+      .elements()
+      .map((row) => row.getBoundingClientRect());
+    const [first, last] = [rows.at(0) ?? new DOMRect(), rows.at(-1) ?? new DOMRect()];
+    return {
+      heights: rows.map(({ height }) => height),
+      between: rows.slice(1).map(({ top }, index) => top - (rows[index]?.bottom ?? Number.NaN)),
+      around: [first.top - menu.top, menu.bottom - last.bottom, first.left - menu.left, menu.right - first.right],
+    };
+  };
+
+  it('has the 24 px rows and 4 px padding of the design system under a mouse, with nothing but a line between groups', async () => {
     await renderMenu();
     await open();
-    expect(heights()).toEqual([24, 24, 24, 24]);
+    await expect.poll(layout).toEqual({ heights: [24, 24, 24, 24], between: [0, 0, 1], around: [4, 4, 4, 4] });
+  });
+
+  it('has 36 px rows under a finger, as wide as the menu and touching each other', async () => {
     await touch(true);
-    expect(heights()).toEqual([44, 44, 44, 44]);
+    await renderMenu();
+    await open();
+    await expect.poll(layout).toEqual({ heights: [36, 36, 36, 36], between: [0, 0, 1], around: [2, 2, 0, 0] });
+    expect(styleOf('Hot').fontSize).toBe('13px');
   });
 
   it('scrolls inside a screen lower than it is', async () => {

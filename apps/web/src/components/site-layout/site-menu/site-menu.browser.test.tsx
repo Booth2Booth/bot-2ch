@@ -88,7 +88,7 @@ describe('the site menu', () => {
           .elements()
           .map((one) => one.textContent),
       )
-      .toEqual(['Hot', 'Search', '公開中のスレ', '通知: オフ（要確認）']);
+      .toEqual(['人気', '検索', '公開中のスレ', '通知: オフ（要確認）']);
     await expect.poll(() => isInside(page.getByRole('menu').element())).toBe(true);
     expect(headerBox().getBoundingClientRect().height).toBe(height);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
@@ -98,9 +98,9 @@ describe('the site menu', () => {
     const router = await renderHeader();
     const button = menuButton().element();
     await press(menuButton());
-    await userEvent.keyboard('s');
-    await expect.element(item('Search')).toHaveFocus();
-    expect(item('Search').element().getAttribute('href')).toBe('/search');
+    await userEvent.keyboard('{ArrowDown}');
+    await expect.element(item('検索')).toHaveFocus();
+    expect(item('検索').element().getAttribute('href')).toBe('/search');
 
     await userEvent.keyboard('{Enter}');
 
@@ -121,7 +121,7 @@ describe('the site menu', () => {
     await page.viewport(375, 667);
     await renderHeader(needsInstall);
     await press(menuButton(ATTENTION));
-    await expect.element(item('Hot')).toBeVisible();
+    await expect.element(item('人気')).toBeVisible();
 
     await page.viewport(800, 300);
 
@@ -149,7 +149,7 @@ describe('通知 in the menu', () => {
   it('is left out, with its line, where the browser has no Web Push', async () => {
     await renderHeader();
     await press(menuButton());
-    await expect.element(item('Hot')).toBeVisible();
+    await expect.element(item('人気')).toBeVisible();
     await expect.poll(() => page.getByRole('menuitem').elements().length).toBe(3);
     expect(page.getByRole('separator').elements()).toHaveLength(0);
   });

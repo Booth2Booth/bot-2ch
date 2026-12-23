@@ -52,11 +52,11 @@ describe.runIf(server.browser === 'chromium')('under a finger', () => {
     expect(lowerThan(44, inside)).toEqual([]);
   });
 
-  it('opens a post’s menu with items of at least 44 px', async () => {
+  it('opens a post’s menu with items of at least 36 px', async () => {
     await setup();
     await press(button('レス 5 の操作'));
     await expect.element(browser.getByRole('menuitem', { name: 'このレスを削除' })).toBeVisible();
-    expect(lowerThan(44, browser.getByRole('menuitem').elements())).toEqual([]);
+    expect(lowerThan(36, browser.getByRole('menuitem').elements())).toEqual([]);
   });
 });
 

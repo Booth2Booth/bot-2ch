@@ -8,9 +8,9 @@ import type { PushDeps } from '../../../features/push/run';
 import * as styles from '../styles.css';
 
 const PAGES = [
-  { href: '/hot', label: 'Hot', lang: 'en', icon: <HotIcon /> },
-  { href: '/search', label: 'Search', lang: 'en', icon: <SearchIcon /> },
-  { href: '/shared', label: '公開中のスレ', lang: 'ja', icon: <GlobeIcon /> },
+  { href: '/hot', label: '人気', icon: <HotIcon /> },
+  { href: '/search', label: '検索', icon: <SearchIcon /> },
+  { href: '/shared', label: '公開中のスレ', icon: <GlobeIcon /> },
 ] as const;
 
 /** The site's menu: the pages, and this browser's notification setting, which opens in a popover at the same button. */

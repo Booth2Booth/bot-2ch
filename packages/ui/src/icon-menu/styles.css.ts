@@ -10,9 +10,11 @@ export const popover = css({
   boxShadow: 'lg',
 });
 
+/** Under a finger the rows reach the menu's edges and each other: 36 px each, with no dead strip beside them. */
 export const menu = css({
   minWidth: '[120px]',
-  padding: '1',
+  paddingInline: { base: '0', _finePointer: '1' },
+  paddingBlock: { base: '[2px]', _finePointer: '1' },
   overflowY: 'auto',
   overscrollBehavior: 'contain',
   outlineStyle: 'none',
@@ -23,7 +25,7 @@ export const item = css({
   display: 'flex',
   alignItems: 'center',
   gap: '2',
-  minHeight: 'summary',
+  minHeight: { base: '[2.25rem]', _finePointer: 'targetMin' },
   paddingInlineStart: { base: '3', _finePointer: '2' },
   paddingInlineEnd: '3',
   borderRadius: 'sm',
@@ -37,6 +39,8 @@ export const item = css({
   outlineWidth: '2px',
   outlineColor: 'transparent',
   outlineOffset: '[-2px]',
+  // The keyboard's ring stays inside a row that ends where the menu does.
+  '&::after': { inset: { base: '0', _finePointer: '[-3px]' } },
   '&[data-focused]': { bg: 'bg.muted', outlineStyle: 'solid' },
   '&[data-disabled]': { color: 'text.muted', cursor: 'default' },
   '&[aria-current="page"]': { fontWeight: 'semibold' },
@@ -55,7 +59,7 @@ export const item = css({
 export const icon = css({ display: 'inline-flex', flexShrink: '0', color: 'text.secondary' });
 
 export const separator = css({
-  marginBlock: '1',
+  marginBlock: '0',
   borderWidth: '0',
   borderBlockStartWidth: '1px',
   borderBlockStartStyle: 'solid',

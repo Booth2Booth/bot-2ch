@@ -39,17 +39,17 @@ afterEach(() => {
 });
 
 describe('SiteLayout', () => {
-  it('has the pages in its menu, each in its own language, and no notification setting where there is no Push API', async () => {
+  it('has the pages in its menu, named in Japanese, and no notification setting where there is no Push API', async () => {
     Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false }) as MediaQueryList });
     renderLayout();
 
     fireEvent.click(await screen.findByRole('button', { name: 'メニュー' }));
 
     const items = await screen.findAllByRole('menuitem');
-    expect(items.map((item) => [item.textContent, item.getAttribute('href'), item.getAttribute('lang'), item.querySelectorAll('svg[aria-hidden="true"]').length])).toEqual([
-      ['Hot', '/hot', 'en', 1],
-      ['Search', '/search', 'en', 1],
-      ['公開中のスレ', '/shared', 'ja', 1],
+    expect(items.map((item) => [item.textContent, item.getAttribute('href'), item.querySelectorAll('svg[aria-hidden="true"]').length])).toEqual([
+      ['人気', '/hot', 1],
+      ['検索', '/search', 1],
+      ['公開中のスレ', '/shared', 1],
     ]);
     expect(screen.queryByRole('separator')).toBeNull();
   });

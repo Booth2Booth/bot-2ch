@@ -50,9 +50,9 @@ describe.runIf(server.browser === 'chromium')('under a finger on a 375 px phone'
   });
 
   it.each([
-    ['the menu', 'attachments', 'メニュー（通知: 要確認）', '[role="menuitem"]'],
-    ['the board options', 'hot', 'Board', '[role="option"]'],
-  ] as const)('%s open with targets of at least 44 px', async (_what, screen, opener, targets) => {
+    ['the menu', 'attachments', 'メニュー（通知: 要確認）', '[role="menuitem"]', 36],
+    ['the board options', 'hot', 'Board', '[role="option"]', 44],
+  ] as const)('%s open with targets of the right height', async (_what, screen, opener, targets, least) => {
     await page.viewport(375, 800);
     await touch(true);
     await show(screen);
@@ -60,7 +60,7 @@ describe.runIf(server.browser === 'chromium')('under a finger on a 375 px phone'
 
     await expect.poll(() => document.querySelectorAll(targets).length).toBeGreaterThan(0);
     const heights = [...document.querySelectorAll(targets)].map((element) => element.getBoundingClientRect().height);
-    expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(least);
   });
 });
 
