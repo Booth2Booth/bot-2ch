@@ -9,6 +9,7 @@ export const fakeServices = (overrides: ServiceOverrides = {}): Services => ({
   thread: { ...unimplementedServices.thread, ...overrides.thread },
   post: { ...unimplementedServices.post, ...overrides.post },
   search: { ...unimplementedServices.search, ...overrides.search },
+  embedding: { ...unimplementedServices.embedding, ...overrides.embedding },
   realtime: { ...unimplementedServices.realtime, ...overrides.realtime },
   attachment: { ...unimplementedServices.attachment, ...overrides.attachment },
   moderation: { ...unimplementedServices.moderation, ...overrides.moderation },

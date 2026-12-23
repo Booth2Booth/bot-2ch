@@ -1,6 +1,17 @@
 import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
-import { decodePageCursor, decodeSearchCursor, decodeUpdatesCursor, encodePageCursor, encodeSearchCursor, encodeUpdatesCursor } from './cursor';
+import {
+  decodeCandidateCursor,
+  decodePageCursor,
+  decodeSearchCursor,
+  decodeUpdatesCursor,
+  encodeCandidateCursor,
+  encodePageCursor,
+  encodeSearchCursor,
+  encodeUpdatesCursor,
+  isKeywordCursor,
+  MAX_CANDIDATES,
+} from './cursor';
 import type { PageOrder, SearchAfter } from './cursor';
 import type { SearchSort } from './read-params';
 import { ValidationError } from './errors';
@@ -160,5 +171,61 @@ describe('search cursor', () => {
     { raw: '', sort: 'new' },
   ])('rejects $raw under $sort', ({ raw, sort }) => {
     expect(decodeSearchCursor(raw, sort)).toEqual(badCursor);
+  });
+});
+
+describe('candidate cursor (semantic / hybrid search)', () => {
+  const rest = [
+    { seq: 1_000_000, score: 1000 },
+    { seq: 7, score: 0 },
+  ];
+
+  it.each([
+    ['semantic', 'relevance', {}, 's2_sr_lfls.rs_7.0'],
+    ['hybrid', 'new', { start: 0 }, 's2_hn_lfls.rs_7.0~0'],
+    ['hybrid', 'old', { start: 8.64e15 }, `s2_ho_lfls.rs_7.0~${(8.64e15).toString(36)}`],
+  ] as const)('round-trips %s by %s', (mode, sort, start, raw) => {
+    const cursor = encodeCandidateCursor(mode, sort, { rest, ...start });
+    expect(cursor).toBe(raw);
+    expect(decodeCandidateCursor(cursor, mode, sort)).toEqual(ok({ rest, ...start }));
+  });
+
+  it('holds 100 candidates, within the cursor length the input takes', () => {
+    const full = Array.from({ length: MAX_CANDIDATES }, () => ({ seq: 36 ** 6, score: 1000 }));
+    const cursor = encodeCandidateCursor('hybrid', 'relevance', { rest: full, start: 8.64e15 });
+    expect(MAX_CANDIDATES).toBe(100);
+    expect(cursor.length).toBeLessThanOrEqual(2048);
+    expect(decodeCandidateCursor(cursor, 'hybrid', 'relevance').isOk()).toBe(true);
+    expect(decodeCandidateCursor(encodeCandidateCursor('hybrid', 'relevance', { rest: [...full, ...rest.slice(1)] }), 'hybrid', 'relevance')).toEqual(badCursor);
+  });
+
+  it.each([
+    's1_r_1_1_1',
+    's2_hr_1.1',
+    's2_sn_1.1',
+    's2_sr_',
+    's2_sr_1',
+    's2_sr_1.1.1',
+    's2_sr_.1',
+    's2_sr_1.',
+    's2_sr_01.1',
+    's2_sr_1.rt',
+    's2_sr_1.1_',
+    's2_sr_1.1~',
+    's2_sr_1.1~x!',
+    's2_sr_1.1~1~1',
+    `s2_sr_1.1~${(8.64e15 + 1).toString(36)}`,
+  ])('refuses %j for semantic by relevance', (raw) => {
+    expect(decodeCandidateCursor(raw, 'semantic', 'relevance')).toEqual(badCursor);
+  });
+
+  it('adds no start to a rest without one', () => {
+    expect(decodeCandidateCursor(encodeCandidateCursor('semantic', 'new', { rest }), 'semantic', 'new')._unsafeUnwrap()).toStrictEqual({ rest });
+  });
+
+  it('tells a keyword cursor apart, and the keyword search refuses a candidate one', () => {
+    expect(isKeywordCursor(encodeSearchCursor('new', { score: 0, seq: 1, ceiling: 0 }))).toBe(true);
+    expect(isKeywordCursor(encodeCandidateCursor('semantic', 'new', { rest }))).toBe(false);
+    expect(decodeSearchCursor(encodeCandidateCursor('semantic', 'new', { rest }), 'new')).toEqual(badCursor);
   });
 });

@@ -82,6 +82,19 @@ const DRAWN: { readonly [T in UIType]: () => Promise<void> } = {
   Heatmap: async () => {
     await expect.element(page.getByRole('img', { name: '時間帯' })).toBeVisible();
   },
+  Curve: async () => {
+    await expect.element(page.getByRole('img', { name: '学習曲線' })).toBeVisible();
+    await expect.element(page.getByRole('list', { name: '凡例' })).toHaveTextContent('学習検証');
+  },
+  BoxPlot: async () => {
+    await expect.element(page.getByRole('img', { name: '追加した行数' })).toBeVisible();
+    await userEvent.click(page.getByText('値を表で見る'));
+    await expect.element(page.getByRole('cell', { name: '2100, 3400' })).toBeVisible();
+  },
+  Interval: async () => {
+    await expect.element(page.getByRole('img', { name: '効果の大きさ' })).toBeVisible();
+    await expect.element(page.getByRole('list', { name: '凡例' })).toHaveTextContent('基準 1');
+  },
   Grid: async () => {
     await expect.element(page.getByText('今日のレス')).toBeVisible();
     await expect.element(page.getByText('今週のレス')).toBeVisible();

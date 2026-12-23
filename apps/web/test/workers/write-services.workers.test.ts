@@ -63,6 +63,56 @@ beforeEach(async () => {
   signals = [];
 });
 
+describe('semantic search wiring', () => {
+  const values = Array.from({ length: 1024 }, () => 1);
+  const bindings = () => {
+    const upsert = vi.fn<(vectors: readonly { readonly id: string }[]) => Promise<unknown>>(async () => ({}));
+    const query = vi.fn<() => Promise<unknown>>(async () => ({ matches: upsert.mock.calls.flatMap(([vectors]) => vectors.map(({ id }) => ({ id, score: 0.9 }))) }));
+    const AI = { run: async (_model: string, { text }: { readonly text: readonly string[] }) => ({ data: text.map(() => values) }) };
+    return { upsert, extra: { AI, VECTORIZE: { upsert, query } } as unknown as Partial<Env> };
+  };
+  const seedThreadOf = async (s: ReturnType<typeof services>) => {
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    return (await s.thread.create(ALICE, { board: SLUG, title: 't', author: 'a', body: '静音時間のこと', attachmentIDs: [] }))._unsafeUnwrap();
+  };
+  const asked = { query: '夜中', mode: 'semantic', sort: 'relevance' } as const;
+
+  it('embeds a thread and a post after the response, and finds them by meaning', async () => {
+    const { upsert, extra } = bindings();
+    const s = services(extra);
+    const { value } = await seedThreadOf(s);
+    await s.post.create(ALICE, { threadID: value.thread.id, author: 'a', body: '二つ目', attachmentIDs: [] });
+    await settle();
+
+    expect(upsert.mock.calls.map(([vectors]) => vectors.map(({ id }) => id))).toEqual([[`${value.thread.id}:1:0`], [`${value.thread.id}:2:0`]]);
+    const page = (await s.search.search(asked))._unsafeUnwrap();
+    expect(page.hits.map(({ no }) => no)).toEqual([2, 1]);
+    expect(page.fallback).toBeUndefined();
+  });
+
+  it.each(['AI', 'VECTORIZE'] as const)('is off without %s, and says so', async (missing) => {
+    const { upsert, extra } = bindings();
+    const s = services({ ...extra, [missing]: undefined });
+    await seedThreadOf(s);
+    await settle();
+
+    expect(upsert).not.toHaveBeenCalled();
+    expect((await s.search.search(asked))._unsafeUnwrap().fallback).toBe('semantic_off');
+  });
+
+  it('a failing index changes nothing for the writer', async () => {
+    const { upsert, extra } = bindings();
+    upsert.mockRejectedValue(new Error('down'));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    expect((await seedThreadOf(services(extra))).kind).toBe('created');
+    await settle();
+
+    expect(logged).toHaveBeenCalledExactlyOnceWith('[embedding] left to the cron', expect.any(String), 1, expect.any(Error));
+    logged.mockRestore();
+  });
+});
+
 describe('write path on local D1 / R2', () => {
   it('creates a board and a thread, posts with a trip, resends, and reads back', async () => {
     const s = services();

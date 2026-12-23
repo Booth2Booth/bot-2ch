@@ -1,6 +1,6 @@
 import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { SearchSort } from '@bot-2ch/domain/read-params';
-import type { FullTextMatch, SearchFilter, SearchPageQuery, SubstringMatch, TimeRange, URLFilter } from './ports';
+import type { CandidatePosts, FullTextMatch, SearchFilter, SearchPageQuery, SubstringMatch, TimeRange, URLFilter } from './ports';
 import { allOf, beyond, fragment } from './sql';
 import type { Fragment } from './sql';
 
@@ -25,7 +25,7 @@ const withinRange = (column: string, { from, to }: TimeRange): readonly (Fragmen
 ];
 
 /** The text posts_fts indexed for a post (its triggers use the same expression); the contentless index keeps no copy. */
-const INDEXED_TEXT = 'COALESCE(p.search_text, substr(p.body_inline, 1, 8192), p.excerpt)';
+export const INDEXED_TEXT = 'COALESCE(p.search_text, substr(p.body_inline, 1, 8192), p.excerpt)';
 
 /**
  * The indexed text as a JSON array split at each `http(s)://`: item 0 comes before the first URL, every later one
@@ -234,6 +234,29 @@ export const substringSource = (match: SubstringMatch, filter: SearchFilter): So
   textCheck: textCheckOf(filter),
   seqColumn: 'p.seq',
 });
+
+const candidateKeys = (posts: CandidatePosts): { readonly on: string; readonly keys: unknown } => {
+  switch (posts.kind) {
+    case 'posts':
+      return { on: 'p.thread_id = k.value ->> 0 AND p.no = k.value ->> 1', keys: posts.posts.map(({ threadID, no }) => [threadID, no]) };
+    case 'seqs':
+      return { on: 'p.seq = k.value', keys: posts.seqs };
+    default: {
+      const _exhaustive: never = posts;
+      return _exhaustive;
+    }
+  }
+};
+
+/** Semantic candidates against D1, every filter again. CROSS JOIN starts from them, so no filter reads any other post. */
+export const candidatesSQL = (posts: CandidatePosts, filter: SearchFilter): Fragment => {
+  const { on, keys } = candidateKeys(posts);
+  const where = allOf([...filterOf(filter, 't.board_slug'), fragment(LIVE), textCheckOf(filter)]);
+  return {
+    sql: `SELECT ${COLUMNS}, 0 AS score, 0 AS ceiling FROM json_each(?) k CROSS JOIN posts p ON ${on} CROSS JOIN threads t ON t.id = p.thread_id CROSS JOIN boards b ON b.slug = t.board_slug WHERE ${where.sql}`,
+    binds: [JSON.stringify(keys), ...where.binds],
+  };
+};
 
 /**
  * The time of the first candidate of a text check past the newest `posts`; no row when there are no more. Read before
