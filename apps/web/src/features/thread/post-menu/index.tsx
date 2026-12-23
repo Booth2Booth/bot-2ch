@@ -2,16 +2,25 @@ import type { PostNo } from '@bot-2ch/domain/model';
 import { useCallback } from 'react';
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { MoreIcon } from '../../../components/icon';
+import { useModeration } from '../../moderation/thread-moderation';
 import { useReportLink } from '../link-notice';
-import { copyLink, linkDepsOf, postURL } from '../share';
+import { browserLinkDeps, copyLink, postURL } from '../share';
 import * as styles from './styles.css';
 
-/** A post's ⋯ menu: copies the post's link (the page URL with `#res-N`), always to the clipboard. */
-export const PostMenu = ({ no }: { readonly no: PostNo }) => {
+type Props = {
+  readonly no: PostNo;
+  /** A deleted post keeps its link and has nothing left to delete. */
+  readonly isDeleted: boolean;
+};
+
+/** A post's ⋯ menu: copies the post's link (the page URL with `#res-N`) and, for an admin, deletes the post. */
+export const PostMenu = ({ no, isDeleted }: Props) => {
+  const moderation = useModeration();
   const report = useReportLink();
   const copy = useCallback(async () => {
-    report(await copyLink(linkDepsOf(navigator, window), postURL(window.location, no)));
+    report(await copyLink(browserLinkDeps(), postURL(window.location, no)));
   }, [no, report]);
+  const remove = useCallback(() => moderation?.deletePost(no), [moderation, no]);
   return (
     <MenuTrigger>
       <Button className={styles.root} aria-label={`レス ${no} の操作`}>
@@ -22,6 +31,11 @@ export const PostMenu = ({ no }: { readonly no: PostNo }) => {
           <MenuItem className={styles.item} onAction={copy}>
             このレスのリンクをコピー
           </MenuItem>
+          {moderation === undefined || isDeleted ? null : (
+            <MenuItem className={styles.item} onAction={remove}>
+              このレスを削除
+            </MenuItem>
+          )}
         </Menu>
       </Popover>
     </MenuTrigger>

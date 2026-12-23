@@ -42,13 +42,17 @@ const navigate = async (href: string): Promise<void> =>
     throw new Error(`unexpected route change to ${to}`);
   });
 
-/** A share endpoint that remembers publish and revoke, starting from `initial`. */
-const setup = async (initial: string | null) => {
+/** A share endpoint that remembers publish and revoke, starting from `initial`; it publishes after `beforePublish`. */
+const setup = async (initial: string | null, beforePublish: Promise<void> = Promise.resolve()) => {
   let share = initial;
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input instanceof Request ? input.url : input);
+    if (url.endsWith('/api/viewer')) return json({ admin: false });
     if (!url.endsWith('/share')) return json(head);
-    if (init?.method === 'POST') share = URL_;
+    if (init?.method === 'POST') {
+      await beforePublish;
+      share = URL_;
+    }
     if (init?.method === 'DELETE') share = null;
     return json({ share: share === null ? null : { url: share } });
   };
@@ -139,12 +143,12 @@ describe('ShareControl in the thread header', () => {
     const dialog = browser.getByRole('alertdialog');
     await expect.element(dialog).toBeVisible();
     await expect.element(browser.getByRole('button', { name: 'キャンセル' })).toHaveFocus();
-    const latest = document.querySelector('button[aria-label="Latest"]')?.getBoundingClientRect();
+    const latest = document.querySelector('button[aria-label="最新へ"]')?.getBoundingClientRect();
     const top = latest === undefined ? null : document.elementFromPoint(latest.x + latest.width / 2, latest.y + latest.height / 2);
-    expect(top?.closest('button[aria-label="Latest"]')).toBeNull();
+    expect(top?.closest('button[aria-label="最新へ"]')).toBeNull();
     // Above Latest in any layout, not only in this one: the scrim's z-index outranks the fixed button's.
     const scrim = overlayOf(dialog.element());
-    const latestButton = document.querySelector('button[aria-label="Latest"]');
+    const latestButton = document.querySelector('button[aria-label="最新へ"]');
     expect(scrim === null ? Number.NaN : zOf(scrim)).toBeGreaterThan(latestButton === null ? Number.NaN : zOf(latestButton));
 
     await press(dialog.getByRole('button', { name: '公開をやめる' }));
@@ -209,7 +213,7 @@ describe('ShareControl in the thread header', () => {
     await setup(URL_);
     const share = browser.getByRole('button', { name: '共有' });
     await expect.element(share).toBeVisible();
-    browser.getByRole('button', { name: 'Latest' }).element().focus();
+    browser.getByRole('button', { name: '最新へ' }).element().focus();
 
     await userEvent.tab();
 
@@ -217,5 +221,29 @@ describe('ShareControl in the thread header', () => {
     await expect.element(browser.getByRole('tooltip')).toHaveTextContent('共有');
     await userEvent.tab();
     await expect.element(browser.getByRole('tooltip')).toHaveTextContent('公開URLをコピー');
+  });
+
+  it('starts the clipboard write inside the press, while the publish is still on its way', async () => {
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    let written: readonly { readonly active: boolean; readonly text: string }[] = [];
+    // Only a real activation lets the write through: the state is read where the browser would judge it.
+    const write = async ([item]: readonly ClipboardItem[]): Promise<void> => {
+      const active = navigator.userActivation.isActive;
+      answer();
+      const blob = await item?.getType('text/plain');
+      written = [...written, { active, text: (await blob?.text()) ?? '' }];
+    };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write, writeText: async () => Promise.reject(new Error('late')) } });
+    try {
+      await setup(null, answered);
+      await press(browser.getByRole('button', { name: '外部に公開' }));
+
+      await expect.element(browser.getByText('公開中')).toBeVisible();
+      await expect.element(browser.getByText('コピーしました')).toBeVisible();
+      expect(written).toEqual([{ active: true, text: URL_ }]);
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
   });
 });

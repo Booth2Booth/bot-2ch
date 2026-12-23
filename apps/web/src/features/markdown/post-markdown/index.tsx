@@ -1,7 +1,7 @@
 import { LINK_REL } from '@bot-2ch/domain/markdown-policy';
 import type { Attachment, AttachmentID, ImageAttachment, PostNo } from '@bot-2ch/domain/model';
 import { attachmentIDSchema } from '@bot-2ch/domain/schemas';
-import { type ComponentProps, type ComponentType, type ReactNode, Suspense, memo, useMemo } from 'react';
+import { type ComponentProps, type ComponentType, type KeyboardEvent, type ReactNode, Suspense, memo, useMemo } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { Link } from 'react-aria-components';
 import Markdown, { type Components } from 'react-markdown';
@@ -125,6 +125,36 @@ const UIFenceElement = ({ spec }: { readonly spec?: unknown }) => (typeof spec =
 type PostComponents = Components & { readonly 'ui-fence': typeof UIFenceElement };
 
 /** Element overrides: each element gets its own class (no child selectors) and the hast `node` is dropped. */
+const SCROLL_STEP_PX = 40;
+
+const sideOf = (key: string): number => {
+  switch (key) {
+    case 'ArrowLeft':
+      return -SCROLL_STEP_PX;
+    case 'ArrowRight':
+      return SCROLL_STEP_PX;
+    default:
+      return 0;
+  }
+};
+
+/** WebKit moves a focused box up and down from the keyboard, but not sideways. Alt / Cmd + arrow stay the browser's. */
+const scrollSideways = (event: KeyboardEvent<HTMLElement>): void => {
+  const left = sideOf(event.key);
+  if (left === 0 || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  event.currentTarget.scrollBy({ left });
+};
+
+/** The box scrolls, not the page, and the table inside keeps its display (and so its roles). A stop in the tab order,
+ * so the keyboard reaches it. A group, not a region: a thread can hold many tables. */
+const ScrollingTable = ({ children }: Props<'table'>) => (
+  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions -- a scroll box the keyboard must reach (WCAG 2.1.1)
+  <div role="group" aria-label="表" tabIndex={0} className={styles.tableScroll} onKeyDown={scrollSideways}>
+    <table className={styles.table}>{children}</table>
+  </div>
+);
+
 const ELEMENTS: PostComponents = {
   'ui-fence': UIFenceElement,
   p: ({ children }: Props<'p'>) => <p className={styles.paragraph}>{children}</p>,
@@ -137,8 +167,12 @@ const ELEMENTS: PostComponents = {
       {children}
     </ol>
   ),
-  table: ({ children }: Props<'table'>) => <table className={styles.table}>{children}</table>,
-  th: ({ children }: Props<'th'>) => <th className={styles.cell}>{children}</th>,
+  table: ScrollingTable,
+  th: ({ children }: Props<'th'>) => (
+    <th scope="col" className={styles.cell}>
+      {children}
+    </th>
+  ),
   td: ({ children }: Props<'td'>) => <td className={styles.cell}>{children}</td>,
   hr: () => <hr className={styles.rule} />,
   h1: Heading,

@@ -8,6 +8,7 @@ import { threadPostsQueryOptions } from '../../api/queries';
 import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
 import { type Driver, createDriver } from '../../automaton/driver';
 import { countOf, noRange } from '../../format';
+import { DeleteThreadButton, ThreadModeration } from '../../moderation/thread-moderation';
 import { useThreadStream } from '../../realtime-port';
 import { useViewPolicy } from '../../share/view-policy';
 import { postElementID, postNoOfHash } from '../../markdown/reply-anchor';
@@ -26,8 +27,9 @@ import {
   threadItems,
   threadPostsKey,
 } from '../cache';
-import { type FollowEffect, type FollowEvent, type FollowGap, type FollowState, fx, initialFollow, readerInputOf, seenNoOf, transition, unreadCount } from '../follow';
+import { type FollowEffect, type FollowEvent, type FollowGap, type FollowState, type JumpAlign, fx, initialFollow, readerInputOf, seenNoOf, transition, unreadCount } from '../follow';
 import * as paging from '../paging';
+import { BackButton, FloatingActions } from '../floating-actions';
 import { LinkNoticeProvider } from '../link-notice';
 import { PostItem } from '../post-item';
 import { ReadingProgress } from '../reading-progress';
@@ -36,7 +38,6 @@ import { ShareButton } from '../share-button';
 import { PublishActions, PublishBadge, type ShareControl, useShareControl } from '../share-control';
 import { ThreadProvider } from '../thread-context';
 import { type Place, createPlace } from './place';
-import { LatestIcon } from '../../../components/icon';
 import * as styles from './styles.css';
 
 /** The end sentinel within this many pixels of the viewport bottom counts as "at the end". */
@@ -135,6 +136,17 @@ const READ_EFFECTS: ReadonlySet<FollowEffect['kind']> = new Set(['loadLatest', '
 
 const isReadEffect = (effect: FollowEffect): effect is ReadEffect => READ_EFFECTS.has(effect.kind);
 
+const scrollToPost = ({ no, motion }: Extract<FollowEffect, { kind: 'scrollToPost' }>, place: Place): void => {
+  document.getElementById(postElementID(no))?.scrollIntoView({ block: 'start', behavior: motion === 'smooth' ? scrollBehavior() : 'instant' });
+  // An instant move is over before its scroll event: posts arriving in between must hold the new place, not the old one.
+  if (motion === 'instant') place.remember();
+};
+
+const scrollToTop = (place: Place): void => {
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  place.remember();
+};
+
 const runFollow = (effect: FollowEffect, place: Place, end: RefObject<HTMLElement | null>, drivers: Drivers): void => {
   if (isReadEffect(effect)) {
     drivers.paging.dispatch(readRequestOf(effect));
@@ -145,7 +157,10 @@ const runFollow = (effect: FollowEffect, place: Place, end: RefObject<HTMLElemen
       end.current?.scrollIntoView({ block: 'end', behavior: scrollBehavior() });
       return;
     case 'scrollToPost':
-      document.getElementById(postElementID(effect.no))?.scrollIntoView({ block: 'start', behavior: effect.motion === 'smooth' ? scrollBehavior() : 'instant' });
+      scrollToPost(effect, place);
+      return;
+    case 'scrollToTop':
+      scrollToTop(place);
       return;
     case 'holdPosition':
       drivers.follow.dispatch({ kind: 'held', residual: place.hold(effect.residual) });
@@ -282,14 +297,16 @@ const usePresses = (drivers: Drivers, latest: RefObject<Latest>, posts: readonly
     },
     [drivers, latest],
   );
-  const jumpToPost = useCallback(
-    (no: number) => {
+  const jumpTo = useCallback(
+    (no: number, align: JumpAlign) => {
       const now = latest.current;
-      drivers.follow.dispatch({ kind: 'jumpPost', no, lastNo: now.end, where: postPlace(now.posts, now.end, no) });
+      drivers.follow.dispatch({ kind: 'jumpPost', no, align, lastNo: now.end, where: postPlace(now.posts, now.end, no) });
     },
     [drivers, latest],
   );
-  return { jumpUnread, jumpLatest, readGap, approachGap, jumpToPost };
+  const jumpToPost = useCallback((no: number) => jumpTo(no, 'post'), [jumpTo]);
+  const jumpToTop = useCallback(() => jumpTo(1, 'page'), [jumpTo]);
+  return { jumpUnread, jumpLatest, readGap, approachGap, jumpToPost, jumpToTop };
 };
 
 /** A link to a post from outside (`#res-N`) moves there once the view is up, reading the post first if needed. */
@@ -311,10 +328,10 @@ const useThreadDrivers = ({ start, posts, end, gaps, source }: FollowInput) => {
   const pagingState = useSyncExternalStore(drivers.paging.subscribe, drivers.paging.getState, drivers.paging.getState);
   const latest = useCommits(drivers.follow, { posts, end, gaps });
   useFollowMeasure({ driver: drivers.follow, place, end: endRef, latest });
-  const { jumpUnread, jumpLatest, readGap, approachGap, jumpToPost } = usePresses(drivers, latest, posts, seenNoOf(follow));
+  const { jumpUnread, jumpLatest, readGap, approachGap, jumpToPost, jumpToTop } = usePresses(drivers, latest, posts, seenNoOf(follow));
   useHashJump(jumpToPost);
   const awaitingLatest = follow.kind === 'reading' && follow.jump.kind === 'awaitingLatest';
-  return { endRef, list, unread: unreadCount(follow, end), awaitingLatest, paging: pagingState, jumpUnread, jumpLatest, readGap, approachGap, jumpToPost };
+  return { endRef, list, unread: unreadCount(follow, end), awaitingLatest, paging: pagingState, jumpUnread, jumpLatest, readGap, approachGap, jumpToPost, jumpToTop };
 };
 
 const ThreadNotice = ({ thread }: { readonly thread: Thread }) => {
@@ -447,14 +464,12 @@ const GapMarker = ({ index, gap, state, onRead, onApproach }: GapMarkerProps) =>
 
 type HeaderRowProps = {
   readonly thread: Thread | undefined;
-  readonly awaitingLatest: boolean;
-  readonly onLatest: () => void;
   /** The public link control; absent where the page cannot publish (the share page). */
   readonly control?: ShareControl;
 };
 
-/** The title (with ■公開中 while public), Latest, 共有 and the publish buttons. */
-const HeaderRow = ({ thread, awaitingLatest, onLatest, control }: HeaderRowProps) => (
+/** The title (with ■公開中 while public), 共有, the publish buttons and an admin's delete button. */
+const HeaderRow = ({ thread, control }: HeaderRowProps) => (
   <div className={styles.headerRow}>
     <div className={styles.titleRoot}>
       <h1 className={styles.title} id="thread-title">
@@ -462,13 +477,10 @@ const HeaderRow = ({ thread, awaitingLatest, onLatest, control }: HeaderRowProps
       </h1>
       {control === undefined ? null : <PublishBadge state={control.state} />}
     </div>
-    {/* First in the tab order at the top of the thread; drawn in the bottom corner, where a thumb reaches. */}
-    <Button className={styles.latest} onPress={onLatest} isPending={awaitingLatest} aria-label="Latest" lang="en">
-      <LatestIcon />
-    </Button>
     <div className={styles.headerActions}>
-      <ShareButton title={thread?.title ?? ''} />
+      <ShareButton />
       {control === undefined ? null : <PublishActions state={control.state} dispatch={control.dispatch} />}
+      <DeleteThreadButton />
     </div>
   </div>
 );
@@ -482,21 +494,19 @@ const PublishableHeaderRow = ({ threadID, ...row }: Omit<HeaderRowProps, 'contro
 type ThreadHeaderProps = {
   readonly threadID: ThreadID;
   readonly thread: Thread | undefined;
-  readonly awaitingLatest: boolean;
   readonly paging: paging.PagingState;
-  readonly onLatest: () => void;
 };
 
-/** The title with Latest, 共有 and the publish control, the thread's state, and a failed read of Latest or a jump. */
-const ThreadHeader = ({ threadID, thread, awaitingLatest, paging: pagingState, onLatest }: ThreadHeaderProps) => {
+/** The title with 共有 and the publish control, the thread's state, and a failed read of Latest or a jump. */
+const ThreadHeader = ({ threadID, thread, paging: pagingState }: ThreadHeaderProps) => {
   const { publishControls } = useViewPolicy();
   return (
     <header className={styles.header}>
       {publishControls ? (
         // Keyed by the thread: the control's automaton holds the share of one thread.
-        <PublishableHeaderRow key={threadID} threadID={threadID} thread={thread} awaitingLatest={awaitingLatest} onLatest={onLatest} />
+        <PublishableHeaderRow key={threadID} threadID={threadID} thread={thread} />
       ) : (
-        <HeaderRow thread={thread} awaitingLatest={awaitingLatest} onLatest={onLatest} />
+        <HeaderRow thread={thread} />
       )}
       {thread === undefined ? null : <ThreadNotice thread={thread} />}
       <output className={styles.headerStatus} lang="en">
@@ -533,26 +543,30 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
     <ThreadProvider threadID={threadID} jumpToPost={view.jumpToPost}>
       {live ? <ThreadStream threadID={threadID} start={start} /> : null}
       <LinkNoticeProvider>
-        <article className={styles.root} aria-labelledby="thread-title" data-scroll-anchoring="manual">
-          <ReadingProgress list={view.list} total={end} />
-          <ThreadHeader threadID={threadID} thread={thread} awaitingLatest={view.awaitingLatest} paging={view.paging} onLatest={view.jumpLatest} />
-          <ol ref={view.list} className={styles.posts}>
-            {items.map((item) =>
-              item.kind === 'post' ? (
-                // Positions by post no: the gap markers between would shift the list's own count (51st of 52).
-                <li key={item.post.no} className={styles.post} aria-posinset={item.post.no} aria-setsize={end}>
-                  <PostItem threadID={threadID} post={item.post} anchor={ReplyAnchor} variant="list" highlightChars={allowances.get(item.post.no) ?? 0} />
-                </li>
-              ) : (
-                // Keyed by its place among the gaps: a read moves `from` or `to`, and the focused button stays the same element.
-                <GapMarker key={`gap-${gaps.indexOf(item)}`} index={gaps.indexOf(item)} gap={item} state={view.paging} onRead={view.readGap} onApproach={view.approachGap} />
-              ),
-            )}
-          </ol>
-          <div ref={view.endRef} className={styles.end} />
-          {/* Without live updates nothing arrives to count; a read of Latest is not news. */}
-          {live ? <NewPostsBadge unread={view.unread} onJump={view.jumpUnread} /> : null}
-        </article>
+        <ThreadModeration threadID={threadID} thread={thread}>
+          <article className={styles.root} aria-labelledby="thread-title" data-scroll-anchoring="manual">
+            <ReadingProgress list={view.list} total={end} />
+            {thread === undefined ? null : <BackButton board={thread.board} />}
+            <FloatingActions awaitingLatest={view.awaitingLatest} onLatest={view.jumpLatest} onTop={view.jumpToTop} />
+            <ThreadHeader threadID={threadID} thread={thread} paging={view.paging} />
+            <ol ref={view.list} className={styles.posts}>
+              {items.map((item) =>
+                item.kind === 'post' ? (
+                  // Positions by post no: the gap markers between would shift the list's own count (51st of 52).
+                  <li key={item.post.no} className={styles.post} aria-posinset={item.post.no} aria-setsize={end}>
+                    <PostItem threadID={threadID} post={item.post} anchor={ReplyAnchor} variant="list" highlightChars={allowances.get(item.post.no) ?? 0} />
+                  </li>
+                ) : (
+                  // Keyed by its place among the gaps: a read moves `from` or `to`, and the focused button stays the same element.
+                  <GapMarker key={`gap-${gaps.indexOf(item)}`} index={gaps.indexOf(item)} gap={item} state={view.paging} onRead={view.readGap} onApproach={view.approachGap} />
+                ),
+              )}
+            </ol>
+            <div ref={view.endRef} className={styles.end} />
+            {/* Without live updates nothing arrives to count; a read of Latest is not news. */}
+            {live ? <NewPostsBadge unread={view.unread} onJump={view.jumpUnread} /> : null}
+          </article>
+        </ThreadModeration>
       </LinkNoticeProvider>
     </ThreadProvider>
   );

@@ -1,8 +1,8 @@
 import { AttachmentGoneError, AttachmentNotFoundError, ShareNotFoundError, ThreadNotFoundError, type DomainError } from '@bot-2ch/domain/errors';
-import type { Post } from '@bot-2ch/domain/model';
 import { attachmentIDSchema, queryPostNoSchema } from '@bot-2ch/domain/schemas';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
+import type { Post, PostState } from '@bot-2ch/domain/model';
 import { goneHeaders } from '../files/headers';
 import { errorBody, errorHeaders } from '../http-error';
 import type { HonoEnv } from '../services/types';
@@ -11,7 +11,7 @@ import { chunkQuery, postsQuery, readThreadPosts } from './threads';
 import { validate } from './validate';
 
 // The share host's reads (docs/superpowers/plans/2026-12-21-public-share.md): the token names the thread, and the
-// answers are the thread routes'. The token is never validated here: share.resolve does it, so a malformed one is the
+// answers are the thread routes', less the reason of a deletion. The token is never validated here: share.resolve does it, so a malformed one is the
 // same 404 as an unknown or revoked one.
 
 /** Every miss on the share host: an unknown path, token, thread or attachment. */
@@ -20,14 +20,18 @@ export const SHARE_NOT_FOUND = { error: 'NOT_FOUND' } as const;
 /** Attachments and the link preview of a share may be cached briefly: a revoked share stops serving them within five minutes. */
 const SHARE_FILE_CACHE = 'private, max-age=300';
 
-/** The administrator's reason stays inside the board: outside, a deleted post is only a deleted post. */
-const withoutReason = (post: Post): Post => (post.state.kind === 'deleted' ? { ...post, state: { ...post.state, reason: '' } } : post);
-
 type ShareMiss = ShareNotFoundError | ThreadNotFoundError | AttachmentNotFoundError;
 
 const isShareMiss = (error: DomainError): error is ShareMiss => error instanceof ShareNotFoundError || error instanceof ThreadNotFoundError || error instanceof AttachmentNotFoundError;
 
 const shareError = <E extends DomainError>(c: Context<HonoEnv>, error: E) => (isShareMiss(error) ? c.json(SHARE_NOT_FOUND, 404) : c.json(errorBody(error), error.statusCode, errorHeaders(error)));
+
+type SharedState = Exclude<PostState, { kind: 'deleted' }> | Omit<Extract<PostState, { kind: 'deleted' }>, 'reason'>;
+
+/** Why an admin deleted a post stays inside Access. */
+const sharedState = (state: PostState): SharedState => (state.kind === 'deleted' ? { kind: 'deleted', deletedAt: state.deletedAt } : state);
+
+const sharedPost = (post: Post) => ({ ...post, state: sharedState(post.state) });
 
 const noParam = z.object({ no: queryPostNoSchema });
 
@@ -44,7 +48,7 @@ export const shareAPIRoutes = new Hono<HonoEnv>()
       .resolve(c.req.param('token'))
       .andThen((threadID) => readThreadPosts(c.var.services.thread, threadID, c.req.valid('query')))
       .match(
-        (read) => c.json({ ...read, posts: read.posts.map(withoutReason) }, 200),
+        (page) => c.json({ ...page, posts: page.posts.map(sharedPost) }, 200),
         (error) => shareError(c, error),
       ),
   )
@@ -53,7 +57,7 @@ export const shareAPIRoutes = new Hono<HonoEnv>()
       .resolve(c.req.param('token'))
       .andThen((threadID) => c.var.services.post.get(threadID, c.req.valid('param').no))
       .match(
-        (post) => c.json(withoutReason(post), 200),
+        (post) => c.json(sharedPost(post), 200),
         (error) => shareError(c, error),
       ),
   )

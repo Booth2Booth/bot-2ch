@@ -4,13 +4,17 @@ export const root = css({
   minHeight: 'screenH',
   maxWidth: 'pageMax',
   marginInline: 'auto',
-  paddingInline: '3',
-  paddingBlockEnd: '8',
+  paddingInlineStart: '[calc(token(spacing.3) + env(safe-area-inset-left))]',
+  paddingInlineEnd: '[calc(token(spacing.3) + env(safe-area-inset-right))]',
+  paddingBlockEnd: '[calc(token(spacing.8) + env(safe-area-inset-bottom))]',
   bg: 'bg.canvas',
   color: 'text.primary',
   fontFamily: 'sans',
   fontSize: 'base',
-  md: { paddingInline: '5' },
+  md: {
+    paddingInlineStart: '[calc(token(spacing.5) + env(safe-area-inset-left))]',
+    paddingInlineEnd: '[calc(token(spacing.5) + env(safe-area-inset-right))]',
+  },
 });
 
 /** Sticky in the page column: it stays at the top while the page scrolls, over the posts it passes. */
@@ -22,7 +26,8 @@ export const header = css({
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
-  paddingBlock: '1',
+  paddingBlockStart: '[calc(token(spacing.1) + env(safe-area-inset-top))]',
+  paddingBlockEnd: '1',
   marginBlockEnd: '3',
   borderBlockEndWidth: '1px',
   borderBlockEndStyle: 'solid',

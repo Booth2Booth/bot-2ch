@@ -31,4 +31,11 @@ export const sharedThreadCache = (shared: SharedThread): QueryClient => {
   return cache;
 };
 
-export const sharePolicy = (token: string): ViewPolicy => ({ fileURL: (id) => `/s/${encodeURIComponent(token)}/files/${id}`, tripLinks: false, live: false, publishControls: false });
+export const sharePolicy = (token: string): ViewPolicy => ({
+  fileURL: (id) => `/s/${encodeURIComponent(token)}/files/${id}`,
+  tripLinks: false,
+  live: false,
+  publishControls: false,
+  adminControls: false,
+  backButton: false,
+});

@@ -57,6 +57,32 @@ const rectOf = (element: Element) => {
   return { x, y, width, height };
 };
 
+/** Both kinds of ring: the preset's marching ants, and an outline of the element's own. */
+const ringsOf = (element: Element): readonly string[] => {
+  const [own, ants] = [getComputedStyle(element), getComputedStyle(element, '::after')];
+  return [...(ants.content !== 'none' && ants.animationName === 'marchingAnts' ? ['ants'] : []), ...(own.outlineStyle === 'none' ? [] : ['outline'])];
+};
+
+describe('ImageGallery keyboard ring', () => {
+  it('is one on the thumbnail and on every control of the dialog', async () => {
+    await render(<Gallery />);
+    await userEvent.tab();
+    const thumbnail = page.getByRole('button', { name: 'Open image: first.png' });
+    await expect.element(thumbnail).toHaveFocus();
+    await expect.poll(() => ringsOf(thumbnail.element())).toEqual(['ants']);
+    await userEvent.keyboard('{Enter}');
+    const dialog = page.getByRole('dialog', { name: 'first.png' });
+    await expect.element(dialog).toBeInTheDocument();
+
+    const controls = [...dialog.getByRole('button').elements(), ...dialog.getByRole('link').elements()] as readonly HTMLElement[];
+    expect(controls).toHaveLength(4);
+    for (const control of controls) {
+      control.focus();
+      await expect.poll(() => ringsOf(control)).toEqual(['ants']);
+    }
+  });
+});
+
 describe('ImageGallery', () => {
   it('opens a dialog named by the filename at the pressed image', async () => {
     await render(<Gallery />);

@@ -1,48 +1,62 @@
 import { postElementID } from '../markdown/reply-anchor';
 
-// Links for a reader without a URL bar (the installed PWA): the page's own URL, shared or copied.
+// Links for a reader without a URL bar (the installed PWA): the page's own URL or the public link, copied.
 
 /** The part of `window.location` a link is built from; hash and search are left out. */
 export type PageLocation = { readonly origin: string; readonly pathname: string };
 
-/** What the browser offers; either may be missing (no share sheet on most desktops, no clipboard off HTTPS). */
+/** What the browser offers; there is no clipboard off HTTPS. */
 export type LinkDeps = {
-  readonly share: ((data: ShareData) => Promise<void>) | undefined;
   readonly writeText: ((text: string) => Promise<void>) | undefined;
+  /** Starts the write now with a text that comes later; missing without ClipboardItem. */
+  readonly writePromised: ((text: Promise<string>) => Promise<void>) | undefined;
 };
 
-export type LinkOutcome = 'shared' | 'cancelled' | 'copied' | 'failed';
+export type LinkOutcome = 'copied' | 'failed';
+
+type ItemConstructor<Item> = new (data: Record<string, Promise<Blob>>) => Item;
 
 /** The slice of `navigator` read here. */
-type LinkNavigator = {
-  readonly share?: (data?: ShareData) => Promise<void>;
-  readonly clipboard?: { readonly writeText: (text: string) => Promise<void> };
+type LinkNavigator<Item> = {
+  readonly clipboard?: { readonly writeText: (text: string) => Promise<void>; readonly write?: (items: Item[]) => Promise<void> };
 };
 
 export const threadURL = (location: PageLocation): string => `${location.origin}${location.pathname}`;
 
 export const postURL = (location: PageLocation, no: number): string => `${threadURL(location)}#${postElementID(no)}`;
 
-/** The slice of `window` read here: whether the primary pointer is a finger. */
-type PointerMedia = { readonly matchMedia?: (query: string) => { readonly matches: boolean } };
+const PLAIN = 'text/plain';
 
-/** False where matchMedia is missing: the press copies instead of throwing. */
-const isCoarse = (media: PointerMedia): boolean => typeof media.matchMedia === 'function' && media.matchMedia('(pointer: coarse)').matches;
+/** A Blob, not the string: Chrome takes a promise of a string only from 133 (MDN browser-compat-data). */
+const blobOf = async (text: Promise<string>): Promise<Blob> => new Blob([await text], { type: PLAIN });
 
-/**
- * The share sheet only on a touch screen (a PC copies, even where it has one). Methods are called on the navigator
- * itself (both need their `this`).
- */
-export const linkDepsOf = (nav: LinkNavigator, media: PointerMedia): LinkDeps => {
-  const { share, clipboard } = nav;
+/** Takes a rejection the browser may never read: it can refuse the write before it looks at the item. */
+const silenced = async (promise: Promise<unknown>): Promise<void> => {
+  try {
+    await promise;
+  } catch {
+    // copyPromised reads the same rejection from the text itself.
+  }
+};
+
+/** Methods are called on the clipboard itself (they need their `this`). */
+export const linkDepsOf = <Item>({ clipboard }: LinkNavigator<Item>, Item: ItemConstructor<Item> | undefined): LinkDeps => {
+  if (clipboard === undefined) return { writeText: undefined, writePromised: undefined };
   return {
-    share: share !== undefined && isCoarse(media) ? async (data) => share.call(nav, data) : undefined,
-    writeText: clipboard === undefined ? undefined : async (text) => clipboard.writeText(text),
+    writeText: async (text) => clipboard.writeText(text),
+    writePromised:
+      Item === undefined || clipboard.write === undefined
+        ? undefined
+        : async (text) => {
+            const blob = blobOf(text);
+            void silenced(blob);
+            await clipboard.write?.([new Item({ [PLAIN]: blob })]);
+          },
   };
 };
 
-/** By name, not `instanceof`: a DOMException from another realm is not this realm's Error. */
-const isAbort = (error: unknown): boolean => typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError';
+/** This page's clipboard; read in a press, never on the server. */
+export const browserLinkDeps = (): LinkDeps => linkDepsOf(navigator, typeof ClipboardItem === 'undefined' ? undefined : ClipboardItem);
 
 export const copyLink = async (deps: LinkDeps, url: string): Promise<LinkOutcome> => {
   if (deps.writeText === undefined) return 'failed';
@@ -55,29 +69,42 @@ export const copyLink = async (deps: LinkDeps, url: string): Promise<LinkOutcome
   }
 };
 
-/** The share sheet where there is one; a cancel is the reader's, any other failure falls back to the clipboard. */
-export const shareLink = async (deps: LinkDeps, link: { readonly title: string; readonly url: string }): Promise<LinkOutcome> => {
-  if (deps.share === undefined) return copyLink(deps, link.url);
+const isWritten = async (deps: LinkDeps, text: Promise<string>): Promise<boolean> => {
+  if (deps.writePromised === undefined) return false;
   try {
-    await deps.share({ title: link.title, url: link.url });
-    return 'shared';
-  } catch (error) {
-    if (isAbort(error)) return 'cancelled';
-    console.warn('[share] share', error);
-    return copyLink(deps, link.url);
+    await deps.writePromised(text);
+    return true;
+  } catch {
+    return false;
   }
 };
 
-/** What the status says after a press; nothing when the share sheet took over. */
+const textOrNothing = async (text: Promise<string>): Promise<string | undefined> => {
+  try {
+    return await text;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Copies a text a request has yet to answer. The write starts before anything is awaited: WebKit refuses one outside
+ * the press. Where the promised write is missing or refused, the text is written once it is known.
+ */
+export const copyPromised = async (deps: LinkDeps, text: Promise<string>): Promise<LinkOutcome> => {
+  const written = isWritten(deps, text);
+  const url = await textOrNothing(text);
+  if (url === undefined) return 'failed';
+  return (await written) ? 'copied' : copyLink(deps, url);
+};
+
+/** What the status says after a press. */
 export const linkNotice = (outcome: LinkOutcome): string => {
   switch (outcome) {
     case 'copied':
       return 'コピーしました';
     case 'failed':
       return 'コピーできませんでした';
-    case 'shared':
-    case 'cancelled':
-      return '';
     default: {
       const _exhaustive: never = outcome;
       return _exhaustive;

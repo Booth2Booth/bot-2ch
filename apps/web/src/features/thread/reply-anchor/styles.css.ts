@@ -36,8 +36,10 @@ export const status = css({
 });
 
 export const jump = css({
+  display: 'inline-flex',
+  alignItems: 'center',
   alignSelf: 'flex-end',
-  paddingBlock: '1',
+  minHeight: 'control',
   paddingInline: '3',
   color: 'bbs.link',
   fontSize: 'sm',

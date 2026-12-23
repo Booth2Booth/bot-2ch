@@ -1,16 +1,18 @@
 import { Hono } from 'hono';
+import type { Context } from 'hono';
 import { z } from 'zod';
 import { errorBody, errorHeaders } from '../http-error';
 import { toPostWindow } from '../post-window';
 import { POSTS_PAGE, queryLimitSchema, readOrderSchema } from '@bot-2ch/domain/read-params';
-import { queryOffsetSchema, queryPostNoSchema, queryReadCharsSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
+import { queryOffsetSchema, queryPostNoSchema, queryReadCharsSchema, reasonSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
 import { requireSameOriginJSON } from '../middleware/csrf';
 import type { HonoEnv, ThreadService } from '../services/types';
-import type { ThreadID } from '@bot-2ch/domain/model';
+import type { PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { validate } from './validate';
 
 const idParam = z.object({ id: threadIDSchema });
 const postParam = z.object({ id: threadIDSchema, no: queryPostNoSchema });
+const deletionBody = z.object({ reason: reasonSchema });
 /** POST /:id/share takes no fields; the JSON body is what makes it a preflighted, same-origin request. */
 const emptyBody = z.object({}).strict();
 
@@ -34,6 +36,16 @@ export const chunkQuery = z.object({ offset: queryOffsetSchema.optional(), lengt
 export const readThreadPosts = (thread: ThreadService, threadID: ThreadID, query: PostsQuery) => {
   const { max_chars: maxChars, limit, order, tail, ...window } = query;
   return toPostWindow({ ...window, tail: tail !== undefined }).asyncAndThen((postWindow) => thread.read({ threadID, window: postWindow, maxChars, limit, order }));
+};
+
+/** The open pages draw the post as deleted, as after MCP delete_post; a lost signal costs them only until a reload. */
+const notifyPostDeleted = (c: Context<HonoEnv>, threadID: ThreadID, no: PostNo): void => {
+  c.executionCtx.waitUntil(
+    c.var.services.realtime.notify({ kind: 'postDeleted', threadID, no }).match(
+      () => undefined,
+      (error) => console.error('[threads] postDeleted signal failed', threadID, no, error),
+    ),
+  );
 };
 
 export const threadRoutes = new Hono<HonoEnv>()
@@ -61,6 +73,28 @@ export const threadRoutes = new Hono<HonoEnv>()
       (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
     ),
   )
+  // Admins only, by the guard inside the service (the same one as MCP delete_thread / delete_post).
+  .delete('/:id', requireSameOriginJSON, validate('param', idParam), validate('json', deletionBody), async (c) => {
+    const { principal } = c.var;
+    if (principal == null) return c.json({ error: 'UNAUTHORIZED' } as const, 401);
+    const threadID = c.req.valid('param').id;
+    return c.var.services.moderation.deleteThread(principal, { threadID, reason: c.req.valid('json').reason }).match(
+      () => c.json({ deleted: { threadID } }, 200),
+      (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
+    );
+  })
+  .delete('/:id/posts/:no', requireSameOriginJSON, validate('param', postParam), validate('json', deletionBody), async (c) => {
+    const { principal } = c.var;
+    if (principal == null) return c.json({ error: 'UNAUTHORIZED' } as const, 401);
+    const { id: threadID, no } = c.req.valid('param');
+    return c.var.services.moderation
+      .deletePost(principal, { threadID, no, reason: c.req.valid('json').reason })
+      .andTee(() => notifyPostDeleted(c, threadID, no))
+      .match(
+        () => c.json({ deleted: { threadID, no } }, 200),
+        (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
+      );
+  })
   // The public link (docs/superpowers/plans/2026-12-21-public-share.md): read, publish and revoke from the page.
   .get('/:id/share', validate('param', idParam), async (c) => {
     c.header('Cache-Control', 'private, no-store');

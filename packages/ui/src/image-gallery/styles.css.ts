@@ -21,7 +21,11 @@ export const root = css({
   gap: '2',
   width: 'full',
   height: '[100dvh]',
-  padding: '3',
+  // The page draws under the notch and the home indicator (viewport-fit=cover); the controls sit at the edges.
+  paddingTop: '[max(0.75rem, env(safe-area-inset-top))]',
+  paddingRight: '[max(0.75rem, env(safe-area-inset-right))]',
+  paddingBottom: '[max(0.75rem, env(safe-area-inset-bottom))]',
+  paddingLeft: '[max(0.75rem, env(safe-area-inset-left))]',
   outline: 'none',
   color: 'text.primary',
 });
@@ -54,7 +58,6 @@ const control = css.raw({
   fontSize: 'lg',
   cursor: 'pointer',
   '&[data-hovered]': { bg: 'bg.muted', borderColor: 'border.emphasis' },
-  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
 });
 
 export const close = css(control);
@@ -108,7 +111,6 @@ export const original = css({
   flexShrink: '0',
   color: 'accent.base',
   textDecoration: 'underline',
-  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
 });
 
 export const trigger = css({
@@ -117,5 +119,4 @@ export const trigger = css({
   borderWidth: '0',
   bg: 'transparent',
   cursor: 'zoom-in',
-  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
 });

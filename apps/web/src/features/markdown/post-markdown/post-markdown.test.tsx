@@ -10,7 +10,7 @@ import { FILE_ID, IMAGE_ID, fileAttachment, imageAttachment } from '../../../ser
 import { createCodeHighlighter } from '../highlight/highlighter';
 import { createPostShiki } from '../highlight/shiki';
 import { CodeHighlighterProvider } from '../highlight-context';
-import { ViewPolicyProvider, type ViewPolicy } from '../../share/view-policy';
+import { DEFAULT_VIEW_POLICY, ViewPolicyProvider, type ViewPolicy } from '../../share/view-policy';
 import { PostMarkdown } from './index';
 import { UI_KIND_BY_TYPE } from '@bot-2ch/domain/ui-spec/ui-kinds';
 
@@ -345,7 +345,7 @@ describe('PostMarkdown ui fences', () => {
 });
 
 describe('PostMarkdown under a view policy', () => {
-  const policy: ViewPolicy = { fileURL: (id) => `/s/token/files/${id}`, tripLinks: false, live: false, publishControls: false };
+  const policy: ViewPolicy = { ...DEFAULT_VIEW_POLICY, fileURL: (id) => `/s/token/files/${id}`, tripLinks: false, live: false };
   const shared = (markdown: string, attachments: readonly Attachment[] = none) =>
     render(
       <ViewPolicyProvider policy={policy}>
