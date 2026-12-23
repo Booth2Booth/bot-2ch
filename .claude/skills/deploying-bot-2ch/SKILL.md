@@ -9,57 +9,86 @@ The reference deployment is the Worker `bot-2ch` on the reference Cloudflare acc
 
 The public share host (read-only thread links without Access, `docs/superpowers/plans/2026-12-21-public-share.md`) is the Worker's second custom domain, from `BOT2CH_SHARE_DOMAIN` in the env file. Without it the deploy has no share host and the 外部に公開 control stays hidden.
 
+A deploy ships the commits on `origin/main` that the live Worker does not have. Each deploy records its commit on the Worker version, and `pnpm -s deploy:plan` compares that commit with `origin/main` and says whether there is anything to deploy.
+
 The user's request to deploy is the confirmation CLAUDE.md asks for. Deploying an unrelated branch, applying remote migrations, or running the smoke against production are separate asks.
 
 ## 1. Before deploying
 
-1. **Another session may already have deployed it.** Several bot-2ch sessions and worktrees (`.worktrees/*`) run in parallel, and each of them deploys `origin/main` when it finishes. Run `ListAgents`, and if a bot-2ch session is active, ask it with `SendMessage` whether the commit is live before deploying yourself.
-2. **Deploy `main` only.** `git fetch origin main` and check that the commit is in `origin/main` (`git merge-base --is-ancestor <sha> origin/main`). Never force-push `main`.
-3. `pnpm lint && pnpm typecheck && pnpm test` pass (the pre-push hook already ran the tests).
+1. **Another session may be deploying right now.** Several bot-2ch sessions and worktrees run in parallel, and each of them deploys `origin/main` when it finishes. Run `ListAgents`, and if a bot-2ch session is active, ask it with `SendMessage` before deploying yourself. What is already live comes from the plan (step 3), not from the other session.
+2. **Check out `origin/main` in a worktree.** `cf deploy` builds the working tree it runs in, and the main checkout is often stale or in use. Run every later command from this worktree:
+
+   ```sh
+   cd "$(git rev-parse --path-format=absolute --git-common-dir)/.."
+   git fetch origin main
+   git worktree add --detach .worktrees/deploy origin/main
+   cd .worktrees/deploy && mise trust && pnpm install --frozen-lockfile --prefer-offline
+   ```
+
+   If `.worktrees/deploy` already exists, another deploy may be using it: ask, or use another name. Remove the worktree when the deploy is verified or turned out not to be needed (`git worktree remove .worktrees/deploy`).
 
 ## 2. Load the deployment values
 
-Every deployment-specific value lives in `apps/web/.env.deploy.local` **in the main checkout** (the directory that holds `.git`; from a worktree, `cd "$(git rev-parse --path-format=absolute --git-common-dir)/.."`). It is gitignored, so worktrees do not have it. It holds `BOT2CH_CF_PROFILE` (the `cf` auth profile of the reference account), `BOT2CH_PRIVATE_HOSTS` (the domains `pnpm check:deployment-values` must never find in a tracked file), `CLOUDFLARE_ACCOUNT_ID`, all `BOT2CH_*` (D1 id, buckets, domains, admins, rate-limit namespaces, optionally the share host `BOT2CH_SHARE_DOMAIN` and `BOT2CH_SHARE_RATE_LIMITER_NAMESPACE` (`SHARE_RATE_LIMITER` is bound on every deploy, so without the variable the default `1004` must be unused on the account), and the byte limits `BOT2CH_MAX_ATTACHMENT_BYTES` and `BOT2CH_STORAGE_QUOTA_BYTES`; unset means 50 MiB and 50 GiB, a malformed one fails the build), the smoke service token, and the Access ids.
+Every deployment-specific value lives in `apps/web/.env.deploy.local` **in the main checkout** (the directory that holds `.git`; from a worktree, `cd "$(git rev-parse --path-format=absolute --git-common-dir)/.."`). It is gitignored, so worktrees do not have it: read it from the main checkout and stay in the deploy worktree. It holds `BOT2CH_CF_PROFILE` (the `cf` auth profile of the reference account), `BOT2CH_PRIVATE_HOSTS` (the domains `pnpm check:deployment-values` must never find in a tracked file), `CLOUDFLARE_ACCOUNT_ID`, all `BOT2CH_*` (D1 id, buckets, domains, admins, rate-limit namespaces, optionally the share host `BOT2CH_SHARE_DOMAIN` and `BOT2CH_SHARE_RATE_LIMITER_NAMESPACE` (`SHARE_RATE_LIMITER` is bound on every deploy, so without the variable the default `1004` must be unused on the account), and the byte limits `BOT2CH_MAX_ATTACHMENT_BYTES` and `BOT2CH_STORAGE_QUOTA_BYTES`; unset means 50 MiB and 50 GiB, a malformed one fails the build), the smoke service token, and the Access ids.
 
 ```sh
-cd "$(git rev-parse --path-format=absolute --git-common-dir)/../apps/web"
-set -a; . ./.env.deploy.local; set +a
+set -a; . "$(git rev-parse --path-format=absolute --git-common-dir)/../apps/web/.env.deploy.local"; set +a
 ```
+
+The variables last only as long as the shell. If each of your commands runs in a new shell, put this line in front of every command below that uses `cf` or `deploy:plan`.
 
 Never print, `cat`, or echo the values, and never copy them into another file or a message. List the names with `sed 's/=.*//'` if you need to see what is there.
 
 If `BOT2CH_SHARE_DOMAIN` is missing from the list and the user wants public links, ask them to add it (and the share domain to `BOT2CH_PRIVATE_HOSTS`) themselves; don't write the file. Its zone must be on the reference account, because `cf deploy` adds it as a custom domain.
 
-## 2.5. Check for unapplied migrations — every time
+## 3. Detect what is not live yet
 
-`origin/main` may carry migrations that another session or workflow merged but did not apply yet. Deploying code that reads a new column or table before its migration is live takes the site down (2026-12-19: `/api/boards` answered `STORAGE_UNAVAILABLE` and `/` a 500 until 0004/0005 were applied). Run this from a checkout **at the commit you deploy** (the main checkout's local `main` may be stale; use a worktree at `origin/main`):
+```sh
+pnpm -s deploy:plan    # read-only; from anywhere in the deploy worktree
+```
+
+| First line | Do |
+| --- | --- |
+| `plan: deploy (N changed file(s) since <sha>)` | Tell the user which commits go out (`git log --oneline <sha>..HEAD`), then continue |
+| `plan: deploy (the live version records no commit)` | Continue. The live version came from a deploy without `--message`, or from a secret update; the diff is unknown, so everything ships |
+| `plan: deploy (the live commit is not in origin/main)` | Tell the user that the live version was built from a commit outside `main` and that this deploy replaces it, then continue |
+| `plan: skip (…)` | Do step 4, then stop without deploying and report that production is current. Deploy only if a value in the env file changed since the last deploy (git cannot see that) or the user asks to deploy anyway |
+| `plan: hold (…)` | Don't deploy. Uncommitted changes or HEAD not at `origin/main`: fix the checkout (step 1) and plan again. Split traffic: ask the user which version should win |
+
+An error with no `plan:` line is not a plan: fix its cause and run it again. The `migration:` and `portal:` lines are used in steps 4 and 6.
+
+## 4. Check for unapplied migrations — every time
+
+Run this whatever the plan says, even when it lists no `migration:` line: the plan compares commits, and only D1 knows which migrations were applied. Deploying code that reads a new column or table before its migration is live takes the site down (2026-12-19: `/api/boards` answered `STORAGE_UNAVAILABLE` and `/` a 500 until 0004/0005 were applied). From `apps/web` in the deploy worktree:
 
 ```sh
 pnpm exec cf d1 migrations list "$BOT2CH_D1_ID" --dir src/db/migrations --profile "${BOT2CH_CF_PROFILE:?}"
 ```
 
-`[]` means nothing is pending. Otherwise take a Time Travel bookmark (`cf d1 time-travel get-bookmark "$BOT2CH_D1_ID" --profile "${BOT2CH_CF_PROFILE:?}"`), apply the migrations (below), and only then deploy. The first deploy of public links needs `0016_thread_shares.sql` (it only adds a table).
+`[]` means nothing is pending. Otherwise, once the user agrees, take a Time Travel bookmark and apply them, and only then deploy:
 
-## 3. Build and deploy
+```sh
+pnpm exec cf d1 time-travel get-bookmark "$BOT2CH_D1_ID" --profile "${BOT2CH_CF_PROFILE:?}"
+pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profile "${BOT2CH_CF_PROFILE:?}"
+```
 
-Run `cf` from `apps/web`; it is not installed at the repository root.
+## 5. Build and deploy
+
+`pnpm lint && pnpm typecheck && pnpm test` must pass at this commit; the pre-push hook already ran them for a commit pushed through it. Then, from `apps/web` in the deploy worktree (`cf` is not installed at the repository root):
 
 ```sh
 pnpm -F @bot-2ch/ui build && pnpm panda:codegen   # cf deploy runs vite build, but not these
 pnpm exec cf deploy --profile "${BOT2CH_CF_PROFILE:?}" --dry-run  # optional: build and check the bindings
-pnpm exec cf deploy --profile "${BOT2CH_CF_PROFILE:?}"
+pnpm exec cf deploy --profile "${BOT2CH_CF_PROFILE:?}" --message "commit:$(git rev-parse HEAD)"
 ```
 
-If a commit adds files under `src/db/migrations/` (for example `0006_attachment_uploads.sql`), apply them to the remote D1 **before** deploying the code that reads them, and only after the user agrees:
+`--message` is required, in exactly this form: the next plan reads the live commit from it.
 
-```sh
-pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profile "${BOT2CH_CF_PROFILE:?}"
-```
-
-## 4. Verify
+## 6. Verify
 
 - The deploy prints the version id. Report it with the commit sha.
-- **If the deploy changes what MCP clients see** (server `instructions`, tool names, descriptions or input schemas), resync the portal: the MCP Portal caches each server's tools and instructions at sync time and re-syncs only about every two hours on its own, so clients keep the old text until then.
+- Run `pnpm -s deploy:plan` again. It must print `plan: skip (HEAD is already live)`; `records no commit` means `--message` was missing or malformed. If it prints `plan: hold (HEAD is not origin/main)`, `main` moved during the deploy: tell the user there is more to deploy.
+- **If the plan printed `portal: resync`, or the deploy changes what MCP clients see** (server `instructions`, tool names, descriptions or input schemas), resync the portal: the MCP Portal caches each server's tools and instructions at sync time and re-syncs only about every two hours on its own, so clients keep the old text until then.
 
   ```sh
   pnpm exec cf mcp servers sync bot2ch --profile "${BOT2CH_CF_PROFILE:?}"   # from apps/web, env file loaded
@@ -83,6 +112,7 @@ pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profi
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
+| `deploy plan: BOT2CH_CF_PROFILE is not set` | The env file was not loaded in this shell | Load it (step 2) in the same command |
 | `This Worker does not exist yet` / `required secrets have not been set` | Deploying to the wrong account (the `default` profile may belong to another account), or the env file was not loaded | Load the env file and pass `--profile "${BOT2CH_CF_PROFILE:?}"`. Do **not** pass `--secrets-file`: the Worker exists, and a new `TRIP_PEPPER` would change every trip |
 | `More than one account available` | `CLOUDFLARE_ACCOUNT_ID` is not set | Load the env file |
 | `bot-2ch` missing from `cf workers scripts search` | Wrong account, or the result is paged | Load the env file (it sets the account), then search again. Don't conclude "not deployed" from one page |
@@ -95,4 +125,5 @@ pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profi
 
 - Don't change `TRIP_PEPPER` or any other secret unless the user asks for that specific change.
 - Don't write `.env*` files (hookify `block-env-secrets`). The user maintains `.env.deploy.local`.
-- Don't deploy a feature branch or a worktree's HEAD. Merge to `main` first.
+- Don't deploy a feature branch or a commit that is not `origin/main`. Merge to `main` first.
+- Don't deploy without `--message "commit:<sha>"`.

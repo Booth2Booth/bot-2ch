@@ -50,7 +50,7 @@ The hook runs `scripts/push-gate.ts` and then the mutation gate (`scripts/pre-pu
 ## 3. After the push
 
 1. Confirm: `git fetch origin && git log --oneline -1 origin/main` shows your commit.
-2. If the user wants it live, follow `deploying-bot-2ch` (it checks pending D1 migrations from a checkout at the deployed commit first).
+2. If the user wants it live, follow `deploying-bot-2ch` (it finds the commits that are not live yet and checks pending D1 migrations first).
 3. Clean up in the same session (`.claude/rules/git-workflow.md`):
 
    ```sh

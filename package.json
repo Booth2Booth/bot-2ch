@@ -23,7 +23,8 @@
     "docs:tools": "tsx scripts/tool-reference.ts",
     "spec:run": "tsx scripts/spec-run.ts",
     "check:deployment-values": "tsx scripts/check-deployment-values.ts",
-    "gate": "tsx scripts/push-gate.ts"
+    "gate": "tsx scripts/push-gate.ts",
+    "deploy:plan": "tsx scripts/deploy-plan.ts"
   },
   "lint-staged": {
     "*.{ts,tsx,mts,mjs}": [

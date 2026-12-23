@@ -256,4 +256,4 @@
 - [ ] **Step 1: failing test** — instructions に「50 MiB」が無く、30 日と quota の文がある
 - [ ] **Step 2: Red → 文 → Green**、`pnpm docs:tools`、全体のコマンド、`git grep -i` で個人の値が無いこと
 - [ ] **Step 3: Commit** `docs(attachments): large files, the storage quota and the 30-day retention (#51)`
-- [ ] **Step 4（デプロイのとき、user の確認のあと）** — migration 0014 を先に当てる（`deploying-bot-2ch` の 2.5）。quota と退役が本番で動くのを確かめてから、参照デプロイの `BOT2CH_MAX_ATTACHMENT_BYTES` を `21474836480` にして出し直す
+- [ ] **Step 4（デプロイのとき、user の確認のあと）** — migration 0014 を先に当てる（`deploying-bot-2ch` の手順 4）。quota と退役が本番で動くのを確かめてから、参照デプロイの `BOT2CH_MAX_ATTACHMENT_BYTES` を `21474836480` にして出し直す
