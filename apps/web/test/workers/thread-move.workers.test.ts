@@ -115,6 +115,17 @@ describe('moveThread', () => {
     expect(await boardActivity()).toEqual({ dev: 2, news: 50 });
   });
 
+  it('records one move when the same request is sent again', async () => {
+    const id = await moved();
+    await env.DB.prepare("UPDATE posts SET embed_state = 'embedded'").run();
+    const before = [await threadRow(), await boardActivity(), await embedStates()];
+
+    expect(await move()).toEqual(ok(null));
+
+    expect((await history()).map((row) => row.id)).toEqual([id]);
+    expect([await threadRow(), await boardActivity(), await embedStates()]).toEqual(before);
+  });
+
   it.each([
     ['a deleted thread', `UPDATE threads SET deleted_at = 3 WHERE id = '${THREAD}'`, MOVE],
     ['a deleted destination', "UPDATE boards SET deleted_at = 3 WHERE slug = 'dev'", MOVE],
