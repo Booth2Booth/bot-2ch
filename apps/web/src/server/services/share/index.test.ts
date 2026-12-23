@@ -19,6 +19,7 @@ const setup = (overrides: Partial<ShareServiceDeps> = {}) => {
     insert: vi.fn<ShareRepository['insert']>((share) => okAsync(share.token)),
     revoke: vi.fn<ShareRepository['revoke']>(() => okAsync(undefined)),
     resolve: vi.fn<ShareRepository['resolve']>(() => okAsync(THREAD_ID)),
+    list: vi.fn<ShareRepository['list']>(() => okAsync([])),
     ownsAttachment: vi.fn<ShareRepository['ownsAttachment']>(() => okAsync(true)),
   };
   const randomBytes = vi.fn<(length: number) => Uint8Array>((length) => new Uint8Array(length));
