@@ -35,10 +35,10 @@ const RULES: readonly Rule[] = [
   { steps: ['workers', 'smoke', 'ui-browser', 'web-browser'], matches: (path) => path === 'pnpm-lock.yaml' },
 ];
 
-/** The steps to run, once each, in the gate's fixed order (cheap first). */
-export const gateSteps = (changed: readonly string[]): readonly GateStep[] => {
+/** The steps to run, once each, in the gate's fixed order (cheap first). `specs` are the ones to run (specsToRun): with none, the spec step is left out. */
+export const gateSteps = (changed: readonly string[], specs: readonly string[]): readonly GateStep[] => {
   const wanted = new Set(changed.flatMap((path) => RULES.filter((rule) => rule.matches(path)).flatMap((rule) => rule.steps)));
-  return GATE_STEPS.filter((step) => wanted.has(step));
+  return GATE_STEPS.filter((step) => wanted.has(step) && (step !== 'spec' || specs.length > 0));
 };
 
 type FixedStep = Exclude<GateStep, 'related-tests'>;
@@ -66,10 +66,10 @@ export const toolchainOf = (miseOnPath: boolean): Toolchain => (miseOnPath ? 'mi
 
 const throughToolchain = (command: readonly string[], toolchain: Toolchain): readonly string[] => (toolchain === 'mise' ? ['mise', 'exec', '--', ...command] : command);
 
-/** The command a step runs; related tests are measured against the base, and the spec step runs through mise when it is there. */
-export const stepCommand = (step: GateStep, base: string, toolchain: Toolchain): readonly string[] => {
+/** The command a step runs; related tests are measured against the base. The spec step runs through mise when it is there, for the given specs (none: all of them). */
+export const stepCommand = (step: GateStep, base: string, toolchain: Toolchain, specs: readonly string[]): readonly string[] => {
   if (step === 'related-tests') return ['pnpm', 'exec', 'vitest', 'run', '--changed', base];
-  return step === 'spec' ? throughToolchain(fixedCommand(step), toolchain) : fixedCommand(step);
+  return step === 'spec' ? throughToolchain([...fixedCommand(step), ...specs], toolchain) : fixedCommand(step);
 };
 
 /** A hint printed after a failed step: `mise exec` fails on an untrusted mise.toml (a fresh worktree) even when quint is there. */

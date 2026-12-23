@@ -63,22 +63,33 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
       expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'workers', 'smoke', 'ui-browser', 'web-browser'],
     },
   ])('$name', ({ changed, expected }) => {
-    expect(gateSteps(changed)).toEqual(expected);
+    expect(gateSteps(changed, changed)).toEqual(expected);
+  });
+
+  it('leaves the spec step out when no spec is to run, as after deleting one: without a file it would run them all', () => {
+    expect(gateSteps(['specs/gone.qnt'], [])).toEqual(['lint', 'deployment-values']);
   });
 
   it.each([['tools/a.ts'], ['tools/a.mts'], ['tools/a.cts'], ['tools/a.tsx'], ['tools/a.js'], ['tools/a.mjs'], ['tools/a.jsx'], ['tools/a.json'], ['tools/a.yml'], ['tools/a.yaml']])(
     'treats %s as code',
     (path) => {
-      expect(gateSteps([path])).toEqual(['typecheck', 'lint', 'related-tests', 'deployment-values']);
+      expect(gateSteps([path], [])).toEqual(['typecheck', 'lint', 'related-tests', 'deployment-values']);
     },
   );
 
   it.each([['tools/a.ts.orig'], ['tools/a.xts'], ['tools/a.jsonl'], ['tools/a.md']])('does not treat %s as code', (path) => {
-    expect(gateSteps([path])).toEqual(['lint', 'deployment-values']);
+    expect(gateSteps([path], [])).toEqual(['lint', 'deployment-values']);
   });
 
   it('runs each step once however many paths ask for it', () => {
-    expect(gateSteps(['apps/web/src/server/a.ts', 'apps/web/src/server/b.ts', 'packages/domain/src/c.ts'])).toEqual(['typecheck', 'lint', 'related-tests', 'deployment-values', 'workers', 'smoke']);
+    expect(gateSteps(['apps/web/src/server/a.ts', 'apps/web/src/server/b.ts', 'packages/domain/src/c.ts'], [])).toEqual([
+      'typecheck',
+      'lint',
+      'related-tests',
+      'deployment-values',
+      'workers',
+      'smoke',
+    ]);
   });
 });
 
@@ -96,7 +107,7 @@ describe('stepCommand: the command each step runs', () => {
     { step: 'ui-browser', expected: ['pnpm', '-F', '@bot-2ch/ui', 'test:browser'] },
     { step: 'web-browser', expected: ['pnpm', '-F', '@bot-2ch/web', 'test:browser'] },
   ])('$step without mise', ({ step, expected }) => {
-    expect(stepCommand(step, 'origin/main', 'path')).toEqual(expected);
+    expect(stepCommand(step, 'origin/main', 'path', [])).toEqual(expected);
   });
 
   it.each<{ step: GateStep; toolchain: Toolchain; expected: readonly string[] }>([
@@ -105,15 +116,23 @@ describe('stepCommand: the command each step runs', () => {
     { step: 'lint', toolchain: 'mise', expected: ['pnpm', 'lint'] },
     { step: 'related-tests', toolchain: 'mise', expected: ['pnpm', 'exec', 'vitest', 'run', '--changed', 'origin/main'] },
   ])('$step with the $toolchain toolchain', ({ step, toolchain, expected }) => {
-    expect(stepCommand(step, 'origin/main', toolchain)).toEqual(expected);
+    expect(stepCommand(step, 'origin/main', toolchain, [])).toEqual(expected);
+  });
+
+  it.each<{ step: GateStep; toolchain: Toolchain; expected: readonly string[] }>([
+    { step: 'spec', toolchain: 'mise', expected: ['mise', 'exec', '--', 'pnpm', 'spec:run', 'specs/a.qnt', 'specs/b.qnt'] },
+    { step: 'spec', toolchain: 'path', expected: ['pnpm', 'spec:run', 'specs/a.qnt', 'specs/b.qnt'] },
+    { step: 'lint', toolchain: 'path', expected: ['pnpm', 'lint'] },
+  ])('$step with two specs to run and the $toolchain toolchain', ({ step, toolchain, expected }) => {
+    expect(stepCommand(step, 'origin/main', toolchain, ['specs/a.qnt', 'specs/b.qnt'])).toEqual(expected);
   });
 
   it('measures related tests against the base it is given', () => {
-    expect(stepCommand('related-tests', 'abc123', 'path')).toEqual(['pnpm', 'exec', 'vitest', 'run', '--changed', 'abc123']);
+    expect(stepCommand('related-tests', 'abc123', 'path', [])).toEqual(['pnpm', 'exec', 'vitest', 'run', '--changed', 'abc123']);
   });
 
   it('has a command for every step', () => {
-    expect(GATE_STEPS.map((step) => stepCommand(step, 'b', 'path').length > 0)).toEqual(GATE_STEPS.map(() => true));
+    expect(GATE_STEPS.map((step) => stepCommand(step, 'b', 'path', []).length > 0)).toEqual(GATE_STEPS.map(() => true));
   });
 });
 
