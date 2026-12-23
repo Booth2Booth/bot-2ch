@@ -19,7 +19,8 @@ export const search = defineTool({
     'Words and URLs are looked for in the first 8192 characters of a post (the first 280 of one over 64 KiB; a ui fence counts as its one-line summary). ' +
     '`mode`: `keyword` (default), `semantic` for posts close in meaning to a question or description in your own words, or `hybrid` for both. ' +
     `\`semantic\` and \`hybrid\` page through the ${MAX_CANDIDATES} best candidates only, and \`semantic\` always finds the nearest posts, so read the excerpts before you trust a hit. ` +
-    'When the answer has `fallback`, it holds keyword results instead: `semantic_off` (this board has no semantic index) or `semantic_failed` (try again later). A new post can take up to an hour to be found by meaning. ' +
+    'When the answer has `fallback`, it holds keyword results instead: `semantic_off` (this board has no semantic index) or `semantic_failed` (try again later). ' +
+    'Without a `fallback`, posts can still be missing from it: for an hour or more after a failed embedding or a move to another board, and the older ones while a board is first taken in. ' +
     '`sort`: `relevance` (default; a score from how often and how densely the post contains the query, or from its closeness in meaning), `new` or `old`. ' +
     'Pass `next_cursor` back as `cursor` with the same query, mode, sort and every filter for the next page; posts written meanwhile never repeat or push others out. ' +
     'A hit with `corrected_by` was corrected by those later posts of the same thread: read them before you rely on it. ' +

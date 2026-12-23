@@ -5,7 +5,7 @@ import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EmbeddableRow, EmbeddingMark, EmbeddingRepository, EmbeddingRow, SemanticIndex } from '../../repositories/ports';
 import { fakeBodies, NOW, SLUG, THREAD_ID } from '../write.fixture';
-import { batchesOf, createEmbeddingService, EMBED_POSTS_PER_RUN, PAGE_POSTS, PROBE_TEXT, REMOVE_POSTS_PER_CALL, REMOVE_POSTS_PER_RUN, TEXTS_PER_CALL } from './index';
+import { batchesOf, BODY_MISSING, createEmbeddingService, EMBED_POSTS_PER_RUN, PAGE_POSTS, PROBE_TEXT, REMOVE_POSTS_PER_CALL, REMOVE_POSTS_PER_RUN, TEXTS_PER_CALL } from './index';
 
 const down = new StorageUnavailableError({ cause: new Error('down') });
 const TRIP = 'AbCdEfGh_-' as Trip;
@@ -115,12 +115,21 @@ describe('embedPost', () => {
 
   it('reads a body in R2 as plain text', async () => {
     const { service, index, bodies } = setup([row(1, '', { source: { kind: 'r2', key: 'bodies/x' } })]);
-    bodies.get.mockReturnValue(okAsync('long body'));
+    bodies.find.mockReturnValue(okAsync('long body'));
 
     await service.embedPost({ threadID: THREAD_ID, no: 1 as PostNo });
 
-    expect(bodies.get).toHaveBeenCalledExactlyOnceWith('bodies/x');
+    expect(bodies.find).toHaveBeenCalledExactlyOnceWith('bodies/x');
     expect(index.embed).toHaveBeenCalledWith(['long body']);
+  });
+
+  it('leaves a post whose body is missing to the cron, which counts it', async () => {
+    const { service, index, rows, bodies } = setup([row(1, '', { source: { kind: 'r2', key: 'bodies/gone' } })]);
+    bodies.find.mockReturnValue(okAsync(undefined));
+
+    expect(await service.embedPost({ threadID: THREAD_ID, no: 1 as PostNo })).toEqual(ok(undefined));
+    expect(index.embed).not.toHaveBeenCalled();
+    expect(rows.mark).not.toHaveBeenCalled();
   });
 
   it.each(['embed', 'upsert'] as const)('leaves the row as it is when %s fails: the cron takes it from there', async (method) => {
@@ -237,9 +246,9 @@ describe('embedPending', () => {
     expect(index.embed).toHaveBeenCalledOnce();
   });
 
-  it('counts a body that cannot be read against its post and embeds the others', async () => {
+  it('counts a body missing in R2 against its post and embeds the others', async () => {
     const { service, bodies, marks } = setup([row(1, '', { source: { kind: 'r2', key: 'bodies/gone' } }), row(2)]);
-    bodies.get.mockReturnValue(errAsync(down));
+    bodies.find.mockReturnValue(okAsync(undefined));
 
     expect(await service.embedPending(NOW)).toEqual(ok(undefined));
 
@@ -247,6 +256,20 @@ describe('embedPending', () => {
       [1, { kind: 'pending', attempts: 1 }],
       [2, { kind: 'embedded' }],
     ]);
+    expect(logged).toHaveBeenCalledExactlyOnceWith('[embedding] post failed', THREAD_ID, 1, BODY_MISSING);
+    expect(BODY_MISSING).toBe('its body is missing in R2');
+  });
+
+  it('ends the run and counts nothing when R2 does not answer', async () => {
+    const lastTry = { kind: 'pending', attempts: 4 } as const;
+    const { service, index, rows, bodies } = setup([row(1, '', { embedding: lastTry, source: { kind: 'r2', key: 'bodies/x' } }), row(2)]);
+    bodies.find.mockReturnValue(errAsync(down));
+
+    expect(await service.embedPending(NOW)).toEqual(err(down));
+
+    expect(rows.mark).not.toHaveBeenCalled();
+    expect(index.embed).not.toHaveBeenCalled();
+    expect(logged).toHaveBeenCalledExactlyOnceWith('[embedding] body not readable, run ended', THREAD_ID, 1, down);
   });
 });
 

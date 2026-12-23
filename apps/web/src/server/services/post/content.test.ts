@@ -17,6 +17,7 @@ const A1 = '01JFZ8Y3X5K7M9N0P1Q2R3S4A1' as AttachmentID;
 const bodies = (overrides: Partial<BodyStore> = {}): BodyStore => ({
   put: () => okAsync(undefined),
   get: () => okAsync('from r2'),
+  find: () => okAsync('from r2'),
   delete: () => okAsync(undefined),
   list: () => okAsync({ objects: [], more: false }),
   referenced: () => okAsync(new Set()),

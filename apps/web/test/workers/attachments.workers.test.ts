@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { AttachmentNotFoundError } from '@bot-2ch/domain/errors';
+import { AttachmentNotFoundError, StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { ATTACHMENT_TTL_MS, LARGE_ATTACHMENT_BYTES, LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domain/limits';
 import type { AttachmentID, PostNo } from '@bot-2ch/domain/model';
 import { err, ok } from 'neverthrow';
@@ -145,6 +145,21 @@ describe('body store', () => {
     expect(await bodies.get('bodies/a')).toEqual(ok('ながい本文'));
     expect(await bodies.delete('bodies/a')).toEqual(ok(undefined));
     expect((await bodies.get('bodies/a')).isErr()).toBe(true);
+  });
+
+  it('tells a missing body from an R2 that does not answer, which get does not', async () => {
+    const outage = new Error('R2 is down');
+    const broken = createBodyStore({ get: async () => Promise.reject(outage) } as unknown as R2Bucket, db);
+    await bodies.put('bodies/a', 'ながい本文');
+
+    expect(await bodies.find('bodies/a')).toEqual(ok('ながい本文'));
+    expect(await bodies.find('bodies/gone')).toEqual(ok(undefined));
+    expect((await broken.find('bodies/a'))._unsafeUnwrapErr()).toMatchObject({ code: 'STORAGE_UNAVAILABLE', cause: outage });
+
+    const missing = (await bodies.get('bodies/gone'))._unsafeUnwrapErr();
+    expect(missing).toBeInstanceOf(StorageUnavailableError);
+    expect(missing.cause).toEqual(new Error('body object bodies/gone is missing'));
+    expect((await broken.get('bodies/a'))._unsafeUnwrapErr()).toMatchObject({ code: 'STORAGE_UNAVAILABLE', cause: outage });
   });
 
   it('lists bodies/ page by page with their upload time', async () => {

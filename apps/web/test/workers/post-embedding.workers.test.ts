@@ -17,6 +17,7 @@ import { createEmbeddingService } from '../../src/server/services/embedding';
 import { fakeSemanticIndex } from '../../src/server/services/embedding.fixture';
 import { createSearchService } from '../../src/server/services/search';
 import type { SearchInput } from '../../src/server/services/types';
+import { RE_EMBED_SQL } from './re-embed-sql';
 import { ALICE, NOW, OTHER_THREAD, resetDB, seedAttachment, seedBoard, seedThread, SLUG, THREAD } from './seed';
 
 // The embed_* columns on D1: the triggers against the domain transition, the work lists, and semantic search over them.
@@ -167,6 +168,36 @@ it('the migration leaves posts deleted before it out, and takes every other one 
 
   const { results } = await at.prepare('SELECT seq, embed_state FROM posts ORDER BY seq').all<{ seq: number; embed_state: string }>();
   expect(results.map((row) => row.embed_state)).toEqual(['pending', 'removed', 'removed', 'removed']);
+});
+
+describe('embedding everything again after the index was replaced', () => {
+  it.each(STATES)('takes a post that is $kind in again after the grace, unless it is deleted', async (state) => {
+    await write('x');
+    await put(state, 5);
+    const before = Date.now();
+
+    await env.DB.prepare(RE_EMBED_SQL).run();
+
+    const row = await columnsOf(1);
+    const deleted = state.kind === 'removing' || state.kind === 'removed';
+    expect(stateOf(row)).toEqual(deleted ? expected(state) : ['pending', 0]);
+    const [least, most] = deleted ? [5, 5] : [before + EMBED_GRACE_MS, before + EMBED_GRACE_MS + 60_000];
+    expect(row.embed_after).toBeGreaterThanOrEqual(least);
+    expect(row.embed_after).toBeLessThanOrEqual(most);
+  });
+
+  it.each([0, FAR])('refuses the late mark of a worker that read the post before (embed_after %i)', async (after) => {
+    await write('x');
+    await put({ kind: 'pending', attempts: 0 }, after);
+    const rows = createEmbeddingRepository(db);
+    const read = (await rows.listPending(FAR, 10))._unsafeUnwrap();
+    expect(read).toHaveLength(1);
+
+    await env.DB.prepare(RE_EMBED_SQL).run();
+    (await rows.mark(read.map((row) => ({ row, next: { kind: 'embedded' }, after: row.after }))))._unsafeUnwrap();
+
+    expect((await columnsOf(1)).embed_state).toBe('pending');
+  });
 });
 
 describe('createEmbeddingRepository', () => {

@@ -138,7 +138,7 @@ Cloudflare's Rate Limiting docs advise against IP keys for the same reasons. If 
 
 `search` finds posts by keyword. With a Vectorize index it can also find them by meaning (`mode: "semantic"` or `"hybrid"`); the default stays `keyword`. Post texts are sent to Workers AI (`@cf/baai/bge-m3`) in your account, and the vectors are stored in your index. Both are billed by use. Run these from `apps/web`:
 
-1. Check the model with your own token (Workers AI: Read). It ranks made-up posts for three paraphrased questions and prints `ok` where the right one came first (`MISS` means the model is weak on that question). It stops with an error unless the vectors have the 1024 dimensions the index needs:
+1. Check the model with your own token (a custom token needs both Workers AI: Read and Workers AI: Edit). It ranks made-up posts for three paraphrased questions and prints `ok` where the right one came first (`MISS` means the model is weak on that question). It stops with an error unless the vectors have the 1024 dimensions the index needs:
 
    ```sh
    CLOUDFLARE_ACCOUNT_ID=<your-account-id> CLOUDFLARE_API_TOKEN=<your-token> pnpm -w semantic:eval
@@ -157,7 +157,11 @@ Cloudflare's Rate Limiting docs advise against IP keys for the same reasons. If 
 
 3. Apply the migrations, set `BOT2CH_VECTORIZE_INDEX=<your-index>` with the other deployment values, and deploy.
 
-New posts are embedded right after the write. The hourly cron takes the rest, at most 1000 posts a run, so an existing board is filled in over several hours. To see how far it is: `SELECT embed_state, COUNT(*) FROM posts GROUP BY embed_state`. After replacing the index, embed everything again with `UPDATE posts SET embed_state = 'pending', embed_attempts = 0 WHERE embed_state IN ('embedded', 'abandoned')`.
+New posts are embedded right after the write. The hourly cron takes the rest, at most 1000 posts a run, newest first, so an existing board is filled in over several hours; until then `semantic` misses its older posts, and nothing in the answer says so. A post whose first try failed waits for the cron (up to an hour, and an hour more for each further failure), and the posts of a thread that moved to another board can be missing from a search of the new board for about 80 minutes. To see how far it is: `SELECT embed_state, COUNT(*) FROM posts GROUP BY embed_state`.
+
+After replacing the index, embed everything again. Run this a few minutes after the deploy that names the new index went live, not before: the old Worker would go on filling the old index, and its last writes still end after the switch. It also makes the cron wait 20 minutes, until every run of the old Worker is over:
+
+`UPDATE posts SET embed_state = 'pending', embed_attempts = 0, embed_after = MAX(embed_after + 1, CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER) + 1200000) WHERE embed_state NOT IN ('removing', 'removed')`
 
 ## Deploy to your Cloudflare account
 

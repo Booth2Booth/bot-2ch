@@ -26,6 +26,7 @@
  *   mise exec -- quint run specs/post-embedding.qnt --main=bugMoveKeepsState --invariant=embeddedIsCurrent --max-samples 50000 --max-steps 30   # violated (bug instance)
  *   mise exec -- quint run specs/post-embedding.qnt --main=bugMoveRevives --invariant=deletedStaysDeleted --max-samples 50000 --max-steps 30    # violated (bug instance)
  *   mise exec -- quint run specs/post-embedding.qnt --main=bugOutageCounts --invariant=abandonedOnlyByFaults --max-samples 50000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/post-embedding.qnt --main=bugBodyOutageCounts --invariant=abandonedOnlyByFaults --max-samples 50000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/post-embedding.qnt --main=correct --invariant=neverEmbeddedAfterMove --max-samples 50000 --max-steps 30        # violated by design (witness)
  *   mise exec -- quint run specs/post-embedding.qnt --main=correct --invariant=neverRemoved --max-samples 50000 --max-steps 30                  # violated by design (witness)
  *   mise exec -- quint run specs/post-embedding.qnt --main=correct --invariant=neverAbandoned --max-samples 50000 --max-steps 30                # violated by design (witness)
@@ -42,8 +43,10 @@ module postEmbedding {
   const MOVE_RESETS: bool
   /** false: a move also sets the posts already deleted back to pending. */
   const MOVE_SKIPS_DELETED: bool
-  /** false: a failure while the backend is down counts against the post. */
+  /** false: a failure while the model or the index is down counts against the post. */
   const OUTAGE_FREE: bool
+  /** false: a body that R2 does not answer for counts against the post, as a missing one does. */
+  const BODY_OUTAGE_FREE: bool
 
   type State = Pending(int) | Embedded | Abandoned | Removing | Removed
   type Vectors = NoVectors | OnBoard(str)
@@ -180,7 +183,7 @@ module postEmbedding {
     }
   }
 
-  /** The cron finds that the post itself cannot be embedded (the probe worked): counted, and left alone for a while. */
+  /** The cron finds that the post itself cannot be embedded (the probe worked, or its body is missing): counted, and left alone for a while. */
   action postFails = match workers.get("cron") {
     | Idle => all { false, unchangedRow, vectors' = vectors, workers' = workers, writeRan' = writeRan, unchangedGhosts }
     | Busy(w) => all {
@@ -191,16 +194,21 @@ module postEmbedding {
       }
   }
 
-  /** The model or the index is down: the run stops and the row stays as it was. */
-  action outage = match workers.get("cron") {
+  /** What the cron needs is down: the run stops and the row stays as it was. */
+  action backendDown(harmless: bool): bool = match workers.get("cron") {
     | Idle => all { false, unchangedRow, vectors' = vectors, workers' = workers, writeRan' = writeRan, unchangedGhosts }
     | Busy(w) => all {
         w.task == Embed, not(w.wrote),
-        state' = if (OUTAGE_FREE or w.version != version) state else onFailed(state),
+        state' = if (harmless or w.version != version) state else onFailed(state),
         version' = version, due' = due, board' = board, live' = live, faults' = faults,
         vectors' = vectors, free("cron"), unchangedGhosts,
       }
   }
+
+  /** The model or the index. */
+  action outage = backendDown(OUTAGE_FREE)
+  /** R2, which holds the long bodies. */
+  action bodyOutage = backendDown(BODY_OUTAGE_FREE)
 
   /** Any worker can die at any point (the write's worker also when its embedding fails: it counts nothing). */
   action die = {
@@ -234,7 +242,7 @@ module postEmbedding {
     vectors' = vectors, workers' = workers, writeRan' = writeRan, unchangedGhosts,
   }
 
-  action step = any { writeReads, cronReads, writeIndex, mark, postFails, outage, die, move, delete, graceEnds }
+  action step = any { writeReads, cronReads, writeIndex, mark, postFails, outage, bodyOutage, die, move, delete, graceEnds }
   /** Only what the race of the two workers needs, so that random runs reach it. */
   action race = any { writeReads, cronReads, writeIndex, mark, move, delete, graceEnds }
 
@@ -256,9 +264,10 @@ module postEmbedding {
   val neverDiedAfterUpsert = not(diedAfterUpsert)
 }
 
-module correct { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = true).* }
-module bugNoGrace { import postEmbedding(MAX_FAILURES = 2, GRACE = false, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = true).* }
-module bugMarkUnchecked { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = false, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = true).* }
-module bugMoveKeepsState { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = false, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = true).* }
-module bugMoveRevives { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = false, OUTAGE_FREE = true).* }
-module bugOutageCounts { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = false).* }
+module correct { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = true, BODY_OUTAGE_FREE = true).* }
+module bugNoGrace { import postEmbedding(MAX_FAILURES = 2, GRACE = false, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = true, BODY_OUTAGE_FREE = true).* }
+module bugMarkUnchecked { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = false, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = true, BODY_OUTAGE_FREE = true).* }
+module bugMoveKeepsState { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = false, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = true, BODY_OUTAGE_FREE = true).* }
+module bugMoveRevives { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = false, OUTAGE_FREE = true, BODY_OUTAGE_FREE = true).* }
+module bugOutageCounts { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = false, BODY_OUTAGE_FREE = true).* }
+module bugBodyOutageCounts { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = true, BODY_OUTAGE_FREE = false).* }

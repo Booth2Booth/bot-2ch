@@ -363,6 +363,8 @@ export type ListedObject = { readonly key: string; readonly uploadedAt: EpochMil
 export interface BodyStore {
   put(key: string, text: string): Storage<void>;
   get(key: string): Storage<string>;
+  /** As `get`, but undefined when R2 answers that there is no such object, so that the caller can tell it from an outage. */
+  find(key: string): Storage<string | undefined>;
   delete(key: string): Storage<void>;
   /** Up to `limit` objects under bodies/ in key order, after the key `startAfter`; `more` when the listing was cut. */
   list(startAfter: string | undefined, limit: number): Storage<{ readonly objects: readonly ListedObject[]; readonly more: boolean }>;

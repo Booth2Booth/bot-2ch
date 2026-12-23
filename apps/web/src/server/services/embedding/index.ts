@@ -23,6 +23,7 @@ export const TEXTS_PER_CALL = 32;
 export const REMOVE_POSTS_PER_CALL = 12;
 /** Embedded after a failure to tell a post that cannot be embedded from a model that is down. */
 export const PROBE_TEXT = 'ok';
+export const BODY_MISSING = 'its body is missing in R2';
 
 export type EmbeddingDeps = {
   /** Undefined when the deployment names no index: nothing is embedded. */
@@ -39,12 +40,13 @@ const eachInOrder = <T>(items: readonly T[], step: (item: T) => Storage<void>): 
 
 const markOf = (row: EmbeddingRow, event: PostEmbeddingEvent, after = row.after): EmbeddingMark => ({ row, next: transition(row.embedding, event), after });
 
-const textOf = ({ bodies }: Work, { source }: EmbeddableRow): Storage<string> => {
+/** Undefined when the body is missing in R2. */
+const textOf = ({ bodies }: Work, { source }: EmbeddableRow): Storage<string | undefined> => {
   switch (source.kind) {
     case 'text':
       return okAsync(source.text);
     case 'r2':
-      return bodies.get(source.key).map(toPlainText);
+      return bodies.find(source.key).map((body) => (body === undefined ? undefined : toPlainText(body)));
     default: {
       const _exhaustive: never = source;
       return _exhaustive;
@@ -52,7 +54,7 @@ const textOf = ({ bodies }: Work, { source }: EmbeddableRow): Storage<string> =>
   }
 };
 
-const prepare = (work: Work, row: EmbeddableRow): Storage<Prepared> => textOf(work, row).map((text) => ({ row, chunks: chunksOf(text) }));
+const prepare = (work: Work, row: EmbeddableRow): Storage<Prepared | undefined> => textOf(work, row).map((text) => (text === undefined ? undefined : { row, chunks: chunksOf(text) }));
 
 const metadataOf = ({ board, threadID, trip, createdAt }: EmbeddableRow): PostVector['metadata'] => ({ board, thread: threadID, ...(trip === null ? {} : { trip }), at: createdAt });
 
@@ -72,9 +74,9 @@ const embedTexts = ({ index }: Work, posts: readonly Prepared[]): Storage<readon
 const store = ({ index, rows }: Work, posts: readonly Prepared[], vectors: readonly PostVector[]): Storage<void> =>
   (vectors.length === 0 ? okAsync(undefined) : index.upsert(vectors)).andThen(() => rows.mark(posts.map(({ row }) => markOf(row, { kind: 'embedded' }))));
 
-/** The model did not take this post while it works for others. */
-const countFailure = ({ rows }: Work, row: EmbeddableRow, now: EpochMillis, error: StorageUnavailableError): Storage<void> => {
-  console.error('[embedding] post failed', row.threadID, row.no, error);
+/** The post itself is at fault: the model did not take it while it works for others, or its body is missing. */
+const countFailure = ({ rows }: Work, row: EmbeddableRow, now: EpochMillis, reason: StorageUnavailableError | typeof BODY_MISSING): Storage<void> => {
+  console.error('[embedding] post failed', row.threadID, row.no, reason);
   return rows.mark([markOf(row, { kind: 'failed' }, Math.max(now + EMBED_RETRY_MS, row.after + 1))]);
 };
 
@@ -112,14 +114,14 @@ export const batchesOf = (posts: readonly Prepared[]): readonly (readonly Prepar
     return last === undefined || texts > TEXTS_PER_CALL ? [...batches, [post]] : [...batches.slice(0, -1), [...last, post]];
   }, []);
 
-/** The rows whose text could be read; a body that is missing in R2 is that post's failure. */
+/** The rows with a text; a body missing in R2 is that post's failure. Fails, which ends the run and counts nothing, when R2 does not answer. */
 const prepareAll = (work: Work, rows: readonly EmbeddableRow[], now: EpochMillis): Storage<readonly Prepared[]> =>
   rows.reduce<Storage<readonly Prepared[]>>(
     (acc, row) =>
       acc.andThen((ready) =>
         prepare(work, row)
-          .map((post): readonly Prepared[] => [...ready, post])
-          .orElse((error) => countFailure(work, row, now, error).map(() => ready)),
+          .orTee((error) => console.error('[embedding] body not readable, run ended', row.threadID, row.no, error))
+          .andThen((post): Storage<readonly Prepared[]> => (post === undefined ? countFailure(work, row, now, BODY_MISSING).map(() => ready) : okAsync([...ready, post]))),
       ),
     okAsync([]),
   );
@@ -152,7 +154,8 @@ const removeDeleted = (work: Work, now: EpochMillis): Storage<void> =>
 const embedPost = (work: Work, post: EmbeddedPost): Storage<void> =>
   work.rows
     .findPending(post)
-    .andThen((row) => (row === undefined ? okAsync(undefined) : prepare(work, row).andThen((prepared) => embedTexts(work, [prepared]).andThen((vectors) => store(work, [prepared], vectors)))));
+    .andThen((row) => (row === undefined ? okAsync(undefined) : prepare(work, row)))
+    .andThen((prepared) => (prepared === undefined ? okAsync(undefined) : embedTexts(work, [prepared]).andThen((vectors) => store(work, [prepared], vectors))));
 
 export const createEmbeddingService = ({ index, ...deps }: EmbeddingDeps): EmbeddingService => {
   if (index === undefined) return { embedPost: () => okAsync(undefined), embedPending: () => okAsync(undefined), removeDeleted: () => okAsync(undefined) };

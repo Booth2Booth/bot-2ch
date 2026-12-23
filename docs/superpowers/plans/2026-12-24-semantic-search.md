@@ -6,8 +6,10 @@ index and Workers AI's `@cf/baai/bge-m3`.
 ## Decisions (settled with the user)
 
 - No Queue. A post is embedded in `waitUntil` right after its write; the existing hourly cron embeds whatever is not
-  embedded yet, which is also the backfill (at most 1000 posts a run). Cost: a post whose first try failed is missing
-  from semantic results for up to about an hour.
+  embedded yet, which is also the backfill (at most 1000 posts a run, newest first). Cost: a post whose first try
+  failed is missing from semantic results for up to an hour, and an hour more for each further failure; after a move, a
+  search of the new board can miss the thread's posts for about 80 minutes; during the first backfill the older posts
+  are missing. No `fallback` marks any of these.
 - The state lives in D1, in columns added to `posts`. After 5 failures a post is given up on.
 - No `mode` is keyword search, exactly as before. Semantic is off unless the deployment names an index.
 - Hits are always read from D1, so a deleted post never shows. The cron removes the vectors of deleted posts.
@@ -31,7 +33,9 @@ index and Workers AI's `@cf/baai/bge-m3`.
 - **An outage is not a failure of the post.** When a batch fails, the cron embeds a fixed probe text. If that fails too,
   the backend is down: the run stops and no attempt is counted. If it works, the batch is tried one post at a time and
   only the failing ones are counted, then left alone for 30 minutes (so not twice in a run). A failed upsert or D1 write
-  stops the run, since it says nothing about a post. The write path never counts a failure; the cron takes it from there.
+  stops the run, since it says nothing about a post. So does an R2 that does not answer for a body: only a body that R2
+  says is missing is the post's failure (`BodyStore.find` tells the two apart). The write path never counts a failure; the cron takes it from there.
+  Accepted: one object R2 answers with an error for good stops every run at its page. The log names the thread and the number.
 - `(thread_id, no)` never changes and a body is immutable, so a post's vector ids are always among 8 known ones, and a
   removal deletes all 8 without knowing how many there were.
 
