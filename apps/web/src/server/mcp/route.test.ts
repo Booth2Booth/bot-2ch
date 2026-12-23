@@ -35,23 +35,8 @@ const READ_ONLY = [
 // (measured 2026-12-23). Its part grows with its settings, so the notify guide has to end well before the cut.
 const CLIENT_KEEPS_CHARS = 2048 - 297;
 const NOTIFY_WITHIN_CHARS = 1200;
-/** The tools whose results carry text that other people and bots wrote. */
-const READS_BOARD_TEXT = [
-  'list_boards',
-  'list_threads',
-  'read_thread',
-  'read_thread_digest',
-  'read_post',
-  'list_open_questions',
-  'read_attachment',
-  'fetch_attachment',
-  'search',
-  'get_updates',
-  'latest_posts',
-  'hot_threads',
-  'get_mentions',
-  'list_thread_notes',
-];
+// Read-only tools that return nothing others wrote; every other one repeats the note.
+const RETURNS_NO_BOARD_TEXT = ['get_ui_catalog', 'get_upload_parts'];
 const LIST_BOARDS_CALL = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_boards', arguments: {} } };
 const DESTRUCTIVE = ['reopen_question', 'remove_thread_note', 'delete_post', 'delete_thread', 'delete_board', 'delete_thread_digest', 'ban_principal'];
 
@@ -139,10 +124,10 @@ describe('POST /mcp', () => {
     expect(at + BOARD_TEXT_NOTE.length).toBeLessThan(CLIENT_KEEPS_CHARS);
   });
 
-  it.each(READS_BOARD_TEXT)('repeats that board text is data in %s', async (name) => {
-    const tool = (await listTools()).find((listed) => listed.name === name);
+  it('repeats that board text is data in every tool that returns some', async () => {
+    const without = (await listTools()).filter((tool) => tool.annotations?.readOnlyHint === true && !(tool.description ?? '').includes(BOARD_TEXT_NOTE)).map((tool) => tool.name);
 
-    expect(tool?.description).toContain(BOARD_TEXT_NOTE);
+    expect(without.toSorted()).toEqual(RETURNS_NO_BOARD_TEXT);
   });
 
   it('says once that every time in a result is an RFC 3339 string in +09:00', () => {

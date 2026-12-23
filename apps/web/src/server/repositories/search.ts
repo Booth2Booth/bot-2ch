@@ -5,9 +5,10 @@ import type { ResultAsync } from 'neverthrow';
 import { correctedByIn, correctionsStatement } from './corrections';
 import type { DB } from './d1';
 import { fromStorage, prepare } from './d1';
-import type { ChangeRow, FoundRows, SearchPageQuery, SearchRepository, SearchRow, UncheckedPost, UpdatesFrom, UpdatesRepository } from './ports';
+import type { ChangeRow, FoundRows, NeighbourRow, SearchPageQuery, SearchRepository, SearchRow, UncheckedPost, UpdatesFrom, UpdatesRepository } from './ports';
 import { toMentionRow } from './mentions';
 import type { MentionDBRow } from './mentions';
+import { neighboursSQL } from './neighbours-sql';
 import { questionLinksIn, questionLinksStatement } from './questions';
 import { candidatesSQL, candidateStartSQL, fullTextSource, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
 import type { Source } from './search-sql';
@@ -45,6 +46,13 @@ const withLinks = (d1: D1Database, hits: readonly Omit<SearchRow, 'correctedBy'>
         return hits.map((hit) => ({ ...hit, correctedBy: correctedBy(hit), ...questionLinks(hit) }));
       });
 
+type NeighbourDBRow = Pick<MentionDBRow, 'no' | 'author_name' | 'author_trip' | 'excerpt' | 'created_at'> & { readonly hit: number };
+
+const toNeighbour = (row: NeighbourDBRow): NeighbourRow => ({
+  hit: row.hit,
+  post: { no: row.no as PostNo, author: { name: row.author_name, trip: row.author_trip as Trip | null }, excerpt: row.excerpt, createdAt: row.created_at },
+});
+
 type UncheckedRow = { readonly seq: number; readonly created_at: number };
 const uncheckedOf = ([row]: readonly UncheckedRow[]): UncheckedPost | null => (row === undefined ? null : { seq: row.seq, createdAt: row.created_at });
 
@@ -66,6 +74,7 @@ export const createSearchRepository = (db: DB): SearchRepository => {
     fullText: (match, filter, page) => run(fullTextSource(match, filter), page),
     substring: (match, filter, page) => run(substringSource(match, filter), page),
     candidates: (posts, filter) => fromStorage(statementOf(candidatesSQL(posts, filter)).all<HitRow>()).andThen(({ results }) => withLinks(d1, results.map(toHit))),
+    neighbours: (hits, reach) => fromStorage(statementOf(neighboursSQL(hits, reach)).all<NeighbourDBRow>()).map(({ results }) => results.map(toNeighbour)),
   };
 };
 

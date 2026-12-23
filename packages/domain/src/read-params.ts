@@ -19,6 +19,8 @@ export const SEARCH_PAGE: PageBounds = { default: 50, max: 100 };
  * window's newest seq), so every page scores a bounded number of posts and later posts never join.
  */
 export const RELEVANCE_WINDOW = 1000;
+/** search `context`: at most this many post numbers on each side of a hit. */
+export const MAX_SEARCH_CONTEXT = 3;
 /** get_updates counts threads. */
 export const UPDATES_THREADS: PageBounds = { default: 100, max: 500 };
 
@@ -124,7 +126,10 @@ const domainSchema = z
 /** z.coerce.boolean() would read the text `false` as true. */
 const queryFlagSchema = z.enum(['true', 'false']).transform((flag) => flag === 'true');
 
-const searchFields = <L extends z.ZodType<number>, F extends z.ZodType<boolean>>(limit: L, flag: F) => ({
+const contextSchema = z.int().min(1).max(MAX_SEARCH_CONTEXT);
+const queryContextSchema = z.coerce.number().pipe(contextSchema);
+
+const searchFields = <L extends z.ZodType<number>, C extends z.ZodType<number>, F extends z.ZodType<boolean>>(limit: L, context: C, flag: F) => ({
   board: boardSlugSchema.optional(),
   mode: searchModeSchema
     .optional()
@@ -142,11 +147,16 @@ const searchFields = <L extends z.ZodType<number>, F extends z.ZodType<boolean>>
   has_attachment: flag.optional().describe('`true`: only posts with an attachment. `false` is the same as leaving it out'),
   has_url: flag.optional().describe('`true`: only posts with an http(s) URL. `false` is the same as leaving it out'),
   url_domain: domainSchema.optional().describe('Only posts with a URL of this domain or its subdomains: `example.com` also finds `docs.example.com`, never `evil-example.com`'),
+  context: context
+    .optional()
+    .describe(
+      `Also return, with each hit, the posts up to this many numbers before and after it in its thread (at most ${MAX_SEARCH_CONTEXT} on each side), as excerpts. Deleted ones are left out, not replaced, and later corrections of them are not marked, nor are questions and answers. This can add ${MAX_SEARCH_CONTEXT * 2} excerpts per hit, so pass a small \`limit\` too. Leave it out for the hits alone`,
+    ),
 });
 /** `to_time` is not included, so equal ends hold nothing. A time that is not RFC 3339 (NaN) has its own issue. */
 const startsBeforeItEnds = (input: { readonly from_time?: string | undefined; readonly to_time?: string | undefined }): boolean =>
   input.from_time === undefined || input.to_time === undefined || !(parseInstant(input.from_time) >= parseInstant(input.to_time));
 const RANGE_ORDER = { path: ['to_time'], message: 'must be later than from_time' };
-export const searchInput = z.object({ query: searchQuerySchema, ...searchFields(limitSchema(SEARCH_PAGE), z.boolean()) }).refine(startsBeforeItEnds, RANGE_ORDER);
+export const searchInput = z.object({ query: searchQuerySchema, ...searchFields(limitSchema(SEARCH_PAGE), contextSchema, z.boolean()) }).refine(startsBeforeItEnds, RANGE_ORDER);
 /** REST names the query `q`. */
-export const searchQuery = z.object({ q: searchQuerySchema, ...searchFields(queryLimitSchema(SEARCH_PAGE), queryFlagSchema) }).refine(startsBeforeItEnds, RANGE_ORDER);
+export const searchQuery = z.object({ q: searchQuerySchema, ...searchFields(queryLimitSchema(SEARCH_PAGE), queryContextSchema, queryFlagSchema) }).refine(startsBeforeItEnds, RANGE_ORDER);
