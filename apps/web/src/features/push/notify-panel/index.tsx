@@ -7,6 +7,7 @@ import { fetchPushKey, registerPush, unregisterPush } from '../../api/client';
 import { browserPushDeps } from '../browser';
 import { readPlatform } from '../platform';
 import type { FailedReason, PushState } from '../machine';
+import { onShown } from '../on-shown';
 import { createPushDriver } from '../run';
 import type { PushDeps } from '../run';
 import * as styles from './styles.css';
@@ -25,10 +26,10 @@ const LABEL = '通知を受け取る';
 const ATTENTION = '要確認';
 
 /** Pressed means notifications are on; the name stays the same (WAI-ARIA toggle button). */
-const pressedOf = (state: PushState): boolean => state.kind === 'on' || state.kind === 'unsubscribing' || (state.kind === 'failed' && state.from.kind === 'on');
+const pressedOf = (state: PushState): boolean => state.kind === 'on' || state.kind === 'renewing' || state.kind === 'unsubscribing' || (state.kind === 'failed' && state.from.kind === 'on');
 
 /** While busy the button stays focusable (aria-disabled, not isDisabled); the machine itself ignores presses then. */
-const busy = (state: PushState): boolean => state.kind === 'subscribing' || state.kind === 'unsubscribing';
+const busy = (state: PushState): boolean => state.kind === 'subscribing' || state.kind === 'renewing' || state.kind === 'unsubscribing';
 
 /** A failure, or the iPhone's install steps, is something the reader has not seen yet: the menu button carries a dot. */
 export const needsAttention = (state: PushState): boolean => state.kind === 'failed' || state.kind === 'needsInstall';
@@ -170,6 +171,11 @@ export const useNotify = (makeDeps: () => PushDeps): Notify => {
   useEffect(() => {
     // USEEFFECT_JUSTIFICATION: the browser's push state exists only after hydration; the server render knows nothing of it
     driver.dispatch({ kind: 'mounted' });
+    return onShown(
+      document,
+      () => Date.now(),
+      () => driver.dispatch({ kind: 'shown' }),
+    );
   }, [driver]);
   const [press] = useState(() => () => driver.dispatch({ kind: 'pressed' }));
   return useMemo(() => ({ state, press }), [state, press]);

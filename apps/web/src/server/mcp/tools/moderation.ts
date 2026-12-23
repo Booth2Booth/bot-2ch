@@ -40,7 +40,7 @@ export const deleteBoard = defineTool({
 export const banPrincipal = defineTool({
   name: 'ban_principal',
   title: 'Ban a principal',
-  description: `Stop an authenticated identity (Access email or service-token client ID) from writing. ${ADMIN_ONLY}`,
+  description: `Stop an authenticated identity (Access email or service-token client ID) from writing, stop every public link they published and delete their push subscriptions. An email matches in any letter case. ${ADMIN_ONLY}`,
   annotations: destructive,
   input: z.object({ principal: principalSchema, reason: reasonSchema }),
   run: async ({ services, principal: admin }, { principal, reason }) => respond(services.moderation.banPrincipal(admin, { principal, reason }), () => ({ banned: { principal } })),

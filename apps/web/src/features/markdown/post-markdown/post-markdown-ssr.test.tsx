@@ -1,11 +1,15 @@
+import { cpuTime } from '@bot-2ch/domain/cpu-time.fixture';
 import type { PostNo } from '@bot-2ch/domain/model';
 import type { ReactNode } from 'react';
-import { renderToReadableStream } from 'react-dom/server';
+import { renderToReadableStream, renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { PostMarkdown } from './index';
 
 // Node, no DOM, the streaming API TanStack Start's handler uses: React runs no error boundaries here, only Suspense.
 const NO_ATTACHMENTS = [] as const;
+const RENDER_MS = 5000;
+
+const PlainAnchor = ({ children }: { readonly children: ReactNode }): ReactNode => <span>{children}</span>;
 
 const FailingAnchor = ({ no, children }: { readonly no: PostNo; readonly children: ReactNode }): ReactNode => {
   if (no === 1) throw new Error('anchor failed');
@@ -19,6 +23,17 @@ const streamHTML = async (node: ReactNode, onError: (error: unknown) => void): P
 };
 
 describe('PostMarkdown on the server', () => {
+  // CPU time, not the clock: seconds each without remarkLinearBrackets, far less with it.
+  it.each([
+    ['an unclosed bracket before many words', `[${'a '.repeat(60_000)}`],
+    ['an unclosed bracket before many escapes', `[${'\\a'.repeat(60_000)}`],
+    ['many closing brackets', 'a]'.repeat(60_000)],
+  ])('renders %s in linear time', (_name, markdown) => {
+    const spent = cpuTime(() => renderToString(<PostMarkdown markdown={markdown} attachments={NO_ATTACHMENTS} anchor={PlainAnchor} />));
+
+    expect(spent).toBeLessThan(RENDER_MS);
+  });
+
   it('falls back to the source text of a post that throws and keeps the other posts', async () => {
     const onError = vi.fn<(error: unknown) => void>();
 

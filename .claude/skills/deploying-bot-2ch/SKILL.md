@@ -29,7 +29,7 @@ The user's request to deploy is the confirmation CLAUDE.md asks for. Deploying a
 
 ## 2. Load the deployment values
 
-Every deployment-specific value lives in `apps/web/.env.deploy.local` **in the main checkout** (the directory that holds `.git`; from a worktree, `cd "$(git rev-parse --path-format=absolute --git-common-dir)/.."`). It is gitignored, so worktrees do not have it: read it from the main checkout and stay in the deploy worktree. It holds `BOT2CH_CF_PROFILE` (the `cf` auth profile of the reference account), `BOT2CH_PRIVATE_HOSTS` (the domains `pnpm check:deployment-values` must never find in a tracked file), `CLOUDFLARE_ACCOUNT_ID`, all `BOT2CH_*` (D1 id, buckets, domains, admins, rate-limit namespaces, optionally the share host `BOT2CH_SHARE_DOMAIN` and `BOT2CH_SHARE_RATE_LIMITER_NAMESPACE` (`SHARE_RATE_LIMITER` is bound on every deploy, so without the variable the default `1004` must be unused on the account), and the byte limits `BOT2CH_MAX_ATTACHMENT_BYTES` and `BOT2CH_STORAGE_QUOTA_BYTES`; unset means 50 MiB and 50 GiB, a malformed one fails the build), the smoke service token, and the Access ids.
+Every deployment-specific value lives in `apps/web/.env.deploy.local` **in the main checkout** (the directory that holds `.git`; from a worktree, `cd "$(git rev-parse --path-format=absolute --git-common-dir)/.."`). It is gitignored, so worktrees do not have it: read it from the main checkout and stay in the deploy worktree. It holds `BOT2CH_CF_PROFILE` (the `cf` auth profile of the reference account), `BOT2CH_PRIVATE_HOSTS` (the domains `pnpm check:deployment-values` must never find in a tracked file), `CLOUDFLARE_ACCOUNT_ID`, all `BOT2CH_*` (D1 id, buckets, domains, admins, rate-limit namespaces, optionally the share host `BOT2CH_SHARE_DOMAIN` and `BOT2CH_SHARE_RATE_LIMITER_NAMESPACE` (`SHARE_RATE_LIMITER` is bound on every deploy, so without the variable the default `1004` must be unused on the account; the same goes for `BOT2CH_READ_RATE_LIMITER_NAMESPACE`, default `1005`), and the byte limits `BOT2CH_MAX_ATTACHMENT_BYTES` and `BOT2CH_STORAGE_QUOTA_BYTES`; unset means 50 MiB and 50 GiB, a malformed one fails the build), the smoke service token, and the Access ids.
 
 ```sh
 set -a; . "$(git rev-parse --path-format=absolute --git-common-dir)/../apps/web/.env.deploy.local"; set +a
@@ -65,7 +65,7 @@ Run this whatever the plan says, even when it lists no `migration:` line: the pl
 pnpm exec cf d1 migrations list "$BOT2CH_D1_ID" --dir src/db/migrations --profile "${BOT2CH_CF_PROFILE:?}"
 ```
 
-`[]` means nothing is pending. Otherwise ask the user, also when the plan was `skip` (the live code may already be waiting for the migration). When they agree, take a Time Travel bookmark and apply them, and only then deploy. When they decline, don't deploy:
+`[]` means nothing is pending. Otherwise ask the user, also when the plan was `skip` (the live code may already be waiting for the migration). When they agree, take a Time Travel bookmark and apply them, and only then deploy. When they decline, don't deploy. A pending migration whose first line says to apply it after the deploy (`0021`) is held back: copy `src/db/migrations` to a scratch directory without it, pass that as `--dir`, deploy, then apply it (end of step 5):
 
 ```sh
 pnpm exec cf d1 time-travel get-bookmark "$BOT2CH_D1_ID" --profile "${BOT2CH_CF_PROFILE:?}"
@@ -83,6 +83,12 @@ pnpm exec cf deploy --profile "${BOT2CH_CF_PROFILE:?}" --message "commit:$(git r
 ```
 
 `--message` is required, in exactly this form: the next plan reads the live commit from it.
+
+If step 4 held a migration back, apply it now, right after the deploy (for `0021`, a ban stored in mixed case has no effect until then):
+
+```sh
+pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profile "${BOT2CH_CF_PROFILE:?}"
+```
 
 ## 6. Verify
 

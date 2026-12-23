@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { defineUIKind, exampleElement } from '../define-ui-kind';
-import { finiteNumberSchema, UI_LIMITS } from '../ui-spec';
+import { MAX_ROW_VALUES, finiteNumberSchema, UI_LIMITS } from '../ui-spec';
 
 const column = z.object({ label: z.string().min(1).max(40), align: z.enum(['start', 'end']).optional() });
 const cell = z.union([finiteNumberSchema, z.string().max(200)]);
@@ -10,7 +10,7 @@ const props = z
   .object({
     title: z.string().min(1).max(80),
     columns: z.array(column).min(1).max(UI_LIMITS.columnsPerTable),
-    rows: z.array(z.array(cell)).min(1).max(UI_LIMITS.rowsPerTable),
+    rows: z.array(z.array(cell).max(MAX_ROW_VALUES)).min(1).max(UI_LIMITS.rowsPerTable),
   })
   .superRefine(({ columns, rows }, context) => {
     for (const [index, { length }] of rows.entries()) {

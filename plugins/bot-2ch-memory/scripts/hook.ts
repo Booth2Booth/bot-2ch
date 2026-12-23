@@ -11,7 +11,7 @@ import { createNodeProcess, nodeFS, nodeRealPath } from './platform-node.ts';
 import { PROJECT_CACHE_MS } from './project-cache.ts';
 import { gitBudgetOf } from './project.ts';
 import { canPageAt, recallTimeoutMS, SESSION_START_STOP_MS } from './recall-budget.ts';
-import { notRecordedNotice } from './recall.ts';
+import { notRecordedNotice, unapprovedNotice } from './recall.ts';
 import { isRecallSource, loadGate, type Gate } from './runtime.ts';
 import { recallFor, type RecallOutput } from './session-start.ts';
 import { appendEvent, appendMeta, createFileThreadCache } from './spool.ts';
@@ -29,6 +29,7 @@ const HARD_STOP_MS = 4000;
 // After the output: unref'd, it fires only when a handle still holds the loop, long after fetch's handles closed.
 const LINGER_MS = 1500;
 const LOGIN_SCRIPT = fileURLToPath(new URL('./login.ts', import.meta.url));
+const APPROVE_SCRIPT = fileURLToPath(new URL('./approve.ts', import.meta.url));
 const NOTHING: Output = { text: '', cursor: null };
 const io = { run: createNodeProcess().run, fs: nodeFS, now: Date.now, outside: homedir() };
 
@@ -101,6 +102,8 @@ const sessionStart = async (gate: Gate, input: HookInput): Promise<Output> => {
       return NOTHING;
     case 'notRecorded':
       return { text: notRecordedNotice(gate.key), cursor: null };
+    case 'unapproved':
+      return { text: unapprovedNotice(gate.key, APPROVE_SCRIPT, gate.dataDir), cursor: null };
     case 'recorded':
       return isRecallSource(input.source) ? recall(gate) : NOTHING;
     default: {

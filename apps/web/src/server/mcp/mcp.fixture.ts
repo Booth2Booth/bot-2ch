@@ -19,10 +19,16 @@ export const readRpc = async (res: Response): Promise<RpcResponse> => {
   return JSON.parse(data?.slice('data: '.length) ?? 'null') as RpcResponse;
 };
 
-export const rpc = async (body: object, overrides: ServiceOverrides = {}, ctx: FakeExecutionContext = fakeExecutionContext(), env: Env = fakeEnv({ ENVIRONMENT: 'development' })) =>
+export const rpc = async (
+  body: object,
+  overrides: ServiceOverrides = {},
+  ctx: FakeExecutionContext = fakeExecutionContext(),
+  env: Env = fakeEnv({ ENVIRONMENT: 'development' }),
+  headers: Record<string, string> = {},
+) =>
   createApp(() => fakeServices(overrides), quietDeps).request(
     '/mcp',
-    { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) },
+    { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, body: JSON.stringify(body) },
     env,
     ctx,
   );

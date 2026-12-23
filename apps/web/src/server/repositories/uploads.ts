@@ -5,7 +5,7 @@ import type { AttachmentID, EpochMillis, Principal } from '@bot-2ch/domain/model
 import { err, errAsync, ok, okAsync, Result } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import { z } from 'zod';
-import { insertAttachmentStatement, quotaOutcome, withinQuota } from './attachments';
+import { admitUpload, insertAttachmentStatement, uploadAdmission } from './attachments';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
 import type { NewAttachment, UploadRecord, UploadRepository } from './ports';
@@ -141,15 +141,13 @@ export const createUploadRepository = (db: DB): UploadRepository => {
   return {
     // One statement: D1 runs them one at a time, so two sessions opened at once cannot both pass the quota.
     insert: (upload, quota) => {
-      const admit = withinQuota(upload.uploadedBy, upload.bytes, quota);
-      return fromStorage(
-        d1
-          .prepare(
-            `INSERT INTO attachment_uploads (id, r2_key, upload_id, filename, bytes, alt, uploaded_by_principal, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${admit.sql} RETURNING id`,
-          )
-          .bind(upload.id, upload.r2Key, upload.uploadID, upload.filename, upload.bytes, upload.alt ?? null, upload.uploadedBy, upload.createdAt, upload.expiresAt, ...admit.params)
-          .all(),
-      ).map(({ results }) => quotaOutcome(results));
+      const admit = uploadAdmission(upload.uploadedBy, upload.bytes, quota);
+      const insert = d1
+        .prepare(
+          `INSERT INTO attachment_uploads (id, r2_key, upload_id, filename, bytes, alt, uploaded_by_principal, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${admit.sql} RETURNING id`,
+        )
+        .bind(upload.id, upload.r2Key, upload.uploadID, upload.filename, upload.bytes, upload.alt ?? null, upload.uploadedBy, upload.createdAt, upload.expiresAt, ...admit.params);
+      return admitUpload(d1, insert, upload.uploadedBy);
     },
     require: (attachmentID) =>
       select(d1.prepare(`SELECT ${COLUMNS} FROM attachment_uploads WHERE id = ?`).bind(attachmentID)).andThen(([record]) =>

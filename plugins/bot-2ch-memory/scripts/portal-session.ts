@@ -12,9 +12,11 @@ export type SessionStore = {
 };
 
 // Kept equal to .claude-plugin/plugin.json by portal-session.test.ts.
-const CLIENT_VERSION = '0.5.2';
+const CLIENT_VERSION = '0.5.4';
 const PROTOCOL_VERSION = '2025-06-18';
 const SESSION_FILE = 'portal-session.json';
+const DIR_MODE = 0o700;
+const FILE_MODE = 0o600;
 
 const parseSessionID = (text: string, portalURL: string, clientID: string): string | null => {
   try {
@@ -29,9 +31,9 @@ const parseSessionID = (text: string, portalURL: string, clientID: string): stri
 // A unique temp renamed over the file: a reader never sees half of it.
 const persist = async (fs: PlatformFS, dataDir: string, file: string, body: string): Promise<void> => {
   const temp = joinPath(dataDir, `.portal-session-${crypto.randomUUID()}.tmp`);
-  await fs.mkdir(dataDir);
+  await fs.mkdir(dataDir, { mode: DIR_MODE });
   try {
-    await fs.write(temp, body);
+    await fs.write(temp, body, { mode: FILE_MODE });
     await fs.rename(temp, file);
   } catch (e) {
     await fromPromise(fs.remove(temp), toIOError);

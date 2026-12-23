@@ -1,13 +1,24 @@
 import { MAX_PUSH_RECIPIENTS, MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
-import { NotificationKeyInUseError, PostNotFoundError, ValidationError, PushEndpointTakenError, PushSubscriptionLimitError, PushUnavailableError, RateLimitedError } from '@bot-2ch/domain/errors';
+import {
+  NotificationKeyInUseError,
+  PostNotFoundError,
+  PrincipalBannedError,
+  ValidationError,
+  PushEndpointTakenError,
+  PushSubscriptionLimitError,
+  PushUnavailableError,
+  RateLimitedError,
+} from '@bot-2ch/domain/errors';
 import type { PostNo, Principal, ThreadID, EpochMillis } from '@bot-2ch/domain/model';
 import { notificationPayload, notificationURL } from '@bot-2ch/domain/push/delivery';
 import { NOTIFY_LIMITS, notifyAllowance } from '@bot-2ch/domain/push/notify';
 import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import type { Result } from 'neverthrow';
-import type { PostRepository, PushNotificationRecord, PushNotificationRepository, PushSubscriptionRepository, ThreadRepository } from '../../repositories/ports';
-import type { WriteGuard } from '../moderation/write-guard';
+import type { PostRepository, PushNotificationRecord, PushNotificationRepository, PushSubscriptionRepository } from '../../repositories/ports';
+import type { RateGuard, WriteGuard } from '../moderation/write-guard';
+import { requireLiveThread } from '../thread/require-live-thread';
+import type { LiveThreadDeps } from '../thread/require-live-thread';
 import type { NotifyError, NotifyOutcome, PushService } from '../types';
 import type { Delivery, DeliveryDeps, DeliverySummary, PushKeys, PushSender } from './deliver';
 
@@ -27,14 +38,17 @@ export type PushLogEntry =
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 const LOG_RETENTION_MS = 7 * DAY_MS;
+/** Each page load confirms its browser; without one, the subscriber may have lost Access, so pushing stops. */
+const SUBSCRIPTION_LEASE_MS = 30 * DAY_MS;
 
-export type PushServiceDeps = {
+export type PushServiceDeps = LiveThreadDeps & {
   readonly keys: PushKeys | undefined;
   readonly subscriptions: PushSubscriptionRepository;
   readonly notifications: PushNotificationRepository;
-  readonly threads: Pick<ThreadRepository, 'require'>;
   readonly posts: Pick<PostRepository, 'require'>;
   readonly guard: WriteGuard;
+  /** Unsubscribing: a banned principal may still turn its notifications off. */
+  readonly rateGuard: RateGuard;
   readonly now: () => EpochMillis;
   readonly newID: () => string;
   readonly defer: (promise: Promise<unknown>) => void;
@@ -62,9 +76,9 @@ const sameNotification = (record: PushNotificationRecord, input: NotifyHumansInp
 const replay = (record: PushNotificationRecord, input: NotifyHumansInput): Result<NotifyOutcome, NotificationKeyInUseError> =>
   sameNotification(record, input) ? ok({ notificationID: record.id, recipients: record.recipients, duplicate: true }) : err(new NotificationKeyInUseError(record.id));
 
-/** The post must still be visible; no post given means the thread itself. */
+/** The thread must be live and the post visible; no post given means the thread itself. */
 const requireTarget = (deps: PushServiceDeps, input: NotifyHumansInput) =>
-  deps.threads.require(input.threadID).andThen(({ thread }) => {
+  requireLiveThread(deps, input.threadID).andThen((thread) => {
     if (input.no === undefined) return okAsync(thread);
     const no = input.no;
     return deps.posts.require(input.threadID, no).andThen((post) => (post.state.kind === 'visible' ? okAsync(thread) : errAsync(new PostNotFoundError(input.threadID, no))));
@@ -94,7 +108,7 @@ const notify = (deps: PushServiceDeps, principal: Principal, input: NotifyHumans
 
 const send = (deps: PushServiceDeps, keys: PushKeys, principal: Principal, input: NotifyHumansInput): ResultAsync<NotifyOutcome, NotifyError> =>
   requireTarget(deps, input).andThen((thread) =>
-    deps.subscriptions.recipients(MAX_PUSH_RECIPIENTS).andThen(({ recipients, total }) => {
+    deps.subscriptions.recipients(MAX_PUSH_RECIPIENTS, deps.now() - SUBSCRIPTION_LEASE_MS).andThen(({ recipients, total }) => {
       const now = deps.now();
       const record: PushNotificationRecord = {
         id: deps.newID(),
@@ -135,10 +149,12 @@ const onCurve = (deps: PushServiceDeps, p256dh: string): ResultAsync<void, Valid
     valid ? okAsync(undefined) : errAsync(new ValidationError([{ path: 'keys.p256dh', message: 'must be a point on the P-256 curve' }])),
   );
 
-const subscribed = (outcome: 'stored' | 'taken' | 'limited'): ResultAsync<void, PushEndpointTakenError | PushSubscriptionLimitError> => {
+const subscribed = (principal: Principal, outcome: 'stored' | 'banned' | 'taken' | 'limited'): ResultAsync<void, PrincipalBannedError | PushEndpointTakenError | PushSubscriptionLimitError> => {
   switch (outcome) {
     case 'stored':
       return okAsync(undefined);
+    case 'banned':
+      return errAsync(new PrincipalBannedError(principal));
     case 'taken':
       return errAsync(new PushEndpointTakenError());
     case 'limited':
@@ -153,12 +169,18 @@ const subscribed = (outcome: 'stored' | 'taken' | 'limited'): ResultAsync<void, 
 export const createPushService = (deps: PushServiceDeps): PushService => ({
   publicKey: () => requireKeys(deps.keys).map((keys) => keys.publicKey),
   subscribe: (principal, subscription: PushSubscriptionInput) =>
-    onCurve(deps, subscription.keys.p256dh).andThen(() =>
-      deps.subscriptions
-        .upsert({ endpoint: subscription.endpoint, principal, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth }, deps.now(), MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL)
-        .andThen(subscribed),
-    ),
-  unsubscribe: (principal, endpoint) => deps.subscriptions.remove(principal, endpoint).map(() => undefined),
+    deps
+      .guard(principal)
+      .andThen(() => onCurve(deps, subscription.keys.p256dh))
+      .andThen(() =>
+        deps.subscriptions.upsert({ endpoint: subscription.endpoint, principal, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth }, deps.now(), MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL),
+      )
+      .andThen((outcome) => subscribed(principal, outcome)),
+  unsubscribe: (principal, endpoint) =>
+    deps
+      .rateGuard(principal)
+      .andThen(() => deps.subscriptions.remove(principal, endpoint))
+      .map(() => undefined),
   notify: (principal, input) => notify(deps, principal, input),
-  purgeLog: (now) => deps.notifications.purgeBefore(now - LOG_RETENTION_MS),
+  purgeLog: (now) => deps.notifications.purgeBefore(now - LOG_RETENTION_MS).andThen(() => deps.subscriptions.purgeBefore(now - SUBSCRIPTION_LEASE_MS)),
 });

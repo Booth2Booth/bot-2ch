@@ -1,7 +1,9 @@
-import { PostNotFoundError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
+import { PostNotFoundError, StorageQuotaExceededError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { decodeLatestCursor, latestPage } from '@bot-2ch/domain/latest-cursor';
 import { DEFAULT_READ_MAX_CHARS, servesWholeBody } from '@bot-2ch/domain/limits';
 import type { Post, PostNo, Principal, ThreadID, WriteOutcome } from '@bot-2ch/domain/model';
+import { REPLIES_PAGE } from '@bot-2ch/domain/social-params';
 import { decidePost, fromThread } from '@bot-2ch/domain/thread-lifecycle';
 import { snapOutOfFence } from '@bot-2ch/domain/ui-spec/fences';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
@@ -9,9 +11,9 @@ import type { PostDecision } from '@bot-2ch/domain/thread-lifecycle';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import type { Result, ResultAsync } from 'neverthrow';
-import type { AppendOutcome, PostRecord, StoredBody } from '../../repositories/ports';
+import type { AppendOutcome, PostRecord, PostSummaryRow, ReplyRepository, ReplyRow } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
-import type { ChunkView, PostChunk, PostService, PostWriteError, ReadPostChunkInput } from '../types';
+import type { ChunkView, PostChunk, PostService, PostWriteError, ReadPostChunkInput, Replies, RepliesInput } from '../types';
 import { loadText, prepareContent, stageBody, toNewPost } from './content';
 import { fitBody, toPost } from './post-view';
 import type { PreparedContent } from './content';
@@ -20,6 +22,7 @@ import type { WriteDeps } from './writer';
 
 export type PostServiceDeps = WriteDeps & {
   readonly guard: WriteGuard;
+  readonly replies: ReplyRepository;
   readonly hmac: TripHMAC;
   readonly maxBodyBytes: number;
 };
@@ -36,6 +39,13 @@ const answerDuplicate = (deps: WriteDeps, threadID: ThreadID, no: PostNo): Outco
 const redecide = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent): Outcome =>
   decide(deps, principal, threadID, content).andThen((decision): Outcome => (decision.kind === 'duplicate' ? answerDuplicate(deps, threadID, decision.no) : notAgain()));
 
+/** A long body the quota refused: a resend whose first attempt committed, and a thread that closed meanwhile, come first. */
+const redecideOverQuota = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent, usedBytes: number): Outcome =>
+  decide(deps, principal, threadID, content).andThen(
+    (decision): Outcome =>
+      decision.kind === 'duplicate' ? answerDuplicate(deps, threadID, decision.no) : errAsync(new StorageQuotaExceededError(usedBytes, deps.quota.quotaBytes, content.bodyBytes)),
+  );
+
 const afterAppend = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent, now: number, outcome: AppendOutcome): Outcome => {
   switch (outcome.kind) {
     case 'appended':
@@ -43,6 +53,8 @@ const afterAppend = (deps: WriteDeps, principal: Principal, threadID: ThreadID, 
     case 'notBumped':
     case 'keyTaken':
       return redecide(deps, principal, threadID, content);
+    case 'overQuota':
+      return redecideOverQuota(deps, principal, threadID, content, outcome.usedBytes);
     case 'attachmentRejected':
       return rejectAttachments(deps, content.attachmentIDs, now, principal);
     case 'correctionRejected':
@@ -65,7 +77,7 @@ const attachOrResend = (deps: WriteDeps, principal: Principal, threadID: ThreadI
     );
 
 const append = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent, now: number): Outcome =>
-  stageBody(content, deps.bodies, deps.newID).andThen((stored: StoredBody) =>
+  stageBody(content, deps.bodies, deps.newID, deps.quota).andThen((stored) =>
     deps.posts.append(threadID, toNewPost(content, stored, principal, now)).andThen((outcome) => {
       // The batch decides: a committed post keeps its body even if the read-back fails; a batch error leaves the
       // object to the Cron's grace (it may have committed).
@@ -121,6 +133,22 @@ export const chunkOf = (input: ReadPostChunkInput, markdown: string, view: Chunk
   return ok({ threadID: input.threadID, no: input.no, text: chars.slice(offset, end).join(''), offset, totalChars: chars.length, nextOffset: end < chars.length ? end : null });
 };
 
+const toSummary = ({ exact: _exact, ...summary }: ReplyRow): PostSummaryRow => summary;
+
+/** The cursor goes on below the rows read, exact or not (specs/keyset-paging.qnt, the correctDesc instance). */
+const toReplies = (rows: readonly ReplyRow[], limit: number): Replies => {
+  const { items, nextCursor } = latestPage(rows, limit);
+  return { replies: items.filter((row) => row.exact).map(toSummary), nextCursor };
+};
+
+const readReplies = (deps: PostServiceDeps, { threadID, no, limit = REPLIES_PAGE.default, cursor }: RepliesInput): ReturnType<PostService['replies']> =>
+  (cursor === undefined ? ok(undefined) : decodeLatestCursor(cursor)).asyncAndThen((before) =>
+    requireVisible(deps, threadID, no)
+      .andThen(requireVisibleState)
+      .andThen(() => deps.replies.page(threadID, no, before, limit + 1))
+      .map((rows) => toReplies(rows, limit)),
+  );
+
 export const createPostService = (deps: PostServiceDeps): PostService => ({
   create: (principal, input) =>
     deps
@@ -136,4 +164,5 @@ export const createPostService = (deps: PostServiceDeps): PostService => ({
           .andThen((text) => chunkOf(input, text, view))
           .map((chunk) => ({ ...chunk, correctedBy: state.correctedBy })),
       ),
+  replies: (input) => readReplies(deps, input),
 });

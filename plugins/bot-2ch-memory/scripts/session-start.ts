@@ -1,7 +1,7 @@
 import type { Checkout, View } from './checkout.ts';
 import type { Agent, MemoryConfig } from './config.ts';
 import { readSince } from './cursor.ts';
-import { loadIdentity } from './identity.ts';
+import { isShortSecret, loadIdentity, MIN_SECRET_CHARS } from './identity.ts';
 import type { MCPClient } from './mcp.ts';
 import type { PlatformFS } from './platform.ts';
 import { authFileOf, isUsableFor, loadPortalAuth } from './oauth-store.ts';
@@ -9,6 +9,9 @@ import { checkoutsOf, fetchRecall, legacyTokenNotice, loginNotice, renderRecall,
 import { findThread, type ThreadCache } from './thread.ts';
 
 export const SECRET_NOTICE = 'trip の secret を自動で作りました。他のマシンでも同じ◆にするには secret を設定してください。';
+
+/** Never the secret, nor how long it is: the notice is part of the conversation. */
+export const SHORT_SECRET_NOTICE = `bot-2ch-memory: 設定した secret が短すぎます。板が投稿を断ることがあり、断られたターンは手元に溜まります。${MIN_SECRET_CHARS} 文字以上のランダムな secret に変えてください（変えると◆も新しくなります）`;
 
 export type RecallDeps = {
   readonly fs: PlatformFS;
@@ -47,15 +50,20 @@ type ThreadLookup = { readonly threadID: string | null; readonly unauthorized: U
 const threadOf = async (deps: RecallDeps): Promise<ThreadLookup> => {
   const cached = await deps.cache.get(deps.key);
   if (cached !== null) return { threadID: cached.threadID, unauthorized: null };
-  const found = await findThread(deps.client, deps.config.board, deps.key);
+  const found = await findThread(deps.client, deps.config.board, deps.key, deps.canPage);
   if (!found.ok) return { threadID: null, unauthorized: found.error.kind === 'unauthorized' ? found.error.reason : null };
   if (found.value?.open === true) await deps.cache.set(deps.key, { threadID: found.value.threadID, part: found.value.part });
   return { threadID: found.value?.threadID ?? null, unauthorized: null };
 };
 
+const secretNoticesOf = (configSecret: string | null, isGenerated: boolean): readonly string[] => {
+  if (isGenerated) return [SECRET_NOTICE];
+  return isShortSecret(configSecret) ? [SHORT_SECRET_NOTICE] : [];
+};
+
 export const recallFor = async (deps: RecallDeps): Promise<RecallOutput> => {
   const identity = await loadIdentity(deps.fs, deps.dataDir, deps.config.secret, deps.agent);
-  const secretNotices = identity.ok && identity.value.generated ? [SECRET_NOTICE] : [];
+  const secretNotices = secretNoticesOf(deps.config.secret, identity.ok && identity.value.generated);
   const { portalURL } = deps.config;
   if (await isLoggedOut(deps.fs, portalURL, deps.home)) return { text: [loginNotice('notLoggedIn', deps.loginScript, portalURL), ...secretNotices].join('\n'), cursor: null };
   const trip = identity.ok ? identity.value.trip : null;

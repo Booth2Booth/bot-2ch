@@ -18,7 +18,8 @@ export interface ModHost {
     readonly rename: (from: string, to: string) => Promise<void>;
     readonly remove: (path: string) => Promise<void>;
     readonly list: (path: string) => Promise<readonly { readonly name: string }[]>;
-    readonly stat: (path: string) => Promise<{ readonly size: number; readonly mtimeMs: number }>;
+    /** With resolve it answers the path with every symlink followed too. */
+    readonly stat: (path: string, options?: { readonly resolve: true }) => Promise<{ readonly size: number; readonly mtimeMs: number; readonly realPath?: string }>;
   };
   readonly http: {
     readonly fetch: (
@@ -255,16 +256,17 @@ function modFS(host: ModHost, privateDir: PrivateDirs): PlatformFS {
     await mapped(async () => host.fs.write(path, textOf(data)));
   };
   // $.fs.write makes missing directories, so the directory is looked at first, as Node's 'wx' rejects ENOENT.
-  const createExclusive = async (path: string, options?: FileOptions): Promise<void> => {
+  const createWith = async (path: string, text: string, options?: FileOptions): Promise<void> => {
     await mapped(async () => host.fs.stat(dirName(path)));
     if (isPrivateFile(options)) await ensurePrivateDir(privateDir, path);
-    const answer = await createdAtZero(async () => host.fs.write(path, '', { ifVersion: 0 }));
+    const answer = await createdAtZero(async () => host.fs.write(path, text, { ifVersion: 0 }));
     if (!answer.isSet) throw coded(`${path} is already there`, 'EEXIST');
   };
   return {
     read: async (path) => readBytes(host, path),
     write,
-    createExclusive,
+    createExclusive: async (path, options) => createWith(path, '', options),
+    createWith,
     append: modAppend(host, privateDir, serial),
     // An append under way would otherwise write the old lines back to the name the claim just took them from.
     rename: async (from, to) => serial(from, async () => mapped(async () => host.fs.rename(from, to))),
@@ -274,6 +276,11 @@ function modFS(host: ModHost, privateDir: PrivateDirs): PlatformFS {
     stat: async (path) => {
       const info = await mapped(async () => host.fs.stat(path));
       return { size: info.size, mtimeMs: info.mtimeMs };
+    },
+    realPath: async (path) => {
+      const { realPath } = await mapped(async () => host.fs.stat(path, { resolve: true }));
+      if (realPath === undefined) throw coded(`${path}: the host resolved no path`, 'ENOTSUP');
+      return realPath;
     },
     mkdir: async () => undefined,
     makeTempDir: notSupported,

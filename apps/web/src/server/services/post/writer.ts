@@ -6,7 +6,7 @@ import type { AttachmentID, EpochMillis, IdempotencyKey, Post, PostBody, PostNo,
 import type { EarlierPost } from '@bot-2ch/domain/thread-lifecycle';
 import { errAsync, okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
-import type { AttachmentRepository, BodyStore, PostRepository, StoredBody, ThreadRepository } from '../../repositories/ports';
+import type { AttachmentRepository, BodyStore, PostRepository, StorageQuota, StoredBody, ThreadRepository } from '../../repositories/ports';
 import { fx, transition } from './body-object';
 import type { BodyObject } from './body-object';
 import { loadText } from './content';
@@ -17,6 +17,8 @@ export type WriteDeps = {
   readonly posts: PostRepository;
   readonly attachments: AttachmentRepository;
   readonly bodies: BodyStore;
+  /** What a body kept in R2 counts toward, together with the uploads. */
+  readonly quota: StorageQuota;
   readonly newID: () => string;
   readonly now: () => EpochMillis;
   /** ctx.waitUntil: work after the response (the compensating DELETE of an orphaned body). */

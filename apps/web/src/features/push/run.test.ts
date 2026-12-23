@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import type { PushSubscriptionJSON } from '../api/client';
+import { transition } from './machine';
 import type { PushEvent } from './machine';
 import { createPushDriver, runPushEffect } from './run';
 import type { BrowserSubscription, PushDeps } from './run';
@@ -72,7 +73,7 @@ describe('probe', () => {
     expect(register).toHaveBeenCalledWith(JSON_A);
   });
 
-  it.each([['PUSH_ENDPOINT_TAKEN'], ['PUSH_SUBSCRIPTION_LIMIT']])('is off when the server refuses the existing subscription (%s)', async (code) => {
+  it.each([['PUSH_ENDPOINT_TAKEN'], ['PUSH_SUBSCRIPTION_LIMIT'], ['PRINCIPAL_BANNED']])('is off when the server refuses the existing subscription (%s)', async (code) => {
     expect(await run({ kind: 'probe' }, deps({ current: async () => browserSubscription(), register: async () => Promise.reject(new ApiError(409, code)) }))).toEqual([
       { kind: 'probed', result: { kind: 'ready', endpoint: null } },
     ]);
@@ -81,6 +82,7 @@ describe('probe', () => {
   it.each([
     ['a network error', new TypeError('network')],
     ['a storage failure', new ApiError(503, 'STORAGE_UNAVAILABLE')],
+    ['the write limit', new ApiError(429, 'RATE_LIMITED')],
   ])('is unsynced when re-registering fails with %s: the server may still push', async (_name, error) => {
     expect(await run({ kind: 'probe' }, deps({ current: async () => browserSubscription(), register: async () => Promise.reject(error) }))).toEqual([
       { kind: 'probed', result: { kind: 'unsynced', endpoint: JSON_A.endpoint } },
@@ -339,6 +341,19 @@ describe('probe with a pending delete (specs/push-subscription.qnt reconcile)', 
     expect(await run({ kind: 'probe' }, deps({ support: () => 'unsupported', unregister, pendingDelete }))).toEqual([{ kind: 'probed', result: { kind: 'unsupported' } }]);
     expect(unregister).toHaveBeenCalledExactlyOnceWith(JSON_A.endpoint);
     expect(pendingDelete.read()).toEqual([]);
+  });
+});
+
+describe('a renewal over the write limit', () => {
+  it('leaves the button on and the browser subscribed, and asks the server to delete nothing', async () => {
+    const subscription = browserSubscription();
+    const unregister = vi.fn<PushDeps['unregister']>(async () => undefined);
+    const offIntent = intent();
+    const given = deps({ current: async () => subscription, register: async () => Promise.reject(new ApiError(429, 'RATE_LIMITED')), unregister, offIntent });
+    const [answer] = await run({ kind: 'probe' }, given);
+
+    expect(answer === undefined ? undefined : transition({ kind: 'renewing', endpoint: JSON_A.endpoint, request: 'started' }, answer)).toEqual({ kind: 'on', endpoint: JSON_A.endpoint });
+    expect([subscription.unsubscribe.mock.calls, unregister.mock.calls, offIntent.write.mock.calls]).toEqual([[], [], []]);
   });
 });
 

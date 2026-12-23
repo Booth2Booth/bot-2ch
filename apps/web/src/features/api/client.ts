@@ -186,8 +186,8 @@ export const getShares = async (client: ApiClient): Promise<PublishedThreads> =>
 };
 
 /** Answers the live share when there already is one, so a retry after a lost answer gets the same URL. */
-export const publishThreadShare = async (client: ApiClient, threadID: ThreadID): Promise<ShareLink> => {
-  const response = await client.api.threads[':id'].share.$post({ param: { id: threadID }, json: {} }, { headers: { [CSRF_HEADER]: '1' } });
+export const publishThreadShare = async (client: ApiClient, threadID: ThreadID, signal: AbortSignal): Promise<ShareLink> => {
+  const response = await client.api.threads[':id'].share.$post({ param: { id: threadID }, json: {} }, { headers: { [CSRF_HEADER]: '1' }, init: { signal } });
   switch (response.status) {
     case 200:
       return (await response.json()).share;
@@ -197,8 +197,8 @@ export const publishThreadShare = async (client: ApiClient, threadID: ThreadID):
 };
 
 /** Ends the link the page shows, and only that one: idempotent, and a newer link of the thread stays. */
-export const revokeThreadShare = async (client: ApiClient, threadID: ThreadID, url: string): Promise<void> => {
-  const response = await client.api.threads[':id'].share.$delete({ param: { id: threadID }, json: { url } }, { headers: { [CSRF_HEADER]: '1' } });
+export const revokeThreadShare = async (client: ApiClient, threadID: ThreadID, url: string, signal: AbortSignal): Promise<void> => {
+  const response = await client.api.threads[':id'].share.$delete({ param: { id: threadID }, json: { url } }, { headers: { [CSRF_HEADER]: '1' }, init: { signal } });
   switch (response.status) {
     case 200:
       return;

@@ -1,11 +1,11 @@
 import type { PostNo } from '@bot-2ch/domain/model';
-import { iconButtonRow } from '@bot-2ch/ui/icon-button';
 import { IconMenu, IconMenuItem } from '@bot-2ch/ui/icon-menu';
 import { LinkIcon, TrashIcon } from '@bot-2ch/ui/icons';
 import { useCallback } from 'react';
 import { useModeration } from '../../moderation/thread-moderation';
 import { useReportLink } from '../link-notice';
 import { browserLinkDeps, copyLink, postURL } from '../share';
+import * as styles from './styles.css';
 
 type Props = {
   readonly no: PostNo;
@@ -22,7 +22,7 @@ export const PostMenu = ({ no, isDeleted }: Props) => {
   }, [no, report]);
   const remove = useCallback(() => moderation?.deletePost(no), [moderation, no]);
   return (
-    <div className={iconButtonRow({ edge: 'end' })}>
+    <div className={styles.root}>
       <IconMenu aria-label={`レス ${no} の操作`}>
         <IconMenuItem label="このレスのリンクをコピー" icon={<LinkIcon />} onAction={copy} />
         {moderation === undefined || isDeleted ? null : <IconMenuItem label="このレスを削除" icon={<TrashIcon />} onAction={remove} />}

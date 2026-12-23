@@ -58,6 +58,8 @@ const ThreadView = ({ threadID }: { readonly threadID: string }) => {
 
 The loader API follows [tanstack-router.md](./tanstack-router.md) (`queryClient.query(...)`; `ensureQueryData` on older TanStack Query versions — check the installed version's docs). When a loader needs several queries, `await` them one after another (`Promise.all` is banned by oxlint).
 
+The exception is a page of independent blocks read with `prefetchQuery`, which never rejects (`apps/web/src/features/api/page-blocks.ts`): start every read, then `await` each. On a return after a failed visit the router draws the cached page while the loader runs, and a block whose read has not started yet would stay on its old error (issue #122).
+
 ## Parameterized Data: queryOptions Factories
 
 Data that depends on a parameter (thread ID, board slug, cursor, search query) gets a factory that puts **every parameter into the `queryKey`**. Don't build keys by hand at call sites.

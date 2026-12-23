@@ -1,7 +1,9 @@
+import { canonicalPrincipal } from '@bot-2ch/domain/canonical-principal';
 import { UnauthorizedError } from '@bot-2ch/domain/errors';
 import type { Principal } from '@bot-2ch/domain/model';
 import type { JWTPayload } from 'jose';
 import { err, ok, type Result } from 'neverthrow';
+import type { SessionEnd } from '../services/realtime/session-end';
 
 // Per-request Cloudflare Access decision (design spec §3.2, §8.4). Stateless: no automaton, a pure decision.
 
@@ -35,10 +37,16 @@ export const decideAccess = (config: AccessConfig, token: string | undefined): A
   return { kind: 'verify', token, issuer, audience, certsURL: `${issuer}/cdn-cgi/access/certs` };
 };
 
-const nonEmptyString = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
+const identityOf = (value: unknown): string | undefined => {
+  const identity = typeof value === 'string' ? canonicalPrincipal(value) : '';
+  return identity === '' ? undefined : identity;
+};
 
 /** User tokens carry `email`; service tokens carry the client ID in `common_name` and an empty `sub`. */
 export const principalFromClaims = (claims: JWTPayload): Result<Principal, UnauthorizedError> => {
-  const identity = nonEmptyString(claims.email) ?? nonEmptyString(claims.common_name);
+  const identity = identityOf(claims.email) ?? identityOf(claims.common_name);
   return identity === undefined ? err(new UnauthorizedError()) : ok(identity as Principal);
 };
+
+/** `exp` is in seconds. A token without one counts as already over: it opens no long-lived connection. */
+export const sessionEndFromClaims = (claims: JWTPayload): SessionEnd => ({ kind: 'at', ms: Math.floor((claims.exp ?? 0) * 1000) });

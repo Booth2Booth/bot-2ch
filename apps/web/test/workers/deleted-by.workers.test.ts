@@ -126,6 +126,7 @@ const bindings = {
   RATE_LIMITER: allow,
   SEARCH_RATE_LIMITER: allow,
   SHARE_RATE_LIMITER: allow,
+  READ_RATE_LIMITER: allow,
 } as unknown as Env;
 
 describe('the principal of a deletion reaches no reader', () => {

@@ -1,13 +1,16 @@
-import { rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { baseEnv, exitProbe, lingerProbe, makeRepo, REPO_KEY, runHook, tempDir } from './hook.fixture.ts';
-import { notRecordedNotice } from './recall.ts';
+import { baseEnv, exitProbe, lingerProbe, makeRepo, REPO_KEY, runHook, slowClock, tempDir, withProbes } from './hook.fixture.ts';
+import { notRecordedNotice, unapprovedNotice } from './recall.ts';
 
 // Nothing listens here: a hook that reached the network would fail, not hang.
 const DEAD_URL = 'http://127.0.0.1:9';
+
+const APPROVE_SCRIPT = fileURLToPath(new URL('./approve.ts', import.meta.url));
 
 const dirs = { home: '', data: '', repo: '' };
 beforeEach(() => {
@@ -19,7 +22,10 @@ afterEach(() => {
   [dirs.home, dirs.data, dirs.repo].forEach((dir) => rmSync(dir, { recursive: true, force: true }));
 });
 
-const env = (extra: Readonly<Record<string, string>> = {}) => ({ ...baseEnv(dirs.home, dirs.data), BOT2CH_URL: DEAD_URL, ...extra });
+// A loaded machine crosses the hook's 1.5 s git deadline, and a hook whose git ran past it prints nothing (issue #125).
+const PATIENT_GIT = { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '20000' };
+
+const env = (extra: Readonly<Record<string, string>> = {}) => ({ ...baseEnv(dirs.home, dirs.data), ...slowClock(dirs.home), ...PATIENT_GIT, BOT2CH_URL: DEAD_URL, ...extra });
 
 const sessionStart = (extra: object = {}): string => JSON.stringify({ hook_event_name: 'SessionStart', session_id: 's1', cwd: dirs.repo, source: 'startup', ...extra });
 
@@ -46,41 +52,45 @@ describe('hook.ts stops on its own', () => {
   ])('ends a run that %s without process.exit', async (label, input, stdout) => {
     const probe = exitProbe(dirs.home);
     const disabled: Readonly<Record<string, string>> = label === 'is disabled' ? { BOT2CH_MEMORY_DISABLED: '1' } : {};
-    expect(await runHook(input(), { ...env(disabled), ...probe.env })).toEqual({ code: 0, stdout });
+    expect(await runHook(input(), { ...env(disabled), ...withProbes(slowClock(dirs.home), probe.env) })).toEqual({ code: 0, stdout });
     expect(probe.exits()).toBe(0);
   });
 
   // The hard stop is cleared once output starts; a handle left open after it must still not keep the hook alive.
-  it('exits 0 soon after it printed even when a handle stays open', async () => {
-    const startedEmpty = Date.now();
-    await runHook('', env());
-    const startUp = Date.now() - startedEmpty;
-    const started = Date.now();
-    expect(await runHook(sessionStart(), { ...env(), ...lingerProbe(dirs.home) })).toEqual({ code: 0, stdout: `${notRecordedNotice(REPO_KEY)}\n` });
-    expect(Date.now() - started).toBeLessThan(startUp + 1500 + 1500);
+  it('exits 0 by its 1.5 s stop after it printed even when a handle stays open', async () => {
+    const probe = exitProbe(dirs.home);
+    const probes = withProbes(slowClock(dirs.home), probe.env, lingerProbe(dirs.home));
+    expect(await runHook(sessionStart(), { ...env(), ...probes })).toEqual({ code: 0, stdout: `${notRecordedNotice(REPO_KEY)}\n` });
+    expect(probe.stops()).toEqual([1500]);
   });
 
-  it('exits 0 within the 4 s bound when stdin never closes', async () => {
-    // Node's own start-up is measured on an input that ends at once, so the bound holds on a loaded machine (issue #23).
-    const startedEmpty = Date.now();
-    await runHook('', env());
-    const startUp = Date.now() - startedEmpty;
+  // On the real clock: the stop that fired is named by the delay it was armed with, so no upper bound depends on the load.
+  it('exits 0 by its 4 s stop when stdin never closes', async () => {
+    const probe = exitProbe(dirs.home);
     const started = Date.now();
-    expect(await runHook(null, env())).toEqual({ code: 0, stdout: '' });
+    expect(await runHook(null, { ...env(), ...probe.env })).toEqual({ code: 0, stdout: '' });
+    expect(probe.stops()).toEqual([4000]);
     expect(Date.now() - started).toBeGreaterThanOrEqual(3900);
-    expect(Date.now() - started).toBeLessThan(4000 + startUp + 800);
   });
 });
 
 describe('hook.ts gates', () => {
   // Claude Code records through the mod (hooks/mod.ts); a command hook it still ran would record the turn twice.
   it('does nothing for Claude Code, which runs no PLUGIN_ROOT', async () => {
-    const claudeEnv = { PATH: process.env['PATH'] ?? '', HOME: dirs.home, USERPROFILE: dirs.home, CLAUDE_PLUGIN_DATA: dirs.data, BOT2CH_URL: DEAD_URL };
+    const claudeEnv = { PATH: process.env['PATH'] ?? '', HOME: dirs.home, USERPROFILE: dirs.home, CLAUDE_PLUGIN_DATA: dirs.data, BOT2CH_URL: DEAD_URL, ...PATIENT_GIT };
     expect(await runHook(sessionStart(), claudeEnv)).toEqual({ code: 0, stdout: '' });
   });
 
   it('prints only the not-recorded notice at SessionStart in a project without the marker', async () => {
     expect(await runHook(sessionStart(), env())).toEqual({ code: 0, stdout: `${notRecordedNotice(REPO_KEY)}\n` });
+  });
+
+  it('prints only how the person can approve at SessionStart in a project with the marker alone', async () => {
+    writeFileSync(join(dirs.repo, '.bot2ch-memory'), '');
+    expect(await runHook(sessionStart(), env({ BOT2CH_MEMORY_GIT_TIMEOUT_MS: '20000' }))).toEqual({ code: 0, stdout: `${unapprovedNotice(REPO_KEY, APPROVE_SCRIPT, dirs.data)}\n` });
+    const prompt = JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's1', cwd: dirs.repo, prompt: 'hello' });
+    expect(await runHook(prompt, env({ BOT2CH_MEMORY_GIT_TIMEOUT_MS: '20000' }))).toEqual({ code: 0, stdout: '' });
+    expect(existsSync(join(dirs.data, 'spool'))).toBe(false);
   });
 
   it('prints nothing for the other events in a project without the marker', async () => {

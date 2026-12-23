@@ -12,6 +12,9 @@
  *            A 0-row UPDATE (the thread filled, was archived or deleted after our read) re-reads the row and
  *            the key, then answers decidePost() again (the key first: a resend of the 1000th post is a
  *            0-row UPDATE, not a UNIQUE violation).
+ * A body kept in R2 (`long`) is admitted by the same UPDATE only while the principal's storage quota has room
+ * (specs/storage-quota.qnt; `room` counts the long bodies that still fit). Its 0-row UPDATE is decided again like the
+ * others, so a resend whose first attempt used up the room is still a duplicate; only `Number` becomes over quota.
  * archive / delete interleave anywhere. `purgeAttachments` is the effect of a deleted thread: it can fail, and
  * the `purge` marker stays `Requested` in D1 until it succeeds (the Cron rebuilds those rows and runs fx again).
  * MAX stands for 1000: the instances use 3 so random runs reach the cap.
@@ -29,6 +32,8 @@
  *   mise exec -- quint run specs/thread-numbering.qnt --main=bugTrustSnapshot --invariant=withinCap --max-samples 10000                         # violated (bug instance)
  *   mise exec -- quint run specs/thread-numbering.qnt --main=bugKeyIgnoresThread --invariant=duplicateNamesOwnThread --max-samples 10000        # violated (bug instance)
  *   mise exec -- quint run specs/thread-numbering.qnt --main=bugPurgeOnce --invariant=purgeDoneOnlyWhenPurged --max-samples 10000              # violated (bug instance)
+ *   mise exec -- quint run specs/thread-numbering.qnt --main=bugQuotaForgetsKey --invariant=overQuotaOnlyForNewPosts --max-samples 10000        # violated (bug instance)
+ *   mise exec -- quint run specs/thread-numbering.qnt --main=correct --invariant=neverOverQuota --max-samples 10000                            # violated by design (witness)
  *   mise exec -- quint run specs/thread-numbering.qnt --main=correct --invariant=neverFull --max-samples 10000                                 # violated by design (witness)
  *   mise exec -- quint run specs/thread-numbering.qnt --main=correct --invariant=neverDuplicateReply --max-samples 10000                       # violated by design (witness)
  *   mise exec -- quint run specs/thread-numbering.qnt --main=correct --invariant=neverRejectedFull --max-samples 10000                         # violated by design (witness)
@@ -47,18 +52,21 @@ module threadNumbering {
   const KEY_CHECKS_THREAD: bool
   /** false: delete marks the purge done at once, as if the effect could not fail (fire and forget). */
   const PURGE_MARKER: bool
+  /** false: a write without room answers over quota without asking for its key again. */
+  const QUOTA_REDECIDES: bool
 
   type Purge = Requested | Done
   type Lifecycle = Open(int) | Full | Archived(int) | Deleted({ lastNo: int, purge: Purge })
   type KeyHit = Miss | Hit({ thread: str, no: int })
-  type Decision = Number(int) | Duplicate(int) | RejectFull | RejectArchived | RejectNotFound | RejectKeyInUse
+  type Decision = Number(int) | Duplicate(int) | RejectFull | RejectArchived | RejectNotFound | RejectKeyInUse | RejectOverQuota
   /** key "" = no idempotency_key. `decision` is meaningful once `read` is true. */
-  type Request = { id: int, thread: str, key: str, read: bool, decision: Decision }
-  type Reply = { thread: str, key: str, decision: Decision, path: str }
+  type Request = { id: int, thread: str, key: str, long: bool, read: bool, decision: Decision }
+  type Reply = { thread: str, key: str, decision: Decision, path: str, keyKnown: bool }
 
   pure val THREADS = Set("A", "B")
   pure val KEYS = Set("", "a", "b")
   pure val MAX_REQUESTS = 8
+  pure val ROOM = 1
 
   var state: str -> Lifecycle
   /** Post numbers of each thread in commit order. */
@@ -71,6 +79,8 @@ module threadNumbering {
   var lastReply: Reply
   var requests: Set[Request]
   var sent: int
+  /** Long bodies the principal's storage quota still admits. */
+  var room: int
 
   pure def lastNoOf(s: Lifecycle): int = match s {
     | Open(n) => n
@@ -130,28 +140,38 @@ module threadNumbering {
     else THREADS.fold(Miss, (found, t) => postKeys.get(t).indices().fold(found, (acc, i) =>
       if (postKeys.get(t)[i] == key) Hit({ thread: t, no: posts.get(t)[i] }) else acc))
 
-  def reply(req: Request, decision: Decision, path: str): Reply = { thread: req.thread, key: req.key, decision: decision, path: path }
+  def reply(req: Request, decision: Decision, path: str): Reply = { thread: req.thread, key: req.key, decision: decision, path: path, keyKnown: lookupKey(req.key) != Miss }
 
   action unchangedPosts = all { posts' = posts, postKeys' = postKeys }
+
+  /** The answer to a write the quota refused: the key and the thread first, then the quota. */
+  def overQuotaAnswer(req: Request): Decision =
+    if (not(QUOTA_REDECIDES)) RejectOverQuota
+    else {
+      val decision = decidePost(req.thread, state.get(req.thread), lookupKey(req.key))
+      match decision { | Number(_) => RejectOverQuota | _ => decision }
+    }
 
   action init = all {
     state' = THREADS.mapBy(_ => Open(0)),
     posts' = THREADS.mapBy(_ => List()),
     postKeys' = THREADS.mapBy(_ => List()),
     purged' = THREADS.mapBy(_ => false),
-    lastReply' = { thread: "", key: "", decision: RejectNotFound, path: "init" },
+    lastReply' = { thread: "", key: "", decision: RejectNotFound, path: "init", keyKnown: false },
     requests' = Set(),
     sent' = 0,
+    room' = ROOM,
   }
 
   /** A client sends a write (any number may be in flight); a resend reuses a key that already committed. */
   action send = {
     nondet thread = THREADS.oneOf()
     nondet key = KEYS.oneOf()
+    nondet long = Set(true, false).oneOf()
     all {
       sent < MAX_REQUESTS,
-      requests' = requests.union(Set({ id: sent, thread: thread, key: key, read: false, decision: RejectNotFound })),
-      sent' = sent + 1,
+      requests' = requests.union(Set({ id: sent, thread: thread, key: key, long: long, read: false, decision: RejectNotFound })),
+      sent' = sent + 1, room' = room,
       state' = state, unchangedPosts, purged' = purged, lastReply' = lastReply,
     }
   }
@@ -169,7 +189,7 @@ module threadNumbering {
           }
         | _ => all { requests' = requests.exclude(Set(req)), lastReply' = reply(req, decision, "read") }
       },
-      state' = state, unchangedPosts, purged' = purged, sent' = sent,
+      state' = state, unchangedPosts, purged' = purged, sent' = sent, room' = room,
     }
   }
 
@@ -186,16 +206,21 @@ module threadNumbering {
       if (not(updatable)) all {
         // 0 rows updated: re-read the row and the key.
         lastReply' = reply(req, decidePost(req.thread, current, lookupKey(req.key)), "stale"),
-        state' = state, unchangedPosts,
+        state' = state, unchangedPosts, room' = room,
+      } else if (req.long and room == 0) all {
+        // 0 rows updated for want of room: the same second decision, then the quota.
+        lastReply' = reply(req, overQuotaAnswer(req), "quota"),
+        state' = state, unchangedPosts, room' = room,
       } else if (keyTaken) all {
         // UNIQUE violation: the batch rolls back; re-query the key.
         lastReply' = reply(req, decidePost(req.thread, current, lookupKey(req.key)), "unique"),
-        state' = state, unchangedPosts,
+        state' = state, unchangedPosts, room' = room,
       } else all {
         lastReply' = reply(req, Number(no), "commit"),
         posts' = posts.set(req.thread, posts.get(req.thread).append(no)),
         postKeys' = postKeys.set(req.thread, postKeys.get(req.thread).append(req.key)),
         state' = state.set(req.thread, transitionPosted(current)),
+        room' = if (req.long) room - 1 else room,
       },
       purged' = purged, sent' = sent,
     }
@@ -205,7 +230,7 @@ module threadNumbering {
     nondet thread = THREADS.oneOf()
     all {
       state' = state.set(thread, transitionArchive(state.get(thread))),
-      unchangedPosts, purged' = purged, lastReply' = lastReply, requests' = requests, sent' = sent,
+      unchangedPosts, purged' = purged, lastReply' = lastReply, requests' = requests, sent' = sent, room' = room,
     }
   }
 
@@ -213,7 +238,7 @@ module threadNumbering {
     nondet thread = THREADS.oneOf()
     all {
       state' = state.set(thread, transitionDelete(state.get(thread))),
-      unchangedPosts, purged' = purged, lastReply' = lastReply, requests' = requests, sent' = sent,
+      unchangedPosts, purged' = purged, lastReply' = lastReply, requests' = requests, sent' = sent, room' = room,
     }
   }
 
@@ -230,7 +255,7 @@ module threadNumbering {
         purged' = purged.set(thread, true),
         state' = state.set(thread, transitionPurged(state.get(thread))),
       } else all { purged' = purged, state' = state },
-      unchangedPosts, lastReply' = lastReply, requests' = requests, sent' = sent,
+      unchangedPosts, lastReply' = lastReply, requests' = requests, sent' = sent, room' = room,
     }
   }
 
@@ -259,7 +284,9 @@ module threadNumbering {
     | Deleted(d) => d.purge == Done implies purged.get(t)
     | _ => true
   })
-  val safety = gapFree and noDuplicates and withinCap and keyNeverAdvances and lastNoMatches and fullOnlyAtCap and duplicateNamesOwnThread and purgeDoneOnlyWhenPurged
+  /** Over quota is never the answer to a resend whose first attempt committed. */
+  val overQuotaOnlyForNewPosts = lastReply.decision == RejectOverQuota implies not(lastReply.keyKnown)
+  val safety = overQuotaOnlyForNewPosts and gapFree and noDuplicates and withinCap and keyNeverAdvances and lastNoMatches and fullOnlyAtCap and duplicateNamesOwnThread and purgeDoneOnlyWhenPurged
 
   // --- reachability witnesses (violated by design) ---
   val neverFull = THREADS.forall(t => state.get(t) != Full)
@@ -268,25 +295,30 @@ module threadNumbering {
   val neverUniqueRollback = lastReply.path != "unique"
   val neverStaleCommit = lastReply.path != "stale"
   val neverKeyInUse = lastReply.decision != RejectKeyInUse
+  val neverOverQuota = lastReply.decision != RejectOverQuota
   val neverPurged = THREADS.forall(t => not(purged.get(t)))
 }
 
 module correct {
-  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = true).*
+  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = true, QUOTA_REDECIDES = true).*
 }
 
 module bugIgnoreUniqueViolation {
-  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = false, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = true).*
+  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = false, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = true, QUOTA_REDECIDES = true).*
 }
 
 module bugTrustSnapshot {
-  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = false, KEY_CHECKS_THREAD = true, PURGE_MARKER = true).*
+  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = false, KEY_CHECKS_THREAD = true, PURGE_MARKER = true, QUOTA_REDECIDES = true).*
 }
 
 module bugKeyIgnoresThread {
-  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = false, PURGE_MARKER = true).*
+  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = false, PURGE_MARKER = true, QUOTA_REDECIDES = true).*
 }
 
 module bugPurgeOnce {
-  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = false).*
+  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = false, QUOTA_REDECIDES = true).*
+}
+
+module bugQuotaForgetsKey {
+  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = true, QUOTA_REDECIDES = false).*
 }
