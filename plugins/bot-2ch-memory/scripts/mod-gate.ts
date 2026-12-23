@@ -15,7 +15,7 @@ type Repo = VcsCheckout;
 type Recorded = Extract<Gate, { readonly kind: 'recorded' }>;
 
 /** What the repository says before the data dir is looked at. */
-type ProjectAnswer = { readonly kind: 'included' | 'marked'; readonly key: string } | Extract<Gate, { readonly kind: 'notRecorded' | 'unknown' }>;
+type ProjectAnswer = { readonly kind: 'optedIn'; readonly key: string } | Extract<Gate, { readonly kind: 'notRecorded' | 'unknown' }>;
 
 const OFF: Gate = { kind: 'off' };
 
@@ -33,14 +33,14 @@ const exists = async (platform: ModPlatform, path: string): Promise<boolean> => 
 // The include globs need no git; otherwise one ls-files run tells the user's own marker from a committed one.
 const projectAnswer = async (platform: ModPlatform, env: Env, config: MemoryConfig, repo: Repo, options: GateOptions): Promise<ProjectAnswer> => {
   const key = projectKey(repo.remote, repo.root);
-  if (isIncluded(key, config.include)) return { kind: 'included', key };
+  if (isIncluded(key, config.include)) return { kind: 'optedIn', key };
   const io = { run: platform.process.run, fs: platform.fs, now: platform.clock.now, outside: platform.home };
   const marker = await hasOwnMarker(io, makeRunGit(io, io.now() + Math.min(gitTimeoutOf(env, options.gitTimeoutMS), options.gitCapMS ?? Number.POSITIVE_INFINITY)), repo.root, true);
   if (!marker.ok) return { kind: 'unknown', reason: marker.error.message };
-  return { kind: marker.value ? 'marked' : 'notRecorded', key };
+  return { kind: marker.value ? 'optedIn' : 'notRecorded', key };
 };
 
-// chmod runs only for a project that is opted in or marked; the auth dir only when login made it, as the mod makes none.
+// chmod runs only for a project that is opted in; the auth dir only when login made it, as the mod makes none.
 // The approvals are read after the check: in a dir others can write to, anyone could have approved.
 const privateGate = async (platform: ModPlatform, recorded: Recorded, isAllowed: () => Promise<boolean>): Promise<Gate> => {
   if (!(await platform.privateDir(recorded.dataDir))) return { kind: 'insecureDir', dir: recorded.dataDir };
@@ -64,9 +64,9 @@ export async function modGate(host: ModGateHost, platform: ModPlatform, options:
   const repo = await host.vcs.detect({ path: cwd });
   if (repo?.vcs !== 'git') return OFF;
   const answer = await projectAnswer(platform, env, config, repo, gateOptions);
-  if (answer.kind === 'notRecorded' || answer.kind === 'unknown') return answer;
+  if (answer.kind !== 'optedIn') return answer;
   const dataDir = await modDataDir(host);
   if (dataDir === null) return OFF;
-  const isAllowed = async (): Promise<boolean> => answer.kind === 'included' || isApproved(platform.fs, dataDir, { cwd, root: repo.root, key: answer.key });
+  const isAllowed = async (): Promise<boolean> => isApproved(platform.fs, dataDir, { cwd, root: repo.root, key: answer.key });
   return privateGate(platform, { kind: 'recorded', config, agent: 'claude-code', key: answer.key, root: repo.root, dataDir }, isAllowed);
 }
