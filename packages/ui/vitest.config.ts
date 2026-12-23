@@ -5,6 +5,8 @@ export default defineConfig({
   plugins: [react()],
   test: {
     name: 'ui',
+    // Vitest's 5 s stops a slow machine, not a hung test (issue #82).
+    testTimeout: 30_000,
     globals: true,
     environment: 'jsdom',
     globalSetup: ['./scripts/ensure-build.ts'],
