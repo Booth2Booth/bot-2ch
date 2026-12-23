@@ -1,8 +1,9 @@
 import handler from '@tanstack/react-start/server-entry';
 import type { ApiFetch } from './features/api/client';
 import { createInProcessApiFetch } from './features/api/server-fetch';
-import { createApp, defaultAppDeps, type RenderPage } from './server/app';
+import { createApp, defaultAppDeps } from './server/app';
 import { createHostDispatch } from './server/dispatch-host';
+import { withPagePolicy } from './server/middleware/page-policy';
 import { createRateLimit } from './server/repositories/rate-limit';
 import { runScheduled } from './server/scheduled';
 import { makeRealtimeService } from './server/services/realtime';
@@ -19,7 +20,7 @@ const makeServices: MakeServices = (env, ctx) => {
 };
 
 // SSR loaders reach the API in process (a Worker cannot fetch its own route); see features/api/server-fetch.ts.
-const renderPage: RenderPage = async (request, dispatchAPI) => handler.fetch(request, { context: { apiFetch: createInProcessApiFetch(request, dispatchAPI) } });
+const renderPage = withPagePolicy(async (request, dispatchAPI, nonce) => handler.fetch(request, { context: { apiFetch: createInProcessApiFetch(request, dispatchAPI), nonce } }));
 
 // Once per isolate: the Access JWKS cache lives as long as the isolate.
 const appDeps = defaultAppDeps(renderPage);
@@ -36,6 +37,6 @@ export default {
 
 declare module '@tanstack/react-start' {
   interface Register {
-    server: { requestContext: { readonly apiFetch: ApiFetch } };
+    server: { requestContext: { readonly apiFetch: ApiFetch; readonly nonce: string } };
   }
 }

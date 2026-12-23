@@ -45,7 +45,7 @@ const MAX_OUTPUT_BYTES = 1024 * 1024;
 
 const inheritedEnv = (without: ReadonlySet<string>): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => !without.has(name)));
 
-const envOf = (init: RunInit): NodeJS.ProcessEnv => init.env ?? inheritedEnv(init.withoutEnv ?? new Set());
+const envOf = (init: RunInit): NodeJS.ProcessEnv => ({ ...(init.env ?? inheritedEnv(init.withoutEnv ?? new Set())), ...init.addEnv });
 
 /** A number is the child's own exit; execFile kills the child only at the deadline (or on killAll); anything else is a failed run. */
 const outcomeOf = (error: ExecFileException | null, stdout: string): Result<RunOutput, RunError> => {

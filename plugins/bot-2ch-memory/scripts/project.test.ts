@@ -1,14 +1,15 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createFakeGit, FAIL, exitWith, onCommand, overflow, sleepMS, type GitCase } from './fake-git.fixture.ts';
 import { toSlashes } from './path.ts';
+import { fetchThrough, fetchThroughAlias, fetchThroughHelper, loseSparseTree, plantCommand } from './planted-git.fixture.ts';
 import { createNodeProcess, nodeFS } from './platform-node.ts';
-import { gitBudgetOf, gitTimeoutOf, readProject, type ProjectIO } from './project.ts';
+import { gitBudgetOf, gitTimeoutOf, makeRunGit, readProject, type ProjectIO } from './project.ts';
 import { err } from './result.ts';
 
 // A spy that still runs the real execFile, so readProject keeps asking a real git.
@@ -18,7 +19,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 });
 
 const fake = createFakeGit(createNodeProcess().run);
-const io: ProjectIO = { run: fake.run, fs: nodeFS, now: Date.now };
+const io: ProjectIO = { run: fake.run, fs: nodeFS, now: Date.now, outside: homedir() };
 
 /** Generous deadline for cases that are not about the deadline: on a loaded machine one git start alone can exceed the 1.5 s default (issue #23). */
 const SLOW_GIT_MS = 15_000;
@@ -33,6 +34,14 @@ const tmp = (): string => {
 // An explicit env: under a git hook the inherited GIT_DIR would point these commands at this repository.
 const git = (cwd: string, ...args: string[]): void => {
   execFileSync('git', args, { cwd, stdio: 'ignore', env: { PATH: process.env['PATH'] ?? '', HOME: cwd } });
+};
+
+const repoWithMarker = (): string => {
+  const root = tmp();
+  git(root, 'init', '-q');
+  git(root, 'remote', 'add', 'origin', 'git@example.com:o/r.git');
+  writeFileSync(join(root, '.bot2ch-memory'), '');
+  return root;
 };
 
 afterEach(() => {
@@ -96,6 +105,61 @@ describe('readProject', () => {
     await readProject(io, root, SLOW_GIT_MS);
     const hidden = vi.mocked(execFile).mock.calls.map(([, , options]) => (options as { readonly windowsHide?: boolean } | undefined)?.windowsHide);
     expect(hidden).toEqual([true, true, true]);
+  });
+
+  // The repository's config is not the user's: opening it must not run what it names. The planted command is a sh script.
+  it.skipIf(process.platform === 'win32')('does not run the core.fsmonitor command of the repository', async () => {
+    const root = repoWithMarker();
+    const planted = plantCommand(tmp());
+    git(root, 'config', 'core.fsmonitor', planted.path);
+    expect(await readSlashed(io, root, SLOW_GIT_MS)).toMatchObject({ ok: true, value: { hasMarker: true } });
+    expect(planted.ran()).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('does not fetch a missing object through the upload-pack command of the repository', async () => {
+    const root = repoWithMarker();
+    const planted = plantCommand(tmp());
+    loseSparseTree(root);
+    fetchThrough(root, planted);
+    await readProject(io, root, SLOW_GIT_MS);
+    expect(planted.ran()).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('does not fetch a missing object through a transport the repository names', async () => {
+    const root = repoWithMarker();
+    loseSparseTree(root);
+    const planted = fetchThroughHelper(root);
+    await readProject(io, root, SLOW_GIT_MS);
+    expect(planted.ran()).toBe(false);
+  });
+
+  // A git from before 2024 fetches a missing object whatever GIT_NO_LAZY_FETCH says.
+  it.skipIf(process.platform === 'win32')('does not fetch through an alias of the repository with a git that ignores GIT_NO_LAZY_FETCH', async () => {
+    const root = repoWithMarker();
+    const planted = plantCommand(tmp());
+    loseSparseTree(root);
+    fetchThroughAlias(root, planted);
+    const run: ProjectIO['run'] = async (argv, init) => io.run(argv, { ...init, addEnv: { ...init.addEnv, GIT_NO_LAZY_FETCH: '0' } });
+    await readProject({ ...io, run }, root, SLOW_GIT_MS);
+    expect(planted.ran()).toBe(false);
+  });
+
+  // Windows looks for a bare command name in the working directory first, so it may not be the opened repository.
+  it('starts every git outside the repository, which it names with -C', async () => {
+    const root = repoWithMarker();
+    vi.mocked(execFile).mockClear();
+    await readProject({ ...io, outside: tmpdir() }, root, SLOW_GIT_MS);
+    const started = vi.mocked(execFile).mock.calls.map(([, args, options]) => [(args ?? []).slice(0, 2).map(toSlashes), (options as { readonly cwd?: string } | undefined)?.cwd]);
+    const outside = [['-C', toSlashes(root)], tmpdir()];
+    expect(started).toEqual([outside, outside, outside]);
+  });
+
+  it('starts no git when there is no directory outside the repository to start it in', async () => {
+    const root = repoWithMarker();
+    vi.mocked(execFile).mockClear();
+    expect(await readProject({ ...io, outside: '' }, root, SLOW_GIT_MS)).toEqual(err({ kind: 'git', message: 'no home directory to run git from' }));
+    expect(await makeRunGit({ ...io, outside: '' }, Date.now() + SLOW_GIT_MS)(root, ['status'])).toEqual(err({ kind: 'failed', message: 'no home directory to run git from' }));
+    expect(execFile).not.toHaveBeenCalled();
   });
 
   it('ignores a marker committed to the repository', async () => {
@@ -224,14 +288,6 @@ describe('readProject', () => {
   describe('with a git that misbehaves', () => {
     // A git that runs the real one, except for the command a case names.
     const fakeGit = (...cases: readonly GitCase[]): void => fake.use(tmp(), cases);
-
-    const repoWithMarker = (): string => {
-      const root = tmp();
-      git(root, 'init', '-q');
-      git(root, 'remote', 'add', 'origin', 'git@example.com:o/r.git');
-      writeFileSync(join(root, '.bot2ch-memory'), '');
-      return root;
-    };
 
     it('keeps the 1.5 s default deadline: a git that takes 2 s fails by default and passes with a longer deadline', async () => {
       const root = repoWithMarker();

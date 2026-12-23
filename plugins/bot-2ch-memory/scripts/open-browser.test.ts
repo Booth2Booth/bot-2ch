@@ -40,16 +40,16 @@ const fakeSpawn = () => {
 };
 
 describe('openBrowser', () => {
-  it('spawns the opener detached, without a shell or stdio, and lets the process exit', () => {
+  it('spawns the opener detached in the home directory, without a shell or stdio, and lets the process exit', () => {
     const fake = fakeSpawn();
-    openBrowser(URL_WITH_QUERY, fake.spawn, 'darwin');
-    expect(fake.spawn).toHaveBeenCalledExactlyOnceWith('open', [URL_WITH_QUERY.href], { detached: true, stdio: 'ignore', shell: false });
+    openBrowser(URL_WITH_QUERY, fake.spawn, 'darwin', '/home/u');
+    expect(fake.spawn).toHaveBeenCalledExactlyOnceWith('open', [URL_WITH_QUERY.href], { detached: true, stdio: 'ignore', shell: false, cwd: '/home/u' });
     expect(fake.unref).toHaveBeenCalledOnce();
   });
 
   it('ignores an opener that fails later (no browser on the machine)', () => {
     const fake = fakeSpawn();
-    openBrowser(URL_WITH_QUERY, fake.spawn, 'linux');
+    openBrowser(URL_WITH_QUERY, fake.spawn, 'linux', '/home/u');
     expect(() => fake.fail(new Error('spawn xdg-open ENOENT'))).not.toThrow();
   });
 
@@ -57,6 +57,6 @@ describe('openBrowser', () => {
     const spawn = vi.fn<Spawn>(() => {
       throw new Error('EPERM');
     });
-    expect(() => openBrowser(URL_WITH_QUERY, spawn, 'linux')).not.toThrow();
+    expect(() => openBrowser(URL_WITH_QUERY, spawn, 'linux', '/home/u')).not.toThrow();
   });
 });

@@ -27,6 +27,7 @@ type Setup = {
   readonly env?: Readonly<Record<string, string>>;
   readonly detected?: Detected;
   readonly dataDir?: string | undefined;
+  readonly home?: string;
   readonly git?: Result<RunOutput, RunError>;
   readonly privateDirs?: ReadonlySet<string>;
 };
@@ -92,7 +93,7 @@ describe('modGate', () => {
       },
       clock: { now: () => 1000 },
       env: { get: (name) => env[name] },
-      home: dirs.home,
+      home: setup.home ?? dirs.home,
       // Settles a tick late, as chmod does, so a check the gate does not wait for is missing from asked.
       privateDir: async (dir) => {
         await new Promise((resolve) => setTimeout(resolve, 1));
@@ -200,11 +201,11 @@ describe('modGate', () => {
       const before = await modGate(host, platform, URL_OPTIONS);
       placeMarker();
       const after = await modGate(host, platform, URL_OPTIONS);
-      expect([before, after.kind, after.kind === 'recorded' ? [after.root, after.key] : null, runs.map((run) => run.init.cwd)]).toEqual([
+      expect([before, after.kind, after.kind === 'recorded' ? [after.root, after.key] : null, runs.map((run) => run.argv.slice(0, 3))]).toEqual([
         { kind: 'notRecorded', key: 'github.com/owner/repo' },
         'recorded',
         [dirs.root, 'github.com/owner/repo'],
-        [dirs.root],
+        [['git', '-C', dirs.root]],
       ]);
     } finally {
       rmSync(main, { recursive: true, force: true });
@@ -223,11 +224,20 @@ describe('modGate', () => {
     expect([await modGate(host, platform, URL_OPTIONS), runs]).toEqual([{ kind: 'off' }, []]);
   });
 
-  it('runs git once, in the root, to see that the marker is untracked', async () => {
+  it('runs git once, from the home directory, to see that the marker is untracked', async () => {
     placeMarker();
     const { host, platform, runs } = setUp({ env: { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '700' } });
     await modGate(host, platform, URL_OPTIONS);
-    expect(runs.map((run) => [run.argv, run.init.cwd, run.init.timeoutMS])).toEqual([[['git', '--icase-pathspecs', 'ls-files', '--error-unmatch', '--', '.bot2ch-memory'], dirs.root, 700]]);
+    expect(runs.map((run) => [run.argv.slice(0, 3), run.argv.slice(-5), run.init.cwd, run.init.timeoutMS])).toEqual([
+      [['git', '-C', dirs.root], ['--icase-pathspecs', 'ls-files', '--error-unmatch', '--', '.bot2ch-memory'], dirs.home, 700],
+    ]);
+  });
+
+  // Without a home there is no directory known to be outside the repository to start git in.
+  it('does not know, and starts no git, without a home directory', async () => {
+    placeMarker();
+    const { host, platform, runs } = setUp({ home: '' });
+    expect([await modGate(host, platform, URL_OPTIONS), runs]).toEqual([{ kind: 'unknown', reason: 'no home directory to run git from' }, []]);
   });
 
   it('gives git the caller deadline when the env sets none', async () => {

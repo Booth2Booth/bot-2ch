@@ -12,6 +12,7 @@ import {
   MAX_POSTS_PER_THREAD,
   MAX_PUSH_RECIPIENTS,
   MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL,
+  MAX_PAGE_BODY_CHARS,
   MAX_WHOLE_BODY_CHARS,
   REQUEST_SLACK_BYTES,
   checkBody,
@@ -25,6 +26,7 @@ import {
   servesWholeBody,
   utf8ByteLength,
 } from './limits';
+import { POSTS_PAGE } from './read-params';
 
 const KiB = 1024;
 const MiB = 1024 * KiB;
@@ -163,6 +165,11 @@ describe('requestBodyLimit', () => {
 describe('servesWholeBody', () => {
   it('is a quarter of a mebi of code points', () => {
     expect(MAX_WHOLE_BODY_CHARS).toBe(262_144);
+  });
+
+  it('leaves room on a page for a default page of posts at the default max_chars', () => {
+    expect(MAX_PAGE_BODY_CHARS).toBe(1_048_576);
+    expect(MAX_PAGE_BODY_CHARS).toBeGreaterThan(POSTS_PAGE.default * DEFAULT_READ_MAX_CHARS);
   });
 
   it.each([

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { RunProcess } from './platform.ts';
 import { err } from './result.ts';
 
-/** JS a fake git runs first: `args` holds its arguments; a case that does not exit falls through to the real git. */
+/** JS a fake git runs first: `args` holds its arguments without the leading -C and -c options; a case that does not exit falls through to the real git. */
 export type GitCase = string;
 
 export const onCommand = (command: string, action: string): GitCase => `if (args[0] === ${JSON.stringify(command)}) { ${action} }`;
@@ -22,11 +22,13 @@ const scriptOf = (cases: readonly GitCase[]): string =>
   [
     "import { appendFileSync } from 'node:fs';",
     "import { spawnSync } from 'node:child_process';",
-    'const args = process.argv.slice(2);',
+    'const given = process.argv.slice(2);',
+    "const command = given.findIndex((arg, index) => index % 2 === 0 && arg !== '-C' && arg !== '-c');",
+    'const args = given.slice(command);',
     'const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);',
     'const exit = async (code, data) => { await new Promise((resolve) => process.stdout.write(data, resolve)); process.exit(code); };',
     ...cases,
-    "process.exit(spawnSync('git', args, { stdio: 'inherit' }).status ?? 1);",
+    "process.exit(spawnSync('git', given, { stdio: 'inherit' }).status ?? 1);",
   ].join('\n');
 
 export type FakeGit = { readonly run: RunProcess; readonly use: (dir: string, cases: readonly GitCase[]) => void; readonly reset: () => void };
