@@ -51,4 +51,5 @@ export const unimplementedServices: Services = {
     requireAttachment: storage('share.requireAttachment'),
     urlOf: () => err(new ShareUnavailableError()),
   },
+  ogImage: { render: storage('ogImage.render') },
 };

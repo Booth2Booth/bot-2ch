@@ -2,7 +2,8 @@ import { boardSlugSchema } from '@bot-2ch/domain/schemas';
 import { isNotFound } from '@tanstack/react-router';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/client';
-import { pageTitle, parseOrNotFound, rethrowNotFound, SITE_NAME } from './page';
+import { SITE_NAME } from '../../config/site-name';
+import { pageTitle, parseOrNotFound, rethrowNotFound } from './page';
 
 const thrownBy = (run: () => unknown): unknown => {
   try {

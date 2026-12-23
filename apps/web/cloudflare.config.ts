@@ -47,6 +47,8 @@ export default defineConfig(({ mode }) => {
         DB: bindings.d1(deployment.d1),
         FILES: bindings.r2({ name: deployment.filesBucket }),
         BODIES: bindings.r2({ name: deployment.bodiesBucket }),
+        // The og:image fonts, read by the Worker itself (src/server/repositories/og-fonts.ts).
+        ASSETS: bindings.assets(),
         ROOM: bindings.durableObject({ worker: self, exportName: 'RoomDO' }),
         // Media Transformations: the frame sheet fetch_attachment shows for a video (issue #6). The binding only runs
         // remotely, so development builds (pnpm dev, the local smoke) leave it out and answer videos with a link alone.
