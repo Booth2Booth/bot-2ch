@@ -70,7 +70,7 @@ export const details = css({
 
 export const summary = css({
   // Keeps the marker, which a flex box would drop.
-  paddingBlock: '[calc((token(sizes.control) - 1lh) / 2)]',
+  paddingBlock: '[calc((token(sizes.summary) - 1lh) / 2)]',
   cursor: 'pointer',
   color: 'text.muted',
   _hover: { color: 'text.secondary' },

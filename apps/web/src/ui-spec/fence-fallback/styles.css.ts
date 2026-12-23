@@ -30,7 +30,7 @@ export const details = css({
 });
 
 export const detailsSummary = css({
-  paddingBlock: '[calc((token(sizes.control) - 1lh) / 2)]',
+  paddingBlock: '[calc((token(sizes.summary) - 1lh) / 2)]',
   cursor: 'pointer',
   color: 'text.muted',
   _hover: { color: 'text.secondary' },

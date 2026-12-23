@@ -197,6 +197,8 @@ export const botUiPreset: Preset = definePreset({
       sizes: {
         // Height of a control in a dense list or toolbar: a full touch target under a finger, compact under a mouse.
         control: { value: { base: '{sizes.tap}', _finePointer: '2rem' } },
+        // The same for a one-line summary inside a post.
+        summary: { value: { base: '{sizes.tap}', _finePointer: '{sizes.targetMin}' } },
       },
       colors: {
         bg: {

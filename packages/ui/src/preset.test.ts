@@ -190,8 +190,11 @@ describe('sizes', () => {
     expect(sizes['targetMin']?.value).toBe('24px');
   });
 
-  it('gives a dense control the touch target under a finger and 32px under a mouse', () => {
-    expect(botUiPreset.theme?.semanticTokens?.sizes).toEqual({ control: { value: { base: '{sizes.tap}', _finePointer: '2rem' } } });
+  it('gives a dense control the touch target under a finger, and 32px (a summary 24px) under a mouse', () => {
+    expect(botUiPreset.theme?.semanticTokens?.sizes).toEqual({
+      control: { value: { base: '{sizes.tap}', _finePointer: '2rem' } },
+      summary: { value: { base: '{sizes.tap}', _finePointer: '{sizes.targetMin}' } },
+    });
     expect(botUiPreset.conditions?.extend).toEqual({ finePointer: '@media (pointer: fine)' });
   });
 

@@ -1,5 +1,6 @@
 import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
 import type { AttachmentID, FileAttachment, ThreadID } from '@bot-2ch/domain/model';
+import { UI_KIND_BY_TYPE } from '@bot-2ch/domain/ui-spec/ui-kinds';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
 import { type ReactNode, Suspense } from 'react';
@@ -15,9 +16,13 @@ import { HotBoardFilter, HotQueryForm, HotWindowSwitch } from '../../features/ho
 import * as filterStyles from '../../features/hot/hot-filters/styles.css';
 import { HotList } from '../../features/hot/hot-list';
 import { HotSortSwitch } from '../../features/hot/hot-sort-switch';
+import { PostBody } from '../../features/markdown/post-body';
+import { NotifyToggle } from '../../features/push/notify-toggle';
+import type { PushDeps } from '../../features/push/run';
 import { SearchForm, SearchResults } from '../../features/search/search-view';
 import { TripPosts } from '../../features/trip/trip-posts';
 import { SLUG, THREAD_ID, board, no, thread } from '../../server/domain.fixture';
+import { UIFence } from '../../ui-spec/ui-fence';
 import { PageMain, PageTitle } from '../page-main';
 import { RouteError } from '../route-fallbacks';
 import { SiteHeader } from './index';
@@ -31,6 +36,21 @@ const TITLES = ['盛り上がっているスレ', '返事のとても長いタ�
 const noop = () => undefined;
 const SEARCH = { window: '24h', sort: 'momentum' } as const;
 const HOT = homeHot('momentum');
+
+/** An iPhone tab: the bell has its dot, and opens the install steps. */
+const pushDeps = (): PushDeps => ({
+  offIntent: { read: () => false, write: noop },
+  pendingDelete: { read: () => [], add: noop, remove: noop },
+  support: () => 'needsInstall',
+  permission: () => 'default',
+  requestPermission: async () => 'default',
+  current: async () => null,
+  subscribe: async () => Promise.reject(new Error('no push in this test')),
+  fetchKey: async () => '',
+  register: async () => undefined,
+  unregister: async () => undefined,
+});
+const BELL = <NotifyToggle makeDeps={pushDeps} />;
 
 const api = createApiClient(async () => {
   throw new Error('no fetch in this test');
@@ -66,6 +86,8 @@ const FILE: FileAttachment = {
 };
 
 const FILES = [FILE];
+const NO_ATTACHMENTS: readonly FileAttachment[] = [];
+const ReplyAnchor = ({ no: to }: { readonly no: number }) => <span>&gt;&gt;{to}</span>;
 
 const Hot = () => (
   <>
@@ -84,7 +106,31 @@ const Hot = () => (
   </>
 );
 
+const chunk = async () => ({ threadID: THREAD_ID, no: no(1), text: '', offset: 0, totalChars: 0, nextOffset: null });
+const LONG_BODY = { kind: 'truncated', excerpt: '長い本文の抜粋です。', chars: 90_000, textChars: 90_000 } as const;
+const DISCLOSURE = JSON.stringify(UI_KIND_BY_TYPE.Disclosure.example);
+const DASHBOARD = JSON.stringify({
+  root: 'panel',
+  elements: {
+    panel: { type: 'Panel', props: { title: 'サーバー' }, children: ['state', 'tabs'] },
+    state: { type: 'Badge', props: { label: '稼働中', tone: 'ok' } },
+    tabs: { type: 'Tabs', props: { labels: ['件数', '割合'] }, children: ['grid', 'pie'] },
+    grid: { type: 'Grid', props: { columns: 2 }, children: ['bar', 'heat'] },
+    bar: UI_KIND_BY_TYPE.StackedBar.example.elements['chart'],
+    heat: UI_KIND_BY_TYPE.Heatmap.example.elements['chart'],
+    pie: UI_KIND_BY_TYPE.Pie.example.elements['chart'],
+  },
+});
+
 const SCREENS = {
+  post: () => (
+    <>
+      <UIFence spec={DASHBOARD} />
+      <UIFence spec={DISCLOSURE} />
+      <UIFence spec="{" />
+      <PostBody body={LONG_BODY} attachments={NO_ATTACHMENTS} anchor={ReplyAnchor} fetchChunk={chunk} />
+    </>
+  ),
   home: () => <HomeLayout tab="hot" onTabChange={noop} sort="momentum" onSortChange={noop} />,
   hot: Hot,
   board: () => (
@@ -112,7 +158,7 @@ export const Screen = ({ name }: { readonly name: ScreenName }) => {
   const Body = SCREENS[name];
   const page = () => (
     <div className={siteStyles.root} data-testid="screen">
-      <SiteHeader notify={null} />
+      <SiteHeader notify={BELL} />
       {/* The error screen brings its own <main>. */}
       {name === 'error' ? (
         <Body />
