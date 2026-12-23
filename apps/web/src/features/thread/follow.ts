@@ -6,6 +6,9 @@
 
 export type FollowScroll = 'idle' | 'requested' | 'started';
 
+/** Where a jump to a post lands: the post at the top of the viewport, or the top of the page (先頭へ, which focuses post 1). */
+export type JumpAlign = 'post' | 'page';
+
 /** awaitingGap: a gap button was pressed and its read is not shown yet; requested: focus post `no` once. */
 export type FollowFocus = { readonly kind: 'none' } | { readonly kind: 'awaitingGap'; readonly from: number; readonly to: number } | { readonly kind: 'requested'; readonly no: number };
 
@@ -20,8 +23,8 @@ export type FollowHold = { readonly kind: 'none' } | { readonly kind: 'requested
 export type ReadingJump =
   | { readonly kind: 'idle' }
   | { readonly kind: 'awaitingLatest'; readonly load: 'requested' | 'issued' }
-  | { readonly kind: 'awaitingPost'; readonly no: number; readonly load: 'requested' | 'issued' }
-  | { readonly kind: 'moveRequested'; readonly no: number }
+  | { readonly kind: 'awaitingPost'; readonly no: number; readonly align: JumpAlign; readonly load: 'requested' | 'issued' }
+  | { readonly kind: 'moveRequested'; readonly no: number; readonly align: JumpAlign }
   | { readonly kind: 'requested'; readonly no: number }
   | { readonly kind: 'started' };
 
@@ -73,8 +76,8 @@ export type FollowEvent =
   | { readonly kind: 'gapFailed' }
   /** A gap marker's top came near the viewport; fromBelow: it entered the look-ahead band below the viewport. */
   | { readonly kind: 'gapApproached'; readonly to: number; readonly fromBelow: boolean }
-  /** A jump to post `no` (>>N's Go to post, #res-N on open); `where` it is now (cache.ts postPlace), `lastNo` the newest. */
-  | { readonly kind: 'jumpPost'; readonly no: number; readonly lastNo: number; readonly where: 'loaded' | 'gap' | 'absent' }
+  /** A jump to post `no` (>>N's Go to post, #res-N on open, 先頭へ); `where` it is now (cache.ts postPlace), `lastNo` the newest. */
+  | { readonly kind: 'jumpPost'; readonly no: number; readonly align: JumpAlign; readonly lastNo: number; readonly where: 'loaded' | 'gap' | 'absent' }
   /** After a commit that changed the loaded posts: every loaded no. */
   | { readonly kind: 'postsShown'; readonly nos: readonly number[] }
   | { readonly kind: 'postFailed' }
@@ -84,6 +87,8 @@ export type FollowEffect =
   | { readonly kind: 'scrollToEnd' }
   /** smooth: our scroll runs on (the badge, followed by scrollSettled); instant: a jump's move, done at once. */
   | { readonly kind: 'scrollToPost'; readonly no: number; readonly motion: 'smooth' | 'instant' }
+  /** The top of the page, title and all, at once. */
+  | { readonly kind: 'scrollToTop' }
   | { readonly kind: 'loadLatest' }
   | { readonly kind: 'loadPost'; readonly no: number }
   | { readonly kind: 'readForward'; readonly to: number }
@@ -337,9 +342,9 @@ const readingFrom = (state: FollowState, seenNo: number): Reading =>
 const onJumpPost = (state: FollowState, event: PostJump): FollowState => {
   switch (event.where) {
     case 'loaded':
-      return { ...readingFrom(state, event.lastNo), jump: { kind: 'moveRequested', no: event.no }, focus: { kind: 'requested', no: event.no } };
+      return { ...readingFrom(state, event.lastNo), jump: { kind: 'moveRequested', no: event.no, align: event.align }, focus: { kind: 'requested', no: event.no } };
     case 'gap':
-      return { ...readingFrom(state, event.lastNo), jump: { kind: 'awaitingPost', no: event.no, load: 'requested' } };
+      return { ...readingFrom(state, event.lastNo), jump: { kind: 'awaitingPost', no: event.no, align: event.align, load: 'requested' } };
     case 'absent':
       return state;
     default: {
@@ -352,8 +357,8 @@ const onJumpPost = (state: FollowState, event: PostJump): FollowState => {
 /** The post a jump waits for is shown: scroll to it and focus it. */
 const onPostsShown = (state: FollowState, nos: readonly number[]): FollowState => {
   if (state.kind !== 'reading' || state.jump.kind !== 'awaitingPost' || !nos.includes(state.jump.no)) return state;
-  const { no } = state.jump;
-  return { ...state, jump: { kind: 'moveRequested', no }, focus: { kind: 'requested', no } };
+  const { no, align } = state.jump;
+  return { ...state, jump: { kind: 'moveRequested', no, align }, focus: { kind: 'requested', no } };
 };
 
 const onPostFailed = (state: FollowState): FollowState => (state.kind === 'reading' && state.jump.kind === 'awaitingPost' ? withJump(state, IDLE) : state);
@@ -409,12 +414,26 @@ export const transition = (state: FollowState, event: FollowEvent): FollowState 
   }
 };
 
+/** A jump's move, done at once. */
+const moveFx = (no: number, align: JumpAlign): FollowEffect => {
+  switch (align) {
+    case 'post':
+      return { kind: 'scrollToPost', no, motion: 'instant' };
+    case 'page':
+      return { kind: 'scrollToTop' };
+    default: {
+      const _exhaustive: never = align;
+      return _exhaustive;
+    }
+  }
+};
+
 const jumpFx = (jump: ReadingJump): readonly FollowEffect[] => {
   switch (jump.kind) {
     case 'requested':
       return [{ kind: 'scrollToPost', no: jump.no, motion: 'smooth' }];
     case 'moveRequested':
-      return [{ kind: 'scrollToPost', no: jump.no, motion: 'instant' }];
+      return [moveFx(jump.no, jump.align)];
     case 'awaitingLatest':
       return jump.load === 'requested' ? [{ kind: 'loadLatest' }] : [];
     case 'awaitingPost':

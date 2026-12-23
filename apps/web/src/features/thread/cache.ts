@@ -149,11 +149,14 @@ export const appendPosts = (data: ThreadPostsData, pulled: ThreadPosts): ThreadP
   return pages.length === 0 ? data : { ...data, pages };
 };
 
-/** Swaps a loaded post (a moderation delete, re-read with GET /api/threads/:id/posts/:no). */
-export const replacePost = (data: ThreadPostsData, post: Post): ThreadPostsData => ({
+/** Changes post `no` where it is loaded. */
+export const updatePost = (data: ThreadPostsData, no: PostNo, update: (post: Post) => Post): ThreadPostsData => ({
   ...data,
-  pages: data.pages.map((page) => ({ ...page, posts: page.posts.map((loaded) => (loaded.no === post.no ? post : loaded)) })),
+  pages: data.pages.map((page) => ({ ...page, posts: page.posts.map((existing) => (existing.no === no ? update(existing) : existing)) })),
 });
+
+/** Swaps a loaded post (a moderation delete, re-read with GET /api/threads/:id/posts/:no). */
+export const replacePost = (data: ThreadPostsData, post: Post): ThreadPostsData => updatePost(data, post.no, () => post);
 
 /** The thread (or its board) was deleted: every page's metadata says so (latestThread reads any page), which shows the view's notice. */
 export const markThreadDeleted = (data: ThreadPostsData, deletedAt: number): ThreadPostsData => {

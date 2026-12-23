@@ -31,6 +31,10 @@
     "reason": "equivalent: runSheetFx only ever gets the state after a make outcome (stored/failed/absent), never 'making', so the 'make' case is not taken; fx(making) = [make] is pinned in packages/domain frame-sheet.test.ts",
     "where": "apps/web/src/server/services/attachment/delivery.ts:109:12 'make' -> ''"
   },
+  "11b5z09qfdm": {
+    "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/moderation/delete-control/machine.ts:105:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "11m6ixkmk36": {
     "reason": "equivalent: the never-default of an exhaustive switch over a closed union (ProbeResult, PushEvent, the upsert outcome) is unreachable; the type checker proves every case is handled",
     "where": "apps/web/src/server/services/push/index.ts:146:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
@@ -59,6 +63,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:153:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "12oitfz32di": {
+    "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/moderation/delete-control/machine.ts:128:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "12ri6a3b8j0": {
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/once.ts:26:14 { const _exhaustive: never = event.kind; return _exhaustive… -> {}"
@@ -74,10 +82,6 @@
   "13o1mk986zn": {
     "reason": "equivalent: with an empty region aws4fetch infers auto from the r2.cloudflarestorage.com host (the GET signature test checks the scope)",
     "where": "apps/web/src/server/services/attachment/presign.ts:51:141 'auto' -> ''"
-  },
-  "13orb4t5qom": {
-    "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
-    "where": "apps/web/src/features/board/board-delete/machine.ts:209:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "142kx27afr": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -110,6 +114,10 @@
   "14whb585hfa": {
     "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
     "where": "packages/domain/src/ui-spec/fences.ts:15:28 '' -> 'Stryker was here!'"
+  },
+  "152cms7cja3": {
+    "reason": "equivalent: query-core's cancelQueries cancels and reverts the matching reads synchronously before it returns, so the cache is written after them with or without the await; removing the call itself fails a test",
+    "where": "apps/web/src/features/share/cache.ts:16:3 await queryClient.cancelQueries({ queryKey: sharesKey }) -> queryClient.cancelQueries({ queryKey: sharesKey })"
   },
   "154nuqerl0h": {
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
@@ -155,6 +163,10 @@
     "reason": "never-default: the Gate is built only by modGate and loadGate inside the plugin; not reachable from public input",
     "where": "plugins/bot-2ch-memory/scripts/recall-context.ts:37:14 { const _exhaustive: never = gate; return _exhaustive; } -> {}"
   },
+  "16z0kqb73hn": {
+    "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/moderation/delete-control/machine.ts:288:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "171oncne45k": {
     "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
     "where": "packages/domain/src/cursor.ts:55:14 { const _exhaustive: never = direction; return _exhaustive;… -> {}"
@@ -186,10 +198,6 @@
   "184eok6q2kp": {
     "reason": "equivalent: with no records the bound is undefined, and undefined < postCount / undefined > 1 are both false, so the answer is null either way; the check only narrows the type",
     "where": "apps/web/src/server/services/thread/window.ts:82:10 lowest !== undefined -> true"
-  },
-  "187z57g9dde": {
-    "reason": "the never-typed default of onUnknown's exhaustive switch: no ShareControlEvent reaches it, so emptying it changes nothing",
-    "where": "apps/web/src/features/thread/share-control/machine.ts:128:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "18fjchms7c0": {
     "reason": "equivalent: a placeholder ID in the reclaimed list names a pending file that does not exist; its rename is ENOENT and claimPending moves on",
@@ -523,6 +531,10 @@
     "reason": "equivalent: a header-only box at the very end of the head has no body, so dropping it changes no size",
     "where": "apps/web/src/server/services/attachment/video-size.ts:15:7 start + 8 > limit -> start + 8 >= limit"
   },
+  "1myg3oygjmi": {
+    "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/moderation/delete-control/machine.ts:267:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "1n5lbb1etog": {
     "reason": "equivalent: only the open phase has a socket field; for any other phase phase.socket is undefined, so the socket comparison already returns the same state",
     "where": "packages/domain/src/thread-stream.ts:215:7 phase.kind !== 'open' -> false"
@@ -530,6 +542,10 @@
   "1nhtelhvk0": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:173:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "1nje9xv9tyg": {
+    "reason": "never-default: align is one of JumpAlign's two values, built only by the thread view's own jumpToPost / jumpToTop, never raw input; unreachable",
+    "where": "apps/web/src/features/thread/follow.ts:424:14 { const _exhaustive: never = align; return _exhaustive; } -> {}"
   },
   "1nminv6gox1": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
@@ -587,13 +603,13 @@
     "reason": "never-default: ByteRange is built only by parseByteRange (domain); the Range header is parsed there",
     "where": "apps/web/src/server/services/attachment/index.ts:184:14 { const _exhaustive: never = range; return _exhaustive; } -> {}"
   },
-  "1pfvkyd6enj": {
-    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
-    "where": "apps/web/src/features/thread/share-control/run.ts:66:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
-  },
   "1pmt3lj69rw": {
     "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
     "where": "apps/web/src/features/thread/share-control/machine.ts:189:14 { const _exhaustive: never = button; return _exhaustive; } -> {}"
+  },
+  "1pn1evp1un7": {
+    "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/moderation/delete-control/targets.ts:58:14 { const _exhaustive: never = target; return _exhaustive; } -> {}"
   },
   "1pxwn0kdayb": {
     "reason": "equivalent: an indented-code line at the top level is outside a fence and an HTML block; {} leaves every Scan field undefined, read as no fence, no HTML block, no list (undefined > 0 is false), no item fence and no paragraph, the same state as the literal",
@@ -634,6 +650,10 @@
   "1rvwtww7vws": {
     "reason": "equivalent: only the open phase has a socket field; for any other phase phase.socket is undefined, so the socket comparison already returns the same state",
     "where": "packages/domain/src/thread-stream.ts:222:7 phase.kind !== 'open' -> false"
+  },
+  "1s1f4pxx4k1": {
+    "reason": "equivalent: an empty catch block returns undefined, which is what the statement returns",
+    "where": "apps/web/src/features/thread/share.ts:85:11 { return undefined; } -> {}"
   },
   "1sl39yojtpi": {
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
@@ -719,6 +739,10 @@
     "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
     "where": "apps/web/src/features/push/machine.ts:128:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "1xrbdxaxpng": {
+    "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/moderation/delete-control/machine.ts:67:14 { const _exhaustive: never = target; return _exhaustive; } -> {}"
+  },
   "1y2og8hn5fg": {
     "reason": "equivalent: without the 'done' case the done state falls to the never default, which returns the same state",
     "where": "plugins/bot-2ch-memory/scripts/portal-call.ts:123:10 'done' -> ''"
@@ -742,10 +766,6 @@
   "1zkzl0k9xvs": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/thread/window.ts:22:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
-  },
-  "1zwf30u1qvg": {
-    "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
-    "where": "apps/web/src/features/board/board-delete/machine.ts:57:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "1zx8t38avvy": {
     "reason": "never-default: sort comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotSortSchema) in social-params (the /hot and / URL params by hotSortSchema.safeParse) before it reaches here; unreachable",
@@ -775,9 +795,9 @@
     "reason": "equivalent: isSHA(null) is false (RegExp.test reads null as the text 'null'), so a null revision adds no checkout either way",
     "where": "plugins/bot-2ch-memory/scripts/mod-events.ts:42:34 detected.revision === null -> false"
   },
-  "20p1hlnuf8x": {
-    "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
-    "where": "apps/web/src/features/board/board-delete/machine.ts:97:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  "20zgk7d1jnb": {
+    "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/moderation/delete-control/machine.ts:219:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "21bbml6djlc": {
     "reason": "never-default: the heartbeat is built by the stream automaton (quietFrom / heartbeatOnFrame / onHeartbeatDue), never taken from public input; unreachable",
@@ -806,6 +826,10 @@
   "22lny6iogi3": {
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
     "where": "apps/web/src/server/routes/boards.ts:11:8 '/' -> ''"
+  },
+  "22tdovlsrij": {
+    "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/moderation/delete-control/machine.ts:246:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "22txkjt2atg": {
     "reason": "equivalent: with an empty service aws4fetch infers s3 from the r2.cloudflarestorage.com host (the signature test checks the scope)",
@@ -850,10 +874,6 @@
   "24knppwlep6": {
     "reason": "equivalent: an empty catch block also returns undefined, the same value as 'return undefined'",
     "where": "apps/web/src/features/push/platform.ts:7:11 { return undefined; } -> {}"
-  },
-  "24rvyrllfgj": {
-    "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
-    "where": "apps/web/src/features/board/board-delete/machine.ts:188:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "24sei4gcwuy": {
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
@@ -902,6 +922,10 @@
   "2656ue1mqyp": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/index.ts:97:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
+  },
+  "267wexj57t8": {
+    "reason": "equivalent: without the label the target falls into the never-default branch, which returns the target itself, and takesThePage is only read for truth",
+    "where": "apps/web/src/features/moderation/delete-control/machine.ts:77:10 'board' -> ''"
   },
   "26f0xffqfi": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
@@ -983,9 +1007,9 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:56:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "293lz6afrou": {
-    "reason": "never-default: the effects come only from fx(state) of the board-delete automaton; unreachable",
-    "where": "apps/web/src/features/board/board-delete/run.ts:56:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  "290j7v8k6rc": {
+    "reason": "equivalent: without the 'detached' label a detached state falls into the never-default branch, which returns the same state the case returns",
+    "where": "apps/web/src/features/moderation/delete-control/machine.ts:212:10 'detached' -> ''"
   },
   "294fxdiv3o1": {
     "reason": "equivalent: a number that fails to parse stays undefined, and isPageOf compares it (undefined <= now / >= until - window are false), so decodeHotCursor rejects the cursor either way; the === undefined checks only narrow the type",
@@ -1006,10 +1030,6 @@
   "2a12m9d5oa9": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:155:51 'fetch-failed' -> ''"
-  },
-  "2a49zz3iesq": {
-    "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
-    "where": "apps/web/src/features/board/board-delete/machine.ts:135:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "2aa4fez4m5g": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -1083,13 +1103,13 @@
     "reason": "equivalent: a claim that changed the session always yields completing (transition table); the check only narrows the type",
     "where": "apps/web/src/server/services/attachment/presigned.ts:181:32 to.kind !== 'completing' -> false"
   },
+  "2cwd4syt147": {
+    "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/moderation/delete-control/targets.ts:76:14 { const _exhaustive: never = target; return _exhaustive; } -> {}"
+  },
   "2d1wbk6azfh": {
     "reason": "equivalent: only the tool variant of ToolError has a code field; for the others code is undefined, which never equals THREAD_FULL",
     "where": "plugins/bot-2ch-memory/scripts/flush.ts:56:53 error.kind === 'tool' -> true"
-  },
-  "2d35tz9qknq": {
-    "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
-    "where": "apps/web/src/features/board/board-delete/machine.ts:228:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "2dgrpomhodw": {
     "reason": "never-default: the frame comes from decodeRoomMessage, which validates every WebSocket frame with zod; unreachable",
@@ -1138,6 +1158,10 @@
   "2gj4enf3lk5": {
     "reason": "equivalent: toThreadState 'full' returns {kind:'full'}; without the label the never-default returns the lifecycle {kind:'full'}, structurally the same ThreadState",
     "where": "packages/domain/src/thread-lifecycle.ts:148:10 'full' -> ''"
+  },
+  "2gnxyf3cxxt": {
+    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/copy unions, built by the machine or the driver, never raw input; unreachable",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:240:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "2kdv5f9s6t": {
     "reason": "equivalent: window is a HotWindow (validated by hotWindowSchema in validateHotSearch) and HOT_WINDOW_LABELS lists every window (format-rate.test.ts), so find never misses; the ?. / '' fallback only satisfies the array type",
@@ -1291,9 +1315,9 @@
     "reason": "equivalent: the extractable flag of a WebCrypto key used only inside one function (HMAC, ECDH peer, AES-GCM, ES256 signing, ephemeral ECDH) never changes any output; the one key that leaves its function (importServerKeyPair) is pinned non-extractable by a test",
     "where": "apps/web/src/server/services/push/encrypt.ts:53:109 false -> true"
   },
-  "9sh8mr7u21": {
-    "reason": "never-default: LinkOutcome is built only by shareLink / copyLink in share.ts, never from public input; the type checker proves every case is handled; unreachable",
-    "where": "apps/web/src/features/thread/share.ts:78:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
+  "a6474hcdtg": {
+    "reason": "equivalent: without the check, calling the undefined writePromised throws inside the try and the catch returns the same false",
+    "where": "apps/web/src/features/thread/share.ts:73:7 deps.writePromised === undefined -> false"
   },
   "ae5bqfn5o2": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
@@ -1307,9 +1331,9 @@
     "reason": "equivalent: stepInHTML only runs outside a fence (open is undefined) with listOffset 0, which every HTML block start sets; {} leaves open/html/listOffset/afterText undefined, read as no fence, no HTML block, no list (undefined > 0 is false) and no paragraph, the same state as the literal",
     "where": "packages/domain/src/ui-spec/fences.ts:131:89 { ...scan, html: undefined, afterText: false } -> {}"
   },
-  "awqyi48fnh": {
-    "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
-    "where": "apps/web/src/features/board/board-delete/machine.ts:163:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  "ax4oq16nsp": {
+    "reason": "equivalent: writePromised is built only when clipboard.write exists, so the ?. (there for the type) never short-circuits",
+    "where": "apps/web/src/features/thread/share.ts:53:34 ?. -> "
   },
   "b4i7sjqein": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
@@ -1338,6 +1362,10 @@
   "c39i8fione": {
     "reason": "equivalent: with trip null, readSince(…, null) looks up the key 'null', but fetchRecall never sends since without a trip (readMentions returns early) and movedCursor returns null for a null trip, so since is never observed",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:44:17 trip === null -> false"
+  },
+  "ca8t81qire": {
+    "reason": "equivalent: isWritten's caller only tests the result for truth, and undefined reads as false",
+    "where": "apps/web/src/features/thread/share.ts:77:11 { return false; } -> {}"
   },
   "ccubzvfa76": {
     "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent); not reachable from public input",
@@ -1391,13 +1419,17 @@
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:100:10 'queued' -> ''"
   },
-  "ekjkpg3ado": {
-    "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
-    "where": "apps/web/src/features/board/board-delete/machine.ts:73:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  "eq7k8jrdjd": {
+    "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/moderation/delete-control/machine.ts:178:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "er4bdo3hbl": {
     "reason": "equivalent: for a null trip TRIP_PATTERN.test(null) tests the string 'null', which is not 10 characters, so the result is the same",
     "where": "plugins/bot-2ch-memory/scripts/recall.ts:52:10 trip === null -> false"
+  },
+  "ew5ecfb26p": {
+    "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/moderation/delete-control/machine.ts:200:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "ezvmgq6wqb": {
     "reason": "equivalent: any sentinel other than webm / matroska is treated the same (not a video)",
@@ -1503,6 +1535,10 @@
     "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:119:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "j9sxq8rry1": {
+    "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/moderation/delete-control/targets.ts:19:14 { const _exhaustive: never = target; return _exhaustive; } -> {}"
+  },
   "jc7guln4gw": {
     "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
     "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:186:7 gate === null || turn === null -> (gate === null && turn === null)"
@@ -1575,10 +1611,6 @@
     "reason": "never-default: UnauthorizedReason comes only from ToolError, which mcp.ts builds from typed branches; no public input reaches loginNotice with another reason",
     "where": "plugins/bot-2ch-memory/scripts/recall.ts:58:14 { const _exhaustive: never = reason; return _exhaustive; } -> {}"
   },
-  "ln1zqu4qem": {
-    "reason": "equivalent: without the 'detached' label a detached state falls into the never-default branch, which returns the same state the case returns",
-    "where": "apps/web/src/features/board/board-delete/machine.ts:156:10 'detached' -> ''"
-  },
   "lvkfuyub8f": {
     "reason": "never-default: CompleteOutcome is built only by the R2 adapter (classifyComplete)",
     "where": "apps/web/src/server/services/attachment/presigned.ts:170:18 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
@@ -1594,6 +1626,10 @@
   "m8d3c0bxyo": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:62:14 { const _exhaustive: never = rest; return _exhaustive; } -> {}"
+  },
+  "m9jrnt2kdw": {
+    "reason": "equivalent: without the label the target falls into the never-default branch, which returns the target itself, and takesThePage is only read for truth",
+    "where": "apps/web/src/features/moderation/delete-control/machine.ts:78:10 'thread' -> ''"
   },
   "mcke1d0sto": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
@@ -1630,6 +1666,10 @@
   "nex5zawupc": {
     "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",
     "where": "plugins/bot-2ch-memory/scripts/portal-call.ts:125:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "ng6fyp4l32": {
+    "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/moderation/delete-control/run.ts:56:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
   "ngzh9xym9p": {
     "reason": "equivalent: before claim the carry is never read except through ?? fallbacks; undefined and null outcome both fall back, and bytes is replaced by claim's before any discard or restore",
@@ -1743,10 +1783,6 @@
     "reason": "equivalent: index 0 is the EBML magic (0x1a), never a DocType id",
     "where": "packages/domain/src/attachment-kind.ts:90:7 index < 0 -> index <= 0"
   },
-  "skp8dedk3u": {
-    "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
-    "where": "apps/web/src/features/board/board-delete/machine.ts:116:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "sl6bul0t8v": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:75:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -1770,6 +1806,10 @@
   "tr6dyxue30": {
     "reason": "equivalent: the dropped case label falls to the never-default, which returns its switched value, i.e. the same state the case returned",
     "where": "apps/web/src/server/services/attachment/file-object.ts:53:10 'owned' -> ''"
+  },
+  "tx9o6udwi8": {
+    "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/moderation/delete-control/machine.ts:82:14 { const _exhaustive: never = target; return _exhaustive; } -> {}"
   },
   "tz4y9ctbda": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
@@ -1810,6 +1850,10 @@
   "vk2xx8rvfn": {
     "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
     "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:185:16 gate === null -> false"
+  },
+  "vq9tjvh9s3": {
+    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/copy unions, built by the machine or the driver, never raw input; unreachable",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:318:14 { const _exhaustive: never = copy; return _exhaustive; } -> {}"
   },
   "vvc2lms0h9": {
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",
@@ -1866,6 +1910,10 @@
   "xrc1mqy5i7": {
     "reason": "equivalent: issuedJump returns the jump unchanged for 'idle' and 'started', and the never-default returns its value too, so dropping either case label gives the same jump",
     "where": "apps/web/src/features/thread/follow.ts:254:10 'started' -> ''"
+  },
+  "xw590rdrf3": {
+    "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/moderation/delete-control/machine.ts:159:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "y3h6yk4dpx": {
     "reason": "equivalent: transition's never-default returns the state, the same as the verified case",

@@ -504,6 +504,9 @@ export interface PushNotificationRepository {
 
 export type NewShare = { readonly token: ShareToken; readonly threadID: ThreadID; readonly createdByPrincipal: Principal; readonly createdAt: EpochMillis };
 
+/** A live share with its thread. Who published it is an email address and stays in the table. */
+export type ListedShare = { readonly token: ShareToken; readonly threadID: ThreadID; readonly board: BoardSlug; readonly title: string; readonly publishedAt: EpochMillis };
+
 export interface ShareRepository {
   /** The thread's unrevoked token, whatever the thread's own state. */
   liveOf(threadID: ThreadID): Storage<ShareToken | null>;
@@ -513,6 +516,8 @@ export interface ShareRepository {
   revoke(threadID: ThreadID, now: EpochMillis): Storage<void>;
   /** The thread of an unrevoked token whose thread and board are both live. */
   resolve(token: ShareToken): Storage<ThreadID | null>;
+  /** The shares whose token `resolve` answers, the newest publication first (then by thread id, descending). */
+  list(limit: number): Storage<readonly ListedShare[]>;
   /** Whether the attachment belongs to a live post of the thread. */
   ownsAttachment(threadID: ThreadID, attachmentID: AttachmentID): Storage<boolean>;
 }

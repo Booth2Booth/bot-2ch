@@ -35,7 +35,7 @@ export const boardRoutes = new Hono<HonoEnv>()
         (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
       ),
   )
-  // The UI's one write: an admin deletes the board (the same service and guard as MCP delete_board).
+  // An admin deletes the board from its page (the same service and guard as MCP delete_board).
   .delete('/:slug', requireSameOriginJSON, validate('param', slugParam), validate('json', z.object({ reason: reasonSchema })), async (c) => {
     const { slug } = c.req.valid('param');
     const { principal } = c.var;

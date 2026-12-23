@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Button } from 'react-aria-components';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import { page, userEvent } from 'vitest/browser';
@@ -23,7 +24,7 @@ const Harness = ({ onSubmit = () => undefined, onOpenChange = () => undefined, i
   };
   return (
     <ConfirmDeleteDialog
-      triggerLabel="板を削除"
+      trigger={<Button>板を削除</Button>}
       title="板「ニュース」を削除"
       description="スレッドもすべて消えます。元に戻せません。"
       isOpen={isOpen}
@@ -32,10 +33,7 @@ const Harness = ({ onSubmit = () => undefined, onOpenChange = () => undefined, i
       reason={reason}
       onReasonChange={setReason}
       reasonMaxLength={500}
-      confirmText="news"
-      confirmLabel="確認のため板の ID「news」を入力"
-      typed={typed}
-      onTypedChange={setTyped}
+      confirmation={{ text: 'news', label: '確認のため板の ID「news」を入力', typed, onTypedChange: setTyped }}
       submitLabel="削除する"
       cancelLabel="やめる"
       isSubmitDisabled={isSubmitDisabled}
@@ -168,6 +166,88 @@ describe('ConfirmDeleteDialog', () => {
     await render(<Harness initiallyOpen errorMessage="削除できませんでした。もう一度試してください。" />);
 
     await expect.element(page.getByRole('alert')).toHaveTextContent('削除できませんでした。もう一度試してください。');
+  });
+});
+
+type LightHarnessProps = { readonly onSubmit?: () => void };
+
+/** No trigger and nothing to type: opened by a control elsewhere on the page, with a reason alone. */
+const LightHarness = ({ onSubmit = () => undefined }: LightHarnessProps) => {
+  const [isOpen, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  return (
+    <>
+      <Button onPress={() => setOpen(true)}>レス 3 を削除</Button>
+      <ConfirmDeleteDialog
+        title="レス 3 を削除"
+        description="元に戻せません。"
+        isOpen={isOpen}
+        onOpenChange={setOpen}
+        reasonLabel="理由"
+        reason={reason}
+        onReasonChange={setReason}
+        reasonMaxLength={500}
+        submitLabel="削除する"
+        cancelLabel="やめる"
+        isSubmitDisabled={reason === ''}
+        isPending={false}
+        onSubmit={onSubmit}
+      />
+    </>
+  );
+};
+
+/** Sends for as long as the test holds it, as the app does: pending, and not ready for another submit. */
+const SendingHarness = () => {
+  const [isPending, setPending] = useState(false);
+  const start = () => setPending(true);
+  return <Harness initiallyOpen isPending={isPending} isSubmitDisabled={isPending} onSubmit={start} />;
+};
+
+describe('ConfirmDeleteDialog while it sends', () => {
+  it.each<[string, () => Element]>([
+    ['the delete button', () => submit().element()],
+    ['the slug field', () => page.getByRole('textbox', { name: /「news」/ }).element()],
+  ])('leaves the focus on %s, so a failure finds the admin where they were', async (_name, pressed) => {
+    await render(<SendingHarness />);
+    await page.getByRole('textbox', { name: '理由' }).fill('spam');
+    await page.getByRole('textbox', { name: /「news」/ }).fill('news');
+    const control = pressed();
+    if (control instanceof HTMLElement) control.focus();
+
+    await userEvent.keyboard('{Enter}');
+
+    await expect.element(page.getByRole('button', { name: 'やめる' })).toBeDisabled();
+    expect(document.activeElement).toBe(control);
+  });
+});
+
+describe('ConfirmDeleteDialog without a trigger or a typed confirmation', () => {
+  const opener = () => page.getByRole('button', { name: 'レス 3 を削除' });
+
+  it('asks for the reason alone and submits it', async () => {
+    const onSubmit = vi.fn<() => void>();
+    await render(<LightHarness onSubmit={onSubmit} />);
+    await opener().click();
+
+    await expect.element(page.getByRole('alertdialog', { name: 'レス 3 を削除' })).toBeVisible();
+    expect(page.getByRole('textbox').elements()).toHaveLength(1);
+    await expect.element(submit()).toBeDisabled();
+    await page.getByRole('textbox', { name: '理由' }).fill('spam');
+    await submit().click();
+
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it('gives focus back to the control that opened it', async () => {
+    await render(<LightHarness />);
+    await opener().click();
+    await expect.element(page.getByRole('alertdialog')).toBeVisible();
+
+    await userEvent.keyboard('{Escape}');
+
+    await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
+    await expect.poll(() => document.activeElement).toBe(opener().element());
   });
 });
 

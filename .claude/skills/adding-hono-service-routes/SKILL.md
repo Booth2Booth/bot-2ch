@@ -91,7 +91,8 @@ no `statusCode`, no success boolean. Success body = payload only. Error body
 
 ## REST: the route boundary
 
-The REST API is read-only for the UI (design spec §3.1, §9); writes go
+The REST API is read-only for the UI, apart from the exceptions listed in
+the design spec §9 (admin deletions, the public link); other writes go
 through MCP.
 
 ```ts

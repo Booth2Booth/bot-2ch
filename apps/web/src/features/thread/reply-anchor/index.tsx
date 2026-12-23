@@ -1,5 +1,6 @@
 import type { PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useRouter } from '@tanstack/react-router';
 import { type ReactNode, Suspense, useCallback, useState } from 'react';
 import { Button, Dialog, DialogTrigger, Link, Popover, type PressEvent } from 'react-aria-components';
 import { ErrorBoundary } from 'react-error-boundary';
@@ -26,8 +27,15 @@ const PreviewPost = ({ threadID, no }: { readonly threadID: ThreadID; readonly n
 /** The browser opens a modifier press in a new tab or window: the current page stays where it is. */
 const opensElsewhere = (event: PressEvent): boolean => event.metaKey || event.ctrlKey || event.shiftKey;
 
-/** The URL keeps the post's hash (a link to it, and the browser's back), like the plain anchor without JS. */
-const pushPostHash = (no: number): void => window.history.pushState(null, '', `#${postElementID(no)}`);
+/**
+ * The URL keeps the post's hash (a link to it, and the browser's back), like the plain anchor without JS. Through the
+ * router, which counts its entries (戻る asks it for one to go back to); the thread view does the scrolling.
+ */
+const usePushPostHash = (): ((no: number) => void) => {
+  // Read only on a press: a preview drawn without a router (a test) has none.
+  const router = useRouter({ warn: false });
+  return useCallback((no) => void router.navigate({ to: '.', search: true, hash: postElementID(no), resetScroll: false, hashScrollIntoView: false }), [router]);
+};
 
 /**
  * In-page link to the post: closes the popover first, then moves once the popover has given focus back (so its
@@ -35,6 +43,7 @@ const pushPostHash = (no: number): void => window.history.pushState(null, '', `#
  */
 const JumpLink = ({ no, onClose }: { readonly no: PostNo; readonly onClose: () => void }) => {
   const jumpToPost = useJumpToPost();
+  const pushPostHash = usePushPostHash();
   const handlePress = useCallback(
     (event: PressEvent) => {
       if (opensElsewhere(event)) return;
@@ -44,7 +53,7 @@ const JumpLink = ({ no, onClose }: { readonly no: PostNo; readonly onClose: () =
         jumpToPost(no);
       }, 0);
     },
-    [no, onClose, jumpToPost],
+    [no, onClose, pushPostHash, jumpToPost],
   );
   // The app's RouterProvider takes the click (no native jump) and leaves an in-page fragment alone (router-href.ts).
   return (

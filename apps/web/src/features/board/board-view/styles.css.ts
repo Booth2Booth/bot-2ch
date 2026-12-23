@@ -7,9 +7,19 @@ export const header = css({
   marginBlockEnd: '3',
 });
 
+/** The title, and an admin's delete button at the end of its first line. */
+export const titleRow = css({
+  display: 'flex',
+  alignItems: 'flex-start',
+  justifyContent: 'space-between',
+  gap: '3',
+});
+
 export const title = css({
   fontSize: 'xl',
   fontWeight: 'semibold',
+  overflowWrap: 'anywhere',
+  minWidth: '[0]',
 });
 
 export const description = css({

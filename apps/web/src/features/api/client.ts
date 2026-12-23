@@ -3,9 +3,9 @@ import { hc } from 'hono/client';
 import { z } from 'zod';
 import type { AppType } from '../../server/app';
 import { CSRF_HEADER } from '../../server/csrf-header';
-import type { PostChunk, SearchHit, ShareLink, ThreadPosts } from '../../server/services/types';
+import type { PostChunk, PublishedThreads, SearchHit, ShareLink, ThreadPosts } from '../../server/services/types';
 
-// Typed REST client for the read-only UI (design spec §3.1 /api/*). The fetch is injected: the browser's
+// Typed REST client for the UI (design spec §3.1 /api/*). The fetch is injected: the browser's
 // fetch, or during SSR the in-process one that server.ts passes through the Start request context.
 
 export type ApiFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -121,6 +121,28 @@ export const deleteBoard = async (client: ApiClient, slug: BoardSlug, reason: st
   }
 };
 
+/** Admins only, like deleteBoard: the thread with its posts. */
+export const deleteThread = async (client: ApiClient, threadID: ThreadID, reason: string): Promise<void> => {
+  const response = await client.api.threads[':id'].$delete({ param: { id: threadID }, json: { reason } }, { headers: { [CSRF_HEADER]: '1' } });
+  switch (response.status) {
+    case 200:
+      return;
+    default:
+      throw await failure(response);
+  }
+};
+
+/** Admins only, like deleteBoard: one post, which stays as a deleted placeholder. */
+export const deletePost = async (client: ApiClient, threadID: ThreadID, no: PostNo, reason: string): Promise<void> => {
+  const response = await client.api.threads[':id'].posts[':no'].$delete({ param: { id: threadID, no: String(no) }, json: { reason } }, { headers: { [CSRF_HEADER]: '1' } });
+  switch (response.status) {
+    case 200:
+      return;
+    default:
+      throw await failure(response);
+  }
+};
+
 export const listThreads = async (client: ApiClient, board: BoardSlug, sort: ThreadSort, cursor?: PageCursor): Promise<Page<Thread>> => {
   const response = await client.api.boards[':slug'].threads.$get({ param: { slug: board }, query: { sort, cursor } });
   switch (response.status) {
@@ -147,6 +169,17 @@ export const getThreadShare = async (client: ApiClient, threadID: ThreadID): Pro
   switch (response.status) {
     case 200:
       return (await response.json()).share;
+    default:
+      throw await failure(response);
+  }
+};
+
+/** Every thread with a live public link; 503 SHARE_UNAVAILABLE when the deployment has no share host. */
+export const getShares = async (client: ApiClient): Promise<PublishedThreads> => {
+  const response = await client.api.shares.$get();
+  switch (response.status) {
+    case 200:
+      return response.json();
     default:
       throw await failure(response);
   }

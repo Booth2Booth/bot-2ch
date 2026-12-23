@@ -62,7 +62,7 @@ const HOUR_MS = 60 * MINUTE_MS;
 const yearOf = (at: EpochMillis): string => part(dateTime.formatToParts(at), 'year');
 
 /** `12/19 04:01`, with the year (`2025/12/19 04:01`) when it is not the year of `now` in the display zone. */
-const formatDayTime = (at: EpochMillis, now: EpochMillis): string => {
+export const formatDayTime = (at: EpochMillis, now: EpochMillis): string => {
   const parts = dateTime.formatToParts(at);
   const get = (type: Intl.DateTimeFormatPartTypes) => part(parts, type);
   const day = `${get('month')}/${get('day')} ${get('hour')}:${get('minute')}`;

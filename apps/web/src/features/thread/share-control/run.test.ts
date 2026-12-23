@@ -26,6 +26,8 @@ const setup = (overrides: Partial<ShareControlDeps> = {}) => {
     revoke: vi.fn<ShareControlDeps['revoke']>(async () => {
       log('revoke');
     }),
+    copy: vi.fn<ShareControlDeps['copy']>(async () => 'copied'),
+    report: vi.fn<ShareControlDeps['report']>(),
     ...overrides,
   };
   return { driver: createShareControl(deps), deps, calls: () => calls };
@@ -56,7 +58,7 @@ describe('createShareControl', () => {
     driver.dispatch({ kind: 'pressed', button: 'publish' });
     driver.dispatch({ kind: 'pressed', button: 'publish' });
     await flush();
-    expect(driver.getState()).toEqual({ kind: 'public', url });
+    expect(driver.getState()).toEqual({ kind: 'public', url, copy: 'settled' });
 
     driver.dispatch({ kind: 'pressed', button: 'revoke' });
     driver.dispatch({ kind: 'pressed', button: 'confirm' });
@@ -74,7 +76,7 @@ describe('createShareControl', () => {
     driver.dispatch({ kind: 'mounted' });
     await flush();
 
-    expect(driver.getState()).toEqual({ kind: 'public', url });
+    expect(driver.getState()).toEqual({ kind: 'public', url, copy: 'settled' });
   });
 
   it('hides when the status cannot be read', async () => {
@@ -98,7 +100,7 @@ describe('createShareControl', () => {
     driver.dispatch({ kind: 'focused' });
     await flush();
 
-    expect(driver.getState()).toEqual({ kind: 'public', url });
+    expect(driver.getState()).toEqual({ kind: 'public', url, copy: 'settled' });
     expect(load).toHaveBeenCalledTimes(2);
     driver.dispatch({ kind: 'focused' });
     await flush();
@@ -119,7 +121,7 @@ describe('createShareControl', () => {
     fail = false;
     driver.dispatch({ kind: 'pressed', button: 'publish' });
     await flush();
-    expect(driver.getState()).toEqual({ kind: 'public', url });
+    expect(driver.getState()).toEqual({ kind: 'public', url, copy: 'settled' });
     expect(publish).toHaveBeenCalledTimes(2);
   });
 
@@ -140,5 +142,99 @@ describe('createShareControl', () => {
     await flush();
     expect(driver.getState()).toEqual({ kind: 'private' });
     expect(revoke).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts the copy inside the press, before the publish answers, and says it once', async () => {
+    let answer: (share: { readonly url: string }) => void = () => undefined;
+    const publish = async () => new Promise<{ readonly url: string }>((resolve) => (answer = resolve));
+    let text: Promise<string> | undefined;
+    const copy = vi.fn<ShareControlDeps['copy']>(async (url_) => {
+      text = url_;
+      await url_;
+      return 'copied';
+    });
+    const { driver, deps } = setup({ publish, copy });
+    driver.dispatch({ kind: 'mounted' });
+    await flush();
+
+    driver.dispatch({ kind: 'pressed', button: 'publish' });
+    // No await since the press: WebKit takes the clipboard write only inside the gesture.
+    expect(copy).toHaveBeenCalledOnce();
+    expect(driver.getState()).toEqual({ kind: 'publishing', request: 'sent' });
+
+    answer({ url });
+    await flush();
+    await flush();
+    expect(await text).toBe(url);
+    expect(driver.getState()).toEqual({ kind: 'public', url, copy: 'settled' });
+    expect(deps.report).toHaveBeenCalledExactlyOnceWith('copied');
+  });
+
+  it('stays public and says so when only the copy fails', async () => {
+    const { driver, deps } = setup({ copy: async () => 'failed' });
+    driver.dispatch({ kind: 'mounted' });
+    await flush();
+
+    driver.dispatch({ kind: 'pressed', button: 'publish' });
+    await flush();
+
+    expect(driver.getState()).toEqual({ kind: 'public', url, copy: 'settled' });
+    expect(deps.report).toHaveBeenCalledExactlyOnceWith('failed');
+  });
+
+  it('is public while the clipboard has not answered yet', async () => {
+    const { driver, deps } = setup({ copy: async () => new Promise(() => undefined) });
+    driver.dispatch({ kind: 'mounted' });
+    await flush();
+
+    driver.dispatch({ kind: 'pressed', button: 'publish' });
+    await flush();
+
+    expect(driver.getState()).toEqual({ kind: 'public', url, copy: 'waiting' });
+    expect(deps.report).not.toHaveBeenCalled();
+  });
+
+  it('never reports a copy of a failed publish', async () => {
+    const { driver, deps } = setup({ publish: async () => Promise.reject(new TypeError('Failed to fetch')), copy: async () => 'copied' });
+    driver.dispatch({ kind: 'mounted' });
+    await flush();
+
+    driver.dispatch({ kind: 'pressed', button: 'publish' });
+    await flush();
+
+    expect(driver.getState()).toEqual({ kind: 'failed', retry: { kind: 'publish' } });
+    expect(deps.report).not.toHaveBeenCalled();
+  });
+
+  it('starts at a public link it is given: mount and focus read nothing, and a revoke is its only request', async () => {
+    const log = vi.fn<(request: string) => void>();
+    const deps: ShareControlDeps = {
+      load: async () => {
+        log('load');
+        return null;
+      },
+      publish: async () => {
+        log('publish');
+        return { url };
+      },
+      revoke: async () => log('revoke'),
+      copy: async () => {
+        log('copy');
+        return 'copied';
+      },
+      report: () => log('report'),
+    };
+    const driver = createShareControl(deps, { kind: 'public', url, copy: 'settled' });
+    expect(driver.getState()).toEqual({ kind: 'public', url, copy: 'settled' });
+
+    driver.dispatch({ kind: 'mounted' });
+    driver.dispatch({ kind: 'focused' });
+    await flush();
+    expect([driver.getState(), log.mock.calls]).toEqual([{ kind: 'public', url, copy: 'settled' }, []]);
+
+    driver.dispatch({ kind: 'pressed', button: 'revoke' });
+    driver.dispatch({ kind: 'pressed', button: 'confirm' });
+    await flush();
+    expect([driver.getState(), log.mock.calls]).toEqual([{ kind: 'private' }, [['revoke']]]);
   });
 });

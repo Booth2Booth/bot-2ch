@@ -1,4 +1,4 @@
-import { PostNotFoundError, ShareUnavailableError, StorageUnavailableError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
+import { ForbiddenError, PostNotFoundError, RealtimeUnavailableError, ShareUnavailableError, StorageUnavailableError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import { Hono } from 'hono';
 import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
@@ -8,7 +8,7 @@ import { CHART_BODY, chartPost } from '../ui-fence.fixture';
 import { CSRF_HEADER } from '../csrf-header';
 import { fakeEnv, fakeExecutionContext } from '../env.fixture';
 import { fakeServices } from '../services/fake.fixture';
-import type { HonoEnv, PostService, ShareService, ThreadService } from '../services/types';
+import type { HonoEnv, ModerationService, PostService, RealtimeService, ShareService, ThreadService } from '../services/types';
 import { threadRoutes } from './threads';
 
 const base = `/api/threads/${THREAD_ID}`;
@@ -313,6 +313,123 @@ describe('/api/threads/:id/share (the public link, from the page)', () => {
 
       expect(res.status).toBe(503);
       expect(await res.json()).toEqual({ error: 'STORAGE_UNAVAILABLE' });
+    });
+  });
+});
+
+const deleteHeaders = { origin: 'http://localhost', [CSRF_HEADER]: '1', 'content-type': 'application/json' };
+const deleteRequest = (body: unknown = { reason: 'spam' }, headers: Record<string, string> = deleteHeaders): RequestInit => ({ method: 'DELETE', headers, body: JSON.stringify(body) });
+
+/** The two deletions of a thread page, each with its path and the service method it must reach. */
+const moderationOf = () => ({
+  deleteThread: vi.fn<ModerationService['deleteThread']>(() => okAsync(undefined)),
+  deletePost: vi.fn<ModerationService['deletePost']>(() => okAsync(undefined)),
+});
+const DELETIONS = [
+  ['a thread', base, 'deleteThread'],
+  ['a post', `${base}/posts/3`, 'deletePost'],
+] as const;
+
+describe('DELETE /api/threads/:id and /:id/posts/:no (admins, from the page)', () => {
+  it('deletes the thread through the same service as delete_thread, as the verified principal', async () => {
+    const moderation = moderationOf();
+
+    const res = await requestApp(base, { moderation }, deleteRequest({ reason: ' spam ' }));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: { threadID: THREAD_ID } });
+    expect(moderation.deleteThread).toHaveBeenCalledExactlyOnceWith('dev@localhost', { threadID: THREAD_ID, reason: 'spam' });
+    expect(moderation.deletePost).not.toHaveBeenCalled();
+  });
+
+  it('deletes the post through the same service as delete_post and tells the open pages', async () => {
+    const moderation = moderationOf();
+    const notify = vi.fn<RealtimeService['notify']>(() => okAsync(undefined));
+
+    const res = await requestApp(`${base}/posts/3`, { moderation, realtime: { notify } }, deleteRequest({ reason: ' spam ' }));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: { threadID: THREAD_ID, no: 3 } });
+    expect(moderation.deletePost).toHaveBeenCalledExactlyOnceWith('dev@localhost', { threadID: THREAD_ID, no: no(3), reason: 'spam' });
+    expect(moderation.deleteThread).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledExactlyOnceWith({ kind: 'postDeleted', threadID: THREAD_ID, no: no(3) });
+  });
+
+  it('answers the deletion of a post even when the signal fails, with the reason in the log', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const lost = new RealtimeUnavailableError();
+
+    const res = await requestApp(`${base}/posts/3`, { moderation: moderationOf(), realtime: { notify: () => errAsync(lost) } }, deleteRequest());
+    await vi.waitFor(() => expect(log).toHaveBeenCalledWith('[threads] postDeleted signal failed', THREAD_ID, 3, lost));
+
+    expect(res.status).toBe(200);
+    log.mockRestore();
+  });
+
+  it('sends no signal for a post that was not deleted', async () => {
+    const notify = vi.fn<RealtimeService['notify']>(() => okAsync(undefined));
+    const deletePost: ModerationService['deletePost'] = () => errAsync(new PostNotFoundError(THREAD_ID, no(3)));
+
+    const res = await requestApp(`${base}/posts/3`, { moderation: { deletePost }, realtime: { notify } }, deleteRequest());
+
+    expect(res.status).toBe(404);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  describe.each(DELETIONS)('%s', (_target, path, method) => {
+    it.each<[string, Record<string, string>]>([
+      ['no Origin', { [CSRF_HEADER]: '1', 'content-type': 'application/json' }],
+      ['another Origin', { ...deleteHeaders, origin: 'https://evil.example' }],
+      ['no custom header', { origin: 'http://localhost', 'content-type': 'application/json' }],
+      ['a form body', { ...deleteHeaders, 'content-type': 'application/x-www-form-urlencoded' }],
+    ])('refuses a request with %s before the service', async (_name, headers) => {
+      const moderation = moderationOf();
+
+      const res = await requestApp(path, { moderation }, deleteRequest({ reason: 'spam' }, headers));
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'FORBIDDEN' });
+      expect(moderation[method]).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, ForbiddenError | ThreadNotFoundError | StorageUnavailableError, number]>([
+      ['a non-admin', new ForbiddenError(method), 403],
+      ['a thread that is already gone', new ThreadNotFoundError(THREAD_ID), 404],
+      ['storage down', new StorageUnavailableError(), 503],
+    ])('maps %s', async (_name, error, status) => {
+      const res = await requestApp(path, { moderation: { [method]: () => errAsync(error) } }, deleteRequest());
+
+      expect(res.status).toBe(status);
+      expect(await res.json()).toEqual({ error: error.code });
+    });
+
+    it.each<[string, unknown]>([
+      ['no reason', {}],
+      ['a blank reason', { reason: '  ' }],
+      ['a reason over 500 characters', { reason: 'a'.repeat(501) }],
+    ])('rejects %s', async (_name, body) => {
+      const moderation = moderationOf();
+
+      const res = await requestApp(path, { moderation }, deleteRequest(body));
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: 'VALIDATION_FAILED', details: [{ path: 'reason' }] });
+      expect(moderation[method]).not.toHaveBeenCalled();
+    });
+
+    it('answers 401 without a principal', async () => {
+      const moderation = moderationOf();
+      const app = new Hono<HonoEnv>()
+        .use(async (c, next) => {
+          c.set('services', fakeServices({ moderation }));
+          return next();
+        })
+        .route('/api/threads', threadRoutes);
+
+      const res = await app.request(path, deleteRequest(), fakeEnv(), fakeExecutionContext());
+
+      expect([res.status, await res.json()]).toEqual([401, { error: 'UNAUTHORIZED' }]);
+      expect(moderation[method]).not.toHaveBeenCalled();
     });
   });
 });

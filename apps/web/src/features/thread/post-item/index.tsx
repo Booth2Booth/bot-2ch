@@ -117,7 +117,7 @@ export const PostItem = memo(({ threadID, post, anchor, variant, highlightChars 
           {formatPostedAt(post.createdAt)}
         </time>
       </header>
-      {variant === 'list' ? <PostMenu no={post.no} /> : null}
+      {variant === 'list' ? <PostMenu no={post.no} isDeleted={post.state.kind === 'deleted'} /> : null}
     </div>
     <CorrectionNote state={post.state} anchor={anchor} />
     <Body threadID={threadID} post={post} anchor={anchor} highlightChars={highlightChars} />
