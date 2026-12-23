@@ -91,6 +91,8 @@ export const TrashIcon = line(
     <path d="M6 6V21H18V6 M10 10V17 M14 10V17" />
   </>,
 );
+/** An arrow leaving a box, to another place. */
+export const MoveIcon = line(<path d="M10 4H4V20H10 M9 12H20 M15 7L20 12L15 17" />);
 export const ShareIcon = line(
   <>
     <path d="M12 3v12" />

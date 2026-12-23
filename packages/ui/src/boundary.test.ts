@@ -18,7 +18,7 @@ const keysAt = (value: unknown, path: readonly string[]): readonly string[] => {
 
 const manifest = readJson(join(UI_ROOT, 'package.json'));
 const RUNTIME_PACKAGES = new Set([...keysAt(manifest, ['dependencies']), ...keysAt(manifest, ['peerDependencies'])]);
-const TEST_PACKAGES = new Set(keysAt(manifest, ['devDependencies']).filter((name) => /vitest|testing-library/.test(name)));
+const TEST_PACKAGES = new Set(keysAt(manifest, ['devDependencies']).filter((name) => /vitest|testing-library|^axe-core$/.test(name)));
 const SUBPATH_IMPORTS = new Set(keysAt(manifest, ['imports']));
 
 const listSources = (dir: string): readonly string[] =>
@@ -86,6 +86,8 @@ describe('@bot-2ch/ui import boundary', () => {
   it('lets only test files use the test runner packages', () => {
     expect(check(componentTest, 'vitest')).toEqual([]);
     expect(check(componentTest, '@testing-library/react')).toEqual([]);
+    expect(check(componentTest, 'axe-core')).toEqual([]);
+    expect(check(component, 'axe-core')).toHaveLength(1);
     expect(check(component, 'vitest')).toHaveLength(1);
   });
 
