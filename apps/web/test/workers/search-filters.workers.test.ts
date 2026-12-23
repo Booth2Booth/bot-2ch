@@ -30,7 +30,7 @@ const LONG_DOMAIN = `${'a'.repeat(63)}.${'b'.repeat(63)}.example.com`;
 const ROWS: readonly Row[] = [
   { thread: THREAD, text: '猫のcat一匹 https://example.comを見て', attachment: '01JFZ8Y3X5K7M9N0P1Q2R3S4A1' },
   { thread: OTHER_THREAD, text: '猫のcat cat二匹', name: LONGEST_NAME, trip: TRIP, attachment: '01JFZ8Y3X5K7M9N0P1Q2R3S4A2' },
-  { thread: THREAD, text: '猫のcat三匹 https://example.com.evil.net/ https://evil-example.com https://example.com@evil.net', name: LONGEST_NAME },
+  { thread: THREAD, text: '猫のcat三匹 https://example.com.evil.example/ https://evil-example.com https://example.com@evil.example', name: LONGEST_NAME },
   { thread: OTHER_THREAD, text: '犬だけ', name: LONGEST_NAME },
   { thread: THREAD, text: `猫のcat cat cat五匹 (https://www.${LONG_DOMAIN}:8080/x)`, trip: TRIP, attachment: '01JFZ8Y3X5K7M9N0P1Q2R3S4A5' },
   { thread: OTHER_THREAD, text: '猫のcat六匹 \\\\u0001\\\\"example.com http:// https://日本語.jp' },
