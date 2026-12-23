@@ -7,12 +7,25 @@ import { tokenColor } from '../_test/token-color';
 import '../_test/styles.css';
 
 describe('Badge', () => {
-  it('shows its label as written, on one line', async () => {
+  it('shows a short label as written, on one line', async () => {
     await render(<Badge>pH 7.2 mW</Badge>);
     const badge = page.getByText('pH 7.2 mW', { exact: true });
     await expect.element(badge).toBeVisible();
     expect(getComputedStyle(badge.element()).textTransform).toBe('none');
-    expect(getComputedStyle(badge.element()).whiteSpace).toBe('nowrap');
+    expect(badge.element().getBoundingClientRect().height).toBeLessThan(24);
+  });
+
+  it('wraps a label wider than its parent, and hides none of it', async () => {
+    const label = 'W'.repeat(40);
+    await render(
+      // oxlint-disable-next-line react/forbid-dom-props -- the test fixes the width the label has to fit
+      <div style={{ width: 120 }}>
+        <Badge>{label}</Badge>
+      </div>,
+    );
+    const element = page.getByText(label, { exact: true }).element();
+    expect(element.getBoundingClientRect().width).toBeLessThanOrEqual(120);
+    expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth);
   });
 
   it.each([
