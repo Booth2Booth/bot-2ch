@@ -141,6 +141,34 @@
       "when": 1798032563222,
       "tag": "0019_deleted_by",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1798045111891,
+      "tag": "0020_push_last_confirmed",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1798045112467,
+      "tag": "0021_canonical_principals",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1798051583681,
+      "tag": "0022_post_body_bytes",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1798052226095,
+      "tag": "0023_pending_uploads",
+      "breakpoints": true
     }
   ]
 }

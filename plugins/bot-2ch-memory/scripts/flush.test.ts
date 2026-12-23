@@ -290,6 +290,14 @@ describe('runFlush', () => {
     expect(spoolFiles()).toEqual([`${PENDING}s1-1000.jsonl`]);
   });
 
+  it('restores the batch and says why when the listing has no end and no exact title', async () => {
+    await spool();
+    const { calls, client } = fakeClient(() => ok({ threads: [], next_cursor: 'more' }));
+    expect(await runFlush(depsWith(client, memoryCache()))).toEqual({ kind: 'failed', reason: 'thread lookup: no exact title in 6 pages of list_threads, and more are left' });
+    expect(new Set(calls.map((call) => call.name))).toEqual(new Set(['list_threads']));
+    expect(spoolFiles()).toEqual([`${PENDING}s1-1000.jsonl`]);
+  });
+
   it('restores the batch when the thread cannot be resolved', async () => {
     await spool();
     const { calls, client } = fakeClient(() => err({ kind: 'network', message: 'down' }));

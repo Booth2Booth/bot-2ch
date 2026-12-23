@@ -1,22 +1,25 @@
 import type { ReactNode, SVGProps } from 'react';
+import { cx } from '#styled/css';
+import * as styles from './styles.css';
 
 // The icon set of naporin0624/ui: a 24 grid, a 2-unit line, square caps and mitred joins. Only the icons in use are here;
 // 先頭へ, 戻る, the funnel, the bells and the home-screen steps are not in that set and are drawn to match it.
 
 export type IconProps = Omit<SVGProps<SVGSVGElement>, 'children' | 'width' | 'height'> & {
-  /** Rendered size in px. 12 = dense controls (default), 14 = toolbar / header, 16 = empty states / callouts. */
+  /** Rendered size in px, 16 for a callout. Left out, it is what the icon button around it sets, or 12. */
   readonly size?: number;
 };
 
 type Glyph = { readonly line?: ReactNode; readonly fill?: ReactNode };
 
 const createIcon = (glyph: Glyph) => {
-  const Icon = ({ size = 12, ...props }: IconProps): React.JSX.Element => {
+  const Icon = ({ size, className, ...props }: IconProps): React.JSX.Element => {
     const filled = glyph.line === undefined;
     return (
       <svg
-        width={size}
-        height={size}
+        width={size ?? 12}
+        height={size ?? 12}
+        className={cx(size === undefined && styles.icon, className)}
         viewBox="0 0 24 24"
         fill={filled ? 'currentColor' : 'none'}
         stroke={filled ? 'none' : 'currentColor'}

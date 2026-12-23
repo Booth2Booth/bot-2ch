@@ -27,6 +27,10 @@ export const UI_LIMITS = {
   drawnValuesPerPost: 4000,
 } as const;
 
+/** Values of one Table, StackedBar or Heatmap row, counted before they are read. No limit to tell authors: it is above every
+ * column and series limit, so that a row a little too long is still compared with the columns. */
+export const MAX_ROW_VALUES = 50;
+
 export type UIElement = {
   readonly type: string;
   readonly props: unknown;

@@ -41,7 +41,7 @@ export const SiteMenu = ({ makePushDeps }: { readonly makePushDeps: () => PushDe
         onOpenChange={preload}
         icon={
           <>
-            <MenuIcon size={14} />
+            <MenuIcon />
             {attention ? <span className={styles.dot} /> : null}
           </>
         }

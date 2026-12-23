@@ -31,6 +31,10 @@ const newPost = (fields: Partial<NewPost> = {}): NewPost => ({
   ...fields,
 });
 
+/** A body kept in R2 under a quota of 100 000 bytes. */
+const long = (key: string, bytes: number, quotaBytes = 100_000): NewPost['body'] => ({ kind: 'r2', key, bytes, quota: { quotaBytes } });
+const bodyBytes = async () => (await env.DB.prepare('SELECT body_r2_bytes FROM posts ORDER BY seq').all<{ body_r2_bytes: number | null }>()).results.map((row) => row.body_r2_bytes);
+
 const postCount = async (threadID = THREAD) => (await env.DB.prepare('SELECT post_count FROM threads WHERE id = ?').bind(threadID).first<{ post_count: number }>())?.post_count;
 const count = async (table: string) => (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())?.n;
 const attachedAt = async (id: string) => (await env.DB.prepare('SELECT attached_at FROM attachments WHERE id = ?').bind(id).first<{ attached_at: number | null }>())?.attached_at;
@@ -43,6 +47,72 @@ beforeEach(async () => {
   posts = createPostRepository(db);
   threads = createThreadRepository(db);
   await seedBoard();
+});
+
+describe('long bodies under the storage quota (specs/storage-quota.qnt)', () => {
+  const newThread = (body: NewPost['body'], board = SLUG) => ({ id: OTHER_THREAD, board, title: 't', post: newPost({ body }) });
+
+  it('stores the size of a body kept in R2 and admits one that fills the quota exactly', async () => {
+    await seedThread(THREAD);
+    await seedAttachment(A1, { bytes: 20_000 });
+
+    expect(await posts.append(THREAD, newPost())).toEqual(ok({ kind: 'appended', no: 1 }));
+    expect(await posts.append(THREAD, newPost({ body: long('bodies/1', 70_000) }))).toEqual(ok({ kind: 'appended', no: 2 }));
+    expect(await posts.append(THREAD, newPost({ body: long('bodies/2', 10_000), now: NOW + 1 }))).toEqual(ok({ kind: 'appended', no: 3 }));
+    expect(await bodyBytes()).toEqual([null, 70_000, 10_000]);
+  });
+
+  it('refuses one byte more, with what is stored, and writes nothing at all', async () => {
+    await seedThread(THREAD);
+    await seedAttachment(A1, { bytes: 1 });
+    await seedAttachment(A2);
+    await posts.append(THREAD, newPost({ body: long('bodies/1', 70_000) }));
+
+    const refused = await posts.append(THREAD, newPost({ body: long('bodies/2', 29_997), attachmentIDs: [A2], replyTo: [no(1)], now: NOW + 9 }));
+    expect(refused).toEqual(ok({ kind: 'overQuota', usedBytes: 70_004 }));
+    expect([await postCount(), await count('posts'), await count('post_attachments'), await count('post_replies'), await attachedAt(A2)]).toEqual([1, 1, 0, 0, null]);
+    expect((await threads.require(THREAD)).map((record) => record.thread.lastPostedAt)).toEqual(ok(NOW));
+
+    // An inline body is not stored in R2: a full quota does not stop it. Another principal has its own quota.
+    expect(await posts.append(THREAD, newPost())).toEqual(ok({ kind: 'appended', no: 2 }));
+    expect(await posts.append(THREAD, newPost({ principal: BOB, body: long('bodies/3', 100_000) }))).toEqual(ok({ kind: 'appended', no: 3 }));
+  });
+
+  it('admits only one of two long bodies written at once when one fits', async () => {
+    await seedThread(THREAD);
+
+    const outcomes = await Promise.all([1, 2].map((n) => posts.append(THREAD, newPost({ body: long(`bodies/${n}`, 60_000) }))));
+    expect(outcomes.map((outcome) => outcome.map(({ kind }) => kind).unwrapOr('appended')).toSorted()).toEqual(['appended', 'overQuota']);
+    expect(await bodyBytes()).toEqual([60_000]);
+  });
+
+  it('attaches, replies and stamps along with a long body', async () => {
+    await seedThread(THREAD);
+    await seedAttachment(A1);
+    await posts.append(THREAD, newPost());
+
+    expect(await posts.append(THREAD, newPost({ body: long('bodies/1', 70_000), attachmentIDs: [A1], replyTo: [no(1)], now: NOW + 9 }))).toEqual(ok({ kind: 'appended', no: 2 }));
+    expect([await count('post_attachments'), await count('post_replies'), await attachedAt(A1)]).toEqual([1, 1, NOW + 9]);
+  });
+
+  it.each([
+    ['full', { postCount: 1000 }],
+    ['archived', { archived: true }],
+    ['deleted', { deletedAt: 5 }],
+  ] as const)('reports a %s thread, not the quota, when a long body would fit', async (_name, fields) => {
+    await seedThread(THREAD, fields);
+    expect(await posts.append(THREAD, newPost({ body: long('bodies/1', 100_000) }))).toEqual(ok({ kind: 'notBumped' }));
+  });
+
+  it('checks the first post of a new thread the same way', async () => {
+    await seedAttachment(A1, { bytes: 40_000 });
+
+    expect(await posts.createThread(newThread(long('bodies/1', 60_001)))).toEqual(ok({ kind: 'overQuota', usedBytes: 40_000 }));
+    expect([await count('threads'), await count('posts')]).toEqual([0, 0]);
+    expect(await posts.createThread(newThread(long('bodies/1', 60_000), 'nope' as typeof SLUG))).toEqual(ok({ kind: 'boardMissing' }));
+    expect(await posts.createThread(newThread(long('bodies/1', 60_000)))).toEqual(ok({ kind: 'created' }));
+    expect(await bodyBytes()).toEqual([60_000]);
+  });
 });
 
 describe('append (numbering batch)', () => {
@@ -157,7 +227,7 @@ describe('append (numbering batch)', () => {
 
   it('stores an R2 body key instead of the text', async () => {
     await seedThread(THREAD);
-    await posts.append(THREAD, newPost({ body: { kind: 'r2', key: 'bodies/x' }, bodyChars: 70_000, excerpt: 'head' }));
+    await posts.append(THREAD, newPost({ body: long('bodies/x', 70_000), bodyChars: 70_000, excerpt: 'head' }));
 
     expect((await posts.require(THREAD, no(1))).map((record) => (record.state.kind === 'visible' ? record.state.body : undefined))).toEqual(ok({ kind: 'r2', key: 'bodies/x' }));
   });

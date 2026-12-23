@@ -33,6 +33,14 @@ const segmentsOf = (path: string): readonly string[] => path.split(SEPARATOR).re
 // A path on a Windows drive is case-insensitive throughout (git and the model may spell it differently); a POSIX path is compared as written.
 const sameSegment = (onDrive: boolean, outer: string, inner: string | undefined): boolean => (onDrive ? outer.toUpperCase() === inner?.toUpperCase() : outer === inner);
 
+/** Whether two absolute paths name the same place, as written. */
+export const samePath = (a: string, b: string): boolean => {
+  if (!isAbsolutePath(a) || !isAbsolutePath(b)) return false;
+  const one = segmentsOf(a);
+  const other = segmentsOf(b);
+  return one.length === other.length && one.every((segment, i) => sameSegment(ON_DRIVE.test(a), segment, other[i]));
+};
+
 /** The path below base, written with `/`, when it lies strictly inside it; null otherwise. Both must be absolute. */
 export const within = (base: string, path: string): string | null => {
   if (!isAbsolutePath(base) || !isAbsolutePath(path)) return null;

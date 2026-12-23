@@ -1,7 +1,10 @@
 import { BoardNotFoundError, ForbiddenError, RateLimitedError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
-import { requestApp } from '../app.fixture';
+import { createApp } from '../app';
+import { quietDeps, requestApp } from '../app.fixture';
+import { fakeEnv, fakeExecutionContext } from '../env.fixture';
+import { fakeServices } from '../services/fake.fixture';
 import { DEV_PRINCIPAL } from '../middleware/access-decision';
 import { board, SLUG, thread, THREAD_ID } from '../domain.fixture';
 import type { BoardService, RealtimeService, ThreadService } from '../services/types';
@@ -28,6 +31,15 @@ describe('GET /ws/*', () => {
     await requestApp(`/ws/threads/${THREAD_ID}`, { ...known, realtime: { connect } }, { headers: { upgrade: 'websocket' } });
 
     expect(connect.mock.calls[0]?.[2]).toBe(DEV_PRINCIPAL);
+  });
+
+  it.each([`/ws/threads/${THREAD_ID}`, '/ws/boards/news'])('hands the session end accessAuth verified to the service: %s', async (path) => {
+    const connect = vi.fn<RealtimeService['connect']>(() => okAsync(upgraded()));
+    const app = createApp(() => fakeServices({ ...known, realtime: { connect } }), { ...quietDeps, verifyAccessToken: () => okAsync({ email: 'a@example.com', exp: 1_900_000_000 }) });
+
+    await app.request(path, { headers: { 'cf-access-jwt-assertion': 'token' } }, fakeEnv(), fakeExecutionContext());
+
+    expect(connect.mock.calls[0]?.[3]).toEqual({ kind: 'at', ms: 1_900_000_000_000 });
   });
 
   it('connects to the board room', async () => {

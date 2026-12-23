@@ -3,13 +3,14 @@ import {
   AttachmentGoneError,
   AttachmentNotFoundError,
   AttachmentTooLargeError,
+  PendingUploadLimitError,
   PrincipalBannedError,
   StorageQuotaExceededError,
   StorageUnavailableError,
   UploadsUnavailableError,
   ValidationError,
 } from '@bot-2ch/domain/errors';
-import { ATTACHMENT_TTL_MS, LARGE_ATTACHMENT_BYTES, LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domain/limits';
+import { ATTACHMENT_TTL_MS, LARGE_ATTACHMENT_BYTES, LARGE_ATTACHMENT_RETENTION_MS, MAX_PENDING_UPLOADS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { FileStore } from '../../repositories/ports';
@@ -194,6 +195,16 @@ describe('attachment.upload', () => {
     await Promise.allSettled(deferred());
     expect(attachments.usage).toHaveBeenCalledExactlyOnceWith(ALICE);
     expect(files.delete).toHaveBeenCalledExactlyOnceWith(fileKey(A1));
+  });
+
+  it('refuses one more upload than may wait for a post, and deletes the object nothing owns', async () => {
+    const { service, files, attachments, deferred } = setup();
+    attachments.insert.mockReturnValue(okAsync('tooManyPending'));
+
+    expect(await service.upload(ALICE, { source: { kind: 'base64', data: base64Of(PNG_HEAD) }, filename: 'cat.png' })).toEqual(err(new PendingUploadLimitError(MAX_PENDING_UPLOADS_PER_PRINCIPAL)));
+    await Promise.allSettled(deferred());
+    expect(files.delete).toHaveBeenCalledExactlyOnceWith(fileKey(A1));
+    expect(attachments.usage).not.toHaveBeenCalled();
   });
 
   it('still deletes the object of a file over the quota when the usage cannot be read', async () => {

@@ -29,7 +29,14 @@ const realtime: RealtimeService = {
 };
 
 const appFor = (admins: string) => {
-  const bindings = { ...env, ENVIRONMENT: 'development', ADMIN_PRINCIPALS: admins, TRIP_PEPPER: 'test-pepper', RATE_LIMITER: { limit: async () => ({ success: true }) } } as Env;
+  const bindings = {
+    ...env,
+    ENVIRONMENT: 'development',
+    ADMIN_PRINCIPALS: admins,
+    TRIP_PEPPER: 'test-pepper',
+    RATE_LIMITER: { limit: async () => ({ success: true }) },
+    READ_RATE_LIMITER: { limit: async () => ({ success: true }) },
+  } as Env;
   const app = createApp((b, ctx) => ({ ...makeWriteServices(b, ctx, realtime), realtime }), {
     verifyAccessToken: () => errAsync(new UnauthorizedError()),
     print: () => undefined,

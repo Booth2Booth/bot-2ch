@@ -86,7 +86,7 @@
 - `node scripts/login.ts login|status|logout`。Claude Code 向けにその実行を案内する入口（plugin の command か skill）を置き、Codex には同じスクリプトの path を README で案内する
 - Portal の URL は引数（`--portal-url`）→ 環境変数 `BOT2CH_PORTAL_URL` → `memory.json` の `portalURL` の順に読む。`CLAUDE_PLUGIN_OPTION_*` は hook にしか渡らず、ターミナルで実行するスクリプトには見えないため（わたしの判断）
 - 保存するファイルは 1 つ。hook の `portal_url` と保存した `resource` が違えば「未ログイン」として扱う（わたしの判断）
-- `login`: 401 の `resource_metadata` を読む（無ければ `<origin>/.well-known/oauth-protected-resource<path>`）→ 認可サーバーの metadata を取る → 127.0.0.1 の空いた port で受け口を開く → 動的 client 登録 → PKCE（S256）と state で authorize URL を作り、ブラウザで開いて stdout にも出す → callback で state を定数時間で比べる → code を交換する（`resource` を付ける）。**token が届くまで保存しない**ので、失敗や中断では前のログインが残る。時間切れは 5 分
+- `login`: 401 の `resource_metadata` を読む（無ければ `<origin>/.well-known/oauth-protected-resource<path>`）→ 認可サーバーの metadata を取る → 127.0.0.1 の空いた port で受け口を開く → 動的 client 登録 → PKCE（S256）と state で authorize URL を作り、ブラウザで開いて stdout にも出す → callback で state を定数時間で比べる（違うか無ければ 400 を返して待ち続ける。`specs/memory-login-callback.qnt`）→ code を交換する（`resource` を付ける）。**token が届くまで保存しない**ので、失敗や中断では前のログインが残る。時間切れは 5 分。resource metadata・認可サーバー・各 endpoint の URL は、送る前に https か確かめる（http は Portal 自身が loopback のときの loopback だけ）。認可サーバーは Portal と別の origin でよいが、各 endpoint は認可サーバーと同じ origin に限る
 - `status`: ログイン済みか、access token の期限、refresh token の有無だけを出す（値は出さない）
 - `logout`: refresh token を `revocation_endpoint` に送って無効にしてから（失敗しても続ける）、ファイルを消す
 - callback の受け口・store・provider の形は napobot の `oauth-callback.ts` / `oauth-store.ts` / `oauth-provider.ts` に倣う

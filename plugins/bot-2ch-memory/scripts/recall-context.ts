@@ -1,4 +1,4 @@
-import { insecureDirNotice, notRecordedNotice } from './recall.ts';
+import { insecureDirNotice, notRecordedNotice, unapprovedNotice } from './recall.ts';
 import type { Gate } from './runtime.ts';
 import type { RecallOutput } from './session-start.ts';
 
@@ -22,7 +22,7 @@ const withRecall = (blocks: readonly ContextBlock[], text: string): readonly Con
 const nothingFor = (blocks: readonly ContextBlock[]): ContextRecall => ({ blocks: withRecall(blocks, ''), cursor: null });
 
 /** What the SessionStart hook printed, as a `prompt.context` block: the recall, the opt-in or data dir notice, or nothing. */
-export const recallContext = async (blocks: readonly ContextBlock[], gate: Gate, recall: (gate: Recorded) => Promise<RecallOutput>): Promise<ContextRecall> => {
+export const recallContext = async (blocks: readonly ContextBlock[], gate: Gate, recall: (gate: Recorded) => Promise<RecallOutput>, approveScript: string): Promise<ContextRecall> => {
   switch (gate.kind) {
     case 'off':
     case 'unknown':
@@ -32,6 +32,8 @@ export const recallContext = async (blocks: readonly ContextBlock[], gate: Gate,
       return { blocks: withRecall(blocks, insecureDirNotice(gate.dir)), cursor: null };
     case 'notRecorded':
       return { blocks: withRecall(blocks, notRecordedNotice(gate.key)), cursor: null };
+    case 'unapproved':
+      return { blocks: withRecall(blocks, unapprovedNotice(gate.key, approveScript, gate.dataDir)), cursor: null };
     case 'recorded': {
       const recalled = await recall(gate);
       return recalled.text === '' ? nothingFor(blocks) : { blocks: withRecall(blocks, recalled.text), cursor: recalled.cursor };

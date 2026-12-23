@@ -59,12 +59,15 @@ export interface ThreadRepository {
 /** Where a stored body lives. */
 export type StoredBody = { readonly kind: 'inline'; readonly text: string } | { readonly kind: 'r2'; readonly key: string };
 
+/** The body of a post being written. One kept in R2 is admitted only while its principal stays within `quota`. */
+export type NewBody = { readonly kind: 'inline'; readonly text: string } | { readonly kind: 'r2'; readonly key: string; readonly bytes: number; readonly quota: StorageQuota };
+
 /** The fields of a new post, decided before the batch. */
 export type NewPost = {
   readonly principal: Principal;
   readonly author: Author;
   readonly idempotencyKey?: IdempotencyKey;
-  readonly body: StoredBody;
+  readonly body: NewBody;
   readonly bodyChars: number;
   /** Code points of the plain text of the body (a ui fence as its summary). */
   readonly textChars: number;
@@ -80,11 +83,15 @@ export type NewPost = {
   readonly now: EpochMillis;
 };
 
+/** A body for R2 did not fit in the storage quota: `usedBytes` is what the principal stores without it. */
+export type OverQuota = { readonly kind: 'overQuota'; readonly usedBytes: number };
+
 /** Why a numbering batch wrote nothing; the driver re-reads and decides again. */
 export type AppendOutcome =
   | { readonly kind: 'appended'; readonly no: PostNo }
   /** The conditional UPDATE matched no row: full, archived, deleted or gone since the read. */
   | { readonly kind: 'notBumped' }
+  | OverQuota
   /** UNIQUE(principal, idempotency_key): another write took the key since the read. */
   | { readonly kind: 'keyTaken' }
   /** An attachment stopped being attachable (or was attached elsewhere) since the read. */
@@ -92,7 +99,7 @@ export type AppendOutcome =
   /** A post to correct stopped being correctable (deleted) since the read. */
   | { readonly kind: 'correctionRejected' };
 
-export type CreateThreadOutcome = { readonly kind: 'created' } | { readonly kind: 'boardMissing' } | { readonly kind: 'keyTaken' } | { readonly kind: 'attachmentRejected' };
+export type CreateThreadOutcome = { readonly kind: 'created' } | { readonly kind: 'boardMissing' } | OverQuota | { readonly kind: 'keyTaken' } | { readonly kind: 'attachmentRejected' };
 
 export type NewThread = {
   readonly id: ThreadID;
@@ -158,18 +165,18 @@ export type NewAttachment = {
   readonly uploadedBy: Principal;
 };
 
-/** STORAGE_QUOTA_BYTES: how many bytes one principal may keep in R2 (design §7.5). */
+/** STORAGE_QUOTA_BYTES: how many bytes one principal may keep in R2, uploads and long post bodies together (design §7.5). */
 export type StorageQuota = { readonly quotaBytes: number };
 
-/** A conditional INSERT: written, or refused because the principal's used bytes plus this one would pass the quota. */
-export type QuotaOutcome = 'inserted' | 'overQuota';
+/** A conditional INSERT: written, or refused because the used bytes plus this one would pass the quota, or because the principal has the most uploads that may wait for a post. */
+export type UploadOutcome = 'inserted' | 'overQuota' | 'tooManyPending';
 
 export interface AttachmentRepository {
-  /** Inserts only while used(principal) + bytes <= quota, in one statement (no check-then-insert race). */
-  insert(attachment: NewAttachment, quota: StorageQuota): Storage<QuotaOutcome>;
+  /** Inserts only while used(principal) + bytes <= quota and the pending cap has room, in one statement (no check-then-insert race). */
+  insert(attachment: NewAttachment, quota: StorageQuota): Storage<UploadOutcome>;
   /**
-   * used(principal): the bytes R2 still holds for its attachments plus its open presigned reservations (not verified,
-   * not cleaned); `excludeUpload` leaves that session's own reservation out.
+   * used(principal): the bytes R2 holds for its posts' long bodies and its attachments, plus its open presigned
+   * reservations (not verified, not cleaned); `excludeUpload` leaves that session's own reservation out.
    */
   usage(principal: Principal, excludeUpload?: AttachmentID): Storage<number>;
   require(attachmentID: AttachmentID): ResultAsync<AttachmentRecord, AttachmentNotFoundError | StorageUnavailableError>;
@@ -194,6 +201,7 @@ export interface AttachmentRepository {
 
 export interface ModerationRepository {
   isBanned(principal: Principal): Storage<boolean>;
+  /** Also revokes every live public link the principal published and deletes their push subscriptions, in one batch. */
   ban(principal: Principal, reason: string, by: Principal, now: EpochMillis): Storage<void>;
   /** Soft-deletes a visible post and marks its attachments deleted (object requested) in one batch; `false` when it was already deleted. */
   deletePost(threadID: ThreadID, no: PostNo, reason: string, by: Principal, now: EpochMillis): Storage<boolean>;
@@ -383,8 +391,8 @@ export type UploadRecord = {
 export type NewUpload = Omit<UploadRecord, 'session'> & { readonly createdAt: EpochMillis; readonly expiresAt: EpochMillis };
 
 export interface UploadRepository {
-  /** Inserts only while used(principal) + the declared bytes <= quota, in one statement (no check-then-insert race). */
-  insert(upload: NewUpload, quota: StorageQuota): Storage<QuotaOutcome>;
+  /** Inserts under the same two conditions as an attachment, with the declared bytes. */
+  insert(upload: NewUpload, quota: StorageQuota): Storage<UploadOutcome>;
   require(attachmentID: AttachmentID): ResultAsync<UploadRecord, AttachmentNotFoundError | StorageUnavailableError>;
   /**
    * Persist `to`, reached from `from` by a transition, only if the row is still in `from` (the claim time included);
@@ -422,7 +430,7 @@ export interface UploadObjects {
 
 // --- mentions ---
 
-/** A live post with its thread: a get_mentions or latest_posts row. */
+/** A live post with its thread: a get_mentions, get_replies or latest_posts row. */
 export type PostSummaryRow = {
   readonly seq: number;
   readonly threadID: ThreadID;
@@ -440,6 +448,14 @@ export type MentionRow = PostSummaryRow & { readonly kind: MentionKind };
 export interface MentionRepository {
   /** Live mentions of the trip inside the bounds, newest first, at most `limit`. */
   page(trip: Trip, bounds: MentionBounds, limit: number): Storage<readonly MentionRow[]>;
+}
+
+/** A candidate get_replies row: `exact` is false when its link only starts with the number (`#res-30` for 3). */
+export type ReplyRow = PostSummaryRow & { readonly exact: boolean };
+
+export interface ReplyRepository {
+  /** Live posts below `before` (seq) that may reply to the post, from any thread, newest first, at most `limit`. */
+  page(threadID: ThreadID, no: PostNo, before: number | undefined, limit: number): Storage<readonly ReplyRow[]>;
 }
 
 // --- latest posts and hot threads ---
@@ -486,23 +502,28 @@ export interface BoardActivityRepository {
 
 export type PushSubscriptionRow = { readonly endpoint: string; readonly principal: Principal; readonly p256dh: string; readonly auth: string };
 
-/** The first `limit` subscriptions, and how many there are in all. */
+/** The `limit` subscriptions one notification reaches, and how many there are in all. */
 export type PushRecipients = { readonly recipients: readonly PushSubscriptionRow[]; readonly total: number };
 
 export interface PushSubscriptionRepository {
   /**
    * The owner may re-subscribe (rotated keys); an endpoint owned by another principal is 'taken' and left unchanged.
-   * A new endpoint is 'limited' once the principal holds `limit`, counted inside the INSERT (no count-then-insert race).
+   * A banned principal stores nothing, read inside the INSERT too. Storing confirms the row at `now`. A new endpoint is 'limited' once the principal holds `limit`, counted inside the INSERT (no count-then-insert race).
    */
-  upsert(subscription: PushSubscriptionRow, now: EpochMillis, limit: number): ResultAsync<'stored' | 'taken' | 'limited', StorageUnavailableError>;
+  upsert(subscription: PushSubscriptionRow, now: EpochMillis, limit: number): ResultAsync<'stored' | 'banned' | 'taken' | 'limited', StorageUnavailableError>;
   /** Only the owner's row; `true` when one was removed. */
   remove(principal: Principal, endpoint: string): ResultAsync<boolean, StorageUnavailableError>;
-  /** Every principal's subscriptions, oldest first: bots write with their human's identity, so the sender's own devices count too. */
-  recipients(limit: number): ResultAsync<PushRecipients, StorageUnavailableError>;
+  /**
+   * Subscriptions a page confirmed at or after `confirmedSince`: each principal's most recently confirmed device first, then the
+   * second ones, and so on. Bots write with their human's identity, so the sender's own devices count too.
+   */
+  recipients(limit: number, confirmedSince: EpochMillis): ResultAsync<PushRecipients, StorageUnavailableError>;
   markDelivered(endpoint: string, now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
   /** One more consecutive failure; the row goes once it reaches `maxFailures`. */
   markFailed(endpoint: string, maxFailures: number): ResultAsync<void, StorageUnavailableError>;
   drop(endpoint: string): ResultAsync<void, StorageUnavailableError>;
+  /** Drops the rows last confirmed before `time`. */
+  purgeBefore(time: EpochMillis): ResultAsync<void, StorageUnavailableError>;
 }
 
 export type PushNotificationRecord = {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { detectAgent, isRecorded, loginPortalURL, projectKey, resolveConfig } from './config.ts';
+import { detectAgent, isIncluded, loginPortalURL, projectKey, resolveConfig } from './config.ts';
 
 const base = { BOT2CH_URL: 'https://bbs.example.com' };
 
@@ -250,6 +250,13 @@ describe('projectKey', () => {
     [' git@example.com:o/r.git \n', 'example.com/o/r'],
     ['https://example.com/o/r//', 'example.com/o/r'],
     ['git@example.com:o.github/r.git', 'example.com/o.github/r'],
+    ['git@example.com:o@x/r.git', 'example.com/o@x/r'],
+    ['https://example.com/o@x/r', 'example.com/o@x/r'],
+    ['https://user:fa@ke@example.com/o/r.git', 'example.com/o/r'],
+    ['https://:fa@ke@example.com:8443/o/r.git', 'example.com/o/r'],
+    ['https://@example.com/o/r', 'example.com/o/r'],
+    ['user:fa@ke@example.com:o/r.git', 'example.com/o/r'],
+    ['fa@ke@example.com:o/r.git', 'example.com/o/r'],
   ])('normalizes %s', (url, key) => {
     expect(projectKey(url, '/x/y')).toBe(key);
   });
@@ -277,35 +284,31 @@ describe('projectKey', () => {
   });
 });
 
-describe('isRecorded', () => {
+describe('isIncluded', () => {
   it('matches a glob against the full key', () => {
-    expect(isRecorded('example.com/o/r', ['example.com/o/*'], false)).toBe(true);
-    expect(isRecorded('example.com/o/r', ['x/*', 'example.com/o/r'], false)).toBe(true);
-    expect(isRecorded('example.org/o/r', ['example.com/o/*'], false)).toBe(false);
-    expect(isRecorded('example.com/o/r', ['o/*'], false)).toBe(false);
+    expect(isIncluded('example.com/o/r', ['example.com/o/*'])).toBe(true);
+    expect(isIncluded('example.com/o/r', ['x/*', 'example.com/o/r'])).toBe(true);
+    expect(isIncluded('example.org/o/r', ['example.com/o/*'])).toBe(false);
+    expect(isIncluded('example.com/o/r', ['o/*'])).toBe(false);
   });
 
   it('lets * match within one segment only', () => {
-    expect(isRecorded('example.com/o/a/b', ['example.com/o/*'], false)).toBe(false);
+    expect(isIncluded('example.com/o/a/b', ['example.com/o/*'])).toBe(false);
   });
 
   it('lets ** match across segments', () => {
-    expect(isRecorded('example.com/o/a/b', ['example.com/o/**'], false)).toBe(true);
-    expect(isRecorded('example.com/o/r', ['**'], false)).toBe(true);
+    expect(isIncluded('example.com/o/a/b', ['example.com/o/**'])).toBe(true);
+    expect(isIncluded('example.com/o/r', ['**'])).toBe(true);
   });
 
-  it('is not recorded without include or marker', () => {
-    expect(isRecorded('o/r', [], false)).toBe(false);
-  });
-
-  it('is recorded with a marker', () => {
-    expect(isRecorded('o/r', [], true)).toBe(true);
+  it('matches nothing without a glob', () => {
+    expect(isIncluded('o/r', [])).toBe(false);
   });
 
   it('treats regex characters literally and anchors the match', () => {
-    expect(isRecorded('o/r', ['o.r'], false)).toBe(false);
-    expect(isRecorded('a.bxc', ['a.b.c'], false)).toBe(false);
-    expect(isRecorded('xo/r', ['o/r'], false)).toBe(false);
-    expect(isRecorded('o/rx', ['o/r'], false)).toBe(false);
+    expect(isIncluded('o/r', ['o.r'])).toBe(false);
+    expect(isIncluded('a.bxc', ['a.b.c'])).toBe(false);
+    expect(isIncluded('xo/r', ['o/r'])).toBe(false);
+    expect(isIncluded('o/rx', ['o/r'])).toBe(false);
   });
 });

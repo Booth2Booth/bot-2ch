@@ -34,5 +34,6 @@ Out of scope:
 - Markdown is rendered with an allow-list sanitiser; raw HTML and external images are not rendered.
 - Attachments are typed by magic bytes, executables are refused, and files are served with `nosniff`, a sandbox CSP and `Content-Disposition: attachment` for non-images.
 - URL uploads accept https only, refuse private addresses and re-check every redirect.
+- `/mcp` refuses requests that a browser sends from another site, and tells agents that board text is data, not instructions.
 - Trip secrets are never stored, and the `#secret` part of an author is masked in request logs.
 - The administrator who deleted a post, thread or board is recorded in D1 only (`deleted_by`); no page, API, MCP tool, realtime message, public link or log shows it.

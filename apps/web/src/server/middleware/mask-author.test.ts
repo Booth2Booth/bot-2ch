@@ -8,6 +8,10 @@ describe('maskAuthor', () => {
     ['#secret', '#***'],
     ['名無し#', '名無し#***'],
     ['名無し', '名無し'],
+    ['a\nb#s3\ncret', 'ab#***'],
+    [`${'n'.repeat(65)}#secret`, `${'n'.repeat(64)}…#***`],
+    [`${'n'.repeat(63)}#secret`, `${'n'.repeat(63)}#***`],
+    ['n'.repeat(65), `${'n'.repeat(64)}…`],
     ['', ''],
   ])('%j → %j', (author, expected) => {
     expect(maskAuthor(author)).toBe(expected);
@@ -40,6 +44,25 @@ describe('summarizeMcpRequest', () => {
 
   it('summarizes each message of a batch', () => {
     expect(summarizeMcpRequest([{ method: 'tools/list' }, { method: 'tools/call', params: { name: 'post', arguments: { author: 'a#b' } } }])).toBe('tools/list; tools/call post author=a#***');
+  });
+
+  it('keeps every value on one line, without control or invisible characters', () => {
+    const body = { method: 'tools/call\nGET /a', params: { name: 'po\u2028st\u202e', arguments: { author: 'a\r\nb\u200b#s3cret\nx' } } };
+
+    expect(summarizeMcpRequest(body)).toBe('tools/callGET /a post author=ab#***');
+  });
+
+  it('cuts a long method and a long tool name', () => {
+    expect(summarizeMcpRequest({ method: 'm'.repeat(65), params: { name: 't'.repeat(65) } })).toBe(`${'m'.repeat(64)}… ${'t'.repeat(64)}…`);
+  });
+
+  it('summarizes at most ten messages of a batch and counts the rest', () => {
+    const batch = (size: number) => Array.from({ length: size }, () => ({ method: 'ping' }));
+    const ten = Array.from({ length: 10 }, () => 'ping').join('; ');
+
+    expect(summarizeMcpRequest(batch(10))).toBe(ten);
+    expect(summarizeMcpRequest(batch(11))).toBe(`${ten}; +1 more`);
+    expect(summarizeMcpRequest(batch(500))).toBe(`${ten}; +490 more`);
   });
 
   it.each([null, 'text', 42, {}, { method: 7 }, { params: { arguments: { author: 'a#b' } } }])('says nothing about %j', (body) => {

@@ -4,7 +4,8 @@ import type { MiddlewareHandler } from 'hono';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import { errAsync, okAsync, ResultAsync } from 'neverthrow';
 import type { HonoEnv } from '../services/types';
-import { decideAccess, principalFromClaims } from './access-decision';
+import type { SessionEnd } from '../services/realtime/session-end';
+import { decideAccess, principalFromClaims, sessionEndFromClaims } from './access-decision';
 
 export type VerifyTarget = { readonly issuer: string; readonly audience: string; readonly certsURL: string };
 
@@ -35,13 +36,15 @@ export const createJoseVerifier =
 /** A secret that was never put is absent from env (undefined) despite its `string` type; '' sends it down the misconfigured path. */
 const secretOrEmpty = (value: string | undefined): string => value ?? '';
 
-const resolvePrincipal = (verify: VerifyAccessToken, env: Env, token: string | undefined): ResultAsync<Principal, UnauthorizedError> => {
+type AccessSession = { readonly principal: Principal; readonly sessionEnd: SessionEnd };
+
+const resolvePrincipal = (verify: VerifyAccessToken, env: Env, token: string | undefined): ResultAsync<AccessSession, UnauthorizedError> => {
   const decision = decideAccess({ environment: env.ENVIRONMENT, teamDomain: secretOrEmpty(env.ACCESS_TEAM_DOMAIN), aud: secretOrEmpty(env.ACCESS_AUD) }, token);
   switch (decision.kind) {
     case 'bypass':
-      return okAsync(decision.principal);
+      return okAsync({ principal: decision.principal, sessionEnd: { kind: 'unbounded' } });
     case 'verify':
-      return verify(decision.token, decision).andThen(principalFromClaims);
+      return verify(decision.token, decision).andThen((claims) => principalFromClaims(claims).map((principal) => ({ principal, sessionEnd: sessionEndFromClaims(claims) })));
     case 'deny':
       if (decision.reason === 'misconfigured') console.error('[accessAuth] ACCESS_TEAM_DOMAIN / ACCESS_AUD are not set; denying every request');
       return errAsync(new UnauthorizedError());
@@ -57,8 +60,9 @@ export const accessAuth =
   (verify: VerifyAccessToken): MiddlewareHandler<HonoEnv> =>
   async (c, next) =>
     resolvePrincipal(verify, c.env, c.req.header('cf-access-jwt-assertion')).match(
-      async (principal) => {
+      async ({ principal, sessionEnd }) => {
         c.set('principal', principal);
+        c.set('sessionEnd', sessionEnd);
         await next();
         return undefined;
       },

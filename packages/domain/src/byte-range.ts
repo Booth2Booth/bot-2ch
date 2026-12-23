@@ -5,7 +5,9 @@ export type ByteRange = { readonly kind: 'full' } | { readonly kind: 'partial'; 
 
 const FULL: ByteRange = { kind: 'full' };
 const UNSATISFIABLE: ByteRange = { kind: 'unsatisfiable' };
-const SINGLE_RANGE = /^bytes\s*=\s*(\d*)\s*-\s*(\d*)$/i;
+/** Far more than one range of 16-digit positions needs. */
+export const MAX_RANGE_CHARS = 128;
+const SINGLE_RANGE = /^bytes\s*=\s*(?:(\d+)\s*)?-\s*(\d*)$/i;
 
 const toPosition = (digits: string): number | undefined => {
   if (digits === '') return undefined;
@@ -28,9 +30,10 @@ const offsetRange = (first: number, last: number | undefined, size: number): Byt
   return { kind: 'partial', offset: first, length: end - first + 1 };
 };
 
+const matchRange = (header: string | undefined): RegExpExecArray | null => (header === undefined || header.length > MAX_RANGE_CHARS ? null : SINGLE_RANGE.exec(header.trim()));
+
 export const parseByteRange = (header: string | undefined, size: number): ByteRange => {
-  if (header === undefined) return FULL;
-  const match = SINGLE_RANGE.exec(header.trim());
+  const match = matchRange(header);
   if (match === null) return FULL;
   const [, firstDigits = '', lastDigits = ''] = match;
   const first = toPosition(firstDigits);

@@ -16,6 +16,8 @@ import type { ShareControlEvent, ShareControlState } from './machine';
 import { createShareControl } from './run';
 import type { ShareControlDeps } from './run';
 import * as styles from './styles.css';
+import { publishFailureWords, revokeFailureWords } from './words';
+import { onShareWritten, writeShare } from './writes';
 
 /** What the header shows: nothing (loading, no share host, the status unknown), 外部に公開, or the public link's controls. */
 type Mode = 'hidden' | 'private' | 'public';
@@ -83,32 +85,39 @@ type Report = ShareControlDeps['report'];
  * The requests of one thread, which keep its cached status true for the next visit: a publish answers it, and a revoke
  * leaves it unknown (another reader may have published since). Either way an older read still out is dropped: it rejects,
  * where the default revert would resolve it with the old data, and a control still waiting for it reads again.
+ * They are dropped before the request too, and when it fails: the read behind the failure must not join one that left before it.
  */
 const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID, report: Report): ShareControlDeps => {
   const options = threadShareQueryOptions(client, threadID);
   const { queryKey } = options;
+  const dropReads = async () => queryClient.cancelQueries({ queryKey }, { revert: false });
+  const write = async <T,>(send: (signal: AbortSignal) => Promise<T>): Promise<T> =>
+    writeShare(queryClient, threadID, async (signal) => {
+      await dropReads();
+      try {
+        return await send(signal);
+      } catch (error) {
+        // A control of an earlier visit sends its dropped read again at once: that one may have left before the request.
+        await dropReads();
+        throw error;
+      }
+    });
   return {
     load: async () => queryClient.fetchQuery(options),
     check: async () => queryClient.fetchQuery(options),
-    publish: async () => {
-      const share = await publishThreadShare(client, threadID);
-      await queryClient.cancelQueries({ queryKey }, { revert: false });
-      queryClient.setQueryData(queryKey, share);
-      return share;
-    },
-    revoke: async (url) => {
-      // Before the request too: if its answer is lost, the next read must not join one that left before it.
-      await queryClient.cancelQueries({ queryKey }, { revert: false });
-      try {
-        await revokeThreadShare(client, threadID, url);
-      } catch (error) {
-        // A control of an earlier visit sends its dropped read again at once: that one may have left before the request.
-        await queryClient.cancelQueries({ queryKey }, { revert: false });
-        throw error;
-      }
-      // Removing cancels a read still out, which left before the answer.
-      queryClient.removeQueries({ queryKey });
-    },
+    publish: async () =>
+      write(async (signal) => {
+        const share = await publishThreadShare(client, threadID, signal);
+        await dropReads();
+        queryClient.setQueryData(queryKey, share);
+        return share;
+      }),
+    revoke: async (url) =>
+      write(async (signal) => {
+        await revokeThreadShare(client, threadID, url, signal);
+        // Removing cancels a read still out, which left before the answer.
+        queryClient.removeQueries({ queryKey });
+      }),
     copy: async (url) => copyPromised(browserLinkDeps(), url),
     report,
   };
@@ -138,6 +147,11 @@ export const useShareControl = (threadID: ThreadID): ShareControl => {
     window.addEventListener('focus', handleFocus);
     return () => window.removeEventListener('focus', handleFocus);
   }, [driver]);
+  useEffect(
+    // USEEFFECT_JUSTIFICATION: subscribes to the mutation cache (an event source), where a write of an earlier visit ends.
+    () => onShareWritten(queryClient, threadID, () => driver.dispatch({ kind: 'written' })),
+    [driver, queryClient, threadID],
+  );
   return useMemo(() => ({ state, dispatch: driver.dispatch }), [state, driver]);
 };
 
@@ -187,14 +201,11 @@ export const PublishBadge = ({ state }: { readonly state: ShareControlState }) =
   );
 };
 
-const PUBLISH_FAILED = '公開できませんでした。もう一度押してください';
-const REVOKE_FAILED = '公開をやめられませんでした。もう一度押してください';
-
 /** A failed publish, said in the header itself: the menu it was started from has closed. */
 export const PublishFailure = ({ state }: { readonly state: ShareControlState }) =>
   state.kind === 'failed' && state.retry.kind === 'publish' ? (
     <p role="alert" className={styles.error}>
-      {PUBLISH_FAILED}
+      {publishFailureWords(state.reason)}
     </p>
   ) : null;
 
@@ -225,7 +236,7 @@ export const RevokeDialog = ({ state, dispatch, thread }: ShareControl & { reado
           <p className={styles.description}>公開をやめると、この URL は二度と開けなくなります。もう一度公開すると新しい URL になります。</p>
           {state.kind === 'failed' ? (
             <p role="alert" className={styles.dialogError}>
-              {REVOKE_FAILED}
+              {revokeFailureWords(state.reason)}
             </p>
           ) : null}
           <div className={styles.dialogActions}>

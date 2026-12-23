@@ -1,7 +1,7 @@
 import { UnauthorizedError } from '@bot-2ch/domain/errors';
 import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
-import { DEV_PRINCIPAL, decideAccess, normalizeTeamDomain, principalFromClaims } from './access-decision';
+import { DEV_PRINCIPAL, decideAccess, normalizeTeamDomain, principalFromClaims, sessionEndFromClaims } from './access-decision';
 
 const TEAM = 'https://example.cloudflareaccess.com';
 const verifyWith = (token: string) => ({
@@ -59,11 +59,25 @@ describe('principalFromClaims', () => {
     ['email wins when both are present', { email: 'bot@example.com', common_name: 'client-id.access' }, ok('bot@example.com')],
     ['an empty email falls back to the client ID', { email: '', common_name: 'client-id.access' }, ok('client-id.access')],
     ['a non-string email falls back to the client ID', { email: 42, common_name: 'client-id.access' }, ok('client-id.access')],
+    ['an email has one spelling', { email: ' Bot@Example.com ' }, ok('bot@example.com')],
+    ['a client ID keeps its case', { common_name: 'Client-ID.access' }, ok('Client-ID.access')],
+    ['a blank email falls back to the client ID', { email: '  ', common_name: 'client-id.access' }, ok('client-id.access')],
+    ['a blank client ID is not an identity', { common_name: ' ' }, err(new UnauthorizedError())],
     ['sub alone is not an identity', { sub: 'user-id' }, err(new UnauthorizedError())],
     ['an empty client ID is not an identity', { common_name: '' }, err(new UnauthorizedError())],
     ['a non-string client ID is not an identity', { common_name: ['x'] }, err(new UnauthorizedError())],
     ['no claims', {}, err(new UnauthorizedError())],
   ] as const)('%s', (_name, claims, expected) => {
     expect(principalFromClaims(claims)).toEqual(expected);
+  });
+});
+
+describe('sessionEndFromClaims', () => {
+  it.each([
+    { name: 'exp in seconds becomes milliseconds', claims: { exp: 1_900_000_000 }, ms: 1_900_000_000_000 },
+    { name: 'a fractional exp rounds down', claims: { exp: 1_900_000_000.0009 }, ms: 1_900_000_000_000 },
+    { name: 'no exp: already over', claims: {}, ms: 0 },
+  ])('$name', ({ claims, ms }) => {
+    expect(sessionEndFromClaims(claims)).toEqual({ kind: 'at', ms });
   });
 });

@@ -267,6 +267,7 @@ module memoryFlush {
   }
 
   /**
+   * Fatal also stands for a listing left incomplete without the exact title: nothing is opened, the batch is parked.
    * fx(claimed) = resolveThread: list first; use the newest Part when it is open, else create the next one
    * (create_thread is keyed by the Part, so two of our processes open the same one). Or a failure.
    */

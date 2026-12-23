@@ -2,7 +2,7 @@ import { validateSpec, type Spec, type SpecIssue } from '@json-render/core';
 import { err, ok, Result } from 'neverthrow';
 import type { z } from 'zod';
 
-import { ValidationError, type ValidationIssue } from '../errors';
+import { MAX_LISTED_ISSUES, ValidationError, type ValidationIssue } from '../errors';
 import type { UIKind } from './define-ui-kind';
 import { findUIFences, type UIFenceBlock } from './fences';
 import { UI_KIND_BY_TYPE } from './ui-kinds';
@@ -60,14 +60,36 @@ const childIDs = (element: UIElement): readonly string[] => element.children ?? 
 const ELEMENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const { elementsPerSpec, childrenPerElement, layoutDepth } = UI_LIMITS;
 
-// Runs before anything else, so a huge spec costs no more than counting its keys and its children arrays.
-const sizeIssues = (spec: UISpec): readonly ValidationIssue[] => {
-  const keys = Object.keys(spec.elements);
-  if (keys.length > elementsPerSpec) return [issue('elements', `at most ${elementsPerSpec} elements per spec`)];
-  if (!keys.every((key) => ELEMENT_ID.test(key))) return [issue('elements', 'element ids must match [A-Za-z0-9_-]{1,64}')];
-  return Object.entries(spec.elements)
-    .filter(([, element]) => childIDs(element).length > childrenPerElement)
+const recordOf = (value: unknown): object => (typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {});
+const fieldOf = (value: unknown, key: string): unknown => Reflect.get(recordOf(value), key);
+const entriesOf = (value: unknown): readonly (readonly [string, unknown])[] => Object.entries(recordOf(value));
+const lengthOf = (value: unknown): number => (Array.isArray(value) ? value.length : 0);
+
+// Runs before anything else, the shape check too, so a huge spec costs no more than counting its keys and its children arrays.
+const sizeIssues = (json: unknown): readonly ValidationIssue[] => {
+  const elements = entriesOf(fieldOf(json, 'elements'));
+  if (elements.length > elementsPerSpec) return [issue('elements', `at most ${elementsPerSpec} elements per spec`)];
+  if (!elements.every(([key]) => ELEMENT_ID.test(key))) return [issue('elements', 'element ids must match [A-Za-z0-9_-]{1,64}')];
+  return elements
+    .filter(([, element]) => lengthOf(fieldOf(element, 'children')) > childrenPerElement)
     .map(([key]) => issue(`${atElement(key)}.children`, `at most ${childrenPerElement} children per element`));
+};
+
+const checkSize = (json: unknown): Result<unknown, readonly ValidationIssue[]> => {
+  const oversized = sizeIssues(json);
+  return oversized.length > 0 ? err(oversized) : ok(json);
+};
+
+/** The items parsed in order, without those that follow once the issues fill a ValidationError. */
+const parseEach = <I, T>(items: readonly I[], parse: (item: I, index: number) => Result<T, readonly ValidationIssue[]>): Result<T[], readonly ValidationIssue[]> => {
+  let found = 0;
+  const results = items.flatMap((item, index) => {
+    if (found >= MAX_LISTED_ISSUES) return [];
+    const result = parse(item, index);
+    found = found + (result.isErr() ? result.error.length : 0);
+    return [result];
+  });
+  return Result.combineWithAllErrors(results).mapErr((failed) => failed.flat());
 };
 
 const referencedIDs = (spec: UISpec): readonly string[] => Object.values(spec.elements).flatMap(childIDs);
@@ -135,10 +157,8 @@ const depthIssues = (root: string, elements: readonly ParsedElement[]): readonly
 const orIssues = (issues: readonly ValidationIssue[], spec: UISpec): Result<UISpec, readonly ValidationIssue[]> => (issues.length > 0 ? err(issues) : ok(spec));
 
 const checkSpec = (spec: UISpec): Result<UISpec, readonly ValidationIssue[]> => {
-  const oversized = sizeIssues(spec);
-  if (oversized.length > 0) return err(oversized);
-  const elements = Result.combineWithAllErrors(Object.entries(spec.elements).map(([key, element]) => parseElement(key, element)));
-  const issues = [...structureIssues(spec), ...treeIssues(spec), ...(elements.isErr() ? elements.error.flat() : [])];
+  const elements = parseEach(Object.entries(spec.elements), ([key, element]) => parseElement(key, element));
+  const issues = [...structureIssues(spec), ...treeIssues(spec), ...(elements.isErr() ? elements.error : [])];
   return elements.match(
     (parsed) =>
       orIssues([...issues, ...textIssues(parsed)], { root: spec.root, elements: Object.fromEntries(parsed.map(({ key, element }) => [key, element])) }).andThen((tree) =>
@@ -156,6 +176,7 @@ const parseShape = (json: unknown): Result<UISpec, readonly ValidationIssue[]> =
 export const parseUISpec = (source: string): Result<UISpec, readonly ValidationIssue[]> =>
   parseJSON(source)
     .mapErr((jsonIssue): readonly ValidationIssue[] => [jsonIssue])
+    .andThen(checkSize)
     .andThen(parseShape)
     .andThen(checkSpec);
 
@@ -183,12 +204,11 @@ export const checkUIFences = (markdown: string): Result<readonly CheckedUIFence[
   if (blocks.length > UI_LIMITS.fencesPerPost) {
     return err(new ValidationError([issue('body.ui', `at most ${UI_LIMITS.fencesPerPost} ui fences per post`)]));
   }
-  const results = blocks.map((block, index) =>
+  return parseEach(blocks, (block, index) =>
     parseUISpec(block.source)
       .map((spec): CheckedUIFence => ({ block, spec }))
       .mapErr((issues) => prefixIssues(index, issues)),
-  );
-  return Result.combineWithAllErrors(results)
-    .mapErr((failed) => new ValidationError(failed.flat()))
+  )
+    .mapErr((issues) => new ValidationError(issues))
     .andThen(checkDrawnValues);
 };

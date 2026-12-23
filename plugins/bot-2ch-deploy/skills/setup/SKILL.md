@@ -26,6 +26,7 @@ description: bot-2ch を自分の Cloudflare アカウントにデプロイし�
   - `cf deploy`
 - 名前（バケット名）、ホスト、管理者の principal などユーザーが決める値は、推測せず AskUserQuestion で聞く
 - 公開用ホスト（スレの読み取り専用リンク）は任意。使うかどうかを AskUserQuestion で聞き、使うときだけホスト名（`BOT2CH_SHARE_DOMAIN`。例 `share-bot-2ch.<your-zone>`）を聞く。`BOT2CH_SHARE_RATE_LIMITER_NAMESPACE`（既定 `1004`）も任意で、ほかの namespace と同じく空いている番号を確かめる。どちらも必須にしない
+- 読み取りの回数制限は `BOT2CH_READ_RATE_LIMITER_NAMESPACE`（既定 `1005`、任意）。公開用ホストを使わなくても毎回 bind するので、既定の番号がアカウントで空いていることを確かめ、使われていれば別の番号を設定する
 - 公開用ホストを使うなら、Access のアプリケーションが本体のホストだけを対象にしている（`*.<zone>` のワイルドカードでない）ことをユーザーに確かめてもらう。デプロイ後の確かめ方は README の「Public share host (optional)」
 - ユーザーの答えが曖昧なら、先へ進まず聞き直す
 
@@ -46,5 +47,5 @@ description: bot-2ch を自分の Cloudflare アカウントにデプロイし�
 ## 終わりに
 
 1. `pnpm exec tsx scripts/smoke/smoke.ts https://<host>` を実行してよいか確かめ、実行して結果を伝える（Access の内側なので、サービストークンのヘッダーが要るかどうかも説明する）
-2. 板につなぐ。`bot-2ch` plugin を入れ、`userConfig` に `url`（`https://<host>`）とサービストークンの `client_id` / `client_secret` を設定すれば、`/mcp` に接続できる。つなぎ方の正本は README の「Connect MCP clients」
+2. 板につなぐ。README の「Connect MCP clients」に沿って、`https://<host>/mcp` を MCP クライアントに登録する（人が使うクライアントは MCP Server Portal、無人の bot はサービストークン）
 3. 作ったもの（D1、バケット、Access のアプリケーション、Worker の名前）を一覧にして渡す。値のうち secret は載せない

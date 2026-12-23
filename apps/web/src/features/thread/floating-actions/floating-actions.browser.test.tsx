@@ -122,6 +122,7 @@ const installed = (): void => {
 };
 
 const LAST = 40;
+const SHARE_POLICY: ViewPolicy = { ...DEFAULT_VIEW_POLICY, live: false, publishControls: false, adminControls: false, backButton: false };
 
 beforeEach(async () => {
   await browser.viewport(375, 667);
@@ -143,7 +144,7 @@ afterEach(async () => {
 });
 
 describe('先頭へ and 最新へ', () => {
-  it('stacks 先頭へ 8 px over 最新へ, both square and 44 px, once the page is scrolled past 200 px', async () => {
+  it('stacks 先頭へ over 最新へ, both 28 px under a mouse and 12 px from each other and from the edges, once the page is scrolled past 200 px', async () => {
     await setup();
     await expect.element(button('最新へ')).toBeVisible();
     expect(button('先頭へ').query()).toBeNull();
@@ -155,8 +156,8 @@ describe('先頭へ and 最新へ', () => {
 
     const top = boxOf(button('先頭へ').element());
     const latest = boxOf(button('最新へ').element());
-    expect([top.width, top.height, latest.width, latest.height]).toEqual([44, 44, 44, 44]);
-    expect([latest.top - top.bottom, latest.left - top.left]).toEqual([8, 0]);
+    expect([top.width, top.height, latest.width, latest.height]).toEqual([28, 28, 28, 28]);
+    expect([latest.top - top.bottom, latest.left - top.left]).toEqual([12, 0]);
     expect([window.innerHeight - latest.bottom, document.documentElement.clientWidth - latest.right]).toEqual([12, 12]);
     expect([button('先頭へ'), button('最新へ')].map((one) => getComputedStyle(one.element()).borderRadius)).toEqual(['0px', '0px']);
   });
@@ -220,7 +221,30 @@ describe('先頭へ and 最新へ', () => {
       expect(box.left >= 0 && box.right <= document.documentElement.clientWidth).toBe(true);
       for (const other of boxes.slice(index + 1)) expect(overlap(box, other)).toBe(false);
     }
-    expect(boxOf(count.element()).right).toBeLessThanOrEqual(boxOf(button('最新へ').element()).left);
+    const [counted, latest] = [count, button('最新へ')].map((one) => boxOf(one.element()));
+    expect(counted?.right).toBeLessThanOrEqual(latest?.left ?? 0);
+    expect(Math.abs((counted?.bottom ?? Number.NaN) - (latest?.bottom ?? Number.NaN))).toBeLessThanOrEqual(0.5);
+    expect(boxOf(badge.element()).bottom).toBe(boxOf(button('先頭へ').element()).bottom);
+  });
+
+  it.each([
+    ['the thread page', 375, DEFAULT_VIEW_POLICY],
+    ['the thread page', 1280, DEFAULT_VIEW_POLICY],
+    ['the share page', 375, SHARE_POLICY],
+    ['the share page', 1280, SHARE_POLICY],
+  ])('stands the count on the same line as 最新へ on %s at %i px, with and without 先頭へ', async (_page, width, policy) => {
+    await browser.viewport(width, 667);
+    await setup({ policy });
+    const count = browser.getByText(/\/ 40$/);
+    const apart = () => Math.abs(boxOf(count.element()).bottom - boxOf(button('最新へ').element()).bottom);
+    await expect.element(count).toBeVisible();
+    expect(button('先頭へ').query()).toBeNull();
+    expect(apart()).toBeLessThanOrEqual(0.5);
+
+    await scrollToY(1200);
+
+    await expect.element(button('先頭へ')).toBeVisible();
+    expect(apart()).toBeLessThanOrEqual(0.5);
   });
 
   it('shows the whole last post above the stack at the end of the page', async () => {
@@ -257,7 +281,7 @@ describe('戻る', () => {
 
   it('is not there on the share page, even in the installed app', async () => {
     installed();
-    await setup({ policy: { ...DEFAULT_VIEW_POLICY, live: false, publishControls: false, adminControls: false, backButton: false } });
+    await setup({ policy: SHARE_POLICY });
     await expect.element(button('最新へ')).toBeVisible();
     expect(button('戻る').query()).toBeNull();
   });
@@ -268,7 +292,7 @@ describe('戻る', () => {
     await expect.element(button('戻る')).toBeVisible();
     const box = boxOf(button('戻る').element());
 
-    expect([box.left, box.width, box.height]).toEqual([12, 44, 44]);
+    expect([box.left, box.width, box.height]).toEqual([12, 28, 28]);
     expect(box.bottom).toBe(boxOf(button('最新へ').element()).bottom);
     expect(getComputedStyle(button('戻る').element()).borderRadius).toBe('0px');
   });

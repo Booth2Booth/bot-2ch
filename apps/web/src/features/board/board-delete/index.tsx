@@ -13,7 +13,7 @@ type Props = { readonly board: BoardSlug; readonly title: string };
 
 const TRIGGER = (
   <IconButton size="lg" aria-label="Delete board" tooltip="Delete board">
-    <TrashIcon size={14} />
+    <TrashIcon />
   </IconButton>
 );
 
