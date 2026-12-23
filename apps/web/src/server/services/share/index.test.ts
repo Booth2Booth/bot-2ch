@@ -1,9 +1,9 @@
 import { BoardNotFoundError, ShareNotFoundError, ShareUnavailableError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
-import type { EpochMillis } from '@bot-2ch/domain/model';
+import type { EpochMillis, ThreadID } from '@bot-2ch/domain/model';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
-import type { ShareRepository } from '../../repositories/ports';
+import type { ListedShare, ShareRepository } from '../../repositories/ports';
 import { A1, ALICE, fakeBoards, fakeThreads, NOW, OTHER_ID, SLUG, THREAD_ID, threadRecord } from '../write.fixture';
 import { createShareService, shareHostOf } from './index';
 import type { ShareServiceDeps } from './index';
@@ -19,6 +19,7 @@ const setup = (overrides: Partial<ShareServiceDeps> = {}) => {
     insert: vi.fn<ShareRepository['insert']>((share) => okAsync(share.token)),
     revoke: vi.fn<ShareRepository['revoke']>(() => okAsync(undefined)),
     resolve: vi.fn<ShareRepository['resolve']>(() => okAsync(THREAD_ID)),
+    list: vi.fn<ShareRepository['list']>(() => okAsync([])),
     ownsAttachment: vi.fn<ShareRepository['ownsAttachment']>(() => okAsync(true)),
   };
   const randomBytes = vi.fn<(length: number) => Uint8Array>((length) => new Uint8Array(length));
@@ -239,6 +240,60 @@ describe('resolve', () => {
 
   it('resolves without a share host (the request reached the share host)', async () => {
     expect(await setup({ shareHost: undefined }).service.resolve(ZERO_TOKEN)).toEqual(ok(THREAD_ID));
+  });
+});
+
+describe('list', () => {
+  /** `count` different shares, the newest first, as the repository answers them. */
+  const listed = (count: number): readonly ListedShare[] =>
+    Array.from({ length: count }, (_, index) => ({
+      token: String(index).padStart(43, '0') as ShareToken,
+      threadID: `thread-${index}` as ThreadID,
+      board: SLUG,
+      title: `スレ ${index}`,
+      publishedAt: NOW - index,
+    }));
+
+  const shared = (rows: readonly ListedShare[]) => rows.map(({ token, ...row }) => ({ ...row, url: urlOf(token) }));
+
+  it('is each live share with its public URL, and asks for one row more than it shows', async () => {
+    const { service, shares } = setup();
+    shares.list.mockReturnValue(okAsync([{ token: OLD_TOKEN, threadID: THREAD_ID, board: SLUG, title: '雑談スレ', publishedAt: NOW }]));
+
+    expect(await service.list()).toEqual(ok({ shares: [{ threadID: THREAD_ID, board: SLUG, title: '雑談スレ', url: urlOf(OLD_TOKEN), publishedAt: NOW }], truncated: false }));
+    expect(shares.list.mock.calls).toEqual([[201]]);
+  });
+
+  it('is empty when nothing is published', async () => {
+    expect(await setup().service.list()).toEqual(ok({ shares: [], truncated: false }));
+  });
+
+  it('shows all of 200 shares', async () => {
+    const { service, shares } = setup();
+    shares.list.mockReturnValue(okAsync(listed(200)));
+
+    expect(await service.list()).toEqual(ok({ shares: shared(listed(200)), truncated: false }));
+  });
+
+  it('shows the newest 200 of 201 shares and says that there are more', async () => {
+    const { service, shares } = setup();
+    shares.list.mockReturnValue(okAsync(listed(201)));
+
+    expect(await service.list()).toEqual(ok({ shares: shared(listed(200)), truncated: true }));
+  });
+
+  it('is SHARE_UNAVAILABLE without a share host, before reading anything', async () => {
+    const { service, shares } = setup({ shareHost: undefined });
+
+    expect(await service.list()).toEqual(err(new ShareUnavailableError()));
+    expect(shares.list).not.toHaveBeenCalled();
+  });
+
+  it('passes a storage failure on', async () => {
+    const { service, shares } = setup();
+    shares.list.mockReturnValue(errAsync(new StorageUnavailableError()));
+
+    expect(await service.list()).toEqual(err(new StorageUnavailableError()));
   });
 });
 

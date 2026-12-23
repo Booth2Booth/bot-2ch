@@ -9,7 +9,7 @@ import { ApiClientProvider } from '../../api/api-context';
 import { type ApiFetch, createApiClient } from '../../api/client';
 import { threadShareQueryOptions } from '../../api/queries';
 import { LinkNoticeProvider } from '../link-notice';
-import { PublishActions, PublishBadge, useShareControl } from './index';
+import { PublicActions, PublishActions, PublishBadge, usePublishedControl, useShareControl } from './index';
 
 const URL_ = 'https://share.example/s/token';
 const SHARE_PATH = `/api/threads/${THREAD_ID}/share`;
@@ -44,14 +44,20 @@ const Harness = () => {
   );
 };
 
+const revoked = async (): Promise<void> => undefined;
+
+/** A row of the published list. */
+const ListedHarness = () => {
+  const { state, dispatch } = usePublishedControl({ threadID: THREAD_ID, url: URL_, onRevoked: revoked });
+  return <PublicActions state={state} dispatch={dispatch} />;
+};
+
 const newQueryClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-const appOf = (fetch: ApiFetch, queryClient: QueryClient) => (
+const appOf = (fetch: ApiFetch, queryClient: QueryClient, control = <Harness />) => (
   <QueryClientProvider client={queryClient}>
     <ApiClientProvider client={createApiClient(fetch)}>
-      <LinkNoticeProvider>
-        <Harness />
-      </LinkNoticeProvider>
+      <LinkNoticeProvider>{control}</LinkNoticeProvider>
     </ApiClientProvider>
   </QueryClientProvider>
 );
@@ -298,6 +304,18 @@ describe('ShareControl after the route loader read the status', () => {
 
     await screen.findByRole('button', { name: '外部に公開' });
     expect(statusOf(queryClient)).toBeNull();
+  });
+
+  it('tells the thread of a revoke in the published list, so the thread does not open as public', async () => {
+    const fetch = fakeAPI({ get: () => json({ share: { url: URL_ } }) });
+    const queryClient = await loaded(fetch);
+    render(appOf(fetch, queryClient, <ListedHarness />));
+
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+
+    await waitFor(() => expect(statusOf(queryClient)).toBeNull());
   });
 
   it('drops a status read that was still out when the publish answered: its answer is older', async () => {

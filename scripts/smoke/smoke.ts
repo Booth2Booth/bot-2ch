@@ -360,12 +360,27 @@ const pngSize = (png: Buffer): string => (png.subarray(1, 4).toString('latin1') 
 const shareRequest = (threadID: string, method: 'POST' | 'DELETE'): Promise<Response> =>
   fetch(`${BASE}/api/threads/${threadID}/share`, { method, headers: { ...ACCESS_HEADERS, origin: new URL(BASE).origin, 'content-type': 'application/json', 'x-bot2ch-csrf': '1' }, body: '{}' });
 
+/** The published threads page: on the board only, never on the share host. */
+const checkSharedList = async (shareBase: string, threadID: string): Promise<void> => {
+  const listed = await get('/shared');
+  check(listed.status === 200 && (await listed.text()).includes(threadID), 'GET /shared lists the published thread');
+  check(listed.headers.get('cache-control') === 'private, no-store', 'GET /shared is never kept by a cache');
+  check((await fetch(new URL('/shared', shareBase))).status === 404 && (await fetch(new URL('/api/shares', shareBase))).status === 404, 'the share host does not serve the list');
+};
+
+const checkSharedListDrops = async (threadID: string): Promise<void> => {
+  const listed = await get('/shared');
+  const html = await listed.text();
+  check(listed.status === 200 && html.includes('公開中のスレはありません') && !html.includes(threadID), 'GET /shared drops the revoked thread');
+};
+
 /** Publish, read the page's link preview and its image (fonts from ASSETS, the real WASM), then revoke. */
 const checkShare = async (shareBase: string, threadID: string): Promise<void> => {
   const published = await shareRequest(threadID, 'POST');
   const url = ((await published.json()) as { share?: { url?: string } }).share?.url;
   check(published.ok && url !== undefined, 'POST /api/threads/:id/share publishes the thread');
   const page = new URL(new URL(url ?? '').pathname, shareBase).href;
+  await checkSharedList(shareBase, threadID);
   const html = await (await fetch(page)).text();
   check(html.includes(`<meta property="og:image" content="${page}/og.png"/>`), 'the shared page names its og:image by an absolute URL');
   const image = await fetch(`${page}/og.png`);
@@ -373,6 +388,7 @@ const checkShare = async (shareBase: string, threadID: string): Promise<void> =>
   check(image.status === 200 && image.headers.get('content-type') === 'image/png' && pngSize(png) === '1200x630', `GET /s/<token>/og.png draws a 1200x630 PNG (got ${image.status}, ${pngSize(png)})`);
   check((await shareRequest(threadID, 'DELETE')).ok, 'DELETE /api/threads/:id/share revokes the link');
   check((await fetch(page)).status === 404, 'the shared page is a 404 once revoked');
+  await checkSharedListDrops(threadID);
   check((await fetch(`${page}/og.png`)).status === 404, 'its og:image is a 404 once revoked');
 };
 

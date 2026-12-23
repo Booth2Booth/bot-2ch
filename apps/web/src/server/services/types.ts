@@ -345,6 +345,12 @@ export interface PushService {
 /** The public URL of a live share: `https://<SHARE_HOST>/s/<token>`. */
 export type ShareLink = { readonly url: string };
 
+/** A published thread as the list shows it; who published it is never returned (it is an email address). */
+export type PublishedThread = { readonly threadID: ThreadID; readonly board: BoardSlug; readonly title: string; readonly url: string; readonly publishedAt: EpochMillis };
+
+/** The newest publications first; `truncated` when there are more than the list shows. */
+export type PublishedThreads = { readonly shares: readonly PublishedThread[]; readonly truncated: boolean };
+
 export type ShareStatusError = ShareUnavailableError | ThreadNotFoundError | StorageUnavailableError;
 
 export interface ShareService {
@@ -356,6 +362,8 @@ export interface ShareService {
   revoke(threadID: ThreadID): ResultAsync<void, StorageUnavailableError>;
   /** The thread behind a share-host token; every miss (malformed, unknown, revoked, deleted thread or board) is the same 404. */
   resolve(token: string): ResultAsync<ThreadID, ShareNotFoundError | StorageUnavailableError>;
+  /** Every thread whose public link opens, whoever published it; SHARE_UNAVAILABLE (before any read) without a share host. */
+  list(): ResultAsync<PublishedThreads, ShareUnavailableError | StorageUnavailableError>;
   /** The attachment belongs to a live post of the thread; otherwise the share host's 404. */
   requireAttachment(threadID: ThreadID, attachmentID: AttachmentID): ResultAsync<void, ShareNotFoundError | StorageUnavailableError>;
   urlOf(token: ShareToken): Result<string, ShareUnavailableError>;
