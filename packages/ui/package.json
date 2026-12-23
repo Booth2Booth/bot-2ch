@@ -22,7 +22,7 @@
   "peerDependencies": {
     "@pandacss/dev": "^1.7.2",
     "react": "^19.2.1",
-    "react-aria-components": "^1.14.0",
+    "react-aria-components": "^1.23.0",
     "react-dom": "^19.2.1"
   },
   "devDependencies": {
@@ -40,7 +40,7 @@
     "jsdom": "27.4.0",
     "playwright": "^1.65.2",
     "react": "^19.2.3",
-    "react-aria-components": "^1.14.0",
+    "react-aria-components": "^1.23.0",
     "react-dom": "^19.2.3",
     "tsdown": "^0.23.4",
     "typescript": "5.9.3",
