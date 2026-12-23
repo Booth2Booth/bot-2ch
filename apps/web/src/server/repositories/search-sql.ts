@@ -227,7 +227,7 @@ export const POSTS_FIRST = 'CROSS JOIN threads t ON t.id = p.thread_id CROSS JOI
 const scannedPosts = (filter: SearchFilter): string => (filter.threadID === undefined && (filter.from !== undefined || filter.to !== undefined) ? 'posts p INDEXED BY posts_created_idx' : 'posts p');
 
 export const substringSource = (match: SubstringMatch, filter: SearchFilter): Source => ({
-  select: `FROM ${scannedPosts(filter)} ${match.newest === undefined ? JOINS : POSTS_FIRST}`,
+  select: `FROM ${scannedPosts(filter)} ${POSTS_FIRST}`,
   text: 'p.excerpt',
   needle: match.needle,
   where: [

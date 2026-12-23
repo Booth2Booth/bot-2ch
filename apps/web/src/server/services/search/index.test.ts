@@ -265,6 +265,14 @@ describe('search.search', () => {
     expect(search.substring.mock.lastCall?.[0]).toMatchObject({ since: MONTH_AGO + 500, newest: SHORT_QUERY_SCAN_LIMIT });
   });
 
+  it.each([{ to: NOW }, { threadID: 'T' as ThreadID }])('goes on from the start in the cursor for a short query with %j, whose posts are bounded without it', async (filter) => {
+    const { service, search } = setup();
+
+    await service.search({ query: '猫', sort: 'new', ...filter, cursor: encodeSearchCursor('new', { score: 0, seq: 5, ceiling: 0, start: 7 }) });
+    expect([search.recentStart.mock.calls, search.scanStart.mock.calls]).toEqual([[], []]);
+    expect(search.substring.mock.lastCall?.[0]).toEqual({ pattern: '%猫%', needle: '猫', since: 7 });
+  });
+
   it('reads one thread whole for a short query without dates, up to 30 days back', async () => {
     const { service, search } = setup();
 
