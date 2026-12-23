@@ -7,8 +7,8 @@ import { errorBody } from '../http-error';
 import { isSameOrigin } from '../services/realtime/origin';
 import type { HonoEnv } from '../services/types';
 
-// The UI's only write (an admin deleting a board) rides on the Access cookie, so it must prove it came from our
-// page: the browser's own Origin, a header a cross-site form cannot set, and a JSON body (a preflighted request).
+// The UI's writes (an admin's deletions, the public link) ride on the Access cookie, so each must prove it came from
+// our page: the browser's own Origin, a header a cross-site form cannot set, and a JSON body (a preflighted request).
 
 const JSON_TYPE = /^application\/json\s*(?:;|$)/i;
 

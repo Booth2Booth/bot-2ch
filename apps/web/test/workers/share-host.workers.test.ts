@@ -61,6 +61,15 @@ describe('the share host on local D1', () => {
     expect([res.status, res.headers.get('x-robots-tag'), body.thread.id, body.posts.map((post) => post.no)]).toEqual([200, 'noindex, nofollow', threadID, [1, 2]]);
     expect((await get(`https://bbs.example.test/api/threads/${threadID}/posts`)).status).toBe(401);
 
+    // The deletions of the main host do not exist here, and there they need a signed-in admin.
+    const deletion = { method: 'DELETE', headers: { origin: `https://${SHARE_HOST}`, 'x-bot2ch-csrf': '1', 'content-type': 'application/json' }, body: '{"reason":"x"}' };
+    const erase = async (target: string) => (await fetch(new Request(target, deletion), shareEnv, ctx)).status;
+    expect(await erase(`https://${SHARE_HOST}/api/threads/${threadID}`)).toBe(404);
+    expect(await erase(`https://${SHARE_HOST}/api/threads/${threadID}/posts/1`)).toBe(404);
+    expect(await erase(`${url}/api/posts/1`)).toBe(404);
+    expect(await erase(`https://bbs.example.test/api/threads/${threadID}`)).toBe(401);
+    expect((await s.thread.get(threadID)).isOk()).toBe(true);
+
     await s.share.revoke(threadID);
     const revoked = await get(`${url}/api/posts`);
     const unknown = await get(`https://${SHARE_HOST}/s/${'A'.repeat(43)}/api/posts`);
