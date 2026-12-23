@@ -12,6 +12,7 @@ import { ThreadProvider } from '../thread-context';
 
 export const OTHER_THREAD = '01JFZ8Y3X5K7M9N0P1Q2R3S4TB' as ThreadID;
 export const LONG_TITLE = 'とても長いスレッドの題名'.repeat(16);
+export const MIXED_TITLE = 'Cloudflare D1 の keyset paging と複合 index の設計メモ（検索・最新のレス・スレの一覧の測定結果つき）';
 
 export const here = (n: number): PostRef => ({ threadID: THREAD_ID, no: n as PostNo, board: 'news' as BoardSlug, title: '雑談スレ' });
 export const elsewhere = (n: number, title = 'D1 のメモ'): PostRef => ({ threadID: OTHER_THREAD, no: n as PostNo, board: 'tech' as BoardSlug, title });
@@ -40,3 +41,31 @@ export const PostWith = ({ links }: { readonly links: QuestionLinks }) => (
     </QueryClientProvider>
   </TestRouter>
 );
+
+/** Between the drawn header, the marks and the body of the one post on the page, in px. */
+export const spacesOf = (): { readonly above: number; readonly below: number } => {
+  const [headerRow, note, body] = [...(document.querySelector('article')?.children ?? [])].map((child) => child.getBoundingClientRect());
+  if (headerRow === undefined || note === undefined || body === undefined) throw new Error('no marks');
+  const date = document.querySelector('article time')?.getBoundingClientRect() ?? headerRow;
+  return { above: note.top - date.bottom, below: body.top - note.bottom };
+};
+
+/** Between a link and the 「への回答」 after it, in px. */
+export const tailGap = (): number => {
+  const tail = [...document.querySelectorAll('article p span')].find((span) => span.textContent === 'への回答' && span.children.length === 0);
+  return (tail?.getBoundingClientRect().left ?? Number.NaN) - (tail?.previousElementSibling?.getBoundingClientRect().right ?? Number.NaN);
+};
+
+/** Between the `…` of each cut title and the `」` after it, in px. */
+export const bracketGaps = (): readonly number[] =>
+  [...document.querySelectorAll('article a [aria-hidden="true"]')]
+    .filter((dots) => dots.checkVisibility())
+    .map((dots) => (dots.closest('a')?.lastElementChild?.getBoundingClientRect().left ?? Number.NaN) - dots.getBoundingClientRect().right);
+
+export const MARKS: readonly (readonly [string, QuestionLinks])[] = [
+  ['an open question', { question: { kind: 'open' } }],
+  ['an answered one', { question: { kind: 'answered', answeredBy: [here(4)] } }],
+  ['one answered in two rows', { question: { kind: 'answered', answeredBy: [here(4), elsewhere(6, MIXED_TITLE)] } }],
+  ['an answer', { answers: [here(3)] }],
+  ['an answer to another thread', { answers: [elsewhere(12, MIXED_TITLE)] }],
+];

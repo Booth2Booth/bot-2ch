@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import '../../../styles.css';
-import { LONG_TITLE, PostWith, elsewhere, here } from './question-note.fixture';
+import { LONG_TITLE, MARKS, MIXED_TITLE, PostWith, bracketGaps, elsewhere, here, spacesOf, tailGap } from './question-note.fixture';
 
 const rectOf = (element: Element): DOMRect => element.getBoundingClientRect();
 
@@ -35,6 +35,27 @@ describe('QuestionNote', () => {
 
     await expect.element(label).toBeVisible();
     expect(rectOf(label.element()).top).toBeLessThan(rectOf(page.getByText('」>>3', { exact: true }).element()).bottom);
+  });
+
+  it.each(MARKS)('keeps %s as far from the date and the body as any other mark', async (_name, links) => {
+    const open = await render(<PostWith links={{ question: { kind: 'open' } }} />);
+    await expect.element(page.getByRole('article')).toBeVisible();
+    const expected = spacesOf();
+    await open.unmount();
+    await render(<PostWith links={links} />);
+    await expect.element(page.getByRole('article')).toBeVisible();
+
+    expect(spacesOf()).toEqual(expected);
+  });
+
+  it.each([320, 375, 1280])('closes the bracket right after the ellipsis at %i px, on titles that were cut to fit', async (width) => {
+    await page.viewport(width, 800);
+    await render(<PostWith links={{ question: { kind: 'answered', answeredBy: [here(25), elsewhere(1000, LONG_TITLE)] }, answers: [elsewhere(1000, MIXED_TITLE)] }} />);
+    await expect.element(page.getByText('回答済み', { exact: true })).toBeVisible();
+
+    expect(bracketGaps()).toHaveLength(2);
+    expect(bracketGaps().filter((gap) => Math.abs(gap) > 0.5)).toEqual([]);
+    expect(tailGap()).toBeCloseTo(8, 0);
   });
 
   it('opens the preview of an answer in this thread', async () => {
