@@ -1,9 +1,10 @@
-import { BoardNotFoundError, ShareNotFoundError, ShareUnavailableError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
+import { BoardNotFoundError, PrincipalBannedError, RateLimitedError, ShareNotFoundError, ShareUnavailableError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import type { EpochMillis } from '@bot-2ch/domain/model';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { ShareRepository } from '../../repositories/ports';
+import type { WriteGuard } from '../moderation/write-guard';
 import { A1, ALICE, fakeBoards, fakeThreads, NOW, OTHER_ID, SLUG, THREAD_ID, threadRecord } from '../write.fixture';
 import { createShareService, shareHostOf } from './index';
 import type { ShareServiceDeps } from './index';
@@ -23,10 +24,11 @@ const setup = (overrides: Partial<ShareServiceDeps> = {}) => {
   };
   const randomBytes = vi.fn<(length: number) => Uint8Array>((length) => new Uint8Array(length));
   const threads = fakeThreads();
+  const guard = vi.fn<WriteGuard>(() => okAsync(undefined));
   const boards = fakeBoards();
   boards.require.mockImplementation((slug) => okAsync({ slug, title: 'ニュース', description: '', createdAt: 1, lastPostedAt: 1 }));
-  const deps: ShareServiceDeps = { shareHost: HOST, shares, threads, boards, now: () => NOW as EpochMillis, randomBytes, ...overrides };
-  return { shares, threads, boards, randomBytes, service: createShareService(deps) };
+  const deps: ShareServiceDeps = { shareHost: HOST, shares, threads, boards, guard, now: () => NOW as EpochMillis, randomBytes, ...overrides };
+  return { shares, threads, boards, guard, randomBytes, service: createShareService(deps) };
 };
 
 const deletedThread = () => okAsync(threadRecord({ state: { kind: 'deleted', deletedAt: NOW } }));
@@ -202,16 +204,41 @@ describe('revoke', () => {
   it('revokes the live share at now', async () => {
     const { service, shares } = setup();
 
-    expect(await service.revoke(THREAD_ID)).toEqual(ok(undefined));
+    expect(await service.revoke(THREAD_ID, ALICE)).toEqual(ok(undefined));
     expect(shares.revoke).toHaveBeenCalledWith(THREAD_ID, NOW);
   });
 
   it('works without a share host and without reading the thread', async () => {
     const { service, shares, threads } = setup({ shareHost: undefined });
 
-    expect(await service.revoke(THREAD_ID)).toEqual(ok(undefined));
+    expect(await service.revoke(THREAD_ID, ALICE)).toEqual(ok(undefined));
     expect(shares.revoke).toHaveBeenCalledWith(THREAD_ID, NOW);
     expect(threads.require).not.toHaveBeenCalled();
+  });
+});
+
+describe('the write guard', () => {
+  it.each([new PrincipalBannedError(ALICE), new RateLimitedError(60_000), new StorageUnavailableError()])('stops publish and revoke before anything is read or written: $code', async (refusal) => {
+    const { service, shares, threads } = setup({ guard: () => errAsync(refusal) });
+
+    expect(await service.publish(THREAD_ID, ALICE)).toEqual(err(refusal));
+    expect(await service.revoke(THREAD_ID, ALICE)).toEqual(err(refusal));
+    expect(threads.require).not.toHaveBeenCalled();
+    expect(shares.liveOf).not.toHaveBeenCalled();
+    expect(shares.insert).not.toHaveBeenCalled();
+    expect(shares.revoke).not.toHaveBeenCalled();
+  });
+
+  it('is asked about the caller, once per write and never for a read', async () => {
+    const { service, guard } = setup();
+
+    await service.status(THREAD_ID);
+    await service.resolve(ZERO_TOKEN);
+    expect(guard).not.toHaveBeenCalled();
+
+    await service.publish(THREAD_ID, ALICE);
+    await service.revoke(THREAD_ID, ALICE);
+    expect(guard.mock.calls).toEqual([[ALICE], [ALICE]]);
   });
 });
 

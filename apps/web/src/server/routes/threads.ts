@@ -80,8 +80,9 @@ export const threadRoutes = new Hono<HonoEnv>()
   })
   .delete('/:id/share', requireSameOriginJSON, validate('param', idParam), async (c) => {
     c.header('Cache-Control', 'private, no-store');
-    if (c.var.principal == null) return c.json({ error: 'UNAUTHORIZED' } as const, 401);
-    return c.var.services.share.revoke(c.req.valid('param').id).match(
+    const { principal } = c.var;
+    if (principal == null) return c.json({ error: 'UNAUTHORIZED' } as const, 401);
+    return c.var.services.share.revoke(c.req.valid('param').id, principal).match(
       () => c.json({ share: null }, 200),
       (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
     );

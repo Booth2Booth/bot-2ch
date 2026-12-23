@@ -287,7 +287,7 @@ describe('/api/threads/:id/share (the public link, from the page)', () => {
       expect(res.status).toBe(200);
       expect(res.headers.get('cache-control')).toBe('private, no-store');
       expect(await res.json()).toEqual({ share: null });
-      expect(revoke).toHaveBeenCalledWith(THREAD_ID);
+      expect(revoke).toHaveBeenCalledWith(THREAD_ID, 'dev@localhost');
     });
 
     it.each(csrfRefusals)('refuses a request with %s before the service', async (_name, requestHeaders) => {

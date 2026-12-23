@@ -16,6 +16,7 @@ import { resetDB } from './seed';
 // The share host end to end: publish with the real services on local D1, read through the host dispatcher, revoke.
 
 const ALICE = 'alice@example.com' as Principal;
+const ADMIN = 'admin@example.com' as Principal;
 const SLUG = 'news' as BoardSlug;
 const SHARE_HOST = 'share.example.test';
 
@@ -27,7 +28,7 @@ const shareEnv = {
   ENVIRONMENT: 'production',
   SHARE_HOST,
   TRIP_PEPPER: 'test-pepper',
-  ADMIN_PRINCIPALS: '',
+  ADMIN_PRINCIPALS: 'admin@example.com',
   MAX_BODY_BYTES: '',
   MAX_IMAGE_BYTES: '',
   MAX_ATTACHMENT_BYTES: '',
@@ -64,11 +65,26 @@ describe('the share host on local D1', () => {
     expect([res.status, res.headers.get('x-robots-tag'), body.thread.id, body.posts.map((post) => post.no)]).toEqual([200, 'noindex, nofollow', threadID, [1, 2]]);
     expect((await get(`https://bbs.example.test/api/threads/${threadID}/posts`)).status).toBe(401);
 
-    await s.share.revoke(threadID);
+    await s.share.revoke(threadID, ALICE);
     const revoked = await get(`${url}/api/posts`);
     const unknown = await get(`https://${SHARE_HOST}/s/${'A'.repeat(43)}/api/posts`);
 
     expect([revoked.status, await revoked.text()]).toEqual([404, await unknown.text()]);
+  });
+
+  it('refuses a banned principal’s publish and revoke', async () => {
+    const s = makeServices(shareEnv, ctx);
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const { thread } = (await s.thread.create(ALICE, { board: SLUG, title: 'スレ', author: '名無し', body: '本文', attachmentIDs: [] }))._unsafeUnwrap().value;
+    const banned = 'mallory@example.com' as Principal;
+    await s.moderation.banPrincipal(ADMIN, { principal: banned, reason: 'spam' });
+
+    expect((await s.share.publish(thread.id, banned))._unsafeUnwrapErr().code).toBe('PRINCIPAL_BANNED');
+    expect((await s.share.status(thread.id))._unsafeUnwrap()).toBeNull();
+
+    const { url } = (await s.share.publish(thread.id, ALICE))._unsafeUnwrap();
+    expect((await s.share.revoke(thread.id, banned))._unsafeUnwrapErr().code).toBe('PRINCIPAL_BANNED');
+    expect((await get(`${url}/api/posts`)).status).toBe(200);
   });
 
   it('draws the published thread’s link preview, and answers 404 once revoked although the image is cached', async () => {
@@ -86,7 +102,7 @@ describe('the share host on local D1', () => {
     const key = await cacheKeyOf({ title: thread.title, board: SLUG, postCount: 1 });
     expect((await createOGImageCache(async () => caches.open('og-image')).get(key))._unsafeUnwrap()).toEqual(png);
 
-    await s.share.revoke(thread.id);
+    await s.share.revoke(thread.id, ALICE);
     expect((await get(image)).status).toBe(404);
   });
 });

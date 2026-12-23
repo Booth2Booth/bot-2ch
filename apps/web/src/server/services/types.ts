@@ -338,13 +338,16 @@ export type ShareLink = { readonly url: string };
 
 export type ShareStatusError = ShareUnavailableError | ThreadNotFoundError | StorageUnavailableError;
 
+/** The write guard's refusals: a banned caller, or one over its write limit. */
+export type ShareWriteRefusal = PrincipalBannedError | RateLimitedError;
+
 export interface ShareService {
   /** The thread's live share, or null; SHARE_UNAVAILABLE (before any read) when no share host is configured. */
   status(threadID: ThreadID): ResultAsync<ShareLink | null, ShareStatusError>;
   /** The live share if there is one, else a new one with a fresh random token. The thread must be live. */
-  publish(threadID: ThreadID, principal: Principal): ResultAsync<ShareLink, ShareStatusError>;
+  publish(threadID: ThreadID, principal: Principal): ResultAsync<ShareLink, ShareStatusError | ShareWriteRefusal>;
   /** Ends the live share for good. Idempotent, and works without a share host or a live thread. */
-  revoke(threadID: ThreadID): ResultAsync<void, StorageUnavailableError>;
+  revoke(threadID: ThreadID, principal: Principal): ResultAsync<void, ShareWriteRefusal | StorageUnavailableError>;
   /** The thread behind a share-host token; every miss (malformed, unknown, revoked, deleted thread or board) is the same 404. */
   resolve(token: string): ResultAsync<ThreadID, ShareNotFoundError | StorageUnavailableError>;
   /** The attachment belongs to a live post of the thread; otherwise the share host's 404. */

@@ -5,6 +5,7 @@ import type { ShareToken } from '@bot-2ch/domain/share-token';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import type { Result, ResultAsync } from 'neverthrow';
 import type { BoardRepository, ShareRepository, ThreadRepository } from '../../repositories/ports';
+import type { WriteGuard } from '../moderation/write-guard';
 import type { ShareLink, ShareService } from '../types';
 
 // Public read-only links of threads (specs/thread-share.qnt): one live share per thread, a fresh token per publish.
@@ -16,6 +17,8 @@ export type ShareServiceDeps = {
   readonly threads: Pick<ThreadRepository, 'require'>;
   /** `require` answers live boards only, the same condition `shares.resolve` joins on. */
   readonly boards: Pick<BoardRepository, 'require'>;
+  /** Publishing and revoking are writes: a banned principal may do neither. */
+  readonly guard: WriteGuard;
   readonly now: () => EpochMillis;
   readonly randomBytes: (length: number) => Uint8Array;
 };
@@ -59,12 +62,14 @@ export const createShareService = (deps: ShareServiceDeps): ShareService => ({
     ),
   publish: (threadID, principal) =>
     requireHost(deps.shareHost).asyncAndThen((host) =>
-      requireLive(deps, threadID)
+      deps
+        .guard(principal)
+        .andThen(() => requireLive(deps, threadID))
         .andThen(() => deps.shares.liveOf(threadID))
         .andThen((live) => (live === null ? insertShare(deps, threadID, principal) : okAsync(live)))
         .map((token) => linkOf(host, token)),
     ),
-  revoke: (threadID) => deps.shares.revoke(threadID, deps.now()),
+  revoke: (threadID, principal) => deps.guard(principal).andThen(() => deps.shares.revoke(threadID, deps.now())),
   resolve: (token) => {
     const parsed = shareTokenSchema.safeParse(token);
     if (!parsed.success) return errAsync(new ShareNotFoundError());
