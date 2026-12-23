@@ -80,3 +80,5 @@ variable set, as `MEDIA` does: dev and smoke never touch a remote index.
 5. Services: `embedding/` (one post, the sweep), `search/semantic.ts`; wiring in writes, cron, `deployment.ts`, config.
 6. MCP and REST answer, tool description, `docs:tools`, design spec §6 / §11, README, deploy skills.
 7. `scripts/semantic-eval.ts`: paraphrase queries against the real model; the unit tests use a fake embedder.
+   Run on 2026-12-24 against the real model: vectors of 1024 numbers, and 2 of 3 queries put the wanted post first. 「映像が壊れていく表現」
+   put it third of eight (0.430, behind 0.503 and 0.449), so a hit can sit below unrelated posts: agents must read the excerpts, as the tool says.

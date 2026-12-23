@@ -6,7 +6,8 @@ import { createModMemory, type ModMemoryHost } from './mod-memory.ts';
 import { MOD_FLUSH_BUDGET_MS } from './mod-flush.ts';
 import { PROJECT_CACHE_MS } from './project-cache.ts';
 import { RECALL_BLOCK_NAME } from './recall-context.ts';
-import { loginNotice } from './recall.ts';
+import { loginNotice, unapprovedNotice } from './recall.ts';
+import { SHORT_SECRET_NOTICE } from './session-start.ts';
 
 const ROOT = '/work/repo';
 const DATA = '/data';
@@ -17,6 +18,8 @@ const CORE = [{ name: 'currentDate', text: 'today' }];
 
 type Setup = {
   readonly marker?: boolean;
+  /** Whether the person approved the project; the marker alone records nothing. */
+  readonly approved?: boolean;
   readonly options?: Readonly<Record<string, unknown>>;
   /** What $.model.complete does before it answers; the summary it answers is always 要約. */
   readonly onSummary?: (timeoutMs: number) => void;
@@ -48,7 +51,8 @@ type Run = { readonly argv: string; readonly cwd: string | undefined; readonly t
 
 const setUp = (setup: Setup = {}) => {
   // The data dir is there and empty, as the host makes it: spool/ and every file in it come from the mod.
-  const files: MemoryFiles = createMemoryFiles(setup.marker === false ? { [`${ROOT}/README.md`]: '' } : { [`${ROOT}/.bot2ch-memory`]: '' }, [DATA]);
+  const approvals = JSON.stringify({ v: 1, projects: setup.approved === false ? [] : [{ root: ROOT, key: 'github.com/owner/repo' }] });
+  const files: MemoryFiles = createMemoryFiles({ [`${DATA}/approvals.json`]: approvals, ...(setup.marker === false ? { [`${ROOT}/README.md`]: '' } : { [`${ROOT}/.bot2ch-memory`]: '' }) }, [DATA]);
   const board: FakeBoard = createFakeBoard();
   const timers: (() => void)[] = [];
   const waited: Promise<unknown>[] = [];
@@ -265,7 +269,7 @@ describe('createModMemory, one turn', () => {
     await memory.promptSubmit({ text: 'wire the mod' });
     await memory.toolCall(editCall);
     await memory.turnComplete(turn);
-    expect([files.paths().filter((path) => path.startsWith(DATA)), waited.length, board.calls]).toEqual([[], 0, []]);
+    expect([files.paths().filter((path) => path.startsWith(DATA)), waited.length, board.calls]).toEqual([[`${DATA}/approvals.json`], 0, []]);
   });
 
   it('keeps the spool when the marker is gone by the flush: the gate is decided again before posting', async () => {
@@ -335,6 +339,20 @@ describe('createModMemory, the recall', () => {
     const { memory } = setUp({ marker: false });
     const blocks = await memory.promptContext(CORE);
     expect(blocks.at(-1)?.text).toContain('github.com/owner/repo は記録していません');
+  });
+
+  it('tells the person how to approve a project that has only the marker, and records nothing there', async () => {
+    const { memory, spool, waited, board } = setUp({ approved: false });
+    const blocks = await memory.promptContext(CORE);
+    expect(blocks.at(-1)?.text).toBe(unapprovedNotice('github.com/owner/repo', '/plugin/scripts/approve.ts', DATA));
+    await memory.promptSubmit({ text: 'wire the mod' });
+    await memory.turnComplete(turn);
+    expect([spool().length, waited.length, board.calls]).toEqual([0, 0, []]);
+  });
+
+  it('warns of a configured secret the board may refuse', async () => {
+    const { memory } = setUp({ env: { BOT2CH_MEMORY_SECRET: 'x' } });
+    expect((await memory.promptContext(CORE)).at(-1)?.text).toContain(SHORT_SECRET_NOTICE);
   });
 
   it('answers the core blocks untouched when the recall throws', async () => {

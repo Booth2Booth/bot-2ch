@@ -1,7 +1,8 @@
 import type { Past } from './flush-machine.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
 import { err, ok, type Result } from './result.ts';
-import { isRecord, sha16 } from './values.ts';
+import type { CanPage } from './recall.ts';
+import { fieldOf, isRecord, sha16 } from './values.ts';
 
 export type ThreadRef = { readonly threadID: string; readonly part: number };
 
@@ -11,9 +12,14 @@ export type ThreadCache = {
   readonly delete: (key: string) => Promise<void>;
 };
 
+/** The board lists more threads than the lookup reads, and none so far has the exact title. */
+export type LookupError = ToolError | { readonly kind: 'listingIncomplete'; readonly message: string };
+
 type Listed = { readonly id: string; readonly title: string; readonly state: string };
 
 const LIST_LIMIT = 50;
+// The query matches any title that contains the key's, so the exact one can be pages down. The board allows 30 listings a minute.
+const LIST_PAGES = 6;
 
 const baseTitle = (key: string): string => `memory: ${key}`;
 
@@ -66,12 +72,33 @@ const firstPostBody = (key: string): string => `このスレは ${key} の作業
 const BOARD_TITLE = 'Agent memory';
 const BOARD_DESCRIPTION = 'AI エージェントの作業記録。プロジェクトごとに 1 スレッドで、bot-2ch-memory が書き込みます。';
 
-const listParts = async (client: MCPClient, board: string, key: string): Promise<Result<readonly Part[], ToolError>> => {
-  const listed = await client.call('list_threads', { board, query: baseTitle(key), sort: 'new', direction: 'desc', limit: LIST_LIMIT });
+type Page = { readonly parts: readonly Part[]; readonly next: string | null };
+
+const listPage = async (client: MCPClient, board: string, key: string, cursor: string | null): Promise<Result<Page, ToolError>> => {
+  const listed = await client.call('list_threads', { board, query: baseTitle(key), sort: 'new', direction: 'desc', limit: LIST_LIMIT, ...(cursor === null ? {} : { cursor }) });
   if (!listed.ok) return listed;
   const threads = toListedThreads(listed.value);
-  return threads === null ? err(protocol('list_threads: no threads array')) : ok(toParts(key, threads));
+  const next = fieldOf(listed.value, 'next_cursor');
+  return threads === null ? err(protocol('list_threads: no threads array')) : ok({ parts: toParts(key, threads), next: typeof next === 'string' ? next : null });
 };
+
+type Progress = { readonly parts: readonly Part[]; readonly pages: number; readonly cursor: string | null };
+
+// Newest first: a part already found is newer than any on the pages left, so only a lookup without one is incomplete.
+const listFrom = async (client: MCPClient, board: string, key: string, canPage: CanPage, { parts, pages, cursor }: Progress): Promise<Result<readonly Part[], LookupError>> => {
+  const page = await listPage(client, board, key, cursor);
+  if (!page.ok) return page;
+  const found = [...parts, ...page.value.parts];
+  if (page.value.next === null) return ok(found);
+  if (pages < LIST_PAGES && canPage()) return listFrom(client, board, key, canPage, { parts: found, pages: pages + 1, cursor: page.value.next });
+  return found.length > 0 ? ok(found) : err({ kind: 'listingIncomplete', message: `thread lookup: no exact title in ${pages} pages of list_threads, and more are left` });
+};
+
+const listParts = async (client: MCPClient, board: string, key: string, canPage: CanPage): Promise<Result<readonly Part[], LookupError>> =>
+  listFrom(client, board, key, canPage, { parts: [], pages: 1, cursor: null });
+
+// A flush has the time: every call has a deadline of its own, or the run's.
+const always: CanPage = () => true;
 
 const createThread = async (client: MCPClient, board: string, author: string, key: string, part: number, deleted: string | null): Promise<Result<ThreadRef, ToolError>> => {
   const created = await client.call('create_thread', {
@@ -92,9 +119,9 @@ const createBoard = async (client: MCPClient, board: string): Promise<Result<nul
   return created.ok || exists ? ok(null) : created;
 };
 
-const isBoardMissing = (error: ToolError): boolean => error.kind === 'tool' && error.code === 'BOARD_NOT_FOUND';
+const isBoardMissing = (error: LookupError): boolean => error.kind === 'tool' && error.code === 'BOARD_NOT_FOUND';
 
-const withBoard = async <T>(client: MCPClient, board: string, run: () => Promise<Result<T, ToolError>>): Promise<Result<T, ToolError>> => {
+const withBoard = async <T>(client: MCPClient, board: string, run: () => Promise<Result<T, LookupError>>): Promise<Result<T, LookupError>> => {
   const first = await run();
   if (first.ok || !isBoardMissing(first.error)) return first;
   const created = await createBoard(client, board);
@@ -102,8 +129,8 @@ const withBoard = async <T>(client: MCPClient, board: string, run: () => Promise
 };
 
 // The past thread is never picked again, even while a listing still shows it open; it still counts for the next Part's number.
-const resolve = async (client: MCPClient, board: string, author: string, key: string, past: Past | null): Promise<Result<ThreadRef, ToolError>> => {
-  const parts = await withBoard(client, board, () => listParts(client, board, key));
+const resolve = async (client: MCPClient, board: string, author: string, key: string, past: Past | null): Promise<Result<ThreadRef, LookupError>> => {
+  const parts = await withBoard(client, board, () => listParts(client, board, key, always));
   if (!parts.ok) return parts;
   const open = highest(parts.value.filter((part) => part.open && part.threadID !== past?.threadID));
   if (open !== undefined) return ok({ threadID: open.threadID, part: open.part });
@@ -114,16 +141,16 @@ const resolve = async (client: MCPClient, board: string, author: string, key: st
 /** A memory thread the board lists for the key, and whether a post can still go to it. */
 export type FoundThread = ThreadRef & { readonly open: boolean };
 
-/** The newest part of the key's thread, read from the listing alone: a missing board is none, and nothing is made. */
-export const findThread = async (client: MCPClient, board: string, key: string): Promise<Result<FoundThread | null, ToolError>> => {
-  const parts = await listParts(client, board, key);
+/** The newest part of the key's thread, read from the listing alone: a missing board is none, and nothing is made. canPage is asked before each further page. */
+export const findThread = async (client: MCPClient, board: string, key: string, canPage: CanPage): Promise<Result<FoundThread | null, LookupError>> => {
+  const parts = await listParts(client, board, key, canPage);
   if (!parts.ok) return isBoardMissing(parts.error) ? ok(null) : parts;
   const newest = highest(parts.value);
   return ok(newest === undefined ? null : { threadID: newest.threadID, part: newest.part, open: newest.open });
 };
 
 /** The only place a memory thread is created. Past a full or gone thread the cache is dropped and the board listed again. */
-export const ensureThread = async (client: MCPClient, board: string, author: string, key: string, cache: ThreadCache, past: Past | null): Promise<Result<ThreadRef, ToolError>> => {
+export const ensureThread = async (client: MCPClient, board: string, author: string, key: string, cache: ThreadCache, past: Past | null): Promise<Result<ThreadRef, LookupError>> => {
   if (past !== null) await cache.delete(key);
   const cached = past === null ? await cache.get(key) : null;
   if (cached !== null) return ok(cached);

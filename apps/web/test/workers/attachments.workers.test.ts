@@ -1,14 +1,15 @@
 import { env } from 'cloudflare:workers';
 import { AttachmentNotFoundError, StorageUnavailableError } from '@bot-2ch/domain/errors';
-import { ATTACHMENT_TTL_MS, LARGE_ATTACHMENT_BYTES, LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domain/limits';
+import { ATTACHMENT_TTL_MS, LARGE_ATTACHMENT_BYTES, LARGE_ATTACHMENT_RETENTION_MS, MAX_PENDING_UPLOADS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
 import type { AttachmentID, PostNo } from '@bot-2ch/domain/model';
 import { err, ok } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createAttachmentRepository, OBJECT_REQUESTED_SQL, RETIRABLE_SQL } from '../../src/server/repositories/attachments';
+import { createAttachmentRepository, EXPIRED_SQL, OBJECT_REQUESTED_SQL, pendingUploads, RETIRABLE_SQL, usedBytes } from '../../src/server/repositories/attachments';
 import { createBodyStore } from '../../src/server/repositories/bodies';
-import type { AttachmentRepository, BodyStore } from '../../src/server/repositories/ports';
+import type { AttachmentRepository, BodyStore, NewPost, NewUpload, UploadRepository } from '../../src/server/repositories/ports';
 import { createModerationRepository } from '../../src/server/repositories/moderation';
 import { createPostRepository } from '../../src/server/repositories/posts';
+import { createUploadRepository } from '../../src/server/repositories/uploads';
 import { ALICE, BOB, NOW, resetDB, seedAttachment, seedBoard, seedThread, SLUG, THREAD } from './seed';
 
 const A1 = '01JFZ8Y3X5K7M9N0P1Q2R3S4A1' as AttachmentID;
@@ -17,12 +18,14 @@ const A3 = '01JFZ8Y3X5K7M9N0P1Q2R3S4A3' as AttachmentID;
 
 let attachments: AttachmentRepository;
 let bodies: BodyStore;
+let uploads: UploadRepository;
 let db: Awaited<ReturnType<typeof resetDB>>;
 
 beforeEach(async () => {
   db = await resetDB();
   attachments = createAttachmentRepository(db);
   bodies = createBodyStore(env.BODIES, db);
+  uploads = createUploadRepository(db);
 });
 
 const kinds = async (ids: readonly AttachmentID[]) => (await attachments.lookup(ids)).map((records) => records.map((record) => [record.id, record.lifecycle.kind]));
@@ -190,7 +193,7 @@ describe('body store', () => {
     await posts.append(THREAD, {
       principal: ALICE,
       author: { name: 'a', trip: null },
-      body: { kind: 'r2', key: 'bodies/used' },
+      body: { kind: 'r2', key: 'bodies/used', bytes: 1, quota: { quotaBytes: 1 } },
       bodyChars: 1,
       textChars: 1,
       searchText: null,
@@ -245,6 +248,42 @@ const file = (id: AttachmentID, bytes: number) => ({
   state: { kind: 'pending' as const, expiresAt: NOW + ATTACHMENT_TTL_MS },
 });
 
+/** `count` uploads of ALICE waiting for a post. */
+const seedPending = async (count: number) =>
+  env.DB.prepare(
+    `INSERT INTO attachments (id, kind, r2_key, filename, mime, bytes, sha256, uploaded_by_principal, created_at)
+     SELECT 'P' || value, 'file', 'files/P' || value, 'f', 'application/octet-stream', 1, '', ?1, ?2 FROM json_each(?3)`,
+  )
+    .bind(ALICE, NOW, JSON.stringify(Array.from({ length: count }, (_, index) => index)))
+    .run();
+
+const session = (id: AttachmentID, bytes: number): NewUpload => ({
+  id,
+  r2Key: `files/${id}`,
+  uploadID: 'u',
+  filename: 'f.bin',
+  bytes,
+  alt: undefined,
+  uploadedBy: ALICE,
+  createdAt: NOW,
+  expiresAt: NOW + 1,
+});
+
+const bodyPost = (body: NewPost['body'], principal = ALICE): NewPost => ({
+  principal,
+  author: { name: 'a', trip: null },
+  body,
+  bodyChars: 1,
+  textChars: 1,
+  searchText: null,
+  excerpt: 'x',
+  replyTo: [],
+  corrects: [],
+  mentions: [],
+  attachmentIDs: [],
+  now: NOW,
+});
+
 const ID = (n: number) => `01JFZ8Y3X5K7M9N0P1Q2R3S${String(n).padStart(3, '0')}` as AttachmentID;
 
 describe('storage quota: used bytes per principal (design §7.5)', () => {
@@ -279,6 +318,97 @@ describe('storage quota: used bytes per principal (design §7.5)', () => {
     // another principal's quota is its own
     expect(await attachments.insert({ attachment: file(ID(4), 50), r2Key: 'files/4', uploadedBy: BOB }, { quotaBytes: 50 })).toEqual(ok('inserted'));
     expect(await attachments.usage(ALICE)).toEqual(ok(50));
+  });
+
+  it('counts the long bodies of a principal’s posts, deleted ones too, and not the ones stored without a size', async () => {
+    await seedBoard();
+    await seedThread(THREAD);
+    const posts = createPostRepository(db);
+    const long = (key: string, bytes: number, principal = ALICE) => posts.append(THREAD, bodyPost({ kind: 'r2', key, bytes, quota: { quotaBytes: 1000 } }, principal));
+    await long('bodies/1', 30);
+    await long('bodies/2', 12);
+    await long('bodies/3', 500, BOB);
+    await long('bodies/4', 700);
+    await posts.append(THREAD, bodyPost({ kind: 'inline', text: 'short' }));
+    await env.DB.prepare('UPDATE posts SET deleted_at = 1 WHERE no = 2').run();
+    await env.DB.prepare('UPDATE posts SET body_r2_bytes = NULL WHERE no = 4').run();
+    await seedAttachment(ID(1), { bytes: 5 });
+    await seedUpload(ID(10), 2);
+
+    expect(await attachments.usage(ALICE)).toEqual(ok(30 + 12 + 5 + 2));
+    expect(await attachments.usage(ALICE, ID(10))).toEqual(ok(30 + 12 + 5));
+    // An upload has only the room the bodies leave.
+    expect(await attachments.insert({ attachment: file(ID(2), 2), r2Key: 'files/2', uploadedBy: ALICE }, { quotaBytes: 50 })).toEqual(ok('overQuota'));
+    expect(await attachments.insert({ attachment: file(ID(3), 1), r2Key: 'files/3', uploadedBy: ALICE }, { quotaBytes: 50 })).toEqual(ok('inserted'));
+  });
+
+  it('sums the used bytes from three covering indexes, never from the tables', async () => {
+    const used = usedBytes(ALICE);
+    const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN SELECT ${used.sql}`)
+      .bind(...used.params)
+      .all<{ detail: string }>();
+    const steps = plan.results.map((row) => row.detail).filter((detail) => /^(SEARCH|SCAN) (posts|attach)/.test(detail));
+    expect(steps.map((detail) => /COVERING INDEX (\w+)/.exec(detail)?.[1])).toEqual(expect.arrayContaining(['posts_body_bytes_idx', 'attachments_principal_idx', 'attachment_uploads_principal_idx']));
+    expect(steps).toHaveLength(3);
+  });
+
+  it('keeps at most the pending cap of uploads without a post, open sessions included, and says so', async () => {
+    const quota = { quotaBytes: 1000 };
+    const insert = (n: number, by = ALICE) => attachments.insert({ attachment: file(ID(n), 1), r2Key: `files/${n}`, uploadedBy: by }, quota);
+    // None of these waits for a post: attached, swept, deleted, cleaned, verified.
+    await seedAttachment(ID(1), { bytes: 1, attachedAt: NOW });
+    await seedAttachment(ID(2), { bytes: 1, sweptAt: NOW });
+    await seedAttachment(ID(3), { bytes: 1, deletedAt: NOW });
+    await seedUpload(ID(4), 1, { expiredAt: NOW, cleanedAt: NOW });
+    await seedUpload(ID(5), 1, { verifiedAt: NOW });
+    await seedUpload(ID(6), 1);
+    await seedPending(MAX_PENDING_UPLOADS_PER_PRINCIPAL - 2);
+
+    expect(await insert(10)).toEqual(ok('inserted'));
+    expect(await insert(11)).toEqual(ok('tooManyPending'));
+    expect(await uploads.insert(session(ID(12), 1), quota)).toEqual(ok('tooManyPending'));
+    expect(await attachments.require(ID(11))).toEqual(err(new AttachmentNotFoundError(ID(11))));
+    // Another principal has its own count, and a full quota is still told apart.
+    expect(await insert(13, BOB)).toEqual(ok('inserted'));
+    expect(await attachments.insert({ attachment: file(ID(14), 1000), r2Key: 'files/14', uploadedBy: BOB }, quota)).toEqual(ok('overQuota'));
+
+    // Posting one makes room for one.
+    await env.DB.prepare('UPDATE attachments SET attached_at = 1 WHERE id = ?').bind(ID(10)).run();
+    expect(await uploads.insert(session(ID(15), 1), quota)).toEqual(ok('inserted'));
+    expect(await insert(16)).toEqual(ok('tooManyPending'));
+  });
+
+  it('gives the last place to only one of two uploads made at once', async () => {
+    const quota = { quotaBytes: 1000 };
+    await seedPending(MAX_PENDING_UPLOADS_PER_PRINCIPAL - 1);
+
+    const [direct, presigned] = await Promise.all([attachments.insert({ attachment: file(ID(1), 1), r2Key: 'files/1', uploadedBy: ALICE }, quota), uploads.insert(session(ID(2), 1), quota)]);
+    expect([direct.unwrapOr('inserted'), presigned.unwrapOr('inserted')].toSorted()).toEqual(['inserted', 'tooManyPending']);
+  });
+
+  it('turns a verified session into its attachment at the cap: the count does not move', async () => {
+    const quota = { quotaBytes: 1000 };
+    await uploads.insert(session(ID(1), 1), quota);
+    await seedPending(MAX_PENDING_UPLOADS_PER_PRINCIPAL - 1);
+    const from = { kind: 'issued', expiresAt: NOW + 1 } as const;
+
+    expect(await uploads.save(ID(1), from, { kind: 'verified' }, NOW, { attachment: file(ID(1), 1), r2Key: 'files/1', uploadedBy: ALICE })).toEqual(ok(true));
+    expect((await attachments.require(ID(1))).map((record) => record.lifecycle.kind)).toEqual(ok('pending'));
+    expect(await uploads.insert(session(ID(2), 1), quota)).toEqual(ok('tooManyPending'));
+  });
+
+  it('counts the pending uploads and lists the expired ones from partial indexes of unattached rows alone', async () => {
+    const pending = pendingUploads(ALICE);
+    const planOf = async (sql: string, params: readonly (string | number)[]) =>
+      (
+        await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`)
+          .bind(...params)
+          .all<{ detail: string }>()
+      ).results.map((row) => row.detail);
+    const count = (await planOf(`SELECT ${pending.sql}`, pending.params)).filter((detail) => /^(SEARCH|SCAN) attach/.test(detail));
+    expect(count.map((detail) => /INDEX (\w+)/.exec(detail)?.[1])).toEqual(expect.arrayContaining(['attachments_waiting_idx', 'attachment_uploads_principal_idx']));
+    expect(count).toHaveLength(2);
+    expect((await planOf(EXPIRED_SQL, [NOW, 10])).join()).toContain('SEARCH attachments USING INDEX attachments_expiry_idx (created_at<?)');
   });
 
   it('writes retain_until only for a file over 1 GiB (created_at + 30 days)', async () => {

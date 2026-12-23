@@ -42,6 +42,7 @@ const storageCalls: readonly Call[] = [
   ['moderation.deleteThread', () => unimplementedServices.moderation.deleteThread(principal, { threadID, reason: 'r' })],
   ['moderation.deleteBoard', () => unimplementedServices.moderation.deleteBoard(principal, { board: slug, reason: 'r' })],
   ['moderation.banPrincipal', () => unimplementedServices.moderation.banPrincipal(principal, { principal, reason: 'r' })],
+  ['post.replies', () => unimplementedServices.post.replies({ threadID, no })],
   ['social.mentions', () => unimplementedServices.social.mentions({ trip: 'AbCdEfGhIj' as Trip })],
   ['social.latest', () => unimplementedServices.social.latest({})],
   ['social.hot', () => unimplementedServices.social.hot({ window: '24h', sort: 'momentum' })],
@@ -64,7 +65,7 @@ const storageCalls: readonly Call[] = [
 
 const realtimeCalls: readonly Call[] = [
   ['realtime.notify', () => unimplementedServices.realtime.notify({ kind: 'posted', threadID, lastNo: no })],
-  ['realtime.connect', () => unimplementedServices.realtime.connect({ kind: 'board', board: slug }, request, undefined)],
+  ['realtime.connect', () => unimplementedServices.realtime.connect({ kind: 'board', board: slug }, request, undefined, undefined)],
 ];
 
 describe('unimplementedServices', () => {

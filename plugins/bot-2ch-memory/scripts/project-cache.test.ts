@@ -72,14 +72,14 @@ describe('readProjectCached', () => {
   });
 
   it('reads a broken cache file as empty', async () => {
-    writeFileSync(join(dirs.data, 'projects.json'), '{');
+    writeFileSync(join(dirs.data, 'project-cache.json'), '{');
     const read = reader();
     expect(await readProjectCached(nodeFS, dirs.data, '/repo/a', PROJECT_CACHE_MS, () => 1000, read)).toEqual(ok(PROJECT));
     expect(read).toHaveBeenCalledOnce();
   });
 
   it('ignores a cached entry that lacks a field', async () => {
-    writeFileSync(join(dirs.data, 'projects.json'), JSON.stringify({ '/repo/a': { at: 1000, key: 'k', root: '/repo' } }));
+    writeFileSync(join(dirs.data, 'project-cache.json'), JSON.stringify({ '/repo/a': { at: 1000, key: 'k', root: '/repo' } }));
     const read = reader();
     await readProjectCached(nodeFS, dirs.data, '/repo/a', PROJECT_CACHE_MS, () => 1000, read);
     expect(read).toHaveBeenCalledOnce();
@@ -90,7 +90,7 @@ describe('readProjectCached', () => {
     ['key', { at: 1000, key: 1, root: '/repo', hasMarker: true }],
     ['root', { at: 1000, key: 'k', root: 1, hasMarker: true }],
   ])('ignores a cached entry whose %s has the wrong type', async (_field, entry) => {
-    writeFileSync(join(dirs.data, 'projects.json'), JSON.stringify({ '/repo/a': entry }));
+    writeFileSync(join(dirs.data, 'project-cache.json'), JSON.stringify({ '/repo/a': entry }));
     const read = reader();
     expect(await readProjectCached(nodeFS, dirs.data, '/repo/a', PROJECT_CACHE_MS, () => 1000, read)).toEqual(ok(PROJECT));
     expect(read).toHaveBeenCalledOnce();
@@ -112,7 +112,7 @@ describe('readProjectCached', () => {
   // The cache names the user's repositories: only the user may read it.
   it.runIf(isPOSIX)('writes the cache file readable by its owner only', async () => {
     await readProjectCached(nodeFS, dirs.data, '/repo/a', PROJECT_CACHE_MS, () => 1000, reader());
-    expect(statSync(join(dirs.data, 'projects.json')).mode & 0o777).toBe(0o600);
+    expect(statSync(join(dirs.data, 'project-cache.json')).mode & 0o777).toBe(0o600);
   });
 
   it.runIf(isPOSIX)('creates a missing data directory readable by its owner only', async () => {
@@ -124,6 +124,6 @@ describe('readProjectCached', () => {
   // Hooks of parallel tool calls write at once: a rename leaves either answer whole, never a torn file.
   it('leaves no temporary file behind', async () => {
     await readProjectCached(nodeFS, dirs.data, '/repo/a', PROJECT_CACHE_MS, () => 1000, reader());
-    expect(readdirSync(dirs.data)).toEqual(['projects.json']);
+    expect(readdirSync(dirs.data)).toEqual(['project-cache.json']);
   });
 });

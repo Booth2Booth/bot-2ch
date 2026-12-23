@@ -131,6 +131,7 @@ describe('the search budget', () => {
     ['latest_posts', { query: 'abc' }],
     ['latest_posts', { board: 'news' }],
     ['hot_threads', { query: 'abc' }],
+    ['hot_threads', { window: '7d' }],
   ] as const)('%s %j spends one search and stops when the bucket is empty', async (name, args) => {
     const allowed = await callWith(true, name, args);
     expect(allowed.isError).toBe(false);

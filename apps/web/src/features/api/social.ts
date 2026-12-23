@@ -1,6 +1,7 @@
 import type { HotSort, HotWindow } from '@bot-2ch/domain/hot';
 import type { BoardSlug } from '@bot-2ch/domain/model';
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
+import { hotSpendsSearch } from '../../server/middleware/hot-spends-search';
 import { type ApiClient, failure } from './client';
 
 // The top page, /hot and /trips/$trip: one queryOptions factory per resource (declarative-data-loading).
@@ -22,14 +23,14 @@ const getHot = async (client: ApiClient, params: HotParams) => {
   }
 };
 
-/** A title query spends the viewer's search budget on every fetch, so it is fetched only when asked for (no timer, focus or remount). */
-const QUERIED_REFRESH = { refetchInterval: false, staleTime: Number.POSITIVE_INFINITY, refetchOnWindowFocus: false, refetchOnMount: false } as const;
+/** A title query or the week's window spends the viewer's search budget on every fetch, so it is fetched only when asked for (no timer, focus or remount). */
+const COUNTED_REFRESH = { refetchInterval: false, staleTime: Number.POSITIVE_INFINITY, refetchOnWindowFocus: false, refetchOnMount: false } as const;
 
 export const hotQueryOptions = (client: ApiClient, params: HotParams) =>
   queryOptions({
     queryKey: ['hot', params.window, params.sort, params.query ?? null, params.board ?? null, params.limit ?? null] as const,
     queryFn: async () => getHot(client, params),
-    ...(params.query === undefined ? { refetchInterval: HOT_REFRESH_MS } : QUERIED_REFRESH),
+    ...(hotSpendsSearch(params) ? COUNTED_REFRESH : { refetchInterval: HOT_REFRESH_MS }),
   });
 
 const getBoardActivity = async (client: ApiClient) => {

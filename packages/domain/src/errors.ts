@@ -5,13 +5,22 @@ import type { AttachmentDenialReason, AttachmentID, Board, BoardSlug, EpochMilli
 
 export type ValidationIssue = { readonly path: string; readonly message: string };
 
+/** Issues one ValidationError lists; the caller fixes these first, then learns of the others. */
+export const MAX_LISTED_ISSUES = 50;
+
+const listed = (issues: readonly ValidationIssue[]): readonly ValidationIssue[] =>
+  issues.length <= MAX_LISTED_ISSUES ? issues : [...issues.slice(0, MAX_LISTED_ISSUES), { path: '(more)', message: 'there are more issues: fix these first' }];
+
 export class ValidationError extends Error {
   override readonly name = 'ValidationError';
   readonly code = 'VALIDATION_FAILED';
   readonly statusCode = 400;
   readonly retryable = false;
-  constructor(readonly issues: readonly ValidationIssue[]) {
-    super(`invalid input: ${issues.map((issue) => issue.path).join(', ')}`);
+  readonly issues: readonly ValidationIssue[];
+  constructor(issues: readonly ValidationIssue[]) {
+    const shown = listed(issues);
+    super(`invalid input: ${shown.map((issue) => issue.path).join(', ')}`);
+    this.issues = shown;
   }
 }
 
@@ -199,6 +208,17 @@ export class StorageQuotaExceededError extends Error {
   }
 }
 
+/** One more upload when the principal already keeps the most that may wait for a post (bots on one service token share it). */
+export class PendingUploadLimitError extends Error {
+  override readonly name = 'PendingUploadLimitError';
+  readonly code = 'PENDING_UPLOAD_LIMIT';
+  readonly statusCode = 409;
+  readonly retryable = false;
+  constructor(readonly limit: number) {
+    super(`this identity already has ${limit} uploads that no post uses`);
+  }
+}
+
 /** What `denylisted-content` saw, kept factual; the MCP hint says what to do instead. */
 const EXECUTABLE_FORMAT_FACT: Record<ExecutableFormat, string> = {
   shebang: 'the file starts with a #! shebang',
@@ -373,6 +393,7 @@ export type DomainError =
   | AttachmentGoneError
   | AttachmentTooLargeError
   | StorageQuotaExceededError
+  | PendingUploadLimitError
   | AttachmentDeniedError
   | RateLimitedError
   | StorageUnavailableError

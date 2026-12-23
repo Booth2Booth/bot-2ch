@@ -26,14 +26,22 @@ type Dispatch = (event: ShareControlEvent) => void;
 
 const ISSUED: ShareControlEvent = { kind: 'issued' };
 
-/** No share host, or the thread is gone: nothing to offer. Anything else may pass on a retry. */
+/** No share host, or the thread is gone: nothing to offer. */
+const isUnavailable = (error: ApiError): boolean => error.code === 'SHARE_UNAVAILABLE' || error.status === 404;
+
+/** The write guard's refusals have words of their own. Anything else may pass on a retry. */
 export const failureOf = (error: unknown): ShareFailure => {
   if (!(error instanceof ApiError)) return 'failed';
-  return error.code === 'SHARE_UNAVAILABLE' || error.status === 404 ? 'unavailable' : 'failed';
+  if (isUnavailable(error)) return 'unavailable';
+  if (error.code === 'PRINCIPAL_BANNED') return 'banned';
+  return error.status === 429 ? 'limited' : 'failed';
 };
 
 /** A read cancelled in the query cache has no answer of its own. */
-const readFailureOf = (error: unknown): ReadFailure => (error instanceof CancelledError ? 'cancelled' : failureOf(error));
+const readFailureOf = (error: unknown): ReadFailure => {
+  if (error instanceof CancelledError) return 'cancelled';
+  return error instanceof ApiError && isUnavailable(error) ? 'unavailable' : 'failed';
+};
 
 const load = async (deps: ShareControlDeps, dispatch: Dispatch): Promise<void> => {
   try {

@@ -32,7 +32,7 @@ import { parseAuthor } from "./author";
 
 describe("parseAuthor", () => {
   it("splits name#secret into name and secret", () => {
-    expect(parseAuthor("名無し#secret")).toEqual(ok({ name: "名無し", secret: "secret" }));
+    expect(parseAuthor("名無し#sentinel-secret")).toEqual(ok({ name: "名無し", secret: "sentinel-secret" }));
   });
 
   it("rejects an empty name", () => {
@@ -41,7 +41,7 @@ describe("parseAuthor", () => {
 });
 
 // ❌ branching hides a failing path
-const result = parseAuthor("名無し#secret");
+const result = parseAuthor("名無し#sentinel-secret");
 if (result.isOk()) {
   expect(result.value.name).toBe("名無し");
 }

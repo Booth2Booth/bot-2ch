@@ -1,6 +1,6 @@
 import { AttachmentNotFoundError } from '@bot-2ch/domain/errors';
 import type { AttachmentLifecycle } from '@bot-2ch/domain/attachment-lifecycle';
-import { ATTACHMENT_TTL_MS, retentionOf } from '@bot-2ch/domain/limits';
+import { ATTACHMENT_TTL_MS, MAX_PENDING_UPLOADS_PER_PRINCIPAL, retentionOf } from '@bot-2ch/domain/limits';
 import type { AttachmentID, EpochMillis, Principal } from '@bot-2ch/domain/model';
 import { errAsync, okAsync, Result } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
@@ -8,7 +8,7 @@ import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { storedKindOf } from '@bot-2ch/domain/stored-kind';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
-import type { AttachmentRecord, AttachmentRepository, NewAttachment, QuotaOutcome, StorageQuota } from './ports';
+import type { AttachmentRecord, AttachmentRepository, NewAttachment, StorageQuota, UploadOutcome } from './ports';
 import { ATTACHMENT_COLUMNS, attachmentColumnsOf, toAttachmentRecord } from './rows';
 
 const LIVE = 'swept_at IS NULL AND deleted_at IS NULL AND retired_at IS NULL';
@@ -67,12 +67,12 @@ const attachmentValues = ({ attachment, r2Key, uploadedBy }: NewAttachment): rea
   ];
 };
 
-type Condition = { readonly sql: string; readonly params: readonly (string | number)[] };
+export type Condition = { readonly sql: string; readonly params: readonly (string | number)[] };
 
-/** used(principal) of design §7.5 as a SQL expression; both sums read only the principal indexes. */
+/** used(principal) of design §7.5 as a SQL expression; each sum reads only its own principal index. */
 export const usedBytes = (principal: Principal, excludeUpload?: AttachmentID): Condition => ({
-  sql: `(SELECT COALESCE(SUM(bytes), 0) FROM attachments WHERE uploaded_by_principal = ? AND object_deleted_at IS NULL) + (SELECT COALESCE(SUM(bytes), 0) FROM attachment_uploads WHERE uploaded_by_principal = ? AND verified_at IS NULL AND cleaned_at IS NULL${excludeUpload === undefined ? '' : ' AND id <> ?'})`,
-  params: excludeUpload === undefined ? [principal, principal] : [principal, principal, excludeUpload],
+  sql: `(SELECT COALESCE(SUM(body_r2_bytes), 0) FROM posts INDEXED BY posts_body_bytes_idx WHERE principal = ? AND body_r2_bytes IS NOT NULL) + (SELECT COALESCE(SUM(bytes), 0) FROM attachments WHERE uploaded_by_principal = ? AND object_deleted_at IS NULL) + (SELECT COALESCE(SUM(bytes), 0) FROM attachment_uploads WHERE uploaded_by_principal = ? AND verified_at IS NULL AND cleaned_at IS NULL${excludeUpload === undefined ? '' : ' AND id <> ?'})`,
+  params: excludeUpload === undefined ? [principal, principal, principal] : [principal, principal, principal, excludeUpload],
 });
 
 /** The WHERE of a conditional INSERT that admits `bytes` more only while the principal stays within the quota. */
@@ -81,8 +81,28 @@ export const withinQuota = (principal: Principal, bytes: number, quota: StorageQ
   return { sql: `${used.sql} + ? <= ?`, params: [...used.params, bytes, quota.quotaBytes] };
 };
 
-/** A conditional INSERT … RETURNING id wrote one row or none. */
-export const quotaOutcome = (rows: readonly unknown[]): QuotaOutcome => (rows.length === 1 ? 'inserted' : 'overQuota');
+/** Uploads of a principal no post uses yet, plus its sessions that still hold a multipart upload; each count goes through a principal index. */
+export const pendingUploads = (principal: Principal): Condition => ({
+  sql: '(SELECT COUNT(*) FROM attachments INDEXED BY attachments_waiting_idx WHERE uploaded_by_principal = ? AND attached_at IS NULL AND swept_at IS NULL AND deleted_at IS NULL) + (SELECT COUNT(*) FROM attachment_uploads WHERE uploaded_by_principal = ? AND verified_at IS NULL AND cleaned_at IS NULL)',
+  params: [principal, principal],
+});
+
+/** What a new upload is admitted by: the storage quota and the cap on uploads waiting for a post. */
+export const uploadAdmission = (principal: Principal, bytes: number, quota: StorageQuota): Condition => {
+  const pending = pendingUploads(principal);
+  const within = withinQuota(principal, bytes, quota);
+  return { sql: `${pending.sql} < ${MAX_PENDING_UPLOADS_PER_PRINCIPAL} AND ${within.sql}`, params: [...pending.params, ...within.params] };
+};
+
+/** Runs a conditional INSERT … RETURNING id, and counts in the same transaction to name what refused it. */
+export const admitUpload = (d1: D1Database, insert: D1PreparedStatement, principal: Principal): ResultAsync<UploadOutcome, StorageUnavailableError> => {
+  const pending = pendingUploads(principal);
+  const count = d1.prepare(`SELECT ${pending.sql} AS pending`).bind(...pending.params);
+  return fromStorage(d1.batch<Record<string, unknown>>([insert, count])).map(([written, counted]): UploadOutcome => {
+    if (written?.results.length === 1) return 'inserted';
+    return Number(counted?.results[0]?.pending) >= MAX_PENDING_UPLOADS_PER_PRINCIPAL ? 'tooManyPending' : 'overQuota';
+  });
+};
 
 /** INSERT of a new attachments row as a SELECT … WHERE `onlyIf`, which inserts nothing when the condition fails. */
 export const insertAttachmentStatement = (d1: D1Database, row: NewAttachment, onlyIf: Condition): D1PreparedStatement => {
@@ -90,13 +110,13 @@ export const insertAttachmentStatement = (d1: D1Database, row: NewAttachment, on
   return d1.prepare(`INSERT INTO attachments (${ATTACHMENT_INSERT_COLUMNS}) SELECT ${values.map(() => '?').join(', ')} WHERE ${onlyIf.sql} RETURNING id`).bind(...values, ...onlyIf.params);
 };
 
+/** Binds (created_at bound, limit). The partial index holds only uploads no post uses yet, so no run walks past swept ones. */
+export const EXPIRED_SQL = `SELECT ${ATTACHMENT_COLUMNS} FROM attachments INDEXED BY attachments_expiry_idx WHERE attached_at IS NULL AND ${LIVE} AND created_at <= ? ORDER BY created_at LIMIT ?`;
+
 export const OBJECT_REQUESTED_SQL = `SELECT ${ATTACHMENT_COLUMNS} FROM attachments WHERE object_deleted_at IS NULL AND (swept_at IS NOT NULL OR deleted_at IS NOT NULL OR retired_at IS NOT NULL) ORDER BY created_at LIMIT ?`;
 
 /** Binds (now, limit). The partial index's own terms are repeated so the planner can use it. */
 export const RETIRABLE_SQL = `SELECT ${ATTACHMENT_COLUMNS} FROM attachments INDEXED BY attachments_retain_idx WHERE retain_until IS NOT NULL AND retired_at IS NULL AND retain_until <= ? AND attached_at IS NOT NULL AND swept_at IS NULL AND deleted_at IS NULL ORDER BY retain_until LIMIT ?`;
-
-const insertAttachment = (d1: D1Database, row: NewAttachment, quota: StorageQuota): ResultAsync<QuotaOutcome, StorageUnavailableError> =>
-  fromStorage(insertAttachmentStatement(d1, row, withinQuota(row.uploadedBy, row.attachment.bytes, quota)).all()).map(({ results }) => quotaOutcome(results));
 
 export const createAttachmentRepository = (db: DB): AttachmentRepository => {
   const d1 = db.$client;
@@ -104,7 +124,7 @@ export const createAttachmentRepository = (db: DB): AttachmentRepository => {
     fromStorage(statement.all()).andThen(({ results }) => Result.combine(results.map(toAttachmentRecord)));
 
   return {
-    insert: (attachment, quota) => insertAttachment(d1, attachment, quota),
+    insert: (row, quota) => admitUpload(d1, insertAttachmentStatement(d1, row, uploadAdmission(row.uploadedBy, row.attachment.bytes, quota)), row.uploadedBy),
     usage: (principal, excludeUpload) => {
       const used = usedBytes(principal, excludeUpload);
       return fromStorage(
@@ -130,8 +150,7 @@ export const createAttachmentRepository = (db: DB): AttachmentRepository => {
       if (statement === undefined) return okAsync(false);
       return fromStorage(statement.all()).map(({ results }) => results.length === 1);
     },
-    listExpired: (now, limit) =>
-      select(d1.prepare(`SELECT ${ATTACHMENT_COLUMNS} FROM attachments WHERE attached_at IS NULL AND ${LIVE} AND created_at <= ? ORDER BY created_at LIMIT ?`).bind(now - ATTACHMENT_TTL_MS, limit)),
+    listExpired: (now, limit) => select(d1.prepare(EXPIRED_SQL).bind(now - ATTACHMENT_TTL_MS, limit)),
     listObjectRequested: (limit) => select(d1.prepare(OBJECT_REQUESTED_SQL).bind(limit)),
     listRetirable: (now, limit) => select(d1.prepare(RETIRABLE_SQL).bind(now, limit)),
   };

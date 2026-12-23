@@ -1,8 +1,8 @@
 {
-  "id": "6471e90e-f32a-465d-9222-0843acfa229b",
-  "prevId": "f737416f-5548-42cf-b837-e71963ef576c",
   "version": "6",
   "dialect": "sqlite",
+  "id": "0e109f15-c83a-4050-885e-2a53d5ec273c",
+  "prevId": "47013e03-af32-4fca-9764-b03cc08af365",
   "tables": {
     "attachment_uploads": {
       "name": "attachment_uploads",
@@ -296,13 +296,21 @@
         }
       },
       "indexes": {
-        "attachments_pending_idx": {
-          "name": "attachments_pending_idx",
+        "attachments_expiry_idx": {
+          "name": "attachments_expiry_idx",
           "columns": [
-            "attached_at",
             "created_at"
           ],
-          "isUnique": false
+          "isUnique": false,
+          "where": "\"attachments\".\"attached_at\" IS NULL AND \"attachments\".\"swept_at\" IS NULL AND \"attachments\".\"deleted_at\" IS NULL"
+        },
+        "attachments_waiting_idx": {
+          "name": "attachments_waiting_idx",
+          "columns": [
+            "uploaded_by_principal"
+          ],
+          "isUnique": false,
+          "where": "\"attachments\".\"attached_at\" IS NULL AND \"attachments\".\"swept_at\" IS NULL AND \"attachments\".\"deleted_at\" IS NULL"
         },
         "attachments_object_idx": {
           "name": "attachments_object_idx",
@@ -327,8 +335,8 @@
           "columns": [
             "retain_until"
           ],
-          "where": "\"attachments\".\"retain_until\" IS NOT NULL AND \"attachments\".\"retired_at\" IS NULL AND \"attachments\".\"deleted_at\" IS NULL AND \"attachments\".\"swept_at\" IS NULL",
-          "isUnique": false
+          "isUnique": false,
+          "where": "\"attachments\".\"retain_until\" IS NOT NULL AND \"attachments\".\"retired_at\" IS NULL AND \"attachments\".\"deleted_at\" IS NULL AND \"attachments\".\"swept_at\" IS NULL"
         }
       },
       "foreignKeys": {},
@@ -519,30 +527,30 @@
         "post_attachments_attachment_id_attachments_id_fk": {
           "name": "post_attachments_attachment_id_attachments_id_fk",
           "tableFrom": "post_attachments",
+          "tableTo": "attachments",
           "columnsFrom": [
             "attachment_id"
           ],
-          "tableTo": "attachments",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         },
         "post_attachments_thread_id_no_posts_thread_id_no_fk": {
           "name": "post_attachments_thread_id_no_posts_thread_id_no_fk",
           "tableFrom": "post_attachments",
+          "tableTo": "posts",
           "columnsFrom": [
             "thread_id",
             "no"
           ],
-          "tableTo": "posts",
           "columnsTo": [
             "thread_id",
             "no"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -593,15 +601,15 @@
         "post_corrections_thread_id_threads_id_fk": {
           "name": "post_corrections_thread_id_threads_id_fk",
           "tableFrom": "post_corrections",
+          "tableTo": "threads",
           "columnsFrom": [
             "thread_id"
           ],
-          "tableTo": "threads",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -662,17 +670,17 @@
         "post_mentions_thread_id_no_posts_thread_id_no_fk": {
           "name": "post_mentions_thread_id_no_posts_thread_id_no_fk",
           "tableFrom": "post_mentions",
+          "tableTo": "posts",
           "columnsFrom": [
             "thread_id",
             "no"
           ],
-          "tableTo": "posts",
           "columnsTo": [
             "thread_id",
             "no"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -726,17 +734,17 @@
         "post_replies_thread_id_from_no_posts_thread_id_no_fk": {
           "name": "post_replies_thread_id_from_no_posts_thread_id_no_fk",
           "tableFrom": "post_replies",
+          "tableTo": "posts",
           "columnsFrom": [
             "thread_id",
             "from_no"
           ],
-          "tableTo": "posts",
           "columnsTo": [
             "thread_id",
             "no"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -818,6 +826,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "body_r2_bytes": {
+          "name": "body_r2_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "body_chars": {
           "name": "body_chars",
           "type": "integer",
@@ -874,30 +889,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "embed_state": {
-          "name": "embed_state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'pending'"
-        },
-        "embed_attempts": {
-          "name": "embed_attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "embed_after": {
-          "name": "embed_after",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
         }
       },
       "indexes": {
@@ -921,8 +912,17 @@
           "columns": [
             "body_r2_key"
           ],
-          "where": "\"posts\".\"body_r2_key\" IS NOT NULL",
-          "isUnique": false
+          "isUnique": false,
+          "where": "\"posts\".\"body_r2_key\" IS NOT NULL"
+        },
+        "posts_body_bytes_idx": {
+          "name": "posts_body_bytes_idx",
+          "columns": [
+            "principal",
+            "body_r2_bytes"
+          ],
+          "isUnique": false,
+          "where": "\"posts\".\"body_r2_bytes\" IS NOT NULL"
         },
         "posts_author_trip_idx": {
           "name": "posts_author_trip_idx",
@@ -930,8 +930,8 @@
             "author_trip",
             "seq"
           ],
-          "where": "\"posts\".\"author_trip\" IS NOT NULL",
-          "isUnique": false
+          "isUnique": false,
+          "where": "\"posts\".\"author_trip\" IS NOT NULL"
         },
         "posts_created_idx": {
           "name": "posts_created_idx",
@@ -941,38 +941,21 @@
             "deleted_at"
           ],
           "isUnique": false
-        },
-        "posts_embed_pending_idx": {
-          "name": "posts_embed_pending_idx",
-          "columns": [
-            "embed_attempts",
-            "\"seq\" DESC"
-          ],
-          "where": "\"posts\".\"embed_state\" = 'pending'",
-          "isUnique": false
-        },
-        "posts_embed_removing_idx": {
-          "name": "posts_embed_removing_idx",
-          "columns": [
-            "seq"
-          ],
-          "where": "\"posts\".\"embed_state\" = 'removing'",
-          "isUnique": false
         }
       },
       "foreignKeys": {
         "posts_thread_id_threads_id_fk": {
           "name": "posts_thread_id_threads_id_fk",
           "tableFrom": "posts",
+          "tableTo": "threads",
           "columnsFrom": [
             "thread_id"
           ],
-          "tableTo": "threads",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -1236,15 +1219,15 @@
         "thread_notes_thread_id_threads_id_fk": {
           "name": "thread_notes_thread_id_threads_id_fk",
           "tableFrom": "thread_notes",
+          "tableTo": "threads",
           "columnsFrom": [
             "thread_id"
           ],
-          "tableTo": "threads",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -1304,23 +1287,23 @@
           "columns": [
             "thread_id"
           ],
-          "where": "\"thread_shares\".\"revoked_at\" IS NULL",
-          "isUnique": true
+          "isUnique": true,
+          "where": "\"thread_shares\".\"revoked_at\" IS NULL"
         }
       },
       "foreignKeys": {
         "thread_shares_thread_id_threads_id_fk": {
           "name": "thread_shares_thread_id_threads_id_fk",
           "tableFrom": "thread_shares",
+          "tableTo": "threads",
           "columnsFrom": [
             "thread_id"
           ],
-          "tableTo": "threads",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1441,15 +1424,15 @@
         "threads_board_slug_boards_slug_fk": {
           "name": "threads_board_slug_boards_slug_fk",
           "tableFrom": "threads",
+          "tableTo": "boards",
           "columnsFrom": [
             "board_slug"
           ],
-          "tableTo": "boards",
           "columnsTo": [
             "slug"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1465,19 +1448,11 @@
   "views": {},
   "enums": {},
   "_meta": {
-    "columns": {},
     "schemas": {},
-    "tables": {}
+    "tables": {},
+    "columns": {}
   },
   "internal": {
-    "indexes": {
-      "posts_embed_pending_idx": {
-        "columns": {
-          "\"seq\" DESC": {
-            "isExpression": true
-          }
-        }
-      }
-    }
+    "indexes": {}
   }
 }

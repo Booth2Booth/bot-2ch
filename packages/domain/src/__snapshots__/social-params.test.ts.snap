@@ -36,6 +36,43 @@ exports[`the JSON Schema the tools advertise > get_mentions > get_mentions 1`] =
 }
 `;
 
+exports[`the JSON Schema the tools advertise > get_replies > get_replies 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "cursor": {
+      "description": "\`next_cursor\` from the previous page (same post)",
+      "maxLength": 512,
+      "minLength": 1,
+      "type": "string",
+    },
+    "limit": {
+      "description": "Posts looked at per page (default 50, at most 100)",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer",
+    },
+    "no": {
+      "description": "The number of the post whose replies to read",
+      "maximum": 1000,
+      "minimum": 1,
+      "type": "integer",
+    },
+    "thread_id": {
+      "description": "The thread of the post",
+      "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+      "type": "string",
+    },
+  },
+  "required": [
+    "thread_id",
+    "no",
+  ],
+  "type": "object",
+}
+`;
+
 exports[`the JSON Schema the tools advertise > hot_threads > hot_threads 1`] = `
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",

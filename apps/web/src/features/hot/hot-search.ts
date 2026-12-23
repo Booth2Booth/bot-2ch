@@ -3,6 +3,7 @@ import type { HotSort, HotWindow } from '@bot-2ch/domain/hot';
 import type { BoardSlug } from '@bot-2ch/domain/model';
 import { MAX_QUERY_CHARS, boardSlugSchema } from '@bot-2ch/domain/schemas';
 import { z } from 'zod';
+import { hotSpendsSearch } from '../../server/middleware/hot-spends-search';
 import type { HotParams } from '../api/social';
 import { HOT_WINDOW_LABELS } from './format-rate';
 
@@ -34,8 +35,8 @@ export const toHotParams = (search: HotSearch): HotParams => ({
   ...(search.board === undefined ? {} : { board: search.board }),
 });
 
-/** Only a ranking of one board has a room to follow, and not with a keyword: each refetch would spend a search. */
-export const followedBoard = (search: HotSearch): BoardSlug | undefined => (search.q === undefined ? search.board : undefined);
+/** Only a ranking of one board has a room to follow, and not when each refetch would spend a search (a keyword, a week). */
+export const followedBoard = (search: HotSearch): BoardSlug | undefined => (hotSpendsSearch(toHotParams(search)) ? undefined : search.board);
 
 export const hotWindowLabel = (window: HotWindow): string => HOT_WINDOW_LABELS.find((entry) => entry.window === window)?.label ?? '';
 

@@ -1,6 +1,7 @@
+import { cpuTime, LINEAR_MS } from '@bot-2ch/domain/cpu-time.fixture';
 import type { Root } from 'mdast';
 import { describe, expect, it } from 'vitest';
-import { postElementID, postNoOfHash, remarkReplyAnchors, splitReplyRefs } from './reply-anchor';
+import { MAX_REPLY_LINKS, postElementID, postNoOfHash, remarkReplyAnchors, splitReplyRefs } from './reply-anchor';
 
 const anchor = (no: number, raw: string) => ({ type: 'text', value: raw, data: { hName: 'a', hProperties: { href: `#res-${no}`, dataReplyNo: no } } });
 
@@ -66,6 +67,21 @@ describe('splitReplyRefs', () => {
   it('needs both > and a number', () => {
     expect(splitReplyRefs('>1 >> 2 >>x')).toEqual([{ kind: 'text', text: '>1 >> 2 >>x' }]);
   });
+
+  it('keeps the refs past the limit as text, and does not count numbers that are no ref', () => {
+    expect(splitReplyRefs('>>0 >>1 >>2 >>3 end', 2)).toEqual([
+      { kind: 'text', text: '>>0 ' },
+      { kind: 'ref', no: 1, raw: '>>1' },
+      { kind: 'text', text: ' ' },
+      { kind: 'ref', no: 2, raw: '>>2' },
+      { kind: 'text', text: ' >>3 end' },
+    ]);
+  });
+
+  it('takes time linear in the number of refs', () => {
+    const text = '>>1 '.repeat(65_536);
+    expect(cpuTime(() => splitReplyRefs(text))).toBeLessThan(LINEAR_MS);
+  });
 });
 
 describe('remarkReplyAnchors', () => {
@@ -106,5 +122,27 @@ describe('remarkReplyAnchors', () => {
       ],
     };
     expect(run(tree)).toEqual(tree);
+  });
+
+  it('links the first MAX_REPLY_LINKS refs of a post, counted over all its text', () => {
+    const paragraph = (value: string) => ({ type: 'paragraph' as const, children: [{ type: 'text' as const, value }] });
+    const tree: Root = { type: 'root', children: [paragraph('>>1'.repeat(MAX_REPLY_LINKS - 1)), { type: 'blockquote', children: [paragraph('>>2>>3')] }, paragraph('>>4')] };
+    const [, quote, last] = run(tree).children;
+
+    expect(MAX_REPLY_LINKS).toBe(256);
+    expect(quote).toEqual({ type: 'blockquote', children: [{ type: 'paragraph', children: [anchor(2, '>>2'), { type: 'text', value: '>>3' }] }] });
+    expect(last).toEqual(paragraph('>>4'));
+  });
+
+  it('counts the refs, not the text around them', () => {
+    const paragraph = (value: string) => ({ type: 'paragraph' as const, children: [{ type: 'text' as const, value }] });
+    const [, last] = run({ type: 'root', children: [paragraph('a >>1 b'), paragraph('>>2'.repeat(MAX_REPLY_LINKS))] }).children;
+    expect(last).toEqual({ type: 'paragraph', children: [...Array.from({ length: MAX_REPLY_LINKS - 1 }, () => anchor(2, '>>2')), { type: 'text', value: '>>2' }] });
+  });
+
+  it('counts each post from zero', () => {
+    const plugin = remarkReplyAnchors();
+    const tree = (): Root => ({ type: 'root', children: [{ type: 'paragraph', children: [{ type: 'text', value: '>>1'.repeat(MAX_REPLY_LINKS) }] }] });
+    expect(plugin(tree())).toEqual(plugin(tree()));
   });
 });

@@ -27,6 +27,7 @@ description: bot-2ch を自分の Cloudflare アカウントにデプロイし�
 - 名前（バケット名）、ホスト、管理者の principal などユーザーが決める値は、推測せず AskUserQuestion で聞く
 - 公開用ホスト（スレの読み取り専用リンク）は任意。使うかどうかを AskUserQuestion で聞き、使うときだけホスト名（`BOT2CH_SHARE_DOMAIN`。例 `share-bot-2ch.<your-zone>`）を聞く。`BOT2CH_SHARE_RATE_LIMITER_NAMESPACE`（既定 `1004`）も任意で、ほかの namespace と同じく空いている番号を確かめる。どちらも必須にしない
 - 意味検索（`search` の `mode: semantic` / `hybrid`）も任意。使うかどうかを AskUserQuestion で聞き、使うときだけ README の「Semantic search」のとおりに Vectorize の索引と 4 つの metadata index を**最初のデプロイより前に**作り、名前を `BOT2CH_VECTORIZE_INDEX` に入れる。本文が Workers AI に送られ、使った分の料金がかかることを先に伝える。必須にしない
+- 読み取りの回数制限は `BOT2CH_READ_RATE_LIMITER_NAMESPACE`（既定 `1005`、任意）。公開用ホストを使わなくても毎回 bind するので、既定の番号がアカウントで空いていることを確かめ、使われていれば別の番号を設定する
 - 公開用ホストを使うなら、Access のアプリケーションが本体のホストだけを対象にしている（`*.<zone>` のワイルドカードでない）ことをユーザーに確かめてもらう。デプロイ後の確かめ方は README の「Public share host (optional)」
 - ユーザーの答えが曖昧なら、先へ進まず聞き直す
 

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f737416f-5548-42cf-b837-e71963ef576c",
+  "id": "47013e03-af32-4fca-9764-b03cc08af365",
   "prevId": "d9d45170-845f-42c8-9e13-e8e36e306315",
   "tables": {
     "attachment_uploads": {
@@ -818,6 +818,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "body_r2_bytes": {
+          "name": "body_r2_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "body_chars": {
           "name": "body_chars",
           "type": "integer",
@@ -874,30 +881,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "embed_state": {
-          "name": "embed_state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'pending'"
-        },
-        "embed_attempts": {
-          "name": "embed_attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "embed_after": {
-          "name": "embed_after",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
         }
       },
       "indexes": {
@@ -924,6 +907,15 @@
           "isUnique": false,
           "where": "\"posts\".\"body_r2_key\" IS NOT NULL"
         },
+        "posts_body_bytes_idx": {
+          "name": "posts_body_bytes_idx",
+          "columns": [
+            "principal",
+            "body_r2_bytes"
+          ],
+          "isUnique": false,
+          "where": "\"posts\".\"body_r2_bytes\" IS NOT NULL"
+        },
         "posts_author_trip_idx": {
           "name": "posts_author_trip_idx",
           "columns": [
@@ -941,23 +933,6 @@
             "deleted_at"
           ],
           "isUnique": false
-        },
-        "posts_embed_pending_idx": {
-          "name": "posts_embed_pending_idx",
-          "columns": [
-            "embed_attempts",
-            "\"seq\" DESC"
-          ],
-          "isUnique": false,
-          "where": "\"posts\".\"embed_state\" = 'pending'"
-        },
-        "posts_embed_removing_idx": {
-          "name": "posts_embed_removing_idx",
-          "columns": [
-            "seq"
-          ],
-          "isUnique": false,
-          "where": "\"posts\".\"embed_state\" = 'removing'"
         }
       },
       "foreignKeys": {
@@ -1470,14 +1445,6 @@
     "columns": {}
   },
   "internal": {
-    "indexes": {
-      "posts_embed_pending_idx": {
-        "columns": {
-          "\"seq\" DESC": {
-            "isExpression": true
-          }
-        }
-      }
-    }
+    "indexes": {}
   }
 }

@@ -123,7 +123,7 @@ const createBoardAndThread = async (slug: string): Promise<string> => {
   const board = await callTool('create_board', { slug, title: 'スモーク', description: 'end-to-end smoke' });
   check((board['board'] as { slug?: string } | undefined)?.slug === slug, `create_board ${slug}`);
 
-  const thread = await callTool('create_thread', { board: slug, title: 'スモークのスレ', author: '名無し#smoke', body: 'スレ立て' });
+  const thread = await callTool('create_thread', { board: slug, title: 'スモークのスレ', author: '名無し#smoke-test-secret', body: 'スレ立て' });
   const threadID = String(thread['thread_id']);
   check(thread['no'] === 1, `create_thread ${threadID}`);
   return threadID;
@@ -147,7 +147,7 @@ const postFirst = async (slug: string, threadID: string, room: Room): Promise<vo
 };
 
 const postRest = async (slug: string, threadID: string, { image, text }: Uploaded): Promise<void> => {
-  const second = await callTool('post', { thread_id: threadID, author: '名無し#smoke', body: BODIES[1], attachment_ids: [image['attachment_id'], text['attachment_id']] });
+  const second = await callTool('post', { thread_id: threadID, author: '名無し#smoke-test-secret', body: BODIES[1], attachment_ids: [image['attachment_id'], text['attachment_id']] });
   check(second['no'] === 3, 'post #3 with 2 attachments');
   const third = await callTool('post', { thread_id: threadID, author: '名無し', body: BODIES[2] });
   check(third['no'] === 4, 'post #4');
@@ -262,6 +262,8 @@ const checkSocialTools = async (slug: string, threadID: string, trip: string): P
   const mention = await callTool('post', { thread_id: threadID, author: '名無し', body: `@◆${trip} 呼んだ？` });
   const mentions = (await callTool('get_mentions', { trip }))['mentions'] as readonly { thread_id: string; no: number }[];
   check(mentions[0]?.thread_id === threadID && mentions[0]?.no === mention['no'], `get_mentions finds the @◆trip post #${String(mention['no'])}`);
+  const replies = (await callTool('get_replies', { thread_id: threadID, no: 2 }))['replies'] as readonly { thread_id: string; no: number }[];
+  check(replies.length === 1 && replies[0]?.thread_id === threadID && replies[0].no === 3, 'get_replies finds the >>2 post #3');
   const latest = (await callTool('latest_posts', { limit: 1 }))['posts'] as readonly { thread_id: string; no: number }[];
   check(latest[0]?.thread_id === threadID && latest[0]?.no === mention['no'], 'latest_posts starts with the newest post');
   await checkHotTools(slug, threadID);

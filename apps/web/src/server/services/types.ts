@@ -1,7 +1,8 @@
 import type { AttachmentDelivery, DeliveryError } from './attachment/delivery';
 import type { PresignedUploads } from './attachment/presigned';
 import type { EmbeddedPost } from '@bot-2ch/domain/embedding-text';
-import type { ListedBoard, ListedThreadNote, MentionRow } from '../repositories/ports';
+import type { UploadRefusal } from './attachment/refuse-upload';
+import type { ListedBoard, ListedThreadNote, MentionRow, PostSummaryRow } from '../repositories/ports';
 import type {
   AttachmentDeniedError,
   AttachmentExpiredError,
@@ -51,6 +52,7 @@ import type {
   UpdatesCursor,
   WriteOutcome,
 } from '@bot-2ch/domain/model';
+import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
 import type { Revisit } from '@bot-2ch/domain/revisit';
@@ -59,6 +61,7 @@ import type { Result, ResultAsync } from 'neverthrow';
 import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
 import type { URLFilter } from '../repositories/ports';
 import type { NotifyHumansInput } from './push';
+import type { SessionEnd } from './realtime/session-end';
 import type { SocialService } from './social';
 
 // Frozen contract (Phase 1). Every REST route and MCP tool (design spec §3.1, §8.1) calls one of these.
@@ -190,7 +193,8 @@ export type Updates = {
 };
 
 /** Failures shared by create_thread and post once the target is known. */
-export type PostContentError = BodyTooLargeError | AttachmentNotFoundError | AttachmentExpiredError | AttachmentDeniedError;
+/** STORAGE_QUOTA_EXCEEDED: only for a body over 64 KiB, which is kept in R2. */
+export type PostContentError = BodyTooLargeError | StorageQuotaExceededError | AttachmentNotFoundError | AttachmentExpiredError | AttachmentDeniedError;
 
 export interface ThreadService {
   list(input: ListThreadsInput): ResultAsync<Page<Thread>, BoardNotFoundError | ValidationError | StorageUnavailableError>;
@@ -227,12 +231,18 @@ export type PostChunk = {
 
 export type PostWriteError = ThreadNotFoundError | ThreadFullError | ThreadArchivedError | IdempotencyKeyInUseError | PostContentError | WriteGuardError;
 
+export type RepliesInput = { readonly threadID: ThreadID; readonly no: PostNo; readonly limit?: number; readonly cursor?: string };
+/** A page can hold fewer posts than its limit, or none, while `nextCursor` is not null. */
+export type Replies = { readonly replies: readonly PostSummaryRow[]; readonly nextCursor: LatestCursor | null };
+
 export interface PostService {
   create(principal: Principal, input: CreatePostInput): ResultAsync<WriteOutcome<Post>, PostWriteError>;
   /** One post, e.g. the `>>N` popup. */
   get(threadID: ThreadID, no: PostNo): ResultAsync<Post, ThreadNotFoundError | PostNotFoundError | StorageUnavailableError>;
   /** `source` (REST) slices the original markdown, keeping a ui fence whole; `plain` (MCP) slices its plain text. */
   readChunk(input: ReadPostChunkInput, view?: ChunkView): ResultAsync<PostChunk, ThreadNotFoundError | PostNotFoundError | ValidationError | StorageUnavailableError>;
+  /** The live posts of any thread that reply to a post, newest first. */
+  replies(input: RepliesInput): ResultAsync<Replies, ThreadNotFoundError | PostNotFoundError | ValidationError | StorageUnavailableError>;
 }
 
 // --- search: search / GET /api/search ---
@@ -311,7 +321,7 @@ export type RealtimeSignal =
 export interface RealtimeService {
   notify(signal: RealtimeSignal): ResultAsync<void, RealtimeUnavailableError>;
   /** WebSocket upgrade into the room's DO (Origin and the principal's connection limits checked here). */
-  connect(room: RoomRef, request: Request, principal: Principal | undefined): ResultAsync<Response, ForbiddenError | RateLimitedError | RealtimeUnavailableError>;
+  connect(room: RoomRef, request: Request, principal: Principal | undefined, sessionEnd: SessionEnd | undefined): ResultAsync<Response, ForbiddenError | RateLimitedError | RealtimeUnavailableError>;
 }
 
 // --- attachments: upload_attachment, complete_attachment_upload, read_attachment / GET /files/:id, scheduled sweep ---
@@ -336,7 +346,7 @@ export type AttachmentContent =
 export type AttachmentOpenError = AttachmentNotFoundError | AttachmentGoneError | StorageUnavailableError;
 
 export interface AttachmentService {
-  upload(principal: Principal, input: UploadAttachmentInput): ResultAsync<Attachment, AttachmentTooLargeError | AttachmentDeniedError | StorageQuotaExceededError | WriteGuardError>;
+  upload(principal: Principal, input: UploadAttachmentInput): ResultAsync<Attachment, AttachmentTooLargeError | AttachmentDeniedError | UploadRefusal | WriteGuardError>;
   /** upload_attachment({ size }): an R2 multipart upload and one presigned URL per part. */
   issueUpload: PresignedUploads['issue'];
   /** complete_attachment_upload: complete, check the stored object, and only then make it attachable. */
@@ -361,12 +371,9 @@ export type NotifyError = NotificationKeyInUseError | PushUnavailableError | Thr
 export interface PushService {
   /** The VAPID public key browsers subscribe with. */
   publicKey(): Result<string, PushUnavailableError>;
-  /** Each page load calls it, which renews the 30-day lease. */
-  subscribe(
-    principal: Principal,
-    subscription: PushSubscriptionInput,
-  ): ResultAsync<void, ValidationError | PrincipalBannedError | PushEndpointTakenError | PushSubscriptionLimitError | StorageUnavailableError>;
-  unsubscribe(principal: Principal, endpoint: string): ResultAsync<void, StorageUnavailableError>;
+  /** Each page load calls it, which renews the 30-day lease; one over the write limit renews nothing. */
+  subscribe(principal: Principal, subscription: PushSubscriptionInput): ResultAsync<void, ValidationError | PushEndpointTakenError | PushSubscriptionLimitError | WriteGuardError>;
+  unsubscribe(principal: Principal, endpoint: string): ResultAsync<void, RateLimitedError | StorageUnavailableError>;
   notify(principal: Principal, input: NotifyHumansInput): ResultAsync<NotifyOutcome, NotifyError>;
   /** Cron: drops notification log rows older than the rate-limit and idempotency horizon, and subscriptions whose lease ran out. */
   purgeLog(now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
@@ -481,5 +488,7 @@ export type HonoEnv = {
   Variables: {
     services: Services;
     principal: Principal | null;
+    /** When the verified Access session ends; unset when accessAuth did not run. */
+    sessionEnd?: SessionEnd;
   };
 };

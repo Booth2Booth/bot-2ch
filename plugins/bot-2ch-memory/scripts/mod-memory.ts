@@ -31,7 +31,6 @@ export type ModMemoryHost = ModHost &
   ModModelHost & {
     readonly session: ModHost['session'] & { readonly id: () => Promise<string>; readonly waitUntil: (work: Promise<unknown>) => void };
     readonly clock: { readonly after: (ms: number, fn: () => void) => unknown };
-    readonly fs: ModHost['fs'] & { readonly stat: (path: string, options?: { readonly resolve: true }) => Promise<{ readonly size: number; readonly mtimeMs: number; readonly realPath?: string }> };
   };
 
 /** What each hook of mod.ts hands on; every one fails open, so a hook always goes on to next(e). */
@@ -44,8 +43,6 @@ export type ModMemory = {
 };
 
 type Cached = { readonly gate: Promise<Gate>; readonly at: number; readonly isSettled: () => boolean };
-
-const LOGIN_SCRIPT_FALLBACK = 'scripts/login.ts';
 
 /** The first append since the last record that the spool did not take; the flush takes it into its record. */
 type UnspooledNote = { readonly note: (gate: Recorded, appended: Result<void, IOError>) => void; readonly take: () => Unspooled | null };
@@ -74,9 +71,9 @@ const appendAll = async (platform: ModPlatform, unspooled: UnspooledNote, gate: 
 const gitEnvOf = (platform: ModPlatform): Readonly<Record<string, string | undefined>> => ({ BOT2CH_MEMORY_GIT_TIMEOUT_MS: platform.env.get('BOT2CH_MEMORY_GIT_TIMEOUT_MS') });
 
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
-async function loginScriptOf(host: ModMemoryHost): Promise<string> {
+async function scriptOf(host: ModMemoryHost, name: 'login.ts' | 'approve.ts'): Promise<string> {
   const root = (await host.process.hookEnv())['CLAUDE_PLUGIN_ROOT'];
-  return root === undefined || root === '' ? LOGIN_SCRIPT_FALLBACK : joinPath(root, 'scripts', 'login.ts');
+  return root === undefined || root === '' ? `scripts/${name}` : joinPath(root, 'scripts', name);
 }
 
 // The same 8 s the SessionStart hook had, counted from when prompt.context started: a slow board holds the first reply no longer.
@@ -96,7 +93,7 @@ async function recallOf(host: ModMemoryHost, platform: ModPlatform, gate: Record
     client,
     cache: createFileThreadCache(platform.fs, gate.dataDir),
     home: platform.home,
-    loginScript: await loginScriptOf(host),
+    loginScript: await scriptOf(host, 'login.ts'),
   });
 }
 
@@ -192,7 +189,7 @@ async function answerContext(host: ModMemoryHost, kept: Kept, blocks: readonly C
   const ready = await kept.platform();
   const startedAt = ready.clock.now();
   const gate = await kept.gateOf();
-  const answer = await recallContext(blocks, gate, async (recorded) => recallOf(host, ready, recorded, startedAt));
+  const answer = await recallContext(blocks, gate, async (recorded) => recallOf(host, ready, recorded, startedAt), await scriptOf(host, 'approve.ts'));
   const { cursor } = answer;
   // After the answer, as the hook saved it only once printed: a cut-off answer does not skip mentions.
   if (cursor !== null && gate.kind === 'recorded') host.clock.after(0, () => void saveSince(ready.fs, gate.dataDir, cursor.trip, cursor.since));

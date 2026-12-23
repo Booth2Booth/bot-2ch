@@ -204,7 +204,7 @@ describe('createEmbeddingRepository', () => {
   it('reads what a post is embedded from', async () => {
     await write('one', { author: { name: 'a', trip: TRIP }, now: NOW + 1 });
     await write('```ui\n{}\n```', { searchText: 'a summary' });
-    await write('', { body: { kind: 'r2', key: 'bodies/long' }, excerpt: 'cut' });
+    await write('', { body: { kind: 'r2', key: 'bodies/long', bytes: 1, quota: { quotaBytes: 1 } }, excerpt: 'cut' });
     const rows = createEmbeddingRepository(db);
 
     expect((await rows.findPending({ threadID: THREAD, no: no(1) }))._unsafeUnwrap()).toEqual({

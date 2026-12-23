@@ -12,7 +12,7 @@ import { authFileOf, savePortalAuth } from './oauth-store.ts';
 import { legacyTokenNotice, loginNotice } from './recall.ts';
 import { err, ok, type Result } from './result.ts';
 import { fingerprintOf } from './identity.ts';
-import { recallFor, SECRET_NOTICE } from './session-start.ts';
+import { recallFor, SECRET_NOTICE, SHORT_SECRET_NOTICE } from './session-start.ts';
 import type { ThreadCache, ThreadRef } from './thread.ts';
 import type { Checkout, View } from './checkout.ts';
 
@@ -93,13 +93,35 @@ describe('recallFor', () => {
       viewOf: seeAll,
       canPage: () => true,
       agent: 'claude-code',
-      config: config('given'),
+      config: config('given-secret'),
       key: KEY,
       dataDir: dirs.data,
       client,
       cache: cacheWith(null),
     });
     expect(call.mock.calls.map(([name]) => name)).toEqual(['list_threads']);
+    expect(recalled).toEqual({ text: '', cursor: null });
+  });
+
+  it.each([
+    [false, 1],
+    [true, 6],
+  ])('looks through more pages only while the hook has time for them: %s', async (hasTime, pages) => {
+    const { client, call } = fakeClient({ list_threads: { threads: [], next_cursor: 'more' } });
+    const recalled = await recallFor({
+      fs: nodeFS,
+      home: dirs.home,
+      loginScript: LOGIN,
+      viewOf: seeAll,
+      canPage: () => hasTime,
+      agent: 'claude-code',
+      config: config('given-secret'),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith(null),
+    });
+    expect(call.mock.calls.map(([name]) => name)).toEqual(Array.from({ length: pages }, () => 'list_threads'));
     expect(recalled).toEqual({ text: '', cursor: null });
   });
 
@@ -274,7 +296,7 @@ describe('recallFor: Portal login', () => {
       viewOf: seeAll,
       canPage: () => true,
       agent: 'claude-code',
-      config: config('given', portalURL),
+      config: config('given-secret', portalURL),
       key: KEY,
       dataDir: dirs.data,
       client,
@@ -372,7 +394,7 @@ describe('recallFor: Portal login', () => {
       viewOf: seeAll,
       canPage: () => true,
       agent: 'claude-code',
-      config: config('given'),
+      config: config('given-secret'),
       key: KEY,
       dataDir: dirs.data,
       client: { call },
@@ -425,7 +447,7 @@ describe('recallFor: a 0.3.0 service token left in the settings', () => {
 
   it('says the service token is no longer read, even when the board has nothing to read', async () => {
     const { client, call } = fakeClient({});
-    expect(await recall(client, 'given', null)).toEqual({ text: legacyTokenNotice(LOGIN), cursor: null });
+    expect(await recall(client, 'given-secret', null)).toEqual({ text: legacyTokenNotice(LOGIN), cursor: null });
     expect(call.mock.calls.map(([name]) => name)).toEqual(['list_threads']);
   });
 
@@ -438,7 +460,7 @@ describe('recallFor: a 0.3.0 service token left in the settings', () => {
   it('stays quiet once portal_url is set', async () => {
     await savePortalAuth(nodeFS, authFileOf(dirs.home), savedAuth(PORTAL));
     const { client } = fakeClient({ read_thread: POSTS });
-    const recalled = await recall(client, 'given', PORTAL, { threadID: 'th_1', part: 1 });
+    const recalled = await recall(client, 'given-secret', PORTAL, { threadID: 'th_1', part: 1 });
     expect(recalled.text).toContain('前回の作業');
     expect(recalled.text).not.toContain(legacyTokenNotice(LOGIN));
   });
@@ -452,7 +474,7 @@ describe('recallFor: a 0.3.0 service token left in the settings', () => {
       viewOf: seeAll,
       canPage: () => true,
       agent: 'claude-code',
-      config: config('given'),
+      config: config('given-secret'),
       key: KEY,
       dataDir: dirs.data,
       client,
@@ -515,5 +537,36 @@ describe('recallFor: the current checkout', () => {
     const { text } = await recall(client, async () => onMain);
     expect(text).toContain(long);
     expect(text).not.toContain('>>2');
+  });
+});
+
+describe('recallFor, a configured secret the board may refuse', () => {
+  const recalledWith = async (secret: string | null, portalURL: string | null = null): Promise<string> => {
+    const { client } = fakeClient({ list_threads: { threads: [] } });
+    const deps = { fs: nodeFS, home: dirs.home, loginScript: LOGIN, viewOf: seeAll, canPage: () => true, agent: 'codex' as const, key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) };
+    return (await recallFor({ ...deps, config: config(secret, portalURL) })).text;
+  };
+
+  it('says it is too short and what a new one changes, without the secret or its length', () => {
+    expect(SHORT_SECRET_NOTICE).toBe(
+      'bot-2ch-memory: 設定した secret が短すぎます。板が投稿を断ることがあり、断られたターンは手元に溜まります。12 文字以上のランダムな secret に変えてください（変えると◆も新しくなります）',
+    );
+  });
+
+  // Counted as the board counts: characters after NFC, so a letter with a combining mark is one.
+  it.each(['x', 'eleven-char', 'e\u0301'.repeat(11), '🔑'.repeat(11)])('says so for %j', async (secret) => {
+    expect(await recalledWith(secret)).toBe(SHORT_SECRET_NOTICE);
+  });
+
+  it.each(['twelve-chars', '🔑'.repeat(12)])('says nothing for %j', async (secret) => {
+    expect(await recalledWith(secret)).toBe('');
+  });
+
+  it('says nothing of it for a secret the plugin made', async () => {
+    expect(await recalledWith(null)).toBe(SECRET_NOTICE);
+  });
+
+  it('says so beside the login notice too', async () => {
+    expect(await recalledWith('x', PORTAL)).toBe([loginNotice('notLoggedIn', LOGIN, PORTAL), SHORT_SECRET_NOTICE].join('\n'));
   });
 });

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { nodeFS } from './platform-node.ts';
-import { authorFor, fingerprintOf, loadIdentity, saveTrip } from './identity.ts';
+import { authorFor, fingerprintOf, loadIdentity, MIN_SECRET_CHARS, saveTrip } from './identity.ts';
 
 let made: readonly string[] = [];
 const freshDir = async (): Promise<string> => {
@@ -235,5 +235,12 @@ describe('saveTrip', () => {
     const file = join(dir, 'plain-file');
     await writeFile(file, 'x');
     expect(await saveTrip(nodeFS, join(file, 'sub'), 's', 'claude-code', 'AbCdEfGhIj')).toMatchObject({ ok: false, error: { kind: 'io' } });
+  });
+});
+
+describe('MIN_SECRET_CHARS', () => {
+  it('is the minimum the board counts', async () => {
+    const board = await readFile(new URL('../../../packages/domain/src/trip.ts', import.meta.url), 'utf8');
+    expect(board).toContain(`export const MIN_TRIP_SECRET_CHARS = ${MIN_SECRET_CHARS};`);
   });
 });
