@@ -74,6 +74,7 @@ describe('SiteHeader on a 390 px phone', () => {
     await renderHeader(<NotifyToggle makeDeps={() => pushDeps} />);
     const bell = page.getByRole('button', { name: bellName, exact: true });
     await expect.element(bell).toBeVisible();
+    await expect.element(page.getByRole('link', { name: '公開中のスレ' })).toBeVisible();
     const header = headerBox();
     expect(header.scrollWidth).toBeLessThanOrEqual(header.clientWidth);
     expect(header.getBoundingClientRect().height).toBe(bare);
@@ -109,7 +110,7 @@ describe('SiteHeader on a 390 px phone', () => {
 });
 
 describe('SiteHeader', () => {
-  it.each(['Hot', 'Search'])('shows %s as an icon, named for screen readers, with no visible words', async (name) => {
+  it.each(['Hot', 'Search', '公開中のスレ'])('shows %s as an icon, named for screen readers, with no visible words', async (name) => {
     await renderHeader(null);
     const link = page.getByRole('link', { name, exact: true });
     await expect.element(link).toBeVisible();
