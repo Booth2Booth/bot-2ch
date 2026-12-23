@@ -43,6 +43,16 @@ const parseLine = (file: string, line: string): LineResult => {
   return { kind: 'command', command: { file, mode, args: [mode, file, ...flags], expect: expectation } };
 };
 
+const THREADS_FLAG = '--n-threads';
+const MAX_THREADS = 6;
+
+/** The arguments to run a command with. quint simulates on every core by default, which starves whatever else the machine runs. */
+export const quintArgs = (command: SpecCommand, cores: number): readonly string[] => {
+  const pinned = command.args.some((arg) => arg === THREADS_FLAG || arg.startsWith(`${THREADS_FLAG}=`));
+  if (command.mode === 'typecheck' || pinned) return command.args;
+  return [...command.args, THREADS_FLAG, String(Math.min(cores, MAX_THREADS))];
+};
+
 const isCommand = (result: LineResult): result is CommandLine => result?.kind === 'command';
 const isProblem = (result: LineResult): result is ProblemLine => result?.kind === 'problem';
 

@@ -5,7 +5,8 @@
 // quint must be on PATH (mise puts it there; locally: mise exec -- pnpm spec:run).
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
-import { judge, parseSpecCommands, type SpecCommand, type Verdict } from './lib/spec-commands';
+import { availableParallelism } from 'node:os';
+import { judge, parseSpecCommands, quintArgs, type SpecCommand, type Verdict } from './lib/spec-commands';
 
 const specFiles = (): readonly string[] =>
   readdirSync('specs')
@@ -14,7 +15,7 @@ const specFiles = (): readonly string[] =>
     .map((name) => `specs/${name}`);
 
 const execute = (command: SpecCommand): Verdict => {
-  const result = spawnSync('quint', command.args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const result = spawnSync('quint', quintArgs(command, availableParallelism()), { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (result.error !== undefined) throw result.error;
   return judge(command, { exitCode: result.status ?? -1, output: `${result.stdout}${result.stderr}` });
 };
