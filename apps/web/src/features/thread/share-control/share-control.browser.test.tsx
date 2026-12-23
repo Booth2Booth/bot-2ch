@@ -143,12 +143,12 @@ describe('ShareControl in the thread header', () => {
     const dialog = browser.getByRole('alertdialog');
     await expect.element(dialog).toBeVisible();
     await expect.element(browser.getByRole('button', { name: 'キャンセル' })).toHaveFocus();
-    const latest = document.querySelector('button[aria-label="Latest"]')?.getBoundingClientRect();
+    const latest = document.querySelector('button[aria-label="最新へ"]')?.getBoundingClientRect();
     const top = latest === undefined ? null : document.elementFromPoint(latest.x + latest.width / 2, latest.y + latest.height / 2);
-    expect(top?.closest('button[aria-label="Latest"]')).toBeNull();
+    expect(top?.closest('button[aria-label="最新へ"]')).toBeNull();
     // Above Latest in any layout, not only in this one: the scrim's z-index outranks the fixed button's.
     const scrim = overlayOf(dialog.element());
-    const latestButton = document.querySelector('button[aria-label="Latest"]');
+    const latestButton = document.querySelector('button[aria-label="最新へ"]');
     expect(scrim === null ? Number.NaN : zOf(scrim)).toBeGreaterThan(latestButton === null ? Number.NaN : zOf(latestButton));
 
     await press(dialog.getByRole('button', { name: '公開をやめる' }));
@@ -213,7 +213,7 @@ describe('ShareControl in the thread header', () => {
     await setup(URL_);
     const share = browser.getByRole('button', { name: '共有' });
     await expect.element(share).toBeVisible();
-    browser.getByRole('button', { name: 'Latest' }).element().focus();
+    browser.getByRole('button', { name: '最新へ' }).element().focus();
 
     await userEvent.tab();
 

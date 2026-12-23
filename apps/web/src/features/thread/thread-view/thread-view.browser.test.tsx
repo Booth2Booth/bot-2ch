@@ -334,7 +334,7 @@ describe('ThreadView in a browser', () => {
   it('Latest reads the tail of a long thread, then lands on the newest post', async () => {
     await setup([page(range(1, 30), 200)], page(range(151, 200), 200));
 
-    await press(browser.getByRole('button', { name: 'Latest' }));
+    await press(browser.getByRole('button', { name: '最新へ' }));
 
     await expect.poll(() => document.activeElement?.id, { timeout: 5000 }).toBe('res-200');
     await expect.poll(() => inViewport(article(200)), { timeout: 5000 }).toBe(true);
@@ -359,7 +359,7 @@ describe('ThreadView in a browser', () => {
   it('Latest on a long thread reads only the tail: the gap stays, nothing is read forward while it scrolls past', async () => {
     const { requests } = await setup([page(range(1, 50), 400)], page(range(351, 400), 400));
 
-    await press(browser.getByRole('button', { name: 'Latest' }));
+    await press(browser.getByRole('button', { name: '最新へ' }));
 
     await expect.poll(() => document.activeElement?.id, { timeout: 5000 }).toBe('res-400');
     await expect.poll(() => inViewport(article(400)), { timeout: 8000 }).toBe(true);
@@ -403,7 +403,7 @@ describe('ThreadView in a browser', () => {
 
   it('reaches Latest from the keyboard at the top of the thread', async () => {
     await setup([page(range(1, 40))]);
-    const latest = browser.getByRole('button', { name: 'Latest' }).element();
+    const latest = browser.getByRole('button', { name: '最新へ' }).element();
     (document.activeElement as HTMLElement | null)?.blur();
     await userEvent.keyboard('{Tab}');
     expect([...document.querySelectorAll<HTMLElement>('button, a[href]')][0]).toBe(latest);
@@ -411,7 +411,7 @@ describe('ThreadView in a browser', () => {
 
   it('keeps Latest as an icon in the bottom corner, in thumb reach and at least 44 px, wherever the reader is', async () => {
     await setup([page(range(1, 40))]);
-    const latest = browser.getByRole('button', { name: 'Latest', exact: true }).element();
+    const latest = browser.getByRole('button', { name: '最新へ', exact: true }).element();
     expect(latest.querySelector('svg')).not.toBeNull();
     await scrollToY(1500);
     const box = latest.getBoundingClientRect();
@@ -447,7 +447,7 @@ describe('ThreadView in a browser', () => {
       await expect.element(notice).toBeVisible();
       expect(copied).toEqual([`${window.location.origin}${window.location.pathname}#res-${no}`]);
       const shown = notice.element().getBoundingClientRect();
-      for (const name of ['3 new posts', 'Latest']) {
+      for (const name of ['3 new posts', '最新へ']) {
         const other = browser.getByRole('button', { name, exact: true }).element().getBoundingClientRect();
         const overlaps = shown.left < other.right && other.left < shown.right && shown.top < other.bottom && other.top < shown.bottom;
         expect({ name, overlaps }).toEqual({ name, overlaps: false });

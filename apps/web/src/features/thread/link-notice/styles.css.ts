@@ -1,10 +1,10 @@
 import { css } from '#styled/css';
 
-/** Fixed above the new-posts badge (bottom centre) and clear of Latest (bottom corner); takes no clicks. */
+/** Fixed above the new-posts badge and the buttons stacked in the corner (two of 2.75rem); takes no clicks. */
 export const root = css({
   position: 'fixed',
-  insetBlockEnd: '[5rem]',
-  insetInline: '0',
+  insetBlockEnd: '[calc(token(spacing.3) + 5.5rem + token(spacing.2) * 2 + env(safe-area-inset-bottom))]',
+  insetInline: '3',
   zIndex: 'toast',
   display: 'flex',
   justifyContent: 'center',

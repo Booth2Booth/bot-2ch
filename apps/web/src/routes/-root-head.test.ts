@@ -22,6 +22,13 @@ describe('root head', () => {
   });
 });
 
+describe('viewport', () => {
+  it('covers the safe areas, so env(safe-area-inset-*) is not 0 on a phone with a notch', () => {
+    const { meta } = head({ matches: [{ staticData: {} }] });
+    expect(meta).toContainEqual({ name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' });
+  });
+});
+
 /** What the router hands the root's head, for a page and for its loader's notFound. */
 const rootHeadMatches = async (path: string) => {
   let seen: readonly { readonly staticData: { readonly bare?: boolean } }[] = [];

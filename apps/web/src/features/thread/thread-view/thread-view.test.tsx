@@ -80,7 +80,7 @@ beforeEach(() => {
   };
   // jsdom has no CSS.escape; react-aria's overlays use it.
   globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
-  window.matchMedia = (query: string) => ({ matches: true, media: query }) as MediaQueryList;
+  window.matchMedia = (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)', media: query }) as MediaQueryList;
   endBottom = 5000;
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => ({ top: endBottom - 1, bottom: endBottom }) as DOMRect);
   resized = [];
@@ -288,7 +288,7 @@ describe('ThreadView', () => {
 
   it('does not read on by itself while Latest reads the tail and scrolls past the marker', async () => {
     const { urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(151, 200), ofThread(200)));
-    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
     await gapInView();
     await waitFor(() => expect(document.activeElement?.id).toBe('res-200'));
     await gapInView();
@@ -298,14 +298,14 @@ describe('ThreadView', () => {
 
   it('Latest with the newest post loaded scrolls to the end and focuses it', () => {
     setup(page([post(1), post(2)], ofThread(2)));
-    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
     expect(scrolledInto).toHaveBeenLastCalledWith('end', { block: 'end', behavior: 'auto' });
     expect(document.activeElement?.id).toBe('res-2');
   });
 
   it('Latest reads the tail first, then scrolls to the end and focuses the newest post', async () => {
     const { urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(151, 200), ofThread(200)));
-    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
     expect(scrolledInto).not.toHaveBeenCalled();
     await waitFor(() => expect(document.activeElement?.id).toBe('res-200'));
     expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&tail=1&order=desc`]);
@@ -317,7 +317,7 @@ describe('ThreadView', () => {
     const { fetch } = setup(page([post(1), post(2)], ofThread(200)));
     fetch.mockRejectedValueOnce(new Error('down'));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
     expect(await screen.findByText('Could not load the latest posts. Press again.')).toBeTruthy();
     expect(scrolledInto).not.toHaveBeenCalled();
   });
@@ -488,6 +488,35 @@ describe('ThreadView', () => {
     await waitFor(() => expect(ids()).toContain('res-150'));
     await waitFor(() => expect(document.activeElement?.id).toBe('res-150'));
     expect(scrolledInto).toHaveBeenLastCalledWith('res-150', { block: 'start', behavior: 'instant' });
+  });
+
+  it('先頭へ reads post 1 when it is not loaded, then lands on it', async () => {
+    const { urls } = setup(page(range(51, 60), ofThread(60)), page(range(1, 50), ofThread(60)));
+    vi.stubGlobal('scrollY', 201);
+    act(() => scrollTo(-300));
+
+    fireEvent.click(screen.getByRole('button', { name: '先頭へ' }));
+
+    await waitFor(() => expect(document.activeElement?.id).toBe('res-1'));
+    expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000`]);
+    expect(scrolledInto).toHaveBeenLastCalledWith('res-1', { block: 'start', behavior: 'instant' });
+  });
+
+  it('先頭へ replaces 最新へ still waiting for the tail: the tail lands without moving the reader', async () => {
+    const { fetch } = setup(page(range(1, 3), ofThread(200)));
+    let answer: (response: Response) => void = () => undefined;
+    fetch.mockImplementationOnce(async () => new Promise<Response>((resolve) => (answer = resolve)));
+    vi.stubGlobal('scrollY', 201);
+    act(() => scrollTo(-300));
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '先頭へ' }));
+    await waitFor(() => expect(document.activeElement?.id).toBe('res-1'));
+    await act(async () => answer(json(page(range(151, 200).toReversed(), ofThread(200)))));
+
+    await waitFor(() => expect(ids()).toContain('res-200'));
+    expect(scrolledInto).toHaveBeenLastCalledWith('res-1', { block: 'start', behavior: 'instant' });
+    expect(document.activeElement?.id).toBe('res-1');
   });
 
   it('numbers each post by its no in the list, so a gap marker does not shift the positions', () => {
@@ -708,7 +737,7 @@ describe('ThreadView without live updates (the share page)', () => {
 
   it('still reads the tail on Latest', async () => {
     const { urls } = renderView(still, page([post(1), post(2)], ofThread(200)), [page(range(151, 200).toReversed(), ofThread(200))]);
-    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
     await waitFor(() => expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&tail=1&order=desc`]));
     expect(sockets).toHaveLength(0);
   });

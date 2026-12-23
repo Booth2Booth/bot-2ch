@@ -50,7 +50,8 @@ const rootHead = (bare: boolean) => {
   return {
     meta: [
       { charSet: 'utf-8' },
-      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+      // The page draws under the notch and the home bar; the layouts and what floats keep to env(safe-area-inset-*).
+      { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
       { name: 'color-scheme', content: 'dark' },
       { name: 'theme-color', content: '#131313' },
       { title: SITE_NAME },

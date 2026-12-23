@@ -29,6 +29,7 @@ import {
 } from '../cache';
 import { type FollowEffect, type FollowEvent, type FollowGap, type FollowState, fx, initialFollow, readerInputOf, seenNoOf, transition, unreadCount } from '../follow';
 import * as paging from '../paging';
+import { BackButton, FloatingActions } from '../floating-actions';
 import { LinkNoticeProvider } from '../link-notice';
 import { PostItem } from '../post-item';
 import { ReadingProgress } from '../reading-progress';
@@ -37,7 +38,6 @@ import { ShareButton } from '../share-button';
 import { PublishActions, PublishBadge, type ShareControl, useShareControl } from '../share-control';
 import { ThreadProvider } from '../thread-context';
 import { type Place, createPlace } from './place';
-import { LatestIcon } from '../../../components/icon';
 import * as styles from './styles.css';
 
 /** The end sentinel within this many pixels of the viewport bottom counts as "at the end". */
@@ -136,6 +136,12 @@ const READ_EFFECTS: ReadonlySet<FollowEffect['kind']> = new Set(['loadLatest', '
 
 const isReadEffect = (effect: FollowEffect): effect is ReadEffect => READ_EFFECTS.has(effect.kind);
 
+const scrollToPost = ({ no, motion }: Extract<FollowEffect, { kind: 'scrollToPost' }>, place: Place): void => {
+  document.getElementById(postElementID(no))?.scrollIntoView({ block: 'start', behavior: motion === 'smooth' ? scrollBehavior() : 'instant' });
+  // An instant move is over before its scroll event: posts arriving in between must hold the new place, not the old one.
+  if (motion === 'instant') place.remember();
+};
+
 const runFollow = (effect: FollowEffect, place: Place, end: RefObject<HTMLElement | null>, drivers: Drivers): void => {
   if (isReadEffect(effect)) {
     drivers.paging.dispatch(readRequestOf(effect));
@@ -146,7 +152,7 @@ const runFollow = (effect: FollowEffect, place: Place, end: RefObject<HTMLElemen
       end.current?.scrollIntoView({ block: 'end', behavior: scrollBehavior() });
       return;
     case 'scrollToPost':
-      document.getElementById(postElementID(effect.no))?.scrollIntoView({ block: 'start', behavior: effect.motion === 'smooth' ? scrollBehavior() : 'instant' });
+      scrollToPost(effect, place);
       return;
     case 'holdPosition':
       drivers.follow.dispatch({ kind: 'held', residual: place.hold(effect.residual) });
@@ -448,14 +454,12 @@ const GapMarker = ({ index, gap, state, onRead, onApproach }: GapMarkerProps) =>
 
 type HeaderRowProps = {
   readonly thread: Thread | undefined;
-  readonly awaitingLatest: boolean;
-  readonly onLatest: () => void;
   /** The public link control; absent where the page cannot publish (the share page). */
   readonly control?: ShareControl;
 };
 
-/** The title (with ■公開中 while public), Latest, 共有 and the publish buttons. */
-const HeaderRow = ({ thread, awaitingLatest, onLatest, control }: HeaderRowProps) => (
+/** The title (with ■公開中 while public), 共有, the publish buttons and an admin's delete button. */
+const HeaderRow = ({ thread, control }: HeaderRowProps) => (
   <div className={styles.headerRow}>
     <div className={styles.titleRoot}>
       <h1 className={styles.title} id="thread-title">
@@ -463,10 +467,6 @@ const HeaderRow = ({ thread, awaitingLatest, onLatest, control }: HeaderRowProps
       </h1>
       {control === undefined ? null : <PublishBadge state={control.state} />}
     </div>
-    {/* First in the tab order at the top of the thread; drawn in the bottom corner, where a thumb reaches. */}
-    <Button className={styles.latest} onPress={onLatest} isPending={awaitingLatest} aria-label="Latest" lang="en">
-      <LatestIcon />
-    </Button>
     <div className={styles.headerActions}>
       <ShareButton />
       {control === undefined ? null : <PublishActions state={control.state} dispatch={control.dispatch} />}
@@ -484,21 +484,19 @@ const PublishableHeaderRow = ({ threadID, ...row }: Omit<HeaderRowProps, 'contro
 type ThreadHeaderProps = {
   readonly threadID: ThreadID;
   readonly thread: Thread | undefined;
-  readonly awaitingLatest: boolean;
   readonly paging: paging.PagingState;
-  readonly onLatest: () => void;
 };
 
-/** The title with Latest, 共有 and the publish control, the thread's state, and a failed read of Latest or a jump. */
-const ThreadHeader = ({ threadID, thread, awaitingLatest, paging: pagingState, onLatest }: ThreadHeaderProps) => {
+/** The title with 共有 and the publish control, the thread's state, and a failed read of Latest or a jump. */
+const ThreadHeader = ({ threadID, thread, paging: pagingState }: ThreadHeaderProps) => {
   const { publishControls } = useViewPolicy();
   return (
     <header className={styles.header}>
       {publishControls ? (
         // Keyed by the thread: the control's automaton holds the share of one thread.
-        <PublishableHeaderRow key={threadID} threadID={threadID} thread={thread} awaitingLatest={awaitingLatest} onLatest={onLatest} />
+        <PublishableHeaderRow key={threadID} threadID={threadID} thread={thread} />
       ) : (
-        <HeaderRow thread={thread} awaitingLatest={awaitingLatest} onLatest={onLatest} />
+        <HeaderRow thread={thread} />
       )}
       {thread === undefined ? null : <ThreadNotice thread={thread} />}
       <output className={styles.headerStatus} lang="en">
@@ -538,7 +536,9 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
         <ThreadModeration threadID={threadID} thread={thread}>
           <article className={styles.root} aria-labelledby="thread-title" data-scroll-anchoring="manual">
             <ReadingProgress list={view.list} total={end} />
-            <ThreadHeader threadID={threadID} thread={thread} awaitingLatest={view.awaitingLatest} paging={view.paging} onLatest={view.jumpLatest} />
+            {thread === undefined ? null : <BackButton board={thread.board} />}
+            <FloatingActions awaitingLatest={view.awaitingLatest} onLatest={view.jumpLatest} onJump={view.jumpToPost} />
+            <ThreadHeader threadID={threadID} thread={thread} paging={view.paging} />
             <ol ref={view.list} className={styles.posts}>
               {items.map((item) =>
                 item.kind === 'post' ? (

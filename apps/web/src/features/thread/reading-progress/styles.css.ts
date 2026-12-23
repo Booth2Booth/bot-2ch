@@ -3,7 +3,7 @@ import { css } from '#styled/css';
 /** Fixed at the top of the viewport over the page; it takes no space and lets clicks through. */
 export const root = css({
   position: 'fixed',
-  insetBlockStart: '0',
+  insetBlockStart: '[env(safe-area-inset-top)]',
   insetInline: '0',
   zIndex: 'sticky',
   pointerEvents: 'none',
@@ -25,11 +25,11 @@ export const fill = css({
   _motionReduce: { transition: '[none]' },
 });
 
-/** The count sits left of the Latest button in the bottom corner, level with its middle. */
+/** The count sits left of 最新へ in the bottom corner, level with its middle. */
 export const label = css({
   position: 'fixed',
-  insetBlockEnd: '[calc(token(spacing.3) + token(spacing.3))]',
-  insetInlineEnd: '[calc(token(spacing.3) + 2.75rem + token(spacing.2))]',
+  insetBlockEnd: '[calc(token(spacing.3) + token(spacing.3) + env(safe-area-inset-bottom))]',
+  insetInlineEnd: '[calc(token(spacing.3) + 2.75rem + token(spacing.2) + env(safe-area-inset-right))]',
   paddingInline: '2',
   paddingBlock: '[2px]',
   borderWidth: '1px',

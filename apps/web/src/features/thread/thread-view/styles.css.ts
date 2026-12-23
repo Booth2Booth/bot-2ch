@@ -1,11 +1,11 @@
 import { css } from '#styled/css';
 
-/** The bottom padding keeps the last post clear of the Latest button in the corner. */
+/** The bottom padding keeps the last post clear of the buttons stacked in the corner (floating-actions). */
 export const root = css({
   display: 'flex',
   flexDirection: 'column',
   gap: '3',
-  paddingBlockEnd: '[4rem]',
+  paddingBlockEnd: '[calc(7.5rem + env(safe-area-inset-bottom))]',
 });
 
 export const header = css({
@@ -42,31 +42,6 @@ export const headerActions = css({
   alignItems: 'flex-start',
   gap: '2',
   marginInlineStart: 'auto',
-});
-
-/** A round button fixed in the bottom corner, 44 px (WCAG 2.5.5); the reading count sits to its left. */
-export const latest = css({
-  position: 'fixed',
-  insetBlockEnd: '3',
-  insetInlineEnd: '3',
-  zIndex: 'sticky',
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: '[2.75rem]',
-  height: '[2.75rem]',
-  borderRadius: 'full',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.default',
-  bg: 'bg.surface',
-  color: 'bbs.link',
-  boxShadow: 'md',
-  cursor: 'pointer',
-  outline: 'none',
-  '&[data-hovered]': { bg: 'bg.hover' },
-  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
-  '&[data-pending]': { color: 'text.muted', cursor: 'progress' },
 });
 
 /** Empty until a read fails; an <output> (a polite status region). */
@@ -161,10 +136,10 @@ export const gapStatus = css({
   '&:empty': { display: 'none' },
 });
 
-/** Zero-height and sticky at the bottom: the badge floats over the list without taking space in it. */
+/** Zero-height and sticky at the bottom, level with 先頭へ: the row under it holds the count, too wide to share on a phone. */
 export const badgeRoot = css({
   position: 'sticky',
-  insetBlockEnd: '4',
+  insetBlockEnd: '[calc(token(spacing.3) + 2.75rem + token(spacing.2) + env(safe-area-inset-bottom))]',
   zIndex: 'sticky',
   height: '[0]',
   display: 'flex',

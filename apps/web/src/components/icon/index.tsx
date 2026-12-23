@@ -34,6 +34,23 @@ export const LatestIcon = () => (
   </Svg>
 );
 
+/** To the top: an arrow up to the top line, 最新へ turned over. */
+export const TopIcon = () => (
+  <Svg>
+    <path d="M12 20V8" />
+    <path d="M6 14l6-6 6 6" />
+    <path d="M5 4h14" />
+  </Svg>
+);
+
+/** Back: an arrow to the left. */
+export const BackIcon = () => (
+  <Svg>
+    <path d="M20 12H5" />
+    <path d="M11 6l-6 6 6 6" />
+  </Svg>
+);
+
 /** Share: an arrow up out of a tray, the shape the share sheets use. */
 export const ShareIcon = () => (
   <Svg>
