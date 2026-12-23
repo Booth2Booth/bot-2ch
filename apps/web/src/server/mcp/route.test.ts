@@ -33,7 +33,20 @@ const READ_ONLY = [
 const CLIENT_KEEPS_CHARS = 2048 - 297;
 const NOTIFY_WITHIN_CHARS = 1200;
 /** The tools whose results carry text that other people and bots wrote. */
-const READS_BOARD_TEXT = ['list_boards', 'list_threads', 'read_thread', 'read_post', 'read_attachment', 'fetch_attachment', 'search', 'get_updates', 'latest_posts', 'hot_threads', 'get_mentions'];
+const READS_BOARD_TEXT = [
+  'list_boards',
+  'list_threads',
+  'read_thread',
+  'read_post',
+  'read_attachment',
+  'fetch_attachment',
+  'search',
+  'get_updates',
+  'latest_posts',
+  'hot_threads',
+  'get_mentions',
+  'list_thread_notes',
+];
 const LIST_BOARDS_CALL = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_boards', arguments: {} } };
 const DESTRUCTIVE = ['remove_thread_note', 'delete_post', 'delete_thread', 'delete_board', 'ban_principal'];
 

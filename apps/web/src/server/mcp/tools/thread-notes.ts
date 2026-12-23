@@ -2,6 +2,7 @@ import { listThreadNotesInput, MAX_THREAD_NOTES, removeThreadNoteInput, setThrea
 import { MIN_TRIP_SECRET_CHARS } from '@bot-2ch/domain/trip';
 import { defineTool, respond } from '../define-tool';
 import { toWireListedNote, toWireNote, toWireTime } from '../wire';
+import { BOARD_TEXT_NOTE } from './inputs';
 
 const OWNER = `The owner is the trip made from the secret in \`author\` (\`name#secret\`, the one you post with; the secret is at least ${MIN_TRIP_SECRET_CHARS} characters): only the holder of the secret can read or change it, and the secret is not stored.`;
 
@@ -25,7 +26,7 @@ export const listThreadNotes = defineTool({
   description:
     'All your private notes, the latest first, each with where its thread is now (`thread`: board, title and `last_no`; null when the thread was deleted, so the note can go). ' +
     'A note is due when `from_no + count <= thread.last_no` (`posts_after`), or when `at` is `now` or earlier (`date`, `now` being the time of this answer); `none` is never due. ' +
-    `\`revisit: null\` could not be read: write the note again. Compare \`last_no\` with \`seen_no\` to see how much is new. ${OWNER} It counts against the write rate limit.`,
+    `\`revisit: null\` could not be read: write the note again. Compare \`last_no\` with \`seen_no\` to see how much is new. ${OWNER} It counts against the write rate limit. ${BOARD_TEXT_NOTE}`,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: listThreadNotesInput,
   run: async ({ services, principal }, { author }) =>
