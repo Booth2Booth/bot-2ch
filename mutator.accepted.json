@@ -379,10 +379,6 @@
     "reason": "equivalent: with .+ before the dot the match is anchored by $ alone; dropping ^ matches the same names",
     "where": "apps/web/src/features/format.ts:19:19 /^.+\\.([^.]{1,8})$/ -> /.+\\.([^.]{1,8})$/"
   },
-  "1hfxazx7b76": {
-    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
-    "where": "apps/web/src/server/services/post/index.ts:44:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
-  },
   "1hh7sebekwy": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:79:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
@@ -694,6 +690,10 @@
   "1w1jlbjiww5": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:257:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1w98bgukhye": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/post/index.ts:50:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
   },
   "1wyztqkqugl": {
     "reason": "never-default: the switched outcome comes from the domain's pushOutcomeOf or the repository's typed insert result, never from public input; the exhaustive default is unreachable",
