@@ -47,6 +47,7 @@ const setup = async (initial: string | null, beforePublish: Promise<void> = Prom
   let share = initial;
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input instanceof Request ? input.url : input);
+    if (url.endsWith('/api/viewer')) return json({ admin: false });
     if (!url.endsWith('/share')) return json(head);
     if (init?.method === 'POST') {
       await beforePublish;

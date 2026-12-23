@@ -106,15 +106,17 @@ const colouring: CodeHighlighter = { highlight: (source) => source.split('\n').m
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 
+const isViewerRead = (input: RequestInfo | URL | undefined): boolean => urlText(input).endsWith('/api/viewer');
 const isShareRead = (input: RequestInfo | URL | undefined): boolean => urlText(input).endsWith('/share');
 
 /** No share host: the publish control stays hidden unless a test answers its read. */
 const noShareHost = () => new Response(JSON.stringify({ error: 'SHARE_UNAVAILABLE' }), { status: 503, headers: { 'content-type': 'application/json' } });
 
-/** Answers range reads with `reads` in order, under the view policy (the main host's by default); the share read apart. */
+/** Answers range reads with `reads` in order, under the view policy (the main host's by default); the share and viewer reads apart. */
 const renderView = (policy: ViewPolicy, first: ThreadPosts, reads: readonly ThreadPosts[], share: () => Response = noShareHost) => {
   let left = reads;
   const fetch = vi.fn<ApiFetch>(async (input) => {
+    if (isViewerRead(input)) return json({ admin: false });
     if (isShareRead(input)) return share();
     const [next, ...rest] = left;
     left = rest;
@@ -139,7 +141,8 @@ const renderView = (policy: ViewPolicy, first: ThreadPosts, reads: readonly Thre
   return {
     fetch,
     queryClient,
-    urls: () => fetch.mock.calls.filter(([input]) => !isShareRead(input)).map(([input]) => urlText(input)),
+    urls: () => fetch.mock.calls.filter(([input]) => !isShareRead(input) && !isViewerRead(input)).map(([input]) => urlText(input)),
+    viewerReads: () => fetch.mock.calls.filter(([input]) => isViewerRead(input)).length,
     shareReads: () => fetch.mock.calls.filter(([input]) => isShareRead(input)).length,
   };
 };
@@ -147,7 +150,7 @@ const renderView = (policy: ViewPolicy, first: ThreadPosts, reads: readonly Thre
 const setup = (first: ThreadPosts, ...reads: ThreadPosts[]) => renderView(DEFAULT_VIEW_POLICY, first, reads);
 
 /** The share page's policy: still, and without the publish control. */
-const sharedPolicy: ViewPolicy = { ...DEFAULT_VIEW_POLICY, live: false, publishControls: false };
+const sharedPolicy: ViewPolicy = { ...DEFAULT_VIEW_POLICY, live: false, publishControls: false, adminControls: false, backButton: false };
 
 /** A pull lands; waits for its commit (the query notifies the view in a batch). */
 const append = async (queryClient: QueryClient, ...nos: number[]) => {

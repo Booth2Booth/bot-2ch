@@ -1,0 +1,80 @@
+import { ConfirmDeleteDialog } from '@bot-2ch/ui/confirm-delete-dialog';
+import { type ReactNode, useCallback, useMemo } from 'react';
+import { type DeleteInput, type DeleteState, type DeleteTarget, canSubmit } from './machine';
+import type { DeleteControl } from './use-delete-control';
+import type { DeleteWords } from './words';
+
+/** The bound of domain reasonSchema (text(500)); the server checks it again. */
+const REASON_MAX = 500;
+
+type DialogView = { readonly isOpen: boolean; readonly input: DeleteInput; readonly isPending: boolean; readonly error?: string };
+
+const EMPTY: DeleteInput = { reason: '', typed: '' };
+
+/** What the dialog shows in each state. */
+const viewOf = (state: DeleteState, words: DeleteWords): DialogView => {
+  switch (state.kind) {
+    case 'idle':
+      return { isOpen: false, input: EMPTY, isPending: false };
+    case 'confirming':
+      return { isOpen: true, input: state.input, isPending: false };
+    case 'submitting':
+      return { isOpen: true, input: state.input, isPending: true };
+    case 'failed':
+      return { isOpen: true, input: state.input, isPending: false, error: words.failures[state.failure] };
+    case 'done':
+      return { isOpen: true, input: EMPTY, isPending: true };
+    case 'detached':
+      return { isOpen: false, input: EMPTY, isPending: false };
+    default: {
+      const _exhaustive: never = state;
+      return _exhaustive;
+    }
+  }
+};
+
+type Props = {
+  readonly control: DeleteControl;
+  readonly words: DeleteWords;
+  /** The button that opens it on `target`; without one, the page dispatches `open` itself. Keep both stable. */
+  readonly opener?: { readonly trigger: ReactNode; readonly target: DeleteTarget };
+  /** What the admin types to confirm, where the loss is large. Keep it stable. */
+  readonly confirm?: { readonly text: string; readonly label: string };
+};
+
+/** Asks an admin for a reason before a board, a thread or a post goes; the automaton does the rest. */
+export const DeleteDialog = ({ control: { state, dispatch }, words, opener, confirm }: Props) => {
+  const view = viewOf(state, words);
+  const { typed } = view.input;
+  const handleOpenChange = useCallback(
+    (isOpen: boolean) => {
+      if (!isOpen) dispatch({ kind: 'cancel' });
+      else if (opener !== undefined) dispatch({ kind: 'open', target: opener.target });
+    },
+    [dispatch, opener],
+  );
+  const handleReason = useCallback((value: string) => dispatch({ kind: 'reasonChanged', value }), [dispatch]);
+  const handleTyped = useCallback((value: string) => dispatch({ kind: 'typedChanged', value }), [dispatch]);
+  const handleSubmit = useCallback(() => dispatch({ kind: 'submit' }), [dispatch]);
+  const confirmation = useMemo(() => (confirm === undefined ? undefined : { ...confirm, typed, onTypedChange: handleTyped }), [confirm, typed, handleTyped]);
+  return (
+    <ConfirmDeleteDialog
+      trigger={opener?.trigger}
+      title={words.title}
+      description={words.description}
+      isOpen={view.isOpen}
+      onOpenChange={handleOpenChange}
+      reasonLabel={words.reasonLabel}
+      reason={view.input.reason}
+      onReasonChange={handleReason}
+      reasonMaxLength={REASON_MAX}
+      confirmation={confirmation}
+      submitLabel={words.submitLabel}
+      cancelLabel={words.cancelLabel}
+      isSubmitDisabled={!canSubmit(state)}
+      isPending={view.isPending}
+      errorMessage={view.error}
+      onSubmit={handleSubmit}
+    />
+  );
+};

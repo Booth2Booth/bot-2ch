@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FILE_ID, IMAGE_ID, SECOND_IMAGE_ID, VIDEO_ID, fileAttachment, goneFile, imageAttachment, largeFile, videoAttachment } from '../../../server/attachment.fixture';
-import { ViewPolicyProvider, type ViewPolicy } from '../../share/view-policy';
+import { DEFAULT_VIEW_POLICY, ViewPolicyProvider, type ViewPolicy } from '../../share/view-policy';
 import { AttachmentList } from './index';
 
 afterEach(cleanup);
@@ -130,7 +130,7 @@ describe('AttachmentList', () => {
 });
 
 describe('AttachmentList under a view policy', () => {
-  const policy: ViewPolicy = { fileURL: (id) => `/s/token/files/${id}`, tripLinks: false, live: false, publishControls: false };
+  const policy: ViewPolicy = { ...DEFAULT_VIEW_POLICY, fileURL: (id) => `/s/token/files/${id}`, tripLinks: false, live: false };
 
   it('takes every file URL from the policy: image, gallery original, video, its download and a file chip', () => {
     const { container } = render(

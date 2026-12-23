@@ -5,7 +5,7 @@ import type { AppType } from '../../server/app';
 import { CSRF_HEADER } from '../../server/csrf-header';
 import type { PostChunk, SearchHit, ShareLink, ThreadPosts } from '../../server/services/types';
 
-// Typed REST client for the read-only UI (design spec §3.1 /api/*). The fetch is injected: the browser's
+// Typed REST client for the UI (design spec §3.1 /api/*). The fetch is injected: the browser's
 // fetch, or during SSR the in-process one that server.ts passes through the Start request context.
 
 export type ApiFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -113,6 +113,28 @@ export const getViewer = async (client: ApiClient): Promise<Viewer> => {
 /** The browser adds the Origin; the header and the JSON body make it a request a cross-site form cannot send. */
 export const deleteBoard = async (client: ApiClient, slug: BoardSlug, reason: string): Promise<void> => {
   const response = await client.api.boards[':slug'].$delete({ param: { slug }, json: { reason } }, { headers: { [CSRF_HEADER]: '1' } });
+  switch (response.status) {
+    case 200:
+      return;
+    default:
+      throw await failure(response);
+  }
+};
+
+/** Admins only, like deleteBoard: the thread with its posts. */
+export const deleteThread = async (client: ApiClient, threadID: ThreadID, reason: string): Promise<void> => {
+  const response = await client.api.threads[':id'].$delete({ param: { id: threadID }, json: { reason } }, { headers: { [CSRF_HEADER]: '1' } });
+  switch (response.status) {
+    case 200:
+      return;
+    default:
+      throw await failure(response);
+  }
+};
+
+/** Admins only, like deleteBoard: one post, which stays as a deleted placeholder. */
+export const deletePost = async (client: ApiClient, threadID: ThreadID, no: PostNo, reason: string): Promise<void> => {
+  const response = await client.api.threads[':id'].posts[':no'].$delete({ param: { id: threadID, no: String(no) }, json: { reason } }, { headers: { [CSRF_HEADER]: '1' } });
   switch (response.status) {
     case 200:
       return;

@@ -58,6 +58,7 @@ const setup = async (pages: readonly ThreadPosts[], ...reads: readonly (ThreadPo
     const url = String(input instanceof Request ? input.url : input);
     // No share host: the publish control stays hidden and takes no range answer.
     if (url.endsWith('/share')) return new Response(JSON.stringify({ error: 'SHARE_UNAVAILABLE' }), { status: 503 });
+    if (url.endsWith('/api/viewer')) return json({ admin: false });
     const no = singlePostNo(url);
     if (no !== undefined) {
       const found = posts.find((one) => one.no === no);

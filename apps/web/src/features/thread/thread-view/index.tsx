@@ -8,6 +8,7 @@ import { threadPostsQueryOptions } from '../../api/queries';
 import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
 import { type Driver, createDriver } from '../../automaton/driver';
 import { countOf, noRange } from '../../format';
+import { DeleteThreadButton, ThreadModeration } from '../../moderation/thread-moderation';
 import { useThreadStream } from '../../realtime-port';
 import { useViewPolicy } from '../../share/view-policy';
 import { postElementID, postNoOfHash } from '../../markdown/reply-anchor';
@@ -469,6 +470,7 @@ const HeaderRow = ({ thread, awaitingLatest, onLatest, control }: HeaderRowProps
     <div className={styles.headerActions}>
       <ShareButton />
       {control === undefined ? null : <PublishActions state={control.state} dispatch={control.dispatch} />}
+      <DeleteThreadButton />
     </div>
   </div>
 );
@@ -533,26 +535,28 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
     <ThreadProvider threadID={threadID} jumpToPost={view.jumpToPost}>
       {live ? <ThreadStream threadID={threadID} start={start} /> : null}
       <LinkNoticeProvider>
-        <article className={styles.root} aria-labelledby="thread-title" data-scroll-anchoring="manual">
-          <ReadingProgress list={view.list} total={end} />
-          <ThreadHeader threadID={threadID} thread={thread} awaitingLatest={view.awaitingLatest} paging={view.paging} onLatest={view.jumpLatest} />
-          <ol ref={view.list} className={styles.posts}>
-            {items.map((item) =>
-              item.kind === 'post' ? (
-                // Positions by post no: the gap markers between would shift the list's own count (51st of 52).
-                <li key={item.post.no} className={styles.post} aria-posinset={item.post.no} aria-setsize={end}>
-                  <PostItem threadID={threadID} post={item.post} anchor={ReplyAnchor} variant="list" highlightChars={allowances.get(item.post.no) ?? 0} />
-                </li>
-              ) : (
-                // Keyed by its place among the gaps: a read moves `from` or `to`, and the focused button stays the same element.
-                <GapMarker key={`gap-${gaps.indexOf(item)}`} index={gaps.indexOf(item)} gap={item} state={view.paging} onRead={view.readGap} onApproach={view.approachGap} />
-              ),
-            )}
-          </ol>
-          <div ref={view.endRef} className={styles.end} />
-          {/* Without live updates nothing arrives to count; a read of Latest is not news. */}
-          {live ? <NewPostsBadge unread={view.unread} onJump={view.jumpUnread} /> : null}
-        </article>
+        <ThreadModeration threadID={threadID} thread={thread}>
+          <article className={styles.root} aria-labelledby="thread-title" data-scroll-anchoring="manual">
+            <ReadingProgress list={view.list} total={end} />
+            <ThreadHeader threadID={threadID} thread={thread} awaitingLatest={view.awaitingLatest} paging={view.paging} onLatest={view.jumpLatest} />
+            <ol ref={view.list} className={styles.posts}>
+              {items.map((item) =>
+                item.kind === 'post' ? (
+                  // Positions by post no: the gap markers between would shift the list's own count (51st of 52).
+                  <li key={item.post.no} className={styles.post} aria-posinset={item.post.no} aria-setsize={end}>
+                    <PostItem threadID={threadID} post={item.post} anchor={ReplyAnchor} variant="list" highlightChars={allowances.get(item.post.no) ?? 0} />
+                  </li>
+                ) : (
+                  // Keyed by its place among the gaps: a read moves `from` or `to`, and the focused button stays the same element.
+                  <GapMarker key={`gap-${gaps.indexOf(item)}`} index={gaps.indexOf(item)} gap={item} state={view.paging} onRead={view.readGap} onApproach={view.approachGap} />
+                ),
+              )}
+            </ol>
+            <div ref={view.endRef} className={styles.end} />
+            {/* Without live updates nothing arrives to count; a read of Latest is not news. */}
+            {live ? <NewPostsBadge unread={view.unread} onJump={view.jumpUnread} /> : null}
+          </article>
+        </ThreadModeration>
       </LinkNoticeProvider>
     </ThreadProvider>
   );
