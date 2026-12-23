@@ -8,7 +8,7 @@ import { sharesQueryOptions } from '../../api/queries';
 import { formatDayTime, formatPostedAt, isoOf } from '../../format';
 import { LinkNoticeProvider } from '../../thread/link-notice';
 import { PublicActions, usePublishedControl } from '../../thread/share-control';
-import { type SharesAnswer, forgetShare } from '../cache';
+import { type SharesAnswer, forgetShare, rereadShare } from '../cache';
 import * as styles from './styles.css';
 
 type SharedRowProps = { readonly share: PublishedThread; readonly now: EpochMillis; readonly onRowFocus: (url: string) => void };
@@ -18,7 +18,9 @@ const SharedRow = memo(({ share, now, onRowFocus }: SharedRowProps) => {
   const titleID = useId();
   const queryClient = useQueryClient();
   const handleRevoked = useCallback(async () => forgetShare(queryClient, url), [queryClient, url]);
-  const { state, dispatch } = usePublishedControl({ threadID, url, onRevoked: handleRevoked });
+  const client = useApiClient();
+  const handleCheck = useCallback(async () => rereadShare(queryClient, sharesQueryOptions(client), url), [queryClient, client, url]);
+  const { state, dispatch } = usePublishedControl({ threadID, url, onRevoked: handleRevoked, onCheck: handleCheck });
   // React bubbles the dialog's focus here too: the dialog is this row's, though it is drawn over the page.
   const handleFocus = useCallback(() => onRowFocus(url), [onRowFocus, url]);
   const params = useMemo(() => ({ board, threadId: threadID }), [board, threadID]);

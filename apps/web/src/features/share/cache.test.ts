@@ -1,8 +1,8 @@
 import type { BoardSlug, ThreadID } from '@bot-2ch/domain/model';
-import { QueryClient } from '@tanstack/react-query';
+import { CancelledError, QueryClient } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import type { PublishedThread } from '../../server/services/types';
-import { type SharesAnswer, forgetShare, sharesKey } from './cache';
+import { type SharesAnswer, forgetShare, rereadShare, sharesKey } from './cache';
 
 const share = (token: string): PublishedThread => ({
   threadID: `thread-${token}` as ThreadID,
@@ -38,6 +38,8 @@ describe('forgetShare', () => {
     await held;
 
     expect(queryClient.getQueryData(sharesKey)).toEqual(listed(['a']));
+    // The list it kept is an answer, not what a failed read left.
+    expect(queryClient.getQueryState(sharesKey)?.status).toBe('success');
   });
 
   it('touches no other entry: a read of a thread goes on', async () => {
@@ -72,5 +74,52 @@ describe('forgetShare', () => {
     await forgetShare(queryClient, share('a').url);
 
     expect(queryClient.getQueryData(sharesKey)).toEqual(answer);
+  });
+});
+
+describe('rereadShare', () => {
+  const answering = (answer: SharesAnswer) => ({ queryKey: sharesKey, queryFn: async () => answer });
+  const held = () => ({ queryKey: sharesKey, queryFn: async () => new Promise<SharesAnswer>(() => undefined) });
+
+  it.each<[string, SharesAnswer, { readonly url: string } | null]>([
+    ['the link while it is listed', listed(['a', 'b']), { url: share('b').url }],
+    ['null once it is not', listed(['a']), null],
+    ['null without a share host', { kind: 'unavailable' }, null],
+  ])('answers %s, and keeps the list it read', async (_name, answer, expected) => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(sharesKey, listed(['a', 'b', 'c']));
+
+    expect(await rereadShare(queryClient, answering(answer), share('b').url)).toEqual(expected);
+    expect(queryClient.getQueryData(sharesKey)).toEqual(answer);
+  });
+
+  it('replaces a read already out, which may be older, and gives its answer to whoever waited for that one', async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(sharesKey, listed(['a', 'b']));
+    const older = queryClient.fetchQuery(held());
+
+    expect(await rereadShare(queryClient, answering(listed(['a'])), share('b').url)).toBeNull();
+    expect(await older).toEqual(listed(['a']));
+  });
+
+  it('leaves a read of another entry alone', async () => {
+    const queryClient = new QueryClient();
+    let answer: (value: string) => void = () => undefined;
+    const reading = queryClient.fetchQuery({ queryKey: ['thread'], queryFn: async () => new Promise<string>((resolve) => (answer = resolve)) });
+
+    await rereadShare(queryClient, answering(listed([])), share('a').url);
+    answer('posts');
+
+    expect(await reading).toBe('posts');
+  });
+
+  it('gets no answer, instead of the old list, when the revoke of another row cancels it', async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(sharesKey, listed(['a', 'b']));
+    const reading = rereadShare(queryClient, held(), share('b').url);
+
+    await Promise.all([expect(reading).rejects.toBeInstanceOf(CancelledError), forgetShare(queryClient, share('a').url)]);
+
+    expect(queryClient.getQueryData(sharesKey)).toEqual(listed(['b']));
   });
 });

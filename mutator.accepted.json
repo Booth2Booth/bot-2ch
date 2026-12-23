@@ -423,6 +423,10 @@
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
     "where": "plugins/bot-2ch-memory/scripts/oauth-callback.ts:54:46 address !== null -> true"
   },
+  "1ii65wss4po": {
+    "reason": "never-default in the share-control automaton: a ReadFailure is built only by readFailureOf in run.ts (unavailable / failed / cancelled), never raw input; unreachable",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:153:14 { const _exhaustive: never = failure; return _exhaustive; } -> {}"
+  },
   "1imzha6pfc": {
     "reason": "equivalent: {} leaves open and listOffset undefined; continuesList treats an undefined listOffset like 0 (undefined === 0 fails, indentOf >= undefined is false, afterText undefined is falsy) and stepOutsideFence/step read open === undefined, so the scan is the same as the outside-a-list state",
     "where": "packages/domain/src/ui-spec/fences.ts:70:18 { ...scan, open: undefined, listOffset: 0 } -> {}"

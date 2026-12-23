@@ -1,3 +1,4 @@
+import { CancelledError } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import { type ShareControlState, shareControlFrom } from './machine';
@@ -20,6 +21,7 @@ const setup = (overrides: Partial<ShareControlDeps> = {}, initial?: ShareControl
       log('load');
       return null;
     }),
+    check: async () => deps.load(),
     publish: vi.fn<ShareControlDeps['publish']>(async () => {
       log('publish');
       return { url };
@@ -246,6 +248,10 @@ describe('createShareControl', () => {
         log('load');
         return null;
       },
+      check: async () => {
+        log('check');
+        return null;
+      },
       publish: async () => {
         log('publish');
         return { url };
@@ -269,6 +275,28 @@ describe('createShareControl', () => {
     driver.dispatch({ kind: 'pressed', button: 'confirm' });
     await flush();
     expect([driver.getState(), log.mock.calls]).toEqual([{ kind: 'private' }, [[`revoke ${url}`], ['load']]]);
+  });
+});
+
+describe('createShareControl after a revoke that got no answer', () => {
+  it.each<[string, { readonly url: string } | null, ShareControlState]>([
+    ['the link had ended', null, { kind: 'private' }],
+    ['the link is still live', { url }, { kind: 'public', url, copy: 'settled' }],
+  ])('checks the link when the dialog is cancelled, and not before: %s', async (_name, now, expected) => {
+    const load = vi.fn<ShareControlDeps['load']>(async () => null);
+    const check = vi.fn<ShareControlDeps['check']>(async () => now);
+    const { driver } = setup({ load, check, revoke: async () => Promise.reject(new TypeError('Failed to fetch')) }, { kind: 'public', url, copy: 'settled' });
+    driver.dispatch({ kind: 'pressed', button: 'revoke' });
+    driver.dispatch({ kind: 'pressed', button: 'confirm' });
+    await flush();
+    expect(check).not.toHaveBeenCalled();
+
+    driver.dispatch({ kind: 'pressed', button: 'cancel' });
+    await flush();
+
+    expect(driver.getState()).toEqual(expected);
+    expect(check).toHaveBeenCalledOnce();
+    expect(load).not.toHaveBeenCalled();
   });
 });
 
@@ -312,6 +340,23 @@ describe('createShareControl from a cached status', () => {
 
     expect(driver.getState()).toEqual({ kind: 'checking', url, request: 'lost' });
     expect(warn).toHaveBeenCalledExactlyOnceWith('[share-control] check', error);
+  });
+
+  it.each<[string, ShareControlState | undefined]>([
+    ['the check of a cached status', shareControlFrom(url)],
+    ['the first read', undefined],
+  ])('sends %s again when another control cancels it, without a warning', async (_name, initial) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    warn.mockClear();
+    const load = vi.fn<ShareControlDeps['load']>().mockRejectedValueOnce(new CancelledError()).mockResolvedValueOnce(null);
+    const { driver } = setup({ load }, initial);
+
+    driver.dispatch({ kind: 'mounted' });
+    await flush();
+
+    expect(driver.getState()).toEqual({ kind: 'private' });
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('does not take a late check for the read after a revoke: the ended link stays gone', async () => {

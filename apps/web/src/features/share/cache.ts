@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query';
+import type { FetchQueryOptions, QueryClient } from '@tanstack/react-query';
 import type { PublishedThreads } from '../../server/services/types';
 
 // The cache entry of the published threads page (/shared).
@@ -11,9 +11,24 @@ export const sharesKey = ['shares'] as const;
 const withoutShare = (answer: SharesAnswer | undefined, url: string): SharesAnswer | undefined =>
   answer?.kind === 'listed' ? { ...answer, shares: answer.shares.filter((share) => share.url !== url) } : answer;
 
-/** After a revoke. A read that left before it is cancelled first: its answer would bring the row back. */
+/**
+ * After a revoke. A read that left before it is cancelled first: its answer would bring the row back,
+ * and a row waiting for it reads again (it rejects, where the default revert would resolve it with the old list).
+ */
 export const forgetShare = async (queryClient: QueryClient, url: string): Promise<void> => {
-  await queryClient.cancelQueries({ queryKey: sharesKey });
+  await queryClient.cancelQueries({ queryKey: sharesKey }, { revert: false });
   queryClient.setQueryData<SharesAnswer>(sharesKey, (answer) => withoutShare(answer, url));
   void queryClient.invalidateQueries({ queryKey: sharesKey });
+};
+
+type SharesQuery = FetchQueryOptions<SharesAnswer, Error, SharesAnswer, typeof sharesKey>;
+
+/**
+ * Reads the list again after a revoke of `url` got no answer: the link if it is still listed, else null. A read already
+ * out may be older than the revoke, so it is replaced; whoever waits for that one gets the new answer (`silent`).
+ */
+export const rereadShare = async (queryClient: QueryClient, options: SharesQuery, url: string): Promise<{ readonly url: string } | null> => {
+  void queryClient.cancelQueries({ queryKey: sharesKey }, { silent: true });
+  const answer = await queryClient.fetchQuery(options);
+  return answer.kind === 'listed' && answer.shares.some((share) => share.url === url) ? { url } : null;
 };

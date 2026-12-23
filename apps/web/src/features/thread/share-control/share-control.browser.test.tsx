@@ -10,6 +10,7 @@ import type { ThreadPosts } from '../../../server/services/types';
 import '../../../styles.css';
 import { ApiClientProvider } from '../../api/api-context';
 import { createApiClient } from '../../api/client';
+import { threadShareQueryOptions } from '../../api/queries';
 import { routerHref, routerNavigate } from '../../route/router-href';
 import { threadPostsKey, type ThreadPostsData } from '../cache';
 import { ThreadView } from '../thread-view';
@@ -42,8 +43,13 @@ const navigate = async (href: string): Promise<void> =>
     throw new Error(`unexpected route change to ${to}`);
   });
 
+const NOW: Promise<void> = Promise.resolve();
+
+/** What an earlier visit left in the cache, and when the read that checks it answers. */
+type Cached = { readonly share: { readonly url: string } | null; readonly beforeCheck: Promise<void> };
+
 /** A share endpoint that remembers publish and revoke, starting from `initial`; it publishes after `beforePublish`. */
-const setup = async (initial: string | null, beforePublish: Promise<void> = Promise.resolve()) => {
+const setup = async (initial: string | null, beforePublish: Promise<void> = NOW, cached?: Cached) => {
   let share = initial;
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input instanceof Request ? input.url : input);
@@ -54,11 +60,13 @@ const setup = async (initial: string | null, beforePublish: Promise<void> = Prom
       share = URL_;
     }
     if (init?.method === 'DELETE') share = null;
+    if (init?.method === undefined || init.method === 'GET') await cached?.beforeCheck;
     return json({ share: share === null ? null : { url: share } });
   };
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const data: ThreadPostsData = { pages: [head], pageParams: [{ kind: 'head' }] };
   queryClient.setQueryData(threadPostsKey(THREAD_ID), data);
+  if (cached !== undefined) queryClient.setQueryData(threadShareQueryOptions(createApiClient(fetch), THREAD_ID).queryKey, cached.share);
   await render(
     <RouterProvider navigate={navigate} useHref={useHref}>
       <QueryClientProvider client={queryClient}>
@@ -134,6 +142,41 @@ describe('ShareControl in the thread header', () => {
     await press(browser.getByRole('button', { name: '外部に公開' }));
 
     await expect.element(browser.getByRole('button', { name: '公開URLをコピー' })).toHaveFocus();
+  });
+
+  it.each([
+    ['published', null, URL_, '外部に公開', '公開URLをコピー'],
+    ['revoked', { url: URL_ }, null, '公開URLをコピー', '外部に公開'],
+    ['revoked', { url: URL_ }, null, '公開をやめる', '外部に公開'],
+  ])('hands the focus on when the thread turns out to be %s elsewhere and the button that had it is replaced (%#)', async (_name, share, now, held, next) => {
+    let answer: () => void = () => undefined;
+    const beforeCheck = new Promise<void>((resolve) => (answer = resolve));
+    await setup(now, NOW, { share, beforeCheck });
+    const button = browser.getByRole('button', { name: held });
+    await expect.element(button).toBeVisible();
+    button.element().focus();
+    await expect.element(button).toHaveFocus();
+
+    answer();
+
+    await expect.element(browser.getByRole('button', { name: next })).toHaveFocus();
+  });
+
+  it.each(['共有', undefined])('leaves the focus where it is when the replaced button did not have it (%s)', async (held) => {
+    let answer: () => void = () => undefined;
+    const beforeCheck = new Promise<void>((resolve) => (answer = resolve));
+    await setup(URL_, NOW, { share: null, beforeCheck });
+    await expect.element(browser.getByRole('button', { name: '外部に公開' })).toBeVisible();
+    // The reader was on 外部に公開 before, and left it.
+    browser.getByRole('button', { name: '外部に公開' }).element().focus();
+    browser.getByRole('button', { name: '外部に公開' }).element().blur();
+    if (held !== undefined) browser.getByRole('button', { name: held }).element().focus();
+    const before = document.activeElement;
+
+    answer();
+
+    await expect.element(browser.getByRole('button', { name: '公開URLをコピー' })).toBeVisible();
+    expect(document.activeElement).toBe(before);
   });
 
   it('covers Latest with the dialog, focuses キャンセル, and hands the focus to 外部に公開 after the revoke', async () => {
