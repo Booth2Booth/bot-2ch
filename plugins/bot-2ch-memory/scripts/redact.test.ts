@@ -132,7 +132,7 @@ describe('redact: shell-escaped quotes', () => {
     const spent = cpuTime(() => {
       redact('password=\\"' + 'a\\\\b '.repeat(25_000));
       redact('password="' + 'a\\"'.repeat(25_000));
-      redact('\\"password\\":'.repeat(10_000));
+      redact('\\"password\\":'.repeat(40_000));
     });
     expect(spent).toBeLessThan(LINEAR_MS);
   });
@@ -147,7 +147,7 @@ describe('redact: unterminated quotes', () => {
   it('stays fast on a long unterminated value and on repeated openings', () => {
     const spent = cpuTime(() => {
       redact('password="' + 'a b '.repeat(25_000));
-      redact('password="'.repeat(10_000));
+      redact('password="'.repeat(40_000));
     });
     expect(spent).toBeLessThan(LINEAR_MS);
   });
