@@ -10,8 +10,8 @@ type Storage<T> = ResultAsync<T, StorageUnavailableError>;
 
 /** Rows per listing. */
 export const SWEEP_BATCH = 100;
-/** Batches per list in one run: a row costs about 6 of the 10 000 subrequests a Worker invocation has. */
-export const MAX_SWEEP_BATCHES = 5;
+/** Batches per list in one run. The run's six lists share the 10 000 subrequests of an invocation, and a row costs about 6. */
+export const MAX_SWEEP_BATCHES = 2;
 /** The time every list of one run shares, well inside the 15 minutes a Cron invocation may take. */
 export const SWEEP_BUDGET_MS = 5 * 60 * 1000;
 

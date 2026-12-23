@@ -794,14 +794,14 @@ describe('sweep (Cron)', () => {
   it('repeats both lists while full batches come back', async () => {
     const { service, uploads } = setup();
     uploads.listExpired.mockReturnValueOnce(okAsync(manyExpired)).mockReturnValueOnce(okAsync(manyExpired.slice(1)));
-    uploads.listCleanupRequested.mockReturnValueOnce(okAsync(manyRequested)).mockReturnValueOnce(okAsync(manyRequested));
+    uploads.listCleanupRequested.mockReturnValueOnce(okAsync(manyRequested));
 
     expect(await service.sweep(NOW, NOW + 1)).toEqual(ok(0));
     expect(uploads.listExpired.mock.calls).toEqual([
       [NOW, SWEEP_BATCH],
       [NOW, SWEEP_BATCH],
     ]);
-    expect(uploads.listCleanupRequested.mock.calls).toEqual([[SWEEP_BATCH], [SWEEP_BATCH], [SWEEP_BATCH]]);
+    expect(uploads.listCleanupRequested.mock.calls).toEqual([[SWEEP_BATCH], [SWEEP_BATCH]]);
   });
 
   it('runs one batch of each list once the deadline is past', async () => {

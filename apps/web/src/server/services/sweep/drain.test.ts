@@ -27,7 +27,9 @@ describe('transition (specs/sweep-drain.qnt)', () => {
   });
 
   it('keeps one run within the subrequests and the wall time of a Worker', () => {
-    expect([SWEEP_BATCH, MAX_SWEEP_BATCHES, SWEEP_BUDGET_MS]).toEqual([100, 5, 300_000]);
+    // Six lists of one run, about 6 subrequests a row, inside the 10 000 of an invocation.
+    expect(6 * MAX_SWEEP_BATCHES * SWEEP_BATCH * 6).toBeLessThan(10_000);
+    expect([SWEEP_BATCH, MAX_SWEEP_BATCHES, SWEEP_BUDGET_MS]).toEqual([100, 2, 300_000]);
   });
 
   it('asks for a batch only while sweeping', () => {
@@ -44,9 +46,9 @@ describe('drain', () => {
   const full = (failed = 0): BatchTally => ({ listed: SWEEP_BATCH, failed });
 
   it('repeats until a batch comes back short, and adds the failures up', async () => {
-    const sweepBatch = batches(full(1), full(2), { listed: 3, failed: 3 });
+    const sweepBatch = batches(full(3), { listed: 3, failed: 3 });
     expect(await drain({ deadline: DEADLINE, now: () => 0 }, sweepBatch)).toEqual(ok(6));
-    expect(sweepBatch).toHaveBeenCalledTimes(3);
+    expect(sweepBatch).toHaveBeenCalledTimes(2);
   });
 
   it('runs one batch even when the deadline is already past, and reads the clock after each', async () => {

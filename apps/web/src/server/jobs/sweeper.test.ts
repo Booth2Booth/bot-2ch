@@ -87,13 +87,10 @@ describe('createSweeper', () => {
     it.each(lists)('sweeps $name again until a batch comes back short', async ({ list, rows, args }) => {
       const { deps, sweep } = setup();
       const listing = list(deps) as unknown as Mock<(...given: readonly number[]) => ResultAsync<readonly unknown[], StorageUnavailableError>>;
-      listing
-        .mockReturnValueOnce(okAsync(rows))
-        .mockReturnValueOnce(okAsync(rows))
-        .mockReturnValueOnce(okAsync(rows.slice(1)));
+      listing.mockReturnValueOnce(okAsync(rows)).mockReturnValueOnce(okAsync(rows.slice(1)));
 
       expect(await sweep(NOW)).toEqual(ok(undefined));
-      expect(listing.mock.calls).toEqual([args, args, args]);
+      expect(listing.mock.calls).toEqual([args, args]);
     });
 
     it('stops a list whose whole batch failed, and goes on with the next one', async () => {
