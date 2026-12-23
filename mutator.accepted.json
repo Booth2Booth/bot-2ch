@@ -7,6 +7,10 @@
     "reason": "equivalent: snapOutOfFence only branches on side === 'before', so any other string means 'after'; the 'after' end is pinned by the fence-boundary tests in index.test.ts",
     "where": "apps/web/src/server/services/post/index.ts:110:111 'after' -> ''"
   },
+  "10dguz3zey7": {
+    "reason": "equivalent: the prefix only keeps this key apart from other mutation keys; the shorter one is used by nothing else",
+    "where": "apps/web/src/features/thread/share-control/writes.ts:7:45 'share-write' -> ''"
+  },
   "10n0z0wl6tj": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/thread/index.ts:68:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
@@ -94,6 +98,10 @@
   "146taa0sjwq": {
     "reason": "equivalent: without ?. a missing body throws a TypeError inside the same try, which swallows it as it swallows a failed cancel; dropBody answers nothing either way",
     "where": "plugins/bot-2ch-memory/scripts/http-reply.ts:6:21 ?. -> ."
+  },
+  "148ci5tigpc": {
+    "reason": "never-default in the share-control automaton: the switched value is one of its own event/answer unions, built by the machine or the driver, never raw input; unreachable",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:343:14 { const _exhaustive: never = answer; return _exhaustive; } -> {}"
   },
   "14m6hxfz1s2": {
     "reason": "equivalent: the replacement holds no separator, so it only lengthens the last segment, which dirName cuts off at the last separator anyway ('/a/b/' and '/a/bStryker was here!' both give '/a'; a bare name stays '.'); it looked killed only while the 5 s gate test was flaky",
@@ -423,10 +431,6 @@
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
     "where": "plugins/bot-2ch-memory/scripts/oauth-callback.ts:54:46 address !== null -> true"
   },
-  "1ii65wss4po": {
-    "reason": "never-default in the share-control automaton: a ReadFailure is built only by readFailureOf in run.ts (unavailable / failed / cancelled), never raw input; unreachable",
-    "where": "apps/web/src/features/thread/share-control/machine.ts:153:14 { const _exhaustive: never = failure; return _exhaustive; } -> {}"
-  },
   "1imzha6pfc": {
     "reason": "equivalent: {} leaves open and listOffset undefined; continuesList treats an undefined listOffset like 0 (undefined === 0 fails, indentOf >= undefined is false, afterText undefined is falsy) and stepOutsideFence/step read open === undefined, so the scan is the same as the outside-a-list state",
     "where": "packages/domain/src/ui-spec/fences.ts:70:18 { ...scan, open: undefined, listOffset: 0 } -> {}"
@@ -587,10 +591,6 @@
     "reason": "equivalent: a match always sets both named groups (host and path), and no match leaves groups undefined so both are undefined; the checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/config.ts:63:10 host === undefined || path === undefined -> (host === undefined && path === undefined)"
   },
-  "1okhe2sm5f3": {
-    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
-    "where": "apps/web/src/features/thread/share-control/machine.ts:335:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "1olf30uchh4": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
     "where": "apps/web/src/server/repositories/threads-sql.ts:13:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
@@ -670,6 +670,10 @@
   "1smvkg0wujl": {
     "reason": "equivalent: an unparseable endpoint has no origin; signing a made-up origin only yields a failed ResultAsync no recipient looks up, and Map.get(null) is undefined, so the row fails the same way",
     "where": "apps/web/src/server/services/push/deliver.ts:42:91 [] -> [\"Stryker was here!\"]"
+  },
+  "1stoqvzr7p5": {
+    "reason": "never-default in the share-control automaton: the switched value is one of its own event/answer unions, built by the machine or the driver, never raw input; unreachable",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:366:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1tc59hwm7kn": {
     "reason": "never-default: the frame is built by classifyFrame in the Room DO (only 'ping' | 'other'), never taken raw from the WebSocket; unreachable",
@@ -1175,10 +1179,6 @@
     "reason": "equivalent: toThreadState 'full' returns {kind:'full'}; without the label the never-default returns the lifecycle {kind:'full'}, structurally the same ThreadState",
     "where": "packages/domain/src/thread-lifecycle.ts:148:10 'full' -> ''"
   },
-  "2gnxyf3cxxt": {
-    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/copy unions, built by the machine or the driver, never raw input; unreachable",
-    "where": "apps/web/src/features/thread/share-control/machine.ts:240:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "2kdv5f9s6t": {
     "reason": "equivalent: window is a HotWindow (validated by hotWindowSchema in validateHotSearch) and HOT_WINDOW_LABELS lists every window (format-rate.test.ts), so find never misses; the ?. / '' fallback only satisfies the array type",
     "where": "apps/web/src/features/hot/hot-search.ts:38:120 ?. -> ."
@@ -1391,6 +1391,10 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/content.ts:72:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
   },
+  "clyi5twvgc": {
+    "reason": "equivalent: a revoke retry has no read, and once(undefined) produces no effect either, so both arms give []",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:499:14 state.retry.kind === 'publish' -> true"
+  },
   "crc13hhae2": {
     "reason": "never-default: the effect comes from fx(state) in flush-machine.ts and isTerminal narrowed it to discard/restore/none; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/flush.ts:141:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
@@ -1543,6 +1547,10 @@
     "reason": "equivalent: with no storage, storage.getItem/setItem/removeItem throws a TypeError inside the same try, whose catch gives the same answer (not off / nothing written)",
     "where": "apps/web/src/features/push/browser.ts:61:19 ?. -> ."
   },
+  "ivfy6i6w09": {
+    "reason": "equivalent: query-core pauses only for networkMode 'online' (or unset) and otherwise looks at 'offlineFirst'; any other string behaves as 'always'",
+    "where": "apps/web/src/features/thread/share-control/writes.ts:16:164 'always' -> ''"
+  },
   "j3zkq95gk3": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:57:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -1574,6 +1582,10 @@
   "jyussvty47": {
     "reason": "equivalent: unreachable, the guard before it returns [] when tool_name is undefined or empty",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:112:126 '' -> 'Stryker was here!'"
+  },
+  "k0erg42d5x": {
+    "reason": "equivalent: hashKey(undefined) is undefined, which never equals the hash of a key; the check is for the type",
+    "where": "apps/web/src/features/thread/share-control/writes.ts:25:9 mutationKey !== undefined -> true"
   },
   "k4jxbxg0n4": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",

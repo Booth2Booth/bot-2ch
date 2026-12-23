@@ -94,6 +94,19 @@ describe('createShareControl', () => {
     expect(driver.getState()).toEqual({ kind: 'unavailable' });
   });
 
+  it.each([
+    ['a server error', new ApiError(500, 'INTERNAL')],
+    ['too many requests', new ApiError(429, 'RATE_LIMITED')],
+  ])('waits for the focus after a read that failed with %s: it says nothing about the thread', async (_name, error) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { driver } = setup({ load: async () => Promise.reject(error) });
+
+    driver.dispatch({ kind: 'mounted' });
+    await flush();
+
+    expect(driver.getState()).toEqual({ kind: 'unknown' });
+  });
+
   it('reads the status again on focus after a transient failure, and not after a 503', async () => {
     let fail = true;
     const load = vi.fn<ShareControlDeps['load']>(async () => (fail ? Promise.reject(new TypeError('Failed to fetch')) : { url }));
