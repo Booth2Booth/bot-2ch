@@ -175,7 +175,7 @@ it('keeps no more versions than the tools promise', async () => {
   const realtime = { notify: () => okAsync(undefined), connect: () => okAsync(new Response(null)) };
   const services = makeWriteServices({ ...env, TRIP_PEPPER: 'p', RATE_LIMITER: { limit: async () => ({ success: true }) } } as unknown as Env, ctx, realtime);
   for (const replaces of Array.from({ length: MAX_DIGEST_VERSIONS + 2 }, (_, i) => i))
-    await services.threadDigest.write('a@example.com' as Principal, { threadID: THREAD, author: 'bot#s', body: `v${replaces} >>1`, coversTo: 4 as PostNo, replaces });
+    await services.threadDigest.write('a@example.com' as Principal, { threadID: THREAD, author: 'bot#sentinel-secret', body: `v${replaces} >>1`, coversTo: 4 as PostNo, replaces });
 
   const versions = (await digests.versionsOf(THREAD))._unsafeUnwrap().map((row) => row.version);
   expect([versions.length, versions[0], versions.at(-1)]).toEqual([MAX_DIGEST_VERSIONS, MAX_DIGEST_VERSIONS + 2, 3]);

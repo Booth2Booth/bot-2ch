@@ -1,4 +1,4 @@
-import { PostNotFoundError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
+import { PostNotFoundError, StorageQuotaExceededError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { decodeLatestCursor, latestPage } from '@bot-2ch/domain/latest-cursor';
 import { DEFAULT_READ_MAX_CHARS, servesWholeBody } from '@bot-2ch/domain/limits';
@@ -11,7 +11,7 @@ import type { PostDecision } from '@bot-2ch/domain/thread-lifecycle';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import type { Result, ResultAsync } from 'neverthrow';
-import type { AppendOutcome, PostRecord, PostSummaryRow, ReplyRepository, ReplyRow, StoredBody } from '../../repositories/ports';
+import type { AppendOutcome, PostRecord, PostSummaryRow, ReplyRepository, ReplyRow } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
 import type { ChunkView, PostChunk, PostService, PostWriteError, ReadPostChunkInput, Replies, RepliesInput } from '../types';
 import { loadText, prepareContent, stageBody, toNewPost } from './content';
@@ -39,6 +39,13 @@ const answerDuplicate = (deps: WriteDeps, threadID: ThreadID, no: PostNo): Outco
 const redecide = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent): Outcome =>
   decide(deps, principal, threadID, content).andThen((decision): Outcome => (decision.kind === 'duplicate' ? answerDuplicate(deps, threadID, decision.no) : notAgain()));
 
+/** A long body the quota refused: a resend whose first attempt committed, and a thread that closed meanwhile, come first. */
+const redecideOverQuota = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent, usedBytes: number): Outcome =>
+  decide(deps, principal, threadID, content).andThen(
+    (decision): Outcome =>
+      decision.kind === 'duplicate' ? answerDuplicate(deps, threadID, decision.no) : errAsync(new StorageQuotaExceededError(usedBytes, deps.quota.quotaBytes, content.bodyBytes)),
+  );
+
 const afterAppend = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent, now: number, outcome: AppendOutcome): Outcome => {
   switch (outcome.kind) {
     case 'appended':
@@ -46,6 +53,8 @@ const afterAppend = (deps: WriteDeps, principal: Principal, threadID: ThreadID, 
     case 'notBumped':
     case 'keyTaken':
       return redecide(deps, principal, threadID, content);
+    case 'overQuota':
+      return redecideOverQuota(deps, principal, threadID, content, outcome.usedBytes);
     case 'attachmentRejected':
       return rejectAttachments(deps, content.attachmentIDs, now, principal);
     case 'correctionRejected':
@@ -68,7 +77,7 @@ const attachOrResend = (deps: WriteDeps, principal: Principal, threadID: ThreadI
     );
 
 const append = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent, now: number): Outcome =>
-  stageBody(content, deps.bodies, deps.newID).andThen((stored: StoredBody) =>
+  stageBody(content, deps.bodies, deps.newID, deps.quota).andThen((stored) =>
     deps.posts.append(threadID, toNewPost(content, stored, principal, now)).andThen((outcome) => {
       // The batch decides: a committed post keeps its body even if the read-back fails; a batch error leaves the
       // object to the Cron's grace (it may have committed).

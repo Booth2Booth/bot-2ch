@@ -157,10 +157,24 @@
       "breakpoints": true
     },
     {
+      "idx": 22,
+      "version": "6",
+      "when": 1798051583681,
+      "tag": "0022_post_body_bytes",
+      "breakpoints": true
+    },
+    {
       "idx": 23,
       "version": "6",
-      "when": 1798062241263,
-      "tag": "0023_thread_digests",
+      "when": 1798052226095,
+      "tag": "0023_pending_uploads",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1798064255933,
+      "tag": "0025_thread_digests",
       "breakpoints": true
     }
   ]

@@ -65,6 +65,8 @@ export const posts = sqliteTable(
     idempotencyKey: text('idempotency_key'),
     bodyInline: text('body_inline'),
     bodyR2Key: text('body_r2_key'),
+    /** UTF-8 bytes of a body kept in R2, for the storage quota; null for an inline body and for one stored before 0022. */
+    bodyR2Bytes: integer('body_r2_bytes'),
     bodyChars: integer('body_chars').notNull(),
     textChars: integer('text_chars').notNull().default(0),
     searchText: text('search_text'),
@@ -85,6 +87,10 @@ export const posts = sqliteTable(
     index('posts_body_r2_key_idx')
       .on(table.bodyR2Key)
       .where(sql`${table.bodyR2Key} IS NOT NULL`),
+    // The storage quota sums a principal's long bodies from this index alone (covering).
+    index('posts_body_bytes_idx')
+      .on(table.principal, table.bodyR2Bytes)
+      .where(sql`${table.bodyR2Bytes} IS NOT NULL`),
     // search's `trip` filter, in seq order.
     index('posts_author_trip_idx')
       .on(table.authorTrip, table.seq)
@@ -126,7 +132,13 @@ export const attachments = sqliteTable(
     retiredAt: integer('retired_at'),
   },
   (table) => [
-    index('attachments_pending_idx').on(table.attachedAt, table.createdAt),
+    // Uploads no post uses yet, for the hourly expiry and for the cap per principal: a swept or attached row leaves both.
+    index('attachments_expiry_idx')
+      .on(table.createdAt)
+      .where(sql`${table.attachedAt} IS NULL AND ${table.sweptAt} IS NULL AND ${table.deletedAt} IS NULL`),
+    index('attachments_waiting_idx')
+      .on(table.uploadedByPrincipal)
+      .where(sql`${table.attachedAt} IS NULL AND ${table.sweptAt} IS NULL AND ${table.deletedAt} IS NULL`),
     index('attachments_object_idx').on(table.objectDeletedAt, table.sweptAt, table.deletedAt),
     // The storage quota sums a principal's stored bytes from this index alone (covering).
     index('attachments_principal_idx').on(table.uploadedByPrincipal, table.objectDeletedAt, table.bytes),

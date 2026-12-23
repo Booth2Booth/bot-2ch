@@ -214,9 +214,13 @@ describe('ThreadDigest, opened', () => {
     expect(screen.getByRole('link', { name: '>>121 から読む' })).toBeTruthy();
   });
 
-  it('says a failed read in the panel and reads again on a press', async () => {
+  it.each([
+    ['failed', 503, 'STORAGE_UNAVAILABLE'],
+    ['refused (too many reads)', 429, 'RATE_LIMITED'],
+  ])('says a %s read in the panel, not a removal, and reads again on a press', async (_name, status, code) => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const { element } = setup({ digest: STATUS, answer: inTurn(...DOWN, json({ digest: TEXT })) });
+    const failures = DOWN.map(() => json({ error: code }, status));
+    const { element } = setup({ digest: STATUS, answer: inTurn(...failures, json({ digest: TEXT })) });
     render(element);
     await open();
 

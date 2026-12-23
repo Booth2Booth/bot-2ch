@@ -62,12 +62,12 @@ const fakeHost = (seed: Readonly<Record<string, string>> = {}, env: Readonly<Rec
         const prefix = `${path}/`;
         return [...files.keys()].filter((name) => name.startsWith(prefix)).map((name) => ({ name: name.slice(prefix.length) }));
       },
-      stat: async (path) => {
-        calls.push(`stat ${path}`);
+      stat: async (path, options) => {
+        calls.push(options?.resolve === true ? `stat ${path} resolve` : `stat ${path}`);
         await later();
         if (!files.has(path) && isDir(path)) return { size: 0, mtimeMs: 1 };
         const file = fileAt('stat', path);
-        return { size: new TextEncoder().encode(file.text).length, mtimeMs: file.mtimeMs };
+        return { size: new TextEncoder().encode(file.text).length, mtimeMs: file.mtimeMs, ...(options?.resolve === true ? { realPath: `/real${path}` } : {}) };
       },
     },
     http: { fetch: async () => ({ status: 200, ok: true, headers: {}, text: '' }) },
@@ -408,6 +408,33 @@ describe('createModPlatform private files', () => {
 });
 
 // The spool claim's lock: `$.fs.write(path, '', { ifVersion: 0 })` creates the file only while nothing is there.
+describe('createModPlatform createWith and realPath', () => {
+  it('creates the whole file with one write at version 0, in a directory made private', async () => {
+    const { host, calls, textOf } = fakeHost({ '/d/a': 'x' }, {}, { '/d': 0 });
+    const { fs } = await createModPlatform(host);
+    await fs.createWith('/d/b.json', '{"v":1}', { mode: 0o600 });
+    expect(textOf('/d/b.json')).toBe('{"v":1}');
+    expect(calls.filter((call) => !call.startsWith('env'))).toEqual(['stat /d', 'run chmod 700 /d', 'write /d/b.json ifVersion 0']);
+    expect(await codeOf(fs.createWith('/d/b.json', 'other', { mode: 0o600 }))).toBe('EEXIST');
+    expect(textOf('/d/b.json')).toBe('{"v":1}');
+  });
+
+  it('asks the host to resolve a path', async () => {
+    const { host, calls } = fakeHost({ '/d/a': 'x' });
+    const { fs } = await createModPlatform(host);
+    expect(await fs.realPath('/d/a')).toBe('/real/d/a');
+    expect(calls).toContain('stat /d/a resolve');
+    expect(await codeOf(fs.realPath('/d/none'))).toBe('ENOENT');
+  });
+
+  it('knows no real path when the host answers none', async () => {
+    const { host } = fakeHost();
+    const { fs } = await createModPlatform({ ...host, fs: { ...host.fs, stat: async () => ({ size: 0, mtimeMs: 1 }) } });
+    expect(await codeOf(fs.realPath('/d/a'))).toBe('ENOTSUP');
+    await expect(fs.realPath('/d/a')).rejects.toThrow('/d/a: the host resolved no path');
+  });
+});
+
 describe('createModPlatform createExclusive', () => {
   const PRIVATE = { mode: 0o600 };
 

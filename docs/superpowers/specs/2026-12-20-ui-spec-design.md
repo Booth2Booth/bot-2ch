@@ -130,6 +130,7 @@ kind の meta が持つもの:
 - レイアウト: `Panel`、`Tabs`（ラベルの数は子の数と同じ。見る側の切り替えだけで、値は送らない）、`Grid`。この 3 つの入れ子は 3 段まで。`Group` と `Disclosure` は数えないので、保存済みの spec はそのまま通る
 - 図: `Pie`（切れに番号）、`StackedBar`（`Bar` は変えずに別の部品にした）、`Scatter`（系列ごとに点の形を変える）、`Heatmap`（5 段の濃さ。`null` はデータなし）。どれも凡例か数字と値の表があり、色だけに頼らない
 - 描く量の上限: `Table` のセル・`StackedBar` の値・`Scatter` の点・`Heatmap` のマスは、1 レスのすべてのフェンスを合わせて 4000 個まで（`drawnValuesPerPost`、`checkUIFences` で見る）。`Line`・`Bar`・`Timeline` は数えないので、保存済みのレスはそのまま通る
+- 検証の量の上限: 部品と子の個数は、形を調べる前に数える。`Table`・`StackedBar`・`Heatmap` の 1 行は 50 個まで（`MAX_ROW_VALUES`）で、超えたら中身を読まない（50 個までなら、列の数との違いを今までどおり伝える）。`VALIDATION_FAILED` が並べる誤りは 50 件までで、それだけ見つかったら残りの部品とフェンスは調べず、最後に `(more)` を付ける（`MAX_LISTED_ISSUES`）
 
 ### 5.3 書き込み
 

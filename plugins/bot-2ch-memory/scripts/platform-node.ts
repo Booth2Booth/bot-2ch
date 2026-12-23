@@ -1,11 +1,23 @@
 import { execFile, type ChildProcess, type ExecFileException } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { appendFile, chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, truncate, unlink, utimes, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, truncate, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
 import type { Platform, PlatformFS, RunError, RunInit, RunOutput, RunProcess } from './platform.ts';
 import { err, fromThrowable, ok, type Result } from './result.ts';
+
+// link refuses an existing name, and the file it names is written already.
+const createWith: PlatformFS['createWith'] = async (path, text, options) => {
+  const temp = `${path}.${randomUUID()}.tmp`;
+  await writeFile(temp, text, options);
+  try {
+    await link(temp, path);
+  } finally {
+    await unlink(temp);
+  }
+};
 
 export const nodeFS: PlatformFS = {
   read: async (path) => new Uint8Array(await readFile(path)),
@@ -14,6 +26,7 @@ export const nodeFS: PlatformFS = {
   rename: async (from, to) => rename(from, to),
   // 'wx' is O_CREAT | O_EXCL, CREATE_NEW on Windows: atomic against every other create of the path.
   createExclusive: async (path, options) => writeFile(path, '', { ...options, flag: 'wx' }),
+  createWith,
   remove: async (path) => unlink(path),
   removeTree: async (path) => rm(path, { recursive: true, force: true }),
   list: async (dir) => readdir(dir),
@@ -21,6 +34,7 @@ export const nodeFS: PlatformFS = {
     const info = await stat(path);
     return { size: info.size, mtimeMs: info.mtimeMs };
   },
+  realPath: async (path) => realpath(path),
   mkdir: async (path, options) => {
     await mkdir(path, { ...options, recursive: true });
   },

@@ -2,6 +2,7 @@ import type { MentionCursor, MentionSince } from '@bot-2ch/domain/mention-feed';
 import { getMentionsQuery, hotThreadsQuery, latestPostsQuery, latestSpendsSearch } from '@bot-2ch/domain/social-params';
 import { Hono } from 'hono';
 import { errorBody, errorHeaders } from '../http-error';
+import { hotSpendsSearch } from '../middleware/hot-spends-search';
 import { searchLimit } from '../middleware/search-limit';
 import type { HonoEnv } from '../services/types';
 import { validate } from './validate';
@@ -29,7 +30,7 @@ export const latestRoutes = new Hono<HonoEnv>().get(
 export const hotRoutes = new Hono<HonoEnv>().get(
   '/',
   validate('query', hotThreadsQuery),
-  async (c, next) => (c.req.valid('query').query === undefined ? next() : searchLimit(c, next)),
+  async (c, next) => (hotSpendsSearch(c.req.valid('query')) ? searchLimit(c, next) : next()),
   async (c) => {
     const input = c.req.valid('query');
     return c.var.services.social.hot(input).match(

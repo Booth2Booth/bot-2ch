@@ -4,7 +4,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { THREAD_ID } from '../../server/domain.fixture';
 import { ApiError, type ApiFetch, createApiClient } from './client';
-import { threadDigestQueryOptions, threadDigestTextQueryOptions } from './thread-digest';
+import { isDigestGone, threadDigestQueryOptions, threadDigestTextQueryOptions } from './thread-digest';
 
 const STATUS: DigestStatus = {
   threadID: THREAD_ID,
@@ -60,5 +60,17 @@ describe('threadDigestTextQueryOptions', () => {
 
     await expect(queryClient.fetchQuery(threadDigestTextQueryOptions(client, THREAD_ID, 3))).rejects.toEqual(new ApiError(404, 'THREAD_DIGEST_NOT_FOUND'));
     expect(urls()).toHaveLength(1);
+  });
+});
+
+describe('isDigestGone', () => {
+  it.each([
+    [new ApiError(404, 'THREAD_DIGEST_NOT_FOUND'), true],
+    [new ApiError(429, 'RATE_LIMITED'), false],
+    [new ApiError(503, 'STORAGE_UNAVAILABLE'), false],
+    [new Error('offline'), false],
+    [undefined, false],
+  ])('%o → %s', (error, isGone) => {
+    expect(isDigestGone(error)).toBe(isGone);
   });
 });

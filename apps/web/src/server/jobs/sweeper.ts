@@ -7,13 +7,13 @@ import { sweepFiles } from '../services/attachment/file-sweep';
 import { dispatchAttachment, lifecycleOf, runAttachmentFx, runThreadFx } from '../services/moderation/purge';
 import type { PurgeDeps } from '../services/moderation/purge';
 import { sweepBodies } from '../services/post/body-sweep';
+import { drain, SWEEP_BATCH, SWEEP_BUDGET_MS, sweepRows } from '../services/sweep/drain';
 
 // The hourly Cron (design spec §5): rebuild every row whose lifecycle still owes an effect and run its fx again,
 // retire large attachments past their retain_until, then walk bodies/ and files/ for objects nothing references.
+// Each list is swept batch by batch (services/sweep/drain.ts); what the budget leaves waits for the next run.
 // One failing row does not stop the others; the run fails (and is logged by runScheduled) if any did.
 
-/** Rows per list in one run; the rest wait for the next run. */
-export const SWEEP_BATCH = 100;
 export const BODY_PAGES_PER_RUN = 10;
 export const FILE_PAGES_PER_RUN = 10;
 
@@ -21,27 +21,17 @@ export type SweeperDeps = PurgeDeps & {
   readonly bodies: BodyStore;
   readonly fileListing: FileListing;
   /** Presigned upload sessions: expire, abort and delete (services/attachment/presigned.ts); resolves to its failures. */
-  readonly sweepUploads: (now: EpochMillis) => Storage<number>;
+  readonly sweepUploads: (now: EpochMillis, deadline: EpochMillis) => Storage<number>;
+  /** The time now; `now` of a run is when it was scheduled. */
+  readonly clock: () => EpochMillis;
 };
 
 type Storage<T> = ResultAsync<T, StorageUnavailableError>;
 
-/** Runs `step` on every item; a failure is logged and counted, never stops the rest. */
-const each = <T>(label: string, items: Storage<readonly T[]>, step: (item: T) => Storage<void>): Storage<number> =>
-  items.andThen((list) =>
-    list.reduce<Storage<number>>(
-      (acc, item) =>
-        acc.andThen((failures) =>
-          step(item)
-            .map(() => failures)
-            .orElse((error) => {
-              console.error(`[sweeper] ${label} failed`, error);
-              return okAsync(failures + 1);
-            }),
-        ),
-      okAsync(0),
-    ),
-  );
+const logFailure =
+  (label: string) =>
+  (_row: unknown, error: StorageUnavailableError): void =>
+    console.error(`[sweeper] ${label} failed`, error);
 
 /** A step that fails as a whole (its listing failed) counts as one failure. */
 const counted = (label: string, step: Storage<number>): Storage<number> =>
@@ -53,27 +43,42 @@ const counted = (label: string, step: Storage<number>): Storage<number> =>
 export const createSweeper =
   (deps: SweeperDeps) =>
   (now: EpochMillis): Storage<void> => {
+    const budget = { deadline: deps.clock() + SWEEP_BUDGET_MS, now: deps.clock };
+    const drained = <Row>(label: string, step: string, list: () => Storage<readonly Row[]>, sweepRow: (row: Row) => Storage<void>): Storage<number> =>
+      counted(
+        label,
+        drain(budget, () => sweepRows(list(), sweepRow, logFailure(step))),
+      );
+    const { attachments, moderation } = deps;
     const steps: readonly (() => Storage<number>)[] = [
-      () => counted('presigned uploads', deps.sweepUploads(now)),
+      () => counted('presigned uploads', deps.sweepUploads(now, budget.deadline)),
       () =>
-        counted(
+        drained(
           'expired uploads',
-          each('sweep', deps.attachments.listExpired(now, SWEEP_BATCH), (record) => dispatchAttachment(deps, record, { kind: 'sweep', now }, now)),
+          'sweep',
+          () => attachments.listExpired(now, SWEEP_BATCH),
+          (record) => dispatchAttachment(deps, record, { kind: 'sweep', now }, now),
         ),
       () =>
-        counted(
+        drained(
           'retired attachments',
-          each('retire', deps.attachments.listRetirable(now, SWEEP_BATCH), (record) => dispatchAttachment(deps, record, { kind: 'retire', now }, now)),
+          'retire',
+          () => attachments.listRetirable(now, SWEEP_BATCH),
+          (record) => dispatchAttachment(deps, record, { kind: 'retire', now }, now),
         ),
       () =>
-        counted(
+        drained(
           'attachment objects',
-          each('deleteObject', deps.attachments.listObjectRequested(SWEEP_BATCH), (record) => runAttachmentFx(deps, record, record.lifecycle, now)),
+          'deleteObject',
+          () => attachments.listObjectRequested(SWEEP_BATCH),
+          (record) => runAttachmentFx(deps, record, record.lifecycle, now),
         ),
       () =>
-        counted(
+        drained(
           'thread purges',
-          each('purge', deps.moderation.listUnpurged(SWEEP_BATCH), (record) => runThreadFx(deps, record, lifecycleOf(record), now)),
+          'purge',
+          () => moderation.listUnpurged(SWEEP_BATCH),
+          (record) => runThreadFx(deps, record, lifecycleOf(record), now),
         ),
       () => counted('orphaned bodies', sweepBodies(deps.bodies, now, { pageSize: SWEEP_BATCH, maxPages: BODY_PAGES_PER_RUN })),
       () => counted('orphaned files', sweepFiles(deps.fileListing, deps.files, now, { pageSize: SWEEP_BATCH, maxPages: FILE_PAGES_PER_RUN })),

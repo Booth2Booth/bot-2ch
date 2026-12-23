@@ -93,6 +93,38 @@ describe('createStreamDriver', () => {
     expect(driver.getState().phase.kind).toBe('open');
   });
 
+  it('a socket the room closed at its deadline is redialled within the first backoff and the missed posts are pulled', async () => {
+    const { driver, clock, sockets, pulls } = setup(10);
+    driver.start();
+    sockets()[0]?.fire('open');
+    pulls()[0]?.resolve({ hasMore: false });
+    await flush();
+
+    sockets()[0]?.fire('close');
+    expect(sockets()).toHaveLength(1);
+    clock.advance(RECONNECT_BASE_MS);
+    sockets()[1]?.fire('open');
+
+    expect(sockets()).toHaveLength(2);
+    expect(pulls().map((p) => p.afterNo)).toEqual([10, 10]);
+  });
+
+  it('backs off further on every refused dial once the session is gone', () => {
+    const { driver, clock, sockets } = setup(10);
+    driver.start();
+    sockets()[0]?.fire('open');
+    let waits: readonly number[] = [];
+    for (let i = 0; i < 9; i += 1) {
+      const before = clock.pending();
+      sockets().at(-1)?.fire('close');
+      const wait = clock.pending().find((ms) => !before.includes(ms)) ?? 0;
+      waits = [...waits, wait];
+      clock.advance(wait);
+    }
+
+    expect(waits).toEqual([250, 500, 1000, 2000, 4000, 8000, 15_000, 15_000, 15_000]);
+  });
+
   it('applies a pulled page and stays single-flight under signals', async () => {
     const { driver, sockets, pulls } = setup(10);
     driver.start();

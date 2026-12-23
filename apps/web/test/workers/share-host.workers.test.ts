@@ -130,7 +130,7 @@ describe('the share host on local D1', () => {
   it('exposes a correction only as the numbers of live posts of the shared thread', async () => {
     const s = makeServices(shareEnv, ctx);
     await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
-    const author = 'bot#s';
+    const author = 'bot#sentinel-secret';
     const open = async (title: string) => (await s.thread.create(ALICE, { board: SLUG, title, author, body: `${title} 1`, attachmentIDs: [] }))._unsafeUnwrap().value.thread.id;
     const [threadID, privateID] = [await open('公開'), await open('非公開')];
     const correct = async (id: ThreadID, ...nos: readonly number[]) =>

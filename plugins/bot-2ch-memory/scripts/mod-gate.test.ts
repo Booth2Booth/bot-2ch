@@ -1,9 +1,9 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { tempDir } from './hook.fixture.ts';
+import { approveIn, tempDir } from './hook.fixture.ts';
 import { modGate, optionsEnv, type ModGateHost } from './mod-gate.ts';
 import { joinPath } from './path.ts';
 import type { ModPlatform } from './platform-mod.ts';
@@ -28,13 +28,13 @@ type Setup = {
   readonly detected?: Detected;
   readonly dataDir?: string | undefined;
   readonly home?: string;
+  /** The repository's root by default. */
+  readonly sessionRoot?: string;
   readonly git?: Result<RunOutput, RunError>;
   readonly privateDirs?: ReadonlySet<string>;
 };
 
 const URL_OPTIONS = { url: 'https://bbs.example.com/' };
-
-const SESSION_ROOT = '/session/root';
 
 const gitRepo = (fields: Partial<NonNullable<Detected>> & { readonly root: string }): NonNullable<Detected> => ({
   vcs: 'git',
@@ -71,7 +71,11 @@ describe('modGate', () => {
     for (const dir of [dirs.home, dirs.root, dirs.data]) rmSync(dir, { recursive: true, force: true });
   });
 
-  const placeMarker = (): void => writeFileSync(join(dirs.root, '.bot2ch-memory'), '');
+  const placeMarkerAlone = (): void => writeFileSync(join(dirs.root, '.bot2ch-memory'), '');
+  const placeMarker = (): void => {
+    placeMarkerAlone();
+    approveIn(dirs.data, dirs.root, 'github.com/owner/repo');
+  };
 
   const writeConfigFile = (config: object): void => {
     mkdirSync(join(dirs.home, '.config', 'bot-2ch'), { recursive: true });
@@ -103,7 +107,7 @@ describe('modGate', () => {
     };
     const detectedAt: string[] = [];
     const host: ModGateHost = {
-      session: { root: async () => SESSION_ROOT },
+      session: { root: async () => setup.sessionRoot ?? dirs.root },
       vcs: {
         detect: async ({ path }) => {
           detectedAt.push(path);
@@ -150,6 +154,26 @@ describe('modGate', () => {
     });
   });
 
+  it('does not record on the marker alone', async () => {
+    placeMarkerAlone();
+    const { host, platform, asked } = setUp();
+    expect(await modGate(host, platform, URL_OPTIONS)).toEqual({ kind: 'unapproved', key: 'github.com/owner/repo', dataDir: dirs.data });
+    expect(asked).toEqual([dirs.data]);
+  });
+
+  it('does not record a session outside the approved root', async () => {
+    placeMarker();
+    const { host, platform } = setUp({ sessionRoot: dirs.home });
+    expect((await modGate(host, platform, URL_OPTIONS)).kind).toBe('unapproved');
+  });
+
+  it('goes by no approval from a data dir not known to be private', async () => {
+    placeMarkerAlone();
+    const { host, platform } = setUp({ privateDirs: new Set() });
+    expect(await modGate(host, platform, URL_OPTIONS)).toEqual({ kind: 'insecureDir', dir: dirs.data });
+    expect(readdirSync(dirs.data)).toEqual([]);
+  });
+
   it('reads the board URL from memory.json when no option sets one', async () => {
     placeMarker();
     writeConfigFile({ url: 'https://file.example.com', board: 'notes' });
@@ -188,9 +212,11 @@ describe('modGate', () => {
   // $.session.repo() answers a worktree's main checkout; vcs.detect answers the worktree the session runs in.
   it('asks vcs.detect about the session root', async () => {
     placeMarker();
-    const { host, platform, detectedAt } = setUp();
-    await modGate(host, platform, URL_OPTIONS);
-    expect(detectedAt).toEqual([SESSION_ROOT]);
+    const sessionRoot = join(dirs.root, 'packages');
+    mkdirSync(sessionRoot);
+    const { host, platform, detectedAt } = setUp({ sessionRoot });
+    expect((await modGate(host, platform, URL_OPTIONS)).kind).toBe('recorded');
+    expect(detectedAt).toEqual([sessionRoot]);
   });
 
   it('looks for the marker and runs git in a worktree, not in its main checkout', async () => {

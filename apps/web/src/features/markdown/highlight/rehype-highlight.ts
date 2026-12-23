@@ -30,14 +30,15 @@ const highlightCode = (code: Element, budget: Budget, options: RehypeHighlightOp
   return { node: { ...code, children: tokensToHast(tokens, options.tokenClass) }, budget: decision.budget };
 };
 
-const walkChildren = <T extends RootContent | ElementContent>(children: readonly T[], budget: Budget, options: RehypeHighlightOptions, inPre: boolean): Walked<T[]> =>
-  children.reduce<Walked<T[]>>(
-    (acc, child) => {
-      const walked = walk(child, acc.budget, options, inPre);
-      return { node: [...acc.node, walked.node as T], budget: walked.budget };
-    },
-    { node: [], budget },
-  );
+const walkChildren = <T extends RootContent | ElementContent>(children: readonly T[], budget: Budget, options: RehypeHighlightOptions, inPre: boolean): Walked<T[]> => {
+  let left = budget;
+  const node = children.map((child) => {
+    const walked = walk(child, left, options, inPre);
+    left = walked.budget;
+    return walked.node as T;
+  });
+  return { node, budget: left };
+};
 
 const walk = (node: RootContent | ElementContent, budget: Budget, options: RehypeHighlightOptions, inPre: boolean): Walked<RootContent | ElementContent> => {
   if (node.type !== 'element') return { node, budget };
@@ -49,4 +50,6 @@ const walk = (node: RootContent | ElementContent, budget: Budget, options: Rehyp
 /** The rehype plugin (react-markdown `rehypePlugins`), `[rehypeHighlightCode, options]`. */
 export const rehypeHighlightCode =
   (options: RehypeHighlightOptions) =>
-  (tree: Root): Root => ({ ...tree, children: walkChildren(tree.children, { charsLeft: options.charsLeft }, options, false).node });
+  (tree: Root): Root =>
+    // Every block costs a character, so nothing in the tree could change.
+    options.charsLeft <= 0 ? tree : { ...tree, children: walkChildren(tree.children, { charsLeft: options.charsLeft }, options, false).node };

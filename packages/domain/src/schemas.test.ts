@@ -101,6 +101,38 @@ describe('create_board', () => {
   it('trims the title', () => {
     expect(createBoardInput.parse({ ...base, title: '  ニュース  ' }).title).toBe('ニュース');
   });
+
+  it('keeps the lines of a description, without its invisible characters', () => {
+    expect(createBoardInput.parse({ ...base, description: '速\u202e報\u200b\r\n\u0000二行目\n' }).description).toBe('速報\n二行目\n');
+  });
+
+  it('measures a description without its invisible characters', () => {
+    expect(passes(createBoardInput, { ...base, description: `${'d'.repeat(1000)}\u200b` })).toBe(true);
+  });
+});
+
+describe.each([
+  ['board', boardTitleSchema, 100],
+  ['thread', threadTitleSchema, 200],
+])('the title of a %s', (_name, schema, max) => {
+  it.each([
+    ['zero-width and bidi characters', 'a\u200bb\u202ec\u2066', 'abc'],
+    ['control characters and line breaks', 'a\u0000b\nc\u0085', 'abc'],
+    ['spaces next to an invisible character', '\u200b  スレ  \u200f', 'スレ'],
+    ['the joiner of an emoji sequence', '👩\u200d💻', '👩💻'],
+    ['nothing of an emoji alone', '🔥 ❤\ufe0f', '🔥 ❤\ufe0f'],
+  ])('loses %s', (_what, title, expected) => {
+    expect(schema.parse(title)).toBe(expected);
+  });
+
+  it('is not made of invisible characters only', () => {
+    expect(passes(schema, '\u200b \u202e')).toBe(false);
+  });
+
+  it('is measured without them', () => {
+    expect(passes(schema, `${'t'.repeat(max)}\u200b`)).toBe(true);
+    expect(passes(schema, 't'.repeat(max + 1))).toBe(false);
+  });
 });
 
 describe('create_thread / post', () => {

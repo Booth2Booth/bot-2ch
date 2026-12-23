@@ -59,6 +59,17 @@ describe('/$board/$threadId loader (SSR)', () => {
     await loaded;
   });
 
+  it('still loads the thread when the digest is refused for too many reads, and draws no row', async () => {
+    const { data, queryClient } = await load(
+      () => json({ share: null }),
+      undefined,
+      () => json({ error: 'RATE_LIMITED' }, 429),
+    );
+
+    expect(data).toEqual({ title: thread.title });
+    expect(queryClient.getQueryData(['thread', THREAD_ID, 'digest'])).toBeUndefined();
+  });
+
   it('still loads the thread when none of the public link, the viewer and the digest can be read', async () => {
     const { data } = await load(
       () => json({ error: 'SHARE_UNAVAILABLE' }, 503),

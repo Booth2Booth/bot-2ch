@@ -6,6 +6,8 @@ const nextTask = async (): Promise<void> => new Promise((resolve) => setTimeout(
 
 const notUsed = async (): Promise<never> => Promise.reject(new Error('not used by the claim'));
 
+const NOT_USED = { createWith: notUsed, removeTree: notUsed, realPath: notUsed, makeTempDir: notUsed, truncate: notUsed };
+
 type Inode = { bytes: Uint8Array; mtimeMs: number };
 
 /**
@@ -26,6 +28,7 @@ export const windowsLikeFS = (clock: () => number): { readonly fs: PlatformFS; r
   };
   const encode = (data: string | Uint8Array): Uint8Array => (typeof data === 'string' ? new TextEncoder().encode(data) : data);
   const fs: PlatformFS = {
+    ...NOT_USED,
     read: async (path) => found('read', path).bytes,
     write: async (path, data) => put(path, { bytes: encode(data), mtimeMs: clock() }),
     append: async (path, data) => {
@@ -46,16 +49,13 @@ export const windowsLikeFS = (clock: () => number): { readonly fs: PlatformFS; r
       found('remove', path);
       files = new Map([...files].filter(([name]) => name !== path));
     },
-    removeTree: notUsed,
     list: async (dir) => [...files.keys()].filter((name) => name.startsWith(`${dir}/`)).map((name) => name.slice(dir.length + 1)),
     stat: async (path) => {
       const inode = found('stat', path);
       return { size: inode.bytes.length, mtimeMs: inode.mtimeMs };
     },
     mkdir: async () => undefined,
-    makeTempDir: notUsed,
     chmod: async () => undefined,
-    truncate: notUsed,
     setMtime: async (path, at) => {
       found('setMtime', path).mtimeMs = at;
     },

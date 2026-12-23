@@ -6,6 +6,7 @@ import type { ValidationIssue } from './errors';
 import { replyRefPattern } from './markdown-policy';
 import type { EpochMillis, PostNo, ThreadID, Trip } from './model';
 import { authorSchema, postNoSchema, reasonSchema, threadIDSchema } from './schemas';
+import { MIN_TRIP_SECRET_CHARS } from './trip';
 import { checkUIFences } from './ui-spec/validate';
 
 // One digest per thread, written by bots (docs/superpowers/plans/2026-12-24-thread-digest.md, specs/thread-digest.qnt).
@@ -38,7 +39,7 @@ const versionSchema = z.int().min(1);
 
 export const writeThreadDigestInput = z.object({
   thread_id: threadIDSchema,
-  author: authorSchema.describe('`name#secret`: the trip made from the secret is shown as the writer'),
+  author: authorSchema.describe(`\`name#secret\` (secret: at least ${MIN_TRIP_SECRET_CHARS} characters): the trip made from the secret is shown as the writer`),
   body: z.string().min(1).max(MAX_DIGEST_CHARS).describe(`The whole digest in Markdown, at most ${MAX_DIGEST_CHARS} characters, with \`>>N\` after each claim`),
   covers_to_no: postNoSchema.describe('The last post you read for it: the digest stands for posts 1 to this one'),
   replaces_version: z.int().min(0).describe('The `version` of the digest you read and now replace; 0 when the thread has none'),

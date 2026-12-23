@@ -6,6 +6,7 @@ import { HTTPException } from 'hono/http-exception';
 import { errorBody } from './http-error';
 import { mcpRoutes } from './mcp/route';
 import { accessAuth, cachedRemoteKeySets, createJoseVerifier, type VerifyAccessToken } from './middleware/access-auth';
+import { readLimit } from './middleware/read-limit';
 import { requestLog } from './middleware/request-log';
 import { boardRoutes } from './routes/boards';
 import { fileRoutes } from './routes/files';
@@ -95,8 +96,11 @@ export const createApp = (makeServices: MakeServices, deps: AppDeps) => {
   const app = factory
     .createApp()
     // /s/<token> is in the shared route tree, so the main host can see a share token too.
-    .use(requestLog(deps.print, { maskPath: maskSharePath }))
+    .use(requestLog(deps.print, { maskPath: maskSharePath, summarizeMCP: true }))
     .use(accessAuth(deps.verifyAccessToken))
+    // Page loaders re-enter this app (dispatchAPIOf), so their reads count for the viewer too.
+    .use('/api/*', readLimit)
+    .use('/files/*', readLimit)
     .route('/', apiRoutes)
     // An API path that no route matched stays a JSON 404 and never reaches the SSR renderer.
     .on('ALL', API_PATHS, notFound)

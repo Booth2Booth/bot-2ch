@@ -8,7 +8,7 @@ import { checkUIFences } from './ui-spec/validate';
 
 const no = (n: number) => n as PostNo;
 const THREAD = '01JFZ8Y3X5K7M9N0P1Q2R3S4TA';
-const WRITE = { thread_id: THREAD, author: 'bot#s', body: 'done >>1', covers_to_no: 3, replaces_version: 0 };
+const WRITE = { thread_id: THREAD, author: 'bot#sentinel-secret', body: 'done >>1', covers_to_no: 3, replaces_version: 0 };
 const VALID_FENCE = '```ui\n{"root":"c","elements":{"c":{"type":"Stat","props":{"label":"a","value":1}}}}\n```\n>>1';
 const refused = (path: string, message: string) => err(new ValidationError([{ path, message }]));
 

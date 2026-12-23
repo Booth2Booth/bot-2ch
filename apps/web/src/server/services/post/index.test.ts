@@ -6,6 +6,7 @@ import {
   BodyTooLargeError,
   PostNotFoundError,
   PrincipalBannedError,
+  StorageQuotaExceededError,
   StorageUnavailableError,
   ThreadArchivedError,
   ThreadFullError,
@@ -19,7 +20,7 @@ import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { PostRecord, ReplyRepository, ReplyRow } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
-import { A1, ALICE, BOB, fakeWriteDeps, NOW, no, OTHER_ID, pendingAttachment, SLUG, THREAD_ID, threadRecord, visibleRecord } from '../write.fixture';
+import { A1, ALICE, BOB, fakeWriteDeps, NOW, no, OTHER_ID, pendingAttachment, QUOTA_BYTES, SLUG, THREAD_ID, threadRecord, visibleRecord } from '../write.fixture';
 import { chunkOf, createPostService } from './index';
 
 const hmac = async () => new Uint8Array(32);
@@ -100,11 +101,20 @@ describe('post.create', () => {
     expect(deps.posts.require).toHaveBeenCalledWith(THREAD_ID, 2);
   });
 
+  it('refuses a trip secret under 12 characters, writing nothing', async () => {
+    const { service, deps } = setup();
+
+    expect(await service.create(ALICE, input({ author: 'bot#short' }))).toEqual(
+      err(new ValidationError([{ path: 'author', message: 'the secret after # must be at least 12 characters: choose a longer, random one' }])),
+    );
+    expect(deps.posts.append).not.toHaveBeenCalled();
+  });
+
   it('passes the posts it corrects on, once they are the author’s own', async () => {
     const { service, deps } = setup();
     deps.posts.correctionTargets.mockReturnValue(okAsync([{ no: no(1), trip: ZERO_TRIP, live: true }]));
 
-    expect((await service.create(ALICE, input({ author: 'bot#s', corrects: [no(1)] }))).isOk()).toBe(true);
+    expect((await service.create(ALICE, input({ author: 'bot#sentinel-secret', corrects: [no(1)] }))).isOk()).toBe(true);
     expect(deps.posts.correctionTargets).toHaveBeenCalledExactlyOnceWith(THREAD_ID, [1]);
     expect(deps.posts.append).toHaveBeenCalledWith(THREAD_ID, expect.objectContaining({ corrects: [1] }));
   });
@@ -113,7 +123,9 @@ describe('post.create', () => {
     const { service, deps } = setup();
     deps.posts.correctionTargets.mockReturnValue(okAsync([{ no: no(1), trip: null, live: true }]));
 
-    expect(await service.create(ALICE, input({ author: 'bot#s', corrects: [no(1)] }))).toEqual(err(new ValidationError([{ path: 'corrects', message: '>>1 was not written with your trip' }])));
+    expect(await service.create(ALICE, input({ author: 'bot#sentinel-secret', corrects: [no(1)] }))).toEqual(
+      err(new ValidationError([{ path: 'corrects', message: '>>1 was not written with your trip' }])),
+    );
     expect(deps.posts.append).not.toHaveBeenCalled();
     expect(deps.bodies.put).not.toHaveBeenCalled();
   });
@@ -131,13 +143,13 @@ describe('post.create', () => {
     const { service, deps } = setup();
     deps.posts.findByKey.mockReturnValue(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(5) } }));
 
-    expect((await service.create(ALICE, input({ author: 'bot#s', corrects: [no(1)], idempotencyKey: KEY }))).map((outcome) => outcome.kind)).toEqual(ok('duplicate'));
+    expect((await service.create(ALICE, input({ author: 'bot#sentinel-secret', corrects: [no(1)], idempotencyKey: KEY }))).map((outcome) => outcome.kind)).toEqual(ok('duplicate'));
     expect(deps.posts.correctionTargets).not.toHaveBeenCalled();
   });
 
   it('says why when a target was deleted between the check and the write, or asks to retry when it looks fine again', async () => {
     const fine = { no: no(1), trip: ZERO_TRIP, live: true };
-    const correcting = input({ author: 'bot#s', corrects: [no(1)] });
+    const correcting = input({ author: 'bot#sentinel-secret', corrects: [no(1)] });
     const gone = setup();
     gone.deps.posts.append.mockReturnValue(okAsync({ kind: 'correctionRejected' }));
     gone.deps.posts.correctionTargets.mockReturnValueOnce(okAsync([fine])).mockReturnValue(okAsync([{ ...fine, live: false }]));
@@ -303,7 +315,7 @@ describe('post.create', () => {
       const result = await service.create(ALICE, input({ body: long }));
 
       expect(deps.bodies.put).toHaveBeenCalledWith('bodies/ID1', long);
-      expect(deps.posts.append.mock.calls[0]?.[1].body).toEqual({ kind: 'r2', key: 'bodies/ID1' });
+      expect(deps.posts.append.mock.calls[0]?.[1].body).toEqual({ kind: 'r2', key: 'bodies/ID1', bytes: 65 * 1024, quota: { quotaBytes: QUOTA_BYTES } });
       expect(result).toEqual(ok(createdPost(2, long)));
       expect(deps.bodies.get).not.toHaveBeenCalled();
       expect(deferred()).toEqual([]);
@@ -321,10 +333,40 @@ describe('post.create', () => {
       expect(deps.bodies.delete).toHaveBeenCalledWith('bodies/ID1');
     });
 
+    it('refuses a body over the storage quota, naming the bytes, and deletes what it staged', async () => {
+      const { service, deps, deferred } = setup();
+      deps.posts.append.mockReturnValue(okAsync({ kind: 'overQuota', usedBytes: 940_000 }));
+
+      expect(await service.create(ALICE, input({ body: `長${long}`, idempotencyKey: KEY }))).toEqual(err(new StorageQuotaExceededError(940_000, QUOTA_BYTES, 3 + 65 * 1024)));
+      await Promise.allSettled(deferred());
+
+      expect(deps.posts.findByKey).toHaveBeenCalledTimes(2);
+      expect(deps.bodies.delete).toHaveBeenCalledExactlyOnceWith('bodies/ID1');
+    });
+
+    it('answers a resend whose first attempt used up the quota as the duplicate', async () => {
+      const { service, deps, deferred } = setup();
+      deps.posts.append.mockReturnValue(okAsync({ kind: 'overQuota', usedBytes: 940_000 }));
+      deps.posts.findByKey.mockReturnValueOnce(okAsync({ kind: 'miss' })).mockReturnValueOnce(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(3) } }));
+
+      expect((await service.create(ALICE, input({ body: long, idempotencyKey: KEY }))).map((outcome) => [outcome.kind, outcome.value.no])).toEqual(ok(['duplicate', 3]));
+      await Promise.allSettled(deferred());
+
+      expect(deps.bodies.delete).toHaveBeenCalledExactlyOnceWith('bodies/ID1');
+    });
+
+    it('says the thread is full rather than over quota when both stop the write', async () => {
+      const { service, deps } = setup();
+      deps.posts.append.mockReturnValue(okAsync({ kind: 'overQuota', usedBytes: 940_000 }));
+      deps.threads.require.mockReturnValueOnce(okAsync(threadRecord())).mockReturnValue(okAsync(threadRecord({ postCount: 1000, state: { kind: 'full' } })));
+
+      expect(await service.create(ALICE, input({ body: long }))).toEqual(err(new ThreadFullError(THREAD_ID)));
+    });
+
     it('stages no body for a correction refused before the write', async () => {
       const { service, deps } = setup();
 
-      expect((await service.create(ALICE, input({ author: 'bot#s', body: long, corrects: [no(1)] }))).isErr()).toBe(true);
+      expect((await service.create(ALICE, input({ author: 'bot#sentinel-secret', body: long, corrects: [no(1)] }))).isErr()).toBe(true);
       expect(deps.bodies.put).not.toHaveBeenCalled();
     });
 
@@ -333,7 +375,7 @@ describe('post.create', () => {
       deps.posts.correctionTargets.mockReturnValue(okAsync([{ no: no(1), trip: ZERO_TRIP, live: true }]));
       deps.posts.append.mockReturnValue(okAsync({ kind: 'correctionRejected' }));
 
-      await service.create(ALICE, input({ author: 'bot#s', body: long, corrects: [no(1)] }));
+      await service.create(ALICE, input({ author: 'bot#sentinel-secret', body: long, corrects: [no(1)] }));
       await Promise.allSettled(deferred());
 
       expect(deps.bodies.put).toHaveBeenCalledWith('bodies/ID1', long);
