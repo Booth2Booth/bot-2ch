@@ -200,6 +200,13 @@ describe('listenForCallback', () => {
     expect(await portClosed(listener.redirectURI)).toBe(true);
   });
 
+  it('has no answer after a close without one', async () => {
+    const listener = await listening('s-1', 5_000);
+    listener.close();
+    expect(await portClosed(listener.redirectURI)).toBe(true);
+    expect(await Promise.race([listener.code, Promise.resolve('still open')])).toBe('still open');
+  });
+
   it('drops a connection whose request is still coming on close, so the process can exit', async () => {
     const listener = await listening('s-1', 5_000);
     const socket = connect(Number(new URL(listener.redirectURI).port), '127.0.0.1');

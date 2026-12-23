@@ -78,8 +78,8 @@ const importOld = async (fs: PlatformFS, dataDir: string): Promise<Loaded> => {
   if (!old.ok) return { kind: 'unreadable', error: old.error };
   const approvals = await importedFrom(fs, Object.values(parseEntries(old.value ?? '')));
   const created = await fromPromise(persistNew(fs, dataDir, approvals), toIOError);
-  // Another hook's import is there, or a person's approval: that file stands.
-  if (!created.ok) return (created.error.code === 'EEXIST' ? await readKept(fs, dataDir) : null) ?? { kind: 'imported', approvals };
+  // Another hook's import can be there by now, or a person's approval: that file stands.
+  if (!created.ok) return (await readKept(fs, dataDir)) ?? { kind: 'imported', approvals };
   await fromPromise(fs.remove(oldCacheOf(dataDir)), toIOError);
   return { kind: 'kept', approvals };
 };
@@ -106,7 +106,6 @@ export const isApproved = async (fs: PlatformFS, dataDir: string, place: Place):
 const replaceFile = async (fs: PlatformFS, dataDir: string, approvals: readonly Approval[]): Promise<void> => {
   const file = approvalsFileOf(dataDir);
   const temp = `${file}.${crypto.randomUUID()}.tmp`;
-  await fs.mkdir(dataDir, { mode: DIR_MODE });
   try {
     await fs.write(temp, serialize(approvals), { mode: FILE_MODE });
     await fs.rename(temp, file);

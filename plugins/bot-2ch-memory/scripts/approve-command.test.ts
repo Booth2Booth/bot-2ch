@@ -55,7 +55,7 @@ describe('runApproveCommand', () => {
     expect(approvals()).toEqual(nowApproved());
   });
 
-  it.each(['', 'n', 'no', 'yep', 'はい'])('approves nothing on %j', async (answer) => {
+  it.each(['', 'n', 'no', 'nay', 'yep', 'はい'])('approves nothing on %j', async (answer) => {
     const { code, printed } = await run({}, answer);
     expect([code, printed.at(-1), approvals()]).toEqual([1, 'bot-2ch-memory: 承認しませんでした', []]);
   });
@@ -125,5 +125,10 @@ describe('runApproveCommand', () => {
   it('says so when the approval cannot be written', async () => {
     const { code, printed } = await run({ fs: failingFS('rename', 'EACCES') });
     expect([code, printed.at(-1)]).toEqual([1, 'bot-2ch-memory: 承認を書けませんでした（EACCES）']);
+  });
+
+  it('says unknown for a write error without a code', async () => {
+    const { printed } = await run({ fs: { ...nodeFS, rename: async () => Promise.reject(new Error('no code')) } });
+    expect(printed.at(-1)).toBe('bot-2ch-memory: 承認を書けませんでした（unknown）');
   });
 });

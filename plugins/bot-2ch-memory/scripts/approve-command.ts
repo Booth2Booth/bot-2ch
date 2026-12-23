@@ -42,8 +42,8 @@ const told = (text: string): string => terminalText(text, MAX_TOLD_CHARS);
 
 const dataDirOf = (argv: readonly string[]): string | null => {
   const parsed = fromThrowable(() => parseArgs({ args: [...argv], options: { 'data-dir': { type: 'string' } }, strict: true }), String);
-  const dataDir = parsed.ok ? (parsed.value.values['data-dir'] ?? '') : '';
-  return isAbsolutePath(dataDir) ? dataDir : null;
+  const dataDir = parsed.ok ? parsed.value.values['data-dir'] : undefined;
+  return dataDir !== undefined && isAbsolutePath(dataDir) ? dataDir : null;
 };
 
 const confirm = async (deps: ApproveDeps, dataDir: string, root: string, key: string): Promise<number> => {

@@ -431,6 +431,7 @@ describe('createModPlatform createWith and realPath', () => {
     const { host } = fakeHost();
     const { fs } = await createModPlatform({ ...host, fs: { ...host.fs, stat: async () => ({ size: 0, mtimeMs: 1 }) } });
     expect(await codeOf(fs.realPath('/d/a'))).toBe('ENOTSUP');
+    await expect(fs.realPath('/d/a')).rejects.toThrow('/d/a: the host resolved no path');
   });
 });
 

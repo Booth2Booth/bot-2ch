@@ -31,6 +31,15 @@ const writeOldCache = (entries: object): void => writeFileSync(oldCache(), JSON.
 const entry = (fields: object = {}): object => ({ at: 1, key: KEY, root: dirs.root, hasMarker: true, ...fields });
 const kept = (): unknown => JSON.parse(readFileSync(approvalsFile(), 'utf8'));
 
+// Removes a little later, as a busy disk does: a removal nobody waited for is seen as missing.
+const slowRemove: PlatformFS = {
+  ...nodeFS,
+  remove: async (path) => {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    return nodeFS.remove(path);
+  },
+};
+
 describe('isApproved', () => {
   it('takes the root and the key together for one project', async () => {
     writeApprovals([{ root: dirs.root, key: KEY }]);
@@ -44,6 +53,12 @@ describe('isApproved', () => {
     expect(await isApproved(nodeFS, dirs.data, here({ cwd: join(dirs.root, 'src') }))).toBe(true);
     // A repository's own config can name another folder as its work tree.
     expect(await isApproved(nodeFS, dirs.data, here({ cwd: dirs.data }))).toBe(false);
+  });
+
+  it('leaves the data dir alone for a folder outside the root', async () => {
+    writeOldCache({ [dirs.root]: entry() });
+    expect(await isApproved(nodeFS, dirs.data, here({ cwd: dirs.data }))).toBe(false);
+    expect(readdirSync(dirs.data)).toEqual(['projects.json']);
   });
 
   it.runIf(isPOSIX)('follows symlinks to the real root on both sides', async () => {
@@ -94,7 +109,7 @@ describe('the import of the projects recorded before approvals', () => {
   it('approves the projects the old cache saw a marker in, once, and drops the cache', async () => {
     const other = join(dirs.root, 'src');
     writeOldCache({ [dirs.root]: entry(), [other]: entry({ root: other, key: 'example.com/o/none', hasMarker: false }) });
-    expect(await isApproved(nodeFS, dirs.data, here())).toBe(true);
+    expect(await isApproved(slowRemove, dirs.data, here())).toBe(true);
     expect(kept()).toEqual({ v: 1, projects: [{ root: dirs.root, key: KEY }] });
     expect(readdirSync(dirs.data)).toEqual(['approvals.json']);
   });
@@ -212,9 +227,24 @@ describe('approve', () => {
     expect(kept()).toEqual({ v: 1, projects: [{ root: '/elsewhere', key: 'k' }] });
   });
 
+  it('does not write approvals while the old cache cannot be read', async () => {
+    const locked: PlatformFS = { ...nodeFS, read: async (path) => (path.endsWith('projects.json') ? failingFS('read', 'EACCES').read(path) : nodeFS.read(path)) };
+    expect(await approve(locked, dirs.data, { root: dirs.root, key: KEY })).toEqual(err({ kind: 'io', code: 'EACCES' }));
+    expect(readdirSync(dirs.data)).toEqual([]);
+  });
+
+  it.each([
+    ['drops the broken projects', '{"v":1,"projects":[null,{"root":1,"key":"k"},{"root":"/r"},{"key":"k"},{"root":"/elsewhere","key":"k"}]}', [{ root: '/elsewhere', key: 'k' }]],
+    ['starts from none on a broken file', '{', []],
+  ])('%s when it writes', async (_name, text, left) => {
+    writeFileSync(approvalsFile(), text);
+    await approve(nodeFS, dirs.data, { root: dirs.root, key: KEY });
+    expect(kept()).toEqual({ v: 1, projects: [...left, { root: dirs.root, key: KEY }] });
+  });
+
   it('answers the error of a write that failed, and leaves no temp file', async () => {
     writeApprovals([]);
-    expect(await approve(failingFS('rename', 'EACCES'), dirs.data, { root: dirs.root, key: KEY })).toEqual(err({ kind: 'io', code: 'EACCES' }));
+    expect(await approve({ ...slowRemove, rename: failingFS('rename', 'EACCES').rename }, dirs.data, { root: dirs.root, key: KEY })).toEqual(err({ kind: 'io', code: 'EACCES' }));
     expect(readdirSync(dirs.data)).toEqual(['approvals.json']);
   });
 
@@ -232,5 +262,7 @@ describe('realRootOf', () => {
   it('is the real root of a folder in it, and null for a folder outside', async () => {
     expect(await realRootOf(nodeFS, here({ cwd: join(dirs.root, 'src') }))).toBe(realpathSync.native(dirs.root));
     expect(await realRootOf(nodeFS, here({ cwd: dirs.data }))).toBeNull();
+    expect(await realRootOf(nodeFS, here({ root: join(dirs.root, 'gone') }))).toBeNull();
+    expect(await realRootOf(nodeFS, here({ cwd: join(dirs.root, 'gone') }))).toBeNull();
   });
 });

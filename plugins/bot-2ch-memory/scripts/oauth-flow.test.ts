@@ -249,6 +249,7 @@ describe('discover', () => {
     ['https://127.1.2.3', 'is on loopback, and the Portal is not'],
     ['https://localhost', 'is on loopback, and the Portal is not'],
     ['https://a.localhost', 'is on loopback, and the Portal is not'],
+    ['https://ab.localhost', 'is on loopback, and the Portal is not'],
     ['https://localhost.', 'is on loopback, and the Portal is not'],
     ['https://[::1]', 'is on loopback, and the Portal is not'],
   ];
@@ -264,10 +265,13 @@ describe('discover', () => {
     expect(urls()).toEqual([FAKE_PORTAL_URL, FAKE_WELL_KNOWN_RESOURCE_URL]);
   });
 
-  it.each(['https://127.example.com', 'https://notlocalhost.example.com', 'https://localhost.example.com', 'https://notlocalhost'])('takes %s for a host off loopback', async (issuer) => {
-    const { fetchFn, value } = servers(FAKE_PORTAL_URL, FAKE_WELL_KNOWN_RESOURCE_URL, issuer);
-    expect(await discover(FAKE_PORTAL_URL, fetchFn)).toEqual({ ok: true, value });
-  });
+  it.each(['https://127.example.com', 'https://127.0.0.1.example.com', 'https://notlocalhost.example.com', 'https://localhost.example.com', 'https://notlocalhost'])(
+    'takes %s for a host off loopback',
+    async (issuer) => {
+      const { fetchFn, value } = servers(FAKE_PORTAL_URL, FAKE_WELL_KNOWN_RESOURCE_URL, issuer);
+      expect(await discover(FAKE_PORTAL_URL, fetchFn)).toEqual({ ok: true, value });
+    },
+  );
 
   it('refuses http off loopback for a Portal on loopback too', async () => {
     const { fetchFn, urls } = servers(LOCAL_PORTAL, 'http://portal.example.com/meta', FAKE_ISSUER);
