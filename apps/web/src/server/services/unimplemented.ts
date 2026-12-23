@@ -48,6 +48,7 @@ export const unimplementedServices: Services = {
     publish: storage('share.publish'),
     revoke: storage('share.revoke'),
     resolve: storage('share.resolve'),
+    list: storage('share.list'),
     requireAttachment: storage('share.requireAttachment'),
     urlOf: () => err(new ShareUnavailableError()),
   },
