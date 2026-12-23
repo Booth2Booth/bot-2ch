@@ -15,6 +15,7 @@
     "panda:codegen": "pnpm ui:ensure && panda codegen",
     "dev": "pnpm panda:codegen && vite dev",
     "build": "pnpm panda:codegen && vite build",
+    "og-fonts:coverage": "node scripts/og-font-coverage.ts",
     "test:workers": "vitest run --config vitest.workers.config.ts",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "test": "vitest run",
@@ -23,6 +24,9 @@
   "dependencies": {
     "@bot-2ch/domain": "workspace:*",
     "@bot-2ch/ui": "workspace:*",
+    "@cf-wasm/resvg": "0.5.1",
+    "@cf-wasm/satori": "0.6.0",
+    "@fontsource/line-seed-jp": "5.3.3",
     "@hono/zod-validator": "^0.9.1",
     "@json-render/core": "0.24.0",
     "@json-render/react": "0.24.0",

@@ -2,6 +2,7 @@ import { isNotFound } from '@tanstack/react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { THREAD_ID, thread, visiblePost } from '../../server/domain.fixture';
 import type { ApiFetch } from '../../features/api/client';
+import { ogMeta } from '../../features/share/og-meta';
 
 const TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE';
 const head = { thread, posts: [visiblePost], nextAfterNo: null, nextBeforeNo: null };
@@ -15,10 +16,19 @@ vi.mock('@tanstack/react-start', async (importOriginal) => ({
   getGlobalStartContext: () => ({ apiFetch }),
 }));
 
+vi.mock('@tanstack/react-start/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-start/server')>()),
+  getRequestUrl: () => new URL(`https://share.example.test/s/${TOKEN}`),
+}));
+
 const { Route } = await import('./$token');
 
 type Loader = (match: { context: unknown; params: unknown }) => Promise<unknown>;
 const loader = Route.options.loader as unknown as Loader;
+const metaOf = async (loaderData: unknown): Promise<readonly unknown[]> => {
+  const head = Route.options.head as unknown as (match: { loaderData: unknown; params: unknown }) => Promise<{ meta: readonly unknown[] }>;
+  return (await head({ loaderData, params: { token: TOKEN } })).meta;
+};
 const parse = (token: string): unknown => (Route.options.params as unknown as { parse: (raw: Record<string, string>) => unknown }).parse({ token });
 const caught = async (run: () => unknown): Promise<unknown> => {
   try {
@@ -45,7 +55,7 @@ describe('/s/$token', () => {
 
   it('reads the head page through the share host with the page fetch, and names the thread', async () => {
     apiFetch.mockClear();
-    expect(await loader({ context: {}, params: { token: TOKEN } })).toEqual({ threadID: THREAD_ID, title: thread.title, head });
+    expect(await loader({ context: {}, params: { token: TOKEN } })).toEqual({ threadID: THREAD_ID, title: thread.title, head, origin: 'https://share.example.test' });
     expect(apiFetch.mock.calls.map(([input]) => urlText(input))).toEqual([`/s/${TOKEN}/api/posts?limit=50&max_chars=20000`]);
   });
 
@@ -55,8 +65,15 @@ describe('/s/$token', () => {
   });
 
   it('titles the page and keeps it out of search engines', async () => {
-    const headOf = Route.options.head as unknown as (match: { loaderData: unknown }) => Promise<{ meta: unknown }>;
-    expect((await headOf({ loaderData: { title: thread.title } })).meta).toEqual([{ title: `${thread.title} | bot-2ch` }, { name: 'robots', content: 'noindex,nofollow' }]);
-    expect((await headOf({ loaderData: undefined })).meta).toEqual([{ title: 'bot-2ch' }, { name: 'robots', content: 'noindex,nofollow' }]);
+    const meta = await metaOf({ title: thread.title, origin: 'https://share.example.test' });
+
+    expect(meta.slice(0, 2)).toEqual([{ title: `${thread.title} | bot-2ch` }, { name: 'robots', content: 'noindex,nofollow' }]);
+  });
+
+  it('describes a loaded page for link previews, and a not-found page not at all', async () => {
+    const origin = 'https://share.example.test';
+
+    expect((await metaOf({ title: thread.title, origin })).slice(2)).toEqual(ogMeta({ origin, token: TOKEN, title: thread.title }));
+    expect(await metaOf(undefined)).toEqual([{ title: 'bot-2ch' }, { name: 'robots', content: 'noindex,nofollow' }]);
   });
 });
