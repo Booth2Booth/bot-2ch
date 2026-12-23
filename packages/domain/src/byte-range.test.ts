@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { parseByteRange } from './byte-range';
+import { MAX_RANGE_CHARS, parseByteRange } from './byte-range';
 import type { ByteRange } from './byte-range';
+import { cpuTime, LINEAR_MS } from './cpu-time.fixture';
 
 const full: ByteRange = { kind: 'full' };
 const unsatisfiable: ByteRange = { kind: 'unsatisfiable' };
@@ -41,7 +42,21 @@ describe('parseByteRange (RFC 9110 §14, one range)', () => {
     { header: 'bytes=99999999999999999999-', size: 100, expected: full },
     { header: 'bytes=0-99999999999999999999', size: 100, expected: full },
     { header: 'xbytes=0-9', size: 100, expected: full },
+    { header: 'bytes=  5  -  9', size: 100, expected: partial(5, 5) },
+    { header: 'bytes=  -  9', size: 100, expected: partial(91, 9) },
+    { header: 'bytes=5 5-9', size: 100, expected: full },
   ])('$header of $size bytes', ({ header, size, expected }) => {
     expect(parseByteRange(header, size)).toEqual(expected);
+  });
+
+  it('reads a header of up to MAX_RANGE_CHARS characters; a longer one is the whole object', () => {
+    const padded = (chars: number): string => `bytes=0-9${' '.repeat(chars - 9)}`;
+    expect(MAX_RANGE_CHARS).toBe(128);
+    expect(parseByteRange(padded(MAX_RANGE_CHARS), 100)).toEqual(partial(0, 10));
+    expect(parseByteRange(padded(MAX_RANGE_CHARS + 1), 100)).toEqual(full);
+  });
+
+  it('spends no time on a long header', () => {
+    expect(cpuTime(() => parseByteRange(`bytes=${' '.repeat(65_536)}x`, 100))).toBeLessThan(LINEAR_MS);
   });
 });

@@ -29,6 +29,7 @@ import {
   ThreadFullError,
   ThreadNotFoundError,
   UnauthorizedError,
+  MAX_LISTED_ISSUES,
   ValidationError,
 } from './errors';
 import type { DomainError } from './errors';
@@ -344,6 +345,19 @@ describe('domain errors', () => {
       { path: 'attachment_ids', message: 'too many' },
     ]);
     expect(error.message).toBe('invalid input: author, attachment_ids');
+  });
+
+  it('lists MAX_LISTED_ISSUES issues as they are', () => {
+    const issues = Array.from({ length: MAX_LISTED_ISSUES }, (_, i) => ({ path: `p${i}`, message: 'required' }));
+    expect(MAX_LISTED_ISSUES).toBe(50);
+    expect(new ValidationError(issues).issues).toEqual(issues);
+  });
+
+  it('lists the first issues of more, and says that there are others', () => {
+    const issues = Array.from({ length: MAX_LISTED_ISSUES + 1 }, (_, i) => ({ path: `p${i}`, message: 'required' }));
+    const error = new ValidationError(issues);
+    expect(error.issues).toEqual([...issues.slice(0, MAX_LISTED_ISSUES), { path: '(more)', message: 'there are more issues: fix these first' }]);
+    expect(error.message).toBe(`invalid input: ${error.issues.map(({ path }) => path).join(', ')}`);
   });
 
   it('names which executable header denylisted-content matched', () => {

@@ -108,7 +108,7 @@ describe('set_thread_note through /mcp on local D1', () => {
   });
   const setNote = async (revisit: unknown) => {
     const ctx = createExecutionContext();
-    const params = { name: 'set_thread_note', arguments: { thread_id: THREAD, author: 'bot#secret', reason: 'r', revisit } };
+    const params = { name: 'set_thread_note', arguments: { thread_id: THREAD, author: 'bot#sentinel-secret', reason: 'r', revisit } };
     const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
     const res = await app.request('/mcp', { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params }) }, bindings, ctx);
     await res.text();

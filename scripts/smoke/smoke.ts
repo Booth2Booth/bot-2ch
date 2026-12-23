@@ -123,7 +123,7 @@ const createBoardAndThread = async (slug: string): Promise<string> => {
   const board = await callTool('create_board', { slug, title: 'スモーク', description: 'end-to-end smoke' });
   check((board['board'] as { slug?: string } | undefined)?.slug === slug, `create_board ${slug}`);
 
-  const thread = await callTool('create_thread', { board: slug, title: 'スモークのスレ', author: '名無し#smoke', body: 'スレ立て' });
+  const thread = await callTool('create_thread', { board: slug, title: 'スモークのスレ', author: '名無し#smoke-test-secret', body: 'スレ立て' });
   const threadID = String(thread['thread_id']);
   check(thread['no'] === 1, `create_thread ${threadID}`);
   return threadID;
@@ -147,7 +147,7 @@ const postFirst = async (slug: string, threadID: string, room: Room): Promise<vo
 };
 
 const postRest = async (slug: string, threadID: string, { image, text }: Uploaded): Promise<void> => {
-  const second = await callTool('post', { thread_id: threadID, author: '名無し#smoke', body: BODIES[1], attachment_ids: [image['attachment_id'], text['attachment_id']] });
+  const second = await callTool('post', { thread_id: threadID, author: '名無し#smoke-test-secret', body: BODIES[1], attachment_ids: [image['attachment_id'], text['attachment_id']] });
   check(second['no'] === 3, 'post #3 with 2 attachments');
   const third = await callTool('post', { thread_id: threadID, author: '名無し', body: BODIES[2] });
   check(third['no'] === 4, 'post #4');

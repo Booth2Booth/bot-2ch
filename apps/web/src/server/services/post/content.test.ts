@@ -27,7 +27,7 @@ const bodies = (overrides: Partial<BodyStore> = {}): BodyStore => ({
 
 describe('prepareContent', () => {
   it('resolves the trip, counts code points, and collects >>N replies', async () => {
-    const result = await prepareContent({ author: '名無し#secret', body: '😀 >>2 and >>1', attachmentIDs: [A1], idempotencyKey: 'k' as IdempotencyKey }, 1000, hmac);
+    const result = await prepareContent({ author: '名無し#sentinel-secret', body: '😀 >>2 and >>1', attachmentIDs: [A1], idempotencyKey: 'k' as IdempotencyKey }, 1000, hmac);
 
     expect(result).toEqual(
       ok({
@@ -49,7 +49,7 @@ describe('prepareContent', () => {
 
   it("collects @◆trip mentions without the author's own trip", async () => {
     const own = formatTrip(new Uint8Array(32).fill(7));
-    const result = await prepareContent({ author: 'a#secret', body: `@◆${own} @◆AbCdEfGhIj @◆AbCdEfGhIj`, attachmentIDs: [] }, 1000, hmac);
+    const result = await prepareContent({ author: 'a#sentinel-secret', body: `@◆${own} @◆AbCdEfGhIj @◆AbCdEfGhIj`, attachmentIDs: [] }, 1000, hmac);
 
     expect(result.map((prepared) => prepared.mentions)).toEqual(ok(['AbCdEfGhIj']));
   });
