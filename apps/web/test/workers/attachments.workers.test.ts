@@ -363,9 +363,9 @@ describe('retention: retiring files over 1 GiB (design §7.6)', () => {
   });
 
   it.each([
-    { name: 'delete_post', remove: () => createModerationRepository(db).deletePost(THREAD, 1 as PostNo, 'x', NOW + 1) },
-    { name: 'delete_thread', remove: () => createModerationRepository(db).deleteThread(THREAD, 'x', NOW + 1) },
-    { name: 'delete_board', remove: () => createModerationRepository(db).deleteBoard(SLUG, 'x', NOW + 1) },
+    { name: 'delete_post', remove: () => createModerationRepository(db).deletePost(THREAD, 1 as PostNo, 'x', ALICE, NOW + 1) },
+    { name: 'delete_thread', remove: () => createModerationRepository(db).deleteThread(THREAD, 'x', ALICE, NOW + 1) },
+    { name: 'delete_board', remove: () => createModerationRepository(db).deleteBoard(SLUG, 'x', ALICE, NOW + 1) },
   ])('$name marks the attachments of what it deletes, a retired one included (moderation wins)', async ({ remove }) => {
     await seedBoard();
     await seedThread(THREAD);

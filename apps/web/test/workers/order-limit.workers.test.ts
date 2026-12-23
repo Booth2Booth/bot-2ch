@@ -154,7 +154,7 @@ describe('list_threads order and title filter', () => {
 
   it('matches FTS case-insensitively and drops deleted threads from the title index', async () => {
     await seedThread(threadID(7), { title: 'Cat Lovers' });
-    await createModerationRepository((await import('../../src/server/repositories/d1')).createDB(env.DB)).deleteThread(threadID(0), 'x', 1);
+    await createModerationRepository((await import('../../src/server/repositories/d1')).createDB(env.DB)).deleteThread(threadID(0), 'x', ALICE, 1);
 
     expect(await ids({ order: { sort: 'new', direction: 'asc' }, limit: 10, title: { kind: 'fullText', phrase: '"cat"' } })).toEqual(ok(['Cat Lovers']));
     expect((await env.DB.prepare('SELECT count(*) AS n FROM threads_fts WHERE thread_id = ?').bind(threadID(0)).first<{ n: number }>())?.n).toBe(0);
