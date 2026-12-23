@@ -21,7 +21,11 @@ export const root = css({
   gap: '2',
   width: 'full',
   height: '[100dvh]',
-  padding: '3',
+  // The page draws under the notch and the home indicator (viewport-fit=cover); the controls sit at the edges.
+  paddingTop: '[max(0.75rem, env(safe-area-inset-top))]',
+  paddingRight: '[max(0.75rem, env(safe-area-inset-right))]',
+  paddingBottom: '[max(0.75rem, env(safe-area-inset-bottom))]',
+  paddingLeft: '[max(0.75rem, env(safe-area-inset-left))]',
   outline: 'none',
   color: 'text.primary',
 });
