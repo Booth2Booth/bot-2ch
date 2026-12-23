@@ -43,3 +43,15 @@ export const brand = css({
   color: 'text.primary',
   textDecoration: 'none',
 });
+
+/** Something to see in the menu: a dot on the corner of its button, ringed in the header's background. Drawn as a border, which forced colours keep. */
+export const dot = css({
+  position: 'absolute',
+  insetBlockStart: '[calc(var(--icon-button-pad) + 4px)]',
+  insetInlineEnd: '[calc(var(--icon-button-pad) + 4px)]',
+  borderWidth: '[3px]',
+  borderStyle: 'solid',
+  borderColor: 'danger.base',
+  borderRadius: 'full',
+  boxShadow: '[0 0 0 1px var(--colors-bg-canvas)]',
+});

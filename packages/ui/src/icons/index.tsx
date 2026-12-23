@@ -40,6 +40,8 @@ const solid = (children: ReactNode) => createIcon({ fill: children });
 
 // Navigation
 export const ChevronRightIcon = line(<path d="M9 6L15 12L9 18" />);
+export const MenuIcon = line(<path d="M4 6H20 M4 12H20 M4 18H20" />);
+
 export const MoreIcon = line(
   <>
     <circle cx="5" cy="12" r="1" />

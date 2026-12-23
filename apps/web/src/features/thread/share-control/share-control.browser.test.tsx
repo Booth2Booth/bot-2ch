@@ -81,6 +81,12 @@ const press = async (control: Locator): Promise<void> => {
   await userEvent.keyboard('{Enter}');
 };
 
+/** From the thread's ⋯ menu. */
+const choose = async (name: string): Promise<void> => {
+  await press(browser.getByRole('button', { name: 'スレの操作' }));
+  await press(browser.getByRole('menuitem', { name }));
+};
+
 /** The computed z-index, `auto` (or an invalid value the browser dropped) as 0. */
 const zOf = (element: Element): number => {
   const value = Number(getComputedStyle(element).zIndex);
@@ -118,28 +124,34 @@ describe('ShareControl in the thread header', () => {
     await browser.viewport(360, 740);
     await setup(URL_);
 
-    await expect.element(browser.getByRole('button', { name: '公開をやめる' })).toBeVisible();
     await expect.element(browser.getByText('公開中')).toBeVisible();
     const title = browser.getByRole('heading', { level: 1 }).element().getBoundingClientRect();
     expect(title.width).toBeGreaterThan(200);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
-    for (const name of ['共有', '公開URLをコピー', '公開をやめる']) {
+    for (const name of ['共有', 'スレの操作']) {
       expect(browser.getByRole('button', { name }).element().getBoundingClientRect().right).toBeLessThanOrEqual(360);
     }
   });
 
-  it('hands the focus to 公開URLをコピー once the thread is published', async () => {
-    await setup(null);
+  it('keeps the focus on the menu button while the thread is published and after', async () => {
+    let answer: () => void = () => undefined;
+    await setup(null, new Promise<void>((resolve) => (answer = resolve)));
+    const menu = browser.getByRole('button', { name: 'スレの操作' });
 
-    await press(browser.getByRole('button', { name: '外部に公開' }));
+    await choose('外部に公開');
 
-    await expect.element(browser.getByRole('button', { name: '公開URLをコピー' })).toHaveFocus();
+    await expect.element(menu).toHaveAttribute('data-pending', 'true');
+    await expect.element(menu).toHaveFocus();
+    answer();
+    await expect.element(browser.getByText('公開中')).toBeVisible();
+    await expect.element(menu).not.toHaveAttribute('data-pending');
+    await expect.element(menu).toHaveFocus();
   });
 
-  it('covers Latest with the dialog, focuses キャンセル, and hands the focus to 外部に公開 after the revoke', async () => {
+  it('covers Latest with the dialog, focuses キャンセル, and gives the focus back to the menu button after the revoke', async () => {
     await setup(URL_);
 
-    await press(browser.getByRole('button', { name: '公開をやめる' }));
+    await choose('公開をやめる');
     const dialog = browser.getByRole('alertdialog');
     await expect.element(dialog).toBeVisible();
     await expect.element(browser.getByRole('button', { name: 'キャンセル' })).toHaveFocus();
@@ -153,7 +165,7 @@ describe('ShareControl in the thread header', () => {
 
     await press(dialog.getByRole('button', { name: '公開をやめる' }));
 
-    await expect.element(browser.getByRole('button', { name: '外部に公開' })).toHaveFocus();
+    await expect.element(browser.getByRole('button', { name: 'スレの操作' })).toHaveFocus();
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
   });
   /** 公開中 on the title's first line, right after the title: not under it. */
@@ -175,11 +187,11 @@ describe('ShareControl in the thread header', () => {
   });
 
   it('moves the buttons, still one row, under the title on a phone, with 公開中 on its first line', async () => {
-    await browser.viewport(360, 740);
+    await browser.viewport(320, 740);
     await setup(URL_);
 
-    await expect.element(browser.getByRole('button', { name: '公開をやめる' })).toBeVisible();
-    const tops = ['共有', '公開URLをコピー', '公開をやめる'].map((name) => rectOf(browser.getByRole('button', { name })).top);
+    await expect.element(browser.getByText('公開中')).toBeVisible();
+    const tops = ['共有', 'スレの操作'].map((name) => rectOf(browser.getByRole('button', { name })).top);
     const titleBottom = rectOf(browser.getByRole('heading', { level: 1 })).bottom;
 
     for (const top of tops) {
@@ -189,10 +201,10 @@ describe('ShareControl in the thread header', () => {
     expectBadgeOnFirstLine();
   });
 
-  it("centres 外部に公開 on the title's first line", async () => {
+  it("centres the menu button on the title's first line", async () => {
     await setup(null);
 
-    const publish = browser.getByRole('button', { name: '外部に公開' });
+    const publish = browser.getByRole('button', { name: 'スレの操作' });
     await expect.element(publish).toBeVisible();
 
     expect(Math.abs(centreOf(rectOf(publish)) - centreOf(titleLine()))).toBeLessThanOrEqual(2);
@@ -201,8 +213,8 @@ describe('ShareControl in the thread header', () => {
   it('draws the header buttons as 28 px squares under a mouse', async () => {
     await setup(URL_);
 
-    await expect.element(browser.getByRole('button', { name: '公開をやめる' })).toBeVisible();
-    for (const name of ['共有', '公開URLをコピー', '公開をやめる']) {
+    await expect.element(browser.getByText('公開中')).toBeVisible();
+    for (const name of ['共有', 'スレの操作']) {
       const rect = rectOf(browser.getByRole('button', { name }));
       expect([rect.width, rect.height]).toEqual([28, 28]);
     }
@@ -218,8 +230,6 @@ describe('ShareControl in the thread header', () => {
 
     await expect.element(share).toHaveFocus();
     await expect.element(browser.getByRole('tooltip')).toHaveTextContent('共有');
-    await userEvent.tab();
-    await expect.element(browser.getByRole('tooltip')).toHaveTextContent('公開URLをコピー');
   });
 
   it('starts the clipboard write inside the press, while the publish is still on its way', async () => {
@@ -236,7 +246,7 @@ describe('ShareControl in the thread header', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write, writeText: async () => Promise.reject(new Error('late')) } });
     try {
       await setup(null, answered);
-      await press(browser.getByRole('button', { name: '外部に公開' }));
+      await choose('外部に公開');
 
       await expect.element(browser.getByText('公開中')).toBeVisible();
       await expect.element(browser.getByText('コピーしました')).toBeVisible();

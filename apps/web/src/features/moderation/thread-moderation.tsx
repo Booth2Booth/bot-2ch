@@ -1,6 +1,4 @@
 import type { BoardSlug, PostNo, Thread, ThreadID } from '@bot-2ch/domain/model';
-import { IconButton } from '@bot-2ch/ui/icon-button';
-import { TrashIcon } from '@bot-2ch/ui/icons';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, createContext, use, useCallback, useMemo } from 'react';
 import { useApiClient } from '../api/api-context';
@@ -84,15 +82,5 @@ export const ThreadModeration = ({ threadID, thread, children }: Props) => {
       {children}
       <DeleteDialog control={control} words={words} />
     </ModerationContext>
-  );
-};
-
-/** The header's スレを削除, for admins alone. */
-export const DeleteThreadButton = () => {
-  const moderation = useModeration();
-  return moderation === undefined ? null : (
-    <IconButton size="lg" aria-label="スレを削除" tooltip="スレを削除" onPress={moderation.deleteThread}>
-      <TrashIcon size={14} />
-    </IconButton>
   );
 };

@@ -48,19 +48,32 @@ const cached: ThreadPostsData = {
 };
 
 const json = (body: unknown): Response => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
-const fetch = async (input: RequestInfo | URL): Promise<Response> => {
-  const path = input instanceof Request ? input.url : input.toString();
-  if (path.endsWith('/api/viewer')) return json({ admin: true });
-  if (path.endsWith('/share')) return json({ share: { url: 'https://share.example/s/token' } });
-  return json({ thread: current, posts: [], nextAfterNo: null, nextBeforeNo: null });
+
+export type ThreadPageOptions = {
+  readonly title?: string;
+  readonly isAdmin?: boolean;
+  readonly isPublished?: boolean;
+  /** Holds /share and /api/viewer back until it resolves. */
+  readonly held?: Promise<void>;
 };
+
+const fetchOf =
+  ({ title = thread.title, isAdmin = true, isPublished = true, held = Promise.resolve() }: ThreadPageOptions) =>
+  async (input: RequestInfo | URL): Promise<Response> => {
+    const path = input instanceof Request ? input.url : input.toString();
+    const isStatus = path.endsWith('/api/viewer') || path.endsWith('/share');
+    if (isStatus) await held;
+    if (path.endsWith('/api/viewer')) return json({ admin: isAdmin });
+    if (path.endsWith('/share')) return json({ share: isPublished ? { url: 'https://share.example/s/token' } : null });
+    return json({ thread: { ...current, title }, posts: [], nextAfterNo: null, nextBeforeNo: null });
+  };
 
 export const button = (name: string) => browser.getByRole('button', { name, exact: true });
 
-/** Call installedPhone first: 戻る is only in the installed app. */
-export const setupThreadPage = async () => {
+export const openThreadPage = async (options: ThreadPageOptions = {}) => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queryClient.setQueryData(threadPostsKey(THREAD_ID), cached);
+  const pages = cached.pages.map((page) => ({ ...page, thread: { ...current, title: options.title ?? thread.title } }));
+  queryClient.setQueryData(threadPostsKey(THREAD_ID), { ...cached, pages });
   const root = createRootRoute({
     component: () => (
       <LinkProvider {...routerLinks(router as never)}>
@@ -82,15 +95,21 @@ export const setupThreadPage = async () => {
   const router = createRouter({ routeTree: root.addChildren([view]), history: createMemoryHistory({ initialEntries: [`/${thread.board}/${THREAD_ID}`] }) });
   await render(
     <QueryClientProvider client={queryClient}>
-      <ApiClientProvider client={createApiClient(fetch)}>
+      <ApiClientProvider client={createApiClient(fetchOf(options))}>
         <ViewPolicyProvider policy={STILL}>
           <RouterProvider router={router as never} />
         </ViewPolicyProvider>
       </ApiClientProvider>
     </QueryClientProvider>,
   );
-  await expect.element(button('スレを削除')).toBeVisible();
-  await expect.element(button('公開をやめる')).toBeVisible();
+  return { router };
+};
+
+/** Call installedPhone first: 戻る is only in the installed app. */
+export const setupThreadPage = async () => {
+  const { router } = await openThreadPage();
+  await expect.element(browser.getByText('公開中')).toBeVisible();
+  await expect.element(button('スレの操作')).toBeVisible();
   await expect.element(button('戻る')).toBeVisible();
   window.scrollTo({ top: 400, behavior: 'instant' });
   await expect.element(button('先頭へ')).toBeVisible();

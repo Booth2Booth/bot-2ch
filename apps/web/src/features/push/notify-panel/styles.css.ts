@@ -3,27 +3,6 @@ import { css, cx } from '#styled/css';
 
 const box = iconButton({ size: 'lg' });
 
-/** In the popover the bell that is on is no toggle, so its colour goes by the look. */
-export const bell = cx(box, css({ '&[data-look="on"]': { color: 'accent.base' } }));
-
-/** The bell's box without the bell's behaviour. */
-export const slot = cx(box, css({ pointerEvents: 'none' }));
-
-/** The bell's "something to see" mark: a dot on the corner of its box, ringed in the header's background. */
-export const dot = css({
-  display: 'none',
-  position: 'absolute',
-  insetBlockStart: '[calc(var(--icon-button-pad) + 3px)]',
-  insetInlineEnd: '[calc(var(--icon-button-pad) + 3px)]',
-  boxSize: '[0.5rem]',
-  borderRadius: 'full',
-  bg: 'danger.base',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'bg.canvas',
-  '&[data-attention]': { display: 'block' },
-});
-
 export const popover = css({
   maxWidth: '[min(20rem, calc(100vw - 2rem))]',
   padding: '2',
@@ -40,7 +19,9 @@ export const dialog = css({
   display: 'flex',
   flexDirection: 'column',
   gap: '1',
-  outline: 'none',
+  outlineStyle: 'none',
+  // It takes the focus as it opens, but is no control: the ring would run through its heading.
+  '&::after': { content: 'none' },
 });
 
 export const heading = css({
@@ -55,7 +36,25 @@ export const root = css({
   gap: '1',
 });
 
-export const toggle = cx(box, css({ '&[aria-disabled="true"]': { cursor: 'progress', opacity: '0.7' } }));
+/** The toggle says what it does beside its bell: it stands alone in the popover. */
+export const toggle = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '2',
+  minHeight: 'control',
+  paddingInline: '2',
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'border.default',
+  borderRadius: 'sm',
+  bg: 'transparent',
+  color: 'text.primary',
+  fontSize: 'sm',
+  cursor: 'pointer',
+  '&[data-hovered]': { bg: 'bg.muted' },
+  '&[data-selected]': { color: 'accent.base' },
+  '&[aria-disabled="true"]': { cursor: 'progress', opacity: '0.7' },
+});
 
 export const hint = cx(box, css({ '&&': { cursor: 'help' }, '&[data-warning]': { color: 'danger.base' } }));
 

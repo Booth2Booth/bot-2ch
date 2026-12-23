@@ -18,9 +18,15 @@ const press = async (control: Locator): Promise<void> => {
 const buttons = (within: Document | Element = document): readonly HTMLElement[] =>
   [...within.querySelectorAll<HTMLElement>('button')].filter((one) => one.checkVisibility({ visibilityProperty: true }) && !one.textContent.startsWith('>>'));
 
+/** From the thread's ⋯ menu. */
+const choose = async (name: string): Promise<void> => {
+  await press(button('スレの操作'));
+  await press(browser.getByRole('menuitem', { name }));
+};
+
 const DIALOGS: readonly (readonly [string, () => Promise<void>])[] = [
-  ['公開をやめる', async () => press(button('公開をやめる'))],
-  ['スレを削除', async () => press(button('スレを削除'))],
+  ['公開をやめる', async () => choose('公開をやめる')],
+  ['スレを削除', async () => choose('スレを削除')],
 ];
 
 beforeEach(async () => installedPhone());
@@ -60,7 +66,7 @@ describe('keyboard focus', () => {
     await userEvent.tab();
     const boxes = [...document.querySelectorAll<HTMLElement>('[tabindex="0"]:not(button)')];
     const { checked, wrong } = await ringsOf([...buttons().filter((one) => !/^レス (?!5 )/.test(one.getAttribute('aria-label') ?? '')), ...boxes]);
-    expect(checked).toBeGreaterThan(8);
+    expect(checked).toBeGreaterThanOrEqual(8);
     expect(wrong).toEqual([]);
   });
 

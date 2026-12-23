@@ -38,7 +38,7 @@ const SharedRow = memo(({ share, now, onRowFocus }: SharedRowProps) => {
         </p>
       </div>
       <div className={styles.actions}>
-        <PublicActions state={state} dispatch={dispatch} thread={thread} size="md" />
+        <PublicActions state={state} dispatch={dispatch} thread={thread} />
       </div>
     </li>
   );
@@ -68,7 +68,7 @@ type SharedRowsProps = { readonly answer: SharesAnswer; readonly now: EpochMilli
 
 const SharedRows = ({ answer, now, onRowFocus }: SharedRowsProps) => {
   if (answer.kind === 'unavailable') return <p className={styles.note}>この掲示板では公開リンクを使えません。公開用のホストが設定されていません。</p>;
-  if (answer.shares.length === 0) return <p className={styles.note}>公開中のスレはありません。スレのヘッダーの「外部に公開」で公開すると、ここに並びます。</p>;
+  if (answer.shares.length === 0) return <p className={styles.note}>公開中のスレはありません。スレの見出しの「…」にある「外部に公開」で公開すると、ここに並びます。</p>;
   return (
     <>
       <ul className={styles.list}>

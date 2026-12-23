@@ -36,8 +36,21 @@ describe.runIf(server.browser === 'chromium')('under a finger on a 375 px phone'
     expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
   });
 
+  it('the notification notes open with targets of at least 44 px', async () => {
+    await page.viewport(375, 800);
+    await touch(true);
+    await show('attachments');
+    await page.getByRole('button', { name: 'メニュー（通知: 要確認）' }).click();
+    await page.getByRole('menuitem', { name: '通知: オフ（要確認）' }).click();
+
+    await expect.element(page.getByRole('dialog')).toBeVisible();
+    const notes = [...page.getByRole('dialog').element().querySelectorAll('button')];
+    expect(notes).toHaveLength(3);
+    expect(lowerThan(44, notes)).toEqual([]);
+  });
+
   it.each([
-    ['the notification notes', 'attachments', '通知: オフ（要確認）', '[role="dialog"] button'],
+    ['the menu', 'attachments', 'メニュー（通知: 要確認）', '[role="menuitem"]'],
     ['the board options', 'hot', 'Board', '[role="option"]'],
   ] as const)('%s open with targets of at least 44 px', async (_what, screen, opener, targets) => {
     await page.viewport(375, 800);

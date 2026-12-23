@@ -24,7 +24,7 @@ const show = async (name: ScreenName, width: number, isAdmin = false): Promise<H
   const root = screen.getByTestId('screen');
   await expect.element(root.getByRole('main')).toBeVisible();
   await expect.poll(() => root.getByRole('main').element().childElementCount).toBeGreaterThan(0);
-  await expect.element(root.getByRole('button', { name: '通知: オフ（要確認）' })).toBeVisible();
+  await expect.element(root.getByRole('button', { name: 'メニュー（通知: 要確認）' })).toBeVisible();
   return root.element() as HTMLElement;
 };
 
@@ -46,7 +46,7 @@ describe('icon buttons under a finger', () => {
     const root = await show(name, width);
     const icons = iconControls(root).map(geometryOf);
 
-    expect(icons.length).toBeGreaterThanOrEqual(4);
+    expect(icons.length).toBeGreaterThanOrEqual(1);
     expect(icons.filter(({ target, offCentre }) => target[0] !== 44 || target[1] !== 44 || offCentre > 0.5)).toEqual([]);
     expect(icons.filter(({ box, icon }) => `${box}/${icon}` !== '28/14' && `${box}/${icon}` !== '24/12')).toEqual([]);
     expect(overlapping(root)).toEqual([]);
@@ -65,9 +65,7 @@ describe('icon buttons under a finger', () => {
     expect(rest.filter(({ target }) => target[0] !== 44 || target[1] !== 44)).toEqual([]);
     expect(rest.filter(({ name }) => !name.startsWith('レス')).map(({ name, box, icon }) => [name, box, icon])).toEqual([
       ['共有', 28, 14],
-      ['公開URLをコピー', 28, 14],
-      ['公開をやめる', 28, 14],
-      ['スレを削除', 28, 14],
+      ['スレの操作', 28, 14],
     ]);
     expect(new Set(rest.filter(({ name }) => name.startsWith('レス')).map(({ box, icon }) => `${box}/${icon}`))).toEqual(new Set(['24/12']));
     expect(overlapping(document)).toEqual([]);
@@ -84,23 +82,52 @@ describe('icon buttons under a finger', () => {
     await setupThreadPage();
     window.scrollTo({ top: 0, behavior: 'instant' });
 
-    await commands.tap('button[aria-label="スレを削除"]', position);
+    await commands.tap('button[aria-label="スレの操作"]', position);
 
-    await expect.element(page.getByRole('alertdialog')).toBeVisible();
+    await expect.element(page.getByRole('menuitem', { name: 'スレを削除' })).toBeVisible();
+  });
+
+  it('open the menu with rows of 44 px, and a tap on one copies inside the press', async () => {
+    const written = vi.fn<(isActive: boolean) => void>();
+    const writeText = async (): Promise<void> => written(navigator.userActivation.isActive);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      await installedPhone();
+      await setupThreadPage();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      await commands.tap('button[aria-label="スレの操作"]', { x: 22, y: 22 });
+      await expect
+        .poll(() =>
+          page
+            .getByRole('menuitem')
+            .elements()
+            .map((row) => row.getBoundingClientRect().height),
+        )
+        .toEqual([44, 44, 44]);
+
+      await commands.tap('[role="menuitem"]:first-child', { x: 60, y: 22 });
+
+      await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+      await expect.element(page.getByText('コピーしました')).toBeVisible();
+      expect(written).toHaveBeenCalledExactlyOnceWith(true);
+      await expect.element(button('スレの操作')).toHaveFocus();
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
   });
 
   it('gives a point between two boxes to the button whose half it is in', async () => {
     await installedPhone();
     await setupThreadPage();
     window.scrollTo({ top: 0, behavior: 'instant' });
-    const { right, top } = button('公開URLをコピー').element().getBoundingClientRect();
+    const { right, top } = button('共有').element().getBoundingClientRect();
     const nameAt = (x: number) =>
       document
         .elementFromPoint(x, top + 22)
         ?.closest('button')
         ?.getAttribute('aria-label');
 
-    expect([nameAt(right - 1), nameAt(right + 1)]).toEqual(['公開URLをコピー', '公開をやめる']);
+    expect([nameAt(right - 1), nameAt(right + 1)]).toEqual(['共有', 'スレの操作']);
   });
 
   it('keeps the board header as high as without the button of an admin, which sits on the line of the title', async () => {

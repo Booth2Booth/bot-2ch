@@ -62,6 +62,7 @@
     "./error-fallback": "./dist/error-fallback/index.js",
     "./heatmap-chart": "./dist/heatmap-chart/index.js",
     "./icon-button": "./dist/icon-button/index.js",
+    "./icon-menu": "./dist/icon-menu/index.js",
     "./icons": "./dist/icons/index.js",
     "./image-gallery": "./dist/image-gallery/index.js",
     "./line-chart": "./dist/line-chart/index.js",

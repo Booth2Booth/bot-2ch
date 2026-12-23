@@ -17,8 +17,7 @@ import * as filterStyles from '../../features/hot/hot-filters/styles.css';
 import { HotList } from '../../features/hot/hot-list';
 import { HotSortSwitch } from '../../features/hot/hot-sort-switch';
 import { PostBody } from '../../features/markdown/post-body';
-import { NotifyToggle } from '../../features/push/notify-toggle';
-import type { PushDeps } from '../../features/push/run';
+import { needsInstall } from '../../features/push/push-deps.fixture';
 import { SearchForm, SearchResults } from '../../features/search/search-view';
 import { SharedList } from '../../features/share/shared-list';
 import { TripPosts } from '../../features/trip/trip-posts';
@@ -37,21 +36,6 @@ const TITLES = ['盛り上がっているスレ', '返事のとても長いタ�
 const noop = () => undefined;
 const SEARCH = { window: '24h', sort: 'momentum' } as const;
 const HOT = homeHot('momentum');
-
-/** An iPhone tab: the bell has its dot, and opens the install steps. */
-const pushDeps = (): PushDeps => ({
-  offIntent: { read: () => false, write: noop },
-  pendingDelete: { read: () => [], add: noop, remove: noop },
-  support: () => 'needsInstall',
-  permission: () => 'default',
-  requestPermission: async () => 'default',
-  current: async () => null,
-  subscribe: async () => Promise.reject(new Error('no push in this test')),
-  fetchKey: async () => '',
-  register: async () => undefined,
-  unregister: async () => undefined,
-});
-const BELL = <NotifyToggle makeDeps={pushDeps} />;
 
 const api = createApiClient(async () => {
   throw new Error('no fetch in this test');
@@ -165,7 +149,7 @@ export const Screen = ({ name, isAdmin = false }: { readonly name: ScreenName; r
   const Body = SCREENS[name];
   const page = () => (
     <div className={siteStyles.root} data-testid="screen">
-      <SiteHeader notify={BELL} />
+      <SiteHeader makePushDeps={needsInstall} />
       {/* The error screen brings its own <main>. */}
       {name === 'error' ? (
         <Body />

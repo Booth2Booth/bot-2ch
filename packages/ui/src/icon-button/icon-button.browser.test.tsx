@@ -8,6 +8,12 @@ import { tokenColor } from '../_test/token-color';
 import '../_test/styles.css';
 import { IconButton, iconButton, iconButtonRow } from './index';
 
+/** Windows High Contrast, which only Chromium can be told to act: backgrounds go, borders and outlines stay. */
+const forcedColors = async (active: boolean): Promise<void> => {
+  await cdp().send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: active ? 'active' : 'none' }] });
+  await expect.poll(() => matchMedia('(forced-colors: active)').matches).toBe(active);
+};
+
 const touch = async (enabled: boolean): Promise<void> => {
   await cdp().send('Emulation.setTouchEmulationEnabled', { enabled });
   await expect.poll(() => matchMedia('(pointer: coarse)').matches).toBe(enabled);
@@ -155,7 +161,7 @@ describe('iconButton on other controls', () => {
         </Toggle>
       </>,
     );
-    const looks = () => [styleOf('切替').backgroundColor, styleOf('切替').color, styleOf('切替', '::before').content, styleOf('切替', '::before').height];
+    const looks = () => [styleOf('切替').backgroundColor, styleOf('切替').color, styleOf('切替', '::before').content, styleOf('切替', '::before').borderBottomWidth];
     const selected = [tokenColor('--colors-accent-base'), tokenColor('--colors-text-on-accent'), '""', '2px'];
     expect(looks()).toEqual(selected);
     await userEvent.hover(page.getByRole('button', { name: '前' }));
@@ -164,20 +170,27 @@ describe('iconButton on other controls', () => {
     expect(looks()).toEqual(selected);
   });
 
-  it('marks the link of the open page with a bar', async () => {
+  it('marks the selected segment with a line that forced colours keep, and no other', async () => {
     await render(
       <>
-        <a href="#a" className={iconButton({ size: 'lg' })} aria-current="page" aria-label="今">
+        <Toggle selected="fill" isSelected>
           <HotIcon />
-        </a>
-        <a href="#b" className={iconButton({ size: 'lg' })} aria-label="他">
+        </Toggle>
+        <ToggleButton className={iconButton({ size: 'lg', selected: 'fill' })} aria-label="他" isSelected={false}>
           <HistoryIcon />
-        </a>
+        </ToggleButton>
       </>,
     );
-    const bar = (name: string) => getComputedStyle(page.getByRole('link', { name }).element(), '::before');
-    expect([bar('今').content, bar('今').height, bar('今').backgroundColor]).toEqual(['""', '2px', tokenColor('--colors-accent-base')]);
-    expect(bar('他').content).toBe('none');
+    await forcedColors(true);
+    try {
+      const line = styleOf('切替', '::before');
+      expect([line.borderBottomStyle, line.borderBottomWidth]).toEqual(['solid', '2px']);
+      expect(line.borderBottomColor).not.toBe(getComputedStyle(document.body).backgroundColor);
+      expect(line.borderBottomColor).not.toBe(styleOf('切替').backgroundColor);
+      expect(styleOf('他', '::before').content).toBe('none');
+    } finally {
+      await forcedColors(false);
+    }
   });
 });
 

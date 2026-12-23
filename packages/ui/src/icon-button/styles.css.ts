@@ -1,9 +1,9 @@
 import { cva } from '#styled/css';
 
 // The states a pointer adds are left out where another state sets the same property.
-const HOVERED = '&:is([data-hovered], a:hover):not([data-disabled], [data-pending], [data-pressed])';
+const HOVERED = '&[data-hovered]:not([data-disabled], [data-pending], [data-pressed])';
 const PRESSED = '&[data-pressed]:not([data-disabled], [data-pending])';
-const HOVERED_UNSELECTED = '&:is([data-hovered], a:hover):not([data-disabled], [data-pending], [data-pressed], [data-selected])';
+const HOVERED_UNSELECTED = '&[data-hovered]:not([data-disabled], [data-pending], [data-pressed], [data-selected])';
 const PRESSED_UNSELECTED = '&[data-pressed]:not([data-disabled], [data-pending], [data-selected])';
 
 /**
@@ -31,16 +31,6 @@ export const iconButton = cva({
     '&::after': { inset: '[calc(var(--icon-button-pad) - 3px)]' },
     '&[data-pending]': { color: 'text.muted', cursor: 'progress' },
     '&[data-disabled]': { opacity: '0.5', cursor: 'not-allowed' },
-    // The open page, in the way of a selected tab: a bar, so that it does not rest on colour.
-    '&[aria-current="page"]': { color: 'text.primary' },
-    '&[aria-current="page"]::before': {
-      content: '""',
-      position: 'absolute',
-      insetInline: '[var(--icon-button-pad)]',
-      insetBlockEnd: '[var(--icon-button-pad)]',
-      height: '[2px]',
-      backgroundColor: 'accent.base',
-    },
   },
   variants: {
     size: {
@@ -64,8 +54,10 @@ export const iconButton = cva({
           position: 'absolute',
           insetInline: '[calc(var(--icon-button-pad) + 7px)]',
           insetBlockEnd: '[calc(var(--icon-button-pad) + 2px)]',
-          height: '[2px]',
-          backgroundColor: '[currentColor]',
+          // A border, which forced colours keep where they drop the fill.
+          borderBlockEndWidth: '2px',
+          borderBlockEndStyle: 'solid',
+          borderBlockEndColor: '[currentColor]',
         },
       },
     },

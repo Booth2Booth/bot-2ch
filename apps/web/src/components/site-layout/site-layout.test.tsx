@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientProvider } from '../../features/api/api-context';
 import { type ApiFetch, createApiClient } from '../../features/api/client';
 import { SiteLayout } from './index';
@@ -25,6 +25,11 @@ const renderLayout = () => {
 
 const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
 
+beforeEach(() => {
+  // jsdom has no CSS.escape; react-aria's overlays use it.
+  globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
+});
+
 afterEach(() => {
   if (originalMatchMedia === undefined) Reflect.deleteProperty(window, 'matchMedia');
   else Object.defineProperty(window, 'matchMedia', originalMatchMedia);
@@ -34,13 +39,19 @@ afterEach(() => {
 });
 
 describe('SiteLayout', () => {
-  it('links to the published threads with a Japanese name in the English navigation', async () => {
+  it('has the pages in its menu, each in its own language, and no notification setting where there is no Push API', async () => {
     Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false }) as MediaQueryList });
     renderLayout();
 
-    const link = await screen.findByRole('link', { name: '公開中のスレ' });
+    fireEvent.click(await screen.findByRole('button', { name: 'メニュー' }));
 
-    expect([link.getAttribute('href'), link.getAttribute('lang'), link.querySelectorAll('svg[aria-hidden="true"]').length]).toEqual(['/shared', 'ja', 1]);
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.map((item) => [item.textContent, item.getAttribute('href'), item.getAttribute('lang'), item.querySelectorAll('svg[aria-hidden="true"]').length])).toEqual([
+      ['Hot', '/hot', 'en', 1],
+      ['Search', '/search', 'en', 1],
+      ['公開中のスレ', '/shared', 'ja', 1],
+    ]);
+    expect(screen.queryByRole('separator')).toBeNull();
   });
 
   it('registers the service worker once at start, without the notification button (no Push API here)', async () => {

@@ -37,7 +37,7 @@ export const titleRoot = css({
   paddingBlockStart: { base: '[calc((token(sizes.tap) - token(fontSizes.xl) * token(lineHeights.tight)) / 2)]', _finePointer: '0' },
 });
 
-/** 共有 and the publish buttons: one row that never wraps, at the end of the line (alone on it on a phone). */
+/** 共有 and the ⋯ menu: one row that never wraps, at the end of the line (alone on it on a phone). */
 export const headerActions = cx(
   iconButtonRow({ size: 'lg', edge: 'end' }),
   css({ marginInlineStart: 'auto', paddingBlockStart: { base: '0', _finePointer: '[calc((token(fontSizes.xl) * token(lineHeights.tight) - 28px) / 2)]' } }),

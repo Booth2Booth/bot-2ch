@@ -19,7 +19,7 @@ const show = async (name: ScreenName, width: number, isAdmin = false): Promise<H
   const root = screen.getByTestId('screen');
   await expect.element(root.getByRole('main')).toBeVisible();
   await expect.poll(() => root.getByRole('main').element().childElementCount).toBeGreaterThan(0);
-  await expect.element(root.getByRole('button', { name: '通知: オフ（要確認）' })).toBeVisible();
+  await expect.element(root.getByRole('button', { name: 'メニュー（通知: 要確認）' })).toBeVisible();
   return root.element() as HTMLElement;
 };
 
@@ -36,7 +36,7 @@ describe('icon buttons under a mouse', () => {
     const root = await show(name, width);
     const icons = iconControls(root).map(geometryOf);
 
-    expect(icons.length).toBeGreaterThanOrEqual(4);
+    expect(icons.length).toBeGreaterThanOrEqual(1);
     expect(icons.filter(({ target, box, icon, offCentre }) => offCentre > 0.5 || !['28,28/28/14', '24,24/24/12'].includes(`${target.join(',')}/${box}/${icon}`))).toEqual([]);
     expect(overlapping(root)).toEqual([]);
     expect(pastTheEdge(root)).toEqual([]);
@@ -59,7 +59,7 @@ describe('icon buttons under a mouse', () => {
   it('end where the page column ends: the header, the row of the published list and the search form', async () => {
     const root = await show('shared', 1280);
     const column = rectOf(root.querySelector('header')).right;
-    expect(rectOf(root.querySelector('nav > :last-child')).right).toBe(column);
+    expect(rectOf(root.querySelector('nav button')).right).toBe(column);
     expect([...root.querySelectorAll('li')].map((row) => rectOf(iconControls(row).at(-1)).right)).toEqual([column, column, column]);
   });
 

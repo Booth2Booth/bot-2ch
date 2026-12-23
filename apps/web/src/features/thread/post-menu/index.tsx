@@ -1,12 +1,11 @@
 import type { PostNo } from '@bot-2ch/domain/model';
-import { IconButton, iconButtonRow } from '@bot-2ch/ui/icon-button';
-import { MoreIcon } from '@bot-2ch/ui/icons';
+import { iconButtonRow } from '@bot-2ch/ui/icon-button';
+import { IconMenu, IconMenuItem } from '@bot-2ch/ui/icon-menu';
+import { LinkIcon, TrashIcon } from '@bot-2ch/ui/icons';
 import { useCallback } from 'react';
-import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { useModeration } from '../../moderation/thread-moderation';
 import { useReportLink } from '../link-notice';
 import { browserLinkDeps, copyLink, postURL } from '../share';
-import * as styles from './styles.css';
 
 type Props = {
   readonly no: PostNo;
@@ -23,24 +22,11 @@ export const PostMenu = ({ no, isDeleted }: Props) => {
   }, [no, report]);
   const remove = useCallback(() => moderation?.deletePost(no), [moderation, no]);
   return (
-    <MenuTrigger>
-      <div className={iconButtonRow({ edge: 'end' })}>
-        <IconButton aria-label={`レス ${no} の操作`}>
-          <MoreIcon />
-        </IconButton>
-      </div>
-      <Popover className={styles.popover} placement="bottom end" offset={4}>
-        <Menu className={styles.menu}>
-          <MenuItem className={styles.item} onAction={copy}>
-            このレスのリンクをコピー
-          </MenuItem>
-          {moderation === undefined || isDeleted ? null : (
-            <MenuItem className={styles.item} onAction={remove}>
-              このレスを削除
-            </MenuItem>
-          )}
-        </Menu>
-      </Popover>
-    </MenuTrigger>
+    <div className={iconButtonRow({ edge: 'end' })}>
+      <IconMenu aria-label={`レス ${no} の操作`}>
+        <IconMenuItem label="このレスのリンクをコピー" icon={<LinkIcon />} onAction={copy} />
+        {moderation === undefined || isDeleted ? null : <IconMenuItem label="このレスを削除" icon={<TrashIcon />} onAction={remove} />}
+      </IconMenu>
+    </div>
   );
 };

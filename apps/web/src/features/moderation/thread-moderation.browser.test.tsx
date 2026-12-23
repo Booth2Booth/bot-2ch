@@ -77,12 +77,16 @@ const press = async (control: Locator): Promise<void> => {
 };
 
 const menuButton = (no: number) => browser.getByRole('button', { name: `レス ${no} の操作` });
-const threadButton = () => browser.getByRole('button', { name: 'スレを削除' });
+const threadMenu = () => browser.getByRole('button', { name: 'スレの操作' });
+const openThreadDialog = async (): Promise<void> => {
+  await press(threadMenu());
+  await press(browser.getByRole('menuitem', { name: 'スレを削除' }));
+};
 const dialog = () => browser.getByRole('alertdialog');
 const submit = () => browser.getByRole('button', { name: '削除する' });
 
 const openPostDialog = async (no: number): Promise<void> => {
-  await expect.element(threadButton()).toBeVisible();
+  await expect.element(threadMenu()).toBeVisible();
   await press(menuButton(no));
   await press(browser.getByRole('menuitem', { name: 'このレスを削除' }));
   await expect.element(dialog()).toBeVisible();
@@ -114,7 +118,7 @@ describe('who sees the delete controls', () => {
     await expect.element(browser.getByRole('menuitem', { name: 'このレスのリンクをコピー' })).toBeVisible();
 
     expect(browser.getByRole('menuitem').elements()).toHaveLength(1);
-    expect(threadButton().query()).toBeNull();
+    expect(threadMenu().query()).toBeNull();
   });
 
   it('never shows them, nor asks who the reader is, where the page has no admin controls', async () => {
@@ -124,7 +128,7 @@ describe('who sees the delete controls', () => {
     await expect.element(browser.getByRole('menuitem', { name: 'このレスのリンクをコピー' })).toBeVisible();
 
     expect(browser.getByRole('menuitem').elements()).toHaveLength(1);
-    expect(threadButton().query()).toBeNull();
+    expect(threadMenu().query()).toBeNull();
     expect(reads()).toEqual([]);
   });
 });
@@ -203,7 +207,7 @@ describe('deleting a post', () => {
 describe('deleting the thread', () => {
   it('names the thread and how many posts go, then moves to its board', async () => {
     const { sent, router } = await setup();
-    await press(threadButton());
+    await openThreadDialog();
     await expect.element(browser.getByRole('alertdialog', { name: `スレ「${thread.title}」を削除` })).toBeVisible();
     await expect.element(browser.getByText(/^5 件のレスと添付ファイル/)).toBeVisible();
 
@@ -217,18 +221,18 @@ describe('deleting the thread', () => {
 
   it('gives focus back to the button on cancel', async () => {
     await setup();
-    await press(threadButton());
+    await openThreadDialog();
     await expect.element(dialog()).toBeVisible();
 
     await userEvent.keyboard('{Escape}');
 
-    await expect.poll(() => document.activeElement).toBe(threadButton().element());
+    await expect.poll(() => document.activeElement).toBe(threadMenu().element());
   });
 
   it('still moves to the board when the room says the thread is deleted before our own answer', async () => {
     let answer: (response: Response) => void = () => undefined;
     const { queryClient, router } = await setup({ answer: async () => new Promise((resolve) => (answer = resolve)) });
-    await press(threadButton());
+    await openThreadDialog();
     await writeReason();
     await press(submit());
 
