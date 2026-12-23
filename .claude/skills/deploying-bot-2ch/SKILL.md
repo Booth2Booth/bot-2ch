@@ -35,7 +35,7 @@ Every deployment-specific value lives in `apps/web/.env.deploy.local` **in the m
 set -a; . "$(git rev-parse --path-format=absolute --git-common-dir)/../apps/web/.env.deploy.local"; set +a
 ```
 
-The variables last only as long as the shell. If each of your commands runs in a new shell, put this line in front of every command below that uses `cf` or `deploy:plan`.
+The variables last only as long as the shell. If each of your commands runs in a new shell, put this line in front of every command below that uses `cf`, `deploy:plan` or a `$BOT2CH_*` variable (the `curl` and smoke checks in step 6 too).
 
 Never print, `cat`, or echo the values, and never copy them into another file or a message. List the names with `sed 's/=.*//'` if you need to see what is there.
 
