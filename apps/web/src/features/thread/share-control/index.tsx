@@ -1,16 +1,18 @@
 import type { ThreadID } from '@bot-2ch/domain/model';
-import { useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, Dialog, DialogTrigger, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { GlobeIcon, GlobeOffIcon, LinkIcon } from '../../../components/icon';
 import { IconButton } from '../../../components/icon-button';
 import { useApiClient } from '../../api/api-context';
+import type { ApiClient } from '../../api/client';
 import { publishThreadShare, revokeThreadShare } from '../../api/client';
 import { threadShareQueryOptions } from '../../api/queries';
 import { useReportLink } from '../link-notice';
 import { copyLink, linkDepsOf } from '../share';
 import type { ShareControlEvent, ShareControlState } from './machine';
 import { createShareControl } from './run';
+import type { ShareControlDeps } from './run';
 import * as styles from './styles.css';
 
 /** What the header shows: nothing (loading, no share host, the status unknown), the publish button, or the public link's controls. */
@@ -67,17 +69,17 @@ const isDialogOpen = (state: ShareControlState): boolean => state.kind === 'conf
 
 export type ShareControl = { readonly state: ShareControlState; readonly dispatch: (event: ShareControlEvent) => void };
 
+const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID): ShareControlDeps => ({
+  load: async () => queryClient.fetchQuery(threadShareQueryOptions(client, threadID)),
+  publish: async () => publishThreadShare(client, threadID),
+  revoke: async () => revokeThreadShare(client, threadID),
+});
+
 /** The thread's public link automaton, with the three requests bound to the thread. Key the caller by the thread. */
 export const useShareControl = (threadID: ThreadID): ShareControl => {
   const client = useApiClient();
   const queryClient = useQueryClient();
-  const [driver] = useState(() =>
-    createShareControl({
-      load: async () => queryClient.fetchQuery(threadShareQueryOptions(client, threadID)),
-      publish: async () => publishThreadShare(client, threadID),
-      revoke: async () => revokeThreadShare(client, threadID),
-    }),
-  );
+  const [driver] = useState(() => createShareControl(requestsOf(client, queryClient, threadID)));
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
   useEffect(() => {
     // USEEFFECT_JUSTIFICATION: the share status is read only after hydration (the server render shows no control);
@@ -90,6 +92,29 @@ export const useShareControl = (threadID: ThreadID): ShareControl => {
     window.addEventListener('focus', handleFocus);
     return () => window.removeEventListener('focus', handleFocus);
   }, [driver]);
+  return useMemo(() => ({ state, dispatch: driver.dispatch }), [state, driver]);
+};
+
+export type PublishedLink = {
+  readonly threadID: ThreadID;
+  readonly url: string;
+  /** Runs once the server has revoked the link, before the automaton hears of it. */
+  readonly onRevoked: () => Promise<void>;
+};
+
+/** The same automaton for a link already read (a row of the published list): it reads no status. Key the caller by the url. */
+export const usePublishedControl = ({ threadID, url, onRevoked }: PublishedLink): ShareControl => {
+  const client = useApiClient();
+  const queryClient = useQueryClient();
+  const [driver] = useState(() => {
+    const requests = requestsOf(client, queryClient, threadID);
+    const revoke = async (): Promise<void> => {
+      await requests.revoke();
+      await onRevoked();
+    };
+    return createShareControl({ ...requests, revoke }, { kind: 'public', url });
+  });
+  const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
   return useMemo(() => ({ state, dispatch: driver.dispatch }), [state, driver]);
 };
 
@@ -137,34 +162,39 @@ const PrivateActions = ({ state, dispatch, primary }: ModeProps) => {
   );
 };
 
-const CopyButton = ({ url, primary }: { readonly url: string; readonly primary: RefObject<HTMLButtonElement | null> }) => {
+/** Which thread the buttons are for, where a page shows several. */
+type ListedThread = { readonly title: string; readonly titleID: string };
+
+type CopyButtonProps = { readonly url: string; readonly primary?: RefObject<HTMLButtonElement | null>; readonly thread?: ListedThread };
+
+const CopyButton = ({ url, primary, thread }: CopyButtonProps) => {
   const report = useReportLink();
   // Nothing is awaited before writeText: it needs the press's user activation.
   const handlePress = useCallback(async () => {
     report(await copyLink(linkDepsOf(navigator, window), url));
   }, [report, url]);
   return (
-    <IconButton ref={primary} label="公開URLをコピー" onPress={handlePress}>
+    <IconButton ref={primary} label="公開URLをコピー" aria-describedby={thread?.titleID} onPress={handlePress}>
       <LinkIcon />
     </IconButton>
   );
 };
 
-const RevokeDialog = ({ state, dispatch }: Omit<ModeProps, 'primary'>) => {
+const RevokeDialog = ({ state, dispatch, thread }: ShareControl & { readonly thread?: ListedThread }) => {
   const isPending = state.kind === 'revoking';
   const handleOpenChange = useCallback((isOpen: boolean) => dispatch(isOpen ? { kind: 'pressed', button: 'revoke' } : { kind: 'pressed', button: 'cancel' }), [dispatch]);
   const handleCancel = useCallback(() => dispatch({ kind: 'pressed', button: 'cancel' }), [dispatch]);
   const handleConfirm = useCallback(() => dispatch({ kind: 'pressed', button: 'confirm' }), [dispatch]);
   return (
     <DialogTrigger isOpen={isDialogOpen(state)} onOpenChange={handleOpenChange}>
-      <IconButton label="公開をやめる">
+      <IconButton label="公開をやめる" aria-describedby={thread?.titleID}>
         <GlobeOffIcon />
       </IconButton>
       <ModalOverlay className={styles.overlay} isDismissable={!isPending} isKeyboardDismissDisabled={isPending}>
         <Modal className={styles.modal}>
           <Dialog role="alertdialog" className={styles.dialog}>
             <Heading slot="title" className={styles.dialogTitle}>
-              公開をやめますか
+              {thread === undefined ? '公開をやめますか' : `「${thread.title}」の公開をやめますか`}
             </Heading>
             <p className={styles.description}>公開をやめると、この URL は二度と開けなくなります。もう一度公開すると新しい URL になります。</p>
             {state.kind === 'failed' ? (
@@ -188,22 +218,28 @@ const RevokeDialog = ({ state, dispatch }: Omit<ModeProps, 'primary'>) => {
   );
 };
 
+export type PublicActionsProps = ShareControl & Pick<CopyButtonProps, 'primary' | 'thread'>;
+
+/** 公開URLをコピー and 公開をやめる (behind a confirm); nothing in a state without a link. */
+export const PublicActions = ({ state, dispatch, primary, thread }: PublicActionsProps) => {
+  const url = urlOf(state);
+  if (url === undefined) return null;
+  return (
+    <div className={styles.buttonsRoot}>
+      <CopyButton url={url} primary={primary} thread={thread} />
+      <RevokeDialog state={state} dispatch={dispatch} thread={thread} />
+    </div>
+  );
+};
+
 /** 外部に公開, or 公開URLをコピー and 公開をやめる (behind a confirm); nothing until the status is read or without a share host. */
 export const PublishActions = ({ state, dispatch }: ShareControl) => {
   const mode = modeOf(state);
   const primary = useFocusAcrossModes(mode);
-  const url = urlOf(state);
   if (mode === 'hidden') return null;
   return (
     <div className={styles.root}>
-      {mode === 'private' || url === undefined ? (
-        <PrivateActions state={state} dispatch={dispatch} primary={primary} />
-      ) : (
-        <div className={styles.buttonsRoot}>
-          <CopyButton url={url} primary={primary} />
-          <RevokeDialog state={state} dispatch={dispatch} />
-        </div>
-      )}
+      {mode === 'private' ? <PrivateActions state={state} dispatch={dispatch} primary={primary} /> : <PublicActions state={state} dispatch={dispatch} primary={primary} />}
     </div>
   );
 };
