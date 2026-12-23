@@ -25,11 +25,10 @@ export const fill = css({
   _motionReduce: { transition: '[none]' },
 });
 
-/** The count sits left of 最新へ in the bottom corner, level with its middle. */
+/** The count sits left of 最新へ in the bottom corner, on the line its frame stands on. */
 export const label = css({
   position: 'fixed',
-  insetBlockEnd: '[calc(token(spacing.3) + token(sizes.floatingButton) / 2 + env(safe-area-inset-bottom))]',
-  transform: '[translateY(50%)]',
+  insetBlockEnd: '[calc(token(spacing.3) + env(safe-area-inset-bottom))]',
   insetInlineEnd: '[calc(token(spacing.3) + token(sizes.floatingButton) + token(spacing.2) + env(safe-area-inset-right))]',
   paddingInline: '2',
   paddingBlock: '[2px]',

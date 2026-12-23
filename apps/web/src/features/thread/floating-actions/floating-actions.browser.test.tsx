@@ -122,6 +122,7 @@ const installed = (): void => {
 };
 
 const LAST = 40;
+const SHARE_POLICY: ViewPolicy = { ...DEFAULT_VIEW_POLICY, live: false, publishControls: false, adminControls: false, backButton: false };
 
 beforeEach(async () => {
   await browser.viewport(375, 667);
@@ -222,9 +223,28 @@ describe('先頭へ and 最新へ', () => {
     }
     const [counted, latest] = [count, button('最新へ')].map((one) => boxOf(one.element()));
     expect(counted?.right).toBeLessThanOrEqual(latest?.left ?? 0);
-    const middleOf = (box: DOMRect | undefined): number => ((box?.top ?? Number.NaN) + (box?.bottom ?? Number.NaN)) / 2;
-    expect(Math.abs(middleOf(counted) - middleOf(latest))).toBeLessThanOrEqual(0.5);
+    expect(Math.abs((counted?.bottom ?? Number.NaN) - (latest?.bottom ?? Number.NaN))).toBeLessThanOrEqual(0.5);
     expect(boxOf(badge.element()).bottom).toBe(boxOf(button('先頭へ').element()).bottom);
+  });
+
+  it.each([
+    ['the thread page', 375, DEFAULT_VIEW_POLICY],
+    ['the thread page', 1280, DEFAULT_VIEW_POLICY],
+    ['the share page', 375, SHARE_POLICY],
+    ['the share page', 1280, SHARE_POLICY],
+  ])('stands the count on the same line as 最新へ on %s at %i px, with and without 先頭へ', async (_page, width, policy) => {
+    await browser.viewport(width, 667);
+    await setup({ policy });
+    const count = browser.getByText(/\/ 40$/);
+    const apart = () => Math.abs(boxOf(count.element()).bottom - boxOf(button('最新へ').element()).bottom);
+    await expect.element(count).toBeVisible();
+    expect(button('先頭へ').query()).toBeNull();
+    expect(apart()).toBeLessThanOrEqual(0.5);
+
+    await scrollToY(1200);
+
+    await expect.element(button('先頭へ')).toBeVisible();
+    expect(apart()).toBeLessThanOrEqual(0.5);
   });
 
   it('shows the whole last post above the stack at the end of the page', async () => {
@@ -261,7 +281,7 @@ describe('戻る', () => {
 
   it('is not there on the share page, even in the installed app', async () => {
     installed();
-    await setup({ policy: { ...DEFAULT_VIEW_POLICY, live: false, publishControls: false, adminControls: false, backButton: false } });
+    await setup({ policy: SHARE_POLICY });
     await expect.element(button('最新へ')).toBeVisible();
     expect(button('戻る').query()).toBeNull();
   });

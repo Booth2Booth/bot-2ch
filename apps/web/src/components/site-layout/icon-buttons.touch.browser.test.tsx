@@ -85,6 +85,8 @@ describe('icon buttons under a finger', () => {
     expect([latest.right - latest.left, latest.bottom - latest.top]).toEqual([36, 36]);
     expect([latest.top - top.bottom, window.innerHeight - latest.bottom, document.documentElement.clientWidth - latest.right, back.left]).toEqual([12, 12, 12, 12]);
     expect([top.left, back.bottom]).toEqual([latest.left, latest.bottom]);
+    // The count stands on the line of the frame, not of the target.
+    expect(Math.abs(rectOf(page.getByText(/\/ 40$/).element()).bottom - latest.bottom)).toBeLessThanOrEqual(0.5);
     expect(rectOf(button('最新へ').element()).top - rectOf(button('先頭へ').element()).bottom).toBeGreaterThanOrEqual(0);
   });
 
