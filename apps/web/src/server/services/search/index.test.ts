@@ -85,7 +85,7 @@ describe('search.search', () => {
 
   it('passes the filters, the limit and the decoded cursor', async () => {
     const { service, search } = setup();
-    const filter = { board: SLUG, threadID: 'T' as ThreadID, trip: 'AbCdEfGh_-' as Trip, authorName: 'bot', from: 5, to: 9, hasAttachment: true };
+    const filter = { board: SLUG, threadID: 'T' as ThreadID, trip: 'AbCdEfGh_-' as Trip, authorName: 'bot', from: 5, to: 9, hasAttachment: true, url: { kind: 'any' } as const };
 
     await service.search({ query: 'abc', ...filter, sort: 'old', limit: 2, cursor: encodeSearchCursor('old', { score: 0, seq: 7, ceiling: 0 }) });
 

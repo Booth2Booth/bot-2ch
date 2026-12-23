@@ -231,7 +231,11 @@ export type SearchFilter = TimeRange & {
   readonly authorName?: string;
   /** Only posts with an attachment; false filters nothing. */
   readonly hasAttachment?: boolean;
+  readonly url?: URLFilter;
 };
+
+/** Only posts with an http(s) URL: any, or one of `domain` (lower case) or a subdomain of it. */
+export type URLFilter = { readonly kind: 'any' } | { readonly kind: 'domain'; readonly domain: string };
 
 /** Written at or after `from` and before `to`. */
 export type TimeRange = { readonly from?: EpochMillis; readonly to?: EpochMillis };

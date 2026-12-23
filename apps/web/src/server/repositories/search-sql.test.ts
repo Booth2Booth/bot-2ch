@@ -4,6 +4,7 @@ import type { BoardSlug, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { SearchFilter, SearchPageQuery } from './ports';
 import { fullTextSource, scanStartSQL, searchSQL, substringSource } from './search-sql';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedPostAttachment, seedThread } from './sqlite.fixture';
+import type { PostSeed } from './sqlite.fixture';
 
 type Hit = {
   readonly seq: number;
@@ -163,6 +164,15 @@ describe('date range query plans of a short query', () => {
     expect(plan(searchSQL(substring(filter), page({ sort: 'new' })))).toMatch(/posts_created_idx \(created_at>/);
   });
 
+  it.each([
+    [{ from: 20 }, true],
+    [{ to: 50 }, true],
+    [{}, false],
+    [{ from: 20, threadID: 'T' as ThreadID }, false],
+  ])('fixes the time index for %j: %s', (filter, fixed) => {
+    expect(substring(filter).select.includes('INDEXED BY posts_created_idx')).toBe(fixed);
+  });
+
   it('reads the thread for a thread', () => {
     expect(plan(searchSQL(substring({ from: 20, threadID: 'T' as ThreadID }), page({ sort: 'new' })))).toContain('(thread_id=?)');
   });
@@ -192,8 +202,163 @@ describe('scanStartSQL', () => {
   });
 });
 
+describe('continuing before a scan start', () => {
+  it('finds every post once: from the start on, then everything before it', () => {
+    const [start] = rowsOf<{ created_at: number }>(db, scanStartSQL({ to: 60 }, 2)).map((row) => row.created_at);
+
+    expect(seqs(substring({ to: 60 }, start), page({ sort: 'new' }))).toEqual([5, 3]);
+    expect(seqs(substring({ to: start }), page({ sort: 'new' }))).toEqual([2, 1]);
+  });
+});
+
 describe('substring window', () => {
   it('only scans posts written since the window start', () => {
     expect(seqs(substring({}, 30), page({ sort: 'new' }))).toEqual([5, 3]);
+  });
+});
+
+describe('URL filters', () => {
+  const ANY = { kind: 'any' } as const;
+  const EXAMPLE = { kind: 'domain', domain: 'example.com' } as const;
+  const LONG = 'x'.repeat(8192);
+
+  /** Whether a post holding `cat` and then `text` passes the filter, on both paths. */
+  const keeps = (text: string, url: NonNullable<SearchFilter['url']>, fields: Partial<PostSeed> = {}): readonly boolean[] => {
+    seedPost(db, { thread: 'T', no: 5, seq: 7, text: `cat ${text}`, ...fields });
+    return [fullText({ url }), substring({ url })].map((source) => seqs(source, page({ sort: 'new' })).includes(7));
+  };
+
+  it.each([
+    'https://example.com',
+    'http://example.com',
+    'HTTPS://EXAMPLE.COM/A',
+    'https://example.com/path?q=1#x',
+    'https://example.com?q=1',
+    'https://example.com#x',
+    'https://example.com:8080/x',
+    'https://docs.example.com/x',
+    'https://a.b.example.com',
+    'see https://example.com.',
+    'see https://example.com, and mail a@b.net',
+    '(https://example.com)',
+    '[docs](https://example.com)',
+    '<https://example.com>',
+    '**https://example.com**',
+    'https://example.comを見て',
+    'https://example.com。',
+    'https://example.com。次の文。',
+    'https://example.comの使用率は50%です',
+    'https://example.com/を見て。b.net',
+    'https://example.com?a@b.net',
+    'https://example.com#a@b.net',
+    'https://example.com\ta@b.net',
+    'https://example.com\r\na@b.net',
+    'https://example.com　a@b.net',
+    '[https://example.com](https://other.net/@x)',
+    'https://example.com\u0001',
+    '「https://example.com」',
+    'https://example.com/@user',
+    'https://example.com\nnext',
+    'https://other.net and https://example.com',
+    'https://evil-example.com https://example.com/',
+    'https://web.archive.org/web/2026/https://example.com/',
+  ])('finds example.com in %j', (text) => {
+    expect(keeps(text, EXAMPLE)).toEqual([true, true]);
+  });
+
+  it.each([
+    'example.com',
+    'https://other.net/ says example.com',
+    'https://evil-example.com',
+    'https://evilexample.com',
+    'https://example.com.evil.net',
+    'https://example.com.evil.net/example.com',
+    'https://evil.net/example.com',
+    'https://evil.net/.example.com/',
+    'https://evil.net/?to=example.com',
+    'https://evil.net#.example.com',
+    'https://example.com@evil.net',
+    'https://example.com:pass@evil.net/',
+    'https://example.com%2eevil.net/',
+    'https://example.com.%65vil.net/',
+    // A browser reads another host in each of these.
+    'https://example.com[x]@evil.net/',
+    'https://example.com"@evil.net/',
+    'https://example.comを@evil.net/',
+    'https://example.com。evil.net',
+    'https://example.com．evil.net/',
+    'https://example.com｡evil.net/',
+    'https://example.com。dev/',
+    'https://example.com．dev/',
+    'https://example.com｡dev/',
+    'https://example.com。悪.net/',
+    'https://example.comé.net/',
+    'https://example.com．ｅvil.net/',
+    'https://example.com-evil.net',
+    'https://example.com_evil.net',
+    'https://example.community',
+    'https://example.co',
+    'https://com',
+    'ftp://example.com',
+    'mailto:a@example.com',
+    'https:/example.com',
+    'https:// example.com',
+  ])('does not take %j for example.com', (text) => {
+    expect(keeps(text, EXAMPLE)).toEqual([false, false]);
+  });
+
+  it.each([
+    ['https://a', [true, true]],
+    ['x http://localhost:3000/', [true, true]],
+    ['https://user@host/', [true, true]],
+    ['https://', [false, false]],
+    ['https://...', [false, false]],
+    ['https:// a', [false, false]],
+    ['http:/a www.example.com', [false, false]],
+    ['no link', [false, false]],
+  ])('finds any URL in %j: %j', (text, expected) => {
+    expect(keeps(text, ANY)).toEqual(expected);
+  });
+
+  it('takes a longer domain than a LIKE pattern holds on D1, and only it or its subdomains', () => {
+    const domain = `${'a'.repeat(63)}.${'b'.repeat(63)}.example.com`;
+
+    expect(keeps(`https://www.${domain}/`, { kind: 'domain', domain })).toEqual([true, true]);
+    expect(seqs(fullText({ url: { kind: 'domain', domain: `c.${domain}` } }), page({ sort: 'new' }))).toEqual([]);
+  });
+
+  it('reads the indexed text: 8192 characters of a body, the search text of a ui fence, the excerpt of a body in R2', () => {
+    expect(keeps('', EXAMPLE, { body: `cat ${LONG} https://example.com` })).toEqual([false, false]);
+  });
+
+  it.each([
+    ['a body past its excerpt', { body: 'cat and later https://example.com' }, [true, true]],
+    ['a search text', { body: 'cat', searchText: 'cat https://example.com' }, [true, true]],
+    ['a body whose search text has no URL', { body: 'cat https://example.com', searchText: 'cat' }, [false, false]],
+    ['a body in R2 whose excerpt has none', { body: null }, [false, false]],
+  ])('reads %s', (_name, fields, expected) => {
+    expect(keeps('', EXAMPLE, fields)).toEqual(expected);
+  });
+
+  it('reads the excerpt of a body in R2', () => {
+    expect(keeps('https://example.com', EXAMPLE, { body: null })).toEqual([true, true]);
+  });
+
+  it('narrows the full-text match by the domain before any text is read', () => {
+    expect(fullText({ url: EXAMPLE }).where[0]).toEqual({ sql: 'posts_fts MATCH ?', binds: ['"cat" AND "://" AND "example.com"'] });
+    expect(fullText({ url: ANY }).where[0]).toEqual({ sql: 'posts_fts MATCH ?', binds: ['"cat" AND "://"'] });
+  });
+
+  it('combines with the other filters in every sort', () => {
+    seedPost(db, { thread: 'T', no: 5, seq: 7, text: 'cat https://example.com', name: 'bot', createdAt: 70 });
+    seedPost(db, { thread: 'U', no: 3, seq: 8, text: 'cat cat https://example.com', trip: TRIP, createdAt: 80 });
+    seedPost(db, { thread: 'T', no: 6, seq: 9, text: 'cat https://example.com', createdAt: 90 });
+
+    for (const source of [fullText, substring]) {
+      expect(seqs(source({ url: EXAMPLE, to: 90 }), page({ sort: 'relevance', window: 2 }))).toEqual([8, 7]);
+      expect(seqs(source({ url: EXAMPLE, trip: TRIP }), page({ sort: 'new' }))).toEqual([8]);
+      expect(seqs(source({ url: EXAMPLE, authorName: 'bot', from: 70 }), page({ sort: 'old' }))).toEqual([7]);
+      expect(seqs(source({ url: EXAMPLE }), page({ sort: 'old', after: { kind: 'seq', seq: 7 } }))).toEqual([8, 9]);
+    }
   });
 });

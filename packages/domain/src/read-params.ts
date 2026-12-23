@@ -114,6 +114,12 @@ const displayNameSchema = z
       },
     ),
   );
+/** Two labels or more of letters, digits and inner hyphens: no wildcard, quote or space can reach the search. */
+const DOMAIN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
+const domainSchema = z
+  .string()
+  .toLowerCase()
+  .refine((domain) => domain.length <= 253 && DOMAIN.test(domain), 'must be a domain alone, like example.com (no scheme, port, path or *)');
 /** z.coerce.boolean() would read the text `false` as true. */
 const queryFlagSchema = z.enum(['true', 'false']).transform((flag) => flag === 'true');
 
@@ -131,6 +137,8 @@ const searchFields = <L extends z.ZodType<number>, F extends z.ZodType<boolean>>
   from_time: instantSchema.optional().meta({ format: 'date-time', description: 'Only posts written at or after this time: RFC 3339 with an offset (`2026-12-21T09:00:00+09:00`)' }),
   to_time: instantSchema.optional().meta({ format: 'date-time', description: 'Only posts written before this time (itself not included), in the same form; later than `from_time`' }),
   has_attachment: flag.optional().describe('`true`: only posts with an attachment. `false` is the same as leaving it out'),
+  has_url: flag.optional().describe('`true`: only posts with an http(s) URL. `false` is the same as leaving it out'),
+  url_domain: domainSchema.optional().describe('Only posts with a URL of this domain or its subdomains: `example.com` also finds `docs.example.com`, never `evil-example.com`'),
 });
 /** `to_time` is not included, so equal ends hold nothing. A time that is not RFC 3339 (NaN) has its own issue. */
 const startsBeforeItEnds = (input: { readonly from_time?: string | undefined; readonly to_time?: string | undefined }): boolean =>

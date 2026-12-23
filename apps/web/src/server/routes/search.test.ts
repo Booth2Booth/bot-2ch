@@ -37,12 +37,20 @@ describe('GET /api/search', () => {
 
   it('passes the date, name and attachment filters, and the start of a cut short query', async () => {
     const search = vi.fn<SearchService['search']>(() => okAsync({ hits: [], nextCursor: null, searchedFrom: 7 }));
-    const query = new URLSearchParams({ q: '猫', from_time: '2026-12-01T00:00:00+09:00', to_time: '2026-12-02t00:00:00z', author_name: 'bot', has_attachment: 'true' });
+    const query = new URLSearchParams({ q: '猫', from_time: '2026-12-01T00:00:00+09:00', to_time: '2026-12-02t00:00:00z', author_name: 'bot', has_attachment: 'true', has_url: 'true' });
 
     const res = await requestApp(`/api/search?${query.toString()}`, { search: { search } });
 
     expect(await res.json()).toEqual({ hits: [], nextCursor: null, searchedFrom: 7 });
-    expect(search).toHaveBeenCalledExactlyOnceWith({ query: '猫', sort: 'relevance', from: Date.UTC(2026, 10, 30, 15), to: Date.UTC(2026, 11, 2), authorName: 'bot', hasAttachment: true });
+    expect(search).toHaveBeenCalledExactlyOnceWith({
+      query: '猫',
+      sort: 'relevance',
+      from: Date.UTC(2026, 10, 30, 15),
+      to: Date.UTC(2026, 11, 2),
+      authorName: 'bot',
+      hasAttachment: true,
+      url: { kind: 'any' },
+    });
   });
 
   it.each([

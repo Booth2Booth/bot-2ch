@@ -1,7 +1,7 @@
 import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { EpochMillis } from '@bot-2ch/domain/model';
 import type { SearchSort } from '@bot-2ch/domain/read-params';
-import type { SearchFilter, SearchPageQuery, TimeRange } from './ports';
+import type { SearchFilter, SearchPageQuery, TimeRange, URLFilter } from './ports';
 import { allOf, beyond, fragment } from './sql';
 import type { Fragment } from './sql';
 
@@ -25,6 +25,59 @@ const withinRange = (column: string, { from, to }: TimeRange): readonly (Fragmen
   to === undefined ? undefined : fragment(`${column} < ?`, to),
 ];
 
+/** The text posts_fts indexed for a post (its triggers use the same expression); the contentless index keeps no copy. */
+const INDEXED_TEXT = 'COALESCE(p.search_text, substr(p.body_inline, 1, 8192), p.excerpt)';
+
+const replaceAll = (text: string, pairs: readonly (readonly [string, string])[]): string => pairs.reduce((inner, [from, to]) => `replace(${inner}, ${from}, ${to})`, text);
+
+/** The indexed text in lower case, with ` \x01` for each `http(s)://`, `.` for the dots a browser reads as one, and a space wherever a host must have ended. */
+const URL_TEXT = replaceAll(`lower(${INDEXED_TEXT})`, [
+  ['char(1)', "' '"],
+  ["'https://'", "'http://'"],
+  ["'http://'", "' ' || char(1)"],
+  ...['。', '．', '｡'].map((dot) => [`'${dot}'`, "'.'"] as const),
+  ...["'/'", "'?'", "'#'", 'char(9)', 'char(10)', 'char(13)', "'\u3000'"].map((end) => [end, "' '"] as const),
+]);
+
+const HOST_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789-_.';
+
+/**
+ * Each URL of the indexed text: its host as far as it is plain ASCII, and the `tail` up to the path. Cut in SQL, not
+ * matched with LIKE / GLOB: D1 takes patterns of at most 50 bytes, and a pattern cannot say where a host ends.
+ */
+const URLS = `WITH RECURSIVE
+  found(rest, follows_scheme) AS (
+    SELECT ${URL_TEXT}, 0
+    UNION ALL SELECT substr(rest, instr(rest, char(1)) + 1), 1 FROM found WHERE instr(rest, char(1)) > 0
+  ),
+  authorities(authority) AS (SELECT substr(rest, 1, instr(rest || ' ', ' ') - 1) FROM found WHERE follows_scheme),
+  urls(host, tail) AS (SELECT rtrim(substr(authority, 1, length(authority) - length(ltrim(authority, '${HOST_CHARS}'))), '.'), ltrim(authority, '${HOST_CHARS}') FROM authorities)`;
+
+/**
+ * Tails after which a browser reads another host: https://example.com@evil.net, https://example.com%2eevil.net,
+ * https://example.comé.net. Other text right after a host (`https://example.comを見て`) ends it.
+ */
+const HOST_ENDS = "tail NOT GLOB '*@*' AND tail NOT GLOB '%*' AND tail NOT GLOB '[^ -~]*.[a-z0-9]*'";
+
+/** The instr() spares a short query, which no index narrows, from cutting up texts that cannot match. */
+const hasURL = (url: URLFilter): Fragment => {
+  switch (url.kind) {
+    case 'any':
+      return fragment(`instr(${INDEXED_TEXT}, '://') > 0 AND EXISTS (${URLS} SELECT 1 FROM urls WHERE host <> '')`);
+    case 'domain':
+      return fragment(
+        `instr(lower(${INDEXED_TEXT}), ?) > 0 AND EXISTS (${URLS} SELECT 1 FROM urls WHERE substr('.' || host, -length(?) - 1) = '.' || ? AND ${HOST_ENDS})`,
+        url.domain,
+        url.domain,
+        url.domain,
+      );
+    default: {
+      const _exhaustive: never = url;
+      return _exhaustive;
+    }
+  }
+};
+
 /** Every filter goes into the scan itself, so relevance cuts its window from posts that already passed. */
 const filterOf = (filter: SearchFilter, boardColumn: string): readonly (Fragment | undefined)[] => [
   filter.board === undefined ? undefined : fragment(`${boardColumn} = ?`, filter.board),
@@ -33,6 +86,7 @@ const filterOf = (filter: SearchFilter, boardColumn: string): readonly (Fragment
   filter.authorName === undefined ? undefined : fragment('p.author_name = ?', filter.authorName),
   ...withinRange('p.created_at', filter),
   filter.hasAttachment === true ? fragment(HAS_ATTACHMENT) : undefined,
+  filter.url === undefined ? undefined : hasURL(filter.url),
 ];
 
 /** The keyset of each sort: seq for new / old (the FTS rowid), (score, seq) for relevance. */
@@ -103,14 +157,17 @@ const JOINS = 'JOIN threads t ON t.id = p.thread_id JOIN boards b ON b.slug = t.
 /** The FTS rowid is the seq: walk it, or the trip index (author_trip, seq) when a trip narrows the posts first. */
 const fullTextSeqColumn = (filter: SearchFilter): string => (filter.trip === undefined ? 'f.rowid' : 'p.seq');
 
-/** The text posts_fts indexed for a post (its triggers use the same expression); the contentless index keeps no copy. */
-const INDEXED_TEXT = 'COALESCE(p.search_text, substr(p.body_inline, 1, 8192), p.excerpt)';
+/** The words a post must hold: the query, and what every URL of the filter contains, so that few texts are read for one. */
+const phrasesOf = (phrase: string, url: URLFilter | undefined): string => {
+  if (url === undefined) return phrase;
+  return [phrase, '"://"', ...(url.kind === 'domain' ? [`"${url.domain}"`] : [])].join(' AND ');
+};
 
 export const fullTextSource = (match: { readonly phrase: string; readonly needle: string }, filter: SearchFilter): Source => ({
   select: `FROM posts_fts f JOIN posts p ON p.seq = f.rowid ${JOINS}`,
   text: INDEXED_TEXT,
   needle: match.needle,
-  where: [fragment('posts_fts MATCH ?', match.phrase), ...filterOf(filter, 't.board_slug'), fragment(LIVE)],
+  where: [fragment('posts_fts MATCH ?', phrasesOf(match.phrase, filter.url)), ...filterOf(filter, 't.board_slug'), fragment(LIVE)],
   seqColumn: fullTextSeqColumn(filter),
 });
 

@@ -1307,6 +1307,10 @@
     "reason": "equivalent: without the 'done' label the terminal done state falls to the never-default, which returns the state unchanged, the same as the terminal case",
     "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:118:10 'done' -> ''"
   },
+  "8l7cfn75y3": {
+    "reason": "never-default: URLFilter.kind is built only by toSearchInput from has_url / url_domain, which searchInput / searchQuery (zod) check first; not reachable from public input",
+    "where": "apps/web/src/server/repositories/search-sql.ts:56:14 { const _exhaustive: never = url; return _exhaustive; } -> {}"
+  },
   "8s2wpmhbb4": {
     "reason": "equivalent: a failed parse carries no value, so field() of it yields undefined and the missing-field check returns null all the same",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:61:7 !parsed.ok -> false"

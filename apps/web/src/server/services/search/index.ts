@@ -76,7 +76,7 @@ const run = (deps: SearchServiceDeps, query: string, filter: SearchFilter, page:
   }
 };
 
-const filterOf = ({ board, threadID, trip, authorName, from, to, hasAttachment }: SearchInput): SearchFilter => ({ board, threadID, trip, authorName, from, to, hasAttachment });
+const filterOf = ({ board, threadID, trip, authorName, from, to, hasAttachment, url }: SearchInput): SearchFilter => ({ board, threadID, trip, authorName, from, to, hasAttachment, url });
 
 const toHit = ({ seq: _seq, ceiling: _ceiling, ...hit }: SearchRow): SearchHit => hit;
 

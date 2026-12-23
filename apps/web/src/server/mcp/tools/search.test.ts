@@ -150,12 +150,20 @@ describe('search tool: arguments', () => {
 
   it('maps the date, name and attachment filters, and says where a cut short query started', async () => {
     const env = () => fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: limiter(true) });
-    const filters = { from_time: '2026-12-01t00:00:00+09:00', to_time: '2026-12-02T00:00:00Z', author_name: ' bot ', has_attachment: true };
+    const filters = { from_time: '2026-12-01t00:00:00+09:00', to_time: '2026-12-02T00:00:00Z', author_name: ' bot ', has_attachment: true, url_domain: 'Example.com' };
 
     const { search } = await callAs(quietDeps, env(), 'search', { query: 'abc', ...filters });
     const cut = await callAs(quietDeps, env(), 'search', { query: '猫' }, { hits: [], nextCursor: null, searchedFrom: Date.UTC(2026, 11, 1) });
 
-    expect(search).toHaveBeenCalledWith({ query: 'abc', sort: 'relevance', from: Date.UTC(2026, 10, 30, 15), to: Date.UTC(2026, 11, 2), authorName: 'bot', hasAttachment: true });
+    expect(search).toHaveBeenCalledWith({
+      query: 'abc',
+      sort: 'relevance',
+      from: Date.UTC(2026, 10, 30, 15),
+      to: Date.UTC(2026, 11, 2),
+      authorName: 'bot',
+      hasAttachment: true,
+      url: { kind: 'domain', domain: 'example.com' },
+    });
     expect(cut.payload).toEqual({ hits: [], next_cursor: null, searched_from: '2026-12-01T09:00:00.000+09:00' });
   });
 

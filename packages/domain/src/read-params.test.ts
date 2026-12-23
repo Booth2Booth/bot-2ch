@@ -273,6 +273,44 @@ describe('search', () => {
     expect(issuesOf(searchInput, { query: 'cat', [field]: value })).toEqual([{ path: [field], message }]);
   });
 
+  it('reports a refused name as a custom issue', () => {
+    expect(searchInput.safeParse({ query: 'cat', author_name: 'bot#secret' }).error?.issues.map((issue) => issue.code)).toEqual(['custom']);
+  });
+
+  it('takes the URL filters, the domain in lower case', () => {
+    expect(searchInput.parse({ query: 'cat', has_url: true, url_domain: 'Docs.Example.COM' })).toEqual({ query: 'cat', sort: 'relevance', has_url: true, url_domain: 'docs.example.com' });
+    expect(searchQuery.parse({ q: 'cat', has_url: 'false', url_domain: 't.co' })).toEqual({ q: 'cat', sort: 'relevance', has_url: false, url_domain: 't.co' });
+  });
+
+  const LABEL = 'a'.repeat(63);
+
+  it.each(['a.b', '127.0.0.1', 'xn--r8jz45g.jp', 'a-b.example', `${LABEL}.${LABEL}.${LABEL}.${'a'.repeat(61)}`])('takes the domain %j', (domain) => {
+    expect(passes(searchInput, { query: 'cat', url_domain: domain })).toBe(true);
+  });
+
+  it.each([
+    '',
+    'example',
+    'https://example.com',
+    'example.com/path',
+    'example.com:80',
+    'user@example.com',
+    '*.example.com',
+    '.example.com',
+    'example.com.',
+    'a..b',
+    '-a.example',
+    'a-.example',
+    'ex_ample.com',
+    'example.com"',
+    ' example.com',
+    '例え.jp',
+    `a${LABEL}.example`,
+    `${LABEL}.${LABEL}.${LABEL}.${'a'.repeat(62)}`,
+  ])('refuses the domain %j', (domain) => {
+    expect(issuesOf(searchInput, { query: 'cat', url_domain: domain })).toEqual([{ path: ['url_domain'], message: 'must be a domain alone, like example.com (no scheme, port, path or *)' }]);
+  });
+
   it.each(['yes', '1', ''])('refuses has_attachment=%j in a query string', (value) => {
     expect(passes(searchQuery, { q: 'cat', has_attachment: value })).toBe(false);
   });

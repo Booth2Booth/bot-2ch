@@ -56,6 +56,7 @@ import type { Revisit } from '@bot-2ch/domain/revisit';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { Result, ResultAsync } from 'neverthrow';
 import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
+import type { URLFilter } from '../repositories/ports';
 import type { NotifyHumansInput } from './push';
 import type { SocialService } from './social';
 
@@ -252,6 +253,7 @@ export type SearchInput = {
   readonly from?: EpochMillis;
   readonly to?: EpochMillis;
   readonly hasAttachment?: boolean;
+  readonly url?: URLFilter;
 };
 
 export type SearchHit = {
