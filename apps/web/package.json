@@ -19,6 +19,7 @@
     "test:workers": "vitest run --config vitest.workers.config.ts",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "test": "vitest run",
+    "compact:memory": "tsx scripts/compact-memory.ts",
     "typecheck": "cf workers types && pnpm panda:codegen && tsgo --noEmit -p tsconfig.json"
   },
   "dependencies": {
