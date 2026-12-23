@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
+import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { BoardSlug, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { SearchFilter, SearchPageQuery } from './ports';
-import { candidateStartSQL, fullTextSource, hasURL, scanStartSQL, searchSQL, substringSource } from './search-sql';
+import { candidateStartSQL, fullTextSource, hasURL, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedPostAttachment, seedThread } from './sqlite.fixture';
 import type { PostSeed } from './sqlite.fixture';
 
@@ -46,7 +47,7 @@ beforeEach(() => {
 
 const fullText = (filter: SearchFilter = {}) => fullTextSource({ phrase: '"cat"', needle: 'cat' }, filter);
 const substring = (filter: SearchFilter = {}, since = 0) => substringSource({ pattern: '%cat%', needle: 'cat', since }, filter);
-const page = (query: Partial<SearchPageQuery> & Pick<SearchPageQuery, 'sort'>): SearchPageQuery => ({ limit: 10, window: 1000, ...query });
+const page = (query: Partial<SearchPageQuery> & Pick<SearchPageQuery, 'sort'>): SearchPageQuery => ({ limit: 10, window: 1000, checked: 2000, ...query });
 const seqs = (source: ReturnType<typeof fullText>, query: SearchPageQuery) => rowsOf<Hit>(db, searchSQL(source, query)).map((hit) => hit.seq);
 
 describe.each([
@@ -238,6 +239,8 @@ describe('URL filters', () => {
     'https://example.com:8080/x',
     'https://docs.example.com/x',
     'https://a.b.example.com',
+    'https://my_app.example.com/',
+    'https://_dmarc.example.com',
     'see https://example.com.',
     'see https://example.com, and mail a@b.net',
     '(https://example.com)',
@@ -267,7 +270,6 @@ describe('URL filters', () => {
     'https://example.com。evil.net',
     'https://example.comé.net/',
     'https://example.com%2eevil.net/',
-    'https://example.com_evil.net',
     'https://example.com[x]@evil.net/',
     'https://example.com\u0001',
     '「https://example.com」',
@@ -285,6 +287,8 @@ describe('URL filters', () => {
     'https://other.net/ says example.com',
     'https://evil-example.com',
     'https://evilexample.com',
+    'https://example.com_evil.net',
+    'https://my_example.com',
     'https://example.com.evil.net',
     'https://example.com.evil.net/example.com',
     'https://evil.net/example.com',
@@ -436,6 +440,86 @@ describe('URL filters', () => {
       expect(cut).toEqual([]);
       expect(seqs(fullText({ url: EXAMPLE, from }), page({ sort }))).toEqual([]);
       expect(cut).toHaveLength(3);
+    });
+
+    describe.each([
+      ['full text', fullText],
+      ['substring', substring],
+    ] as const)('over %s', (_name, source) => {
+      const SORTS = ['relevance', 'new', 'old'] as const;
+      // Leaves the crafted posts as the only candidates of a short query too.
+      beforeEach(() => db.exec('UPDATE posts SET deleted_at = 1 WHERE seq < 7'));
+      const countCuts = () => {
+        const cut: string[] = [];
+        db.function('json_quote', (text) => {
+          cut.push(String(text));
+          return JSON.stringify(text);
+        });
+        return cut;
+      };
+      /** A cursor of each sort that every candidate still lies behind, as one with an edited start does. */
+      const before = (sort: (typeof SORTS)[number]): SearchAfter => {
+        if (sort === 'relevance') return { kind: 'score', score: 1e9, seq: 99, ceiling: 99, start: 0 };
+        return { kind: 'seq', seq: sort === 'new' ? 99 : 0, start: 0 };
+      };
+
+      it.each(SORTS)('cuts up no text that another filter of a %s search refuses', (sort) => {
+        const cut = countCuts();
+
+        expect(seqs(source({ url: EXAMPLE, board: 'misc' as BoardSlug }), page({ sort }))).toEqual([]);
+        expect(cut).toHaveLength(1);
+        expect(seqs(source({ url: EXAMPLE, hasAttachment: true }), page({ sort }))).toEqual([]);
+        expect(seqs(source({ url: EXAMPLE, authorName: 'nobody' }), page({ sort }))).toEqual([]);
+        db.exec("UPDATE threads SET deleted_at = 1 WHERE id = 'T'");
+        expect(seqs(source({ url: EXAMPLE }), page({ sort }))).toEqual([]);
+        expect(cut).toHaveLength(2);
+      });
+
+      it.each(SORTS)('cuts up at most `checked` texts of a %s search, wherever its cursor starts', (sort) => {
+        const cut = countCuts();
+
+        expect(seqs(source({ url: EXAMPLE }), page({ sort, checked: 4 }))).toEqual([]);
+        expect(cut).toHaveLength(4);
+        expect(seqs(source({ url: EXAMPLE }), page({ sort, checked: 4, after: before(sort) }))).toEqual([]);
+        expect(cut).toHaveLength(8);
+        expect(seqs(source({ url: EXAMPLE, threadID: 'T' as ThreadID }), page({ sort, checked: 4 }))).toEqual([]);
+        expect(cut).toHaveLength(12);
+      });
+
+      it('stops cutting up texts once a page by date is full', () => {
+        for (const n of [13, 14, 15]) seedPost(db, { thread: 'T', no: n, seq: n, text: 'cat https://example.com', createdAt: n * 10 });
+        const cut = countCuts();
+
+        expect(seqs(source({ url: EXAMPLE }), page({ sort: 'new', limit: 2 }))).toEqual([15, 14]);
+        expect(cut).toHaveLength(2);
+      });
+
+      it('names the first candidate left unchecked, in the direction of the sort', () => {
+        const left = (query: Parameters<typeof page>[0], filter: SearchFilter = {}) => rowsOf(db, uncheckedSQL(source({ url: EXAMPLE, ...filter }), page(query)));
+
+        expect(left({ sort: 'new', checked: 4 })).toEqual([{ seq: 8, created_at: 80 }]);
+        expect(left({ sort: 'old', checked: 4 })).toEqual([{ seq: 11, created_at: 110 }]);
+        expect(left({ sort: 'new', checked: 4, after: { kind: 'seq', seq: 12 } })).toEqual([{ seq: 7, created_at: 70 }]);
+        expect(left({ sort: 'old', checked: 4, after: { kind: 'seq', seq: 7 } })).toEqual([{ seq: 12, created_at: 120 }]);
+        expect(left({ sort: 'new', checked: 4 }, { threadID: 'T' as ThreadID })).toEqual([{ seq: 7, created_at: 70 }]);
+        expect(left({ sort: 'new', checked: 6 })).toEqual([]);
+      });
+
+      it('names the latest one for relevance, whose pages cannot go on by seq', () => {
+        db.exec('UPDATE posts SET created_at = 200 WHERE seq = 7');
+        const left = (query: Partial<SearchPageQuery>) => rowsOf(db, uncheckedSQL(source({ url: EXAMPLE }), page({ sort: 'relevance', ...query })));
+
+        expect(left({ checked: 4 })).toEqual([{ seq: 7, created_at: 200 }]);
+        expect(left({ checked: 4, after: { kind: 'score', score: 1, seq: 8, ceiling: 11 } })).toEqual([{ seq: 7, created_at: 200 }]);
+        expect(left({ checked: 5, after: { kind: 'score', score: 1, seq: 8, ceiling: 11 } })).toEqual([]);
+      });
+
+      it('keeps the same posts checked on every page of relevance: the ceiling is the newest candidate, matching or not', () => {
+        seedPost(db, { thread: 'T', no: 13, seq: 13, text: 'cat https://example.com', createdAt: 130 });
+        seedPost(db, { thread: 'T', no: 14, seq: 14, text: 'cat http://a example.com', createdAt: 140 });
+
+        expect(rowsOf<Hit>(db, searchSQL(source({ url: EXAMPLE }), page({ sort: 'relevance' }))).map((hit) => [hit.seq, hit.ceiling])).toEqual([[13, 14]]);
+      });
     });
   });
 

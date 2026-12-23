@@ -121,7 +121,7 @@ describe.each(['cat', '猫'])('search for %s with filters on D1', (query) => {
 
 describe('search plans on D1', () => {
   const plan = async ({ sql, binds }: Fragment): Promise<string> => (await prepare(env.DB, `EXPLAIN QUERY PLAN ${sql}`, binds).all<{ detail: string }>()).results.map((row) => row.detail).join('\n');
-  const page = { sort: 'new', limit: 3, window: 1000 } as const;
+  const page = { sort: 'new', limit: 3, window: 1000, checked: 2000 } as const;
   const range = { from: START, to: NOW };
 
   it.each<SearchFilter>([range, { ...range, authorName: 'a', hasAttachment: true, url: { kind: 'domain', domain: 'example.com' } }])('walks the FTS rowid for %j', async (filter) => {
@@ -157,5 +157,21 @@ describe('search plans on D1', () => {
     expect((await search.fullTextStart(fts, filter, 4))._unsafeUnwrap()).toBeNull();
     expect((await search.substringStart(like, filter, 2))._unsafeUnwrap()).toBe(START + 3);
     expect(await plan(candidateStartSQL(fullTextSource(fts, filter), 2))).not.toContain('TEMP B-TREE');
+  });
+
+  it('names the first candidate past the checked ones, and reads no more than those', async () => {
+    const search = createSearchRepository(createDB(env.DB));
+    const filter = { url: { kind: 'domain', domain: 'example.com' } } as const;
+    const fts = { phrase: '"cat"', needle: 'cat' };
+
+    // Candidates 1, 3, 5 and 6; only 1 and 5 hold a URL of example.com.
+    const read = async (sort: 'new' | 'old' | 'relevance', checked: number) => {
+      const { rows, unchecked } = (await search.fullText(fts, filter, { sort, limit: 10, window: 1000, checked }))._unsafeUnwrap();
+      return [rows.map((row) => row.seq), unchecked];
+    };
+    expect(await read('new', 2)).toEqual([[5], { seq: 3, createdAt: START + 3 }]);
+    expect(await read('old', 2)).toEqual([[1], { seq: 5, createdAt: START + 5 }]);
+    expect(await read('relevance', 3)).toEqual([[5], { seq: 1, createdAt: START + 1 }]);
+    expect(await read('relevance', 4)).toEqual([[5, 1], null]);
   });
 });

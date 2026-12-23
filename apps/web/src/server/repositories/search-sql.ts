@@ -38,9 +38,9 @@ const URL_ITEMS = (() => {
   return `json_each('[' || replace(json_quote(${marked}), '\\u0001', '","') || ']')`;
 })();
 
-const HOST_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789-.';
+const HOST_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789-._';
 /** What may stand before the @ of a host. Not the ( ) * ' , ; that prose and Markdown put after a URL. */
-const USERINFO_CHARS = `${HOST_CHARS}_~%:!$&+=`;
+const USERINFO_CHARS = `${HOST_CHARS}~%:!$&+=`;
 
 /** The part of `text` before the first character outside `chars`. */
 const leading = (text: string, chars: string): string => `substr(${text}, 1, length(${text}) - length(ltrim(${text}, '${chars}')))`;
@@ -118,47 +118,81 @@ export type Source = {
   readonly seqColumn: string;
 };
 
+const seqOrderOf = (sort: SearchSort): 'ASC' | 'DESC' => (sort === 'old' ? 'ASC' : 'DESC');
+
+/** Where a page may read, on the seq column: past the cursor for new / old, up to its ceiling for relevance. */
+const reachOf = ({ after, sort }: SearchPageQuery, seqColumn: string): Fragment | undefined => (sort === 'relevance' ? ceilingOf(after, seqColumn) : keysetOf(after, sort, seqColumn));
+
+/**
+ * The posts a text check may read, in the order of the page: they passed every other filter. The column selected is
+ * the one ordered by, so that SQLite knows the rows are in order and new / old stop at a full page.
+ */
+const candidatesOf = (source: Source, page: SearchPageQuery): Fragment => {
+  const where = allOf([...source.where, reachOf(page, source.seqColumn)]);
+  return { sql: `SELECT ${source.seqColumn} AS seq, p.created_at AS created_at ${source.select} WHERE ${where.sql} ORDER BY ${source.seqColumn} ${seqOrderOf(page.sort)}`, binds: where.binds };
+};
+
+type Scan = { readonly from: Fragment; readonly where: Fragment; readonly seqColumn: string };
+
+/**
+ * What a page reads its hits from. The LIMIT keeps SQLite from merging the candidates into the query around them, and
+ * CROSS JOIN keeps them first: otherwise a text is checked before its board, thread or attachments are.
+ */
+const scanOf = (source: Source, page: SearchPageQuery): Scan => {
+  if (source.textCheck === undefined) return { from: fragment(source.select), where: allOf([...source.where, reachOf(page, source.seqColumn)]), seqColumn: source.seqColumn };
+  const candidates = candidatesOf(source, page);
+  const checked = `${candidates.sql} LIMIT ?`;
+  // Only relevance needs the newest seq: MAX() OVER () loses the order that lets new / old stop at a full page.
+  const picked = page.sort === 'relevance' ? `SELECT seq, MAX(seq) OVER () AS newest FROM (${checked})` : checked;
+  return {
+    from: {
+      sql: `FROM (${picked}) c CROSS JOIN posts p ON p.seq = c.seq CROSS JOIN threads t ON t.id = p.thread_id`,
+      binds: [...candidates.binds, page.checked],
+    },
+    where: source.textCheck,
+    seqColumn: 'c.seq',
+  };
+};
+
 const COLUMNS = 'p.seq AS seq, p.thread_id AS thread_id, t.board_slug AS board_slug, p.no AS no, t.title AS title, p.excerpt AS excerpt';
 
 /** new / old: the keyset on the indexed seq column inside the scan; only the returned rows are scored. */
-const byDate = (source: Source, page: SearchPageQuery, direction: 'ASC' | 'DESC'): Fragment => {
+const byDate = (source: Source, page: SearchPageQuery): Fragment => {
   const score = scoreOf(source.text, source.needle);
-  const where = allOf([...source.where, source.textCheck, keysetOf(page.after, page.sort, source.seqColumn)]);
+  const { from, where, seqColumn } = scanOf(source, page);
   return {
-    sql: `SELECT ${COLUMNS}, ${score.sql} AS score, 0 AS ceiling ${source.select} WHERE ${where.sql} ORDER BY ${source.seqColumn} ${direction} LIMIT ?`,
-    binds: [...score.binds, ...where.binds, page.limit],
+    sql: `SELECT ${COLUMNS}, ${score.sql} AS score, 0 AS ceiling ${from.sql} WHERE ${where.sql} ORDER BY ${seqColumn} ${seqOrderOf(page.sort)} LIMIT ?`,
+    binds: [...score.binds, ...from.binds, ...where.binds, page.limit],
   };
 };
 
 /**
  * relevance: score only the newest `window` matches (up to the cursor's ceiling), then page them on (score, seq)
- * outside, since the score exists only once computed. The window's newest seq rides along for the next cursor.
+ * outside, since the score exists only once computed. The newest seq read rides along for the next cursor.
  */
 const byRelevance = (source: Source, page: SearchPageQuery): Fragment => {
-  const where = allOf([...source.where, source.textCheck, ceilingOf(page.after, source.seqColumn)]);
+  const { from, where, seqColumn } = scanOf(source, page);
   const score = scoreOf('body', source.needle);
   const keyset = keysetOf(page.after, page.sort, source.seqColumn);
-  const newest = `SELECT ${COLUMNS}, ${source.text} AS body ${source.select} WHERE ${where.sql} ORDER BY ${source.seqColumn} DESC LIMIT ?`;
-  const scored = `SELECT seq, thread_id, board_slug, no, title, excerpt, ${score.sql} AS score, MAX(seq) OVER () AS ceiling FROM (${newest})`;
+  const newest = source.textCheck === undefined ? 'p.seq' : 'c.newest';
+  const matches = `SELECT ${COLUMNS}, ${source.text} AS body, ${newest} AS newest ${from.sql} WHERE ${where.sql} ORDER BY ${seqColumn} DESC LIMIT ?`;
+  const scored = `SELECT seq, thread_id, board_slug, no, title, excerpt, ${score.sql} AS score, MAX(newest) OVER () AS ceiling FROM (${matches})`;
   return {
     sql: `SELECT * FROM (${scored})${keyset === undefined ? '' : ` WHERE ${keyset.sql}`} ORDER BY score DESC, seq DESC LIMIT ?`,
-    binds: [...score.binds, ...where.binds, page.window, ...(keyset?.binds ?? []), page.limit],
+    binds: [...score.binds, ...from.binds, ...where.binds, page.window, ...(keyset?.binds ?? []), page.limit],
   };
 };
 
-export const searchSQL = (source: Source, page: SearchPageQuery): Fragment => {
-  switch (page.sort) {
-    case 'relevance':
-      return byRelevance(source, page);
-    case 'new':
-      return byDate(source, page, 'DESC');
-    case 'old':
-      return byDate(source, page, 'ASC');
-    default: {
-      const _exhaustive: never = page.sort;
-      return _exhaustive;
-    }
-  }
+export const searchSQL = (source: Source, page: SearchPageQuery): Fragment => (page.sort === 'relevance' ? byRelevance(source, page) : byDate(source, page));
+
+/**
+ * The post a page with a text check could not get to: the first past its `checked` candidates, or for relevance,
+ * whose pages do not go on by seq, the latest written of them all. No row when the page reads every candidate.
+ */
+export const uncheckedSQL = (source: Source, page: SearchPageQuery): Fragment => {
+  const { sql, binds } = candidatesOf(source, page);
+  if (page.sort !== 'relevance') return { sql: `${sql} LIMIT 1 OFFSET ?`, binds: [...binds, page.checked] };
+  return { sql: `SELECT seq, created_at FROM (${sql} LIMIT -1 OFFSET ?) ORDER BY created_at DESC LIMIT 1`, binds: [...binds, page.checked] };
 };
 
 const JOINS = 'JOIN threads t ON t.id = p.thread_id JOIN boards b ON b.slug = t.board_slug';

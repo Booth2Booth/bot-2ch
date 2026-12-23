@@ -112,6 +112,10 @@ describe('search cursor', () => {
     expect(decodeSearchCursor(cursor, sort)).toEqual(ok(decoded));
   });
 
+  it('reads the last time a Date can hold as a start', () => {
+    expect(decodeSearchCursor(`s1_n_2~${(8.64e15).toString(36)}`, 'new')).toEqual(ok({ kind: 'seq', seq: 2, start: 8.64e15 }));
+  });
+
   it('keeps a start of 0, and adds none to a search without one', () => {
     expect(decodeSearchCursor(encodeSearchCursor('new', { score: 1, seq: 2, ceiling: 3, start: 0 }), 'new')).toEqual(ok({ kind: 'seq', seq: 2, start: 0 }));
     expect(decodeSearchCursor('s1_n_2', 'new')._unsafeUnwrap()).not.toHaveProperty('start');
@@ -120,6 +124,8 @@ describe('search cursor', () => {
   it.each<{ raw: string; sort: SearchSort }>([
     { raw: 's1_n_1~', sort: 'new' },
     { raw: 's1_n_1~A', sort: 'new' },
+    { raw: `s1_n_1~${(8.64e15 + 1).toString(36)}`, sort: 'new' },
+    { raw: `s1_r_1_2_3~${(8.64e15 + 1).toString(36)}`, sort: 'relevance' },
     { raw: 's1_n_1~1~1', sort: 'new' },
     { raw: 's1_n_~1', sort: 'new' },
     { raw: 's1_r_1_2_3~-1', sort: 'relevance' },

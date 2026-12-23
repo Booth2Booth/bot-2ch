@@ -13,6 +13,8 @@ const UPDATES_PREFIX = 'u1_';
 const PAGE_PREFIX = 'p2_';
 const SEARCH_PREFIX = 's1_';
 const NUMBER36 = /^(0|[1-9a-z][0-9a-z]*)$/;
+/** The latest time a Date can hold. */
+const MAX_TIME = 8.64e15;
 const KEY_ID = /^[0-9A-Za-z-]+$/;
 
 const invalid = (path: string): ValidationError => new ValidationError([{ path, message: 'invalid cursor' }]);
@@ -121,7 +123,7 @@ const toSearchAfter = (sort: SearchSort, numbers: readonly (number | undefined)[
 const withStart = (after: SearchAfter | undefined, starts: readonly (number | undefined)[]): SearchAfter | undefined => {
   if (after === undefined || starts.length === 0) return after;
   const [start, ...rest] = starts;
-  return start === undefined || rest.length > 0 ? undefined : { ...after, start };
+  return start === undefined || start > MAX_TIME || rest.length > 0 ? undefined : { ...after, start };
 };
 
 export const decodeSearchCursor = (raw: string, sort: SearchSort): Result<SearchAfter, ValidationError> => {
