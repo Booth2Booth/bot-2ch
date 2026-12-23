@@ -82,13 +82,37 @@ describe('repliesSQL', () => {
   });
 
   it('reads the text the index holds: the plain text of a ui fence, or the excerpt of a body in R2', () => {
-    other(10, 'x', { searchText: link(3) });
-    seedPost(db, { thread: OTHER, no: 11, seq: 11, text: link(3), body: null });
+    other(10, 'x', { searchText: link(3), textChars: link(3).length });
+    seedPost(db, { thread: OTHER, no: 11, seq: 11, text: `${link(3)} and`, body: null, textChars: 70_000 });
 
     expect(found()).toEqual([
       [11, 1],
       [10, 1],
     ]);
+  });
+
+  // Red when this file's copy of the indexed text is shorter than what the triggers index.
+  it('finds a link that ends just before character 8192 of a longer post', () => {
+    other(10, `${`${link(3)} `.padStart(8192, 'x')}and more`);
+
+    expect(found()).toEqual([[10, 1]]);
+  });
+
+  it('takes the end of a whole text as the end of the number', () => {
+    other(10, link(3).padStart(8192, 'x'));
+
+    expect(found()).toEqual([[10, 1]]);
+  });
+
+  it.each<[string, string, Partial<PostSeed>]>([
+    ['a body', `${link(3).padStart(8192, 'x')}0`, {}],
+    ['a body written before text_chars was counted', `${link(3).padStart(8192, 'x')}0`, { textChars: 0 }],
+    ['the excerpt of a body in R2', link(3).padStart(280, 'x'), { body: null, textChars: 70_000 }],
+    ['the search text of a ui fence', 'x', { searchText: link(3).padStart(8192, 'x'), textChars: 8193 }],
+  ])('does not take the cut of %s for the end of a number', (_name, text, fields) => {
+    other(10, text, fields);
+
+    expect(found()).toEqual([[10, 0]]);
   });
 
   it('misses a link past the indexed 8192 characters', () => {

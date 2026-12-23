@@ -10,12 +10,18 @@ const LIVE = 'p.deleted_at IS NULL AND t.deleted_at IS NULL AND b.deleted_at IS 
 /** The text posts_fts indexed for a post (the expression of its triggers); the contentless index keeps no copy. */
 const INDEXED_TEXT = 'COALESCE(p.search_text, substr(p.body_inline, 1, 8192), p.excerpt)';
 
+/** Characters of the whole plain text; a post older than text_chars has 0 there and no ui fence, so its body counts. */
+const WHOLE_CHARS = 'COALESCE(NULLIF(p.text_chars, 0), p.body_chars)';
+
+/** What follows the indexed text: its end closes a number, unless the text was cut there (`#res-30` cut to `#res-3`). */
+const END_OF_TEXT = `CASE WHEN length(${INDEXED_TEXT}) < ${WHOLE_CHARS} THEN '' ELSE ' ' END`;
+
 /** `>>N` inside the thread. Left to itself, SQLite walks every post or every reply of the thread instead of this index. */
 const IN_THREAD = `SELECT p.seq AS seq, 1 AS exact FROM post_replies r INDEXED BY post_replies_to_idx CROSS JOIN posts p ON p.thread_id = r.thread_id AND p.no = r.from_no ${JOINS}
   WHERE r.thread_id = ? AND r.to_no = ? AND p.seq < ? AND ${LIVE} ORDER BY p.seq DESC LIMIT ?`;
 
 /** The index finds `…#res-3` inside `…#res-30` too: `exact` says whether a link ends at the number. */
-const LINKED = `SELECT f.rowid AS seq, (${INDEXED_TEXT} || ' ') GLOB ? AS exact FROM posts_fts f JOIN posts p ON p.seq = f.rowid ${JOINS}
+const LINKED = `SELECT f.rowid AS seq, (${INDEXED_TEXT} || ${END_OF_TEXT}) GLOB ? AS exact FROM posts_fts f JOIN posts p ON p.seq = f.rowid ${JOINS}
   WHERE posts_fts MATCH ? AND f.rowid < ? AND ${LIVE} ORDER BY f.rowid DESC LIMIT ?`;
 
 const REPLIES_SQL = `WITH found AS (SELECT * FROM (${IN_THREAD}) UNION ALL SELECT * FROM (${LINKED}))
