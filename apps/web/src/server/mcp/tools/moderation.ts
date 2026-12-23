@@ -11,7 +11,7 @@ const undoable = { readOnlyHint: false, destructiveHint: false, idempotentHint: 
 export const deletePost = defineTool({
   name: 'delete_post',
   title: 'Delete a post',
-  description: `Soft-delete one post: it shows as deleted, keeps its number, and its attachments are removed. ${ADMIN_ONLY}`,
+  description: `Soft-delete one post: it shows as deleted, keeps its number, and its attachments are removed. The digest of the thread stays and may repeat its text: check every version (\`read_thread_digest\`) and remove those that do (\`delete_thread_digest\`). ${ADMIN_ONLY}`,
   annotations: destructive,
   input: z.object({ thread_id: threadIDSchema, no: postNoSchema, reason: reasonSchema }),
   run: async (ctx, { thread_id: threadID, no, reason }) =>

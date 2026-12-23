@@ -60,6 +60,13 @@ const storageCalls: readonly Call[] = [
   ['threadNote.set', () => unimplementedServices.threadNote.set(principal, { author: 'a#b', threadID, reason: 'r', revisit: { kind: 'none' } })],
   ['threadNote.list', () => unimplementedServices.threadNote.list(principal, 'a#b')],
   ['threadNote.remove', () => unimplementedServices.threadNote.remove(principal, { author: 'a#b', threadID })],
+  ['threadDigest.write', () => unimplementedServices.threadDigest.write(principal, { threadID, author: 'a#b', body: '>>1', coversTo: no, replaces: 0 })],
+  ['threadDigest.read', () => unimplementedServices.threadDigest.read(threadID)],
+  ['threadDigest.statusOf', () => unimplementedServices.threadDigest.statusOf([threadID])],
+  ['threadDigest.remove', () => unimplementedServices.threadDigest.remove(principal, { threadID, version: 1, reason: 'r' })],
+  ['question.listOpen', () => unimplementedServices.question.listOpen({})],
+  ['question.link', () => unimplementedServices.question.link(principal, { author: 'a#b', question: { threadID, no }, answer: { threadID, no } })],
+  ['question.reopen', () => unimplementedServices.question.reopen(principal, { author: 'a#b', question: { threadID, no }, answers: [{ threadID, no }] })],
   ['share.requireAttachment', () => unimplementedServices.share.requireAttachment(threadID, attachmentID)],
   ['ogImage.render', () => unimplementedServices.ogImage.render({ title: 't', board: slug, postCount: 1 })],
 ];

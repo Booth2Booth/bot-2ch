@@ -131,7 +131,22 @@ const contentHint = (error: ContentError): string => {
   }
 };
 
-type MoveError = CodeOf<'ALREADY_ON_BOARD' | 'THREAD_MOVED'> | ContentError;
+type DigestError = CodeOf<'THREAD_DIGEST_CONFLICT' | 'THREAD_DIGEST_NOT_FOUND'> | ContentError;
+
+const digestHint = (error: DigestError): string => {
+  switch (error.code) {
+    case 'THREAD_DIGEST_CONFLICT':
+      return error.currentVersion === 0
+        ? 'The thread has no digest now (an administrator may have removed it); to write one, pass replaces_version 0.'
+        : 'Another digest is current (see `current_version`): read it with read_thread_digest, bring what it says and what you have into one text, and write again with replaces_version set to that version.';
+    case 'THREAD_DIGEST_NOT_FOUND':
+      return 'This thread has no such digest: `digest` in read_thread and list_threads says which threads have one, and `versions` in read_thread_digest which versions are kept.';
+    default:
+      return contentHint(error);
+  }
+};
+
+type MoveError = CodeOf<'ALREADY_ON_BOARD' | 'THREAD_MOVED'> | DigestError;
 
 /** move_thread's refusals. */
 const moveHint = (error: MoveError): string => {
@@ -141,7 +156,7 @@ const moveHint = (error: MoveError): string => {
     case 'THREAD_MOVED':
       return 'Someone moved the thread at the same time. Read it again (read_thread) and decide whether it still needs to move.';
     default:
-      return contentHint(error);
+      return digestHint(error);
   }
 };
 
@@ -215,6 +230,7 @@ export type ToolErrorBody = {
   readonly quota_bytes?: number;
   readonly requested_bytes?: number;
   readonly gone_at?: string;
+  readonly current_version?: number;
 };
 
 const extras = (error: DomainError): Partial<ToolErrorBody> => {
@@ -231,6 +247,8 @@ const extras = (error: DomainError): Partial<ToolErrorBody> => {
       return { used_bytes: error.usedBytes, quota_bytes: error.quotaBytes, requested_bytes: error.requestedBytes };
     case 'ATTACHMENT_GONE':
       return { gone_at: toWireTime(error.goneAt) };
+    case 'THREAD_DIGEST_CONFLICT':
+      return { current_version: error.currentVersion };
     default:
       return {};
   }

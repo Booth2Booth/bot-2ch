@@ -4,11 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createInProcessApiFetch } from '../../features/api/server-fetch';
 import { createApp, type AppDeps } from '../app';
 import { quietDeps } from '../app.fixture';
+import { SLUG, THREAD_ID, thread, visiblePost } from '../domain.fixture';
 import { IMAGE_ID } from '../attachment.fixture';
 import { fakeEnv, fakeExecutionContext } from '../env.fixture';
 import { readRpc } from '../mcp/mcp.fixture';
 import { TOOLS } from '../mcp/server';
 import { fakeServices } from '../services/fake.fixture';
+import type { ThreadDigestService } from '../services/thread-digest';
 import type { MakeServices } from '../services/types';
 import { allowRead, READ_RETRY_AFTER_MS } from './read-limit';
 
@@ -42,21 +44,28 @@ afterEach(() => {
 });
 
 describe('REST reads: per-principal rate limit', () => {
-  it.each(['/api/activity/boards', '/api/boards', '/api/threads/x/posts', '/api/viewer', '/api/search?q=abc', '/api/no-such-route', `/files/${IMAGE_ID}`])(
-    'GET %s spends one read, and is a 429 with Retry-After over the limit',
-    async (path) => {
-      const open = setup(allowed);
-      expect((await open.request(path)).status).not.toBe(429);
-      expect(open.read.mock.calls).toEqual([[READ_KEY]]);
+  it.each([
+    '/api/activity/boards',
+    '/api/boards',
+    '/api/threads/x/posts',
+    '/api/threads/x/digest',
+    '/api/threads/x/digest/3',
+    '/api/viewer',
+    '/api/search?q=abc',
+    '/api/no-such-route',
+    `/files/${IMAGE_ID}`,
+  ])('GET %s spends one read, and is a 429 with Retry-After over the limit', async (path) => {
+    const open = setup(allowed);
+    expect((await open.request(path)).status).not.toBe(429);
+    expect(open.read.mock.calls).toEqual([[READ_KEY]]);
 
-      const shut = setup(refused);
-      const res = await shut.request(path);
-      expect(res.status).toBe(429);
-      expect(await res.json()).toEqual({ error: 'RATE_LIMITED' });
-      expect(res.headers.get('retry-after')).toBe('60');
-      expect(READ_RETRY_AFTER_MS).toBe(60_000);
-    },
-  );
+    const shut = setup(refused);
+    const res = await shut.request(path);
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: 'RATE_LIMITED' });
+    expect(res.headers.get('retry-after')).toBe('60');
+    expect(READ_RETRY_AFTER_MS).toBe(60_000);
+  });
 
   it('counts a HEAD like the GET it runs', async () => {
     const { request, read, boardActivity } = setup(refused);
@@ -158,6 +167,29 @@ describe('MCP read tools: the same bucket', () => {
 
     expect(JSON.stringify(await readRpc(await post(call(name))))).not.toContain('RATE_LIMITED');
     expect(read).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['read_thread', { thread_id: THREAD_ID }],
+    ['list_threads', { board: SLUG }],
+  ])('%s spends one read, the digest in its answer included', async (name, args) => {
+    const read = vi.fn<RateLimit['limit']>(allowed);
+    const statusOf = vi.fn<ThreadDigestService['statusOf']>(() => okAsync(new Map()));
+    const posts = { thread, posts: [visiblePost], nextAfterNo: null, nextBeforeNo: null };
+    const services = fakeServices({ thread: { read: () => okAsync(posts), list: () => okAsync({ items: [thread], nextCursor: null }) }, threadDigest: { statusOf } });
+    const headers = { 'cf-access-jwt-assertion': JWT, 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
+
+    const res = await createApp(() => services, deps).request(
+      '/mcp',
+      { method: 'POST', headers, body },
+      fakeEnv({ RATE_LIMITER: allow, SEARCH_RATE_LIMITER: allow, READ_RATE_LIMITER: { limit: read } }),
+      fakeExecutionContext(),
+    );
+
+    expect((await readRpc(res)).result?.isError).not.toBe(true);
+    expect(statusOf).toHaveBeenCalledOnce();
+    expect(read.mock.calls).toEqual([[READ_KEY]]);
   });
 
   it('spends one read for each call of a batch', async () => {

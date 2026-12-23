@@ -6,17 +6,23 @@ import { no, SLUG, THREAD_ID } from '../../domain.fixture';
 import { fakeExecutionContext } from '../../env.fixture';
 import type { ModerationService, RealtimeService, SearchHit, SearchService } from '../../services/types';
 import { callTool } from '../mcp.fixture';
+import { deletePost } from './moderation';
 
 describe('delete_post', () => {
+  it('says that a digest may repeat the text, and how to remove that', () => {
+    expect(deletePost.description).toContain('The digest of the thread stays and may repeat its text');
+    expect(deletePost.description).toContain('check every version (`read_thread_digest`) and remove those that do (`delete_thread_digest`)');
+  });
+
   it('deletes as the caller and signals the thread room', async () => {
-    const deletePost = vi.fn<ModerationService['deletePost']>(() => okAsync(undefined));
+    const remove = vi.fn<ModerationService['deletePost']>(() => okAsync(undefined));
     const notify = vi.fn<RealtimeService['notify']>(() => okAsync(undefined));
     const ctx = fakeExecutionContext();
 
-    const outcome = await callTool('delete_post', { thread_id: THREAD_ID, no: 3, reason: ' spam ' }, { moderation: { deletePost }, realtime: { notify } }, ctx);
+    const outcome = await callTool('delete_post', { thread_id: THREAD_ID, no: 3, reason: ' spam ' }, { moderation: { deletePost: remove }, realtime: { notify } }, ctx);
 
     expect(outcome).toEqual({ isError: false, payload: { deleted: { thread_id: THREAD_ID, no: 3 } } });
-    expect(deletePost).toHaveBeenCalledWith('dev@localhost', { threadID: THREAD_ID, no: no(3), reason: 'spam' });
+    expect(remove).toHaveBeenCalledWith('dev@localhost', { threadID: THREAD_ID, no: no(3), reason: 'spam' });
     expect(notify).toHaveBeenCalledExactlyOnceWith({ kind: 'postDeleted', threadID: THREAD_ID, no: no(3) });
     expect(ctx.waited()).toHaveLength(1);
   });
