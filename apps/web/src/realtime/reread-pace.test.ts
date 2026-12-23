@@ -10,13 +10,13 @@ afterEach(() => {
 });
 
 /** Asks for `count` turns now; `went` counts the ones that were given. */
-const ask = (pace: RereadPace, count: number) => {
+const ask = (pace: RereadPace, count: number, signal = new AbortController().signal) => {
   const went = vi.fn<() => void>();
   const wait = async (): Promise<void> => {
-    await pace.turn();
+    await pace.turn(signal);
     went();
   };
-  for (let i = 0; i < count; i += 1) void wait();
+  void Promise.allSettled(Array.from({ length: count }, wait));
   return went;
 };
 
@@ -47,6 +47,37 @@ describe('RereadPace', () => {
     const many = ask(pace, 2 * REREAD_BURST);
     await vi.advanceTimersByTimeAsync(0);
     expect(many).toHaveBeenCalledTimes(REREAD_BURST);
+  });
+
+  it('gives no turn after an abort, leaves no timer, and hands the cancelled turns back', async () => {
+    const pace = new RereadPace();
+    const page = new AbortController();
+    const went = ask(pace, 40, page.signal);
+    await vi.advanceTimersByTimeAsync(0);
+
+    page.abort();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60 * REREAD_EVERY_MS);
+    expect(went).toHaveBeenCalledTimes(REREAD_BURST);
+
+    ask(pace, 40, page.signal);
+    const next = ask(pace, REREAD_BURST);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(next).toHaveBeenCalledTimes(REREAD_BURST);
+  });
+
+  it('hands a cancelled turn back at once: the next one waits only for the turns that were given', async () => {
+    const pace = new RereadPace();
+    const page = new AbortController();
+    ask(pace, 40, page.signal);
+    await vi.advanceTimersByTimeAsync(0);
+    page.abort();
+
+    const next = ask(pace, 1);
+    await vi.advanceTimersByTimeAsync(REREAD_EVERY_MS - 1);
+    expect(next).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(next).toHaveBeenCalledOnce();
   });
 
   it('keeps a page that never stops re-reading far below the 300 reads a minute of READ_RATE_LIMITER', async () => {

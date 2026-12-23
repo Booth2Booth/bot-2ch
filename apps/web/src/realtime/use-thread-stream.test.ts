@@ -302,6 +302,25 @@ describe('useThreadStream', () => {
       expect(shown(client)?.filter(({ state }) => state.kind === 'visible' && state.question?.kind === 'open')).toEqual([]);
     });
 
+    it('are not read any more once the page is left', async () => {
+      // Without the cache's own timers: only the stream's are counted below.
+      const client = new QueryClient({ defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } } });
+      const questions = Array.from({ length: 40 }, (_, index) => linked(index + 1, { question: { kind: 'open' } }));
+      client.setQueryData(key, loaded(page(...questions)));
+      const fetchPost = vi.fn<ThreadStreamOptions['fetchPost']>(async (_id, n) => linked(n, { question: { kind: 'answered', answeredBy: [ref(50)] } }));
+      const many = linked(50, { answers: questions.map((question) => ref(question.no)) });
+
+      const { unmount } = watch(client, fetchPost, async (_id, afterNo) => (afterNo === 1 ? page(many) : page()));
+      act(() => sockets()[0]?.fire('open'));
+      await flush();
+      unmount();
+      await flush();
+
+      expect(vi.getTimerCount()).toBe(0);
+      await act(async () => vi.advanceTimersByTimeAsync(60 * REREAD_EVERY_MS));
+      expect(fetchPost).toHaveBeenCalledTimes(REREAD_BURST);
+    });
+
     it('do not hold up the stream when their read fails, and are tried again', async () => {
       const client = new QueryClient();
       client.setQueryData(key, loaded(page(open)));

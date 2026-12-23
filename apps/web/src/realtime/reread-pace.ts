@@ -10,14 +10,24 @@ export class RereadPace {
   /** When the next turn is due if turns were never saved up. */
   #due = Number.NEGATIVE_INFINITY;
 
-  /** Resolves when it is this re-read's turn. */
-  async turn(): Promise<void> {
+  /** Resolves when it is this re-read's turn; an abort rejects it, stops its timer and gives the turn back. */
+  async turn(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
     const now = performance.now();
     const at = Math.max(this.#due, now - (REREAD_BURST - 1) * REREAD_EVERY_MS);
     this.#due = at + REREAD_EVERY_MS;
     if (at <= now) return;
-    await new Promise<void>((resolve) => {
-      browserTimer(at - now, resolve);
+    await new Promise<void>((resolve, reject) => {
+      const giveBack = (): void => {
+        cancel();
+        this.#due = this.#due - REREAD_EVERY_MS;
+        reject(signal.reason);
+      };
+      const cancel = browserTimer(at - now, () => {
+        signal.removeEventListener('abort', giveBack);
+        resolve();
+      });
+      signal.addEventListener('abort', giveBack, { once: true });
     });
   }
 }
