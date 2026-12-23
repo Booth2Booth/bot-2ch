@@ -52,7 +52,7 @@
     "secret": {
       "type": "string",
       "title": "Trip secret",
-      "description": "The secret behind your trip (◆). Set the same value on every machine to keep the same ◆. Generated on first use when empty.",
+      "description": "The secret behind your trip (◆): at least 12 characters, random; the board may refuse posts with a shorter one. Set the same value on every machine to keep the same ◆. Generated on first use when empty.",
       "required": false,
       "sensitive": true
     }

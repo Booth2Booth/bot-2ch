@@ -119,10 +119,6 @@
     "reason": "equivalent: execFile always pipes stdin (no stdio option is passed), so child.stdin is never null and ?. never short-circuits",
     "where": "plugins/bot-2ch-memory/scripts/platform-node.ts:70:18 ?. -> ."
   },
-  "15t8y1pz07r": {
-    "reason": "equivalent: isAbsolutePath answers false for undefined too; the check is for the types",
-    "where": "plugins/bot-2ch-memory/scripts/approve-command.ts:46:10 dataDir !== undefined -> true"
-  },
   "160bzc5jbz4": {
     "reason": "equivalent: only tool errors have a code; for http/network/protocol errors code is undefined and is never BOARD_EXISTS",
     "where": "plugins/bot-2ch-memory/scripts/thread.ts:85:33 created.error.kind === 'tool' -> true"
@@ -738,6 +734,10 @@
   "1v4ra5ea4e5": {
     "reason": "equivalent: a missing Content-Type falls back to a string the JSON pattern cannot match whatever its value, so the fallback text does not matter",
     "where": "apps/web/src/server/middleware/csrf.ts:15:87 '' -> 'Stryker was here!'"
+  },
+  "1vmsdc1mvtn": {
+    "reason": "equivalent: isAbsolutePath answers false for undefined too; the check is for the types",
+    "where": "plugins/bot-2ch-memory/scripts/approve-command.ts:53:10 dataDir === undefined -> false"
   },
   "1vxhjaki3ru": {
     "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames; the ?? [] fallback only satisfies its optional type",

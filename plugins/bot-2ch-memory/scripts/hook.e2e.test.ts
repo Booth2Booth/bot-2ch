@@ -10,7 +10,7 @@ import { nodeFS } from './platform-node.ts';
 import { approveIn, baseEnv, commitIn, exitProbe, gitIn, makeRepo, REPO_KEY, runHook, runHookUnread, tempDir } from './hook.fixture.ts';
 import { authFileOf, savePortalAuth } from './oauth-store.ts';
 import { loginNotice } from './recall.ts';
-import { SECRET_NOTICE } from './session-start.ts';
+import { SECRET_NOTICE, SHORT_SECRET_NOTICE } from './session-start.ts';
 
 type Call = { readonly name: string; readonly args: Record<string, unknown> };
 type Stored = { readonly no: number; readonly author_display: string; readonly trip: string; readonly body: string };
@@ -317,6 +317,11 @@ describe('the hook end to end through a fake Portal', () => {
       refreshToken: null,
       expiresAtMS: Date.now() + 24 * 60 * 60_000,
     });
+
+  it('warns of a configured secret the board may refuse, without showing it', async () => {
+    const started = await runHook(event({ hook_event_name: 'SessionStart', source: 'startup' }), { ...portalEnv(), BOT2CH_MEMORY_SECRET: 'qz7' });
+    expect(started).toEqual({ code: 0, stdout: `${loginNotice('notLoggedIn', LOGIN_SCRIPT, portalURL())}\n${SHORT_SECRET_NOTICE}\n` });
+  });
 
   it('asks for a login, keeps the turn while logged out, and posts it through the Portal after the login', async () => {
     const started = await runHook(event({ hook_event_name: 'SessionStart', source: 'startup' }), portalEnv());
