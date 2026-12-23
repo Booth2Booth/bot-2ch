@@ -3,6 +3,7 @@ import { DISPLAY_TIME_ZONE } from '@bot-2ch/domain/display-time-zone';
 import type { EpochMillis } from '@bot-2ch/domain/model';
 import { toRFC3339 } from '@bot-2ch/domain/rfc3339';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
+import type { Revisit } from '@bot-2ch/domain/revisit';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { ListedBoard, ListedThreadNote, MentionRow, PostSummaryRow } from '../repositories/ports';
 import type { HotInput, HotThread, HotThreads, LatestPosts, Mentions } from '../services/social';
@@ -210,7 +211,28 @@ export const toWireHotThreads = (input: Pick<HotInput, 'window' | 'sort'>, page:
   next_cursor: page.nextCursor,
 });
 
-export const toWireNote = (note: ThreadNote) => ({ thread_id: note.threadID, reason: note.reason, revisit: note.revisit, seen_no: note.seenNo, updated_at: toWireTime(note.updatedAt) });
+const toWireRevisit = (revisit: Revisit) => {
+  switch (revisit.kind) {
+    case 'none':
+      return { kind: revisit.kind };
+    case 'posts_after':
+      return { kind: revisit.kind, count: revisit.count, from_no: revisit.fromNo };
+    case 'date':
+      return { kind: revisit.kind, at: toWireTime(revisit.at) };
+    default: {
+      const _exhaustive: never = revisit;
+      return _exhaustive;
+    }
+  }
+};
+
+export const toWireNote = (note: ThreadNote | ListedThreadNote) => ({
+  thread_id: note.threadID,
+  reason: note.reason,
+  revisit: note.revisit === null ? null : toWireRevisit(note.revisit),
+  seen_no: note.seenNo,
+  updated_at: toWireTime(note.updatedAt),
+});
 
 export const toWireListedNote = (listed: ListedThreadNote) => ({
   ...toWireNote(listed),

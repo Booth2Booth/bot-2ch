@@ -10,7 +10,7 @@ import { NOW, OTHER_THREAD, resetDB, seedBoard, seedThread, SLUG, THREAD } from 
 const MINE = 'AbCdEfGhIj' as Trip;
 const YOURS = 'KlMnOpQrSt' as Trip;
 const THIRD = '01JFZ8Y3X5K7M9N0P1Q2R3S4TC' as ThreadID;
-const note = (fields: Partial<ThreadNote> = {}): ThreadNote => ({ threadID: THREAD, reason: 'r', revisit: [], seenNo: null, updatedAt: NOW, ...fields });
+const note = (fields: Partial<ThreadNote> = {}): ThreadNote => ({ threadID: THREAD, reason: 'r', revisit: { kind: 'none' }, seenNo: null, updatedAt: NOW, ...fields });
 const live = (lastNo = 0) => ({ board: SLUG, title: 't', lastNo: lastNo as PostNo });
 
 let notes: ThreadNoteRepository;
@@ -25,7 +25,7 @@ beforeEach(async () => {
 
 describe('thread note repository', () => {
   it('reads back what it stored, the latest first, with where the thread is now', async () => {
-    const first = note({ revisit: ['mention', 'new_post'], seenNo: 2 as PostNo });
+    const first = note({ revisit: { kind: 'posts_after', count: 2, fromNo: 4 as PostNo }, seenNo: 2 as PostNo });
     const second = note({ threadID: OTHER_THREAD, updatedAt: NOW + 1 });
     await notes.put(MINE, first, 100);
     await notes.put(MINE, second, 100);
@@ -38,8 +38,21 @@ describe('thread note repository', () => {
     );
   });
 
+  it('still lists every note when one holds a revisit it cannot read', async () => {
+    await notes.put(MINE, note(), 100);
+    await notes.put(MINE, note({ threadID: OTHER_THREAD, updatedAt: NOW + 1 }), 100);
+    await env.DB.prepare("UPDATE thread_notes SET revisit = 'mention,new_post' WHERE thread_id = ?1").bind(OTHER_THREAD).run();
+
+    expect((await notes.listOf(MINE)).map((rows) => rows.map((row) => [row.threadID, row.revisit]))).toEqual(
+      ok([
+        [OTHER_THREAD, null],
+        [THREAD, { kind: 'none' }],
+      ]),
+    );
+  });
+
   it('replaces the whole note of the same thread', async () => {
-    await notes.put(MINE, note({ revisit: ['mention'], seenNo: 2 as PostNo }), 100);
+    await notes.put(MINE, note({ revisit: { kind: 'date', at: NOW }, seenNo: 2 as PostNo }), 100);
     const next = note({ reason: 'done', updatedAt: NOW + 5 });
 
     expect(await notes.put(MINE, next, 100)).toEqual(ok('stored'));

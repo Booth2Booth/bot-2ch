@@ -11,6 +11,7 @@ import type { MentionBounds } from '@bot-2ch/domain/mention-feed';
 import type { UpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
 import type { CorrectionTarget } from '@bot-2ch/domain/corrections';
+import type { Revisit } from '@bot-2ch/domain/revisit';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { EarlierPost, PurgeMark } from '@bot-2ch/domain/thread-lifecycle';
 import type { ResultAsync } from 'neverthrow';
@@ -518,8 +519,11 @@ export interface ShareRepository {
 
 // --- thread notes ---
 
-/** `thread` is where the noted thread is now; null when it or its board was deleted. */
-export type ListedThreadNote = ThreadNote & { readonly thread: { readonly board: BoardSlug; readonly title: string; readonly lastNo: PostNo } | null };
+/** `revisit` is null when the stored text cannot be read. `thread` is where the noted thread is now; null when it or its board was deleted. */
+export type ListedThreadNote = Omit<ThreadNote, 'revisit'> & {
+  readonly revisit: Revisit | null;
+  readonly thread: { readonly board: BoardSlug; readonly title: string; readonly lastNo: PostNo } | null;
+};
 
 export interface ThreadNoteRepository {
   /** Inserts or replaces the trip's note on the thread; `full` when it would be one more than `cap`. */

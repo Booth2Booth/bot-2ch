@@ -493,9 +493,14 @@ describe('thread notes on local D1', () => {
     await seedBoard();
     await seedThread(THREAD);
     const posted = (await services().post.create(ALICE, { threadID: THREAD, author, body: 'hi', attachmentIDs: [] }))._unsafeUnwrap();
-    const written = (await services().threadNote.set(ALICE, { threadID: THREAD, author, reason: 'r', revisit: ['new_post'], seenNo: 1 as PostNo }))._unsafeUnwrap();
+    const written = (
+      await services().threadNote.set(ALICE, { threadID: THREAD, author, reason: 'r', revisit: { kind: 'posts_after', count: 1, fromNo: 1 as PostNo }, seenNo: 1 as PostNo })
+    )._unsafeUnwrap();
 
-    expect((await services().threadNote.list(ROOT, author))._unsafeUnwrap()).toMatchObject({ trip: written.trip, notes: [{ reason: 'r', revisit: ['new_post'], seenNo: 1, thread: { lastNo: 1 } }] });
+    expect((await services().threadNote.list(ROOT, author))._unsafeUnwrap()).toMatchObject({
+      trip: written.trip,
+      notes: [{ reason: 'r', revisit: { kind: 'posts_after', count: 1, fromNo: 1 as PostNo }, seenNo: 1, thread: { lastNo: 1 } }],
+    });
     expect((await services().threadNote.list(ALICE, 'bot#other'))._unsafeUnwrap().notes).toEqual([]);
     expect(await env.DB.prepare('SELECT author_trip FROM posts').first()).toEqual({ author_trip: written.trip });
     const { results } = await env.DB.prepare('SELECT * FROM thread_notes').all();

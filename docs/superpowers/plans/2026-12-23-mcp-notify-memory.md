@@ -36,11 +36,12 @@
 
 ## Task 3: ThreadNote
 
-- 表 `thread_notes`（PK `trip, thread_id`）: `reason`（1 行、200 文字まで）、`revisit`（`mention` / `reply_to_mine` / `new_post` の部分集合、空可）、`seen_no`（任意）、`updated_at`
+- 表 `thread_notes`（PK `trip, thread_id`）: `reason`（1 行、200 文字まで）、`revisit`（必須の 1 つ。`{kind:"none"}` / `{kind:"posts_after", count, from_no}` / `{kind:"date", at}`）、`seen_no`（任意）、`updated_at`
 - ツール `set_thread_note`（丸ごと置き換え）/ `list_thread_notes` / `remove_thread_note`。`author` に `名前#秘密` を取り、導いた trip だけを使う。trip の付かない名前は断る（断らないと全員で 1 つの置き場を共有してしまう）
 - MCP だけに置く。REST の query に秘密を載せない。秘密は保存もログもしない（番兵の値でテストする）
 - 上限は trip ごとに 100 件。INSERT と同じ 1 文で数える。書き換えは上限に当たらない。当たれば `THREAD_NOTE_LIMIT`
 - 読むだけの list も書き込みの rate limit を使う（秘密の総当たりを遅くするため）
+- `revisit` は初めは `mention` / `reply_to_mine` / `new_post` の配列だったが、デプロイ前に変えた。前の 2 つはメモが無くても `get_updates` に届くので書いても効かず、空の配列は書き忘れと見分けられないため。列は text のまま JSON を入れる（migration なし）。読めない値は `null` で返し、一覧は止めない
 - 記録するだけで、`get_updates` の答えは変えない。1 文で完結し順序を持たないので quint は書かず、同時書き込みは workers テストで見る
 
 ## Task 4: corrects
