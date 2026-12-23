@@ -38,9 +38,41 @@ export const compactValue = (value: number): string => {
   return plain.length <= LABEL_BUDGET ? plain : (exponents(value).find((label) => label.length <= LABEL_BUDGET) ?? plain);
 };
 
-/** Tick labels as the scale writes them, or compact ones when some would not fit. Nothing when two of those would read the same. */
-export const tickLabels = (values: readonly number[], format: (value: number) => string): readonly string[] | undefined => {
-  const full = values.map(format);
-  const labels = full.every((label) => label.length <= LABEL_BUDGET) ? full : values.map(compactValue);
-  return new Set(labels).size === labels.length ? labels : undefined;
+const UNITS = [['', 0], ...SUFFIXES] as const;
+
+const fitsBudget = (label: string): boolean => label.length <= LABEL_BUDGET;
+/** The minus of the scale's own labels. The one of an exponent stays a hyphen, as the scale writes it. */
+const signed = (label: string): string => label.replace(/^-/, '−');
+const distinct = (labels: readonly string[]): readonly string[] | undefined => (new Set(labels).size === labels.length ? labels : undefined);
+
+/** Every value in the unit of the largest one. Nothing when one of them cannot be written exactly within the budget. */
+const inOneUnit = (values: readonly number[]): readonly string[] | undefined => {
+  const largest = Math.max(...values.map(Math.abs));
+  const [suffix, power] = UNITS.findLast(([, unitPower]) => 10 ** unitPower <= largest) ?? UNITS[0];
+  if (largest >= 10 ** (power + 3)) return undefined;
+  // 12 digits drop the noise of binary fractions and keep the ticks exact.
+  const labels = values.map((value) => (value === 0 ? '0' : signed(`${Number((value / 10 ** power).toPrecision(12))}${suffix}`)));
+  // an "e" is a number too small to be written plain
+  return labels.every((label) => fitsBudget(label) && !label.includes('e')) ? distinct(labels) : undefined;
+};
+
+const exponentLabel = (label: string): string => signed(label.replace('.0e', 'e').replace('e+', 'e'));
+
+/** With the fewest digits that write the value exactly, if that fits; else as `exponents`, rounding to stay in the budget. */
+const inExponent = (value: number): string => {
+  const tick = Number(value.toPrecision(12));
+  const exact = [0, 1, 2].map((digits) => value.toExponential(digits)).find((label) => Number(label) === tick);
+  const candidates = [...(exact === undefined ? [] : [exact]), ...exponents(value)].map(exponentLabel);
+  return candidates.find(fitsBudget) ?? candidates.at(-1) ?? '';
+};
+
+const inExponents = (values: readonly number[]): readonly string[] | undefined => distinct(values.map((value) => (value === 0 ? '0' : inExponent(value))));
+
+/**
+ * Tick labels as the scale writes them. When some would not fit, or the scale has none, all of them in one unit, else all with an exponent.
+ * Nothing when two would read the same.
+ */
+export const tickLabels = (values: readonly number[], format?: (value: number) => string): readonly string[] | undefined => {
+  const full = format === undefined ? undefined : values.map(format);
+  return full?.every(fitsBudget) === true ? distinct(full) : (inOneUnit(values) ?? inExponents(values));
 };

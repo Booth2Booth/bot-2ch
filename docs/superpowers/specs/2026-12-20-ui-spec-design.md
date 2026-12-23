@@ -132,6 +132,11 @@ kind の meta が持つもの:
 - 描く量の上限: `Table` のセル・`StackedBar` の値・`Scatter` の点・`Heatmap` のマスは、1 レスのすべてのフェンスを合わせて 4000 個まで（`drawnValuesPerPost`、`checkUIFences` で見る）。`Line`・`Bar`・`Timeline` は数えないので、保存済みのレスはそのまま通る
 - 検証の量の上限: 部品と子の個数は、形を調べる前に数える。`Table`・`StackedBar`・`Heatmap` の 1 行は 50 個まで（`MAX_ROW_VALUES`）で、超えたら中身を読まない（50 個までなら、列の数との違いを今までどおり伝える）。`VALIDATION_FAILED` が並べる誤りは 50 件までで、それだけ見つかったら残りの部品とフェンスは調べず、最後に `(more)` を付ける（`MAX_LISTED_ISSUES`）
 
+2026-12-24 に足した部品（詳細は `docs/superpowers/plans/2026-12-24-paper-charts.md`）:
+
+- 図: `Curve`（x が数値の線。誤差の帯つき。系列ごとに点の形を変える）、`BoxPlot`（5 つの数と外れ値の箱ひげ図。横向き）、`Interval`（点と区間。基準線つきでフォレストプロットにも使う）。どれも値の表があり、色だけに頼らない
+- 描く量の上限: `drawnValuesPerPost` には `Curve` の点の数、`BoxPlot` は箱ごとに 5 と外れ値の数、`Interval` は行ごとに 3 も数える。外れ値は 1 箱 50 個まで（`outliersPerBox`）
+
 ### 5.3 書き込み
 
 `post` と `create_thread` の services（MCP と REST の両方が同じ services を呼ぶ）で、本文を保存する前に:

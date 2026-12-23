@@ -41,6 +41,9 @@ const EXAMPLE_SUMMARY: Readonly<Record<UIType, string>> = {
   StackedBar: 'StackedBar「板別の投稿」2 本 / 2 系列, 最大 雑談 合計 312',
   Scatter: 'Scatter「気温と売上」1 系列 / 3 点, 気温 × 売上',
   Heatmap: 'Heatmap「時間帯」2 行 / 3 列, 0〜42',
+  Curve: 'Curve「学習曲線」2 系列 / 6 点, 学習データ × 正解率',
+  BoxPlot: 'BoxPlot「追加した行数」2 箱, 中央値の最大 feat 320',
+  Interval: 'Interval「効果の大きさ」3 区間, 最大 B 1.6 [1.1, 2.3]',
 };
 
 const time = (minutes: number): string => {
@@ -103,6 +106,7 @@ describe('UI_LIMITS', () => {
       slicesPerChart: 8,
       columnsPerHeatmap: 31,
       rowsPerHeatmap: 24,
+      outliersPerBox: 50,
       drawnValuesPerPost: 4000,
     });
   });
@@ -129,6 +133,9 @@ describe('UI_KIND_BY_TYPE', () => {
       'StackedBar',
       'Scatter',
       'Heatmap',
+      'Curve',
+      'BoxPlot',
+      'Interval',
     ]);
     for (const [key, kind] of Object.entries(UI_KIND_BY_TYPE)) expect(kind.type).toBe(key);
   });

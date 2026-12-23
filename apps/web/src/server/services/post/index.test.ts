@@ -101,6 +101,17 @@ describe('post.create', () => {
     expect(deps.posts.require).toHaveBeenCalledWith(THREAD_ID, 2);
   });
 
+  it('embeds the post it wrote, and nothing for a resend', async () => {
+    const { service, deps } = setup();
+
+    await service.create(ALICE, input({ idempotencyKey: KEY }));
+    expect(deps.embedLater).toHaveBeenCalledExactlyOnceWith({ threadID: THREAD_ID, no: 2 });
+
+    deps.posts.findByKey.mockReturnValue(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(2) } }));
+    await service.create(ALICE, input({ idempotencyKey: KEY }));
+    expect(deps.embedLater).toHaveBeenCalledOnce();
+  });
+
   it('refuses a trip secret under 12 characters, writing nothing', async () => {
     const { service, deps } = setup();
 

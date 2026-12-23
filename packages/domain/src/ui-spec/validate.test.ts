@@ -13,7 +13,7 @@ const fences = (sources: readonly string[]): string => sources.map(fence).join('
 
 const stat = (over: Record<string, unknown> = {}) => ({ type: 'Stat', props: { label: 'a', value: 1 }, ...over });
 const lineProps = { title: 't', series: [{ name: 's', points: [{ t: '2026-12-20T00:00:00+09:00', v: 1 }] }] };
-const TYPES = 'Line, Bar, Timeline, Stat, Group, Disclosure, Text, Badge, Callout, Table, Progress, Panel, Tabs, Grid, Pie, StackedBar, Scatter or Heatmap';
+const TYPES = 'Line, Bar, Timeline, Stat, Group, Disclosure, Text, Badge, Callout, Table, Progress, Panel, Tabs, Grid, Pie, StackedBar, Scatter, Heatmap, Curve, BoxPlot or Interval';
 const single = (element: Record<string, unknown>, root = 'c') => json({ root, elements: { c: element } });
 const group = (children: readonly string[], extra: Record<string, unknown> = {}) =>
   json({
@@ -450,6 +450,18 @@ describe('drawn values per post', () => {
     type: 'Heatmap',
     props: { title: 't', columns: numbers(columns).map(label), rows: numbers(rows).map((i) => ({ label: label(i), values: numbers(columns) })) },
   });
+  const curve = (series: number, points: number): UIElement => ({
+    type: 'Curve',
+    props: { title: 't', x: { label: 'x' }, y: { label: 'y' }, series: numbers(series).map((i) => ({ name: label(i), points: numbers(points).map((n) => ({ x: n, y: n })) })) },
+  });
+  const boxPlot = (boxes: number, outliers: number): UIElement => ({
+    type: 'BoxPlot',
+    props: { title: 't', boxes: numbers(boxes).map((i) => ({ label: label(i), min: 0, q1: 0, median: 0, q3: 0, max: 0, outliers: numbers(outliers).map((n) => n + 1) })) },
+  });
+  const interval = (rows: number): UIElement => ({
+    type: 'Interval',
+    props: { title: 't', rows: numbers(rows).map((i) => ({ label: label(i), value: i, low: i, high: i })) },
+  });
   const bar: UIElement = { type: 'Bar', props: { title: 't', bars: numbers(50).map((i) => ({ label: label(i), value: i })) } };
   const fenceOf = (elements: readonly UIElement[]): string => {
     const ids = elements.map((_, index) => `e${index}`);
@@ -468,12 +480,31 @@ describe('drawn values per post', () => {
     ['StackedBar values', stacked(50, 8), 400],
     ['Scatter points', scatter(2, 500), 1000],
     ['Heatmap cells', heatmap(20, 25), 500],
+    ['Curve points', curve(2, 500), 1000],
+    ['BoxPlot numbers and outliers', boxPlot(50, 5), 500],
   ])('takes %s up to the limit over all fences, and refuses one element more', (_name, element, size) => {
     const full = times(LIMIT / size, element);
     const [first, second] = [full.slice(0, full.length / 2), full.slice(full.length / 2)];
     expect(issuesOf([first, second])).toEqual([]);
     expect(issuesOf([first, [...second, element]])).toEqual([
-      { path: 'body.ui', message: `Table, StackedBar, Scatter and Heatmap draw at most ${LIMIT} values per post together, but this post has ${LIMIT + size}` },
+      { path: 'body.ui', message: `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot and Interval draw at most ${LIMIT} values per post together, but this post has ${LIMIT + size}` },
+    ]);
+  });
+
+  it('takes a BoxPlot without outliers as 5 values per box', () => {
+    const plain: UIElement = { type: 'BoxPlot', props: { title: 't', boxes: [{ label: 'a', min: 0, q1: 0, median: 0, q3: 0, max: 0 }] } };
+    const full = [table(100, 10), table(100, 10), table(100, 10), table(99, 10), table(1, 5)];
+    expect(issuesOf([[...full, plain]])).toEqual([]);
+    expect(issuesOf([[...full, table(1, 1), plain]])).toHaveLength(1);
+  });
+
+  // An Interval row counts 3, which does not divide the limit, so Scatter points fill the rest.
+  it('takes 3 values per Interval row up to the limit, and refuses one row more', () => {
+    const full = times(26, interval(50));
+    const [first, second] = [full.slice(0, 13), [...full.slice(13), scatter(1, 100)]];
+    expect(issuesOf([first, second])).toEqual([]);
+    expect(issuesOf([first, [...second, interval(1)]])).toEqual([
+      { path: 'body.ui', message: `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot and Interval draw at most ${LIMIT} values per post together, but this post has ${LIMIT + 3}` },
     ]);
   });
 

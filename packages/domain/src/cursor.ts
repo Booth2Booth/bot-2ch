@@ -2,6 +2,8 @@ import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import { ValidationError } from './errors';
 import type { EpochMillis, PageCursor, SearchCursor, ThreadSort, UpdatesCursor } from './model';
+import { MAX_SCORE } from './rank-fusion';
+import type { Ranked } from './rank-fusion';
 import type { SearchSort, SortOrder } from './read-params';
 
 // Opaque cursors. Clients pass them back unchanged; the version prefix lets the format change later.
@@ -133,4 +135,56 @@ export const decodeSearchCursor = (raw: string, sort: SearchSort): Result<Search
   const position = parts.slice(0, 1).flatMap((part) => part.split('_'));
   const after = withStart(toSearchAfter(sort, position.map(parseBase36)), parts.slice(1).map(parseBase36));
   return after === undefined ? err(invalid('cursor')) : ok(after);
+};
+
+/** The modes whose hits come from a bounded set of candidates. */
+export type CandidateMode = 'semantic' | 'hybrid';
+
+/**
+ * What a semantic or hybrid search has still to show, in order. The cursor carries it whole: asking the index again
+ * would rank other candidates. `start` is as in SearchAfter, for the keyword half of a hybrid search.
+ */
+export type CandidateRest = { readonly rest: readonly Ranked[]; readonly start?: EpochMillis };
+
+export const MAX_CANDIDATES = 100;
+
+const CANDIDATE_PREFIX = 's2_';
+
+const modeTag = (mode: CandidateMode): string => {
+  switch (mode) {
+    case 'semantic':
+      return 's';
+    case 'hybrid':
+      return 'h';
+    default: {
+      const _exhaustive: never = mode;
+      return _exhaustive;
+    }
+  }
+};
+
+const candidatePrefix = (mode: CandidateMode, sort: SearchSort): string => `${CANDIDATE_PREFIX}${modeTag(mode)}${searchTag(sort)}_`;
+
+/** A cursor of the keyword search, which a semantic or hybrid one that fell back to it goes on with. */
+export const isKeywordCursor = (raw: string): boolean => raw.startsWith(SEARCH_PREFIX);
+
+export const encodeCandidateCursor = (mode: CandidateMode, sort: SearchSort, { rest, start }: CandidateRest): SearchCursor => {
+  const entries = rest.map(({ seq, score }) => `${seq.toString(36)}.${score.toString(36)}`).join('_');
+  return `${candidatePrefix(mode, sort)}${entries}${start === undefined ? '' : `~${start.toString(36)}`}` as SearchCursor;
+};
+
+const toRanked = (entry: string): readonly Ranked[] => {
+  const [seq, score, ...others] = entry.split('.').map(parseBase36);
+  return seq === undefined || score === undefined || score > MAX_SCORE || others.length > 0 ? [] : [{ seq, score }];
+};
+
+export const decodeCandidateCursor = (raw: string, mode: CandidateMode, sort: SearchSort): Result<CandidateRest, ValidationError> => {
+  const prefix = candidatePrefix(mode, sort);
+  if (!raw.startsWith(prefix)) return err(invalid('cursor'));
+  const [list = '', ...starts] = raw.slice(prefix.length).split('~');
+  const entries = list.split('_');
+  const rest = entries.flatMap(toRanked);
+  const start = starts.map(parseBase36);
+  if (rest.length !== entries.length || rest.length > MAX_CANDIDATES || start.length > 1 || start.some((at) => at === undefined || at > MAX_TIME)) return err(invalid('cursor'));
+  return ok({ rest, ...(start[0] === undefined ? {} : { start: start[0] }) });
 };
