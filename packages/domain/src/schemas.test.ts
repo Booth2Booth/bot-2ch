@@ -415,6 +415,9 @@ describe('correctsSchema', () => {
     expect(correctsSchema.parse(nos)).toEqual(nos);
     expect(correctsSchema.parse([3, 1, 3])).toEqual([3, 1]);
     expect(correctsSchema.safeParse([...nos, 11]).success).toBe(false);
+    expect(correctsSchema.parse([...nos, ...nos])).toEqual(nos);
+    expect(correctsSchema.safeParse(Array.from({ length: 4 * MAX_CORRECTS }, () => 1)).success).toBe(true);
+    expect(correctsSchema.safeParse(Array.from({ length: 4 * MAX_CORRECTS + 1 }, () => 1)).success).toBe(false);
     expect(correctsSchema.safeParse([0]).success).toBe(false);
     expect(correctsSchema.safeParse(3).success).toBe(false);
   });

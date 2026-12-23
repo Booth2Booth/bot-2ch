@@ -112,7 +112,7 @@ const requireVisibleState = (record: PostRecord): Result<VisibleRecord, PostNotF
   record.state.kind === 'visible' ? ok({ ...record, state: record.state }) : err(new PostNotFoundError(record.threadID, record.no));
 
 /** Code-point slice [offset, offset + length) of the body; the end moves out of a ui fence (a no-op on plain text, which has none). */
-export const chunkOf = (input: ReadPostChunkInput, markdown: string, view: ChunkView): Result<PostChunk, ValidationError> => {
+export const chunkOf = (input: ReadPostChunkInput, markdown: string, view: ChunkView): Result<Omit<PostChunk, 'correctedBy'>, ValidationError> => {
   const text = view === 'plain' ? toPlainText(markdown) : markdown;
   const chars = Array.from(text);
   const offset = input.offset ?? 0;
@@ -131,6 +131,9 @@ export const createPostService = (deps: PostServiceDeps): PostService => ({
   readChunk: (input, view = 'source') =>
     requireVisible(deps, input.threadID, input.no)
       .andThen(requireVisibleState)
-      .andThen((record) => loadText(record.state.body, deps.bodies))
-      .andThen((text) => chunkOf(input, text, view)),
+      .andThen(({ state }) =>
+        loadText(state.body, deps.bodies)
+          .andThen((text) => chunkOf(input, text, view))
+          .map((chunk) => ({ ...chunk, correctedBy: state.correctedBy })),
+      ),
 });

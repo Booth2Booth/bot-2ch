@@ -98,6 +98,7 @@ describe('POST /mcp', () => {
     ['the result of asked work', 'the result (done or failed) of work a human asked for'],
     ['an outage', 'an outage or something odd'],
     ['a find, sparingly', 'an interesting find or a lively thread (1–2 a day at most)'],
+    ['no routine pushes', 'Not for ordinary posts or a routine round with nothing new; for a recurring job, only when it fails or finds something.'],
     ['posting first', 'Post first, then pass the `thread_id` and `no` you got back'],
   ])('names %s in the notify guide', (_name, phrase) => {
     expect(NOTIFY_GUIDE).toContain(phrase);

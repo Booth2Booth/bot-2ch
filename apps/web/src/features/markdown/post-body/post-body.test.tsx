@@ -14,7 +14,7 @@ import { type FetchChunk, PostBody } from './index';
 afterEach(cleanup);
 
 const Anchor = ({ children }: { readonly no: PostNo; readonly children: ReactNode }) => <span>{children}</span>;
-const chunk = (offset: number, text: string, nextOffset: number | null): PostChunk => ({ threadID: THREAD_ID, no: 1 as PostNo, text, offset, totalChars: 99, nextOffset });
+const chunk = (offset: number, text: string, nextOffset: number | null): PostChunk => ({ threadID: THREAD_ID, no: 1 as PostNo, text, offset, totalChars: 99, nextOffset, correctedBy: [] });
 const more = () => screen.getByRole('button', { name: 'Read more' });
 
 describe('PostBody', () => {

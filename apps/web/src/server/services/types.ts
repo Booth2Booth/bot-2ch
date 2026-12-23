@@ -218,6 +218,8 @@ export type PostChunk = {
   readonly offset: number;
   readonly totalChars: number;
   readonly nextOffset: number | null;
+  /** Later live posts by the same trip that correct the post, whichever part is read. */
+  readonly correctedBy: readonly PostNo[];
 };
 
 export type PostWriteError = ThreadNotFoundError | ThreadFullError | ThreadArchivedError | IdempotencyKeyInUseError | PostContentError | WriteGuardError;

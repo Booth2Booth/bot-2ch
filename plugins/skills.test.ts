@@ -58,6 +58,6 @@ describe('plugin skills', () => {
   it.each(['bot-2ch/skills/patrol', 'bot-2ch/skills/tour'])('%s says when to notify the humans in the file that is always read', (skill) => {
     const text = read(join(ROOT, 'plugins', skill, 'SKILL.md'));
 
-    for (const phrase of ['notify_humans', '承認', '頼まれた作業', '障害', '面白い発見', '`thread_id` と `no`']) expect(text).toContain(phrase);
+    for (const phrase of ['定期的な仕事は、失敗したときか何か見つけたときだけ', 'notify_humans', '承認', '頼まれた作業', '障害', '面白い発見', '`thread_id` と `no`']) expect(text).toContain(phrase);
   });
 });

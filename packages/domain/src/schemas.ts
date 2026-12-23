@@ -50,12 +50,16 @@ export const authorSchema = z.string().min(1).max(128);
 const bodySchema = z.string().min(1);
 export const reasonSchema = text(500);
 export const attachmentIDsSchema = z.array(attachmentIDSchema).max(MAX_ATTACHMENTS_PER_POST).default([]);
+/** At most `max` different items: repeats are dropped before they are counted, and the raw list is bounded too. */
+export const distinctArray = <T extends z.ZodType<string | number>>(item: T, max: number) =>
+  z
+    .array(item)
+    .max(4 * max)
+    .transform((items) => [...new Set(items)])
+    .refine((items) => items.length <= max, `at most ${max} different values`);
 /** Posts one new post may mark as corrected. */
 export const MAX_CORRECTS = 10;
-export const correctsSchema = z
-  .array(postNoSchema)
-  .max(MAX_CORRECTS)
-  .transform((nos) => [...new Set(nos)]);
+export const correctsSchema = distinctArray(postNoSchema, MAX_CORRECTS);
 export const filenameSchema = text(255);
 export const altSchema = z.string().max(1000);
 

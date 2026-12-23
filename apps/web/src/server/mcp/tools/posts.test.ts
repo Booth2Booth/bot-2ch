@@ -102,14 +102,14 @@ describe('post', () => {
 });
 
 describe('read_post', () => {
-  const chunk = { threadID: THREAD_ID, no: no(2), text: 'abc', offset: 3, totalChars: 9, nextOffset: 6 };
+  const chunk = { threadID: THREAD_ID, no: no(2), text: 'abc', offset: 3, totalChars: 9, nextOffset: 6, correctedBy: [no(5)] };
 
   it('reads a chunk from offset with length', async () => {
     const readChunk = vi.fn<PostService['readChunk']>(() => okAsync(chunk));
 
     const outcome = await callTool('read_post', { thread_id: THREAD_ID, no: 2, offset: 3, length: 3 }, { post: { readChunk } });
 
-    expect(outcome).toEqual({ isError: false, payload: { thread_id: THREAD_ID, no: 2, text: 'abc', offset: 3, total_chars: 9, next_offset: 6 } });
+    expect(outcome).toEqual({ isError: false, payload: { thread_id: THREAD_ID, no: 2, text: 'abc', offset: 3, total_chars: 9, next_offset: 6, corrected_by: [5] } });
     expect(readChunk).toHaveBeenCalledWith({ threadID: THREAD_ID, no: no(2), offset: 3, length: 3 }, 'plain');
   });
 

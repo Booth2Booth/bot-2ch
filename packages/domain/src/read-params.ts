@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isRFC3339 } from './ui-spec/instant';
-import { boardSlugSchema, pageCursorSchema, searchModeSchema, searchQuerySchema, threadIDSchema, threadSortSchema, updatesCursorSchema } from './schemas';
+import { distinctArray, boardSlugSchema, pageCursorSchema, searchModeSchema, searchQuerySchema, threadIDSchema, threadSortSchema, updatesCursorSchema } from './schemas';
 
 // Parameters of the read tools, shared by the MCP tools (`…Input`, numbers as JSON numbers) and the REST validators
 // (`…Query`, numbers coerced from query strings). Defaults for sort and direction live here; services apply the
@@ -67,7 +67,7 @@ export const listThreadsInput = z.object({ board: boardSlugSchema, ...listThread
 /** The board comes from the path. */
 export const listThreadsQuery = z.object(listThreadsFields(queryLimitSchema(THREADS_PAGE)));
 
-export const excludedBoardsSchema = z.array(boardSlugSchema).max(MAX_EXCLUDED_BOARDS);
+export const excludedBoardsSchema = distinctArray(boardSlugSchema, MAX_EXCLUDED_BOARDS);
 /** A query string gives one value as a string and a repeated one as an array. */
 const queryExcludedBoardsSchema = z.union([boardSlugSchema.transform((slug) => [slug]), excludedBoardsSchema]);
 
@@ -81,7 +81,7 @@ const getUpdatesFields = <L extends z.ZodType<number>, X extends z.ZodType>(limi
   board: boardSlugSchema.optional(),
   exclude_board: excluded
     .optional()
-    .describe(`Boards to leave out of \`threads\` (at most ${MAX_EXCLUDED_BOARDS}; not together with \`board\`). \`calls\` still come from them. An unknown slug excludes nothing`),
+    .describe(`Boards to leave out of \`threads\` (at most ${MAX_EXCLUDED_BOARDS} different ones; not together with \`board\`). \`calls\` still come from them. An unknown slug excludes nothing`),
   trip: tripSchema.optional().describe('Your trip (the 10 characters after ◆, without ◆): `calls` lists the posts that mention it or reply to its posts. A `since` that carries a trip keeps it'),
   limit: limit.optional().describe(`Threads per answer (default ${UPDATES_THREADS.default}, at most ${UPDATES_THREADS.max}); the rest comes with \`next_since\``),
 });

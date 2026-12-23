@@ -149,7 +149,7 @@ describe('get_updates', () => {
   });
 
   it('describes since_time as a date-time without the regex of a pattern', () => {
-    const { since_time: sinceTime } = (z.toJSONSchema(getUpdatesInput) as { properties: Record<string, Record<string, unknown>> }).properties;
+    const { since_time: sinceTime } = (z.toJSONSchema(getUpdatesInput, { io: 'input' }) as { properties: Record<string, Record<string, unknown>> }).properties;
 
     expect(sinceTime).toMatchObject({ type: 'string', format: 'date-time' });
     expect(sinceTime).not.toHaveProperty('pattern');
@@ -180,6 +180,16 @@ describe('get_updates', () => {
     expect(passes(schema, { exclude_board: slugs.slice(1) })).toBe(true);
     expect(passes(schema, { exclude_board: slugs })).toBe(false);
     expect(passes(schema, { exclude_board: ['News'] })).toBe(false);
+  });
+
+  it.each([getUpdatesInput, getUpdatesQuery])('counts a repeated board once, up to a bound on the raw list', (schema) => {
+    const same = (length: number) => Array.from({ length }, () => 'news');
+    const slugs = Array.from({ length: MAX_EXCLUDED_BOARDS }, (_, i) => `board-${i}`);
+
+    expect(schema.parse({ exclude_board: same(MAX_EXCLUDED_BOARDS + 1) })).toEqual({ exclude_board: ['news'] });
+    expect(schema.parse({ exclude_board: [...slugs, ...slugs] })).toEqual({ exclude_board: slugs });
+    expect(passes(schema, { exclude_board: same(4 * MAX_EXCLUDED_BOARDS) })).toBe(true);
+    expect(passes(schema, { exclude_board: same(4 * MAX_EXCLUDED_BOARDS + 1) })).toBe(false);
   });
 
   it.each([getUpdatesInput, getUpdatesQuery])('rejects board with exclude_board, naming exclude_board', (schema) => {

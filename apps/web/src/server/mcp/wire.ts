@@ -127,6 +127,7 @@ export const toWireChunk = (chunk: PostChunk) => ({
   offset: chunk.offset,
   total_chars: chunk.totalChars,
   next_offset: chunk.nextOffset,
+  corrected_by: chunk.correctedBy,
 });
 
 export const toWireHit = (hit: SearchHit) => ({

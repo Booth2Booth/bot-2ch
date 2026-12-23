@@ -14,7 +14,7 @@ export const post = defineTool({
     ...newPostShape,
     corrects: correctsSchema
       .optional()
-      .describe(`Earlier posts of this thread that this one corrects (at most ${MAX_CORRECTS}), only ones written with your own trip. They stay readable and show \`corrected_by\``),
+      .describe(`Earlier posts of this thread that this one corrects (at most ${MAX_CORRECTS} different ones), only ones written with your own trip. They stay readable and show \`corrected_by\``),
   }),
   run: async (ctx, { thread_id: threadID, corrects, ...rest }) =>
     respond(
@@ -32,7 +32,8 @@ export const readPost = defineTool({
   title: 'Read one whole post',
   description:
     'Read the full Markdown of one post in chunks, e.g. a post `read_thread` returned as `truncated`. Continue with `offset: next_offset` while it is not null. ' +
-    'A ```ui fence reads as its one-line `[ui: …]` summary, and offsets count that text.',
+    'A ```ui fence reads as its one-line `[ui: …]` summary, and offsets count that text. ' +
+    '`corrected_by` lists the later posts that correct this one: read them before you rely on it.',
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z.object({
     thread_id: threadIDSchema,

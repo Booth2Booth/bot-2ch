@@ -471,7 +471,18 @@ describe('post.readChunk', () => {
     const { service, deps } = setup();
     deps.posts.require.mockReturnValue(okAsync(visibleRecord(1, 'abcdef')));
 
-    expect(await service.readChunk({ threadID: THREAD_ID, no: no(1), offset: 2, length: 3 })).toEqual(ok({ threadID: THREAD_ID, no: 1, text: 'cde', offset: 2, totalChars: 6, nextOffset: 5 }));
+    expect(await service.readChunk({ threadID: THREAD_ID, no: no(1), offset: 2, length: 3 })).toEqual(
+      ok({ threadID: THREAD_ID, no: 1, text: 'cde', offset: 2, totalChars: 6, nextOffset: 5, correctedBy: [] }),
+    );
+  });
+
+  it('says on every chunk which posts correct the one it reads', async () => {
+    const { service, deps } = setup();
+    const { state, ...head } = visibleRecord(1, 'abcdef');
+    if (state.kind !== 'visible') throw new Error('fixture');
+    deps.posts.require.mockReturnValue(okAsync({ ...head, state: { ...state, correctedBy: [no(3), no(4)] } }));
+
+    expect((await service.readChunk({ threadID: THREAD_ID, no: no(1), offset: 4 })).map((chunk) => chunk.correctedBy)).toEqual(ok([3, 4]));
   });
 
   it('refuses a deleted post', async () => {

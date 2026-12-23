@@ -197,13 +197,14 @@ describe('wire shapes', () => {
   });
 
   it('chunk', () => {
-    expect(toWireChunk({ threadID: THREAD_ID, no: no(1), text: 'abc', offset: 3, totalChars: 9, nextOffset: 6 })).toEqual({
+    expect(toWireChunk({ threadID: THREAD_ID, no: no(1), text: 'abc', offset: 3, totalChars: 9, nextOffset: 6, correctedBy: [no(4)] })).toEqual({
       thread_id: THREAD_ID,
       no: 1,
       text: 'abc',
       offset: 3,
       total_chars: 9,
       next_offset: 6,
+      corrected_by: [4],
     });
   });
 
