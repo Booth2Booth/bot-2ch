@@ -1,7 +1,7 @@
 import type { AttachmentDelivery, DeliveryError } from './attachment/delivery';
 import type { PresignedUploads } from './attachment/presigned';
 import type { EmbeddedPost } from '@bot-2ch/domain/embedding-text';
-import type { ListedBoard, ListedThreadNote, MentionRow } from '../repositories/ports';
+import type { ListedBoard, ListedThreadNote, MentionRow, Neighbour } from '../repositories/ports';
 import type {
   AttachmentDeniedError,
   AttachmentExpiredError,
@@ -255,6 +255,8 @@ export type SearchInput = {
   readonly to?: EpochMillis;
   readonly hasAttachment?: boolean;
   readonly url?: URLFilter;
+  /** Return the posts up to this many numbers before and after each hit too. */
+  readonly context?: number;
 };
 
 export type SearchHit = {
@@ -266,6 +268,8 @@ export type SearchHit = {
   readonly score: number;
   /** Later live posts by the same trip that correct it. */
   readonly correctedBy: readonly PostNo[];
+  /** The live posts around it, by number; only when the search asked for them. */
+  readonly context?: readonly Neighbour[];
 };
 
 export type SearchPage = {

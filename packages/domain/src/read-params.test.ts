@@ -9,6 +9,7 @@ import {
   listBoardsQuery,
   listSortSchema,
   MAX_EXCLUDED_BOARDS,
+  MAX_SEARCH_CONTEXT,
   listThreadsInput,
   listThreadsQuery,
   POSTS_PAGE,
@@ -329,6 +330,30 @@ describe('search', () => {
     expect(to).toMatchObject({ type: 'string', format: 'date-time' });
     expect(to?.['description']).toContain('not included');
     expect(cursor?.['description']).toContain('every filter');
+  });
+
+  it.each([1, 2, 3])('takes %i posts of context, as text in a query string', (context) => {
+    expect(searchInput.parse({ query: 'cat', context })).toEqual({ query: 'cat', sort: 'relevance', context });
+    expect(searchQuery.parse({ q: 'cat', context: String(context) })).toEqual({ q: 'cat', sort: 'relevance', context });
+  });
+
+  it.each([0, 4, -1, 1.5])('refuses %d posts of context', (context) => {
+    expect(issuesOf(searchInput, { query: 'cat', context })).toMatchObject([{ path: ['context'] }]);
+    expect(issuesOf(searchQuery, { q: 'cat', context: String(context) })).toMatchObject([{ path: ['context'] }]);
+  });
+
+  it('takes a number from a tool call and no other text from a query string', () => {
+    expect(passes(searchInput, { query: 'cat', context: '2' })).toBe(false);
+    expect(passes(searchQuery, { q: 'cat', context: '' })).toBe(false);
+    expect(passes(searchQuery, { q: 'cat', context: 'x' })).toBe(false);
+  });
+
+  it('says how far the context reaches', () => {
+    const { context } = (z.toJSONSchema(searchInput, { io: 'input' }) as { properties: Record<string, Record<string, unknown>> }).properties;
+    expect(MAX_SEARCH_CONTEXT).toBe(3);
+    expect(context).toMatchObject({ type: 'integer', minimum: 1, maximum: 3 });
+    expect(context?.['description']).toContain('at most 3 on each side');
+    expect(context?.['description']).toContain('Deleted ones are left out');
   });
 
   it('accepts a 200-character query', () => expect(passes(searchInput, { query: 'q'.repeat(200) })).toBe(true));

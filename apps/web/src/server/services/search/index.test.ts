@@ -1,4 +1,4 @@
-import { BoardNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
+import { BoardNotFoundError, StorageUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
 import type { BoardSlug } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,9 +6,9 @@ import type { SearchRepository } from '../../repositories/ports';
 import { fakeBoards, NOW, SLUG } from '../write.fixture';
 import { MAX_QUERY_CHARS } from '@bot-2ch/domain/schemas';
 import { encodeSearchCursor } from '@bot-2ch/domain/cursor';
-import type { SearchCursor, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { PostNo, SearchCursor, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { RELEVANCE_WINDOW, SEARCH_PAGE } from '@bot-2ch/domain/read-params';
-import type { FoundRows, SearchRow } from '../../repositories/ports';
+import type { FoundRows, Neighbour, SearchRow } from '../../repositories/ports';
 import { createSearchService } from './index';
 import { checkQuery, SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_WINDOW_MS, textMatchOf, toLikePattern, toPhrase, URL_CHECK_LIMIT, URL_CHECK_POSTS } from './keyword';
 
@@ -24,6 +24,7 @@ const setup = () => {
     fullTextStart: vi.fn<SearchRepository['fullTextStart']>(() => okAsync(null)),
     substringStart: vi.fn<SearchRepository['substringStart']>(() => okAsync(null)),
     candidates: vi.fn<SearchRepository['candidates']>(() => okAsync([])),
+    neighbours: vi.fn<SearchRepository['neighbours']>(() => okAsync([])),
   };
   return { search, service: createSearchService({ boards, search, index: undefined, now: () => NOW }) };
 };
@@ -128,6 +129,57 @@ describe('search.search', () => {
     search.fullText.mockReturnValue(okAsync(found(rows)));
 
     expect((await service.search({ query: 'abc', sort: 'new', limit })).map((page) => page.nextCursor)).toEqual(ok(null));
+  });
+
+  describe('context', () => {
+    const near = (no: number): Neighbour => ({ no: no as PostNo, author: { name: 'a', trip: null }, excerpt: `n${no}`, createdAt: no });
+    const rows = [row(4, 20), row(1, 9), row(2, 5)];
+
+    it.each([
+      ['abc', 'fullText'],
+      ['猫', 'substring'],
+    ] as const)('gives each hit of %s the posts read for its place, and leaves the page as it was', async (query, method) => {
+      const { service, search } = setup();
+      search[method].mockReturnValue(okAsync(found(rows)));
+      search.neighbours.mockReturnValue(
+        okAsync([
+          { hit: 1, post: near(7) },
+          { hit: 1, post: near(9) },
+        ]),
+      );
+      const input = { query, sort: 'new', limit: 2 } as const;
+
+      const plain = (await service.search(input))._unsafeUnwrap();
+      expect(search.neighbours).not.toHaveBeenCalled();
+      expect(plain.hits[0]).not.toHaveProperty('context');
+
+      expect(await service.search({ ...input, context: 3 })).toEqual(
+        ok({
+          ...plain,
+          hits: [
+            { ...hitOf(row(4, 20)), context: [] },
+            { ...hitOf(row(1, 9)), context: [near(7), near(9)] },
+          ],
+        }),
+      );
+      expect(search.neighbours).toHaveBeenCalledExactlyOnceWith([hitOf(row(4, 20)), hitOf(row(1, 9))], 3);
+    });
+
+    it('reads nothing for a page without hits', async () => {
+      const { service, search } = setup();
+
+      expect(await service.search({ query: 'abc', ...relevance, context: 1 })).toEqual(ok({ hits: [], nextCursor: null }));
+      expect(search.neighbours).not.toHaveBeenCalled();
+    });
+
+    it('fails when the posts around the hits cannot be read', async () => {
+      const { service, search } = setup();
+      const down = new StorageUnavailableError();
+      search.fullText.mockReturnValue(okAsync(found(rows)));
+      search.neighbours.mockReturnValue(errAsync(down));
+
+      expect(await service.search({ query: 'abc', ...relevance, context: 1 })).toEqual(err(down));
+    });
   });
 
   it('refuses an unknown board, a bad query and a cursor of another sort before searching', async () => {
