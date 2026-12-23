@@ -26,6 +26,7 @@ type Limit = (options: RateLimitOptions) => Promise<RateLimitOutcome>;
 /** Services that would answer every read, so a 404 proves the route was never reached. */
 const readable = () => ({
   resolve: vi.fn<ShareService['resolve']>(() => okAsync(THREAD_ID)),
+  list: vi.fn<ShareService['list']>(() => okAsync({ shares: [], truncated: false })),
   requireAttachment: vi.fn<ShareService['requireAttachment']>(() => okAsync(undefined)),
   read: vi.fn<ThreadService['read']>(() => okAsync(head)),
   getThread: vi.fn<ThreadService['get']>(() => okAsync(thread)),
@@ -39,7 +40,7 @@ type Fakes = ReturnType<typeof readable>;
 
 const servicesOf = (fakes: Fakes, overrides: ServiceOverrides = {}) =>
   fakeServices({
-    share: { resolve: fakes.resolve, requireAttachment: fakes.requireAttachment },
+    share: { resolve: fakes.resolve, list: fakes.list, requireAttachment: fakes.requireAttachment },
     thread: { read: fakes.read, get: fakes.getThread },
     post: { get: fakes.getPost, readChunk: fakes.readChunk },
     attachment: { open: fakes.open },
@@ -71,6 +72,8 @@ describe('createShareApp: only the share routes exist', () => {
     `/api/threads/${THREAD_ID}/posts`,
     `/api/threads/${THREAD_ID}`,
     '/api/viewer',
+    '/api/shares',
+    '/shared',
     '/mcp',
     `/ws/threads/${THREAD_ID}`,
     `/files/${IMAGE_ID}`,
