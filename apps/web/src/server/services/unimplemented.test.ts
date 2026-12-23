@@ -51,6 +51,7 @@ const storageCalls: readonly Call[] = [
   ['share.publish', () => unimplementedServices.share.publish(threadID, principal)],
   ['share.revoke', () => unimplementedServices.share.revoke(threadID)],
   ['share.resolve', () => unimplementedServices.share.resolve('A'.repeat(43))],
+  ['share.list', () => unimplementedServices.share.list()],
   ['threadNote.set', () => unimplementedServices.threadNote.set(principal, { author: 'a#b', threadID, reason: 'r', revisit: [] })],
   ['threadNote.list', () => unimplementedServices.threadNote.list(principal, 'a#b')],
   ['threadNote.remove', () => unimplementedServices.threadNote.remove(principal, { author: 'a#b', threadID })],

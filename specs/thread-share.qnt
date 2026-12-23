@@ -13,6 +13,7 @@
  *   publishRead/Write      <-> share.publish: find the live share, else insert (ON CONFLICT DO NOTHING + reread)
  *   revoke                 <-> share.revoke: set revoked_at on the live share (a second revoke is a no-op)
  *   resolve(token)         <-> share.resolve: the joined read every share-host request starts from
+ *   listed                 <-> share.list: the tokens of GET /api/shares (its 200-row cut is not modelled)
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
  *   mise exec -- quint typecheck specs/thread-share.qnt
@@ -20,6 +21,7 @@
  *   mise exec -- quint run specs/thread-share.qnt --main=bugNoUniqueIndex --invariant=atMostOneLive --max-samples 100000 --max-steps 20 # violated (bug instance)
  *   mise exec -- quint run specs/thread-share.qnt --main=bugReusedToken --invariant=revokedNeverResolves --max-samples 100000 --max-steps 20 # violated (bug instance)
  *   mise exec -- quint run specs/thread-share.qnt --main=bugIgnoresDeletion --invariant=resolvesOnlyLive --max-samples 100000 --max-steps 20 # violated (bug instance)
+ *   mise exec -- quint run specs/thread-share.qnt --main=bugListIgnoresDeletion --invariant=listedIffResolves --max-samples 100000 --max-steps 20 # violated (bug instance)
  *   mise exec -- quint run specs/thread-share.qnt --main=correct --invariant=neverResolves --max-samples 10000 --max-steps 10         # violated by design (witness)
  *   mise exec -- quint run specs/thread-share.qnt --main=correct --invariant=neverReshared --max-samples 100000 --max-steps 20        # violated by design (witness)
  */
@@ -30,6 +32,8 @@ module threadShare {
   const FRESH_TOKEN: bool
   /** false models a resolve that reads the share row alone, ignoring a deleted thread or board. */
   const CHECK_LIVE: bool
+  /** false models a list with its own condition, which forgets a deleted thread or board. */
+  const LIST_CHECKS_LIVE: bool
 
   pure val THREADS = Set(1, 2)
 
@@ -53,6 +57,9 @@ module threadShare {
     val hits = shares.filter(sh => sh.token == token and not(sh.revoked) and (not(CHECK_LIVE) or (threadLive.get(sh.thread) and boardLive)))
     if (hits.size() == 0) Missing else Found(hits.fold(0, (acc, sh) => sh.thread))
   }
+
+  /** The published threads page: the tokens of the unrevoked shares whose thread and board are live. */
+  def listed: Set[int] = shares.filter(sh => not(sh.revoked) and (not(LIST_CHECKS_LIVE) or (threadLive.get(sh.thread) and boardLive))).map(sh => sh.token)
 
   def tokenFor(t: int): int = if (FRESH_TOKEN) nextToken else t
 
@@ -143,7 +150,10 @@ module threadShare {
     | Missing => true
   })
 
-  val safety = atMostOneLive and revokedNeverResolves and resolvesOnlyLive
+  /** The list holds exactly the URLs that open: none that is a 404, and none left out. */
+  val listedIffResolves = shares.forall(sh => sh.token.in(listed) iff resolve(sh.token) != Missing)
+
+  val safety = atMostOneLive and revokedNeverResolves and resolvesOnlyLive and listedIffResolves
 
   /** Witness: some token resolves. */
   val neverResolves = shares.forall(sh => resolve(sh.token) == Missing)
@@ -153,17 +163,21 @@ module threadShare {
 }
 
 module correct {
-  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = true, CHECK_LIVE = true).*
+  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = true, CHECK_LIVE = true, LIST_CHECKS_LIVE = true).*
 }
 
 module bugNoUniqueIndex {
-  import threadShare(UNIQUE_LIVE = false, FRESH_TOKEN = true, CHECK_LIVE = true).*
+  import threadShare(UNIQUE_LIVE = false, FRESH_TOKEN = true, CHECK_LIVE = true, LIST_CHECKS_LIVE = true).*
 }
 
 module bugReusedToken {
-  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = false, CHECK_LIVE = true).*
+  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = false, CHECK_LIVE = true, LIST_CHECKS_LIVE = true).*
 }
 
 module bugIgnoresDeletion {
-  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = true, CHECK_LIVE = false).*
+  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = true, CHECK_LIVE = false, LIST_CHECKS_LIVE = true).*
+}
+
+module bugListIgnoresDeletion {
+  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = true, CHECK_LIVE = true, LIST_CHECKS_LIVE = false).*
 }
