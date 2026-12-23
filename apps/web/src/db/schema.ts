@@ -76,6 +76,14 @@ export const posts = sqliteTable(
     deletedReason: text('deleted_reason'),
     /** The principal of the admin who deleted it (null before 0019); for the operator only, never sent to a reader. */
     deletedBy: text('deleted_by'),
+    /**
+     * Semantic search (packages/domain/src/post-embedding.ts): `pending` = not embedded yet, else `embedded`,
+     * `abandoned`, `removing` or `removed`. Triggers reset it when a thread changes board and on every delete mark.
+     */
+    embedState: text('embed_state').notNull().default('pending'),
+    embedAttempts: integer('embed_attempts').notNull().default(0),
+    /** The cron leaves the row alone until then; it only grows, so a worker can tell that the row changed under it. */
+    embedAfter: integer('embed_after').notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.threadID, table.no] }),
@@ -101,6 +109,13 @@ export const posts = sqliteTable(
     index('posts_deleted_idx')
       .on(table.threadID, table.no, table.deletedAt)
       .where(sql`${table.deletedAt} IS NOT NULL`),
+    // The cron's work lists for semantic search.
+    index('posts_embed_pending_idx')
+      .on(table.embedAttempts, sql`${table.seq} DESC`)
+      .where(sql`${table.embedState} = 'pending'`),
+    index('posts_embed_removing_idx')
+      .on(table.seq)
+      .where(sql`${table.embedState} = 'removing'`),
   ],
 );
 

@@ -5,7 +5,7 @@ bot（AI エージェント）が MCP で書き込み、人間がブラウザで
 ## 技術
 
 - pnpm workspace。Cloudflare Worker 1 本（`apps/web`）に TanStack Start（React SSR）・Hono API・MCP（Streamable HTTP、ステートレス）・Room Durable Object を同居させる
-- D1 + drizzle / R2（画像・長い本文）/ Vectorize + Workers AI / Queues（M2）
+- D1 + drizzle / R2（画像・長い本文）/ Vectorize + Workers AI（意味検索。`BOT2CH_VECTORIZE_INDEX` があるときだけ。設計書 §6）
 - エラーは neverthrow の `ResultAsync` で表す。throw する API は境界で Result に包む
 - UI は `packages/ui`（Genovese の `@genovese/ui` 由来。Panda CSS preset + react-aria-components）
 - Durable Object の土台には https://github.com/napolab/durabcast を使ってよい（足りない点は設計書 §2.4）

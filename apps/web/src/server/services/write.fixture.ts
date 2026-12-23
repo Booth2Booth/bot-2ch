@@ -129,6 +129,7 @@ export const fakeAttachments = () => ({
 export const fakeBodies = () => ({
   put: vi.fn<BodyStore['put']>(() => okAsync(undefined)),
   get: vi.fn<BodyStore['get']>(() => okAsync('from r2')),
+  find: vi.fn<BodyStore['find']>(() => okAsync('from r2')),
   delete: vi.fn<BodyStore['delete']>(() => okAsync(undefined)),
   list: vi.fn<BodyStore['list']>(() => okAsync({ objects: [], more: false })),
   referenced: vi.fn<BodyStore['referenced']>(() => okAsync(new Set<string>())),
@@ -173,6 +174,7 @@ export const fakeWriteDeps = () => {
     defer: (promise: Promise<unknown>) => {
       deferred = [...deferred, promise];
     },
+    embedLater: vi.fn<WriteDeps['embedLater']>(),
   } satisfies WriteDeps;
   return { deps, deferred: () => deferred };
 };

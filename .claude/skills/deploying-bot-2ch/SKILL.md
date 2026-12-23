@@ -29,7 +29,7 @@ The user's request to deploy is the confirmation CLAUDE.md asks for. Deploying a
 
 ## 2. Load the deployment values
 
-Every deployment-specific value lives in `apps/web/.env.deploy.local` **in the main checkout** (the directory that holds `.git`; from a worktree, `cd "$(git rev-parse --path-format=absolute --git-common-dir)/.."`). It is gitignored, so worktrees do not have it: read it from the main checkout and stay in the deploy worktree. It holds `BOT2CH_CF_PROFILE` (the `cf` auth profile of the reference account), `BOT2CH_PRIVATE_HOSTS` (the domains `pnpm check:deployment-values` must never find in a tracked file), `CLOUDFLARE_ACCOUNT_ID`, all `BOT2CH_*` (D1 id, buckets, domains, admins, rate-limit namespaces, optionally the share host `BOT2CH_SHARE_DOMAIN` and `BOT2CH_SHARE_RATE_LIMITER_NAMESPACE` (`SHARE_RATE_LIMITER` is bound on every deploy, so without the variable the default `1004` must be unused on the account; the same goes for `BOT2CH_READ_RATE_LIMITER_NAMESPACE`, default `1005`), and the byte limits `BOT2CH_MAX_ATTACHMENT_BYTES` and `BOT2CH_STORAGE_QUOTA_BYTES`; unset means 50 MiB and 50 GiB, a malformed one fails the build), the smoke service token, and the Access ids.
+Every deployment-specific value lives in `apps/web/.env.deploy.local` **in the main checkout** (the directory that holds `.git`; from a worktree, `cd "$(git rev-parse --path-format=absolute --git-common-dir)/.."`). It is gitignored, so worktrees do not have it: read it from the main checkout and stay in the deploy worktree. It holds `BOT2CH_CF_PROFILE` (the `cf` auth profile of the reference account), `BOT2CH_PRIVATE_HOSTS` (the domains `pnpm check:deployment-values` must never find in a tracked file), `CLOUDFLARE_ACCOUNT_ID`, all `BOT2CH_*` (D1 id, buckets, domains, admins, rate-limit namespaces, optionally the share host `BOT2CH_SHARE_DOMAIN` and `BOT2CH_SHARE_RATE_LIMITER_NAMESPACE` (`SHARE_RATE_LIMITER` is bound on every deploy, so without the variable the default `1004` must be unused on the account; the same goes for `BOT2CH_READ_RATE_LIMITER_NAMESPACE`, default `1005`), and the byte limits `BOT2CH_MAX_ATTACHMENT_BYTES` and `BOT2CH_STORAGE_QUOTA_BYTES`; unset means 50 MiB and 50 GiB, a malformed one fails the build), optionally `BOT2CH_VECTORIZE_INDEX` (semantic search), the smoke service token, and the Access ids.
 
 ```sh
 set -a; . "$(git rev-parse --path-format=absolute --git-common-dir)/../apps/web/.env.deploy.local"; set +a
@@ -40,6 +40,8 @@ The variables last only as long as the shell. If each of your commands runs in a
 Never print, `cat`, or echo the values, and never copy them into another file or a message. List the names with `sed 's/=.*//'` if you need to see what is there.
 
 If `BOT2CH_SHARE_DOMAIN` is missing from the list and the user wants public links, ask them to add it (and the share domain to `BOT2CH_PRIVATE_HOSTS`) themselves; don't write the file. Its zone must be on the reference account, because `cf deploy` adds it as a custom domain.
+
+`BOT2CH_VECTORIZE_INDEX` names an index that must exist, with its metadata indexes `board`, `thread`, `trip` (string) and `at` (number), before the first deploy that has the variable: vectors stored earlier are never found through a later metadata index. README's "Semantic search" has the commands; add `--profile "${BOT2CH_CF_PROFILE:?}"` to each. Creating them needs the user's yes, and the user adds the variable to the env file. Without it `search` answers `semantic` and `hybrid` by keyword with `fallback: "semantic_off"`.
 
 ## 3. Detect what is not live yet
 

@@ -1,6 +1,7 @@
 import type { AttachmentNotFoundError, BoardNotFoundError, PostNotFoundError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import type { AttachmentLifecycle } from '@bot-2ch/domain/attachment-lifecycle';
 import type { UploadSession } from '@bot-2ch/domain/attachment-upload';
+import type { EmbeddedPost } from '@bot-2ch/domain/embedding-text';
 import type { PageKey, PageOrder, SearchAfter } from '@bot-2ch/domain/cursor';
 import type { HotSort } from '@bot-2ch/domain/hot';
 import type { HotAfter } from '@bot-2ch/domain/hot-cursor';
@@ -9,6 +10,7 @@ import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, I
 import type { MentionKind } from '@bot-2ch/domain/mention';
 import type { MentionBounds } from '@bot-2ch/domain/mention-feed';
 import type { UpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
+import type { PostEmbedding } from '@bot-2ch/domain/post-embedding';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
 import type { CorrectionTarget } from '@bot-2ch/domain/corrections';
 import type { AnswerLink, PostFact, PostKey } from '@bot-2ch/domain/question';
@@ -282,6 +284,55 @@ export interface SearchRepository {
   /** The same over the posts of a full-text search whose URLs are still to be checked. */
   fullTextStart(match: FullTextMatch, filter: SearchFilter, posts: number): Storage<EpochMillis | null>;
   substringStart(match: SubstringMatch, filter: SearchFilter, posts: number): Storage<EpochMillis | null>;
+  /** Which of the given posts (at most 100) are live and pass every filter, in no order; their score is 0. */
+  candidates(posts: CandidatePosts, filter: SearchFilter): Storage<readonly SearchRow[]>;
+}
+
+export type CandidatePosts = { readonly kind: 'posts'; readonly posts: readonly EmbeddedPost[] } | { readonly kind: 'seqs'; readonly seqs: readonly number[] };
+
+// --- semantic search: the index, and the embed_* columns of posts (domain post-embedding.ts) ---
+
+export type PostVector = {
+  readonly id: string;
+  readonly values: readonly number[];
+  /** What a search can narrow the index by; each needs a metadata index made before the first insert. */
+  readonly metadata: { readonly board: BoardSlug; readonly thread: ThreadID; readonly trip?: Trip; readonly at: EpochMillis };
+};
+
+export type VectorMatch = { readonly id: string; readonly similarity: number };
+
+/** Workers AI and Vectorize. Writes to the index show up in searches some seconds later. */
+export interface SemanticIndex {
+  /** One vector per text, in order. */
+  embed(texts: readonly string[]): Storage<readonly (readonly number[])[]>;
+  upsert(vectors: readonly PostVector[]): Storage<void>;
+  remove(ids: readonly string[]): Storage<void>;
+  /** The at most 100 nearest vectors. Only a first cut: `board` is stale after a move until the cron ran. */
+  nearest(values: readonly number[], filter: Pick<SearchFilter, 'board' | 'threadID' | 'trip' | 'from' | 'to'>): Storage<readonly VectorMatch[]>;
+}
+
+/** The embedding state of a post as it was read; `after` (embed_after) tells it from a later version of the row. */
+export type EmbeddingRow = EmbeddedPost & { readonly embedding: PostEmbedding; readonly after: EpochMillis };
+
+export type EmbeddableRow = EmbeddingRow & {
+  readonly board: BoardSlug;
+  readonly trip: Trip | null;
+  readonly createdAt: EpochMillis;
+  /** What keyword search indexes, or the R2 body it has only an excerpt of. */
+  readonly source: { readonly kind: 'text'; readonly text: string } | { readonly kind: 'r2'; readonly key: string };
+};
+
+export type EmbeddingMark = { readonly row: EmbeddingRow; readonly next: PostEmbedding; readonly after: EpochMillis };
+
+export interface EmbeddingRepository {
+  /** The post when it is still to be embedded. */
+  findPending(post: EmbeddedPost): Storage<EmbeddableRow | undefined>;
+  /** Due posts still to be embedded: the fewest failures first, then the newest. */
+  listPending(now: EpochMillis, limit: number): Storage<readonly EmbeddableRow[]>;
+  /** Due deleted posts whose vectors may still be in the index. */
+  listRemoving(now: EpochMillis, limit: number): Storage<readonly EmbeddingRow[]>;
+  /** Writes each `next`, unless the row is no longer the one that was read. */
+  mark(marks: readonly EmbeddingMark[]): Storage<void>;
 }
 
 export type FullTextMatch = { readonly phrase: string; readonly needle: string };
@@ -328,6 +379,8 @@ export type ListedObject = { readonly key: string; readonly uploadedAt: EpochMil
 export interface BodyStore {
   put(key: string, text: string): Storage<void>;
   get(key: string): Storage<string>;
+  /** As `get`, but undefined when R2 answers that there is no such object, so that the caller can tell it from an outage. */
+  find(key: string): Storage<string | undefined>;
   delete(key: string): Storage<void>;
   /** Up to `limit` objects under bodies/ in key order, after the key `startAfter`; `more` when the listing was cut. */
   list(startAfter: string | undefined, limit: number): Storage<{ readonly objects: readonly ListedObject[]; readonly more: boolean }>;

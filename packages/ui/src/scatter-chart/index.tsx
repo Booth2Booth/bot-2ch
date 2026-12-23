@@ -1,44 +1,24 @@
 import { ChartFrame, chartSeriesColor } from '../chart-frame';
 import * as styles from '../_chart-svg/styles.css';
-import { drawnAxisTitle, scatterLegend, scatterModel, scatterTable, type ScatterAxis, type ScatterSeries } from './scale';
+import type { AxisLabel } from '../_chart-svg/axis-title';
+import { PlotAxes } from '../_chart-svg/plot-axes';
+import { scatterLegend, scatterModel, scatterTable, type ScatterSeries } from './scale';
 
 export type ScatterChartProps = {
   readonly title: string;
-  readonly x: ScatterAxis;
-  readonly y: ScatterAxis;
+  readonly x: AxisLabel;
+  readonly y: AxisLabel;
   readonly series: readonly ScatterSeries[];
 };
 
 export const ScatterChart = ({ title, x, y, series }: ScatterChartProps): React.JSX.Element => {
-  const { layout, xTicks, yTicks, xBase, yBase, series: drawn } = scatterModel({ series });
-  const { width, height, left, right, top, bottom } = layout;
-  const baseline = height - bottom;
+  const { layout, xAxis, yAxis, series: drawn } = scatterModel({ series });
+  const { width, height } = layout;
   return (
     <ChartFrame title={title} legend={scatterLegend(series)} table={scatterTable({ series, x, y })}>
       {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an inline <svg> has no native img role */}
-      <svg role="img" aria-label={title} viewBox={`0 0 ${width} ${height}`} className={styles.svg}>
-        <text x={0} y={12} className={styles.tickText}>
-          {`↑ ${drawnAxisTitle(y, yBase)}`}
-        </text>
-        <text x={width} y={height - 6} textAnchor="end" className={styles.tickText}>
-          {`${drawnAxisTitle(x, xBase)} →`}
-        </text>
-        {yTicks.map(({ at, label }) => (
-          <g key={at}>
-            <line x1={left} x2={width - right} y1={at} y2={at} className={styles.gridLine} />
-            <text x={left - 6} y={at} textAnchor="end" dominantBaseline="middle" className={styles.tickText}>
-              {label}
-            </text>
-          </g>
-        ))}
-        {xTicks.map(({ at, label }) => (
-          <g key={at}>
-            <line x1={at} x2={at} y1={top} y2={baseline} className={styles.gridLine} />
-            <text x={at} y={baseline + 19} textAnchor="middle" className={styles.tickText}>
-              {label}
-            </text>
-          </g>
-        ))}
+      <svg role="img" aria-label={title} viewBox={`0 0 ${width} ${height}`} className={styles.numericAxisSvg}>
+        <PlotAxes layout={layout} x={x} y={y} xAxis={xAxis} yAxis={yAxis} />
         {drawn.map(({ marker, dots }, seriesIndex) => (
           <g
             // oxlint-disable-next-line react/no-array-index-key -- series have no id; the order is the identity

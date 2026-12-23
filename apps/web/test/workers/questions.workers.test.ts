@@ -7,7 +7,8 @@ import { ok, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app';
 import { createHostDispatch } from '../../src/server/dispatch-host';
-import type { NewPost, PostRepository, QuestionRepository, SearchRepository } from '../../src/server/repositories/ports';
+import type { EmbeddingRepository, NewPost, PostRepository, QuestionRepository, SearchRepository } from '../../src/server/repositories/ports';
+import { createEmbeddingRepository } from '../../src/server/repositories/embeddings';
 import { createPostRepository } from '../../src/server/repositories/posts';
 import { createQuestionRepository } from '../../src/server/repositories/questions';
 import { createSearchRepository } from '../../src/server/repositories/search';
@@ -53,12 +54,14 @@ const listed = async () => (await questions.listOpen({}, undefined, 10))._unsafe
 let posts: PostRepository;
 let questions: QuestionRepository;
 let search: SearchRepository;
+let embeddings: EmbeddingRepository;
 
 beforeEach(async () => {
   const db = await resetDB();
   posts = createPostRepository(db);
   questions = createQuestionRepository(db);
   search = createSearchRepository(db);
+  embeddings = createEmbeddingRepository(db);
   await seedBoard();
   await seedBoard(OTHER_BOARD);
   await seedThread(THREAD);
@@ -214,6 +217,25 @@ describe('linking and rejecting later', () => {
       [undefined, [1]],
       [undefined, undefined],
     ]);
+  });
+
+  it('shows the marks on the posts semantic search found', async () => {
+    await link(OLD);
+    const hits = (await search.candidates({ kind: 'posts', posts: [key(1), OLD] }, {}))._unsafeUnwrap();
+
+    expect(new Map(hits.map((hit) => [hit.threadID, [hit.question?.kind, hit.answers?.map((ref) => ref.no)]]))).toEqual(
+      new Map([
+        [THREAD, ['answered', undefined]],
+        [OTHER_THREAD, [undefined, [1]]],
+      ]),
+    );
+  });
+
+  it('embeds the body alone, without the marks', async () => {
+    await link(OLD);
+    const pending = (await embeddings.listPending(NOW, 10))._unsafeUnwrap();
+
+    expect(pending.map(({ source }) => source)).toEqual(Array.from({ length: 3 }, () => ({ kind: 'text', text: 'hello' })));
   });
 });
 
