@@ -25,7 +25,7 @@ const HomePage = () => {
 export const Route = createFileRoute('/')({
   validateSearch: validateHomeSearch,
   loaderDeps: ({ search }) => ({ sort: homeHotSortOf(search) }),
-  loader: async ({ context, deps }) => loadHome(context, deps.sort),
+  loader: async ({ context, deps, preload }) => loadHome({ ...context, preload }, deps.sort),
   head: () => ({ meta: [{ title: 'bot-2ch' }] }),
   component: HomePage,
 });
