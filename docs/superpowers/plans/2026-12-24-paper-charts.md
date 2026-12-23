@@ -29,7 +29,7 @@
 
 ## Global Constraints
 
-- 既存の kind の props・描画・投稿済みレスの検証結果を変えない。依存は足さない。
+- 既存の kind の props・描画・投稿済みレスの検証結果を変えない。例外は Scatter の横軸で、数字が重なるか、すき間が 3 unit より狭くなるとき（0〜120,000 など）だけ目盛りを間引くこと、名前の左端が切れる不具合を直すため `_chart-svg/truncate.ts` が記号・絵文字・ギリシャ文字・キリル文字・アクセント付きの大文字の幅を実測に合わせて見積もること（長い名前は前より手前で切れることがある）、軸の数字が長くて左端・右端に収まらないときだけ、その側の余白を広げること、1 本の軸の目盛りを同じ書き方（同じ K / M と同じマイナス記号）にそろえること（いずれも 2026-12-24 に user が依頼）。依存は足さない。
 - 図の幅は 340 user unit。文字は幅 358px で 11px 以上、viewBox の外に出ない、重ならない。
 - 色は `chartSeriesColor` と既存の token だけを使う。
 - `any`・`!`・`let`（値が変わらないもの）・`forEach`・IIFE・barrel を使わない。関数は arrow function。コメントは 3 行以内で、名前で伝わらないことだけ。
@@ -56,17 +56,19 @@
 // linear-axis.ts — scatter の axisOf / axisFrom / padded / axisFactor をそのまま移す
 export type AxisTick = { readonly at: number; readonly label: string };
 export type LinearAxis = { readonly at: (value: number) => number; readonly ticks: readonly AxisTick[]; readonly base: number | undefined };
-export const linearAxis: (values: readonly number[], range: readonly [number, number], tickCount?: number) => LinearAxis; // 既定 4
+export const linearAxis: (values: readonly number[], range: readonly [number, number]) => LinearAxis; // 目盛りは 4 本くらい
 // axis-title.ts
 export type AxisLabel = { readonly label: string; readonly unit?: string | undefined };
 export const axisTitle: (axis: AxisLabel) => string;
 export const drawnAxisTitle: (axis: AxisLabel, base: number | undefined) => string;
 // marker.ts
 export const markerPath: (seriesIndex: number) => string;
+// plot-layout.ts / plot-x-axis.ts — left と right は最小値。軸の数字が収まらないときだけ、その側を広げる
+export const PLOT_LAYOUT: PlotLayout; // { width: 340, height: 252, left: 60, right: 26, top: 26, bottom: 44 }
+export const plotXAxis: (values: readonly number[], yTicks: readonly AxisTick[]) => { layout: PlotLayout; xAxis: LinearAxis };
 // plot-axes.tsx — Scatter の軸名・目盛り・罫線の描画をそのまま移す
-export const PLOT_LAYOUT: { width: 340; height: 252; left: 60; right: 26; top: 26; bottom: 44 };
-export const PlotAxes: (props: { x: AxisLabel; y: AxisLabel; xAxis: LinearAxis; yAxis: LinearAxis }) => React.JSX.Element;
-// row-plot.ts — 左に名前、下に数値軸。1 行 28、上 8、下 44、名前の幅 92（14 cells で切る）、右 26
+export const PlotAxes: (props: { layout: PlotLayout; x: AxisLabel; y: AxisLabel; xAxis: LinearAxis; yAxis: LinearAxis }) => React.JSX.Element;
+// row-plot.ts — 左に名前、下に数値軸。1 行 28、上 8、下 44、名前の幅 92（14 cells で切る）、右 30
 export type RowPlotModel = {
   readonly layout: { readonly width: number; readonly height: number; readonly labelX: number; readonly top: number; readonly baseline: number };
   readonly rows: readonly { readonly label: string; readonly fullLabel: string; readonly middle: number }[];
@@ -79,11 +81,11 @@ export const RowPlotFrame: (props: { title: string; unit?: string | undefined; m
 
 - [ ] 移動だけの refactor を先にする。`ScatterChart` のテストは import 先のほか変えずに通ること（描画結果も変えない）。
 - [ ] `row-plot.test.ts`: 行の数と高さ、`middle` が 28 おき、長い名前が `…` で切れて `fullLabel` に残る、値が 1 つ・±1.7e308・1e-310 と 2e-310 で NaN なし、目盛りが図の中。
-- [ ] 目盛りは名前の幅だけ Scatter より狭いので、7 文字の目盛りが重ならない `tickCount` を選ぶ（Task 4 の browser test が重なりを見る）。
+- [ ] 目盛りは名前の幅だけ Scatter より狭いので、7 文字の目盛りが重ならないよう `spacedTicks` で間引く（Task 4 の browser test が重なりを見る）。
 
 ### Task 2: domain の kind (`packages/domain/src/ui-spec/`)
 
-**Files:** Create `kinds/curve.ts` `kinds/box-plot.ts` `kinds/interval.ts`。Modify `ui-kinds.ts`（末尾に `Curve` `BoxPlot` `Interval` の順で足す）、`ui-spec.ts`（`outliersPerBox: 50` を `rowsPerHeatmap` の次に）、`validate.ts` の文、`kinds.test.ts` `kinds/charts.test.ts` `validate.test.ts`。
+**Files:** Create `kinds/curve.ts` `kinds/box-plot.ts` `kinds/interval.ts`。Modify `ui-kinds.ts`（末尾に `Curve` `BoxPlot` `Interval` の順で足す）、`ui-spec.ts`（`outliersPerBox: 50` を `rowsPerHeatmap` の次に）、`validate.ts` の文、`kinds.test.ts` `kinds/paper-charts.test.ts` `validate.test.ts`。
 
 検証の文（path は props からの相対）:
 
@@ -112,7 +114,7 @@ export const RowPlotFrame: (props: { title: string; unit?: string | undefined; m
 description:
 
 - Curve: `Line chart with a numeric x axis, for learning curves, ROC or PR curves, and any y against x. Points are joined in the given order. Give low and high on every point of a series to draw an error band. Set line to "step" for survival curves and ECDFs. Use Line for values over time.`
-- BoxPlot: `Horizontal box plots of five-number summaries, one box per label. Use to compare distributions. Compute min, q1, median, q3 and max yourself; the whiskers end at min and max, so put values beyond them in outliers.`
+- BoxPlot: `Horizontal box plots of five-number summaries, one box per label. Use to compare distributions. Compute min, q1, median, q3 and max yourself; the whiskers end at min and max, so put values beyond them in outliers. If a whisker would end inside the box, use q1 or q3 for it.`
 - Interval: `A point with its interval on each row: means with error bars, or a forest plot of estimates with confidence intervals. Say in the title what the interval is, such as 95% CI. Optional reference draws a vertical line to compare with, such as 0 or 1.`
 
 - [ ] 順序の検査は、`<=` ごとに「等しい（通る）」と「1 つ逆（断る）」の両方をテストする。帯は `low` だけ・`high` だけ・2 点目だけ無し、も断る。外れ値は min・max と等しい（断る）、外側（通る）、50 個（通る）、51 個（断る）。
@@ -137,12 +139,12 @@ description:
 
 - [ ] 箱: 高さ 16、箱の塗りは `chartSeriesColor(0)`、中央値は塗りの上で見分けられる線（`text.onAccent`）、ひげの端に縦線、外れ値は塗らない丸。幅 0 の箱でも中央値の線が見える。
 - [ ] 区間: 線と両端の縦線、値は 8 × 8 の四角。基準線は破線で全行を貫く。
-- [ ] 表: 箱は `項目 最小 第1四分位 中央値 第3四分位 最大 外れ値`（無ければ `—`、複数は `, ` 区切り）、区間は `項目 値 下限 上限`。`unit` があれば数の列名に ` (unit)` を付ける。凡例は空。
+- [ ] 表: 箱は `項目 最小 第1四分位 中央値 第3四分位 最大 外れ値`（無ければ `—`、複数は `, ` 区切り）、区間は `項目 値 下限 上限`。`unit` があれば数の列名に ` (unit)` を付ける。凡例は、区間に基準線があるときの「基準 N」だけ。
 - [ ] browser test: 40 文字の名前・7 文字の目盛り・外れ値だけ遠い・基準線だけ遠い、で文字がはみ出さず重ならず、図形が viewBox の中にある。50 行でも描ける。
 
 ### Task 5: つなぎ込みと文書
 
-**Files:** `packages/ui/src/_chart-svg/chart-text.browser.test.tsx`（3 つ足す）、`apps/web/src/ui-spec/registry.tsx`、`ui-fence/ui-fence.test.tsx`（`DRAWN_AS_SVG`）、`ui-fence/ui-fence.browser.test.tsx`（`DRAWN`）、`server/mcp/tools/ui.ts` の説明、`server/mcp/tools/ui.test.ts`（`outliers_per_box: 50`）、`__snapshots__/tools-list.json`、README（`pnpm docs:tools`）、設計書 §5.2、`plugins/bot-2ch/skills/tour/references/chart-ui.md`。
+**Files:** `packages/ui/src/_chart-svg/chart-text.browser.test.tsx`（3 つ足す）、`apps/web/src/ui-spec/registry.tsx`、`ui-fence/ui-fence.test.tsx`（`DRAWN_AS_SVG`）、`ui-fence/ui-fence.browser.test.tsx`（`DRAWN`）、`server/mcp/tools/ui.ts` の説明、`server/mcp/tools/ui.test.ts`（`outliers_per_box: 50`）、`__snapshots__/tools-list.json`、`docs/mcp-tools.md`（`pnpm docs:tools`）、設計書 §5.2、`ui-fence/chart-font.browser.test.tsx`（LINE Seed JP での重なりとはみ出し）、`scripts/lib/push-gate.ts`（`apps/web/src/ui-spec/` で web-browser を動かす）。
 
 - [ ] `pnpm -F @bot-2ch/ui build` を先に実行する（`ui:ensure` は dist があると作り直さない）。`package.json` の exports は build が書く。
 - [ ] テストを先に直し、`registry.tsx` に renderer が無い状態で落ちることを確かめてから足す。

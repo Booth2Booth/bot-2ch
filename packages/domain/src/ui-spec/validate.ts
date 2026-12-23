@@ -170,7 +170,11 @@ const drawnValuesOf = ({ elements }: UISpec): number => Object.values(elements).
 const checkDrawnValues = (fences: readonly CheckedUIFence[]): Result<readonly CheckedUIFence[], ValidationError> => {
   const total = fences.reduce((sum, { spec }) => sum + drawnValuesOf(spec), 0);
   if (total <= UI_LIMITS.drawnValuesPerPost) return ok(fences);
-  return err(new ValidationError([issue('body.ui', `Table, StackedBar, Scatter and Heatmap draw at most ${UI_LIMITS.drawnValuesPerPost} values per post together, but this post has ${total}`)]));
+  return err(
+    new ValidationError([
+      issue('body.ui', `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot and Interval draw at most ${UI_LIMITS.drawnValuesPerPost} values per post together, but this post has ${total}`),
+    ]),
+  );
 };
 
 export const checkUIFences = (markdown: string): Result<readonly CheckedUIFence[], ValidationError> => {
