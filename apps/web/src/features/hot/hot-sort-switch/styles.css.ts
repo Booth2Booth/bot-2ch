@@ -13,13 +13,19 @@ export const option = css({
   justifyContent: 'center',
   minWidth: 'tap',
   minHeight: 'control',
-  // The line under the selected one; the same width on top keeps the icon in the middle.
-  borderBlockWidth: '3px',
-  borderBlockStyle: 'solid',
-  borderBlockColor: 'transparent',
+  position: 'relative',
   color: 'bbs.link',
   cursor: 'pointer',
   '&:nth-child(n + 2)': { borderInlineStartWidth: '1px', borderInlineStartStyle: 'solid', borderInlineStartColor: 'border.default' },
   '&[data-hovered]:not([data-selected])': { bg: 'bg.hover' },
-  '&[data-selected]': { bg: 'accent.base', color: 'text.onAccent', borderBlockEndColor: 'text.onAccent' },
+  '&[data-selected]': { bg: 'accent.base', color: 'text.onAccent' },
+  // A mark that is not a colour; ::after is the focus ring.
+  '&[data-selected]::before': {
+    content: '""',
+    position: 'absolute',
+    insetBlockEnd: '1',
+    insetInline: '3',
+    height: '[2px]',
+    bg: '[currentColor]',
+  },
 });

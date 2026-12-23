@@ -91,10 +91,13 @@ describe('HotSortSwitch icons', () => {
 
   it('underlines the selected order, so that it does not rest on colour alone', async () => {
     await renderSwitch('latest');
-    const line = (name: string) => getComputedStyle(page.getByRole('radio', { name }).element()).borderBottomColor;
+    const option = (name: string) => page.getByRole('radio', { name }).element();
+    const bar = (name: string) => getComputedStyle(option(name), '::before');
 
-    expect(line('Hot')).toBe('rgba(0, 0, 0, 0)');
-    expect(line('Latest')).not.toBe('rgba(0, 0, 0, 0)');
-    expect(line('Latest')).not.toBe(getComputedStyle(page.getByRole('radio', { name: 'Latest' }).element()).backgroundColor);
+    expect(bar('Hot').content).toBe('none');
+    expect([bar('Latest').content, bar('Latest').height]).toEqual(['""', '2px']);
+    // Inside the fill, clear of the group's border, in the icon's own colour.
+    expect(Number.parseFloat(bar('Latest').bottom)).toBeGreaterThanOrEqual(4);
+    expect(bar('Latest').backgroundColor).toBe(getComputedStyle(option('Latest')).color);
   });
 });
