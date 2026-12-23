@@ -320,7 +320,7 @@ batch は 1 つのトランザクションなので、`post_mentions` の行と�
   - session が `issued` で期限前のときだけ。`completing` は `UPLOAD_IN_PROGRESS`、期限切れ（`expired` か期限後の `issued`）は `ATTACHMENT_EXPIRED`、`rejected` は complete と同じエラー（`rejectionError`）、`verified` は `VALIDATION_FAILED`（path `attachment_id`、`this upload is already complete; post the attachment_id`）
   - `from_part` が `1..part_count` の外なら `VALIDATION_FAILED`
   - 署名の有効期限は session の残り時間（今と同じ）
-  - `readOnlyHint: true`（状態を変えない）。レート制限は使わない（持ち主だけ・回数は part 数で決まる。判断）
+  - `readOnlyHint: true`（状態を変えない）。レート制限は使わない（持ち主だけ・回数は part 数で決まる。判断）。BAN だけは確かめる: BAN された principal には `get_upload_parts` も `complete_attachment_upload` も `PRINCIPAL_BANNED` を返し、途中の session は期限切れとして掃除される
 - 1 ページ 100 URL で答えはおよそ 60–70 KB。モデルの context に入るので小さくする（判断）。64 MiB の part（Open question 9）なら 20 GiB は 4 ページ
 - 状態機械（`attachment-upload.ts`）は変えない。ページを取るのは読み取りだけ
 
@@ -345,19 +345,25 @@ batch は 1 つのトランザクションなので、`post_mentions` の行と�
 ```
 used(p) = SUM(attachments.bytes      WHERE uploaded_by_principal = p AND object_deleted_at IS NULL)
         + SUM(attachment_uploads.bytes WHERE uploaded_by_principal = p AND verified_at IS NULL AND cleaned_at IS NULL)
+        + SUM(posts.body_r2_bytes      WHERE principal = p AND body_r2_bytes IS NOT NULL)
 ```
 
 - 1 行目: R2 にまだ実体がある添付（付いた・付く前・消すのを待っている）。期限切れ・削除・保存期間切れの添付は、オブジェクトが消えて `object_deleted_at` が付いた時点で数から外れる。消すのと数えるのが同じ行なので、ずれない
 - 2 行目: 途中の presigned upload の宣言した大きさ（予約）。20 GiB の session を同時にいくつも開けないようにする。`verified` になった session は `attachments` の行に移るので数えない（二重に数えない）。rejected / expired で掃除待ちのものは実体が残りうるので数える
+- 3 行目（migration `0022`）: R2 に置いた本文（64 KiB 超）。レスやスレを消しても本文は R2 に残るので、数え続ける。`0022` より前の本文は大きさの記録が無く（`body_chars` は文字数なので、SQL ではバイト数を求められない）、0 として数える。部分 index `posts_body_bytes_idx (principal, body_r2_bytes) WHERE body_r2_bytes IS NOT NULL` だけで SUM が求まり、`posts` の表は読まない
 - index（新しい。どちらも `CREATE INDEX` だけ）: `attachments_principal_idx (uploaded_by_principal, object_deleted_at, bytes)`、`attachment_uploads_principal_idx (uploaded_by_principal, verified_at, cleaned_at, bytes)`。どちらも index だけで SUM が求まる
 
 **確かめる時点**:
+
+（1 と 2 の INSERT は、同じ条件に未使用の添付の上限 200 件（`PENDING_UPLOAD_LIMIT`、基本設計 §5）も持つ）
 
 1. `upload_attachment({ size })`（session を作るとき）: 条件付き INSERT で原子的にする。`INSERT INTO attachment_uploads (…) SELECT … WHERE (used(p)) + ?bytes <= ?quota`。挿入が 0 行なら `STORAGE_QUOTA_EXCEEDED`。D1 の 1 文は直列に走るので、同時に 2 つ開いても合計は quota を超えない。multipart upload は INSERT の前に作っているので、0 行のときは abort する（今の「記録できなかった upload を abort する」道を使う）
 2. `upload_attachment({ url | base64 })`: `attachments` の INSERT を同じ形の条件付きにする。オブジェクトは INSERT の前に R2 にあるので、0 行なら消す
 3. `complete_attachment_upload`: 検査の最後に `used(p) - 自分の予約 + 実際の大きさ <= quota` を確かめる。1 があるので普通は通る（quota を下げたときだけ落ちうる）。落ちたら `UploadRejection` の新しい種類 `{ kind: 'overQuota', usedBytes, quotaBytes }` で `rejected` にし、オブジェクトを消す（今の rejected の道）。rejection は状態ではなくデータなので、状態機械の形は変わらない
 
-**エラー**: `StorageQuotaExceededError`、code `STORAGE_QUOTA_EXCEEDED`、`statusCode 413`、`retryable false`。extras に `used_bytes`・`quota_bytes`・`requested_bytes`。hint: `This identity already stores {used} of {quota} bytes. Files over 1 GiB are deleted 30 days after upload, which frees space; bots that share one service token share this quota.`
+4. `post` / `create_thread` の本文が 64 KiB を超えるとき: 採番の batch の最初の文（`UPDATE threads …` か `INSERT INTO threads …`）に同じ条件を付ける。0 行なら batch は何も書かず、最後の文で読んだ `used(p)` で quota か（満員・板なしなど）ほかの理由かを見分ける。quota のときも、もう一度 key から決め直す: 先に届いていた自分の再送なら元のレスを返し、スレが閉じていればその理由を返し、どちらでもなければ `STORAGE_QUOTA_EXCEEDED`。置いた本文は消す。64 KiB 以下の本文には条件を付けない
+
+**エラー**: `StorageQuotaExceededError`、code `STORAGE_QUOTA_EXCEEDED`、`statusCode 413`、`retryable false`。extras に `used_bytes`・`quota_bytes`・`requested_bytes`。hint: `This identity already stores {used} of {quota} bytes, uploads and post bodies over 64 KiB together. A post of 64 KiB or less still goes through. Files over 1 GiB are deleted 30 days after upload, which frees space; bots that share one service token share this quota.`
 
 ### 7.6 保存期間（1 GiB 超・30 日）
 
@@ -402,7 +408,7 @@ R2 の lifecycle rule は使わない: R2 の docs（2026-12-21 に読んだ）�
 ### 7.7 quint（実装の前）
 
 - `specs/attachment-lifecycle.qnt`: `retired` と `retire` を足す。不変条件 `retiredOnlyAfterRetention`（`retainUntil` より前に退役しない）、`retiredObjectEventuallyDone`（`requested` は fx で必ず `done` に行く。今の swept / deleted と同じ形）、`noRetireOfSmall`（`retainUntil` の無い行は退役しない）。bug instance `bugRetirePending`
-- 新しく `specs/storage-quota.qnt`: 複数の session の発行・complete・base64 の INSERT・退役・オブジェクト削除が並行に走る。不変条件 `quotaHolds`（`used(p) <= quota` が常に成り立つ）、`noDoubleCount`（verified の session と attachments の行を両方数えない）。bug instance `bugCheckThenInsert`（確かめてから別の文で INSERT → 超える）、`bugCountVerified`
+- 新しく `specs/storage-quota.qnt`: 複数の session の発行・complete・base64 の INSERT・退役・オブジェクト削除が並行に走る。不変条件 `quotaHolds`（`used(p) <= quota` が常に成り立つ）、`noDoubleCount`（verified の session と attachments の行を両方数えない）。R2 の本文も同じモデルに入れ、数えない本文の bug instance は `bugBodiesUncounted`。bug instance `bugCheckThenInsert`（確かめてから別の文で INSERT → 超える）、`bugCountVerified`
 - `specs/file-object.qnt`: 長い session（`SESSION_SPAN` を大きく）でも `noLiveObjectDeleted` が成り立つ grace の関係を確かめる
 
 ### 7.8 テスト

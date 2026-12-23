@@ -25,6 +25,7 @@ export const SLUG = 'news' as BoardSlug;
 export const THREAD_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4TA' as ThreadID;
 export const OTHER_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4TB' as ThreadID;
 export const A1 = '01JFZ8Y3X5K7M9N0P1Q2R3S4A1' as AttachmentID;
+export const QUOTA_BYTES = 1_000_000;
 export const no = (n: number) => n as PostNo;
 
 export const thread = (fields: Partial<Thread> = {}): Thread => ({
@@ -162,6 +163,7 @@ export const fakeWriteDeps = () => {
     posts: fakePosts(),
     attachments: fakeAttachments(),
     bodies: fakeBodies(),
+    quota: { quotaBytes: QUOTA_BYTES },
     newID: () => {
       ids = ids + 1;
       return `ID${ids}`;

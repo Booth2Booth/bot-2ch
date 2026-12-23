@@ -6,6 +6,7 @@ import {
   BodyTooLargeError,
   PostNotFoundError,
   PrincipalBannedError,
+  StorageQuotaExceededError,
   StorageUnavailableError,
   ThreadArchivedError,
   ThreadFullError,
@@ -19,7 +20,7 @@ import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import type { PostRecord } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
-import { A1, ALICE, BOB, fakeWriteDeps, NOW, no, OTHER_ID, pendingAttachment, THREAD_ID, threadRecord, visibleRecord } from '../write.fixture';
+import { A1, ALICE, BOB, fakeWriteDeps, NOW, no, OTHER_ID, pendingAttachment, QUOTA_BYTES, THREAD_ID, threadRecord, visibleRecord } from '../write.fixture';
 import { chunkOf, createPostService } from './index';
 
 const hmac = async () => new Uint8Array(32);
@@ -313,7 +314,7 @@ describe('post.create', () => {
       const result = await service.create(ALICE, input({ body: long }));
 
       expect(deps.bodies.put).toHaveBeenCalledWith('bodies/ID1', long);
-      expect(deps.posts.append.mock.calls[0]?.[1].body).toEqual({ kind: 'r2', key: 'bodies/ID1' });
+      expect(deps.posts.append.mock.calls[0]?.[1].body).toEqual({ kind: 'r2', key: 'bodies/ID1', bytes: 65 * 1024, quota: { quotaBytes: QUOTA_BYTES } });
       expect(result).toEqual(ok(createdPost(2, long)));
       expect(deps.bodies.get).not.toHaveBeenCalled();
       expect(deferred()).toEqual([]);
@@ -329,6 +330,36 @@ describe('post.create', () => {
 
       expect(deferred()).toHaveLength(1);
       expect(deps.bodies.delete).toHaveBeenCalledWith('bodies/ID1');
+    });
+
+    it('refuses a body over the storage quota, naming the bytes, and deletes what it staged', async () => {
+      const { service, deps, deferred } = setup();
+      deps.posts.append.mockReturnValue(okAsync({ kind: 'overQuota', usedBytes: 940_000 }));
+
+      expect(await service.create(ALICE, input({ body: `長${long}`, idempotencyKey: KEY }))).toEqual(err(new StorageQuotaExceededError(940_000, QUOTA_BYTES, 3 + 65 * 1024)));
+      await Promise.allSettled(deferred());
+
+      expect(deps.posts.findByKey).toHaveBeenCalledTimes(2);
+      expect(deps.bodies.delete).toHaveBeenCalledExactlyOnceWith('bodies/ID1');
+    });
+
+    it('answers a resend whose first attempt used up the quota as the duplicate', async () => {
+      const { service, deps, deferred } = setup();
+      deps.posts.append.mockReturnValue(okAsync({ kind: 'overQuota', usedBytes: 940_000 }));
+      deps.posts.findByKey.mockReturnValueOnce(okAsync({ kind: 'miss' })).mockReturnValueOnce(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(3) } }));
+
+      expect((await service.create(ALICE, input({ body: long, idempotencyKey: KEY }))).map((outcome) => [outcome.kind, outcome.value.no])).toEqual(ok(['duplicate', 3]));
+      await Promise.allSettled(deferred());
+
+      expect(deps.bodies.delete).toHaveBeenCalledExactlyOnceWith('bodies/ID1');
+    });
+
+    it('says the thread is full rather than over quota when both stop the write', async () => {
+      const { service, deps } = setup();
+      deps.posts.append.mockReturnValue(okAsync({ kind: 'overQuota', usedBytes: 940_000 }));
+      deps.threads.require.mockReturnValueOnce(okAsync(threadRecord())).mockReturnValue(okAsync(threadRecord({ postCount: 1000, state: { kind: 'full' } })));
+
+      expect(await service.create(ALICE, input({ body: long }))).toEqual(err(new ThreadFullError(THREAD_ID)));
     });
 
     it('stages no body for a correction refused before the write', async () => {

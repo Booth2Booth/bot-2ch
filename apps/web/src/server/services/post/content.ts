@@ -9,7 +9,7 @@ import { linkedTextOf, toCheckedPlainText } from '@bot-2ch/domain/ui-spec/plain-
 import { type CheckedUIFence, checkUIFences } from '@bot-2ch/domain/ui-spec/validate';
 import { okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
-import type { BodyStore, NewPost, StoredBody } from '../../repositories/ports';
+import type { BodyStore, NewBody, NewPost, StorageQuota, StoredBody } from '../../repositories/ports';
 import type { CreatePostInput, NewPostInput } from '../types';
 
 /** A validated post body and author, before it is placed in D1 or R2. */
@@ -17,6 +17,8 @@ export type PreparedContent = {
   readonly author: Author;
   readonly text: string;
   readonly placement: 'inline' | 'r2';
+  /** UTF-8 bytes, the unit of the storage quota. */
+  readonly bodyBytes: number;
   /** Code points, the unit of max_chars and read_post offsets. */
   readonly bodyChars: number;
   /** Code points of the plain text (a ui fence as its summary), the unit of max_chars on reads. */
@@ -52,6 +54,7 @@ export const prepareContent = (input: NewPostInput & Pick<CreatePostInput, 'corr
           author,
           text: input.body,
           placement: placement.storage,
+          bodyBytes: placement.bytes,
           bodyChars: charCount(input.body),
           textChars: charCount(plain),
           searchText: searchTextOf(fences, plain),
@@ -66,13 +69,13 @@ export const prepareContent = (input: NewPostInput & Pick<CreatePostInput, 'corr
     });
 
 /** Inline bodies stay in memory; long ones are PUT to R2 under a fresh key first. */
-export const stageBody = (content: PreparedContent, bodies: BodyStore, newID: () => string): ResultAsync<StoredBody, StorageUnavailableError> => {
+export const stageBody = (content: PreparedContent, bodies: BodyStore, newID: () => string, quota: StorageQuota): ResultAsync<NewBody, StorageUnavailableError> => {
   if (content.placement === 'inline') return okAsync({ kind: 'inline', text: content.text });
   const key = bodyKey(newID());
-  return bodies.put(key, content.text).map((): StoredBody => ({ kind: 'r2', key }));
+  return bodies.put(key, content.text).map((): NewBody => ({ kind: 'r2', key, bytes: content.bodyBytes, quota }));
 };
 
-export const toNewPost = (content: PreparedContent, body: StoredBody, principal: Principal, now: EpochMillis): NewPost => ({
+export const toNewPost = (content: PreparedContent, body: NewBody, principal: Principal, now: EpochMillis): NewPost => ({
   principal,
   author: content.author,
   body,
