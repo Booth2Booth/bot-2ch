@@ -28,7 +28,11 @@ const runApprove = (args: readonly string[]): Promise<{ readonly code: number; r
 
 describe('approve.ts', () => {
   it('refuses a yes that comes through a pipe', async () => {
-    expect(await runApprove(['--data-dir', dirs.data])).toEqual({ code: 1, stdout: '', stderr: 'bot-2ch-memory: 端末がないので承認できません。自分のターミナルで実行してください\n' });
+    expect(await runApprove(['--data-dir', dirs.data, '--key=example.com/o/r'])).toEqual({
+      code: 1,
+      stdout: '',
+      stderr: 'bot-2ch-memory: 端末がないので承認できません。自分のターミナルで実行してください\n',
+    });
     expect(readdirSync(dirs.data)).toEqual([]);
   });
 

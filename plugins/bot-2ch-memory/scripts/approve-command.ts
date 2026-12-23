@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 
 import { approve, isApproved, realRootOf } from './approvals.ts';
+import { decodeKey, encodeKey } from './approve-key.ts';
 import { isAbsolutePath } from './path.ts';
 import type { PlatformFS, RunProcess } from './platform.ts';
 import { readProject } from './project.ts';
@@ -23,9 +24,10 @@ export type ApproveDeps = {
 const GIT_TIMEOUT_MS = 15_000;
 const MAX_TOLD_CHARS = 1024;
 
-const USAGE = '使い方: プロジェクトのフォルダで node approve.ts --data-dir <セッションの始めに表示されたフォルダ>';
+const USAGE = '使い方: プロジェクトのフォルダで node approve.ts --data-dir <フォルダ> --key=<名前>（セッションの始めに表示されたコマンドをそのまま使ってください）';
 const NO_TERMINAL = '端末がないので承認できません。自分のターミナルで実行してください';
 const NO_MARKER = 'このフォルダの git の root に、git が追跡していない .bot2ch-memory がありません。置いてから、もう一度実行してください';
+const NOT_SHOWABLE = 'フォルダか名前に、そのまま表示できない文字があるか、長すぎるので承認できません';
 const OUTSIDE = 'git の root がこのフォルダの外にあるので承認できません';
 
 const YES = /^\s*y(?:es)?\s*$/i;
@@ -40,16 +42,30 @@ const fail = (deps: ApproveDeps, message: string): number => {
 // The root, the key and git's errors carry text the repository chose.
 const told = (text: string): string => terminalText(text, MAX_TOLD_CHARS);
 
-const dataDirOf = (argv: readonly string[]): string | null => {
-  const parsed = fromThrowable(() => parseArgs({ args: [...argv], options: { 'data-dir': { type: 'string' } }, strict: true }), String);
-  const dataDir = parsed.ok ? parsed.value.values['data-dir'] : undefined;
-  return dataDir !== undefined && isAbsolutePath(dataDir) ? dataDir : null;
+/** What the notice's command names: the data dir, and the key that session checked. */
+type Request = { readonly dataDir: string; readonly key: string };
+
+const requestOf = (argv: readonly string[]): Request | null => {
+  const parsed = fromThrowable(() => parseArgs({ args: [...argv], options: { 'data-dir': { type: 'string' }, key: { type: 'string' } }, strict: true }), String);
+  if (!parsed.ok) return null;
+  const { 'data-dir': dataDir, key: encoded } = parsed.value.values;
+  const key = encoded === undefined ? null : decodeKey(encoded);
+  return dataDir === undefined || !isAbsolutePath(dataDir) || key === null ? null : { dataDir, key };
 };
 
-const confirm = async (deps: ApproveDeps, dataDir: string, root: string, key: string): Promise<number> => {
+// Spelled out when it holds more than plain characters: some look like others, some like nothing.
+const keyLineOf = (key: string): string => {
+  const encoded = encodeKey(key);
+  return `  キー: ${key}${encoded === key ? '' : `（${encoded}）`}`;
+};
+
+const noteOf = (gitKey: string): string => `  注意: git で読んだ origin の名前は ${told(gitKey)} です。push 先や insteadOf の設定で違うことがあります。承認するのは上のキーだけです`;
+
+const confirm = async (deps: ApproveDeps, { dataDir, key }: Request, root: string, gitKey: string): Promise<number> => {
   say(deps, 'このプロジェクトのターンを板に記録します');
-  deps.print(`  フォルダ: ${told(root)}`);
-  deps.print(`  キー: ${told(key)}`);
+  deps.print(`  フォルダ: ${root}`);
+  deps.print(keyLineOf(key));
+  if (gitKey !== key) deps.print(noteOf(gitKey));
   if (!YES.test(await deps.ask('記録してよいですか？ [y/N] '))) return fail(deps, '承認しませんでした');
   const approved = await approve(deps.fs, dataDir, { root, key });
   if (!approved.ok) return fail(deps, `承認を書けませんでした（${approved.error.code ?? 'unknown'}）`);
@@ -57,22 +73,25 @@ const confirm = async (deps: ApproveDeps, dataDir: string, root: string, key: st
   return 0;
 };
 
-const approveHere = async (deps: ApproveDeps, dataDir: string): Promise<number> => {
+// The key is the caller's, not git's: Claude Code reads the remote as configured, push URL first, and git answers otherwise.
+const approveHere = async (deps: ApproveDeps, request: Request): Promise<number> => {
   const project = await readProject({ run: deps.run, fs: deps.fs, now: deps.now, outside: deps.home }, deps.cwd, GIT_TIMEOUT_MS);
   if (!project.ok) return fail(deps, `git でプロジェクトを読めませんでした（${told(project.error.message)}）`);
-  const { key, root, hasMarker } = project.value;
+  const { key: gitKey, root, hasMarker } = project.value;
   if (!hasMarker) return fail(deps, NO_MARKER);
-  const place = { cwd: deps.cwd, root, key };
+  const place = { cwd: deps.cwd, root, key: request.key };
   const realRoot = await realRootOf(deps.fs, place);
   if (realRoot === null) return fail(deps, OUTSIDE);
-  if (!(await isApproved(deps.fs, dataDir, place))) return confirm(deps, dataDir, realRoot, key);
-  say(deps, `${told(key)} は承認済みです`);
+  // The person agrees to what is on the screen, so what is stored must be just that.
+  if (told(realRoot) !== realRoot || told(request.key) !== request.key) return fail(deps, NOT_SHOWABLE);
+  if (!(await isApproved(deps.fs, request.dataDir, place))) return confirm(deps, request, realRoot, gitKey);
+  say(deps, `${request.key} は承認済みです`);
   return 0;
 };
 
 /** Asks the person at the terminal whether the project of the current folder may be recorded; the exit code comes back. */
 export const runApproveCommand = async (deps: ApproveDeps): Promise<number> => {
-  const dataDir = dataDirOf(deps.argv);
-  if (dataDir === null) return fail(deps, USAGE);
-  return deps.isTerminal ? approveHere(deps, dataDir) : fail(deps, NO_TERMINAL);
+  const request = requestOf(deps.argv);
+  if (request === null) return fail(deps, USAGE);
+  return deps.isTerminal ? approveHere(deps, request) : fail(deps, NO_TERMINAL);
 };

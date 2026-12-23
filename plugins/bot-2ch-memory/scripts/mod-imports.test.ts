@@ -12,6 +12,7 @@ const MOD = '../hooks/mod.ts';
 const CORE = [
   'access-token.ts',
   'approvals.ts',
+  'approve-key.ts',
   'checkout-git.ts',
   'checkout.ts',
   'config.ts',
