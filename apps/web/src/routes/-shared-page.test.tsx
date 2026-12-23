@@ -42,6 +42,14 @@ describe('/shared', () => {
     expect(urls()).toEqual(['/api/shares']);
   });
 
+  it('is never kept by a cache: its HTML holds the public URLs, as the API answer does', async () => {
+    const { router } = setup(() => json({ shares: [share], truncated: false }));
+
+    await router.load();
+
+    expect(router.state.matches.at(-1)?.headers).toEqual({ 'Cache-Control': 'private, no-store' });
+  });
+
   it('shows the list under one heading, with no other read', async () => {
     const { router, queryClient, urls } = setup(() => json({ shares: [share], truncated: false }));
     render(
