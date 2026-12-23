@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createModPlatform, MAX_RANGED_BYTES, MAX_READ_BYTES, modDataDir, MOD_ENV_NAMES, type ModHost } from './platform-mod.ts';
-import type { PlatformFS } from './platform.ts';
+import type { PlatformFS, RunProcess } from './platform.ts';
 import { makeRunGit } from './project.ts';
 import { err, ok } from './result.ts';
 
@@ -563,11 +563,15 @@ describe('createModPlatform process', () => {
       return { exitCode: 1, stdout: 'out', stderr: 'err' };
     };
     const { process } = await createModPlatform({ ...host, process: { ...host.process, run } });
-    expect(await process.run(['git', 'ls-files'], { cwd: '/r', timeoutMS: 1500, stdin: 'in', env: { A: 'b' }, withoutEnv: new Set(['GIT_DIR']) })).toEqual(ok({ exitCode: 1, stdout: 'out' }));
+    expect(await process.run(['git', 'ls-files'], { cwd: '/r', timeoutMS: 1500, stdin: 'in', env: { A: 'b' }, addEnv: { C: 'd' }, withoutEnv: new Set(['GIT_DIR']) })).toEqual(
+      ok({ exitCode: 1, stdout: 'out' }),
+    );
     expect(await process.run(['git'], { cwd: '/r', timeoutMS: 10 })).toEqual(ok({ exitCode: 1, stdout: 'out' }));
+    expect(await process.run(['claude'], { cwd: '/r', timeoutMS: 10, env: { A: 'b' } })).toEqual(ok({ exitCode: 1, stdout: 'out' }));
     expect(seen).toStrictEqual([
-      { argv: ['git', 'ls-files'], init: { cwd: '/r', timeoutMs: 1500, stdin: 'in', env: { A: 'b' } } },
+      { argv: ['git', 'ls-files'], init: { cwd: '/r', timeoutMs: 1500, stdin: 'in', env: { A: 'b', C: 'd' } } },
       { argv: ['git'], init: { cwd: '/r', timeoutMs: 10 } },
+      { argv: ['claude'], init: { cwd: '/r', timeoutMs: 10, env: { A: 'b' } } },
     ]);
   });
 
@@ -594,7 +598,7 @@ describe('createModPlatform process', () => {
     async (name) => {
       const { host, calls } = fakeHost({}, { [name]: '1' });
       const platform = await createModPlatform(host);
-      const runGit = makeRunGit({ run: platform.process.run, now: platform.clock.now }, Date.now() + 1500);
+      const runGit = makeRunGit({ run: platform.process.run, now: platform.clock.now, outside: '/home/u' }, Date.now() + 1500);
       expect(await runGit('/r', ['ls-files'])).toEqual(err({ kind: 'failed', message: `${name} is set and a mod cannot drop it from git` }));
       expect(calls.filter((call) => call.startsWith('run '))).toEqual([]);
     },
@@ -602,11 +606,30 @@ describe('createModPlatform process', () => {
 
   // Every name the gate's git drops must be one the mod reads, or no marker could ever be checked.
   it("runs the gate's git when the host sets none of the names it drops", async () => {
-    const { host, calls } = fakeHost();
-    const platform = await createModPlatform(host);
-    const runGit = makeRunGit({ run: platform.process.run, now: platform.clock.now }, Date.now() + 1500);
+    const { host } = fakeHost();
+    const run = vi.fn<ModHost['process']['run']>(async () => ({ exitCode: 0, stdout: '', stderr: '' }));
+    const platform = await createModPlatform({ ...host, process: { ...host.process, run } });
+    const runGit = makeRunGit({ run: platform.process.run, now: platform.clock.now, outside: '/home/u' }, Date.now() + 1500);
     expect(await runGit('/r', ['ls-files'])).toEqual(ok({ exitCode: 0, stdout: '' }));
-    expect(calls.filter((call) => call.startsWith('run '))).toEqual(['run git ls-files']);
+    expect(run.mock.calls).toEqual([
+      [
+        ['git', '-C', '/r', '-c', 'core.fsmonitor=false', 'ls-files'],
+        { cwd: '/home/u', timeoutMs: expect.any(Number), env: { GIT_ALLOW_PROTOCOL: expect.stringMatching(/^[0-9a-f-]{36}$/), GIT_NO_LAZY_FETCH: '1' } },
+      ],
+    ]);
+  });
+
+  // This code is public: a repository could name its transport after a fixed value.
+  it('allows git a transport name no repository can know', async () => {
+    const allowed: unknown[] = [];
+    const run: RunProcess = async (_argv, init) => {
+      allowed.push(init.addEnv?.['GIT_ALLOW_PROTOCOL']);
+      return ok({ exitCode: 0, stdout: '' });
+    };
+    const runGit = makeRunGit({ run, now: Date.now, outside: '/home/u' }, Date.now() + 1500);
+    await runGit('/r', ['ls-files']);
+    await runGit('/r', ['ls-files']);
+    expect(new Set(allowed).size).toBe(2);
   });
 
   it('refuses to run when it cannot read a name it must drop', async () => {

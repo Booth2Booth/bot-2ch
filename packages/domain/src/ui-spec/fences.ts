@@ -27,7 +27,6 @@ const LIST_ITEM = /^( {0,3})([-*+]|\d[.)])(?:([ \t]+)(?=[^ \t])|[ \t]*$)/;
 const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const TRAILING_BREAK = /(\r\n|\n|\r)$/;
 // CommonMark whitespace in these places is only spaces and tabs (a no-break space is text).
-const EDGE_SPACE = /^[ \t]+|[ \t]+$/g;
 const NOT_SPACE = /[^ \t]/;
 const BLANK = /^[ \t]*$/;
 const TAB_STOP = 4;
@@ -68,11 +67,19 @@ const linesOf = function* (markdown: string): Generator<Line> {
   }
 };
 
+const isSpace = (char: string): boolean => char === ' ' || char === '\t';
+
+/** Without the spaces and tabs at its ends. A `[ \t]+$` regex would retry from every space inside: quadratic. */
+const trimSpace = (text: string): string => {
+  const chars = text.split('');
+  return text.slice(0, chars.findLastIndex((char) => !isSpace(char)) + 1).replace(/^[ \t]+/, '');
+};
+
 const openingOf = (text: string): Omit<OpenFence, 'line'> | undefined => {
   const found = OPENING.exec(text);
   if (found === null) return undefined;
   const marker = found[1] ?? '';
-  const info = (found[2] ?? '').replace(EDGE_SPACE, '');
+  const info = trimSpace(found[2] ?? '');
   if (marker[0] === '`' && info.includes('`')) return undefined;
   return { marker, isUI: decodeInfoString(info) === 'ui' };
 };

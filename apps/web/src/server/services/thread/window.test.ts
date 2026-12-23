@@ -1,4 +1,4 @@
-import { MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
+import { MAX_PAGE_BODY_CHARS, MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
 import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
 import type { ChangeRow, PostRecord } from '../../repositories/ports';
@@ -68,12 +68,27 @@ describe('planBodies', () => {
     expect([...planBodies([visibleRecord(1, 'aaaaaaaaaa', undefined, 2), visibleRecord(2, 'bb', undefined, 10)], 5)]).toEqual([1]);
   });
 
+  const sized = (n: number, bodyChars: number): PostRecord => {
+    const record = visibleRecord(n, 'ab');
+    return record.state.kind === 'visible' ? { ...record, state: { ...record.state, bodyChars } } : record;
+  };
+
   it('does not read a body over MAX_WHOLE_BODY_CHARS whole, however short its text', () => {
-    const sized = (n: number, bodyChars: number): PostRecord => {
-      const record = visibleRecord(n, 'ab');
-      return record.state.kind === 'visible' ? { ...record, state: { ...record.state, bodyChars } } : record;
-    };
     expect([...planBodies([sized(1, MAX_WHOLE_BODY_CHARS), sized(2, MAX_WHOLE_BODY_CHARS + 1)], Number.POSITIVE_INFINITY)]).toEqual([1]);
+  });
+
+  it('keeps sources of at most MAX_PAGE_BODY_CHARS together, in reading order', () => {
+    const full = [4, 3, 2, 1].map((n) => sized(n, MAX_PAGE_BODY_CHARS / 4));
+
+    expect([...planBodies(full, 2)]).toEqual([4, 3, 2, 1]);
+    expect([...planBodies([...full, sized(5, 1)], 2)]).toEqual([4, 3, 2, 1]);
+  });
+
+  it('passes over a body that no longer fits and keeps a later one that does', () => {
+    const third = MAX_WHOLE_BODY_CHARS;
+    const records = [sized(1, third), sized(2, third), sized(3, third), sized(4, third - 1), sized(5, 2), sized(6, 1)];
+
+    expect([...planBodies(records, 2)]).toEqual([1, 2, 3, 4, 6]);
   });
 
   it('skips deleted posts', () => {

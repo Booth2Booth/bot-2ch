@@ -96,7 +96,7 @@ const makePushService = (env: Env, db: ReturnType<typeof makeRepositories>['db']
   });
 
 /** Public links of threads; SHARE_HOST is optional (unset answers SHARE_UNAVAILABLE). */
-const makeShareService = (env: Env, db: ReturnType<typeof makeRepositories>['db'], deps: Pick<ShareServiceDeps, 'threads' | 'boards' | 'now'>) =>
+const makeShareService = (env: Env, db: ReturnType<typeof makeRepositories>['db'], deps: Pick<ShareServiceDeps, 'threads' | 'boards' | 'guard' | 'now'>) =>
   createShareService({ ...deps, shareHost: shareHostOf(env), shares: createShareRepository(db), randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)) });
 
 /** Large uploads as presigned R2 parts; the S3 credentials are optional. */
@@ -124,7 +124,11 @@ const makeOGImageService = (env: Env, defer: OGImageDeps['defer']) =>
   createOGImageService({ slices: FONT_SLICES, loadSlice: createSliceLoader(env.ASSETS), draw: drawLazily, cache: createOGImageCache(async () => caches.open('og-image')), defer });
 
 /** What the share host needs beyond the board's own services. */
-const makeShareServices = (env: Env, db: ReturnType<typeof makeRepositories>['db'], { defer, ...deps }: Pick<ShareServiceDeps, 'threads' | 'boards' | 'now'> & Pick<OGImageDeps, 'defer'>) => ({
+const makeShareServices = (
+  env: Env,
+  db: ReturnType<typeof makeRepositories>['db'],
+  { defer, ...deps }: Pick<ShareServiceDeps, 'threads' | 'boards' | 'guard' | 'now'> & Pick<OGImageDeps, 'defer'>,
+) => ({
   share: makeShareService(env, db, deps),
   ogImage: makeOGImageService(env, defer),
 });
@@ -170,6 +174,6 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
     social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), activity: createBoardActivityRepository(db), now }),
     webPush: makePushService(env, db, { threads, posts, guard, now, defer }),
     threadNote: createThreadNoteService({ notes: createThreadNoteRepository(db), threads, boards, guard, hmac, now }),
-    ...makeShareServices(env, db, { threads, boards, now, defer }),
+    ...makeShareServices(env, db, { threads, boards, guard, now, defer }),
   };
 };

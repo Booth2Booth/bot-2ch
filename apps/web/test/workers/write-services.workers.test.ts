@@ -475,7 +475,7 @@ describe('public share on local D1', () => {
     expect(await s.share.publish(THREAD, ROOT)).toEqual(ok({ url: first }));
     expect(await s.share.status(THREAD)).toEqual(ok({ url: first }));
 
-    expect(await s.share.revoke(THREAD, tokenOf(first))).toEqual(ok(undefined));
+    expect(await s.share.revoke(THREAD, tokenOf(first), ALICE)).toEqual(ok(undefined));
     expect(await s.share.status(THREAD)).toEqual(ok(null));
     expect((await s.share.resolve(tokenOf(first)))._unsafeUnwrapErr()).toBeInstanceOf(ShareNotFoundError);
 
@@ -484,7 +484,7 @@ describe('public share on local D1', () => {
     expect(await s.share.resolve(tokenOf(second))).toEqual(ok(THREAD));
 
     // A page that still shows the first link stops that one again: the second is not its to end (issue #87).
-    expect(await s.share.revoke(THREAD, tokenOf(first))).toEqual(ok(undefined));
+    expect(await s.share.revoke(THREAD, tokenOf(first), ALICE)).toEqual(ok(undefined));
     expect(await s.share.status(THREAD)).toEqual(ok({ url: second }));
     expect(await s.share.resolve(tokenOf(second))).toEqual(ok(THREAD));
 

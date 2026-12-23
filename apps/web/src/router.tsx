@@ -4,6 +4,7 @@ import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query
 import { NotFound, RouteError } from './components/route-fallbacks';
 import { getApiFetch } from './features/api/api-fetch';
 import { type ApiClient, createApiClient } from './features/api/client';
+import { getCSPNonce } from './features/route/csp-nonce';
 import { routeTree } from './routeTree.gen';
 
 export type RouterContext = {
@@ -18,6 +19,7 @@ export const getRouter = () => {
   const router = createRouter({
     routeTree,
     context,
+    ssr: { nonce: getCSPNonce() },
     scrollRestoration: true,
     defaultPreload: 'intent',
     defaultNotFoundComponent: NotFound,

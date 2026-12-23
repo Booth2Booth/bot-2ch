@@ -1,5 +1,5 @@
 import { ValidationError } from '@bot-2ch/domain/errors';
-import { MAX_POSTS_PER_THREAD, servesWholeBody } from '@bot-2ch/domain/limits';
+import { MAX_PAGE_BODY_CHARS, MAX_POSTS_PER_THREAD, servesWholeBody } from '@bot-2ch/domain/limits';
 import type { PostNo, Trip } from '@bot-2ch/domain/model';
 import { POSTS_PAGE } from '@bot-2ch/domain/read-params';
 import type { SortOrder } from '@bot-2ch/domain/read-params';
@@ -64,9 +64,17 @@ export const planRead = (window: PostWindow, order: SortOrder, requested: number
   }
 };
 
-/** Which posts come back whole: each body servesWholeBody allows (the contract's per-post reading of max_chars). */
-export const planBodies = (records: readonly PostRecord[], maxChars: number): ReadonlySet<PostNo> =>
-  new Set(records.flatMap((record) => (record.state.kind === 'visible' && servesWholeBody(record.state, maxChars) ? [record.no] : [])));
+type BodyPlan = { readonly whole: readonly PostNo[]; readonly left: number };
+
+/** Which posts come back whole: in reading order, each body servesWholeBody allows that still fits MAX_PAGE_BODY_CHARS. */
+export const planBodies = (records: readonly PostRecord[], maxChars: number): ReadonlySet<PostNo> => {
+  const plan = records.reduce<BodyPlan>(
+    ({ whole, left }, { no, state }) =>
+      state.kind === 'visible' && servesWholeBody(state, maxChars) && state.bodyChars <= left ? { whole: [...whole, no], left: left - state.bodyChars } : { whole, left },
+    { whole: [], left: MAX_PAGE_BODY_CHARS },
+  );
+  return new Set(plan.whole);
+};
 
 const ascendingNos = (records: readonly PostRecord[]): readonly PostNo[] => records.map((record) => record.no).toSorted((a, b) => a - b);
 

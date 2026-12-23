@@ -123,6 +123,10 @@
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
     "where": "plugins/bot-2ch-memory/scripts/oauth-callback.ts:54:88 { kind: 'listen', message: '127.0.0.1: no port' } -> {}"
   },
+  "15k35jbmg0t": {
+    "reason": "equivalent: a deleted record has no bodyChars, so undefined <= maxChars is false and it is left out either way; the guard is kept for type narrowing",
+    "where": "apps/web/src/server/services/thread/window.ts:73:7 state.kind === 'visible' -> true"
+  },
   "15lbwm9x67d": {
     "reason": "equivalent: execFile always pipes stdin (no stdio option is passed), so child.stdin is never null and ?. never short-circuits",
     "where": "plugins/bot-2ch-memory/scripts/platform-node.ts:70:18 ?. -> ."
@@ -434,10 +438,6 @@
   "1iswdtxeqbw": {
     "reason": "equivalent: the regex group (\\d*) always participates in a match, so the destructuring default never applies",
     "where": "packages/domain/src/byte-range.ts:35:43 '' -> 'Stryker was here!'"
-  },
-  "1j0nbxnzhsq": {
-    "reason": "equivalent: a deleted record has no bodyChars, so undefined <= maxChars is false and it is left out either way; the guard is kept for type narrowing",
-    "where": "apps/web/src/server/services/thread/window.ts:31:40 record.state.kind === 'visible' -> true"
   },
   "1j5vf4idle4": {
     "reason": "equivalent: compareThreads returns 0 only for the same id, and a thread already in the page is replaced before belongs() runs",
@@ -914,10 +914,6 @@
   "25knmmym6th": {
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of RESOURCE_UUID / CUSTOM_DOMAIN is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/deployment-values.ts:44:59 '' -> 'Stryker was here!'"
-  },
-  "25unvq5blda": {
-    "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
-    "where": "packages/domain/src/ui-spec/fences.ts:25:29 '' -> 'Stryker was here!'"
   },
   "25vbaz5pkqk": {
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
@@ -1454,6 +1450,10 @@
   "f33uslbmb7": {
     "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
     "where": "apps/web/src/features/push/machine.ts:115:10 'needsInstall' -> ''"
+  },
+  "f72hbwff7z": {
+    "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
+    "where": "packages/domain/src/ui-spec/fences.ts:82:38 '' -> 'Stryker was here!'"
   },
   "f9om6pqoz1": {
     "reason": "equivalent: only the tool variant of ToolError has a code field; for the others code is undefined, which never equals THREAD_NOT_FOUND or THREAD_ARCHIVED",
