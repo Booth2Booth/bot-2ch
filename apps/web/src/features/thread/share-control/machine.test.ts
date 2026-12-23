@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type ShareControlEvent, type ShareControlState, fx, initialShareControl, transition } from './machine';
+import { type ShareControlEvent, type ShareControlState, fx, initialShareControl, transition, shareControlFrom } from './machine';
 
 const url = 'https://share.example/s/token';
 const other = 'https://share.example/s/other';
@@ -146,5 +146,14 @@ describe('fx', () => {
     ['unknown', unknown, []],
   ])('%s', (_name, state, expected) => {
     expect(fx(state)).toEqual(expected);
+  });
+});
+
+describe('shareControlFrom', () => {
+  it.each([null, 'https://share.example/s/t'])('starts where its own read of %s would have ended', (url) => {
+    const read = transition({ kind: 'loading', request: 'sent' }, { kind: 'answered', answer: { kind: 'loaded', url } });
+
+    expect(shareControlFrom(url)).toEqual(read);
+    expect(shareControlFrom(url).kind).toBe(url === null ? 'private' : 'public');
   });
 });

@@ -2,8 +2,9 @@
 /**
  * The thread header's public link control (docs/superpowers/plans/2026-12-21-public-share.md §D).
  *
- * The page reads GET /api/threads/:id/share once after hydration (again when the window regains focus after a
- * transient failure of that read), then offers 外部に公開 (POST, answers the live share
+ * The route loader reads GET /api/threads/:id/share for the server HTML, and the control starts from that answer
+ * (Private / Public). When the loader could not read it, the page reads it once after hydration (again when the window
+ * regains focus after a transient failure of that read). It then offers 外部に公開 (POST, answers the live share
  * when there is one) or 公開URLをコピー / 公開をやめる (DELETE behind a confirm dialog, a no-op when already revoked).
  * One request is out at a time. A request can be lost before the server or its answer lost after it, which the control
  * sees as a failure it may retry; the server's idempotency makes the retry safe. Another tab can publish or revoke, and
@@ -12,6 +13,7 @@
  * Mirrors apps/web/src/features/thread/share-control/machine.ts (and run.ts's failureOf):
  *   Ctl variants             <-> ShareControlState (idle / loading{request} / unavailable / private / publishing{request}
  *                                / public{url} / confirming{url} / revoking{url, request} / failed{retry} / unknown); bool = request sent
+ *   init                     <-> index.tsx startOf: Idle, or shareControlFrom(the loader's answer)
  *   action mount             <-> `mounted` (StrictMode may dispatch it twice)
  *   action focus             <-> `focused` (the window regains focus; index.tsx listens to it)
  *   action press             <-> `pressed{button}` for any button in any state (double presses included)
@@ -157,11 +159,15 @@ module shareControl {
   }
 
   action init = all {
-    ctl' = Idle, inflight' = List(), answers' = List(),
+    inflight' = List(), answers' = List(),
     nondet host = BOOLS.oneOf()
-    hostConfigured' = host,
     nondet shared = BOOLS.oneOf()
-    liveToken' = if (shared) 1 else 0,
+    nondet loaderRead = BOOLS.oneOf()
+    all {
+      hostConfigured' = host,
+      liveToken' = if (shared) 1 else 0,
+      ctl' = if (loaderRead and host) (if (shared) Public(1) else Private) else Idle,
+    },
     nextToken' = 2, threadLive' = true,
     confirmed' = false, unconfirmedRevoke' = false, revokeAnswered' = false, unavailableAnswered' = false, publishSent' = 0,
     unavailableFromTransient' = false, transientLoadFailed' = false,

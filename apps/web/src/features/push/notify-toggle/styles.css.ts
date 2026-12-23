@@ -20,6 +20,9 @@ export const bell = css(iconButton, {
   '&[data-look="on"]': { color: 'bbs.link' },
 });
 
+/** The bell's box without the bell's behaviour. */
+export const slot = css(iconButton, { cursor: 'default' });
+
 /** The bell's "something to see" mark: a dot on its corner, ringed in the header's background. */
 export const dot = css({
   display: 'none',

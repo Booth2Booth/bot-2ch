@@ -4,7 +4,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { PageMain } from '../../components/page-main';
 import { QueryBoundary } from '../../components/query-boundary';
-import { threadPostsQueryOptions } from '../../features/api/queries';
+import { threadPostsQueryOptions, threadShareQueryOptions } from '../../features/api/queries';
 import { createCodeHighlighter } from '../../features/markdown/highlight/highlighter';
 import { once } from '../../features/markdown/highlight/once';
 import { createPostShiki } from '../../features/markdown/highlight/shiki';
@@ -41,12 +41,22 @@ const loadTitle = async (context: RouterContext, threadID: ThreadID): Promise<{ 
   }
 };
 
+/** The public link is read beside the posts for the header's buttons; prefetchQuery never throws, so it cannot fail the page. */
+const loadThread = async (context: RouterContext, threadID: ThreadID): Promise<{ readonly title: string | undefined }> => {
+  const shareRead = context.queryClient.prefetchQuery(threadShareQueryOptions(context.api, threadID));
+  const page = await loadTitle(context, threadID);
+  await shareRead;
+  return page;
+};
+
 export const Route = createFileRoute('/$board/$threadId')({
   params: {
     parse: (raw) => ({ board: parseOrNotFound(boardSlugSchema, raw.board), threadId: parseOrNotFound(threadIDSchema, raw.threadId) }),
     stringify: ({ board, threadId }) => ({ board, threadId }),
   },
-  loader: async ({ context, params }) => loadTitle(context, params.threadId),
+  loader: async ({ context, params }) => loadThread(context, params.threadId),
+  // The document carries the public URL (SSR), as GET /api/threads/:id/share does.
+  headers: () => ({ 'Cache-Control': 'private, no-store' }),
   head: ({ loaderData }) => ({ meta: [{ title: pageTitle(loaderData?.title) }] }),
   component: ThreadPage,
 });

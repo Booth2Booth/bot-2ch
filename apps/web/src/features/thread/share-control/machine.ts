@@ -115,6 +115,9 @@ const loadAnswer = (state: ShareControlState, answer: ShareAnswer): ShareControl
   }
 };
 
+/** Where the control starts when the status is already read (the route loader): as after its own read. */
+export const shareControlFrom = (url: string | null): ShareControlState => loadAnswer(initialShareControl, { kind: 'loaded', url });
+
 /** The status read failed on the way: read it again when the window regains focus. */
 const onUnknown = (state: ShareControlState, event: ShareControlEvent): ShareControlState => {
   switch (event.kind) {

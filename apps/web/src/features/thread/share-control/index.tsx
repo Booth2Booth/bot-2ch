@@ -1,16 +1,20 @@
 import type { ThreadID } from '@bot-2ch/domain/model';
-import { useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, Dialog, DialogTrigger, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { GlobeIcon, GlobeOffIcon, LinkIcon } from '../../../components/icon';
 import { IconButton } from '../../../components/icon-button';
 import { useApiClient } from '../../api/api-context';
+import type { ApiClient } from '../../api/client';
 import { publishThreadShare, revokeThreadShare } from '../../api/client';
 import { threadShareQueryOptions } from '../../api/queries';
 import { useReportLink } from '../link-notice';
 import { copyLink, linkDepsOf } from '../share';
+import type { ShareLink } from '../../../server/services/types';
+import { initialShareControl, shareControlFrom } from './machine';
 import type { ShareControlEvent, ShareControlState } from './machine';
 import { createShareControl } from './run';
+import type { ShareControlDeps } from './run';
 import * as styles from './styles.css';
 
 /** What the header shows: nothing (loading, no share host, the status unknown), the publish button, or the public link's controls. */
@@ -67,21 +71,42 @@ const isDialogOpen = (state: ShareControlState): boolean => state.kind === 'conf
 
 export type ShareControl = { readonly state: ShareControlState; readonly dispatch: (event: ShareControlEvent) => void };
 
+/** The requests of one thread. What a publish or a revoke answered replaces the cached status, and any older read still out. */
+const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID): ShareControlDeps => {
+  const options = threadShareQueryOptions(client, threadID);
+  const remember = async (share: ShareLink | null): Promise<void> => {
+    await queryClient.cancelQueries({ queryKey: options.queryKey });
+    queryClient.setQueryData(options.queryKey, share);
+  };
+  return {
+    load: async () => queryClient.fetchQuery(options),
+    publish: async () => {
+      const share = await publishThreadShare(client, threadID);
+      await remember(share);
+      return share;
+    },
+    revoke: async () => {
+      await revokeThreadShare(client, threadID);
+      await remember(null);
+    },
+  };
+};
+
+/** The status the route loader read, so the server HTML has the buttons; idle when that read failed or never ran. */
+const startOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID): ShareControlState => {
+  const read = queryClient.getQueryState(threadShareQueryOptions(client, threadID).queryKey);
+  return read?.status === 'success' ? shareControlFrom(read.data?.url ?? null) : initialShareControl;
+};
+
 /** The thread's public link automaton, with the three requests bound to the thread. Key the caller by the thread. */
 export const useShareControl = (threadID: ThreadID): ShareControl => {
   const client = useApiClient();
   const queryClient = useQueryClient();
-  const [driver] = useState(() =>
-    createShareControl({
-      load: async () => queryClient.fetchQuery(threadShareQueryOptions(client, threadID)),
-      publish: async () => publishThreadShare(client, threadID),
-      revoke: async () => revokeThreadShare(client, threadID),
-    }),
-  );
+  const [driver] = useState(() => createShareControl(requestsOf(client, queryClient, threadID), startOf(client, queryClient, threadID)));
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
   useEffect(() => {
-    // USEEFFECT_JUSTIFICATION: the share status is read only after hydration (the server render shows no control);
-    // a second `mounted` (StrictMode) is ignored by the automaton.
+    // USEEFFECT_JUSTIFICATION: reads the status the route loader could not; an automaton that started from it, and a
+    // second `mounted` (StrictMode), ignore this.
     driver.dispatch({ kind: 'mounted' });
   }, [driver]);
   useEffect(() => {
