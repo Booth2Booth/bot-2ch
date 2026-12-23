@@ -60,6 +60,14 @@ const press = async (): Promise<void> => {
   await twoFrames();
 };
 
+const panelText = (): string => document.querySelector('[role="group"]')?.textContent ?? '';
+
+/** The wait is over and the panel stands on its reserved space; the row's own announcement says the same words earlier. */
+const openedOnSkeleton = async (): Promise<void> => {
+  await expect.poll(panelText).toContain('要約を読み込んでいます…');
+  await twoFrames();
+};
+
 const arrive = (queryClient: QueryClient, no: number): void => {
   queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) => {
     const thread = data?.pages[0]?.thread;
@@ -143,7 +151,7 @@ describe('opening the row', () => {
     const { top } = triggerRect();
 
     await press();
-    await expect.element(browser.getByText('要約を読み込んでいます…')).toBeVisible();
+    await openedOnSkeleton();
     expect([triggerRect().top, window.scrollY]).toEqual([top, 0]);
     expect(textBox().height).toBeGreaterThanOrEqual(192);
 
@@ -163,7 +171,7 @@ describe('opening the row', () => {
     });
     await show({ ...DIGEST, deletedNos: [], body: '決まったこと 0 >>1' }, 375, held);
     await press();
-    await expect.element(browser.getByText('要約を読み込んでいます…')).toBeVisible();
+    await openedOnSkeleton();
     const before = firstPost().top;
 
     answer();
@@ -180,7 +188,7 @@ describe('opening the row', () => {
     });
     await show(DIGEST, 1280, held);
     await press();
-    await expect.element(browser.getByText('要約を読み込んでいます…')).toBeVisible();
+    await openedOnSkeleton();
     window.scrollTo({ top: 1200, behavior: 'instant' });
     await twoFrames();
     const reading = [...document.querySelectorAll('article[id^="res-"]')].find((one) => rectOf(one).top >= 0);
@@ -207,7 +215,7 @@ describe('opening the row', () => {
     await press();
     await vi.advanceTimersByTimeAsync(WAIT_MS - 1);
     await twoFrames();
-    expect(document.querySelector('output')?.textContent).toBe('要約を読み込んでいます…');
+    expect(document.querySelector('section[aria-label="要約"] output')?.textContent).toBe('要約を読み込んでいます…');
     expect([triggerRect(), firstPost().top, trigger().element().ariaExpanded]).toEqual([row, folded, 'false']);
 
     answer();
