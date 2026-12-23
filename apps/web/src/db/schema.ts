@@ -15,6 +15,8 @@ export const boards = sqliteTable(
     lastPostedAt: integer('last_posted_at').notNull().default(0),
     deletedAt: integer('deleted_at'),
     deletedReason: text('deleted_reason'),
+    /** The principal of the admin who deleted it (null before 0019); for the operator only, never sent to a reader. */
+    deletedBy: text('deleted_by'),
   },
   // list_boards reads either index forwards or backwards (asc / desc), the slug breaking ties.
   (table) => [index('boards_new_idx').on(table.createdAt, table.slug), index('boards_bump_idx').on(table.lastPostedAt, table.slug)],
@@ -35,6 +37,8 @@ export const threads = sqliteTable(
     isArchived: integer('is_archived', { mode: 'boolean' }).notNull().default(false),
     deletedAt: integer('deleted_at'),
     deletedReason: text('deleted_reason'),
+    /** The principal of the admin who deleted it (null before 0019); for the operator only, never sent to a reader. */
+    deletedBy: text('deleted_by'),
     /** Set once R2 dropped the attachments of a deleted thread (thread-lifecycle `purge: done`). */
     purgedAt: integer('purged_at'),
   },
@@ -68,6 +72,8 @@ export const posts = sqliteTable(
     createdAt: integer('created_at').notNull(),
     deletedAt: integer('deleted_at'),
     deletedReason: text('deleted_reason'),
+    /** The principal of the admin who deleted it (null before 0019); for the operator only, never sent to a reader. */
+    deletedBy: text('deleted_by'),
   },
   (table) => [
     primaryKey({ columns: [table.threadID, table.no] }),

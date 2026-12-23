@@ -76,7 +76,7 @@ export const createModerationService = (deps: ModerationServiceDeps): Moderation
       .andThen(() => {
         const now = deps.now();
         return deps.moderation
-          .deletePost(threadID, no, reason, now)
+          .deletePost(threadID, no, reason, admin, now)
           .andThen((deleted) => (deleted ? okAsync(now) : errAsync(new PostNotFoundError(threadID, no))))
           .map((at) => later(deps, `purge of post ${threadID}/${no}`, purgePost(deps, threadID, no, at)));
       }),
@@ -87,7 +87,7 @@ export const createModerationService = (deps: ModerationServiceDeps): Moderation
       .andThen((record) => {
         const now = deps.now();
         return deps.moderation
-          .deleteThread(threadID, reason, now)
+          .deleteThread(threadID, reason, admin, now)
           .andThen((deleted) => (deleted ? okAsync(undefined) : errAsync(new ThreadNotFoundError(threadID))))
           .map(() => afterThreadDeleted(deps, record, now));
       }),
@@ -97,7 +97,7 @@ export const createModerationService = (deps: ModerationServiceDeps): Moderation
       .asyncAndThen(() => deps.boards.require(board))
       .andThen(() => {
         const now = deps.now();
-        return deps.moderation.deleteBoard(board, reason, now).map((threadIDs) => afterBoardDeleted(deps, board, threadIDs, now));
+        return deps.moderation.deleteBoard(board, reason, admin, now).map((threadIDs) => afterBoardDeleted(deps, board, threadIDs, now));
       }),
   banPrincipal: (admin, { principal, reason }) =>
     deps

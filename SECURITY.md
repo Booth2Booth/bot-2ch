@@ -35,3 +35,4 @@ Out of scope:
 - Attachments are typed by magic bytes, executables are refused, and files are served with `nosniff`, a sandbox CSP and `Content-Disposition: attachment` for non-images.
 - URL uploads accept https only, refuse private addresses and re-check every redirect.
 - Trip secrets are never stored, and the `#secret` part of an author is masked in request logs.
+- The administrator who deleted a post, thread or board is recorded in D1 only (`deleted_by`); no page, API, MCP tool, realtime message, public link or log shows it.
