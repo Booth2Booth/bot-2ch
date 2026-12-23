@@ -11,6 +11,7 @@ import { ApiClientProvider } from './api/api-context';
 import { createApiClient } from './api/client';
 import type { ApiClient } from './api/client';
 import { postQueryKey, threadPostsQueryOptions } from './api/queries';
+import { refetchUnlessWaiting } from './api/query-client';
 import { flattenPosts } from './thread/cache';
 import { hotQueryOptions } from './api/social';
 import type { HotParams } from './api/social';
@@ -185,7 +186,7 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     act(() => sockets.at(-1)?.fire('open'));
     await flush();
 
-    expect(invalidate.mock.calls.at(-2)).toEqual([{ queryKey: ['board', other], exact: true }]);
+    expect(invalidate.mock.calls.at(-2)).toEqual([{ queryKey: ['board', other], exact: true, predicate: refetchUnlessWaiting }]);
   });
 
   it('dials the board room of the list it shows and refetches that list and the board on open', async () => {
@@ -202,10 +203,10 @@ describe('useThreadStream (the view seam over the real hook)', () => {
 
     expect(sockets[0]?.url).toBe(`ws://localhost:3000/ws/boards/${SLUG}`);
     expect(invalidate.mock.calls).toEqual([
-      [{ queryKey: ['board', SLUG], exact: true }],
-      [{ queryKey: ['board', SLUG, 'threads', 'new'] }],
-      [{ queryKey: ['board', SLUG], exact: true }],
-      [{ queryKey: ['board', SLUG, 'threads', 'bump'] }],
+      [{ queryKey: ['board', SLUG], exact: true, predicate: refetchUnlessWaiting }],
+      [{ queryKey: ['board', SLUG, 'threads', 'new'], predicate: refetchUnlessWaiting }],
+      [{ queryKey: ['board', SLUG], exact: true, predicate: refetchUnlessWaiting }],
+      [{ queryKey: ['board', SLUG, 'threads', 'bump'], predicate: refetchUnlessWaiting }],
     ]);
   });
 
@@ -225,6 +226,9 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     act(() => sockets.at(-1)?.fire('message', JSON.stringify({ type: 'threads', upserted: [thread], deleted: [] })));
 
     expect(sockets[0]?.url).toBe(`ws://localhost:3000/ws/boards/${SLUG}`);
-    expect(invalidate.mock.calls).toEqual([[{ queryKey: hotQueryOptions(api, params).queryKey }], [{ queryKey: hotQueryOptions(api, { ...params, window: '7d' }).queryKey }]]);
+    expect(invalidate.mock.calls).toEqual([
+      [{ queryKey: hotQueryOptions(api, params).queryKey, predicate: refetchUnlessWaiting }],
+      [{ queryKey: hotQueryOptions(api, { ...params, window: '7d' }).queryKey, predicate: refetchUnlessWaiting }],
+    ]);
   });
 });
