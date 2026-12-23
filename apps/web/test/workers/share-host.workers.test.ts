@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import type { BoardSlug, Principal } from '@bot-2ch/domain/model';
+import type { BoardSlug, Post, PostNo, Principal, ThreadID } from '@bot-2ch/domain/model';
 import { UnauthorizedError } from '@bot-2ch/domain/errors';
 import { errAsync, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -69,6 +69,29 @@ describe('the share host on local D1', () => {
     const unknown = await get(`https://${SHARE_HOST}/s/${'A'.repeat(43)}/api/posts`);
 
     expect([revoked.status, await revoked.text()]).toEqual([404, await unknown.text()]);
+  });
+
+  it('exposes a correction only as the numbers of live posts of the shared thread', async () => {
+    const s = makeServices(shareEnv, ctx);
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const author = 'bot#s';
+    const open = async (title: string) => (await s.thread.create(ALICE, { board: SLUG, title, author, body: `${title} 1`, attachmentIDs: [] }))._unsafeUnwrap().value.thread.id;
+    const [threadID, privateID] = [await open('公開'), await open('非公開')];
+    const correct = async (id: ThreadID, ...nos: readonly number[]) =>
+      (await s.post.create(ALICE, { threadID: id, author, body: '訂正', attachmentIDs: [], corrects: nos.map((n) => n as PostNo) }))._unsafeUnwrap().value.no;
+    expect([await correct(threadID, 1), await correct(threadID, 1, 2)]).toEqual([2, 3]);
+    expect([await correct(privateID, 1), await correct(privateID, 1), await correct(privateID, 1, 3)]).toEqual([2, 3, 4]);
+    await env.DB.prepare("UPDATE posts SET deleted_at = 5, deleted_reason = 'spam' WHERE thread_id = ?1 AND no = 2").bind(threadID).run();
+    const { url } = (await s.share.publish(threadID, ALICE))._unsafeUnwrap();
+    const json = async (path: string): Promise<unknown> => (await get(`${url}/api/posts${path}`)).json();
+
+    const page = (await json('')) as { readonly posts: readonly Post[] };
+    const live = { kind: 'visible', correctedBy: [3] };
+
+    expect(page.posts.map((post) => post.state)).toMatchObject([live, { kind: 'deleted' }, { kind: 'visible', correctedBy: [] }]);
+    expect(page.posts[1]?.state).toEqual({ kind: 'deleted', deletedAt: 5, reason: 'spam' });
+    expect(await json('/1')).toMatchObject({ state: live });
+    expect(await json('/1/chunk')).toMatchObject({ correctedBy: [3] });
   });
 
   it('draws the published thread’s link preview, and answers 404 once revoked although the image is cached', async () => {

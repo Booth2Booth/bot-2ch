@@ -65,7 +65,7 @@ const seeded = (): QueryClient => {
   queryClient.setQueryData(boardActivityQueryOptions(api).queryKey, [{ board: { ...board, lastPostedAt: AT }, threadCount: 3 }]);
   queryClient.setQueryData(hotQueryOptions(api, HOT).queryKey, { window: '24h', sort: 'momentum', threads, nextCursor: null }, { updatedAt: AT });
   queryClient.setQueryData(threadListKey(SLUG, 'bump'), { pages: [{ items: TITLES.map((title, i) => ({ ...thread, id: `${THREAD_ID}${i}`, title })), nextCursor: 'c' }], pageParams: [undefined] });
-  queryClient.setQueryData(searchQueryOptions(api, 'まとめ').queryKey, [{ ...post, score: 1 }]);
+  queryClient.setQueryData(searchQueryOptions(api, 'まとめ').queryKey, [{ ...post, score: 1, correctedBy: [] }]);
   queryClient.setQueryData(tripPostsQueryOptions(api, TRIP).queryKey, {
     pages: [{ posts: [{ ...post, seq: 1, author: { name: 'bot', trip: null }, createdAt: AT }], nextCursor: 'c' as LatestCursor }],
     pageParams: [undefined],
@@ -106,7 +106,7 @@ const Hot = () => (
   </>
 );
 
-const chunk = async () => ({ threadID: THREAD_ID, no: no(1), text: '', offset: 0, totalChars: 0, nextOffset: null });
+const chunk = async () => ({ threadID: THREAD_ID, no: no(1), text: '', offset: 0, totalChars: 0, nextOffset: null, correctedBy: [] });
 const LONG_BODY = { kind: 'truncated', excerpt: '長い本文の抜粋です。', chars: 90_000, textChars: 90_000 } as const;
 const DISCLOSURE = JSON.stringify(UI_KIND_BY_TYPE.Disclosure.example);
 const DASHBOARD = JSON.stringify({

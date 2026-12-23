@@ -10,7 +10,7 @@ import { type CheckedUIFence, checkUIFences } from '@bot-2ch/domain/ui-spec/vali
 import { okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import type { BodyStore, NewPost, StoredBody } from '../../repositories/ports';
-import type { NewPostInput } from '../types';
+import type { CreatePostInput, NewPostInput } from '../types';
 
 /** A validated post body and author, before it is placed in D1 or R2. */
 export type PreparedContent = {
@@ -26,6 +26,7 @@ export type PreparedContent = {
   readonly excerpt: string;
   readonly replyTo: readonly PostNo[];
   readonly mentions: readonly Trip[];
+  readonly corrects: readonly PostNo[];
   readonly attachmentIDs: readonly AttachmentID[];
   readonly idempotencyKey?: IdempotencyKey;
 };
@@ -40,7 +41,7 @@ export const charCount = (text: string): number => Array.from(text).length;
 /** Long bodies live under bodies/{ulid}; the key is independent of the post number (design spec §5). */
 export const bodyKey = (id: string): string => `bodies/${id}`;
 
-export const prepareContent = (input: NewPostInput, maxBodyBytes: number, hmac: TripHMAC): ResultAsync<PreparedContent, ValidationError | BodyTooLargeError> =>
+export const prepareContent = (input: NewPostInput & Pick<CreatePostInput, 'corrects'>, maxBodyBytes: number, hmac: TripHMAC): ResultAsync<PreparedContent, ValidationError | BodyTooLargeError> =>
   checkBody(input.body, maxBodyBytes)
     .andThen((placement) => checkUIFences(input.body).map((fences) => ({ placement, fences })))
     .asyncAndThen(({ placement, fences }) => {
@@ -57,6 +58,7 @@ export const prepareContent = (input: NewPostInput, maxBodyBytes: number, hmac: 
           excerpt: excerptOf(plain),
           replyTo: parseReplyRefs(linked),
           mentions: parseMentions(linked, author.trip),
+          corrects: input.corrects ?? [],
           attachmentIDs: input.attachmentIDs,
           ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
         }),
@@ -80,6 +82,7 @@ export const toNewPost = (content: PreparedContent, body: StoredBody, principal:
   excerpt: content.excerpt,
   replyTo: content.replyTo,
   mentions: content.mentions,
+  corrects: content.corrects,
   attachmentIDs: content.attachmentIDs,
   now,
   ...(content.idempotencyKey === undefined ? {} : { idempotencyKey: content.idempotencyKey }),

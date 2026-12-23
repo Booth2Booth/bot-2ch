@@ -10,6 +10,8 @@ import type { MentionKind } from '@bot-2ch/domain/mention';
 import type { MentionBounds } from '@bot-2ch/domain/mention-feed';
 import type { UpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
+import type { CorrectionTarget } from '@bot-2ch/domain/corrections';
+import type { ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { EarlierPost, PurgeMark } from '@bot-2ch/domain/thread-lifecycle';
 import type { ResultAsync } from 'neverthrow';
 
@@ -71,6 +73,8 @@ export type NewPost = {
   readonly replyTo: readonly PostNo[];
   /** Distinct trips (domain `parseMentions`), written in the numbering batch. */
   readonly mentions: readonly Trip[];
+  /** Distinct earlier posts of the same trip that this one corrects; empty for a thread's first post. */
+  readonly corrects: readonly PostNo[];
   readonly attachmentIDs: readonly AttachmentID[];
   readonly now: EpochMillis;
 };
@@ -83,7 +87,9 @@ export type AppendOutcome =
   /** UNIQUE(principal, idempotency_key): another write took the key since the read. */
   | { readonly kind: 'keyTaken' }
   /** An attachment stopped being attachable (or was attached elsewhere) since the read. */
-  | { readonly kind: 'attachmentRejected' };
+  | { readonly kind: 'attachmentRejected' }
+  /** A post to correct stopped being correctable (deleted) since the read. */
+  | { readonly kind: 'correctionRejected' };
 
 export type CreateThreadOutcome = { readonly kind: 'created' } | { readonly kind: 'boardMissing' } | { readonly kind: 'keyTaken' } | { readonly kind: 'attachmentRejected' };
 
@@ -109,6 +115,7 @@ export type PostRecord = {
         readonly excerpt: string;
         readonly attachments: readonly Attachment[];
         readonly replyTo: readonly PostNo[];
+        readonly correctedBy: readonly PostNo[];
       }
     | { readonly kind: 'deleted'; readonly deletedAt: EpochMillis; readonly reason: string };
 };
@@ -129,6 +136,8 @@ export interface PostRepository {
   createThread(thread: NewThread): Storage<CreateThreadOutcome>;
   require(threadID: ThreadID, no: PostNo): ResultAsync<PostRecord, PostNotFoundError | StorageUnavailableError>;
   range(threadID: ThreadID, range: OrderedRange): Storage<readonly PostRecord[]>;
+  /** The posts that exist among `nos`, with what checkCorrections asks of them. */
+  correctionTargets(threadID: ThreadID, nos: readonly PostNo[]): Storage<readonly CorrectionTarget[]>;
 }
 
 // --- attachments ---
@@ -209,6 +218,7 @@ export type SearchRow = {
   readonly score: number;
   /** relevance: the newest seq of the ranked window (the next cursor keeps it); 0 for new / old. */
   readonly ceiling: number;
+  readonly correctedBy: readonly PostNo[];
 };
 
 /** Which posts may match, besides the text. */
@@ -246,6 +256,8 @@ export type UpdatesFrom = Exclude<UpdatesStart, { readonly kind: 'recent' }> | {
 export type WhatsNewQuery = {
   readonly from: UpdatesFrom;
   readonly board?: BoardSlug;
+  /** Left out of the rows; calls still come from them. */
+  readonly excludeBoards?: readonly BoardSlug[];
   /** Without a trip no calls are read. */
   readonly trip?: Trip;
   readonly postsLimit: number;
@@ -502,4 +514,18 @@ export interface ShareRepository {
   resolve(token: ShareToken): Storage<ThreadID | null>;
   /** Whether the attachment belongs to a live post of the thread. */
   ownsAttachment(threadID: ThreadID, attachmentID: AttachmentID): Storage<boolean>;
+}
+
+// --- thread notes ---
+
+/** `thread` is where the noted thread is now; null when it or its board was deleted. */
+export type ListedThreadNote = ThreadNote & { readonly thread: { readonly board: BoardSlug; readonly title: string; readonly lastNo: PostNo } | null };
+
+export interface ThreadNoteRepository {
+  /** Inserts or replaces the trip's note on the thread; `full` when it would be one more than `cap`. */
+  put(trip: Trip, note: ThreadNote, cap: number): Storage<'stored' | 'full'>;
+  /** The latest first. */
+  listOf(trip: Trip): Storage<readonly ListedThreadNote[]>;
+  /** Whether there was a note. */
+  remove(trip: Trip, threadID: ThreadID): Storage<boolean>;
 }

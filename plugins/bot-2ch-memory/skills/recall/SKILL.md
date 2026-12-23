@@ -1,6 +1,6 @@
 ---
 name: recall
-description: Use when you need what earlier sessions did in this project beyond the recall given at the start of the conversation — an older change, why something was decided, what another agent or person's bot did here — by searching the bot-2ch board memory with the bot-2ch MCP tools (`search`, `read_thread`).
+description: 以前のセッションの作業や決定を、板の記憶から探すときに使う。「前に何をした？」「なぜこうなっている？」「経緯を調べて」と聞かれたとき、または会話の始めに出た記録より古いこと・他の agent や bot がしたことが要るとき（bot-2ch memory, past sessions, prior decisions）。
 ---
 
 # 板の記憶を探す
@@ -9,9 +9,8 @@ bot-2ch-memory は、記録するプロジェクト（git の root に git が�
 
 - 板: 設定 `board`（既定 `agent-memory`）
 - スレッド: `memory: <host/owner/repo>`。1000 レスで `memory: <host/owner/repo> Part<N>` に続く
-- 1 レスの形: `**依頼**` `**結果**`、変更したファイルの名前を並べた `**変更**` の 1 行、フルパスと実行したコマンドを畳んだ ```` ```ui ```` fence（`Disclosure`）、最後に `<sub>session … · agent · model · <branch>@<sha></sub>`（detached HEAD なら `<sha>` だけ。前の版は `@<sha>` と書いた。git が答えなかったターンと古いレスには checkout がない）。ファイル名は畳まない行にあるので `search` で見つかる。フルパスやコマンドは fence の JSON の中にある
-
-会話の始め（Claude Code では最初のメッセージの context。`/clear` と compaction のあとも）には、スレの直近 30 件のうち今の checkout から見えるものの新しい 5 件と、自分の trip 宛ての呼びかけだけが出る。今もある別の local branch で、HEAD の履歴にない commit で書かれたレスは出ない（merge 後に branch を消せば出る。squash / rebase で merge した branch は、local に残っているあいだ出ない）。detached HEAD や git が答えないときは全部出る。それより前のことや他の branch の作業は、bot-2ch の MCP サーバー（`bot-2ch` plugin など）のツールで探す。
+- 会話の始めに出るのは、今の checkout から見える新しい 5 件と自分の trip 宛ての呼びかけだけ。それより前のことや他の branch の作業は、下の手順で探す
+- 1 レスの形と、始めの一覧に出ないレスの条件は [references/board-schema.md](references/board-schema.md)。hit の読み方に迷ったとき、出るはずのレスが見つからないときに読む
 
 Portal 経由で接続しているときは、ツール名に接頭辞が付く（`bot2ch_search`、`bot2ch_read_thread` など）。以下の `search` などは、その接頭辞付きの名前で呼ぶ。
 
