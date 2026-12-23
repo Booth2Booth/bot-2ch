@@ -1,4 +1,5 @@
-import { isRecorded, projectKey, resolveConfig, type Env, type MemoryConfig } from './config.ts';
+import { isApproved } from './approvals.ts';
+import { isIncluded, projectKey, resolveConfig, type Env, type MemoryConfig } from './config.ts';
 import { authFileOf } from './oauth-store.ts';
 import { dirName } from './path.ts';
 import { modDataDir, MOD_ENV_NAMES, type ModHost, type ModPlatform, type VcsCheckout } from './platform-mod.ts';
@@ -14,7 +15,7 @@ type Repo = VcsCheckout;
 type Recorded = Extract<Gate, { readonly kind: 'recorded' }>;
 
 /** What the repository says before the data dir is looked at. */
-type ProjectAnswer = { readonly kind: 'optedIn'; readonly key: string } | Extract<Gate, { readonly kind: 'notRecorded' | 'unknown' }>;
+type ProjectAnswer = { readonly kind: 'included' | 'marked'; readonly key: string } | Extract<Gate, { readonly kind: 'notRecorded' | 'unknown' }>;
 
 const OFF: Gate = { kind: 'off' };
 
@@ -32,17 +33,18 @@ const exists = async (platform: ModPlatform, path: string): Promise<boolean> => 
 // The include globs need no git; otherwise one ls-files run tells the user's own marker from a committed one.
 const projectAnswer = async (platform: ModPlatform, env: Env, config: MemoryConfig, repo: Repo, options: GateOptions): Promise<ProjectAnswer> => {
   const key = projectKey(repo.remote, repo.root);
-  const optedIn = { kind: 'optedIn', key } as const;
-  if (isRecorded(key, config.include, false)) return optedIn;
+  if (isIncluded(key, config.include)) return { kind: 'included', key };
   const io = { run: platform.process.run, fs: platform.fs, now: platform.clock.now, outside: platform.home };
   const marker = await hasOwnMarker(io, makeRunGit(io, io.now() + Math.min(gitTimeoutOf(env, options.gitTimeoutMS), options.gitCapMS ?? Number.POSITIVE_INFINITY)), repo.root, true);
   if (!marker.ok) return { kind: 'unknown', reason: marker.error.message };
-  return marker.value ? optedIn : { kind: 'notRecorded', key };
+  return { kind: marker.value ? 'marked' : 'notRecorded', key };
 };
 
-// chmod runs only for a project that is recorded; the auth dir only when login made it, as the mod makes none.
-const privateGate = async (platform: ModPlatform, recorded: Recorded): Promise<Gate> => {
+// chmod runs only for a project that is opted in or marked; the auth dir only when login made it, as the mod makes none.
+// The approvals are read after the check: in a dir others can write to, anyone could have approved.
+const privateGate = async (platform: ModPlatform, recorded: Recorded, isAllowed: () => Promise<boolean>): Promise<Gate> => {
   if (!(await platform.privateDir(recorded.dataDir))) return { kind: 'insecureDir', dir: recorded.dataDir };
+  if (!(await isAllowed())) return { kind: 'unapproved', key: recorded.key, dataDir: recorded.dataDir };
   const authDir = dirName(authFileOf(platform.home));
   if (await exists(platform, authDir)) await platform.privateDir(authDir);
   return recorded;
@@ -58,10 +60,13 @@ export async function modGate(host: ModGateHost, platform: ModPlatform, options:
   const config = resolveConfig(env, await readConfigFile(platform.fs, configFileOf(platform.home)), 'claude-code');
   if (config === null) return OFF;
   // $.session.repo() would answer a worktree's main checkout, whose marker is not this worktree's.
-  const repo = await host.vcs.detect({ path: await host.session.root() });
+  const cwd = await host.session.root();
+  const repo = await host.vcs.detect({ path: cwd });
   if (repo?.vcs !== 'git') return OFF;
   const answer = await projectAnswer(platform, env, config, repo, gateOptions);
-  if (answer.kind !== 'optedIn') return answer;
+  if (answer.kind === 'notRecorded' || answer.kind === 'unknown') return answer;
   const dataDir = await modDataDir(host);
-  return dataDir === null ? OFF : privateGate(platform, { kind: 'recorded', config, agent: 'claude-code', key: answer.key, root: repo.root, dataDir });
+  if (dataDir === null) return OFF;
+  const isAllowed = async (): Promise<boolean> => answer.kind === 'included' || isApproved(platform.fs, dataDir, { cwd, root: repo.root, key: answer.key });
+  return privateGate(platform, { kind: 'recorded', config, agent: 'claude-code', key: answer.key, root: repo.root, dataDir }, isAllowed);
 }

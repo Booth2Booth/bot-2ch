@@ -31,6 +31,7 @@
     "plugins/*/scripts/hook.ts",
     "plugins/*/scripts/flush-child.ts",
     "plugins/*/scripts/login.ts",
+    "plugins/*/scripts/approve.ts",
     "plugins/*/hooks/mod.ts"
   ],
   "typecheck": false,

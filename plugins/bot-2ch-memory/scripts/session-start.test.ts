@@ -103,6 +103,28 @@ describe('recallFor', () => {
     expect(recalled).toEqual({ text: '', cursor: null });
   });
 
+  it.each([
+    [false, 1],
+    [true, 6],
+  ])('looks through more pages only while the hook has time for them: %s', async (hasTime, pages) => {
+    const { client, call } = fakeClient({ list_threads: { threads: [], next_cursor: 'more' } });
+    const recalled = await recallFor({
+      fs: nodeFS,
+      home: dirs.home,
+      loginScript: LOGIN,
+      viewOf: seeAll,
+      canPage: () => hasTime,
+      agent: 'claude-code',
+      config: config('given'),
+      key: KEY,
+      dataDir: dirs.data,
+      client,
+      cache: cacheWith(null),
+    });
+    expect(call.mock.calls.map(([name]) => name)).toEqual(Array.from({ length: pages }, () => 'list_threads'));
+    expect(recalled).toEqual({ text: '', cursor: null });
+  });
+
   // A new machine (no threads.json) recalls from its first session, as the flush would find the thread.
   it.each<[string, string, readonly [string, ThreadRef][]]>([
     ['caches an open thread it looked up', 'open', [[KEY, { threadID: 'th_9', part: 2 }]]],

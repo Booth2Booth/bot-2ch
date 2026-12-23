@@ -92,4 +92,5 @@ const globToRegExp = (glob: string): RegExp =>
       .join('.*')}$`,
   );
 
-export const isRecorded = (key: string, include: readonly string[], hasMarker: boolean): boolean => hasMarker || include.some((glob) => globToRegExp(glob).test(key));
+/** Whether the person's own include list names the project. */
+export const isIncluded = (key: string, include: readonly string[]): boolean => include.some((glob) => globToRegExp(glob).test(key));

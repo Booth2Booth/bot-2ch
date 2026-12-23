@@ -54,6 +54,18 @@ const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', 'localhost', '
 
 const isSecure = (url: URL | null): url is URL => url !== null && (url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname)));
 
+// Every name of this machine, wider than LOOPBACK_HOSTS: these are refused, those are let through without https.
+const ANY_LOOPBACK = /^127\.[0-9.]+$|^(?:.+\.)?localhost\.?$|^\[::1\]$/;
+
+const isLoopback = (url: URL): boolean => ANY_LOOPBACK.test(url.hostname);
+
+/** A server the Portal names may be on any origin, but only a Portal on this machine may send us to this machine. */
+const untrustedServer = (what: string, text: string, portalURL: string): OAuthError | null => {
+  const url = parseURL(text);
+  if (!isSecure(url)) return discovery(`${what} ${text} is not https`);
+  return isLoopback(url) && !isLoopback(new URL(portalURL)) ? discovery(`${what} ${text} is on loopback, and the Portal is not`) : null;
+};
+
 export type EndpointProblem = 'insecure' | 'otherOrigin';
 
 /** An endpoint from remote metadata: https (http on loopback only) on the issuer's origin. */
@@ -106,7 +118,10 @@ const toDiscovery = (issuer: string, metadata: unknown): Result<Discovery, OAuth
   if (authorizationEndpoint === null || tokenEndpoint === null) return err(discovery(`${issuer} names no authorization or token endpoint`));
   if (registrationEndpoint === null) return err(discovery(`${issuer} has no registration endpoint`));
   if (!supportsS256(metadata)) return err(discovery(`${issuer} does not support S256`));
-  const untrusted = untrustedEndpoint(issuer, 'token_endpoint', tokenEndpoint) ?? untrustedEndpoint(issuer, 'revocation_endpoint', revocationEndpoint);
+  const untrusted =
+    untrustedEndpoint(issuer, 'token_endpoint', tokenEndpoint) ??
+    untrustedEndpoint(issuer, 'registration_endpoint', registrationEndpoint) ??
+    untrustedEndpoint(issuer, 'revocation_endpoint', revocationEndpoint);
   return untrusted === null ? ok({ issuer, authorizationEndpoint, tokenEndpoint, registrationEndpoint, revocationEndpoint }) : err(untrusted);
 };
 
@@ -115,10 +130,14 @@ export const discover = async (portalURL: string, fetchFn: HttpFetch, signal: Ab
   if (!isSecure(parseURL(portalURL))) return err(discovery(`${portalURL} is not https`));
   const metadataURL = await probeMetadataURL(portalURL, fetchFn, signal);
   if (!metadataURL.ok) return metadataURL;
+  const untrustedMetadata = untrustedServer('the resource metadata URL', metadataURL.value, portalURL);
+  if (untrustedMetadata !== null) return err(untrustedMetadata);
   const resource = await getMetadata(fetchFn, metadataURL.value, signal);
   if (!resource.ok) return resource;
   const issuer = issuerOf(resource.value, portalURL);
   if (!issuer.ok) return issuer;
+  const untrustedIssuer = untrustedServer('the authorization server', issuer.value, portalURL);
+  if (untrustedIssuer !== null) return err(untrustedIssuer);
   const server = await getMetadata(fetchFn, `${issuer.value}/.well-known/oauth-authorization-server`, signal);
   return server.ok ? toDiscovery(issuer.value, server.value) : server;
 };
