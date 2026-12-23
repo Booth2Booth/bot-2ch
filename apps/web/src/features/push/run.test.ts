@@ -72,7 +72,7 @@ describe('probe', () => {
     expect(register).toHaveBeenCalledWith(JSON_A);
   });
 
-  it.each([['PUSH_ENDPOINT_TAKEN'], ['PUSH_SUBSCRIPTION_LIMIT']])('is off when the server refuses the existing subscription (%s)', async (code) => {
+  it.each([['PUSH_ENDPOINT_TAKEN'], ['PUSH_SUBSCRIPTION_LIMIT'], ['PRINCIPAL_BANNED']])('is off when the server refuses the existing subscription (%s)', async (code) => {
     expect(await run({ kind: 'probe' }, deps({ current: async () => browserSubscription(), register: async () => Promise.reject(new ApiError(409, code)) }))).toEqual([
       { kind: 'probed', result: { kind: 'ready', endpoint: null } },
     ]);

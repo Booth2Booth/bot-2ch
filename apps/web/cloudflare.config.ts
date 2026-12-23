@@ -21,7 +21,8 @@ export default defineConfig(({ mode }) => {
   return {
     worker: {
       ...self,
-      compatibilityFlags: ['nodejs_compat'],
+      // A URL upload may name a host of this zone: go through its front door (Access, WAF), not straight to the origin.
+      compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
       observability: { enabled: true },
       domains: [...deployment.domains],
       // Hourly sweep of expired uploads and orphaned bodies (design spec §5).

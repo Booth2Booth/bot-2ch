@@ -245,6 +245,8 @@ export const pushSubscriptions = sqliteTable(
     p256dh: text('p256dh').notNull(),
     auth: text('auth').notNull(),
     createdAt: integer('created_at').notNull(),
+    /** When a page of the owner last registered it (null: by the code before 0020); pushing stops 30 days later. */
+    lastConfirmedAt: integer('last_confirmed_at'),
     lastSuccessAt: integer('last_success_at'),
     failureCount: integer('failure_count').notNull().default(0),
   },

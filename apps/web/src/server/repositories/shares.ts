@@ -22,7 +22,10 @@ export const createShareRepository = (db: DB): ShareRepository => {
       fromStorage(
         d1.batch([
           d1
-            .prepare('INSERT INTO thread_shares (token, thread_id, created_by_principal, created_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING')
+            .prepare(
+              `INSERT INTO thread_shares (token, thread_id, created_by_principal, created_at) SELECT ?1, ?2, ?3, ?4
+             WHERE NOT EXISTS (SELECT 1 FROM banned_principals WHERE principal = ?3) ON CONFLICT DO NOTHING`,
+            )
             .bind(share.token, share.threadID, share.createdByPrincipal, share.createdAt),
           d1.prepare(LIVE_OF).bind(share.threadID),
         ]),

@@ -72,11 +72,8 @@ const excerpt = (text: string, limit: number): string => Array.from(text).slice(
 
 const oneLine = (text: string): string => text.split(LINE_BREAK).join(' ');
 
-// Bodies are other people's text: a line that imitates a closing tag or our own preamble must not read as a boundary.
-const neutralize = (line: string): string => {
-  const unTagged = line.trimStart().startsWith('</') ? line.replace('<', '‹') : line;
-  return unTagged.replaceAll(PREAMBLE, `‹${PREAMBLE.slice(1)}`);
-};
+// Bodies are other people's text: a tag anywhere in a line, or our own preamble, must not read as a boundary.
+const neutralize = (line: string): string => line.replace(/<(?=[/!A-Za-z])/g, '‹').replaceAll(PREAMBLE, `‹${PREAMBLE.slice(1)}`);
 
 const quote = (body: string, limit: number): string =>
   excerpt(body, limit)
