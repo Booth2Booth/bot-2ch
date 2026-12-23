@@ -27,6 +27,10 @@ export type PostSeed = {
   readonly seq: number;
   readonly text: string;
   readonly textChars?: number;
+  /** What the body column holds when it is not `text`: null for a body in R2. */
+  readonly body?: string | null;
+  readonly searchText?: string;
+  readonly name?: string;
   readonly trip?: string;
   readonly createdAt?: number;
   readonly deletedAt?: number;
@@ -53,7 +57,28 @@ export const seedThread = (db: DatabaseSync, thread: ThreadSeed): void => {
 };
 
 export const seedPost = (db: DatabaseSync, post: PostSeed): void => {
+  const body = post.body === undefined ? post.text : post.body;
   db.prepare(
-    "INSERT INTO posts (thread_id, no, seq, author_name, author_trip, principal, body_inline, body_chars, text_chars, excerpt, created_at, deleted_at) VALUES (?, ?, ?, 'a', ?, 'a', ?, ?, ?, ?, ?, ?)",
-  ).run(post.thread, post.no, post.seq, post.trip ?? null, post.text, post.text.length, post.textChars ?? post.text.length, post.text, post.createdAt ?? 100, post.deletedAt ?? null);
+    "INSERT INTO posts (thread_id, no, seq, author_name, author_trip, principal, body_inline, body_r2_key, body_chars, text_chars, search_text, excerpt, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, 'a', ?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    post.thread,
+    post.no,
+    post.seq,
+    post.name ?? 'a',
+    post.trip ?? null,
+    body,
+    body === null ? `bodies/${post.seq}` : null,
+    post.text.length,
+    post.textChars ?? post.text.length,
+    post.searchText ?? null,
+    post.text,
+    post.createdAt ?? 100,
+    post.deletedAt ?? null,
+  );
+};
+
+/** An attachment on an existing post. */
+export const seedPostAttachment = (db: DatabaseSync, { thread, no, id }: { readonly thread: string; readonly no: number; readonly id: string }): void => {
+  db.prepare("INSERT INTO attachments (id, kind, r2_key, filename, mime, bytes, sha256, uploaded_by_principal, created_at) VALUES (?, 'file', 'k', 'f', 'm', 1, 's', 'a', 0)").run(id);
+  db.prepare('INSERT INTO post_attachments (thread_id, no, idx, attachment_id) VALUES (?, ?, 0, ?)').run(thread, no, id);
 };
