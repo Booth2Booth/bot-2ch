@@ -4,10 +4,12 @@ import { ValidationError } from './errors';
 import type { PostNo } from './model';
 import { checkDigestBody, decideDigestWrite, deleteThreadDigestInput, linkedNos, MAX_DIGEST_CHARS, readThreadDigestInput, writeThreadDigestInput } from './thread-digest';
 import type { DigestHead } from './thread-digest';
+import { checkUIFences } from './ui-spec/validate';
 
 const no = (n: number) => n as PostNo;
 const THREAD = '01JFZ8Y3X5K7M9N0P1Q2R3S4TA';
 const WRITE = { thread_id: THREAD, author: 'bot#s', body: 'done >>1', covers_to_no: 3, replaces_version: 0 };
+const VALID_FENCE = '```ui\n{"root":"c","elements":{"c":{"type":"Stat","props":{"label":"a","value":1}}}}\n```\n>>1';
 const refused = (path: string, message: string) => err(new ValidationError([{ path, message }]));
 
 describe('writeThreadDigestInput', () => {
@@ -53,6 +55,10 @@ describe('linkedNos', () => {
 });
 
 describe('checkDigestBody', () => {
+  it('tests a fence the board accepts', () => {
+    expect(checkUIFences(VALID_FENCE).map((fences) => fences.length)).toEqual(ok(1));
+  });
+
   it('answers the linked posts, up to the last covered one', () => {
     expect(checkDigestBody('a >>3 b >>1', no(3))).toEqual(ok([1, 3]));
   });
@@ -65,7 +71,7 @@ describe('checkDigestBody', () => {
     expect(checkDigestBody('>>0 >>2 >>4 >>1001', no(3))).toEqual(refused('body', '>>0, >>4, >>1001: every linked post must lie within 1 to covers_to_no (3)'));
   });
 
-  it.each(['```ui\n{}\n```\n>>1', '```ui\nnot json\n```\n>>1'])('refuses a ui fence: %j', (body) => {
+  it.each([VALID_FENCE, '```ui\nnot json\n```\n>>1'])('refuses a ui fence: %j', (body) => {
     expect(checkDigestBody(body, no(1))).toEqual(refused('body', 'a digest is plain Markdown: leave ```ui blocks out'));
   });
 });

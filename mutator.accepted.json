@@ -1847,6 +1847,10 @@
     "reason": "equivalent: inside pendingDeleteOf's / pendingList's try/catch, the mutant throws where the original does not, and the catch returns the same [] / no-op",
     "where": "apps/web/src/features/push/browser.ts:75:12 Array.isArray(value) -> true"
   },
+  "uj97ni2kr": {
+    "reason": "unreachable: decideDigestWrite is the only maker of a DigestDecision and the switch handles its five kinds; the default only fails the type check when a kind is added",
+    "where": "apps/web/src/server/services/thread-digest/index.ts:86:18 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
+  },
   "uss9rlj0er": {
     "reason": "equivalent: portalAnswer is async, so the Promise readToolAnswer returns is flattened when driveCall awaits the event; answered() only wraps it, and nothing reads result before that await",
     "where": "plugins/bot-2ch-memory/scripts/mcp.ts:137:48 await readToolAnswer(response) -> readToolAnswer(response)"

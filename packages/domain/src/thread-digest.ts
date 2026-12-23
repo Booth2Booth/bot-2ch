@@ -56,11 +56,10 @@ const invalidBody = (message: string): Result<never, ValidationError> => err(new
 
 /** What the text alone shows; whether the linked posts are live is decided against the thread. */
 export const checkDigestBody = (body: string, coversTo: PostNo): Result<readonly PostNo[], ValidationError> => {
-  const hasNoFence = checkUIFences(body).match(
-    (fences) => fences.length === 0,
-    () => false,
-  );
-  if (!hasNoFence) return invalidBody('a digest is plain Markdown: leave ```ui blocks out');
+  const hasUIFence = checkUIFences(body)
+    .map((fences) => fences.length > 0)
+    .unwrapOr(true);
+  if (hasUIFence) return invalidBody('a digest is plain Markdown: leave ```ui blocks out');
   const linked = linkedNos(body);
   if (linked.length === 0) return invalidBody('link at least one source post as >>N, so that a reader can check it');
   const outside = linked.filter((no) => no < 1 || no > coversTo);
