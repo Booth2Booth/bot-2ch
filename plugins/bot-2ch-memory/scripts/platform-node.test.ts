@@ -71,6 +71,19 @@ describe('nodeFS', () => {
     expect([codes.filter((code) => code === undefined).length, codes.filter((code) => code === 'EEXIST').length, readdirSync(dir)]).toEqual([1, 2, ['whole.json']]);
   });
 
+  // Many at once keep the file threads busy, so a removal nobody waited for is still pending when its create answers.
+  it('has removed its temporary file by the time a create answers', async () => {
+    const left = await Promise.all(
+      Array.from({ length: 64 }, async (_, index) => {
+        const own = join(dir, String(index));
+        await nodeFS.mkdir(own);
+        await nodeFS.createWith(join(own, 'whole.json'), 'x');
+        return readdirSync(own);
+      }),
+    );
+    expect(left).toEqual(Array.from({ length: 64 }, () => ['whole.json']));
+  });
+
   it('rejects ENOENT for a create in a missing folder', async () => {
     expect(await codeOf(nodeFS.createWith(join(dir, 'no', 'a'), 'x'))).toBe('ENOENT');
   });
