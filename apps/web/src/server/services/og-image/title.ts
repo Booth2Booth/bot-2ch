@@ -1,4 +1,4 @@
-import { covers, type FontSlice, pickSlices } from './slices';
+import { covers, type FontSlice, sliceOf } from './slices';
 
 /** Fonts one title may load. Ordinary titles need under 20; satori keeps the last 8 cards' fonts in a 128 MB isolate. */
 export const MAX_TITLE_SLICES = 32;
@@ -28,9 +28,14 @@ export const drawableTitle = (slices: readonly FontSlice[], title: string, fallb
   return drawable === '' ? fallback : drawable;
 };
 
-/** Cuts a title that needs more fonts than a card may load. */
+/** Cuts a drawable title before the first character that needs one font more than a card may load. */
 export const fitSlices = (slices: readonly FontSlice[], title: string): string => {
-  const chars = Array.from(title);
-  const end = chars.findIndex((_, index) => pickSlices(slices, chars.slice(0, index + 1).join('')).length > MAX_TITLE_SLICES);
-  return end === -1 ? title : `${chars.slice(0, end).join('')}…`;
+  const chars = Array.from(title, (char) => ({ char, slice: sliceOf(slices, char) }));
+  const loadable = new Set([...new Set(chars.map(({ slice }) => slice))].slice(0, MAX_TITLE_SLICES));
+  const end = chars.findIndex(({ slice }) => !loadable.has(slice));
+  if (end === -1) return title;
+  return `${chars
+    .slice(0, end)
+    .map(({ char }) => char)
+    .join('')}…`;
 };

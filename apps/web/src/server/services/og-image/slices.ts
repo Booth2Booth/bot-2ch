@@ -12,7 +12,8 @@ export const parseRanges = (text: string): readonly CodeRange[] => [...text.matc
 
 export const parseSlices = (coverage: Readonly<Record<string, string>>): readonly FontSlice[] => Object.entries(coverage).map(([id, text]) => ({ id, ranges: parseRanges(text) }));
 
-const sliceOf = (slices: readonly FontSlice[], char: string): FontSlice | undefined => {
+/** The slice that draws a character: the first one that covers it. */
+export const sliceOf = (slices: readonly FontSlice[], char: string): FontSlice | undefined => {
   const code = char.codePointAt(0) ?? Number.NaN;
   return slices.find(({ ranges }) => ranges.some(([start, end]) => start <= code && code <= end));
 };
