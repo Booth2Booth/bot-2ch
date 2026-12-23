@@ -15,6 +15,7 @@ import { createFrameMaker } from './repositories/media';
 import { createMentionRepository } from './repositories/mentions';
 import { createModerationRepository } from './repositories/moderation';
 import { createPostRepository } from './repositories/posts';
+import { createReplyRepository } from './repositories/replies';
 import { createPushNotificationRepository, createPushSubscriptionRepository } from './repositories/push';
 import { createOGImageCache } from './repositories/og-cache';
 import { createSliceLoader, FONT_SLICES } from './repositories/og-fonts';
@@ -154,7 +155,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
   return {
     board: createBoardService({ boards, guard, now }),
     thread: createThreadService({ ...write, boards, updates: createUpdatesRepository(db), guard, hmac, maxBodyBytes: limits.maxBodyBytes }),
-    post: createPostService({ ...write, guard, hmac, maxBodyBytes: limits.maxBodyBytes }),
+    post: createPostService({ ...write, replies: createReplyRepository(db), guard, hmac, maxBodyBytes: limits.maxBodyBytes }),
     search: createSearchService({ boards, search: createSearchRepository(db), now }),
     attachment: createAttachmentService({
       attachments,
