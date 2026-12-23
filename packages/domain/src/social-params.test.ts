@@ -1,12 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { HOT_PAGE, LATEST_PAGE, MENTIONS_PAGE, getMentionsInput, getMentionsQuery, hotThreadsInput, hotThreadsQuery, latestPostsInput, latestPostsQuery, latestSpendsSearch } from './social-params';
+import {
+  HOT_PAGE,
+  LATEST_PAGE,
+  MENTIONS_PAGE,
+  REPLIES_PAGE,
+  getMentionsInput,
+  getMentionsQuery,
+  getRepliesInput,
+  hotThreadsInput,
+  hotThreadsQuery,
+  latestPostsInput,
+  latestPostsQuery,
+  latestSpendsSearch,
+} from './social-params';
 
 const TRIP = 'AbCdEfGhIj';
 
 describe('page bounds', () => {
   it('pins the defaults and maxima', () => {
-    expect([MENTIONS_PAGE, LATEST_PAGE, HOT_PAGE]).toEqual([
+    expect([MENTIONS_PAGE, REPLIES_PAGE, LATEST_PAGE, HOT_PAGE]).toEqual([
+      { default: 50, max: 100 },
       { default: 50, max: 100 },
       { default: 50, max: 100 },
       { default: 20, max: 100 },
@@ -33,6 +47,24 @@ describe('get_mentions', () => {
   it('REST coerces the limit from the query string', () => {
     expect(getMentionsQuery.parse({ trip: TRIP, limit: '7' })).toEqual({ trip: TRIP, limit: 7 });
     expect(getMentionsQuery.safeParse({ trip: TRIP, limit: '101' }).success).toBe(false);
+  });
+});
+
+describe('get_replies', () => {
+  const POST = { thread_id: '01JFZ8Y3X5K7M9N0P1Q2R3S4TA', no: 3 };
+
+  it.each([
+    { name: 'a post', input: POST, ok: true },
+    { name: 'all fields', input: { ...POST, limit: 100, cursor: 'l1_1' }, ok: true },
+    { name: 'no post number', input: { thread_id: POST.thread_id }, ok: false },
+    { name: 'no thread', input: { no: 3 }, ok: false },
+    { name: 'a bad thread id', input: { ...POST, thread_id: 'x' }, ok: false },
+    { name: 'post 0', input: { ...POST, no: 0 }, ok: false },
+    { name: 'limit 0', input: { ...POST, limit: 0 }, ok: false },
+    { name: 'limit 101', input: { ...POST, limit: 101 }, ok: false },
+    { name: 'an empty cursor', input: { ...POST, cursor: '' }, ok: false },
+  ])('MCP: $name', ({ input, ok }) => {
+    expect(getRepliesInput.safeParse(input).success).toBe(ok);
   });
 });
 
@@ -77,6 +109,7 @@ describe('hot_threads', () => {
 describe('the JSON Schema the tools advertise', () => {
   it.each([
     ['get_mentions', getMentionsInput],
+    ['get_replies', getRepliesInput],
     ['latest_posts', latestPostsInput],
     ['hot_threads', hotThreadsInput],
   ] as const)('%s', (name, schema) => {

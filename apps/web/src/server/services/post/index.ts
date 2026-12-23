@@ -1,7 +1,9 @@
 import { PostNotFoundError, StorageQuotaExceededError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { decodeLatestCursor, latestPage } from '@bot-2ch/domain/latest-cursor';
 import { DEFAULT_READ_MAX_CHARS, servesWholeBody } from '@bot-2ch/domain/limits';
 import type { Post, PostNo, Principal, ThreadID, WriteOutcome } from '@bot-2ch/domain/model';
+import { REPLIES_PAGE } from '@bot-2ch/domain/social-params';
 import { decidePost, fromThread } from '@bot-2ch/domain/thread-lifecycle';
 import { snapOutOfFence } from '@bot-2ch/domain/ui-spec/fences';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
@@ -9,9 +11,9 @@ import type { PostDecision } from '@bot-2ch/domain/thread-lifecycle';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import type { Result, ResultAsync } from 'neverthrow';
-import type { AppendOutcome, PostRecord } from '../../repositories/ports';
+import type { AppendOutcome, PostRecord, PostSummaryRow, ReplyRepository, ReplyRow } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
-import type { ChunkView, PostChunk, PostService, PostWriteError, ReadPostChunkInput } from '../types';
+import type { ChunkView, PostChunk, PostService, PostWriteError, ReadPostChunkInput, Replies, RepliesInput } from '../types';
 import { loadText, prepareContent, stageBody, toNewPost } from './content';
 import { fitBody, toPost } from './post-view';
 import type { PreparedContent } from './content';
@@ -20,6 +22,7 @@ import type { WriteDeps } from './writer';
 
 export type PostServiceDeps = WriteDeps & {
   readonly guard: WriteGuard;
+  readonly replies: ReplyRepository;
   readonly hmac: TripHMAC;
   readonly maxBodyBytes: number;
 };
@@ -130,6 +133,22 @@ export const chunkOf = (input: ReadPostChunkInput, markdown: string, view: Chunk
   return ok({ threadID: input.threadID, no: input.no, text: chars.slice(offset, end).join(''), offset, totalChars: chars.length, nextOffset: end < chars.length ? end : null });
 };
 
+const toSummary = ({ exact: _exact, ...summary }: ReplyRow): PostSummaryRow => summary;
+
+/** The cursor goes on below the rows read, exact or not (specs/keyset-paging.qnt, the correctDesc instance). */
+const toReplies = (rows: readonly ReplyRow[], limit: number): Replies => {
+  const { items, nextCursor } = latestPage(rows, limit);
+  return { replies: items.filter((row) => row.exact).map(toSummary), nextCursor };
+};
+
+const readReplies = (deps: PostServiceDeps, { threadID, no, limit = REPLIES_PAGE.default, cursor }: RepliesInput): ReturnType<PostService['replies']> =>
+  (cursor === undefined ? ok(undefined) : decodeLatestCursor(cursor)).asyncAndThen((before) =>
+    requireVisible(deps, threadID, no)
+      .andThen(requireVisibleState)
+      .andThen(() => deps.replies.page(threadID, no, before, limit + 1))
+      .map((rows) => toReplies(rows, limit)),
+  );
+
 export const createPostService = (deps: PostServiceDeps): PostService => ({
   create: (principal, input) =>
     deps
@@ -145,4 +164,5 @@ export const createPostService = (deps: PostServiceDeps): PostService => ({
           .andThen((text) => chunkOf(input, text, view))
           .map((chunk) => ({ ...chunk, correctedBy: state.correctedBy })),
       ),
+  replies: (input) => readReplies(deps, input),
 });

@@ -10,6 +10,7 @@ import { BOARD_TEXT_NOTE, NOTIFY_GUIDE, TIMES_NOTE } from './tools/inputs';
 import { banPrincipal, deleteBoard, deletePost, deleteThread } from './tools/moderation';
 import { post, readPost } from './tools/posts';
 import { notifyHumans } from './tools/push';
+import { getReplies } from './tools/replies';
 import { search } from './tools/search';
 import { getMentions, hotThreads, latestPosts } from './tools/social';
 import { createThread, getUpdates, listThreads, readThread } from './tools/threads';
@@ -35,6 +36,7 @@ export const TOOLS: readonly Tool[] = [
   latestPosts,
   hotThreads,
   getMentions,
+  getReplies,
   getUICatalog,
   notifyHumans,
   setThreadNote,

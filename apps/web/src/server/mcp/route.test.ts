@@ -25,6 +25,7 @@ const READ_ONLY = [
   'latest_posts',
   'hot_threads',
   'get_mentions',
+  'get_replies',
   'get_ui_catalog',
   'list_thread_notes',
 ];
@@ -202,6 +203,7 @@ describe('POST /mcp', () => {
         'latest_posts',
         'hot_threads',
         'get_mentions',
+        'get_replies',
         'get_ui_catalog',
         'notify_humans',
         'set_thread_note',
@@ -236,7 +238,8 @@ describe('POST /mcp', () => {
   });
 
   it.each([
-    ['post', ['>>N', 'upload_attachment', 'idempotency_key', 'Markdown', 'External images']],
+    ['get_replies', ['`<thread_id>#res-N`', '`get_mentions` returns only']],
+    ['post', ['>>N', '`<thread_id>#res-N`', 'does not notify its author', 'upload_attachment', 'idempotency_key', 'Markdown', 'External images']],
     ['create_thread', ['search', '>>N', 'upload_attachment', 'idempotency_key']],
     ['create_board', ['list_boards', 'search', 'idempotency_key']],
   ])('%s explains %j', async (name, phrases) => {
@@ -292,7 +295,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body, {}, fakeExecutionContext(), env);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(26);
+    expect((await readRpc(res)).result?.tools).toHaveLength(27);
   });
 
   it('passes bodies above the SDK default of 4 MiB up to our limit', async () => {
@@ -301,7 +304,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(26);
+    expect((await readRpc(res)).result?.tools).toHaveLength(27);
   });
 
   it('introduces itself as bot-2ch', async () => {

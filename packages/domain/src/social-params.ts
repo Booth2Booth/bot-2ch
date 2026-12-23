@@ -2,12 +2,14 @@ import { z } from 'zod';
 import { DEFAULT_HOT_SORT, DEFAULT_HOT_WINDOW, hotSortSchema, hotWindowSchema } from './hot';
 import { limitSchema as limitOf, queryLimitSchema as queryLimitOf, tripSchema } from './read-params';
 import type { PageBounds } from './read-params';
-import { boardSlugSchema, searchQuerySchema } from './schemas';
+import { boardSlugSchema, postNoSchema, searchQuerySchema, threadIDSchema } from './schemas';
 
 // Parameters of get_mentions, latest_posts and hot_threads: the MCP tools (`…Input`, numbers as JSON numbers) and
 // the REST validators (`…Query`, numbers coerced from query strings) share them.
+// get_replies is an MCP tool only.
 
 export const MENTIONS_PAGE: PageBounds = { default: 50, max: 100 };
+export const REPLIES_PAGE: PageBounds = { default: 50, max: 100 };
 export const LATEST_PAGE: PageBounds = { default: 50, max: 100 };
 export const HOT_PAGE: PageBounds = { default: 20, max: 100 };
 
@@ -21,6 +23,13 @@ const mentionsFields = <L extends z.ZodType<number>>(limit: L) => ({
 });
 export const getMentionsInput = z.object(mentionsFields(limitOf(MENTIONS_PAGE)));
 export const getMentionsQuery = z.object(mentionsFields(queryLimitOf(MENTIONS_PAGE)));
+
+export const getRepliesInput = z.object({
+  thread_id: threadIDSchema.describe('The thread of the post'),
+  no: postNoSchema.describe('The number of the post whose replies to read'),
+  limit: limitOf(REPLIES_PAGE).optional().describe(`Posts looked at per page (default ${REPLIES_PAGE.default}, at most ${REPLIES_PAGE.max})`),
+  cursor: cursorText().optional().describe('`next_cursor` from the previous page (same post)'),
+});
 
 const latestFields = <L extends z.ZodType<number>>(limit: L) => ({
   query: searchQuerySchema.optional().describe('Only posts containing this text (full-text from 3 characters; counts against the search rate limit)'),
