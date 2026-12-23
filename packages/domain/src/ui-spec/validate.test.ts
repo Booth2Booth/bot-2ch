@@ -13,7 +13,7 @@ const fences = (sources: readonly string[]): string => sources.map(fence).join('
 
 const stat = (over: Record<string, unknown> = {}) => ({ type: 'Stat', props: { label: 'a', value: 1 }, ...over });
 const lineProps = { title: 't', series: [{ name: 's', points: [{ t: '2026-12-20T00:00:00+09:00', v: 1 }] }] };
-const TYPES = 'Line, Bar, Timeline, Stat, Group, Disclosure, Text, Badge, Callout, Table or Progress';
+const TYPES = 'Line, Bar, Timeline, Stat, Group, Disclosure, Text, Badge, Callout, Table, Progress, Panel, Tabs or Grid';
 const single = (element: Record<string, unknown>, root = 'c') => json({ root, elements: { c: element } });
 const group = (children: readonly string[], extra: Record<string, unknown> = {}) =>
   json({
@@ -362,5 +362,70 @@ describe('Disclosure と Text', () => {
 
   it('checkUIFences も Disclosure のフェンスを通す', () => {
     expect(checkUIFences(fence(disclosure(['t'], { t: { type: 'Text', props: { markdown: 'a' } } }))).isOk()).toBe(true);
+  });
+});
+
+describe('Tabs の子の数', () => {
+  const tabs = (labels: readonly string[], count: number) => {
+    const ids = Array.from({ length: count }, (_, i) => `s${i}`);
+    return json({ root: 't', elements: { t: { type: 'Tabs', props: { labels }, children: ids }, ...Object.fromEntries(ids.map((id) => [id, stat()])) } });
+  };
+
+  it('labels と同じ数なら通る', () => {
+    expect(parseUISpec(tabs(['a', 'b'], 2)).isOk()).toBe(true);
+  });
+
+  it.each([
+    [['a', 'b'], 1],
+    [['a', 'b'], 3],
+  ] as const)('labels %j に子 %d 個は children の誤り', (labels, count) => {
+    expect(failure(tabs(labels, count))).toEqual([{ path: 'elements.t.children', message: `Tabs needs one child per label (2 labels, ${count} children)` }]);
+  });
+
+  it('子が無ければ「1 つ以上」の誤りだけ', () => {
+    expect(failure(tabs(['a', 'b'], 0))).toEqual([{ path: 'elements.t.children', message: 'Tabs needs at least 1 child' }]);
+  });
+
+  it('labels が壊れていれば props の誤りだけで、数は比べない', () => {
+    expect(failure(tabs([], 1)).map(({ path }) => path)).toEqual(['elements.t.props.labels']);
+  });
+});
+
+describe('Panel・Tabs・Grid の入れ子', () => {
+  const nested = (parents: readonly Record<string, unknown>[]) =>
+    json({
+      root: 'e0',
+      elements: { ...Object.fromEntries(parents.map((parent, i) => [`e${i}`, { ...parent, children: [`e${i + 1}`] }])), [`e${parents.length}`]: stat() },
+    });
+  const panel = { type: 'Panel', props: { title: 'p' } };
+  const grid = { type: 'Grid', props: { columns: 2 } };
+  const row = { type: 'Group', props: { direction: 'row' } };
+  const disclosure = { type: 'Disclosure', props: { summary: 's' } };
+  const tooDeep = (path: string) => [{ path, message: 'Panel, Tabs and Grid nest at most 3 deep' }];
+
+  it('3 段は通る', () => {
+    expect(parseUISpec(nested([panel, grid, panel])).isOk()).toBe(true);
+  });
+
+  it('4 段目を指して止める', () => {
+    expect(failure(nested([panel, grid, panel, panel]))).toEqual(tooDeep('elements.e3'));
+  });
+
+  it('5 段でも指摘は 4 段目の 1 件', () => {
+    expect(failure(nested([panel, grid, panel, panel, panel]))).toEqual(tooDeep('elements.e3'));
+  });
+
+  it('Group と Disclosure は間に挟まっても数えない', () => {
+    expect(parseUISpec(nested([panel, row, grid, disclosure, panel, row])).isOk()).toBe(true);
+    expect(failure(nested([panel, row, grid, disclosure, panel, row, grid]))).toEqual(tooDeep('elements.e6'));
+  });
+
+  it('Group と Disclosure だけなら、前から書けた深さのまま通る', () => {
+    expect(parseUISpec(nested(Array.from({ length: 19 }, (_, i) => (i % 2 === 0 ? row : disclosure)))).isOk()).toBe(true);
+  });
+
+  it('循環していれば深さは数えず、木の誤りだけを返す', () => {
+    const source = json({ root: 'a', elements: { a: { ...panel, children: ['b'] }, b: { ...panel, children: ['a'] } } });
+    expect(failure(source)).toEqual([{ path: 'elements', message: 'the root element must not be a child of another element' }]);
   });
 });

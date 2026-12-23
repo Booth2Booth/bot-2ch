@@ -34,6 +34,9 @@ const EXAMPLE_SUMMARY: Readonly<Record<UIType, string>> = {
   Callout: 'Callout 注意「メンテナンス」: 22時から30分止まります。',
   Table: 'Table「当番」3 列 / 2 行: 曜日, 担当, 件数',
   Progress: 'Progress 移行: 312/400件 (78%)',
+  Panel: 'Panel「サーバー」: Badge 稼働中 (ok); Stat CPU: 41%',
+  Tabs: 'Tabs 今日: Stat レス: 312件; 今週: Stat レス: 1840件',
+  Grid: 'Stat 今日のレス: 312件; Stat 今週のレス: 1840件',
 };
 
 const time = (minutes: number): string => {
@@ -91,13 +94,15 @@ describe('UI_LIMITS', () => {
       spansPerLane: 500,
       columnsPerTable: 10,
       rowsPerTable: 100,
+      tabsPerElement: 8,
+      layoutDepth: 3,
     });
   });
 });
 
 describe('UI_KIND_BY_TYPE', () => {
   it('is keyed by the kind types and nothing else', () => {
-    expect(Object.keys(UI_KIND_BY_TYPE)).toEqual(['Line', 'Bar', 'Timeline', 'Stat', 'Group', 'Disclosure', 'Text', 'Badge', 'Callout', 'Table', 'Progress']);
+    expect(Object.keys(UI_KIND_BY_TYPE)).toEqual(['Line', 'Bar', 'Timeline', 'Stat', 'Group', 'Disclosure', 'Text', 'Badge', 'Callout', 'Table', 'Progress', 'Panel', 'Tabs', 'Grid']);
     for (const [key, kind] of Object.entries(UI_KIND_BY_TYPE)) expect(kind.type).toBe(key);
   });
 });
@@ -138,8 +143,12 @@ describe.each(Object.values(UI_KIND_BY_TYPE))('$type', (kind) => {
     expect(kind.description).toMatch(/^[A-Z].+\.$/);
   });
 
-  it('子を持てるのは Group と Disclosure だけ', () => {
-    expect(kind.acceptsChildren).toBe(['Group', 'Disclosure'].includes(kind.type));
+  it('子を持てるのは入れ物の kind だけ', () => {
+    expect(kind.acceptsChildren).toBe(['Group', 'Disclosure', 'Panel', 'Tabs', 'Grid'].includes(kind.type));
+  });
+
+  it('入れ子の深さを数えるのは Panel・Tabs・Grid だけ（前からある kind は数えない）', () => {
+    expect(kind.countsAsLayout ?? false).toBe(['Panel', 'Tabs', 'Grid'].includes(kind.type));
   });
 });
 

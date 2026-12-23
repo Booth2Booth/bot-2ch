@@ -8,6 +8,7 @@ import { BarChart } from '@bot-2ch/ui/bar-chart';
 import { Callout } from '@bot-2ch/ui/callout';
 import { DataTable } from '@bot-2ch/ui/data-table';
 import { LineChart } from '@bot-2ch/ui/line-chart';
+import { Panel } from '@bot-2ch/ui/panel';
 import { Progress } from '@bot-2ch/ui/progress';
 import { StatTile } from '@bot-2ch/ui/stat-tile';
 import { TimelineChart } from '@bot-2ch/ui/timeline-chart';
@@ -17,7 +18,9 @@ import { uiCatalog } from './catalog';
 import { guardRegistry } from './element-guard';
 import { toLineSeries, toTimelineLanes } from './chart-data';
 import { DisclosureRenderer } from './renderers/disclosure';
+import { GridRenderer } from './renderers/grid';
 import { GroupRenderer } from './renderers/group';
+import { TabsRenderer } from './renderers/tabs';
 import { TextRenderer } from './renderers/text';
 
 type UIPropsOf<T extends UIType> = z.output<(typeof UI_KIND_BY_TYPE)[T]['props']>;
@@ -47,6 +50,9 @@ export const UI_RENDERERS: UIRenderers = {
     const { percent, text } = progressReading(props);
     return <Progress label={props.label} percent={percent} valueText={text} />;
   },
+  Panel: ({ props, children }) => <Panel title={props.title}>{children}</Panel>,
+  Tabs: ({ props, children }) => <TabsRenderer props={props}>{children}</TabsRenderer>,
+  Grid: ({ props, children }) => <GridRenderer props={props}>{children}</GridRenderer>,
 };
 
 // The catalog is built from a record, so json-render types every component's props as unknown. The Renderer only

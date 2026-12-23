@@ -60,6 +60,19 @@ const DRAWN: { readonly [T in UIType]: () => Promise<void> } = {
   Progress: async () => {
     await expect.element(page.getByRole('progressbar', { name: '移行' })).toHaveAttribute('aria-valuetext', '312/400件 (78%)');
   },
+  Panel: async () => {
+    await expect.element(page.getByRole('group', { name: 'サーバー' })).toHaveTextContent('サーバー稼働中CPU41%');
+    await expect.element(page.getByText('CPU')).toBeVisible();
+  },
+  Tabs: async () => {
+    await expect.element(page.getByRole('tabpanel', { name: '今日' })).toHaveTextContent('レス312件');
+    await userEvent.click(page.getByRole('tab', { name: '今週' }));
+    await expect.element(page.getByRole('tabpanel', { name: '今週' })).toHaveTextContent('レス1840件');
+  },
+  Grid: async () => {
+    await expect.element(page.getByText('今日のレス')).toBeVisible();
+    await expect.element(page.getByText('今週のレス')).toBeVisible();
+  },
 };
 
 describe('ui fences in a post', () => {
@@ -128,6 +141,40 @@ describe('ui fences in a post', () => {
     await expect.poll(() => top('今週のレス')).toBeGreaterThan(top('今日のレス'));
     await page.viewport(1280, 800);
     await screen.unmount();
+  });
+});
+
+describe('a Grid', () => {
+  const grid = (columns: number): string => {
+    const ids = ['a', 'b', 'c', 'd'];
+    const tiles = Object.fromEntries(ids.map((id) => [id, { type: 'Stat', props: { label: id, value: 1 } }]));
+    return JSON.stringify({ root: 'g', elements: { g: { type: 'Grid', props: { columns }, children: ids }, ...tiles } });
+  };
+  const columnsShown = (): number => new Set(['a', 'b', 'c', 'd'].map((label) => page.getByText(label, { exact: true }).element().getBoundingClientRect().left)).size;
+
+  it.each([
+    [2, 2],
+    [3, 3],
+    [4, 4],
+  ])('of %d columns shows %d on a wide container, 2 on a medium one and 1 on a phone', async (columns, wide) => {
+    await render(<UIFence spec={grid(columns)} />);
+    await expect.poll(columnsShown).toBe(wide);
+    await page.viewport(560, 800);
+    await expect.poll(columnsShown).toBe(2);
+    await page.viewport(375, 800);
+    await expect.poll(columnsShown).toBe(1);
+    await page.viewport(1280, 800);
+  });
+});
+
+describe('Tabs in a fence', () => {
+  it('keeps two tabs with the same label apart', async () => {
+    const stat = (label: string) => ({ type: 'Stat', props: { label, value: 1 } });
+    await render(<UIFence spec={JSON.stringify({ root: 't', elements: { t: { type: 'Tabs', props: { labels: ['同じ', '同じ'] }, children: ['a', 'b'] }, a: stat('一つ目'), b: stat('二つ目') } })} />);
+    await expect.element(page.getByText('一つ目')).toBeVisible();
+    await userEvent.click(page.getByRole('tab', { name: '同じ' }).nth(1));
+    await expect.element(page.getByText('二つ目')).toBeVisible();
+    expect(page.getByText('一つ目').query()).toBeNull();
   });
 });
 

@@ -23,6 +23,9 @@ const PARENTS: readonly (readonly [string, UISpec])[] = [
   ['a row Group', inside({ type: 'Group', props: { direction: 'row' }, children: CHILDREN })],
   ['a column Group', inside({ type: 'Group', props: { direction: 'column' }, children: CHILDREN })],
   ['a Disclosure', inside({ type: 'Disclosure', props: { summary: '詳細', open: true }, children: CHILDREN })],
+  ['a Panel', inside({ type: 'Panel', props: { title: '枠' }, children: CHILDREN })],
+  ['a Grid', inside({ type: 'Grid', props: { columns: 2 }, children: CHILDREN })],
+  ['Tabs', inside({ type: 'Tabs', props: { labels: ['表', '数'] }, children: CHILDREN })],
 ];
 
 beforeEach(async () => {

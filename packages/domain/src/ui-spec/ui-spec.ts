@@ -15,6 +15,9 @@ export const UI_LIMITS = {
   spansPerLane: 500,
   columnsPerTable: 10,
   rowsPerTable: 100,
+  tabsPerElement: 8,
+  // Panel, Tabs and Grid inside one another.
+  layoutDepth: 3,
 } as const;
 
 export type UIElement = {

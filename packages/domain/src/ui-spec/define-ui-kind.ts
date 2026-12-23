@@ -7,6 +7,10 @@ export type UIKind<T extends string, P extends z.ZodType> = {
   readonly props: P;
   readonly description: string;
   readonly acceptsChildren: boolean;
+  /** Counts toward UI_LIMITS.layoutDepth. Group and Disclosure came before the limit, so posts may nest them deeper. */
+  readonly countsAsLayout?: true;
+  /** What is wrong with this many children (1 or more) for these props, if anything. */
+  childrenIssue?(props: z.output<P>, count: number): string | undefined;
   summarize(props: z.output<P>, children: readonly string[]): string;
   /** Markdown this element draws: it counts toward UI_LIMITS.textCharsPerSpec, and its `>>N` / `@◆trip` are links. */
   markdownOf(props: z.output<P>): string;

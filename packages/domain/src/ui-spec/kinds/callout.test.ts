@@ -19,6 +19,10 @@ describe('Callout', () => {
     expect(calloutKind.summarize({ tone: 'info', text: 'あ'.repeat(201) }, [])).toBe(`Callout 情報: ${'あ'.repeat(200)}…`);
   });
 
+  it.each(['info', 'ok', 'danger'])('takes the tone %s', (tone) => {
+    expect(calloutKind.props.safeParse({ tone, text: 'a' }).success).toBe(true);
+  });
+
   it('takes a title of 80 and a text of 1000 characters', () => {
     expect(calloutKind.props.safeParse({ tone: 'ok', title: 'x'.repeat(80), text: 'x'.repeat(1000) }).success).toBe(true);
   });
