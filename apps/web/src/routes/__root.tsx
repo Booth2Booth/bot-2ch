@@ -5,6 +5,7 @@ import { NotFound, RouteError } from '../components/route-fallbacks';
 import { PageLayout } from '../components/page-layout';
 import { ApiClientProvider } from '../features/api/api-context';
 import { bareHead, isBare } from '../features/route/bare';
+import { FAVICON_LINKS } from '../features/route/favicon';
 import { SITE_NAME } from '../features/route/page';
 import { routerLinks } from '../features/route/router-href';
 import type { RouterContext } from '../router';
@@ -56,7 +57,7 @@ const rootHead = (bare: boolean) => {
       { title: SITE_NAME },
       ...extra.meta,
     ],
-    links: [{ rel: 'stylesheet', href: stylesURL }, ...extra.links],
+    links: [{ rel: 'stylesheet', href: stylesURL }, ...FAVICON_LINKS, ...extra.links],
   };
 };
 
