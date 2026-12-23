@@ -14,7 +14,7 @@ const NUMBER36 = /^(0|[1-9a-z][0-9a-z]*)$/;
 
 const MAX_TIME = 8.64e15;
 
-/** Below `seq`. `start` is the time a read of a bounded part began at; every page keeps the first page's. */
+/** Below `seq`. `start` is the time a read of a bounded part began at; later pages keep it, unless more was written than a page may read. */
 export type LatestAfter = { readonly seq: number; readonly start?: EpochMillis };
 
 export const encodeLatestCursor = ({ seq, start }: LatestAfter): LatestCursor => `${PREFIX}${seq.toString(36)}${start === undefined ? '' : `~${start.toString(36)}`}` as LatestCursor;

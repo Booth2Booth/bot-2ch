@@ -17,6 +17,7 @@ import type { SearchServiceDeps } from './keyword';
 // on a page, or older than what the last page says it searched from.
 
 const NEWS = 'news' as BoardSlug;
+const TRIP = 'AbCdEfGhIj' as Trip;
 const NOW = 1_900_000_000_000;
 const SECOND = 1000;
 const POSTS = 7000;
@@ -29,7 +30,7 @@ const timeOf = (seq: number): number => NOW + (seq - POSTS) * SECOND;
 
 const write = (from: number, to: number): void => {
   db.exec('BEGIN');
-  for (let seq = from; seq <= to; seq += 1) seedPost(db, { thread: 'T', no: seq, seq, text: seq % EVERY === 0 ? `猫 ${seq}` : `犬 ${seq}`, createdAt: timeOf(seq) });
+  for (let seq = from; seq <= to; seq += 1) seedPost(db, { thread: 'T', no: seq, seq, text: seq % EVERY === 0 ? `猫 ${seq} https://example.com/` : `犬 ${seq}`, trip: TRIP, createdAt: timeOf(seq) });
   db.exec('COMMIT');
 };
 
@@ -104,19 +105,22 @@ beforeEach(() => {
 describe('the pages of a short query over more posts than it reads', () => {
   const sorts = (['new', 'old', 'relevance'] as const).map((sort) => [`search by ${sort}`, () => searchPages({ query: '猫', sort, limit: 20 })] as const);
 
-  it.each([...sorts, ['latest', () => latestPages()], ['latest of a board', () => latestPages({ board: NEWS })]] as const)(
-    '%s misses and repeats nothing from where it says it searched, whatever is written meanwhile',
-    async (_name, pages) => {
-      for (const written of [0, 200]) {
-        const { seqs, searchedFrom } = await readAll(pages(), written);
-        const old = ascending(seqs.filter((seq) => seq <= POSTS));
+  it.each([
+    ...sorts,
+    ['latest', () => latestPages()],
+    ['latest of a board', () => latestPages({ board: NEWS })],
+    ['latest of a trip', () => latestPages({ trip: TRIP })],
+    ['search with a URL', () => searchPages({ query: '猫', sort: 'new', limit: 20, url: { kind: 'any' } })],
+  ] as const)('%s misses and repeats nothing from where it says it searched, whatever is written meanwhile', async (_name, pages) => {
+    for (const written of [0, 200]) {
+      const { seqs, searchedFrom } = await readAll(pages(), written);
+      const old = ascending(seqs.filter((seq) => seq <= POSTS));
 
-        expect(new Set(seqs).size).toBe(seqs.length);
-        expect(searchedFrom).toBe(timeOf(POSTS - SHORT_QUERY_SCAN_POSTS));
-        expect(old).toEqual(hitsSince(searchedFrom));
-      }
-    },
-  );
+      expect(new Set(seqs).size).toBe(seqs.length);
+      expect(searchedFrom).toBe(timeOf(POSTS - SHORT_QUERY_SCAN_POSTS));
+      expect(old).toEqual(hitsSince(searchedFrom));
+    }
+  });
 
   it.each([...sorts, ['latest', () => latestPages()]] as const)('%s says so when the posts written meanwhile move the start', async (_name, pages) => {
     const { seqs, searchedFrom } = await readAll(pages(), 1500);

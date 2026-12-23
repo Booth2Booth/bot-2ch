@@ -22,12 +22,6 @@ export const SHORT_QUERY_SCAN_POSTS = 5000;
 export const SHORT_QUERY_PAGED_POSTS = 5900;
 /** Where the walk by seq ends whatever the start says; the margin is for posts whose time and seq disagree on the order. */
 export const SHORT_QUERY_SCAN_LIMIT = 6000;
-
-type RecentStart = Pick<SearchServiceDeps['search'], 'recentStart'>;
-
-/** Where a short query without dates starts: `start` is the one its cursor carries, which the caller could have changed. */
-export const recentStartOf = (reader: RecentStart, asked: EpochMillis, start: EpochMillis | undefined): ResultAsync<EpochMillis, StorageUnavailableError> =>
-  reader.recentStart(start === undefined ? SHORT_QUERY_SCAN_POSTS : SHORT_QUERY_PAGED_POSTS).map((at) => Math.max(start ?? asked, at ?? 0));
 /** A URL filter reads the text of at most this many posts, the newest that pass everything else. */
 export const URL_CHECK_POSTS = 1000;
 /**
@@ -86,6 +80,12 @@ const runFullText = ({ deps, needle, filter, page, asked }: Read, phrase: string
   const start = bounded ? okAsync(page.after?.start ?? asked) : deps.search.fullTextStart(match, { ...filter, from: asked }, URL_CHECK_POSTS).map((at) => at ?? asked);
   return start.andThen((from) => deps.search.fullText(match, { ...filter, from }, page).map((found) => ({ ...found, start: from })));
 };
+
+type RecentStart = Pick<SearchServiceDeps['search'], 'recentStart'>;
+
+/** Where a short query without dates starts: `start` is the one its cursor carries, which the caller could have changed. */
+export const recentStartOf = (reader: RecentStart, asked: EpochMillis, start: EpochMillis | undefined): ResultAsync<EpochMillis, StorageUnavailableError> =>
+  reader.recentStart(start === undefined ? SHORT_QUERY_SCAN_POSTS : SHORT_QUERY_PAGED_POSTS).map((at) => Math.max(start ?? asked, at ?? 0));
 
 /** A thread holds at most 1000 posts and a date range has the time index; anything else walks the posts by seq. */
 const walksBySeq = ({ from, to, threadID }: SearchFilter): boolean => from === undefined && to === undefined && threadID === undefined;
