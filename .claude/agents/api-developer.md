@@ -122,7 +122,7 @@ Turn the Result into a response once, at the route / MCP-tool boundary. For comp
 
 ## After Changes
 
-Run: `pnpm fmt`, then `pnpm lint && pnpm typecheck` and `pnpm test`
+Run: `pnpm fmt`, then `pnpm lint && pnpm typecheck` and `pnpm exec vitest run --changed origin/main`
 
 ## Examples
 

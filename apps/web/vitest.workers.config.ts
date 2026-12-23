@@ -13,7 +13,7 @@ export default defineConfig(async () => {
         main: './test/workers/entry.ts',
         miniflare: {
           compatibilityDate: '2026-12-01',
-          compatibilityFlags: ['nodejs_compat'],
+          compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
           d1Databases: ['DB', 'MIGRATION_DB'],
           r2Buckets: ['FILES', 'BODIES'],
           durableObjects: { ROOM: { className: 'RoomDO', useSQLite: true } },

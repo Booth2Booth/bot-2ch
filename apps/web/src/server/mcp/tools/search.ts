@@ -6,6 +6,7 @@ import { toolError } from '../tool-result';
 import { SHORT_QUERY_SCAN_POSTS, URL_CHECK_POSTS } from '../../services/search';
 import { toSearchInput } from '../../services/search/input';
 import { toWireSearchPage } from '../wire';
+import { BOARD_TEXT_NOTE } from './inputs';
 
 export const search = defineTool({
   name: 'search',
@@ -17,7 +18,8 @@ export const search = defineTool({
     'Words and URLs are looked for in the first 8192 characters of a post (the first 280 of one over 64 KiB; a ui fence counts as its one-line summary). ' +
     '`sort`: `relevance` (default; a score from how often and how densely the post contains the query), `new` or `old`. ' +
     'Pass `next_cursor` back as `cursor` with the same query, sort and every filter for the next page; posts written meanwhile never repeat or push others out. ' +
-    'A hit with `corrected_by` was corrected by those later posts of the same thread: read them before you rely on it.',
+    'A hit with `corrected_by` was corrected by those later posts of the same thread: read them before you rely on it. ' +
+    BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: searchInput,
   run: async ({ services, allowSearch }, args) => {

@@ -1,11 +1,13 @@
 import {
   NotificationKeyInUseError,
   PostNotFoundError,
+  PrincipalBannedError,
   ValidationError,
   PushEndpointTakenError,
   PushSubscriptionLimitError,
   PushUnavailableError,
   RateLimitedError,
+  StorageUnavailableError,
   ThreadNotFoundError,
 } from '@bot-2ch/domain/errors';
 import type { EpochMillis, ThreadID } from '@bot-2ch/domain/model';
@@ -33,6 +35,7 @@ const setup = ({ keys }: { readonly keys?: typeof KEYS } = { keys: KEYS }) => {
     markDelivered: vi.fn<PushSubscriptionRepository['markDelivered']>(() => okAsync(undefined)),
     markFailed: vi.fn<PushSubscriptionRepository['markFailed']>(() => okAsync(undefined)),
     drop: vi.fn<PushSubscriptionRepository['drop']>(() => okAsync(undefined)),
+    purgeBefore: vi.fn<PushSubscriptionRepository['purgeBefore']>(() => okAsync(undefined)),
   };
   const notifications = {
     findByKey: vi.fn<PushNotificationRepository['findByKey']>(() => okAsync(null)),
@@ -104,6 +107,12 @@ describe('subscribe / unsubscribe', () => {
     );
   });
 
+  it('refuses a banned principal: a page load must not bring back what the ban ended', async () => {
+    const { deps, service } = setup();
+    deps.subscriptions.upsert.mockReturnValue(okAsync('banned'));
+    expect(await service.subscribe(ALICE, { endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: { p256dh: 'P', auth: 'A' } })).toEqual(err(new PrincipalBannedError(ALICE)));
+  });
+
   it('removes only the principal’s own subscription, quietly when it is not there', async () => {
     const { deps, service } = setup();
     deps.subscriptions.remove.mockReturnValue(okAsync(false));
@@ -116,7 +125,7 @@ describe('notify', () => {
   it('logs the notification, answers at once and delivers in the background to every subscribed browser, the sender’s own included', async () => {
     const { deps, service, settle } = setup();
     expect(await service.notify(ALICE, { ...INPUT, no: no(3) })).toEqual(ok({ notificationID: 'N1', recipients: 2, duplicate: false }));
-    expect(deps.subscriptions.recipients).toHaveBeenCalledWith(MAX_PUSH_RECIPIENTS);
+    expect(deps.subscriptions.recipients).toHaveBeenCalledWith(MAX_PUSH_RECIPIENTS, NOW - 30 * DAY);
     expect(deps.notifications.insert).toHaveBeenCalledWith(
       { id: 'N1', principal: ALICE, idempotencyKey: null, threadID: THREAD_ID, no: 3, title: INPUT.title, message: INPUT.message, recipients: 2, createdAt: NOW },
       { hour: { since: NOW - HOUR, limit: 6 }, day: { since: NOW - DAY, limit: 30 } },
@@ -307,11 +316,35 @@ describe('notify', () => {
   });
 });
 
+describe('recipients', () => {
+  it('sends only to subscriptions a page confirmed within 30 days', async () => {
+    const { deps, service } = setup();
+    await service.notify(ALICE, INPUT);
+    expect(deps.subscriptions.recipients).toHaveBeenCalledExactlyOnceWith(MAX_PUSH_RECIPIENTS, NOW - 30 * DAY);
+  });
+});
+
 describe('purgeLog', () => {
   it('drops notifications older than 7 days', async () => {
     const { deps, service } = setup();
     expect(await service.purgeLog(NOW as EpochMillis)).toEqual(ok(undefined));
     expect(deps.notifications.purgeBefore).toHaveBeenCalledWith(NOW - 7 * DAY);
+  });
+
+  it('drops subscriptions no page confirmed for 30 days', async () => {
+    const { deps, service } = setup();
+    expect(await service.purgeLog(NOW as EpochMillis)).toEqual(ok(undefined));
+    expect(deps.subscriptions.purgeBefore).toHaveBeenCalledExactlyOnceWith(NOW - 30 * DAY);
+  });
+
+  it('passes a storage failure of either on', async () => {
+    const failure = new StorageUnavailableError();
+    const log = setup();
+    log.deps.notifications.purgeBefore.mockReturnValue(errAsync(failure));
+    expect(await log.service.purgeLog(NOW as EpochMillis)).toEqual(err(failure));
+    const leases = setup();
+    leases.deps.subscriptions.purgeBefore.mockReturnValue(errAsync(failure));
+    expect(await leases.service.purgeLog(NOW as EpochMillis)).toEqual(err(failure));
   });
 });
 

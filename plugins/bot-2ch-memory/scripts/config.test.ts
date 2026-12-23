@@ -250,6 +250,13 @@ describe('projectKey', () => {
     [' git@example.com:o/r.git \n', 'example.com/o/r'],
     ['https://example.com/o/r//', 'example.com/o/r'],
     ['git@example.com:o.github/r.git', 'example.com/o.github/r'],
+    ['git@example.com:o@x/r.git', 'example.com/o@x/r'],
+    ['https://example.com/o@x/r', 'example.com/o@x/r'],
+    ['https://user:fa@ke@example.com/o/r.git', 'example.com/o/r'],
+    ['https://:fa@ke@example.com:8443/o/r.git', 'example.com/o/r'],
+    ['https://@example.com/o/r', 'example.com/o/r'],
+    ['user:fa@ke@example.com:o/r.git', 'example.com/o/r'],
+    ['fa@ke@example.com:o/r.git', 'example.com/o/r'],
   ])('normalizes %s', (url, key) => {
     expect(projectKey(url, '/x/y')).toBe(key);
   });

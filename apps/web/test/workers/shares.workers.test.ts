@@ -56,6 +56,14 @@ describe('share repository', () => {
     expect(await env.DB.prepare('SELECT token FROM thread_shares WHERE thread_id = ?1').bind(THREAD).all()).toMatchObject({ results: [{ token: FIRST }] });
   });
 
+  it('inserts nothing for a principal banned since the guard let it through', async () => {
+    await env.DB.prepare("INSERT INTO banned_principals (principal, reason, banned_by, created_at) VALUES (?1, 'spam', 'admin', ?2)").bind(BOB, NOW).run();
+
+    expect(await shares.insert(share({ createdByPrincipal: BOB }))).toEqual(ok(null));
+    expect(await shares.liveOf(THREAD)).toEqual(ok(null));
+    expect(await shares.insert(share({ createdByPrincipal: ALICE }))).toEqual(ok(FIRST));
+  });
+
   it('keeps the shares of different threads apart', async () => {
     await shares.insert(share());
 

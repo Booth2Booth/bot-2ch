@@ -318,6 +318,18 @@ describe('bounded strings', () => {
   });
 });
 
+describe('principalSchema', () => {
+  it('reads an email in one canonical spelling, and keeps the case of a client ID', () => {
+    expect(principalSchema.parse(' Bot@Example.com ')).toBe('bot@example.com');
+    expect(principalSchema.parse(' Client-ID.access ')).toBe('Client-ID.access');
+  });
+
+  it('refuses a blank text, and measures the text without the spaces around it', () => {
+    expect(passes(principalSchema, '   ')).toBe(false);
+    expect(passes(principalSchema, ` ${'a'.repeat(320)} `)).toBe(true);
+  });
+});
+
 describe('enums', () => {
   it('accepts every sort and search mode', () => {
     expect(threadSortSchema.options).toEqual(['bump', 'new']);
