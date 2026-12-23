@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { commitIn, gitIn } from './hook.fixture.ts';
@@ -26,6 +26,17 @@ export const fetchThrough = (root: string, planted: Planted): void => {
     ['protocol.file.allow', 'always'],
   ] as const;
   config.forEach(([name, value]) => gitIn(root, ['config', name, value]));
+};
+
+/** As fetchThrough, but the config names a transport of its own, and the program for it lies in root. */
+export const fetchThroughHelper = (root: string): Planted => {
+  const planted = plantCommand(root);
+  mkdirSync(join(root, 'git-remote-x'));
+  renameSync(planted.path, join(root, 'git-remote-x', 'helper'));
+  fetchThrough(root, planted);
+  gitIn(root, ['config', 'remote.origin.vcs', 'x/helper']);
+  gitIn(root, ['config', 'protocol.x/helper.allow', 'always']);
+  return planted;
 };
 
 /** A sparse index that names a tree the repository lacks: ls-files must read that tree to list the index. */

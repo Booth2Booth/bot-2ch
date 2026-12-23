@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createFakeGit, FAIL, exitWith, onCommand, overflow, sleepMS, type GitCase } from './fake-git.fixture.ts';
 import { toSlashes } from './path.ts';
-import { fetchThrough, loseSparseTree, plantCommand } from './planted-git.fixture.ts';
+import { fetchThrough, fetchThroughHelper, loseSparseTree, plantCommand } from './planted-git.fixture.ts';
 import { createNodeProcess, nodeFS } from './platform-node.ts';
 import { gitBudgetOf, gitTimeoutOf, makeRunGit, readProject, type ProjectIO } from './project.ts';
 import { err } from './result.ts';
@@ -121,6 +121,14 @@ describe('readProject', () => {
     const planted = plantCommand(tmp());
     loseSparseTree(root);
     fetchThrough(root, planted);
+    await readProject(io, root, SLOW_GIT_MS);
+    expect(planted.ran()).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('does not fetch a missing object through a transport the repository names', async () => {
+    const root = repoWithMarker();
+    loseSparseTree(root);
+    const planted = fetchThroughHelper(root);
     await readProject(io, root, SLOW_GIT_MS);
     expect(planted.ran()).toBe(false);
   });

@@ -9,7 +9,7 @@ import { readCheckout, readView } from './checkout-git.ts';
 import { isVisible, type Checkout, type View } from './checkout.ts';
 import { createFakeGit, FAIL, exitWith, logTo, onCommand, when, type GitCase } from './fake-git.fixture.ts';
 import { createNodeProcess } from './platform-node.ts';
-import { fetchThrough, plantCommand } from './planted-git.fixture.ts';
+import { fetchThrough, fetchThroughHelper, plantCommand } from './planted-git.fixture.ts';
 import type { GitIO } from './project.ts';
 
 // A spy that still runs the real execFile, so a test can tell no git was started at all.
@@ -192,6 +192,14 @@ describe('readView', () => {
     git(root, 'branch', 'feat/open');
     const planted = plantCommand(tmp());
     fetchThrough(root, planted);
+    expect(await readView(io, root, [on('feat/open', 'deadbeef'.repeat(5))], SLOW_GIT_MS)).toEqual({ kind: 'all' });
+    expect(planted.ran()).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('does not fetch an unknown commit through a transport the repository names', async () => {
+    const { root } = repo();
+    git(root, 'branch', 'feat/open');
+    const planted = fetchThroughHelper(root);
     expect(await readView(io, root, [on('feat/open', 'deadbeef'.repeat(5))], SLOW_GIT_MS)).toEqual({ kind: 'all' });
     expect(planted.ran()).toBe(false);
   });

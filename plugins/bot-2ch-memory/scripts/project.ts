@@ -53,9 +53,11 @@ const REPOSITORY_ENV: ReadonlySet<string> = new Set([
 ]);
 
 // The opened repository's config is not the user's, and git runs commands it names: core.fsmonitor to read the index,
-// and the transport's (upload-pack, ssh, ext) to fetch an object a partial clone lacks. -c wins over that config.
-const PROTOCOLS = ['file', 'git', 'ssh', 'http', 'https', 'ext', 'fd'];
-const NO_REPOSITORY_COMMANDS = ['core.fsmonitor=false', 'protocol.allow=never', ...PROTOCOLS.map((name) => `protocol.${name}.allow=never`)].flatMap((setting) => ['-c', setting]);
+// and a transport's to fetch an object a partial clone lacks. -c wins over that config.
+const NO_REPOSITORY_COMMANDS = ['-c', 'core.fsmonitor=false'];
+
+// GIT_ALLOW_PROTOCOL overrides every protocol.* setting; ':' separates its names, so alone it allows none and is not an empty value.
+const NO_TRANSPORT = { GIT_ALLOW_PROTOCOL: ':', GIT_NO_LAZY_FETCH: '1' };
 
 const NO_OUTSIDE: RunError = { kind: 'failed', message: 'no home directory to run git from' };
 
@@ -63,7 +65,9 @@ const NO_OUTSIDE: RunError = { kind: 'failed', message: 'no home directory to ru
 export const makeRunGit =
   (io: GitIO, deadline: number): RunGit =>
   async (cwd, args) =>
-    io.outside === '' ? err(NO_OUTSIDE) : io.run(['git', '-C', cwd, ...NO_REPOSITORY_COMMANDS, ...args], { cwd: io.outside, timeoutMS: Math.max(1, deadline - io.now()), withoutEnv: REPOSITORY_ENV });
+    io.outside === ''
+      ? err(NO_OUTSIDE)
+      : io.run(['git', '-C', cwd, ...NO_REPOSITORY_COMMANDS, ...args], { cwd: io.outside, timeoutMS: Math.max(1, deadline - io.now()), withoutEnv: REPOSITORY_ENV, addEnv: NO_TRANSPORT });
 
 const gitError = (args: readonly string[], error: RunError): ProjectError => ({ kind: 'git', message: error.kind === 'timeout' ? `timed out: git ${args.join(' ')}` : error.message });
 
