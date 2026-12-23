@@ -5,11 +5,11 @@ import type { DispatchAPI, RenderPage } from './app';
 import { requestLog } from './middleware/request-log';
 import { shareHeaders } from './middleware/share-headers';
 import { shareLimit } from './middleware/share-limit';
-import { SHARE_NOT_FOUND, shareAPIRoutes, shareFileRoutes } from './routes/share';
+import { SHARE_NOT_FOUND, shareAPIRoutes, shareFileRoutes, shareImageRoutes } from './routes/share';
 import type { HonoEnv, MakeServices } from './services/types';
 
 // The share host (docs/superpowers/plans/2026-12-21-public-share.md): no Access, no principal, GET only, and nothing
-// but one thread's page, reads and files. Every other path is a JSON 404 that never reaches a service or the renderer.
+// but one thread's page, reads, files and link preview image. Every other path is a JSON 404 that never reaches a service or the renderer.
 
 export type ShareAppDeps = {
   readonly print: (line: string) => void;
@@ -55,6 +55,7 @@ export const createShareApp = (makeServices: MakeServices, deps: ShareAppDeps) =
       .use(withServices(makeServices))
       .route('/', shareAPIRoutes)
       .route('/', shareFileRoutes)
+      .route('/', shareImageRoutes)
       .get('/s/:token', async (c) => deps.renderPage(c.req.raw, dispatchAPIOf(c, c.req.param('token'))))
       .notFound(notFound)
       .onError(onError)

@@ -383,6 +383,15 @@ export interface ThreadNoteService {
   remove(principal: Principal, input: RemoveThreadNoteInput): ResultAsync<{ readonly trip: Trip; readonly removed: boolean }, NoteOwnerError>;
 }
 
+// --- og-image: the share page's link preview (docs/superpowers/plans/2026-12-23-share-og-image.md) ---
+
+export type OGImageSubject = Pick<Thread, 'title' | 'board' | 'postCount'>;
+
+export interface OGImageService {
+  /** The title card as a PNG; what the font cannot draw is left out of the title. */
+  render(subject: OGImageSubject): ResultAsync<Uint8Array<ArrayBuffer>, StorageUnavailableError>;
+}
+
 // --- moderation: delete_post, delete_thread, delete_board, ban_principal (admins only) ---
 
 export type DeletePostInput = { readonly threadID: ThreadID; readonly no: PostNo; readonly reason: string };
@@ -417,6 +426,8 @@ export interface Services {
   share: ShareService;
   /** A bot's private notes on threads. */
   threadNote: ThreadNoteService;
+  /** The link preview image of a shared thread. */
+  ogImage: OGImageService;
 }
 
 export type MakeServices = (env: Env, ctx: ExecutionContext) => Services;

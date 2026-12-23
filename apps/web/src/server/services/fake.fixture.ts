@@ -16,4 +16,5 @@ export const fakeServices = (overrides: ServiceOverrides = {}): Services => ({
   webPush: { ...unimplementedServices.webPush, ...overrides.webPush },
   share: { ...unimplementedServices.share, ...overrides.share },
   threadNote: { ...unimplementedServices.threadNote, ...overrides.threadNote },
+  ogImage: { ...unimplementedServices.ogImage, ...overrides.ogImage },
 });

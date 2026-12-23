@@ -9,13 +9,15 @@ import { THREAD_ID, thread, visiblePost } from './domain.fixture';
 import { fakeEnv, fakeExecutionContext } from './env.fixture';
 import { createShareApp } from './share-app';
 import { fakeServices, type ServiceOverrides } from './services/fake.fixture';
-import type { AttachmentService, PostService, ShareService, ThreadService } from './services/types';
+import type { AttachmentService, OGImageService, PostService, ShareService, ThreadService } from './services/types';
 
 const TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE';
 const OTHER_TOKEN = 'b'.repeat(43);
 const HOST = 'https://share.example.test';
 const NOT_FOUND = { error: 'NOT_FOUND' };
 const head = { thread, posts: [visiblePost], nextAfterNo: null, nextBeforeNo: null };
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
 const stream = (text: string) => new Response(text).body ?? new ReadableStream<Uint8Array>();
 
@@ -30,6 +32,7 @@ const readable = () => ({
   getPost: vi.fn<PostService['get']>(() => okAsync(visiblePost)),
   readChunk: vi.fn<PostService['readChunk']>(() => okAsync({ threadID: THREAD_ID, no: visiblePost.no, offset: 0, text: 'x', totalChars: 1, nextOffset: null, correctedBy: [] })),
   open: vi.fn<AttachmentService['open']>(() => okAsync({ kind: 'whole' as const, attachment: imageAttachment, body: stream('png') })),
+  render: vi.fn<OGImageService['render']>(() => okAsync(PNG)),
 });
 
 type Fakes = ReturnType<typeof readable>;
@@ -40,6 +43,7 @@ const servicesOf = (fakes: Fakes, overrides: ServiceOverrides = {}) =>
     thread: { read: fakes.read, get: fakes.getThread },
     post: { get: fakes.getPost, readChunk: fakes.readChunk },
     attachment: { open: fakes.open },
+    ogImage: { render: fakes.render },
     ...overrides,
   });
 
@@ -78,6 +82,10 @@ describe('createShareApp: only the share routes exist', () => {
     `/s/${TOKEN}/api/threads/${THREAD_ID}/posts`,
     `/s/${TOKEN}/`,
     `/s/${TOKEN}/api`,
+    '/og.png',
+    `/s/${TOKEN}/og.png/`,
+    `/s/${TOKEN}/og.jpg`,
+    `/s/${TOKEN}/api/og.png`,
     '/s',
     '/sw.js',
   ])('answers %s with the JSON 404, before any service or the renderer', async (path) => {
@@ -95,6 +103,7 @@ describe('createShareApp: only the share routes exist', () => {
     ['PUT', `/s/${TOKEN}/api/posts`],
     ['DELETE', `/s/${TOKEN}/api/posts/1`],
     ['POST', `/s/${TOKEN}`],
+    ['POST', `/s/${TOKEN}/og.png`],
     ['POST', '/mcp'],
   ])('answers %s %s with the JSON 404', async (method, path) => {
     const { fakes, renderPage, request } = setup();
@@ -271,6 +280,48 @@ describe('GET /s/:token/files/:id', () => {
   });
 });
 
+describe('GET /s/:token/og.png', () => {
+  it('draws the shared thread, cached for five minutes', async () => {
+    const { fakes, request } = setup();
+
+    const res = await request(`/s/${TOKEN}/og.png`);
+
+    expect([res.status, res.headers.get('content-type'), res.headers.get('cache-control')]).toEqual([200, 'image/png', 'private, max-age=300']);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(PNG);
+    expect(fakes.resolve).toHaveBeenCalledWith(TOKEN);
+    expect(fakes.getThread).toHaveBeenCalledWith(THREAD_ID);
+    expect(fakes.render.mock.calls).toEqual([[{ title: thread.title, board: thread.board, postCount: thread.postCount }]]);
+  });
+
+  it('answers HEAD without a body', async () => {
+    const { request } = setup();
+
+    const res = await request(`/s/${TOKEN}/og.png`, { method: 'HEAD' });
+
+    expect([res.status, res.headers.get('content-type'), await res.text()]).toEqual([200, 'image/png', '']);
+  });
+
+  it.each([
+    ['an unknown or revoked token', { share: { resolve: () => errAsync(new ShareNotFoundError()) } }],
+    ['a thread deleted after the token resolved', { thread: { get: () => errAsync(new ThreadNotFoundError(THREAD_ID)) } }],
+  ])('answers %s with the same uncached 404 as an unknown path, and draws nothing', async (_name, overrides: ServiceOverrides) => {
+    const { fakes, request } = setup({ overrides });
+
+    const res = await request(`/s/${TOKEN}/og.png`);
+
+    expect([res.status, await res.json(), res.headers.get('cache-control')]).toEqual([404, NOT_FOUND, 'no-store']);
+    expect(fakes.render).not.toHaveBeenCalled();
+  });
+
+  it('answers a failed render with an uncached 503', async () => {
+    const { request } = setup({ overrides: { ogImage: { render: () => errAsync(new StorageUnavailableError()) } } });
+
+    const res = await request(`/s/${TOKEN}/og.png`);
+
+    expect([res.status, await res.json(), res.headers.get('cache-control')]).toEqual([503, { error: 'STORAGE_UNAVAILABLE' }, 'no-store']);
+  });
+});
+
 describe('GET /s/:token (the page)', () => {
   it('renders the page with the request', async () => {
     const { renderPage, request } = setup();
@@ -303,6 +354,7 @@ describe('GET /s/:token (the page)', () => {
     ['another token', `/s/${OTHER_TOKEN}/api/posts`, 'GET'],
     ['the page itself', `/s/${TOKEN}`, 'GET'],
     ['a file', `/s/${TOKEN}/files/${IMAGE_ID}`, 'GET'],
+    ['the link preview image', `/s/${TOKEN}/og.png`, 'GET'],
     ['the main API', `/api/threads/${THREAD_ID}/posts`, 'GET'],
     ['a token prefix', `/s/${TOKEN.slice(0, 20)}/api/posts`, 'GET'],
     ['a write', `/s/${TOKEN}/api/posts`, 'POST'],
@@ -342,6 +394,7 @@ describe('headers on every share-host answer', () => {
     const { request } = setup();
 
     expect(shareHeadersOf(await request(`/s/${TOKEN}/files/${IMAGE_ID}`))).toEqual(expected('private, max-age=300'));
+    expect(shareHeadersOf(await request(`/s/${TOKEN}/og.png`))).toEqual(expected('private, max-age=300'));
   });
 
   it('sends them with a 429', async () => {
@@ -447,7 +500,7 @@ describe('the rate limit by client IP', () => {
 });
 
 describe('the request log', () => {
-  it.each([`/s/${TOKEN}`, `/s/${TOKEN}/api/posts?after=1`, `/s/${TOKEN}/files/${IMAGE_ID}`])('never prints the token of %s', async (path) => {
+  it.each([`/s/${TOKEN}`, `/s/${TOKEN}/api/posts?after=1`, `/s/${TOKEN}/files/${IMAGE_ID}`, `/s/${TOKEN}/og.png`])('never prints the token of %s', async (path) => {
     const { print, request } = setup();
 
     await request(path);

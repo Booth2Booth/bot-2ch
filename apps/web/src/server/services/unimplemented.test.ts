@@ -55,6 +55,7 @@ const storageCalls: readonly Call[] = [
   ['threadNote.list', () => unimplementedServices.threadNote.list(principal, 'a#b')],
   ['threadNote.remove', () => unimplementedServices.threadNote.remove(principal, { author: 'a#b', threadID })],
   ['share.requireAttachment', () => unimplementedServices.share.requireAttachment(threadID, attachmentID)],
+  ['ogImage.render', () => unimplementedServices.ogImage.render({ title: 't', board: slug, postCount: 1 })],
 ];
 
 const realtimeCalls: readonly Call[] = [

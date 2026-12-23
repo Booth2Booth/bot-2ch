@@ -1,5 +1,6 @@
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 import { defineConfig } from 'vitest/config';
+import { serveFontFile } from './test/workers/font-assets.ts';
 
 // Workers-runtime tests (D1 batches, the Room DO) in workerd. Not part of `pnpm test`: run with
 //   cd apps/web && pnpm exec vitest run --config vitest.workers.config.ts
@@ -17,6 +18,9 @@ export default defineConfig(async () => {
           r2Buckets: ['FILES', 'BODIES'],
           durableObjects: { ROOM: { className: 'RoomDO', useSQLite: true } },
           bindings: { TEST_MIGRATIONS: migrations },
+          serviceBindings: { ASSETS: serveFontFile },
+          // satori and resvg import their .wasm as a WebAssembly.Module, as the deployed Worker does.
+          modulesRules: [{ type: 'CompiledWasm', include: ['**/*.wasm'] }],
         },
       }),
     ],

@@ -16,7 +16,7 @@ import { validate } from './validate';
 /** Every miss on the share host: an unknown path, token, thread or attachment. */
 export const SHARE_NOT_FOUND = { error: 'NOT_FOUND' } as const;
 
-/** Attachments of a share may be cached briefly: a revoked share stops serving them within five minutes. */
+/** Attachments and the link preview of a share may be cached briefly: a revoked share stops serving them within five minutes. */
 const SHARE_FILE_CACHE = 'private, max-age=300';
 
 type ShareMiss = ShareNotFoundError | ThreadNotFoundError | AttachmentNotFoundError;
@@ -74,5 +74,18 @@ export const shareFileRoutes = new Hono<HonoEnv>().get('/s/:token/files/:id', va
     .match(
       (content) => withFileCache(toResponse(content)),
       (error) => (error instanceof AttachmentGoneError ? c.body(null, 410, goneHeaders()) : shareError(c, error)),
+    );
+});
+
+/** `/s/:token/og.png`: the link preview. The share is resolved on every request, whatever image is cached. */
+export const shareImageRoutes = new Hono<HonoEnv>().get('/s/:token/og.png', async (c) => {
+  const { share, thread, ogImage } = c.var.services;
+  return share
+    .resolve(c.req.param('token'))
+    .andThen((threadID) => thread.get(threadID))
+    .andThen(({ title, board, postCount }) => ogImage.render({ title, board, postCount }))
+    .match(
+      (png) => c.body(png, 200, { 'Content-Type': 'image/png', 'Cache-Control': SHARE_FILE_CACHE }),
+      (error) => shareError(c, error),
     );
 });
