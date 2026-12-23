@@ -1,4 +1,5 @@
 import {
+  BoardNotFoundError,
   NotificationKeyInUseError,
   PostNotFoundError,
   PrincipalBannedError,
@@ -14,7 +15,7 @@ import type { EpochMillis, ThreadID } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { PushNotificationRecord, PushNotificationRepository, PushSubscriptionRepository, PushSubscriptionRow } from '../../repositories/ports';
-import { ALICE, BOB, fakePosts, fakeThreads, NOW, no, SLUG, THREAD_ID, visibleRecord } from '../write.fixture';
+import { ALICE, BOB, fakeBoards, fakePosts, fakeThreads, NOW, no, SLUG, THREAD_ID, threadRecord, visibleRecord } from '../write.fixture';
 import type { WriteGuard } from '../moderation/write-guard';
 import type { DeliveryDeps, Delivery } from './deliver';
 import { MAX_PUSH_RECIPIENTS, MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
@@ -45,12 +46,15 @@ const setup = ({ keys }: { readonly keys?: typeof KEYS } = { keys: KEYS }) => {
   };
   const deliver = vi.fn<(deps: DeliveryDeps, delivery: Delivery) => Promise<{ delivered: number; gone: number; failed: number }>>(async () => ({ delivered: 2, gone: 0, failed: 0 }));
   const guard = vi.fn<WriteGuard>(() => okAsync(undefined));
+  const boards = fakeBoards();
+  boards.require.mockReturnValue(okAsync({ slug: SLUG, title: 'News', description: '', createdAt: NOW, lastPostedAt: NOW }));
   const log = vi.fn<(entry: PushLogEntry) => void>();
   const deps = {
     keys,
     subscriptions,
     notifications,
     threads: fakeThreads(),
+    boards,
     posts: fakePosts(),
     guard,
     now: () => NOW as EpochMillis,
@@ -194,6 +198,33 @@ describe('notify', () => {
     deleted.deps.posts.require.mockReturnValue(okAsync({ ...visibleRecord(3), state: { kind: 'deleted', deletedAt: 1 as EpochMillis, reason: 'x' } }));
     expect(await deleted.service.notify(ALICE, { ...INPUT, no: no(3) })).toEqual(err(new PostNotFoundError(THREAD_ID, no(3))));
     expect(deleted.deps.notifications.insert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the thread', undefined],
+    ['a post of it', no(3)],
+  ] as const)('is not found for a deleted thread when it names %s', async (_name, post) => {
+    const { deps, service, settle } = setup();
+    deps.threads.require.mockReturnValue(okAsync(threadRecord({ state: { kind: 'deleted', deletedAt: 1 } })));
+    expect(await service.notify(ALICE, { ...INPUT, ...(post === undefined ? {} : { no: post }) })).toEqual(err(new ThreadNotFoundError(THREAD_ID)));
+    await settle();
+    expect(deps.notifications.insert).not.toHaveBeenCalled();
+    expect(deps.deliver).not.toHaveBeenCalled();
+  });
+
+  it('is not found for a thread on a deleted board', async () => {
+    const { deps, service } = setup();
+    deps.boards.require.mockReturnValue(errAsync(new BoardNotFoundError(SLUG)));
+    expect(await service.notify(ALICE, INPUT)).toEqual(err(new ThreadNotFoundError(THREAD_ID)));
+    expect(deps.boards.require).toHaveBeenCalledExactlyOnceWith(SLUG);
+    expect(deps.notifications.insert).not.toHaveBeenCalled();
+  });
+
+  it('passes a failed board read on', async () => {
+    const { deps, service } = setup();
+    const outage = new StorageUnavailableError();
+    deps.boards.require.mockReturnValue(errAsync(outage));
+    expect(await service.notify(ALICE, INPUT)).toEqual(err(outage));
   });
 
   it('replays an earlier notification for the same idempotency_key without delivering again', async () => {

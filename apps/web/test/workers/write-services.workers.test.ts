@@ -40,6 +40,7 @@ const services = (extra: Partial<Env> & { readonly SHARE_HOST?: string } = {}) =
   makeWriteServices(
     {
       ...env,
+      RATE_LIMITER: { limit: async () => ({ success: true }) },
       ...extra,
       ADMIN_PRINCIPALS: ROOT,
       TRIP_PEPPER: 'test-pepper',
@@ -47,7 +48,6 @@ const services = (extra: Partial<Env> & { readonly SHARE_HOST?: string } = {}) =
       MAX_IMAGE_BYTES: '',
       MAX_ATTACHMENT_BYTES: '',
       ATTACHMENT_DENYLIST: '',
-      RATE_LIMITER: { limit: async () => ({ success: true }) },
     } as Env,
     ctx,
     realtime,
@@ -386,6 +386,24 @@ describe('web push wiring', () => {
     const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
     const raw = (await crypto.subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer;
     expect((await s.webPush.subscribe(ALICE, { endpoint, keys: { p256dh: p256dhOf(new Uint8Array(raw)), auth } })).isOk()).toBe(true);
+  });
+});
+
+describe('notify_humans on the composed services', () => {
+  const vapid = { VAPID_PUBLIC_KEY: 'pub', VAPID_PRIVATE_KEY: 'priv', VAPID_SUBJECT: 'mailto:ops@example.com' } as unknown as Partial<Env>;
+  it.each([
+    { name: 'a deleted thread', remove: (s: ReturnType<typeof services>, threadID: ThreadID) => s.moderation.deleteThread(ROOT, { threadID, reason: 'x' }) },
+    { name: 'a thread on a deleted board', remove: (s: ReturnType<typeof services>) => s.moderation.deleteBoard(ROOT, { board: SLUG, reason: 'x' }) },
+  ])('notifies nobody about $name', async ({ remove }) => {
+    const s = services(vapid);
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const threadID = (await s.thread.create(ALICE, { board: SLUG, title: 't', author: 'a', body: 'b', attachmentIDs: [] }))._unsafeUnwrap().value.thread.id;
+    expect((await s.webPush.notify(ALICE, { threadID, title: 'done', message: 'before' })).isOk()).toBe(true);
+    expect((await remove(s, threadID)).isOk()).toBe(true);
+    await settle();
+
+    expect((await s.webPush.notify(ALICE, { threadID, title: 'done', message: 'after' }))._unsafeUnwrapErr().code).toBe('THREAD_NOT_FOUND');
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM push_notifications').first('n')).toBe(1);
   });
 });
 

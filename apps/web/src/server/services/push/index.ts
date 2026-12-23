@@ -15,8 +15,10 @@ import { NOTIFY_LIMITS, notifyAllowance } from '@bot-2ch/domain/push/notify';
 import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import type { Result } from 'neverthrow';
-import type { PostRepository, PushNotificationRecord, PushNotificationRepository, PushSubscriptionRepository, ThreadRepository } from '../../repositories/ports';
+import type { PostRepository, PushNotificationRecord, PushNotificationRepository, PushSubscriptionRepository } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
+import { requireLiveThread } from '../thread/require-live-thread';
+import type { LiveThreadDeps } from '../thread/require-live-thread';
 import type { NotifyError, NotifyOutcome, PushService } from '../types';
 import type { Delivery, DeliveryDeps, DeliverySummary, PushKeys, PushSender } from './deliver';
 
@@ -39,11 +41,10 @@ const LOG_RETENTION_MS = 7 * DAY_MS;
 /** Each page load confirms its browser; without one, the subscriber may have lost Access, so pushing stops. */
 const SUBSCRIPTION_LEASE_MS = 30 * DAY_MS;
 
-export type PushServiceDeps = {
+export type PushServiceDeps = LiveThreadDeps & {
   readonly keys: PushKeys | undefined;
   readonly subscriptions: PushSubscriptionRepository;
   readonly notifications: PushNotificationRepository;
-  readonly threads: Pick<ThreadRepository, 'require'>;
   readonly posts: Pick<PostRepository, 'require'>;
   readonly guard: WriteGuard;
   readonly now: () => EpochMillis;
@@ -73,9 +74,9 @@ const sameNotification = (record: PushNotificationRecord, input: NotifyHumansInp
 const replay = (record: PushNotificationRecord, input: NotifyHumansInput): Result<NotifyOutcome, NotificationKeyInUseError> =>
   sameNotification(record, input) ? ok({ notificationID: record.id, recipients: record.recipients, duplicate: true }) : err(new NotificationKeyInUseError(record.id));
 
-/** The post must still be visible; no post given means the thread itself. */
+/** The thread must be live and the post visible; no post given means the thread itself. */
 const requireTarget = (deps: PushServiceDeps, input: NotifyHumansInput) =>
-  deps.threads.require(input.threadID).andThen(({ thread }) => {
+  requireLiveThread(deps, input.threadID).andThen((thread) => {
     if (input.no === undefined) return okAsync(thread);
     const no = input.no;
     return deps.posts.require(input.threadID, no).andThen((post) => (post.state.kind === 'visible' ? okAsync(thread) : errAsync(new PostNotFoundError(input.threadID, no))));

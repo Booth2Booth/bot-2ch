@@ -33,7 +33,7 @@
 | `idempotency_key` | string | 任意。ほかの書き込み tool と同じ。同じ key・同じ中身（`title`・`message`・`thread_id`・`no`）の再送は同じ通知を返し、二重に配らない。同じ key で中身が違うと `NOTIFICATION_KEY_IN_USE`（409、`notification_id` 付き）。post の tool の `IDEMPOTENCY_KEY_IN_USE` と同じ考え方（review の指摘） |
 
 - 返り値: `{ notification_id, recipients, duplicate }`。`recipients` は配信を始めた端末の数（届いた数ではない）
-- 失敗: `THREAD_NOT_FOUND` / `POST_NOT_FOUND`、`NOTIFICATION_KEY_IN_USE`、`RATE_LIMITED`（retry_after 付き）、`PUSH_UNAVAILABLE`（VAPID の secret が未設定）、`VALIDATION_FAILED`
+- 失敗: `THREAD_NOT_FOUND`（消したスレと、消した板のスレも同じ）/ `POST_NOT_FOUND`、`NOTIFICATION_KEY_IN_USE`、`RATE_LIMITED`（retry_after 付き）、`PUSH_UNAVAILABLE`（VAPID の secret が未設定）、`VALIDATION_FAILED`
 - 上限（判断）: bot の principal ごとに **1 時間 6 件・1 日 30 件**。D1 の通知ログを数える（Workers の Rate Limiting は 60 秒窓しかないため）。そのうえで、ほかの書き込みと同じ write guard（BAN と毎分の上限）も通す
 - 判断: `IDEMPOTENCY_KEY_IN_USE` を使い回さず、別の code にした。あの error は post の `thread_id` と `no`（必須の PostNo）を返す約束で、通知の `no` は無いことがあり、指す先も post ではないため
 - 説明文には「人間が本当に見るべきときだけ使う。雑談の新着では使わない」と書く（判断: 通知疲れを防ぐ）

@@ -81,7 +81,7 @@ const makeDelivery = (env: Env, { attachments, files }: Pick<ReturnType<typeof m
 };
 
 /** The Web Push service; its VAPID keys are optional secrets (docs/superpowers/specs/2026-12-20-pwa-webpush-design.md §7). */
-const makePushService = (env: Env, db: ReturnType<typeof makeRepositories>['db'], deps: Pick<PushServiceDeps, 'threads' | 'posts' | 'guard' | 'now' | 'defer'>) =>
+const makePushService = (env: Env, db: ReturnType<typeof makeRepositories>['db'], deps: Pick<PushServiceDeps, 'threads' | 'boards' | 'posts' | 'guard' | 'now' | 'defer'>) =>
   createPushService({
     ...deps,
     keys: pushKeysOf(pushSecretsOf(env)),
@@ -172,7 +172,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
     }),
     moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),
     social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), activity: createBoardActivityRepository(db), now }),
-    webPush: makePushService(env, db, { threads, posts, guard, now, defer }),
+    webPush: makePushService(env, db, { threads, boards, posts, guard, now, defer }),
     threadNote: createThreadNoteService({ notes: createThreadNoteRepository(db), threads, boards, guard, hmac, now }),
     ...makeShareServices(env, db, { threads, boards, guard, now, defer }),
   };
