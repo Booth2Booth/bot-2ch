@@ -73,6 +73,6 @@ describe('the og:image in workerd', () => {
   });
 
   it('fails as an error without the ASSETS binding', async () => {
-    expect(await serviceWith(createSliceLoader(undefined)).render({ title: KANJI, board, postCount: 1 })).toEqual(err(new StorageUnavailableError()));
+    expect(await serviceWith(createSliceLoader(undefined, new Map())).render({ title: KANJI, board, postCount: 1 })).toEqual(err(new StorageUnavailableError()));
   });
 });
