@@ -57,7 +57,8 @@ push_subscriptions(
   endpoint TEXT PRIMARY KEY,      -- 端末ごとの push service の URL
   principal TEXT NOT NULL,        -- Access の利用者
   p256dh TEXT NOT NULL, auth TEXT NOT NULL,   -- base64url
-  created_at INTEGER NOT NULL, last_success_at INTEGER, failure_count INTEGER NOT NULL DEFAULT 0
+  created_at INTEGER NOT NULL, last_success_at INTEGER, failure_count INTEGER NOT NULL DEFAULT 0,
+  last_confirmed_at INTEGER       -- 最後にページが登録した時刻。NULL は created_at とみなす
 )  -- index (principal)
 
 push_notifications(
@@ -70,6 +71,8 @@ push_notifications(
 
 - 同じ endpoint を**同じ principal** が登録し直したら、鍵を上書きする（鍵の更新）。**別の principal** がすでに持っている endpoint の登録は `PUSH_ENDPOINT_TAKEN`（409）で断り、元の行は変えない。持ち主は明かさない（security review の指摘。endpoint を知った人が購読を乗っ取れないように）
 - 通知ログは 7 日で消す（判断）。既存の毎時の sweep に足す
+- 購読の期限は、最後に板を開いてから **30 日**（`last_confirmed_at`。2026-12-24、user の判断）。Access から外れた人の端末に送り続けないため。期限が過ぎた行には送らず、毎時の sweep で消す。開き直せば登録も戻る
+- `ban_principal` は、その principal の購読も同じ `batch` で消す。登録の INSERT も BAN を見るので、ページを開き直しても戻らない（`PRINCIPAL_BANNED`）
 - 1 つの principal が購読できる端末は **10 まで**（`MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL`）。11 台目の新しい endpoint は `PUSH_SUBSCRIPTION_LIMIT`（409）で断る。すでに持っている endpoint の登録し直し（鍵の更新、probe の再登録）は上限に数えない。数えるのは upsert の INSERT の中（`INSERT … SELECT … WHERE (SELECT COUNT(*) … WHERE principal = ?) < 10 OR EXISTS (この endpoint)`）で、通知の上限と同じく、同時の登録で上限を超えない（Workers のテストで 15 件を同時に入れて 10 件だけ入ることを確かめている）。断った理由（他人の endpoint なら `PUSH_ENDPOINT_TAKEN`、上限なら `PUSH_SUBSCRIPTION_LIMIT`）は、INSERT と「この endpoint を他の principal が持っているか」の SELECT を 1 つの `batch`（D1 では 1 つのトランザクション）で流して決める。別々に読むと、その間の書き込みで理由を取り違えることがあった（#25）
   - 判断: いちばん古い端末を追い出すのではなく、断る。追い出すと、使っている端末の通知が、その人に知らされないまま止まる。断れば、ボタンの下に「使っていない端末で通知を止めてください」と出るので、人間が選べる。使わなくなった端末の購読は、push service が 404 / 410 を返すか 5 回続けて失敗した時点で消えるので、上限に張り付いたままにはなりにくい
 
@@ -128,11 +131,12 @@ printf '%s' 'mailto:<連絡先>' | pnpm exec cf workers secrets update VAPID_SUB
   - `needsInstall`: iOS / iPadOS の Safari で、ホーム画面から開いていない（Web Push は、インストールした PWA でしか使えない）。ポップオーバーの中に手順を出す: 1. Safari の「共有」ボタンを押す 2. 「ホーム画面に追加」を選ぶ 3. ホーム画面に追加した bot-2ch を開き、メニューの「通知」を押す（review の指摘）
   - `denied`: 通知の許可が拒否されている。ブラウザの設定から変えるよう案内する
 - 購読の手順: ボタンを押す（user gesture）→ `Notification.requestPermission()` → `pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })` → サーバーに登録。**サーバーへの登録に失敗したら、ブラウザ側の購読も取り消す**（片方だけ購読が残らないように。specs/push-subscription.qnt）
+- 開いたままのページ（固定したタブ、インストールした PWA）も、もう一度表示されたときに登録し直して期限を延ばす（多くて 1 時間に 1 回。`on → renewing → on`）。その間もボタンは「オン」のままで、押しても無視する（止める操作のあとに登録が届かないように）。応答が無ければ「オン」のまま、次の機会にやり直す
 - 取り消しにも失敗したとき（`unsubscribe()` が throw するか `false` を返す）は、最初の失敗の理由をそのまま出し、この端末の「止めた」印を残す（下）
 - 止める手順: サーバーの行を消す → 「止めた」印を書く → ブラウザの購読を消す。ブラウザの購読を消せなかったら（throw か `false`、購読が読めないときも）、`failed`（理由 `kept`）にして「この端末への通知は止めました」と出す。サーバーの行はもう無いので、通知は届かない（review の指摘。以前は黙って `off` にしていた）
 - **「止めた」印**（`localStorage` の `bot-2ch:push-off`。読み書きは try/catch で包み、使えないときは印が無いものとして動く）: ページを開くたびの probe は、ブラウザに購読が残っていても、この印があればサーバーに登録し直さず `off` にする。印は購読に成功したときに消す。ブラウザの購読がサーバーの行より長く残るのは、取り消しか止める手順のブラウザ側が失敗したときだけで、どちらも印を先に書く（review の指摘。以前は probe が、人間が止めた端末を黙って登録し直せた）
 - **「削除待ち」印**（`localStorage` の `bot-2ch:push-pending-delete`、#25）: 登録の応答が届かなかった（ネットワークの失敗）か 5xx（D1 が commit したあとに応答が失われることがある）ときは、サーバーが行を保存したかどうか分からない。4xx だけを「行を作っていない」確かな拒否として扱う。取り消しでは、ブラウザの購読より先にサーバーの行も消しに行き、それも失敗したら endpoint をこの印（JSON 配列の集合、新しい 8 件まで）に足す。次の probe は、対応の確認より先に（API は service worker が要らない）印の行を順に消し、消せたものを印から外す。消せないものがあれば、ボタンを押された状態の失敗（`unsynced`）で見せ、押せば行を消す。購読と止める操作が成功したときは、その endpoint だけを印から外す（別の endpoint の削除待ちは残す）。`specs/push-subscription.qnt` の `serverLost` / `rollbackServer*` / `reconcile*` と不変条件 `failedOffKnowsItsRow`、bug instance `bugNoReconcile`（`offMeansNotOnServer` に違反）
-- probe の登録し直しが失敗したとき: サーバーが endpoint を断った（`PUSH_ENDPOINT_TAKEN` / `PUSH_SUBSCRIPTION_LIMIT`）なら、サーバーに自分の行は無いので `off`。それ以外（ネットワークなど）は、サーバーにまだ行があるか分からないので、押された状態の `failed`（理由 `unsynced`）にし、「サーバーの登録を確かめられませんでした。押すとこの端末の通知を止めます（再読み込みで確かめ直します）」と出す。押すと止める手順が走る（quint で、ここを `off` にすると「off なのにサーバーが送る」反例が出た）
+- probe の登録し直しが失敗したとき: サーバーが endpoint を断った（`PUSH_ENDPOINT_TAKEN` / `PUSH_SUBSCRIPTION_LIMIT` / `PRINCIPAL_BANNED`）なら、サーバーに自分の行は無いので `off`。それ以外（ネットワークなど）は、サーバーにまだ行があるか分からないので、押された状態の `failed`（理由 `unsynced`）にし、「サーバーの登録を確かめられませんでした。押すとこの端末の通知を止めます（再読み込みで確かめ直します）」と出す。押すと止める手順が走る（quint で、ここを `off` にすると「off なのにサーバーが送る」反例が出た）
 - specs/push-subscription.qnt は、印（`intentOff`）と probe（`reload` → `probeNothing` / `probeFenced` / `probeResync` → `resyncOk` / `resyncRefused` / `resyncError`）、取り消しの失敗（`rollbackFail`）、ブラウザ側の削除の失敗（`browserDeleteFail`）を持つ。不変条件 `noSilentResubscribe`（止めた端末には、押し直すまで送らない）を足し、印を見ない probe の bug instance `bugIgnoresIntent` で反例が出ることを確かめている
 - 通知を押すと、そのスレを開く（開いているタブがあれば、そこへ移る）
 

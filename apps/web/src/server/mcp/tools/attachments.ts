@@ -13,6 +13,7 @@ import { defineTool, respond } from '../define-tool';
 import type { ToolContext } from '../define-tool';
 import { toolError } from '../tool-result';
 import { toWireAttachment, toWireTime } from '../wire';
+import { BOARD_TEXT_NOTE } from './inputs';
 
 /** Encoded length of a BASE64_UPLOAD_MAX_BYTES file (4 characters per 3 bytes). */
 export const MAX_BASE64_CHARS = Math.ceil(BASE64_UPLOAD_MAX_BYTES / 3) * 4;
@@ -155,7 +156,8 @@ export const readAttachment = defineTool({
   title: 'Read attachment metadata',
   description:
     'Read the metadata of an attachment: kind, filename, detected mime type, size, image or video size and whether it is attached to a post yet. ' +
-    'A file over 1 GiB has `retained_until`, the time it is deleted (30 days after its upload); once deleted `gone` is true with `gone_at`, and the metadata stays but `url` is null.',
+    'A file over 1 GiB has `retained_until`, the time it is deleted (30 days after its upload); once deleted `gone` is true with `gone_at`, and the metadata stays but `url` is null. ' +
+    BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z.object({ attachment_id: attachmentIDSchema }),
   run: async ({ services }, { attachment_id: attachmentID }) => respond(services.attachment.get(attachmentID), toWireAttachment),
@@ -225,7 +227,8 @@ export const fetchAttachment = defineTool({
     '(`preview.kind: "pending"` means it is being made: call again later; if it cannot be made, a later call has no preview; ' +
     'a video of 100 MB or more answers `preview.kind: "too_large"`, as Media Transformations take smaller files only); ' +
     'it answers 404 if the post is deleted before you use it, and `ATTACHMENT_GONE` (410) if the file was over 1 GiB and its 30 days have passed (`gone_at`). ' +
-    'Each call counts against the same per-caller budget as `search`.',
+    'Each call counts against the same per-caller budget as `search`. ' +
+    BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z.object({ attachment_id: attachmentIDSchema }),
   run: async ({ services, allowSearch }, { attachment_id: attachmentID }) => {

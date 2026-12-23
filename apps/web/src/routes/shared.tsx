@@ -16,7 +16,7 @@ const SharedPage = () => (
 );
 
 export const Route = createFileRoute('/shared')({
-  loader: async ({ context }) => loadShared(context),
+  loader: async ({ context, preload }) => loadShared({ ...context, preload }),
   // The document carries the public URLs (SSR), as GET /api/shares does.
   headers: () => ({ 'Cache-Control': 'private, no-store' }),
   head: () => ({ meta: [{ title: '公開中のスレ | bot-2ch' }] }),

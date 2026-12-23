@@ -2,22 +2,29 @@
 // the first failure. GATE_BASE overrides the base (default origin/main; every step runs while it does not exist).
 // GATE_SKIP=1 skips it. The mutation gate (scripts/pre-push-mutate.ts) runs after it.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { classifyPush } from './lib/pre-push';
 import { GATE_STEPS, failureHint, gatePlan, gateSteps, stepCommand, toolchainOf, type GateStep } from './lib/push-gate';
+import { specsToRun, type SpecSource } from './lib/spec-selection';
 
 const base = process.env['GATE_BASE'] ?? 'origin/main';
 const baseExists = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]).status === 0;
 const changed = baseExists
-  ? execFileSync('git', ['diff', '--name-only', '-z', `${base}...HEAD`], { encoding: 'utf8' })
+  ? execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', `${base}...HEAD`], { encoding: 'utf8' })
       .split('\0')
       .filter((path) => path !== '')
   : [];
-const steps: readonly GateStep[] = baseExists ? gateSteps(changed) : GATE_STEPS;
+const specSources = (): readonly SpecSource[] =>
+  readdirSync('specs')
+    .filter((name) => name.endsWith('.qnt'))
+    .toSorted()
+    .map((name) => ({ path: `specs/${name}`, text: readFileSync(`specs/${name}`, 'utf8') }));
+const specs = specsToRun(changed, specSources());
+const steps: readonly GateStep[] = baseExists ? gateSteps(changed, specs) : GATE_STEPS;
 const toolchain = toolchainOf(spawnSync('mise', ['--version'], { stdio: 'ignore' }).status === 0);
 
 const run = (step: GateStep): boolean => {
-  const [command = 'pnpm', ...args] = stepCommand(step, base, toolchain);
+  const [command = 'pnpm', ...args] = stepCommand(step, base, toolchain, specs);
   console.warn(`\npush gate: ${step} (${[command, ...args].join(' ')})`);
   return spawnSync(command, args, { stdio: 'inherit' }).status === 0;
 };

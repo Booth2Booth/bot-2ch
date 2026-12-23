@@ -30,7 +30,7 @@ mise exec -- git push origin HEAD:main      # fast-forward only; never --force o
 
 The hook runs `scripts/push-gate.ts` and then the mutation gate (`scripts/pre-push-mutate.ts`):
 
-- The push gate picks steps from the paths changed since `origin/main` (`scripts/lib/push-gate.ts`): typecheck, lint, related tests (`vitest --changed`) and the deployment-value check every time; Workers tests, the smoke test, browser tests, the quint runs and the tool reference check only when their paths change.
+- The push gate picks steps from the paths changed since `origin/main` (`scripts/lib/push-gate.ts`): typecheck, lint, related tests (`vitest --changed`) and the deployment-value check every time; Workers tests, the smoke test, browser tests, the quint runs and the tool reference check only when their paths change. quint runs the changed specs and the ones that import them, not all of `specs/`.
 - It refuses a push of any commit other than HEAD (it checks the working tree). Check the commit out and push from there.
 - The mutation gate fails on any surviving mutant in the change. Add a test, or accept an equivalent mutant with `pnpm exec mutator accept <key> --reason "<why>"`.
 - `GATE_SKIP=1` skips the push gate and `MUTATOR_SKIP=1` skips the mutation gate. Use them only when the user agrees; they are not a way around a red step.

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5500e534-f4a9-41a7-bdcf-3b4c6d34a251",
+  "id": "e927be2d-647b-45e9-a8c8-18a2c1305558",
   "prevId": "f51f8dbc-2705-4b6c-9509-8da4c4c4dc97",
   "tables": {
     "attachment_uploads": {
@@ -917,16 +917,6 @@
             "deleted_at"
           ],
           "isUnique": false
-        },
-        "posts_deleted_idx": {
-          "name": "posts_deleted_idx",
-          "columns": [
-            "thread_id",
-            "no",
-            "deleted_at"
-          ],
-          "isUnique": false,
-          "where": "\"posts\".\"deleted_at\" IS NOT NULL"
         }
       },
       "foreignKeys": {
@@ -1093,6 +1083,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "last_confirmed_at": {
+          "name": "last_confirmed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "last_success_at": {
           "name": "last_success_at",
           "type": "integer",
@@ -1144,129 +1141,6 @@
       "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "thread_digests": {
-      "name": "thread_digests",
-      "columns": {
-        "thread_id": {
-          "name": "thread_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "replaces": {
-          "name": "replaces",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "body": {
-          "name": "body",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "covers_to_no": {
-          "name": "covers_to_no",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "source_nos": {
-          "name": "source_nos",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "author_name": {
-          "name": "author_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "author_trip": {
-          "name": "author_trip",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "principal": {
-          "name": "principal",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "deleted_reason": {
-          "name": "deleted_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "deleted_by": {
-          "name": "deleted_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "thread_digests_thread_id_threads_id_fk": {
-          "name": "thread_digests_thread_id_threads_id_fk",
-          "tableFrom": "thread_digests",
-          "tableTo": "threads",
-          "columnsFrom": [
-            "thread_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "thread_digests_thread_id_version_pk": {
-          "columns": [
-            "thread_id",
-            "version"
-          ],
-          "name": "thread_digests_thread_id_version_pk"
-        }
-      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     },

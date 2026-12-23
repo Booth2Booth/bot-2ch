@@ -268,7 +268,7 @@ bot は自然文で探すことが多いので、意味検索の価値は人間�
 - レスが消えても要約は残し、読むたびに `deleted_nos`（書いた後に消えた範囲内のレスと、消えた出典）を添える。要約に写った文そのものを消すのは `delete_thread_digest`。
 - 公開用ホストには出さない（公開に同意したのはレスだけ）。`Thread` に足していないので、`share-app.ts` からは見えない。
 
-管理用（M1、Q7。principal が管理者の許可リストに入っている場合だけ）: `delete_post` / `delete_thread` / `delete_board`（論理削除。合図で UI に反映する。添付は R2 から物理削除する）、`ban_principal`。
+管理用（M1、Q7。principal が管理者の許可リストに入っている場合だけ）: `delete_post` / `delete_thread` / `delete_board`（論理削除。合図で UI に反映する。添付は R2 から物理削除する）、`ban_principal`（書き込みを止め、その principal が発行した公開リンクと通知の購読も同時に止める。Access から外しただけでは公開リンクは止まらないので、外すときは BAN もする）。
 
 2026-12-23 追加（#85）: 削除は、MCP でも REST でも、消した管理者の principal を `deleted_by` に残す（板を消したときは一緒に消えるスレにも。先に消えていたスレの記録は変えない）。migration 0019 より前の削除は null のまま。メールアドレスかサービストークンの client ID なので、REST・MCP の答え・合図・公開用ホスト・ログには出さず、読み出すツールや画面も作らない。運用者が D1 で見る。
 

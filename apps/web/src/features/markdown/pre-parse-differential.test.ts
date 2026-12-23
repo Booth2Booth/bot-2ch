@@ -4,6 +4,7 @@ import { renderToString } from 'react-dom/server';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { describe, expect, it } from 'vitest';
+import { remarkLinearBrackets } from './linear-brackets';
 import { FENCED_MAX_DELIMITERS, FENCED_MAX_DEPTH, FENCED_MAX_RUN, MAX_DELIMITERS, MAX_DELIMITER_RUN, lineKinds, prepareMarkdown } from './pre-parse';
 
 // Differential tests: the pre-parser against the parser react-markdown runs (remark + GFM). A remark plugin
@@ -32,7 +33,7 @@ const parse = (markdown: string): Root => {
   const capture = () => (root: Root) => {
     tree = structuredClone(root);
   };
-  renderToString(createElement(Markdown, { remarkPlugins: [remarkGfm, capture] }, markdown));
+  renderToString(createElement(Markdown, { remarkPlugins: [remarkGfm, remarkLinearBrackets, capture] }, markdown));
   return tree;
 };
 
