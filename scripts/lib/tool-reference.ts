@@ -1,4 +1,4 @@
-// Renders the README's MCP tool reference from a `tools/list` response, so the README cannot drift from the
+// Renders docs/mcp-tools.md from a `tools/list` response, so the reference cannot drift from the
 // tool definitions (scripts/tool-reference.ts writes it; scripts/tool-reference.test.ts fails when it is stale).
 
 export type ToolHints = {
