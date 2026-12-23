@@ -28,8 +28,9 @@ export const fill = css({
 /** The count sits left of 最新へ in the bottom corner, level with its middle. */
 export const label = css({
   position: 'fixed',
-  insetBlockEnd: '[calc(token(spacing.3) + token(spacing.3) + env(safe-area-inset-bottom))]',
-  insetInlineEnd: '[calc(token(spacing.3) + token(sizes.tap) + token(spacing.2) + env(safe-area-inset-right))]',
+  insetBlockEnd: '[calc(token(spacing.3) + token(sizes.floatingButton) / 2 + env(safe-area-inset-bottom))]',
+  transform: '[translateY(50%)]',
+  insetInlineEnd: '[calc(token(spacing.3) + token(sizes.floatingButton) + token(spacing.2) + env(safe-area-inset-right))]',
   paddingInline: '2',
   paddingBlock: '[2px]',
   borderWidth: '1px',

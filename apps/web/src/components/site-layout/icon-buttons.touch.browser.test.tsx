@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { commands, page } from 'vitest/browser';
 import { cleanup, render } from 'vitest-browser-react';
 import '../../styles.css';
-import { button, installedPhone, leavePhone, setupThreadPage } from '../../features/thread/thread-view/controls.fixture';
-import { geometryOf, iconControls, overlapping, pastTheEdge } from './controls.fixture';
+import { LAST, button, installedPhone, leavePhone, setupThreadPage } from '../../features/thread/thread-view/controls.fixture';
+import { centresOf, geometryOf, iconControls, overlapping, pastTheEdge } from './controls.fixture';
 import { SCREEN_NAMES, Screen, type ScreenName } from './screens.fixture';
 
 vi.mock('../../features/realtime-port', async (original) => ({ ...(await original<object>()), useBoardStream: () => undefined }));
@@ -42,34 +42,68 @@ describe('icon buttons under a finger', () => {
     expect(matchMedia('(pointer: coarse)').matches).toBe(true);
   });
 
-  it.each(CASES)('on %s at %i px draw a 12 to 14 px icon in a 24 to 28 px box, inside a 44 px target of their own', async (name, width) => {
+  it.each(CASES)('on %s at %i px draw a 16 to 18 px icon in a 24 to 28 px box, inside a 44 px target of their own', async (name, width) => {
     const root = await show(name, width);
     const icons = iconControls(root).map(geometryOf);
 
     expect(icons.length).toBeGreaterThanOrEqual(1);
     expect(icons.filter(({ target, offCentre }) => target[0] !== 44 || target[1] !== 44 || offCentre > 0.5)).toEqual([]);
-    expect(icons.filter(({ box, icon }) => `${box}/${icon}` !== '28/14' && `${box}/${icon}` !== '24/12')).toEqual([]);
+    expect(icons.filter(({ box, icon }) => `${box}/${icon}` !== '28/18' && `${box}/${icon}` !== '24/16')).toEqual([]);
     expect(overlapping(root)).toEqual([]);
     expect(pastTheEdge(root)).toEqual([]);
     expect(sideways()).toBe(0);
   });
 
-  it.each([320, 375])('do so on the thread page of an admin at %i px, where the floating ones keep their 44 px frame around a 16 px icon', async (width) => {
+  it.each([320, 375])('do so on the thread page of an admin at %i px, where the floating ones have a 36 px frame around the icon of the header', async (width) => {
     await installedPhone(width);
     await setupThreadPage();
     const icons = iconControls(document).map(geometryOf);
     const floating = icons.filter(({ name }) => FLOATING.includes(name));
     const rest = icons.filter(({ name }) => !FLOATING.includes(name));
 
-    expect(floating.map(({ box, icon, target }) => [target, box, icon])).toEqual(FLOATING.map(() => [[44, 44], 44, 16]));
+    expect(floating.map(({ box, icon, target }) => [target, box, icon])).toEqual(FLOATING.map(() => [[44, 44], 36, 18]));
     expect(rest.filter(({ target }) => target[0] !== 44 || target[1] !== 44)).toEqual([]);
     expect(rest.filter(({ name }) => !name.startsWith('レス')).map(({ name, box, icon }) => [name, box, icon])).toEqual([
-      ['共有', 28, 14],
-      ['スレの操作', 28, 14],
+      ['共有', 28, 18],
+      ['スレの操作', 28, 18],
     ]);
-    expect(new Set(rest.filter(({ name }) => name.startsWith('レス')).map(({ box, icon }) => `${box}/${icon}`))).toEqual(new Set(['24/12']));
+    expect(new Set(rest.filter(({ name }) => name.startsWith('レス')).map(({ box, icon }) => `${box}/${icon}`))).toEqual(new Set(['24/16']));
     expect(overlapping(document)).toEqual([]);
     expect(pastTheEdge(document)).toEqual([]);
+    expect(sideways()).toBe(0);
+  });
+
+  it('float with 12 px between their frames and to the edges of the screen, each in a target of its own', async () => {
+    await installedPhone();
+    await setupThreadPage();
+    const frameOf = (name: string) => {
+      const element = button(name).element();
+      const [box, inset] = [rectOf(element), Number.parseFloat(getComputedStyle(element, '::before').left)];
+      return { left: box.left + inset, right: box.right - inset, top: box.top + inset, bottom: box.bottom - inset };
+    };
+    const [top, latest, back] = [frameOf('先頭へ'), frameOf('最新へ'), frameOf('戻る')];
+    expect([latest.right - latest.left, latest.bottom - latest.top]).toEqual([36, 36]);
+    expect([latest.top - top.bottom, window.innerHeight - latest.bottom, document.documentElement.clientWidth - latest.right, back.left]).toEqual([12, 12, 12, 12]);
+    expect([top.left, back.bottom]).toEqual([latest.left, latest.bottom]);
+    expect(rectOf(button('最新へ').element()).top - rectOf(button('先頭へ').element()).bottom).toBeGreaterThanOrEqual(0);
+  });
+
+  it.each([320, 375])('have one centre line in a thread at %i px: the ⋯ of the heading and of every post', async (width) => {
+    await installedPhone(width);
+    await setupThreadPage();
+    const { heading, posts } = centresOf(document);
+    expect(posts).toHaveLength(LAST);
+    expect(posts.filter((x) => Math.abs(x - heading) > 0.5)).toEqual([]);
+  });
+
+  it.each([320, 375])('open the menu of a post inside a %i px screen', async (width) => {
+    await installedPhone(width);
+    await setupThreadPage();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    await commands.tap('button[aria-label="レス 1 の操作"]', { x: 22, y: 22 });
+    await expect.element(page.getByRole('menuitem', { name: 'このレスを削除' })).toBeVisible();
+    const { left, right } = page.getByRole('menu').element().getBoundingClientRect();
+    expect([left >= 0, right <= width]).toEqual([true, true]);
     expect(sideways()).toBe(0);
   });
 

@@ -8,7 +8,7 @@ import { expect } from 'vitest';
 import { page as browser } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import * as siteStyles from '../../../components/site-layout/styles.css';
-import { THREAD_ID, thread, visiblePost } from '../../../server/domain.fixture';
+import { THREAD_ID, deletedPost, thread, visiblePost } from '../../../server/domain.fixture';
 import '../../../styles.css';
 import { ApiClientProvider } from '../../api/api-context';
 import { createApiClient } from '../../api/client';
@@ -27,7 +27,10 @@ const CORRECTED = 3;
 const WIDE = `| ${Array.from({ length: 8 }, (_, i) => `長い見出し ${i}`).join(' | ')} |\n|${' --- |'.repeat(8)}\n| ${Array.from({ length: 8 }, () => '折り返さない文章').join(' | ')} |`;
 const TABLES = `${WIDE}\n\n\`\`\`ui\n${JSON.stringify(UI_KIND_BY_TYPE.Table.example)}\n\`\`\``;
 
+const DELETED = 7;
+
 const post = (no: number): Post => {
+  if (no === DELETED) return { ...deletedPost, no: no as PostNo };
   const markdown = no === 2 ? TABLES : `post ${no}`;
   return {
     ...visiblePost,
