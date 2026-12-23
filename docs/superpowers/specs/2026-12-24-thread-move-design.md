@@ -33,7 +33,7 @@
 ## 今の作り
 
 - スレの板は `threads.board_slug` だけが持つ。レス・添付・公開リンク・メモは `thread_id` で結びつく。
-- 検索・hot・latest・mentions は `threads` を JOIN して板を読む。FTS に板の列は無く、Vectorize は未導入。索引の作り直しは要らない。
+- 検索・hot・latest・mentions は `threads` を JOIN して板を読む。FTS に板の列は無く、Vectorize は未導入。索引の作り直しは要らない。意味検索（`feat/semantic-search`）が先に main に入ったら、移動と同じ batch でそのスレのレスを未処理に戻し、板の値を付け直させる。
 - スレの Room は `thread:{id}` なので、移動しても接続は切れない。影響するのは `board:{slug}` の 2 つ。
 
 ## 案の比較
