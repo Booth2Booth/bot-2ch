@@ -44,6 +44,7 @@ const memoryCache = (initial: Record<string, ThreadRef> = {}): ThreadCache & { s
     },
   };
 };
+const ALWAYS = (): boolean => true;
 const thread = (title: string, id: string, state = 'open') => ({ id, title, state });
 const KEY = 'o/r';
 // sha256('o/r') and sha256('T1'), first 16 hex digits
@@ -63,13 +64,13 @@ describe('findThread', () => {
   it('lists the board as the flush does and answers the newest part, open or not', async () => {
     const threads = [thread('memory: o/r', 'T1', 'full'), thread('memory: o/r Part2', 'T2'), thread('memory: o/r-fork', 'X1')];
     const { calls, client } = fakeClient(() => ok({ threads, next_cursor: null }));
-    expect(await findThread(client, 'agent-memory', KEY)).toEqual(ok({ threadID: 'T2', part: 2, open: true }));
+    expect(await findThread(client, 'agent-memory', KEY, ALWAYS)).toEqual(ok({ threadID: 'T2', part: 2, open: true }));
     expect(calls).toEqual([{ name: 'list_threads', args: { board: 'agent-memory', query: 'memory: o/r', sort: 'new', direction: 'desc', limit: 50 } }]);
   });
 
   it('answers a full newest part as not open: it is read, not posted to', async () => {
     const { client } = fakeClient(() => ok({ threads: [thread('memory: o/r', 'T1'), thread('memory: o/r Part2', 'T2', 'full')], next_cursor: null }));
-    expect(await findThread(client, 'b', KEY)).toEqual(ok({ threadID: 'T2', part: 2, open: false }));
+    expect(await findThread(client, 'b', KEY, ALWAYS)).toEqual(ok({ threadID: 'T2', part: 2, open: false }));
   });
 
   it.each<[string, Result<unknown, ToolError>, Result<null, ToolError>]>([
@@ -81,7 +82,7 @@ describe('findThread', () => {
     ['an answer with no threads array', ok({}), err({ kind: 'protocol', message: 'list_threads: no threads array' })],
   ])('answers %s with list_threads its only call', async (_name, answer, expected) => {
     const { calls, client } = fakeClient(() => answer);
-    expect([await findThread(client, 'b', KEY), calls.map((call) => call.name)]).toEqual([expected, ['list_threads']]);
+    expect([await findThread(client, 'b', KEY, ALWAYS), calls.map((call) => call.name)]).toEqual([expected, ['list_threads']]);
   });
 });
 
@@ -366,5 +367,71 @@ describe('ensureThread past a thread the post met', () => {
     expect(isValidIdempotencyKey(String(calls[1]?.args['idempotency_key']))).toBe(true);
     expect(cache.deletes).toEqual([KEY]);
     expect(cache.sets).toEqual([[KEY, { threadID: 'T9', part: 1 }]]);
+  });
+});
+
+// Titles that only contain the key's fill pages of the listing, newest first.
+describe('a listing of more than one page', () => {
+  const LIST = { board: 'b', query: 'memory: o/r', sort: 'new', direction: 'desc', limit: 50 };
+  const lookalikes = Array.from({ length: 50 }, (_, i) => thread(`memory: o/r-${i}`, `X${i}`));
+  /** Answers pages[n] for cursor cn; a page past the last one still has a next. */
+  const paged = (pages: readonly (readonly object[])[], endless = false) =>
+    fakeClient((call) => {
+      if (call.name === 'create_thread') return created('NEW');
+      const at = typeof call.args['cursor'] === 'string' ? Number(call.args['cursor'].slice(1)) : 0;
+      return ok({ threads: pages[at] ?? lookalikes, next_cursor: endless || at + 1 < pages.length ? `c${at + 1}` : null });
+    });
+  const GAVE_UP = err({ kind: 'listingIncomplete', message: 'thread lookup: no exact title in 6 pages of list_threads, and more are left' });
+
+  it('goes on to the next page with the same filter', async () => {
+    const { calls, client } = paged([lookalikes, lookalikes, [thread('memory: o/r', 'T1')]]);
+    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache(), null)).toEqual(ok({ threadID: 'T1', part: 1 }));
+    expect(calls).toEqual([
+      { name: 'list_threads', args: LIST },
+      { name: 'list_threads', args: { ...LIST, cursor: 'c1' } },
+      { name: 'list_threads', args: { ...LIST, cursor: 'c2' } },
+    ]);
+  });
+
+  it('weighs the parts of every page', async () => {
+    const { client } = paged([[thread('memory: o/r Part3', 'T3', 'full')], [thread('memory: o/r Part2', 'T2')], [thread('memory: o/r', 'T1')]]);
+    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache(), null)).toEqual(ok({ threadID: 'T2', part: 2 }));
+  });
+
+  it('creates the thread once every page was read without it', async () => {
+    const { calls, client } = paged([lookalikes, lookalikes]);
+    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache(), null)).toEqual(ok({ threadID: 'NEW', part: 1 }));
+    expect(calls.map((call) => call.name)).toEqual(['list_threads', 'list_threads', 'create_thread']);
+  });
+
+  it('reads the sixth page, the last it asks for', async () => {
+    const { client } = paged([...Array.from({ length: 5 }, () => lookalikes), [thread('memory: o/r', 'T1')]], true);
+    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache(), null)).toEqual(ok({ threadID: 'T1', part: 1 }));
+  });
+
+  it('gives up after six pages without the title: it creates nothing and caches nothing', async () => {
+    const { calls, client } = paged([], true);
+    const cache = memoryCache();
+    expect(await ensureThread(client, 'b', 'a', KEY, cache, null)).toEqual(GAVE_UP);
+    expect([calls.map((call) => call.name), cache.sets]).toEqual([Array.from({ length: 6 }, () => 'list_threads'), []]);
+    expect(await findThread(client, 'b', KEY, ALWAYS)).toEqual(GAVE_UP);
+  });
+
+  it('hands on the error of a later page', async () => {
+    const down = err({ kind: 'network', message: 'down' } as const);
+    const { calls, client } = fakeClient((call) => (call.args['cursor'] === undefined ? ok({ threads: [], next_cursor: 'c1' }) : down));
+    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache(), null)).toEqual(down);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('asks for no other page once the hook has no time for one', async () => {
+    const { calls, client } = paged([], true);
+    expect(await findThread(client, 'b', KEY, () => false)).toEqual(err({ kind: 'listingIncomplete', message: 'thread lookup: no exact title in 1 pages of list_threads, and more are left' }));
+    expect(calls).toHaveLength(1);
+  });
+
+  it('answers what it found when the time ran out', async () => {
+    const { client } = paged([[thread('memory: o/r', 'T1')]], true);
+    expect(await findThread(client, 'b', KEY, () => false)).toEqual(ok({ threadID: 'T1', part: 1, open: true }));
   });
 });

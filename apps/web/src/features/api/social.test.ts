@@ -29,10 +29,15 @@ describe('hot threads', () => {
     expect(urls()).toEqual(['/api/hot?window=1h&sort=latest&query=abc&board=news&limit=5', '/api/hot?window=24h&sort=momentum']);
   });
 
-  it.each<[string, { readonly window: '24h'; readonly sort: 'momentum'; readonly query?: string }, Record<string, unknown>]>([
+  it.each<[string, { readonly window: '24h' | '7d'; readonly sort: 'momentum'; readonly query?: string }, Record<string, unknown>]>([
     [
       'a title query: fetched only when asked for, since each fetch spends a search',
       { window: '24h', sort: 'momentum', query: 'abc' },
+      { refetchInterval: false, staleTime: Number.POSITIVE_INFINITY, refetchOnWindowFocus: false, refetchOnMount: false },
+    ],
+    [
+      'the week: likewise, since each fetch spends a search',
+      { window: '7d', sort: 'momentum' },
       { refetchInterval: false, staleTime: Number.POSITIVE_INFINITY, refetchOnWindowFocus: false, refetchOnMount: false },
     ],
     [

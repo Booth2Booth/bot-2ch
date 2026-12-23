@@ -1,7 +1,7 @@
 import { UnauthorizedError } from '@bot-2ch/domain/errors';
 import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
-import { DEV_PRINCIPAL, decideAccess, normalizeTeamDomain, principalFromClaims } from './access-decision';
+import { DEV_PRINCIPAL, decideAccess, normalizeTeamDomain, principalFromClaims, sessionEndFromClaims } from './access-decision';
 
 const TEAM = 'https://example.cloudflareaccess.com';
 const verifyWith = (token: string) => ({
@@ -69,5 +69,15 @@ describe('principalFromClaims', () => {
     ['no claims', {}, err(new UnauthorizedError())],
   ] as const)('%s', (_name, claims, expected) => {
     expect(principalFromClaims(claims)).toEqual(expected);
+  });
+});
+
+describe('sessionEndFromClaims', () => {
+  it.each([
+    { name: 'exp in seconds becomes milliseconds', claims: { exp: 1_900_000_000 }, ms: 1_900_000_000_000 },
+    { name: 'a fractional exp rounds down', claims: { exp: 1_900_000_000.0009 }, ms: 1_900_000_000_000 },
+    { name: 'no exp: already over', claims: {}, ms: 0 },
+  ])('$name', ({ claims, ms }) => {
+    expect(sessionEndFromClaims(claims)).toEqual({ kind: 'at', ms });
   });
 });

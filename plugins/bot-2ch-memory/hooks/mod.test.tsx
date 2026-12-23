@@ -23,7 +23,7 @@ const answer = <T,>(read: () => T): { value: T } | { deny: string } => {
 
 // A fresh data dir, as the host hands it out: there and empty, with no spool/ yet.
 test('a prompt, an Edit and the turn end spool one batch and post it once', { options: { url: 'https://bbs.example.com' } }, async ($, on) => {
-  const files = createMemoryFiles({ [`${ROOT}/.bot2ch-memory`]: '' }, [DATA]);
+  const files = createMemoryFiles({ [`${ROOT}/.bot2ch-memory`]: '', [`${DATA}/approvals.json`]: JSON.stringify({ v: 1, projects: [{ root: ROOT, key: 'github.com/owner/repo' }] }) }, [DATA]);
   const board = createFakeBoard();
   const clock = mock.clock(on, { now: 1_000_000 });
   mock.env(on, { HOME: '/home/u' });

@@ -1,6 +1,8 @@
+import { encodeKey } from './approve-key.ts';
 import { checkoutOfBody, isVisible, type Checkout, type View } from './checkout.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
+import { terminalText } from './terminal-text.ts';
 import { fieldOf } from './values.ts';
 
 export type RecallPost = { readonly no: number; readonly author: string; readonly trip: string | null; readonly body: string };
@@ -39,7 +41,30 @@ const LINE_BREAK = new RegExp('\\r\\n?|[\\n\\v\\f\\u0085\\u2028\\u2029]');
 const TRIP_PATTERN = /^[A-Za-z0-9_-]{10}$/;
 const MAX_NAME_CHARS = 64;
 
-export const notRecordedNotice = (key: string): string => `${key} は記録していません。有効にするには git の root に .bot2ch-memory を置いて git に追跡させないか、設定 include に入れてください`;
+// The repository chose its key (the origin URL), so a notice shows only characters that cannot pass for its own words.
+const MAX_KEY_CHARS = 200;
+const NOT_PLAIN = /[^A-Za-z0-9._/~-]/gu;
+const shownKey = (key: string): string => terminalText(key.replace(NOT_PLAIN, '?'), MAX_KEY_CHARS);
+
+export const notRecordedNotice = (key: string): string =>
+  `${shownKey(key)} は記録していません。有効にするには git の root に .bot2ch-memory を置き、git に追跡させず、次のセッションに出るコマンドで承認するか、設定 include に入れてください`;
+
+// Single quotes keep a URL with ? or & one shell word; a quote inside closes, escapes and reopens.
+const shellQuoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
+
+// Double quotes work in cmd.exe too, but a POSIX shell still reads these inside them. A path with a drive has its backslashes.
+const READ_IN_QUOTES = /["$`!]|^\/.*\\/s;
+const quotedPath = (path: string): string => (READ_IN_QUOTES.test(path) ? shellQuoted(path) : `"${path}"`);
+
+const MAX_ENCODED_KEY_CHARS = 1024;
+
+/** For the person: the agent has no terminal, and its own yes would be no approval. The command names the key this session checked. */
+export const unapprovedNotice = (key: string, approveScript: string, dataDir: string): string => {
+  const encoded = encodeKey(key);
+  const head = `利用者の方へ: ${shownKey(key)} には .bot2ch-memory がありますが、まだ承認されていないので記録していません。`;
+  if (encoded.length > MAX_ENCODED_KEY_CHARS) return `${head}名前が長すぎて承認できません。記録するには origin かフォルダの名前を短くするか、設定 include に入れてください`;
+  return `${head}記録してよければ、このプロジェクトのフォルダで、ご自分のターミナルから \`node ${quotedPath(approveScript)} --data-dir ${quotedPath(dataDir)} --key="${encoded}"\` を実行してください（エージェントには頼まず、ご自身で実行してください）`;
+};
 
 export const insecureDirNotice = (dir: string): string =>
   `${dir} を自分だけが読めるフォルダにできなかった（chmod 700 が失敗した）ので、このプロジェクトのターンは記録していません。フォルダの持ち主と権限を確かめてください`;
@@ -48,17 +73,14 @@ const LOGIN_TAIL = 'それまでの記録は手元に溜めておきます。';
 const PLACEHOLDER = "'<Portal の MCP URL>'";
 
 export const legacyTokenNotice = (loginScript: string): string =>
-  `bot-2ch-memory: 0.4.0 から service token（client_id / client_secret）は読みません。portal_url を設定して \`node "${loginScript}" login --portal-url ${PLACEHOLDER}\` を実行してください。`;
-
-// Single quotes keep a URL with ? or & one shell word; a quote inside closes, escapes and reopens.
-const shellQuoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
+  `bot-2ch-memory: 0.4.0 から service token（client_id / client_secret）は読みません。portal_url を設定して \`node ${quotedPath(loginScript)} login --portal-url ${PLACEHOLDER}\` を実行してください。`;
 
 export const loginNotice = (reason: UnauthorizedReason, loginScript: string, portalURL: string | null): string => {
   switch (reason) {
     case 'notLoggedIn':
-      return `bot-2ch-memory: Portal にログインしていません。\`node "${loginScript}" login --portal-url ${portalURL === null ? PLACEHOLDER : shellQuoted(portalURL)}\` を実行してください（Claude Code では /bot-2ch-memory:login）。${LOGIN_TAIL}`;
+      return `bot-2ch-memory: Portal にログインしていません。\`node ${quotedPath(loginScript)} login --portal-url ${portalURL === null ? PLACEHOLDER : shellQuoted(portalURL)}\` を実行してください（Claude Code では /bot-2ch-memory:login）。${LOGIN_TAIL}`;
     case 'accessBlocked':
-      return `bot-2ch-memory: 板が Access で守られていて直接つなげません。portal_url を設定して \`node "${loginScript}" login --portal-url ${PLACEHOLDER}\` を実行してください。${LOGIN_TAIL}`;
+      return `bot-2ch-memory: 板が Access で守られていて直接つなげません。portal_url を設定して \`node ${quotedPath(loginScript)} login --portal-url ${PLACEHOLDER}\` を実行してください。${LOGIN_TAIL}`;
     case 'portalDenied':
       return `bot-2ch-memory: Portal が Access のポリシーでこの呼び出しを拒みました。Access で自分のアカウントが Portal を使えるか確かめてください。${LOGIN_TAIL}`;
     default: {

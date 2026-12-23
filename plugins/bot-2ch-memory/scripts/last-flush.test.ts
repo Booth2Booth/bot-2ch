@@ -58,6 +58,11 @@ describe('flushOutcomeOf', () => {
       { outcome: 'not-recorded', reason: 'the project is not opted in', key: 'example.com/o/r' },
     ],
     [
+      'a project with a marker the person has not approved',
+      { kind: 'gateClosed', gate: { kind: 'unapproved', key: 'example.com/o/r', dataDir: '/data' } },
+      { outcome: 'not-approved', reason: 'the project has a marker, but nobody approved it (approve.ts)', key: 'example.com/o/r' },
+    ],
+    [
       'a git that failed',
       { kind: 'gateClosed', gate: { kind: 'unknown', reason: 'timed out: Command failed:\n git rev-parse' } },
       { outcome: 'git-failed', reason: 'git: timed out: Command failed: git rev-parse; the batch waits for the next Stop' },
@@ -130,6 +135,17 @@ describe('flushOutcomeOf', () => {
     ['a failure the Portal denied', flushed([FAILED], { kind: 'unauthorized', reason: 'portalDenied' }), { outcome: 'unauthorized', reason: 'portalDenied', key: 'example.com/o/r', posted: 0 }],
   ])('%s', (_name, end, expected) => {
     expect(flushOutcomeOf(end)).toEqual(expected);
+  });
+});
+
+describe('flushOutcomeOf, a flush that says why it failed', () => {
+  it('names that reason over the last call, which went well', () => {
+    expect(flushOutcomeOf({ kind: 'flushed', key: 'k', outcomes: [{ kind: 'failed', reason: 'thread lookup: more are left' }], lastError: null })).toEqual({
+      outcome: 'failed',
+      reason: 'thread lookup: more are left; the batch waits for the next Stop',
+      key: 'k',
+      posted: 0,
+    });
   });
 });
 

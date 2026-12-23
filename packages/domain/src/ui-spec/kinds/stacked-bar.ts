@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { defineUIKind, exampleElement } from '../define-ui-kind';
-import { amountSchema, UI_LIMITS } from '../ui-spec';
+import { MAX_ROW_VALUES, amountSchema, UI_LIMITS } from '../ui-spec';
 
 const props = z
   .object({
@@ -9,7 +9,7 @@ const props = z
     unit: z.string().min(1).max(16).optional(),
     series: z.array(z.string().min(1).max(40)).min(1).max(UI_LIMITS.seriesPerChart),
     bars: z
-      .array(z.object({ label: z.string().min(1).max(40), values: z.array(amountSchema) }))
+      .array(z.object({ label: z.string().min(1).max(40), values: z.array(amountSchema).max(MAX_ROW_VALUES) }))
       .min(1)
       .max(UI_LIMITS.barsPerChart),
   })

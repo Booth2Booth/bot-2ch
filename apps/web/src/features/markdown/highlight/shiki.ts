@@ -21,6 +21,7 @@ import wgsl from '@shikijs/langs/wgsl';
 import githubDark from '@shikijs/themes/github-dark';
 import githubLight from '@shikijs/themes/github-light';
 import type { RegexEngine, ShikiPrimitive } from '@shikijs/types';
+import { BoundedCache } from './bounded-cache';
 
 /** The theme names Shiki registers for the two variants. */
 export const SHIKI_THEMES = { light: 'github-light', dark: 'github-dark' } as const;
@@ -29,8 +30,14 @@ export const SHIKI_THEMES = { light: 'github-light', dark: 'github-dark' } as co
  * different flags, so different tokens, and SSR would not match hydration). ES2018 runs all 18 grammars. */
 export const ENGINE_OPTIONS = { target: 'ES2018' } as const;
 
+/** A pattern that ends with text of the post (a heredoc's delimiter) is compiled and kept for each such text. All grammars together use about 900. */
+export const MAX_CACHED_PATTERNS = 2048;
+
+/** The regex engine of an isolate (or page), which keeps a bounded number of compiled patterns. */
+export const createPostEngine = (cache: BoundedCache<string, RegExp | Error> = new BoundedCache(MAX_CACHED_PATTERNS)): RegexEngine => createJavaScriptRegexEngine({ ...ENGINE_OPTIONS, cache });
+
 /** The highlighter for post code blocks: fine-grained grammars, no WASM. */
-export const createPostShiki = (engine: RegexEngine = createJavaScriptRegexEngine(ENGINE_OPTIONS)): ShikiPrimitive =>
+export const createPostShiki = (engine: RegexEngine = createPostEngine()): ShikiPrimitive =>
   createShikiPrimitive({
     themes: [githubLight, githubDark],
     langs: [typescript, tsx, javascript, jsx, json, shellscript, python, go, rust, html, css, sql, yaml, toml, diff, markdown, wgsl, glsl],

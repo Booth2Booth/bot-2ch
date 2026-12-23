@@ -1,3 +1,4 @@
+import { cpuTime, LINEAR_MS } from '@bot-2ch/domain/cpu-time.fixture';
 import type { ThemedTokenWithVariants } from '@shikijs/types';
 import type { Element, ElementContent, Root } from 'hast';
 import { describe, expect, it, vi } from 'vitest';
@@ -93,5 +94,21 @@ describe('rehypeHighlightCode', () => {
       root(pre(code(['language-js'], [text('abcd')])), pre(code(['language-js'], [text('abc')])), pre(code(['language-js'], [text('d')]))),
     );
     expect(highlighter.highlight.mock.calls).toEqual([['abc', 'javascript']]);
+  });
+
+  it('gives the tree back as it is when the post may highlight nothing', () => {
+    const tree = root(pre(code(['language-js'], [text('a')])));
+    expect(rehypeHighlightCode({ highlighter: fakeHighlighter(), tokenClass: 'tok', charsLeft: 0 })(tree)).toBe(tree);
+  });
+
+  it('highlights a block when one character is left', () => {
+    const highlighter = fakeHighlighter();
+    rehypeHighlightCode({ highlighter, tokenClass: 'tok', charsLeft: 1 })(root(pre(code(['language-js'], [text('a')]))));
+    expect(highlighter.highlight).toHaveBeenCalledOnce();
+  });
+
+  it('takes time linear in the number of siblings', () => {
+    const tree = root(...Array.from({ length: 65_536 }, (): Element => ({ type: 'element', tagName: 'li', properties: {}, children: [] })));
+    expect(cpuTime(() => run(tree))).toBeLessThan(LINEAR_MS);
   });
 });

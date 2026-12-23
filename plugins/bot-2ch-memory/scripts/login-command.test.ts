@@ -256,18 +256,31 @@ describe('runLoginCommand: login', () => {
     expect(JSON.parse((await fileOrNull(authFileOf(home))) ?? 'null')).toMatchObject({ accessToken: oauth.issued()[0]?.accessToken });
   });
 
+  it('goes on past a callback with a wrong state, and logs in with the genuine one', async () => {
+    const home = await freshHome();
+    const oauth = createFakeOAuth();
+    let forgedStatus = 0;
+    const h = harness(home, oauth, {
+      argv: loginArgv,
+      listen: listenForCallback,
+      openBrowser: (url) => {
+        const redirectURI = url.searchParams.get('redirect_uri') ?? '';
+        const callback = (state: string): string => `${redirectURI}?${new URLSearchParams({ code: oauth.approve(url), state }).toString()}`;
+        const answerTwice = async (): Promise<void> => {
+          forgedStatus = (await fetch(callback('forged'))).status;
+          await fetch(callback(url.searchParams.get('state') ?? ''));
+        };
+        void answerTwice();
+      },
+    });
+    expect(await runLoginCommand(h.deps)).toBe(0);
+    expect(forgedStatus).toBe(400);
+    expect(JSON.parse((await fileOrNull(authFileOf(home))) ?? 'null')).toMatchObject({ accessToken: oauth.issued()[0]?.accessToken });
+  });
+
   describe('a failed login leaves the earlier portal.json as it was and closes the port (Review Focus 5)', () => {
     type Answer = (callback: URL, url: URL, oauth: FakeOAuth) => Promise<Response> | null;
     const cases: readonly (readonly [string, Answer, number, string])[] = [
-      [
-        'a wrong state',
-        (callback, url, oauth) => {
-          callback.search = new URLSearchParams({ code: oauth.approve(url), state: 'forged' }).toString();
-          return fetch(callback);
-        },
-        5_000,
-        'bot-2ch-memory: ログインの応答が別の要求のものでした（state が一致しません）。もう一度 login を実行してください',
-      ],
       [
         'a denial',
         (callback, url) => {
@@ -328,6 +341,79 @@ describe('runLoginCommand: login', () => {
     expect(await fileOrNull(authFileOf(home))).toBe(before);
     expect(h.printed().at(-1)).toBe('bot-2ch-memory: 認可サーバーに断られました（400 invalid_grant）');
     expect(listener.close).toHaveBeenCalled();
+  });
+
+  // Every way a server's text reaches the terminal: shown as one line of plain characters, and cut.
+  const NASTY = '\u001b[2J\u009b1mok\r\nbot-2ch-memory: \u202eforged\u007f';
+  const PLAIN = '[2J1mokbot-2ch-memory: forged';
+
+  it.each<[string, (oauth: FakeOAuth) => void, string]>([
+    ['a refused registration', (oauth) => oauth.intercept('registration', async () => Response.json({ error: NASTY }, { status: 400 })), `認可サーバーに断られました（400 ${PLAIN}）`],
+    [
+      'an issuer',
+      (oauth) => oauth.intercept('resourceMetadata', async () => Response.json({ resource: FAKE_PORTAL_URL, authorization_servers: [NASTY] })),
+      `Portal の OAuth の設定を読めませんでした（the authorization server ${PLAIN} is not https）`,
+    ],
+    [
+      'a failed request',
+      (oauth) =>
+        oauth.intercept('portal', async () => {
+          throw new TypeError(NASTY);
+        }),
+      `Portal か認可サーバーに届きませんでした（${PLAIN}）`,
+    ],
+  ])('prints the text of %s without its control characters', async (_name, plant, message) => {
+    const oauth = createFakeOAuth();
+    plant(oauth);
+    const h = harness(await freshHome(), oauth, { argv: loginArgv });
+    expect(await runLoginCommand(h.deps)).toBe(1);
+    expect(h.printed()).toEqual([`bot-2ch-memory: ${message}`]);
+  });
+
+  it('prints the error of a denied callback without its control characters', async () => {
+    const listener = fakeListen();
+    const h = harness(await freshHome(), createFakeOAuth(), { argv: loginArgv, listen: listener.listen, openBrowser: () => listener.answer(err({ kind: 'denied', error: NASTY })) });
+    expect(await runLoginCommand(h.deps)).toBe(1);
+    expect(h.printed().at(-1)).toBe(`bot-2ch-memory: ログインが許可されませんでした（${PLAIN}）`);
+  });
+
+  it.each<[string, (oauth: FakeOAuth) => void, string]>([
+    ['refusal', (oauth) => oauth.intercept('registration', async () => Response.json({ error: 'x'.repeat(100_000) }, { status: 400 })), `認可サーバーに断られました（400 ${'x'.repeat(200)}…）`],
+    [
+      'failure',
+      (oauth) =>
+        oauth.intercept('portal', async () => {
+          throw new TypeError('x'.repeat(100_000));
+        }),
+      `Portal か認可サーバーに届きませんでした（${'x'.repeat(200)}…）`,
+    ],
+    [
+      'issuer',
+      (oauth) => oauth.intercept('resourceMetadata', async () => Response.json({ resource: FAKE_PORTAL_URL, authorization_servers: ['x'.repeat(100_000)] })),
+      `Portal の OAuth の設定を読めませんでした（the authorization server ${'x'.repeat(200 - 'the authorization server '.length)}…）`,
+    ],
+  ])('cuts a long %s to 200 characters', async (_name, plant, message) => {
+    const oauth = createFakeOAuth();
+    plant(oauth);
+    const h = harness(await freshHome(), oauth, { argv: loginArgv });
+    expect(await runLoginCommand(h.deps)).toBe(1);
+    expect(h.printed()).toEqual([`bot-2ch-memory: ${message}`]);
+  });
+
+  it('cuts the error of a denied callback to 200 characters', async () => {
+    const listener = fakeListen();
+    const h = harness(await freshHome(), createFakeOAuth(), { argv: loginArgv, listen: listener.listen, openBrowser: () => listener.answer(err({ kind: 'denied', error: 'x'.repeat(201) })) });
+    expect(await runLoginCommand(h.deps)).toBe(1);
+    expect(h.printed().at(-1)).toBe(`bot-2ch-memory: ログインが許可されませんでした（${'x'.repeat(200)}…）`);
+  });
+
+  it('cuts any line at 4096 characters, a login URL with an endless client_id too', async () => {
+    const oauth = createFakeOAuth();
+    oauth.intercept('registration', async () => Response.json({ client_id: 'x'.repeat(100_000) }));
+    const listener = fakeListen();
+    const h = harness(await freshHome(), oauth, { argv: loginArgv, listen: listener.listen, openBrowser: () => listener.answer(err({ kind: 'timeout' })) });
+    expect(await runLoginCommand(h.deps)).toBe(1);
+    expect(h.printed()[1]).toMatch(/^https:.{4090}…$/);
   });
 
   it('names a refusal that carries no error code', async () => {
@@ -525,6 +611,16 @@ describe('runLoginCommand: logout', () => {
     expect(h.printed()).toEqual([`bot-2ch-memory: refresh token を無効にできませんでした（Portal か認可サーバーに届きませんでした（${FAKE_ENDPOINTS.revocation} answered 500））。ファイルは消します`]);
     expect(h.output()).toEqual(['ログアウトしました']);
     expect(everything(h)).not.toContain(auth.refreshToken);
+  });
+
+  it('prints the error of a refused revocation without its control characters', async () => {
+    const home = await freshHome();
+    const oauth = createFakeOAuth();
+    await saveAuth(home, seededAuth(oauth));
+    oauth.intercept('revocation', async () => Response.json({ error: '\u001b]0;x\u0007y' }, { status: 400 }));
+    const h = harness(home, oauth, { argv: ['logout'] });
+    expect(await runLoginCommand(h.deps)).toBe(0);
+    expect(h.printed()).toEqual(['bot-2ch-memory: refresh token を無効にできませんでした（認可サーバーに断られました（400 ]0;xy））。ファイルは消します']);
   });
 
   it.each([

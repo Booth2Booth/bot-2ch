@@ -1,13 +1,16 @@
-import { rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { baseEnv, exitProbe, lingerProbe, makeRepo, REPO_KEY, runHook, slowClock, tempDir, withProbes } from './hook.fixture.ts';
-import { notRecordedNotice } from './recall.ts';
+import { notRecordedNotice, unapprovedNotice } from './recall.ts';
 
 // Nothing listens here: a hook that reached the network would fail, not hang.
 const DEAD_URL = 'http://127.0.0.1:9';
+
+const APPROVE_SCRIPT = fileURLToPath(new URL('./approve.ts', import.meta.url));
 
 const dirs = { home: '', data: '', repo: '' };
 beforeEach(() => {
@@ -80,6 +83,14 @@ describe('hook.ts gates', () => {
 
   it('prints only the not-recorded notice at SessionStart in a project without the marker', async () => {
     expect(await runHook(sessionStart(), env())).toEqual({ code: 0, stdout: `${notRecordedNotice(REPO_KEY)}\n` });
+  });
+
+  it('prints only how the person can approve at SessionStart in a project with the marker alone', async () => {
+    writeFileSync(join(dirs.repo, '.bot2ch-memory'), '');
+    expect(await runHook(sessionStart(), env({ BOT2CH_MEMORY_GIT_TIMEOUT_MS: '20000' }))).toEqual({ code: 0, stdout: `${unapprovedNotice(REPO_KEY, APPROVE_SCRIPT, dirs.data)}\n` });
+    const prompt = JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's1', cwd: dirs.repo, prompt: 'hello' });
+    expect(await runHook(prompt, env({ BOT2CH_MEMORY_GIT_TIMEOUT_MS: '20000' }))).toEqual({ code: 0, stdout: '' });
+    expect(existsSync(join(dirs.data, 'spool'))).toBe(false);
   });
 
   it('prints nothing for the other events in a project without the marker', async () => {

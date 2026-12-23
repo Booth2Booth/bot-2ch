@@ -11,6 +11,8 @@ const MOD = '../hooks/mod.ts';
 // What mod.ts imports: the logic that sees only the Platform port. Node-only files (platform-node, hook, flush-child, login) are not here.
 const CORE = [
   'access-token.ts',
+  'approvals.ts',
+  'approve-key.ts',
   'checkout-git.ts',
   'checkout.ts',
   'config.ts',
@@ -47,6 +49,7 @@ const CORE = [
   'sha256.ts',
   'spool.ts',
   'summarize.ts',
+  'terminal-text.ts',
   'thread.ts',
   'values.ts',
 ];

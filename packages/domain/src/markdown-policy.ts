@@ -48,9 +48,15 @@ export const transformURL = (url: string, key: string, context: URLPolicyContext
 /** `>>N` (or full-width `＞＞N`), the number in group 1. A new global regex per call, so no lastIndex is shared. */
 export const replyRefPattern = (): RegExp => /(?:>>|＞＞)([0-9]+)/g;
 
-/** `>>N` anchors in a body, unique and ascending, limited to 1..1000. */
+/** Distinct posts one post replies to; a long body cannot fan out into a thousand rows in the numbering batch. */
+export const MAX_REPLY_REFS_PER_POST = 32;
+
+/** `>>N` anchors in a body, unique and ascending, limited to 1..1000: the first MAX_REPLY_REFS_PER_POST to appear. */
 export const parseReplyRefs = (markdown: string): readonly PostNo[] => {
   const numbers = Array.from(markdown.matchAll(replyRefPattern()), (match) => Number(match[1]));
   const valid = numbers.filter((no) => no >= 1 && no <= MAX_POSTS_PER_THREAD);
-  return [...new Set(valid)].toSorted((a, b) => a - b).map((no) => no as PostNo);
+  return [...new Set(valid)]
+    .slice(0, MAX_REPLY_REFS_PER_POST)
+    .toSorted((a, b) => a - b)
+    .map((no) => no as PostNo);
 };

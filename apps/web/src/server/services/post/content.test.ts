@@ -27,13 +27,14 @@ const bodies = (overrides: Partial<BodyStore> = {}): BodyStore => ({
 
 describe('prepareContent', () => {
   it('resolves the trip, counts code points, and collects >>N replies', async () => {
-    const result = await prepareContent({ author: '名無し#secret', body: '😀 >>2 and >>1', attachmentIDs: [A1], idempotencyKey: 'k' as IdempotencyKey }, 1000, hmac);
+    const result = await prepareContent({ author: '名無し#sentinel-secret', body: '😀 >>2 and >>1', attachmentIDs: [A1], idempotencyKey: 'k' as IdempotencyKey }, 1000, hmac);
 
     expect(result).toEqual(
       ok({
         author: { name: '名無し', trip: formatTrip(new Uint8Array(32).fill(7)) },
         text: '😀 >>2 and >>1',
         placement: 'inline',
+        bodyBytes: 16,
         bodyChars: 13,
         textChars: 13,
         searchText: null,
@@ -49,7 +50,7 @@ describe('prepareContent', () => {
 
   it("collects @◆trip mentions without the author's own trip", async () => {
     const own = formatTrip(new Uint8Array(32).fill(7));
-    const result = await prepareContent({ author: 'a#secret', body: `@◆${own} @◆AbCdEfGhIj @◆AbCdEfGhIj`, attachmentIDs: [] }, 1000, hmac);
+    const result = await prepareContent({ author: 'a#sentinel-secret', body: `@◆${own} @◆AbCdEfGhIj @◆AbCdEfGhIj`, attachmentIDs: [] }, 1000, hmac);
 
     expect(result.map((prepared) => prepared.mentions)).toEqual(ok(['AbCdEfGhIj']));
   });
@@ -173,6 +174,7 @@ const content = (placement: 'inline' | 'r2', extra: Partial<PreparedContent> = {
   author: { name: 'a', trip: null },
   text: 'long text',
   placement,
+  bodyBytes: 11,
   bodyChars: 9,
   textChars: 7,
   searchText: 'searchable',
@@ -184,25 +186,27 @@ const content = (placement: 'inline' | 'r2', extra: Partial<PreparedContent> = {
   ...extra,
 });
 
+const QUOTA = { quotaBytes: 100 };
+
 describe('stageBody', () => {
   it('keeps an inline body in memory without touching R2', async () => {
     const put = vi.fn<BodyStore['put']>(() => okAsync(undefined));
 
-    expect(await stageBody(content('inline'), bodies({ put }), () => 'ID')).toEqual(ok({ kind: 'inline', text: 'long text' }));
+    expect(await stageBody(content('inline'), bodies({ put }), () => 'ID', QUOTA)).toEqual(ok({ kind: 'inline', text: 'long text' }));
     expect(put).not.toHaveBeenCalled();
   });
 
-  it('puts a long body under bodies/{id}', async () => {
+  it('puts a long body under bodies/{id}, with the size and the quota it is admitted by', async () => {
     const put = vi.fn<BodyStore['put']>(() => okAsync(undefined));
 
-    expect(await stageBody(content('r2'), bodies({ put }), () => 'ID')).toEqual(ok({ kind: 'r2', key: 'bodies/ID' }));
+    expect(await stageBody(content('r2'), bodies({ put }), () => 'ID', QUOTA)).toEqual(ok({ kind: 'r2', key: 'bodies/ID', bytes: 11, quota: QUOTA }));
     expect(put).toHaveBeenCalledWith('bodies/ID', 'long text');
   });
 
   it('fails when R2 does', async () => {
     const outage = new StorageUnavailableError();
 
-    expect(await stageBody(content('r2'), bodies({ put: () => errAsync(outage) }), () => 'ID')).toEqual(err(outage));
+    expect(await stageBody(content('r2'), bodies({ put: () => errAsync(outage) }), () => 'ID', QUOTA)).toEqual(err(outage));
   });
 });
 

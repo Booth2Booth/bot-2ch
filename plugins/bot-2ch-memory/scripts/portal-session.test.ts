@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,6 +47,14 @@ describe('createFileSessionStore', () => {
     await store.clear();
     expect(settled()).toContain('remove');
     expect(await readdir(dir)).toEqual([]);
+  });
+
+  // Windows has no POSIX modes.
+  it.runIf(process.platform !== 'win32')('keeps the file and a data dir it makes to their owner', async () => {
+    const dir = join(await freshDir(), 'data');
+    await createFileSessionStore(nodeFS, dir, PORTAL, CLIENT_A).save('sess-1');
+    const modes = await Promise.all([dir, join(dir, 'portal-session.json')].map(async (path) => (await stat(path)).mode & 0o777));
+    expect(modes).toEqual([0o700, 0o600]);
   });
 
   it('loads what was saved', async () => {
