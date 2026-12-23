@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
 import { defineUIKind, exampleElement } from '../define-ui-kind';
-import { finiteNumberSchema, UI_LIMITS } from '../ui-spec';
+import { MAX_ROW_VALUES, finiteNumberSchema, UI_LIMITS } from '../ui-spec';
 
 const label = z.string().min(1).max(40);
-const row = z.object({ label, values: z.array(finiteNumberSchema.nullable()) });
+const row = z.object({ label, values: z.array(finiteNumberSchema.nullable()).max(MAX_ROW_VALUES) });
 
 const numbersOf = (rows: readonly z.output<typeof row>[]): readonly number[] => rows.flatMap(({ values }) => values.filter((value) => value !== null));
 
