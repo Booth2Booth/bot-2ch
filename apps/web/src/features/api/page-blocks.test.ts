@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { type ApiFetch, createApiClient } from './client';
 import { loadHome, loadHot, loadShared } from './page-blocks';
 import { sharesQueryOptions } from './queries';
-import { boardActivityQueryOptions, hotQueryOptions } from './social';
+import { type HotParams, boardActivityQueryOptions, hotQueryOptions } from './social';
 
 const urlText = (input: RequestInfo | URL): string => (input instanceof Request ? input.url : String(input));
 
@@ -29,7 +29,7 @@ describe('page loaders: a failed block is left to its own QueryBoundary', () => 
   ])('/ when %s', async (_name, hot, activity, hotLoaded, activityLoaded) => {
     const { api, queryClient } = setup(hot, activity);
 
-    await expect(loadHome({ queryClient, api }, 'latest')).resolves.toBeUndefined();
+    await expect(loadHome({ queryClient, api, preload: false }, 'latest')).resolves.toBeUndefined();
 
     expect(queryClient.getQueryData(hotQueryOptions(api, { window: '24h', sort: 'latest', limit: 10 }).queryKey) !== undefined).toBe(hotLoaded);
     expect(queryClient.getQueryData(boardActivityQueryOptions(api).queryKey) !== undefined).toBe(activityLoaded);
@@ -41,7 +41,7 @@ describe('page loaders: a failed block is left to its own QueryBoundary', () => 
   ])('/hot with %s', async (_name, hot, activity) => {
     const { api, queryClient } = setup(hot, activity);
 
-    await expect(loadHot({ queryClient, api }, { window: '24h', sort: 'momentum', query: 'abc' })).resolves.toBeUndefined();
+    await expect(loadHot({ queryClient, api, preload: false }, { window: '24h', sort: 'momentum', query: 'abc' })).resolves.toBeUndefined();
   });
 });
 
@@ -72,7 +72,7 @@ describe('page loaders wait for every block (SSR renders from the warmed cache)'
     return early;
   };
 
-  it.each<[string, string, (context: { queryClient: QueryClient; api: ReturnType<typeof createApiClient> }) => Promise<void>]>([
+  it.each<[string, string, (context: { queryClient: QueryClient; api: ReturnType<typeof createApiClient>; preload: boolean }) => Promise<void>]>([
     ['/ waits for the board activity', '/api/activity', async (context) => loadHome(context, 'momentum')],
     ['/ waits for the hot ranking', '/api/hot', async (context) => loadHome(context, 'momentum')],
     ['/hot waits for the hot ranking', '/api/hot', async (context) => loadHot(context, { window: '24h', sort: 'momentum' })],
@@ -80,7 +80,27 @@ describe('page loaders wait for every block (SSR renders from the warmed cache)'
   ])('%s', async (_name, held, load) => {
     const { api, queryClient, release } = holding(held);
 
-    expect(await settledBeforeRelease(load({ queryClient, api }), release)).toBe(false);
+    expect(await settledBeforeRelease(load({ queryClient, api, preload: false }), release)).toBe(false);
+  });
+});
+
+describe('a page read again after a failed visit', () => {
+  const HOT = { window: '24h', sort: 'momentum' } as const;
+
+  it.each<[string, HotParams, (context: Parameters<typeof loadHome>[0]) => Promise<void>]>([
+    ['/', { ...HOT, limit: 10 }, async (context) => loadHome(context, 'momentum')],
+    ['/hot', HOT, async (context) => loadHot(context, HOT)],
+  ])('%s has no block left on its old failure once the loader has started', async (_path, params, load) => {
+    const { api, queryClient } = setup(failing, failing);
+    const statuses = () => [hotQueryOptions(api, params).queryKey, boardActivityQueryOptions(api).queryKey].map((key) => queryClient.getQueryState(key)?.status);
+    await load({ queryClient, api, preload: false });
+    expect(statuses()).toEqual(['error', 'error']);
+
+    const again = load({ queryClient, api, preload: false });
+
+    expect(statuses()).toEqual(['pending', 'pending']);
+    await again;
+    expect(statuses()).toEqual(['error', 'error']);
   });
 });
 
@@ -93,7 +113,7 @@ describe('/shared', () => {
   it('warms the published threads with one read before the page renders', async () => {
     const { api, queryClient, fetch } = at(() => json({ shares: [], truncated: false }));
 
-    await loadShared({ queryClient, api });
+    await loadShared({ queryClient, api, preload: false });
 
     expect(queryClient.getQueryData(sharesQueryOptions(api).queryKey)).toEqual({ kind: 'listed', shares: [], truncated: false });
     expect(fetch.mock.calls.map(([input]) => urlText(input))).toEqual(['/api/shares']);
@@ -102,8 +122,55 @@ describe('/shared', () => {
   it('leaves a failed read to the QueryBoundary of the list', async () => {
     const { api, queryClient } = at(failing);
 
-    await expect(loadShared({ queryClient, api })).resolves.toBeUndefined();
+    await expect(loadShared({ queryClient, api, preload: false })).resolves.toBeUndefined();
 
     expect(queryClient.getQueryData(sharesQueryOptions(api).queryKey)).toBeUndefined();
+  });
+});
+
+describe('a failed block of a preload', () => {
+  const answering = (...answers: (() => Response)[]) => {
+    const fetch = vi.fn<ApiFetch>(async () => (answers.shift() ?? failing)());
+    const queryClient = new QueryClient();
+    const api = createApiClient(fetch);
+    return { api, queryClient, stateOf: () => queryClient.getQueryState(sharesQueryOptions(api).queryKey) };
+  };
+
+  it('is forgotten, so that the page reads it on arrival', async () => {
+    const { api, queryClient, stateOf } = answering(failing);
+
+    await loadShared({ queryClient, api, preload: true });
+
+    expect(stateOf()).toBeUndefined();
+  });
+
+  it('is kept when the reader is already on the page, for its retry button', async () => {
+    const { api, queryClient, stateOf } = answering(failing);
+
+    await loadShared({ queryClient, api, preload: false });
+
+    expect(stateOf()?.status).toBe('error');
+  });
+
+  it.each<[string, () => Response, () => Response, boolean, boolean]>([
+    ['the ranking failed', failing, boards, false, true],
+    ['the board list failed', ok, failing, true, false],
+  ])('is forgotten alone, beside the other block of /hot, when %s', async (_name, hot, activity, hotKept, activityKept) => {
+    const { api, queryClient } = setup(hot, activity);
+
+    await loadHot({ queryClient, api, preload: true }, { window: '24h', sort: 'momentum' });
+
+    expect(queryClient.getQueryState(hotQueryOptions(api, { window: '24h', sort: 'momentum' }).queryKey) !== undefined).toBe(hotKept);
+    expect(queryClient.getQueryState(boardActivityQueryOptions(api).queryKey) !== undefined).toBe(activityKept);
+  });
+
+  it('keeps what an earlier read answered', async () => {
+    const { api, queryClient, stateOf } = answering(() => json({ shares: [], truncated: false }), failing);
+    await loadShared({ queryClient, api, preload: true });
+    await queryClient.invalidateQueries({ queryKey: sharesQueryOptions(api).queryKey });
+
+    await loadShared({ queryClient, api, preload: true });
+
+    expect(stateOf()).toMatchObject({ status: 'error', data: { kind: 'listed', shares: [], truncated: false } });
   });
 });
