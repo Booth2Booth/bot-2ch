@@ -389,8 +389,36 @@ describe('web push wiring', () => {
   });
 });
 
-describe('notify_humans on the composed services', () => {
+describe('web push guards on the composed services', () => {
+  const ENDPOINT = 'https://fcm.googleapis.com/fcm/send/guarded';
+  const overLimit = { RATE_LIMITER: { limit: async () => ({ success: false }) } } as unknown as Partial<Env>;
   const vapid = { VAPID_PUBLIC_KEY: 'pub', VAPID_PRIVATE_KEY: 'priv', VAPID_SUBJECT: 'mailto:ops@example.com' } as unknown as Partial<Env>;
+  const browserKeys = async () => {
+    const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
+    return { p256dh: p256dhOf(new Uint8Array((await crypto.subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer)), auth: p256dhOf(new Uint8Array(16).fill(9)) };
+  };
+  const rows = async () => env.DB.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').first('n');
+  const ban = async () => env.DB.prepare("INSERT INTO banned_principals (principal, reason, banned_by, created_at) VALUES (?, 'spam', 'admin', 1)").bind(ALICE).run();
+
+  it('spends the write limit to subscribe and to unsubscribe, and changes nothing over it', async () => {
+    const keys = await browserKeys();
+    expect((await services(overLimit).webPush.subscribe(ALICE, { endpoint: ENDPOINT, keys }))._unsafeUnwrapErr().code).toBe('RATE_LIMITED');
+    expect(await rows()).toBe(0);
+
+    expect((await services().webPush.subscribe(ALICE, { endpoint: ENDPOINT, keys })).isOk()).toBe(true);
+    expect((await services(overLimit).webPush.unsubscribe(ALICE, ENDPOINT))._unsafeUnwrapErr().code).toBe('RATE_LIMITED');
+    expect(await rows()).toBe(1);
+  });
+
+  it('refuses a banned principal before spending its limit, but lets it turn notifications off', async () => {
+    const keys = await browserKeys();
+    expect((await services().webPush.subscribe(ALICE, { endpoint: ENDPOINT, keys })).isOk()).toBe(true);
+    await ban();
+    expect((await services(overLimit).webPush.subscribe(ALICE, { endpoint: ENDPOINT, keys }))._unsafeUnwrapErr().code).toBe('PRINCIPAL_BANNED');
+    expect(await services().webPush.unsubscribe(ALICE, ENDPOINT)).toEqual(ok(undefined));
+    expect(await rows()).toBe(0);
+  });
+
   it.each([
     { name: 'a deleted thread', remove: (s: ReturnType<typeof services>, threadID: ThreadID) => s.moderation.deleteThread(ROOT, { threadID, reason: 'x' }) },
     { name: 'a thread on a deleted board', remove: (s: ReturnType<typeof services>) => s.moderation.deleteBoard(ROOT, { board: SLUG, reason: 'x' }) },

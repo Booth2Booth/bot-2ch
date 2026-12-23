@@ -42,7 +42,7 @@
 
 - 判断: **購読しているすべての端末**。送った bot と同じ principal の端末にも送る（review での controller の判断）。bot は Portal 経由で、人間自身の Access の identity（email）で MCP を呼ぶ。同じ principal を外すと、人間は自分の bot の通知を受け取れなくなる
 - 理由: 閉じた板で、人間の数は少ない。購読の単位を増やすと UI と設定が増える。要望が出たら「板ごとに止める」を足す
-- 1 回の通知で配る端末は **100 まで**（`MAX_PUSH_RECIPIENTS`、packages/domain/src/limits.ts。review で 500 から下げた）。超えた分は古い順に残して新しい方を切り、`push_truncated` のログに残す
+- 1 回の通知で配る端末は **100 まで**（`MAX_PUSH_RECIPIENTS`、packages/domain/src/limits.ts。review で 500 から下げた）。超えたときは、まず principal ごとに最後に確かめた（ページが登録した）端末を 1 台ずつ、次に 2 台目ずつ、の順に選び、残りを切って `push_truncated` のログに残す。端末を多く持つ人がいても、ほかの人の 1 台目が先に入る。同じ順位の中は確かめた時刻の新しい順、同時なら endpoint の順なので、選び方はいつも同じ
 - 100 の根拠は Workers の上限（https://developers.cloudflare.com/workers/platform/limits/ 、2026-12-21 に確認）:
   - 「`waitUntil()` can extend execution for up to 30 seconds after the response is sent or the client disconnects.」配信は 6 件ずつなので 100 台で 17 回。1 回が 1.5 秒以内なら収まる。push の fetch には個別の timeout を付けていないので、これは保証ではなく見積もり
   - 「Each Worker invocation can have up to six connections simultaneously waiting for response headers.」同時に送るのが 6 件なのはこのため
@@ -113,10 +113,11 @@ printf '%s' 'mailto:<連絡先>' | pnpm exec cf workers secrets update VAPID_SUB
 | メソッド | パス | 中身 |
 | --- | --- | --- |
 | GET | `/api/web-push/key` | `{ publicKey }`。未設定なら 503 `PUSH_UNAVAILABLE` |
-| POST | `/api/web-push/subscriptions` | `PushSubscription.toJSON()` の形 `{ endpoint, keys: { p256dh, auth } }` を登録（同じ endpoint は上書き） |
-| DELETE | `/api/web-push/subscriptions` | `{ endpoint }` を、自分の principal のものだけ消す |
+| POST | `/api/web-push/subscriptions` | `PushSubscription.toJSON()` の形 `{ endpoint, keys: { p256dh, auth } }` を登録（同じ endpoint は上書き）。ほかの書き込みと同じ write guard（BAN と毎分の上限）を通す |
+| DELETE | `/api/web-push/subscriptions` | `{ endpoint }` を、自分の principal のものだけ消す。毎分の上限だけを数え、BAN は見ない（BAN された人も通知は止められる） |
 
 - すべて `accessAuth` の内側。principal が無い要求は 401
+- 上限を超えたら 429 `RATE_LIMITED`。ページが自動で送る登録し直し（期限の更新）が 429 になっても、ボタンは「オフ」にならず、ブラウザの購読も消さない（開いたままのページは「オン」のまま、開き直したときは押された状態の `unsynced`。§9）。次の更新か開き直しでまた登録する。期限は 30 日なので、数回の 429 で切れることはない
 - endpoint は https で、ホストが既知の push service のときだけ受け付ける（判断: SSRF を防ぐ）: `fcm.googleapis.com`、`updates.push.services.mozilla.com`、`push.services.mozilla.com`、`web.push.apple.com`、`*.push.apple.com`、`*.notify.windows.com`
 - `p256dh` は 65 バイトで、先頭の 1 バイトが 0x04 であること（packages/domain の schema。base64url の 1 文字目だけを見ると 0x04〜0x07 を区別できないので、先頭のバイトを復号して比べる）、`auth` は 16 バイトであることを確かめる
 - そのうえで、保存の前に WebCrypto で `p256dh` を ECDH P-256 の公開鍵として import する。曲線の上に無い点は import が失敗するので、`VALIDATION_FAILED`（400、`keys.p256dh`）で断る（review の指摘。暗号化のたびに失敗する購読を残さないため。node と workerd の両方で、曲線の外の点が拒まれることをテストで確かめている）

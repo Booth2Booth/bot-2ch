@@ -16,7 +16,7 @@ import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { PushNotificationRecord, PushNotificationRepository, PushSubscriptionRepository, PushSubscriptionRow } from '../../repositories/ports';
 import { ALICE, BOB, fakeBoards, fakePosts, fakeThreads, NOW, no, SLUG, THREAD_ID, threadRecord, visibleRecord } from '../write.fixture';
-import type { WriteGuard } from '../moderation/write-guard';
+import type { RateGuard, WriteGuard } from '../moderation/write-guard';
 import type { DeliveryDeps, Delivery } from './deliver';
 import { MAX_PUSH_RECIPIENTS, MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
 import { createPushService } from './index';
@@ -46,6 +46,7 @@ const setup = ({ keys }: { readonly keys?: typeof KEYS } = { keys: KEYS }) => {
   };
   const deliver = vi.fn<(deps: DeliveryDeps, delivery: Delivery) => Promise<{ delivered: number; gone: number; failed: number }>>(async () => ({ delivered: 2, gone: 0, failed: 0 }));
   const guard = vi.fn<WriteGuard>(() => okAsync(undefined));
+  const rateGuard = vi.fn<RateGuard>(() => okAsync(undefined));
   const boards = fakeBoards();
   boards.require.mockReturnValue(okAsync({ slug: SLUG, title: 'News', description: '', createdAt: NOW, lastPostedAt: NOW }));
   const log = vi.fn<(entry: PushLogEntry) => void>();
@@ -57,6 +58,7 @@ const setup = ({ keys }: { readonly keys?: typeof KEYS } = { keys: KEYS }) => {
     boards,
     posts: fakePosts(),
     guard,
+    rateGuard,
     now: () => NOW as EpochMillis,
     newID: () => 'N1',
     defer: (promise: Promise<unknown>) => {
@@ -115,6 +117,31 @@ describe('subscribe / unsubscribe', () => {
     const { deps, service } = setup();
     deps.subscriptions.upsert.mockReturnValue(okAsync('banned'));
     expect(await service.subscribe(ALICE, { endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: { p256dh: 'P', auth: 'A' } })).toEqual(err(new PrincipalBannedError(ALICE)));
+  });
+
+  it('passes the write guard before anything else: the ban list and the write limit', async () => {
+    for (const refusal of [new PrincipalBannedError(ALICE), new RateLimitedError(60_000)]) {
+      const { deps, service } = setup();
+      deps.guard.mockReturnValue(errAsync(refusal));
+      expect(await service.subscribe(ALICE, { endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: { p256dh: 'P', auth: 'A' } })).toEqual(err(refusal));
+      expect(deps.guard).toHaveBeenCalledExactlyOnceWith(ALICE);
+      expect(deps.isCurvePoint).not.toHaveBeenCalled();
+      expect(deps.subscriptions.upsert).not.toHaveBeenCalled();
+    }
+  });
+
+  it('spends the write limit to unsubscribe, without asking whether the principal is banned', async () => {
+    const { deps, service } = setup();
+    expect(await service.unsubscribe(ALICE, 'https://fcm.googleapis.com/fcm/send/x')).toEqual(ok(undefined));
+    expect(deps.rateGuard).toHaveBeenCalledExactlyOnceWith(ALICE);
+    expect(deps.guard).not.toHaveBeenCalled();
+  });
+
+  it('keeps the subscription when an unsubscribe is over the limit', async () => {
+    const { deps, service } = setup();
+    deps.rateGuard.mockReturnValue(errAsync(new RateLimitedError(60_000)));
+    expect(await service.unsubscribe(ALICE, 'https://fcm.googleapis.com/fcm/send/x')).toEqual(err(new RateLimitedError(60_000)));
+    expect(deps.subscriptions.remove).not.toHaveBeenCalled();
   });
 
   it('removes only the principal’s own subscription, quietly when it is not there', async () => {

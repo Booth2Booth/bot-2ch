@@ -16,7 +16,7 @@ import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import type { PostRepository, PushNotificationRecord, PushNotificationRepository, PushSubscriptionRepository } from '../../repositories/ports';
-import type { WriteGuard } from '../moderation/write-guard';
+import type { RateGuard, WriteGuard } from '../moderation/write-guard';
 import { requireLiveThread } from '../thread/require-live-thread';
 import type { LiveThreadDeps } from '../thread/require-live-thread';
 import type { NotifyError, NotifyOutcome, PushService } from '../types';
@@ -47,6 +47,8 @@ export type PushServiceDeps = LiveThreadDeps & {
   readonly notifications: PushNotificationRepository;
   readonly posts: Pick<PostRepository, 'require'>;
   readonly guard: WriteGuard;
+  /** Unsubscribing: a banned principal may still turn its notifications off. */
+  readonly rateGuard: RateGuard;
   readonly now: () => EpochMillis;
   readonly newID: () => string;
   readonly defer: (promise: Promise<unknown>) => void;
@@ -167,12 +169,18 @@ const subscribed = (principal: Principal, outcome: 'stored' | 'banned' | 'taken'
 export const createPushService = (deps: PushServiceDeps): PushService => ({
   publicKey: () => requireKeys(deps.keys).map((keys) => keys.publicKey),
   subscribe: (principal, subscription: PushSubscriptionInput) =>
-    onCurve(deps, subscription.keys.p256dh).andThen(() =>
-      deps.subscriptions
-        .upsert({ endpoint: subscription.endpoint, principal, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth }, deps.now(), MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL)
-        .andThen((outcome) => subscribed(principal, outcome)),
-    ),
-  unsubscribe: (principal, endpoint) => deps.subscriptions.remove(principal, endpoint).map(() => undefined),
+    deps
+      .guard(principal)
+      .andThen(() => onCurve(deps, subscription.keys.p256dh))
+      .andThen(() =>
+        deps.subscriptions.upsert({ endpoint: subscription.endpoint, principal, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth }, deps.now(), MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL),
+      )
+      .andThen((outcome) => subscribed(principal, outcome)),
+  unsubscribe: (principal, endpoint) =>
+    deps
+      .rateGuard(principal)
+      .andThen(() => deps.subscriptions.remove(principal, endpoint))
+      .map(() => undefined),
   notify: (principal, input) => notify(deps, principal, input),
   purgeLog: (now) => deps.notifications.purgeBefore(now - LOG_RETENTION_MS).andThen(() => deps.subscriptions.purgeBefore(now - SUBSCRIPTION_LEASE_MS)),
 });

@@ -344,12 +344,9 @@ export type NotifyError = NotificationKeyInUseError | PushUnavailableError | Thr
 export interface PushService {
   /** The VAPID public key browsers subscribe with. */
   publicKey(): Result<string, PushUnavailableError>;
-  /** Each page load calls it, which renews the 30-day lease. */
-  subscribe(
-    principal: Principal,
-    subscription: PushSubscriptionInput,
-  ): ResultAsync<void, ValidationError | PrincipalBannedError | PushEndpointTakenError | PushSubscriptionLimitError | StorageUnavailableError>;
-  unsubscribe(principal: Principal, endpoint: string): ResultAsync<void, StorageUnavailableError>;
+  /** Each page load calls it, which renews the 30-day lease; one over the write limit renews nothing. */
+  subscribe(principal: Principal, subscription: PushSubscriptionInput): ResultAsync<void, ValidationError | PushEndpointTakenError | PushSubscriptionLimitError | WriteGuardError>;
+  unsubscribe(principal: Principal, endpoint: string): ResultAsync<void, RateLimitedError | StorageUnavailableError>;
   notify(principal: Principal, input: NotifyHumansInput): ResultAsync<NotifyOutcome, NotifyError>;
   /** Cron: drops notification log rows older than the rate-limit and idempotency horizon, and subscriptions whose lease ran out. */
   purgeLog(now: EpochMillis): ResultAsync<void, StorageUnavailableError>;

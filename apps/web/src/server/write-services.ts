@@ -1,4 +1,5 @@
 import { parseDenylist } from '@bot-2ch/domain/attachment-kind';
+import type { Principal } from '@bot-2ch/domain/model';
 import { ulid } from 'ulid';
 import { createSweeper } from './jobs/sweeper';
 import { limitsOrDefault } from './limits';
@@ -33,7 +34,7 @@ import { createUploadObjects } from './repositories/upload-objects';
 import { createUploadRepository } from './repositories/uploads';
 import { createBoardService } from './services/board';
 import { createModerationService } from './services/moderation';
-import { createAdminGuard, createWriteGuard, parseAdminPrincipals } from './services/moderation/write-guard';
+import { createAdminGuard, createRateGuard, createWriteGuard, parseAdminPrincipals } from './services/moderation/write-guard';
 import { createOGImageService } from './services/og-image';
 import type { OGImageDeps } from './services/og-image';
 import { createPostService } from './services/post';
@@ -81,7 +82,7 @@ const makeDelivery = (env: Env, { attachments, files }: Pick<ReturnType<typeof m
 };
 
 /** The Web Push service; its VAPID keys are optional secrets (docs/superpowers/specs/2026-12-20-pwa-webpush-design.md §7). */
-const makePushService = (env: Env, db: ReturnType<typeof makeRepositories>['db'], deps: Pick<PushServiceDeps, 'threads' | 'boards' | 'posts' | 'guard' | 'now' | 'defer'>) =>
+const makePushService = (env: Env, db: ReturnType<typeof makeRepositories>['db'], deps: Pick<PushServiceDeps, 'threads' | 'boards' | 'posts' | 'guard' | 'rateGuard' | 'now' | 'defer'>) =>
   createPushService({
     ...deps,
     keys: pushKeysOf(pushSecretsOf(env)),
@@ -142,7 +143,8 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
   // oxlint-disable-next-line no-console -- a malformed limit var is an operator error for Workers Logs; the defaults keep the board up
   const limits = limitsOrDefault(env, (names) => console.error('[limits] malformed vars, using the defaults:', names.join(', ')));
   const admins = parseAdminPrincipals(env.ADMIN_PRINCIPALS);
-  const guard = createWriteGuard({ environment: env.ENVIRONMENT, isBanned: (principal) => moderation.isBanned(principal), limit: createRateLimit(env.RATE_LIMITER) });
+  const guardDeps = { environment: env.ENVIRONMENT, isBanned: (principal: Principal) => moderation.isBanned(principal), limit: createRateLimit(env.RATE_LIMITER) };
+  const guard = createWriteGuard(guardDeps);
   const hmac = createTripHMAC(env.TRIP_PEPPER);
   const now = () => Date.now();
   const defer = (promise: Promise<unknown>) => ctx.waitUntil(promise);
@@ -172,7 +174,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
     }),
     moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),
     social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), activity: createBoardActivityRepository(db), now }),
-    webPush: makePushService(env, db, { threads, boards, posts, guard, now, defer }),
+    webPush: makePushService(env, db, { threads, boards, posts, guard, rateGuard: createRateGuard(guardDeps), now, defer }),
     threadNote: createThreadNoteService({ notes: createThreadNoteRepository(db), threads, boards, guard, hmac, now }),
     ...makeShareServices(env, db, { threads, boards, guard, now, defer }),
   };
