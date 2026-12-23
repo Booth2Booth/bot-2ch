@@ -5,7 +5,7 @@ import type { ShareToken } from '@bot-2ch/domain/share-token';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import type { Result, ResultAsync } from 'neverthrow';
 import type { BoardRepository, ListedShare, ShareRepository, ThreadRepository } from '../../repositories/ports';
-import type { SharedThread, ShareLink, ShareService } from '../types';
+import type { PublishedThread, ShareLink, ShareService } from '../types';
 
 // Public read-only links of threads (specs/thread-share.qnt): one live share per thread, a fresh token per publish.
 
@@ -43,7 +43,7 @@ const linkOf = (host: string, token: ShareToken): ShareLink => ({ url: `https://
 
 const LIST_MAX = 200;
 
-const sharedThreadOf = (host: string, { token, threadID, board, title, publishedAt }: ListedShare): SharedThread => ({ threadID, board, title, url: linkOf(host, token).url, publishedAt });
+const publishedThreadOf = (host: string, { token, threadID, board, title, publishedAt }: ListedShare): PublishedThread => ({ threadID, board, title, url: linkOf(host, token).url, publishedAt });
 
 const freshToken = (deps: ShareServiceDeps): Result<ShareToken, StorageUnavailableError> =>
   encodeShareToken(deps.randomBytes(SHARE_TOKEN_BYTES)).mapErr((cause) => new StorageUnavailableError({ cause }));
@@ -76,7 +76,7 @@ export const createShareService = (deps: ShareServiceDeps): ShareService => ({
   },
   list: () =>
     requireHost(deps.shareHost).asyncAndThen((host) =>
-      deps.shares.list(LIST_MAX + 1).map((rows) => ({ shares: rows.slice(0, LIST_MAX).map((row) => sharedThreadOf(host, row)), truncated: rows.length > LIST_MAX })),
+      deps.shares.list(LIST_MAX + 1).map((rows) => ({ shares: rows.slice(0, LIST_MAX).map((row) => publishedThreadOf(host, row)), truncated: rows.length > LIST_MAX })),
     ),
   requireAttachment: (threadID, attachmentID) => deps.shares.ownsAttachment(threadID, attachmentID).andThen((owned) => (owned ? okAsync(undefined) : errAsync(new ShareNotFoundError()))),
   urlOf: (token) => requireHost(deps.shareHost).map((host) => linkOf(host, token).url),

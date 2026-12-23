@@ -6,9 +6,9 @@ import { quietDeps, requestApp } from '../app.fixture';
 import { SLUG, THREAD_ID } from '../domain.fixture';
 import { fakeEnv, fakeExecutionContext } from '../env.fixture';
 import { fakeServices } from '../services/fake.fixture';
-import type { ShareService, SharedThreads } from '../services/types';
+import type { ShareService, PublishedThreads } from '../services/types';
 
-const published: SharedThreads = {
+const published: PublishedThreads = {
   shares: [{ threadID: THREAD_ID, board: SLUG, title: '雑談スレ', url: 'https://share.example.test/s/AAAA', publishedAt: 1_700_000_000_000 }],
   truncated: false,
 };
