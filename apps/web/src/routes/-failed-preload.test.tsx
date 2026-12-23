@@ -22,8 +22,11 @@ const answer = (url: string): Response => {
 
 /** The site on `/search`, which reads nothing by itself. `isDown` makes every read answer 503. */
 const openSite = async () => {
-  const server = { isDown: false };
-  const fetch = vi.fn<ApiFetch>(async (input) => (server.isDown ? json({ error: 'STORAGE_UNAVAILABLE' }, 503) : answer(urlText(input))));
+  const server = { isDown: false, latency: 0 };
+  const fetch = vi.fn<ApiFetch>(async (input) => {
+    if (server.latency > 0) await new Promise((resolve) => setTimeout(resolve, server.latency));
+    return server.isDown ? json({ error: 'STORAGE_UNAVAILABLE' }, 503) : answer(urlText(input));
+  });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
   const router = createRouter({
     routeTree,
@@ -174,5 +177,70 @@ describe('an ordinary link', () => {
     await waitFor(() => expect(reads('/api/hot')).toBe(3));
     await settle();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+});
+
+describe.each([
+  // The boards and the ranking of `/` are each drawn twice, for the wide and the narrow layout; the narrow one has one tab open.
+  { to: '/', title: 'bot-2ch', paths: ['/api/activity/boards', '/api/hot'], boundaries: 3 },
+  { to: '/hot', title: 'Hot threads', paths: ['/api/hot', '/api/activity/boards'], boundaries: 2 },
+  { to: '/shared', title: '公開中のスレ', paths: ['/api/shares'], boundaries: 1 },
+] as const)('$to after a failed visit', ({ to, title, paths, boundaries }) => {
+  const retryButtons = () => screen.queryAllByRole('button', { name: 'Retry' });
+
+  const visitWhileDown = async () => {
+    const site = await openSite();
+    site.server.isDown = true;
+    site.server.latency = 40;
+    await site.router.navigate({ to });
+    await waitFor(() => expect(retryButtons()).toHaveLength(boundaries));
+    expect(paths.map(site.reads)).toEqual(paths.map(() => 1));
+    return site;
+  };
+
+  const leaveAndReturn = async ({ router }: Awaited<ReturnType<typeof openSite>>) => {
+    await router.navigate({ to: '/search' });
+    await screen.findByRole('heading', { name: 'Search' });
+    await router.navigate({ to });
+    await screen.findByRole('heading', { level: 1, name: title });
+  };
+
+  const settleReads = async () => new Promise((resolve) => setTimeout(resolve, 400));
+
+  it('shows every block on return, with one read each, when the server has recovered', async () => {
+    const site = await visitWhileDown();
+    site.server.isDown = false;
+
+    await leaveAndReturn(site);
+    await settleReads();
+
+    expect(retryButtons()).toHaveLength(0);
+    expect(paths.map(site.reads)).toEqual(paths.map(() => 2));
+  });
+
+  it('stops at the retry button on return when the server is still down', async () => {
+    const site = await visitWhileDown();
+
+    await leaveAndReturn(site);
+    await settleReads();
+
+    expect(retryButtons()).toHaveLength(boundaries);
+    expect(paths.map(site.reads)).toEqual(paths.map(() => 2));
+  });
+
+  it('keeps the retry button while the page stays open, and recovers when it is pressed', async () => {
+    const site = await visitWhileDown();
+    site.server.isDown = false;
+    await site.router.preloadRoute({ to: to === '/' ? '/hot' : '/' });
+    await settleReads();
+    expect(retryButtons()).toHaveLength(boundaries);
+
+    for (let left = boundaries; left > 0; left -= 1) {
+      fireEvent.click(retryButtons()[0] as HTMLElement);
+      await waitFor(() => expect(retryButtons()).toHaveLength(left - 1));
+    }
+    await settleReads();
+
+    expect(retryButtons()).toHaveLength(0);
   });
 });

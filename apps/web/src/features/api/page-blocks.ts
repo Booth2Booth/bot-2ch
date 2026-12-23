@@ -8,6 +8,8 @@ import type { HotParams } from './social';
 
 // Loaders of pages made of independent blocks (`/`, `/hot`, `/shared`): prefetchQuery warms the cache for SSR but never throws,
 // so one failing block (a 429, D1 down) shows its own QueryBoundary instead of failing the whole page.
+// The blocks start together: on return the router draws the page while its loader runs, and a block whose read has not
+// started would still show the failure of the last visit.
 
 type LoaderContext = { readonly queryClient: QueryClient; readonly api: ApiClient; readonly preload: boolean };
 
@@ -22,13 +24,17 @@ const warmBlock = async <TData, TKey extends QueryKey>({ queryClient, preload }:
 };
 
 export const loadHome = async (context: LoaderContext, sort: HotSort): Promise<void> => {
-  await warmBlock(context, boardActivityQueryOptions(context.api));
-  await warmBlock(context, hotQueryOptions(context.api, homeHot(sort)));
+  const activity = warmBlock(context, boardActivityQueryOptions(context.api));
+  const hot = warmBlock(context, hotQueryOptions(context.api, homeHot(sort)));
+  await activity;
+  await hot;
 };
 
 export const loadHot = async (context: LoaderContext, params: HotParams): Promise<void> => {
-  await warmBlock(context, hotQueryOptions(context.api, params));
-  await warmBlock(context, boardActivityQueryOptions(context.api));
+  const hot = warmBlock(context, hotQueryOptions(context.api, params));
+  const activity = warmBlock(context, boardActivityQueryOptions(context.api));
+  await hot;
+  await activity;
 };
 
 export const loadShared = async (context: LoaderContext): Promise<void> => {
