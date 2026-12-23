@@ -121,6 +121,9 @@ describe('SharedList', () => {
 
     await revoke(SHORT.title);
     await expect.element(list()).toHaveFocus();
+    // The preset draws the keyboard ring on ::after; an outline of its own would be a second one.
+    expect(getComputedStyle(list().element()).outlineStyle).toBe('none');
+
     await frames();
     await expect.element(list()).toHaveFocus();
     expect(browser.getByRole('listitem').elements()).toHaveLength(1);

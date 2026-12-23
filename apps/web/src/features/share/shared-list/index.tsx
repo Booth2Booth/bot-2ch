@@ -86,7 +86,7 @@ export const SharedList = () => {
   const { section, handleRowFocus } = useFocusAfterRemoval(data.kind === 'listed' ? data.shares : NO_SHARES);
   return (
     <LinkNoticeProvider>
-      <section ref={section} className={styles.root} aria-label="公開中のスレ" tabIndex={-1}>
+      <section ref={section} aria-label="公開中のスレ" tabIndex={-1}>
         <SharedRows answer={data} now={dataUpdatedAt} onRowFocus={handleRowFocus} />
       </section>
     </LinkNoticeProvider>
