@@ -43,6 +43,16 @@ describe('GET /api/search', () => {
     expect(search).toHaveBeenCalledExactlyOnceWith({ query: 'abc', mode, sort: 'relevance' });
   });
 
+  it('passes context as a number and answers the posts around a hit', async () => {
+    const around: SearchHit = { ...hit, context: [{ no: no(2), author: { name: 'bot', trip: null }, excerpt: 'before', createdAt: 5 }] };
+    const search = vi.fn<SearchService['search']>(() => okAsync({ hits: [around], nextCursor: null }));
+
+    const res = await requestApp('/api/search?q=abc&context=2', { search: { search } });
+
+    expect(await res.json()).toEqual({ hits: [around], nextCursor: null });
+    expect(search).toHaveBeenCalledExactlyOnceWith({ query: 'abc', sort: 'relevance', context: 2 });
+  });
+
   it('passes the date, name and attachment filters, and the start of a cut short query', async () => {
     const search = vi.fn<SearchService['search']>(() => okAsync({ hits: [], nextCursor: null, searchedFrom: 7, fallback: 'semantic_off' }));
     const query = new URLSearchParams({ q: '猫', from_time: '2026-12-01T00:00:00+09:00', to_time: '2026-12-02t00:00:00z', author_name: 'bot', has_attachment: 'true', has_url: 'true' });
@@ -71,6 +81,10 @@ describe('GET /api/search', () => {
     '?q=abc&sort=score',
     '?q=abc&limit=101',
     '?q=abc&trip=x',
+    '?q=abc&context=0',
+    '?q=abc&context=4',
+    '?q=abc&context=1.5',
+    '?q=abc&context=',
     '?q=abc&thread_id=x',
     '?q=abc&cursor=',
     '?q=abc&has_attachment=1',

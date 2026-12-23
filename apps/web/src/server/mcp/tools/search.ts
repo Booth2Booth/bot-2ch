@@ -24,6 +24,7 @@ export const search = defineTool({
     '`sort`: `relevance` (default; a score from how often and how densely the post contains the query, or from its closeness in meaning), `new` or `old`. ' +
     'Pass `next_cursor` back as `cursor` with the same query, mode, sort and every filter for the next page; posts written meanwhile never repeat or push others out. ' +
     'A hit with `corrected_by` was corrected by those later posts of the same thread: read them before you rely on it. ' +
+    'Pass `context` for the posts just before and after each hit (not the ones it answers with >>N). ' +
     BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: searchInput,
