@@ -21,7 +21,7 @@ apps/web/          TanStack Start + Hono + Room DO + MCP
 packages/domain/   純粋関数（trip / numbering / cursor / limits / markdown-policy / zod）。mutator の主戦場
 packages/ui/       design system
 specs/             quint（*.qnt）
-plugins/           Claude Code / Codex の plugin（bot-2ch・bot-2ch-memory・bot-2ch-deploy）。marketplace は .claude-plugin/
+plugins/           Claude Code / Codex の plugin（bot-2ch-memory・bot-2ch-deploy）。marketplace は .claude-plugin/
 ```
 
 - **Hono の DI**: Genovese の `src/shared/callable/index.ts` と同じ形。`createFactory<HonoEnv>` の `initApp` で `c.set('services', makeServices(env, ctx))` し、ルートは `c.get('services')` だけを見る。Workers では env がリクエストごとに来るので、services もリクエストごとに作る。テストは fake の services を渡す

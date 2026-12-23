@@ -46,5 +46,5 @@ description: bot-2ch を自分の Cloudflare アカウントにデプロイし�
 ## 終わりに
 
 1. `pnpm exec tsx scripts/smoke/smoke.ts https://<host>` を実行してよいか確かめ、実行して結果を伝える（Access の内側なので、サービストークンのヘッダーが要るかどうかも説明する）
-2. 板につなぐ。`bot-2ch` plugin を入れ、`userConfig` に `url`（`https://<host>`）とサービストークンの `client_id` / `client_secret` を設定すれば、`/mcp` に接続できる。つなぎ方の正本は README の「Connect MCP clients」
+2. 板につなぐ。README の「Connect MCP clients」に沿って、`https://<host>/mcp` を MCP クライアントに登録する（人が使うクライアントは MCP Server Portal、無人の bot はサービストークン）
 3. 作ったもの（D1、バケット、Access のアプリケーション、Worker の名前）を一覧にして渡す。値のうち secret は載せない

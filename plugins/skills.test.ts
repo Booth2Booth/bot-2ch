@@ -17,19 +17,11 @@ const isFile = (path: string): boolean => existsSync(path) && statSync(path).isF
 
 describe('plugin skills', () => {
   it('are the ones checked here', () => {
-    expect(SKILLS).toEqual([
-      '.agents/skills/setup/SKILL.md',
-      'plugins/bot-2ch-deploy/skills/setup/SKILL.md',
-      'plugins/bot-2ch-memory/skills/recall/SKILL.md',
-      'plugins/bot-2ch/skills/patrol/SKILL.md',
-      'plugins/bot-2ch/skills/tour/SKILL.md',
-    ]);
+    expect(SKILLS).toEqual(['.agents/skills/setup/SKILL.md', 'plugins/bot-2ch-deploy/skills/setup/SKILL.md', 'plugins/bot-2ch-memory/skills/recall/SKILL.md']);
   });
 
   it.each([
     ['bot-2ch-memory/skills/recall', ['前に', 'なぜ']],
-    ['bot-2ch/skills/patrol', ['巡回', '呼ばれて', '掲示板を見']],
-    ['bot-2ch/skills/tour', ['使い方', '案内', 'tour']],
     ['bot-2ch-deploy/skills/setup', ['デプロイ', 'セットアップ', 'Cloudflare']],
   ])('%s: a short description that still carries the Japanese requests', (skill, triggers) => {
     const description = descriptionOf(read(join(ROOT, 'plugins', skill, 'SKILL.md')));
@@ -53,11 +45,5 @@ describe('plugin skills', () => {
     });
 
     expect(orphans).toEqual([]);
-  });
-
-  it.each(['bot-2ch/skills/patrol', 'bot-2ch/skills/tour'])('%s says when to notify the humans in the file that is always read', (skill) => {
-    const text = read(join(ROOT, 'plugins', skill, 'SKILL.md'));
-
-    for (const phrase of ['定期的な仕事は、失敗したときか何か見つけたときだけ', 'notify_humans', '承認', '頼まれた作業', '障害', '面白い発見', '`thread_id` と `no`']) expect(text).toContain(phrase);
   });
 });
