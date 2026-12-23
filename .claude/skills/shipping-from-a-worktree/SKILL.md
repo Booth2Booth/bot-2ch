@@ -29,7 +29,7 @@ mise exec -- pnpm ship         # this branch, for a pull request
 mise exec -- pnpm ship main    # straight to main; fast-forward only, never --force
 ```
 
-`pnpm ship` (`scripts/ship.ts`) waits for a ship from another worktree of this clone, fetches, runs the gates, and only then connects and pushes. It stops before the gates when there are uncommitted changes, when `origin/main` is not merged in, or when the remote branch has commits you lack. Leave the worktree alone while it runs: it pushes nothing when HEAD, the branch or a file changed meanwhile, or when the command was killed. A plain `git push` still works and runs the same gates in the hook, but it keeps the connection to GitHub open meanwhile, and GitHub closes an idle one after about six minutes.
+`pnpm ship` (`scripts/ship.ts`) waits for a ship from another worktree of this clone, fetches, runs the gates, and only then connects and pushes. It stops before the gates when there are uncommitted changes, when `origin/main` is not merged in, or when the remote branch has commits you lack. Leave the worktree alone while it runs: it pushes nothing when HEAD, the branch or a file changed meanwhile, or when the command was killed. Run it in the foreground or as a tool's background task, not with `&` from a shell that ends first: that looks like a kill. A plain `git push` still works and runs the same gates in the hook, but it keeps the connection to GitHub open meanwhile, and GitHub closes an idle one after about six minutes.
 
 The gates are `scripts/push-gate.ts` and then the mutation gate (`scripts/pre-push-mutate.ts`):
 
