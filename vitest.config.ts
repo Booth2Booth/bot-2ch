@@ -3,6 +3,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 // Plugin tests that start real child processes (node running hook.ts, sh running hooks.json, git): on a loaded machine one
 // spawn alone can take seconds, so they get their own project with a generous timeout, one file at a time (issue #23).
 const SPAWNING_TESTS = [
+  'scripts/ship.e2e.test.ts',
   'plugins/*/scripts/hook.test.ts',
   'plugins/*/scripts/hook.e2e.test.ts',
   'plugins/bot-2ch-memory/scripts/login.e2e.test.ts',

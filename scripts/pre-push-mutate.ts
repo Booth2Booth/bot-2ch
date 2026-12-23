@@ -5,6 +5,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { classifyPush, decidePrePush, undetectedLines, type MutateScope, type PrePushDecision } from './lib/pre-push';
+import { alreadyPassed } from './lib/ship';
 
 const git = (...args: readonly string[]): string => execFileSync('git', args, { encoding: 'utf8' });
 
@@ -22,13 +23,17 @@ const readScope = (): MutateScope => {
 
 const base = process.env['MUTATOR_BASE'] ?? 'origin/main';
 const baseExists = refExists(base);
+/** Where HEAD left the base: the start of the diff the gates check, unmoved when only the base goes on. */
+const forkPoint = baseExists ? spawnSync('git', ['merge-base', base, 'HEAD'], { encoding: 'utf8' }).stdout.trim() : '';
+const head = git('rev-parse', 'HEAD').trim();
 
 /** git passes the pushed refs on stdin; a run by hand has none (a TTY), which reads as HEAD. */
 const pushStdin = (): string => (process.stdin.isTTY ? '' : readFileSync(0, 'utf8'));
 
 const decision: PrePushDecision = decidePrePush(readScope(), {
   skipRequested: process.env['MUTATOR_SKIP'] === '1',
-  pushed: classifyPush(pushStdin(), git('rev-parse', 'HEAD').trim()),
+  passed: alreadyPassed(process.env['GATE_PASSED'], head, forkPoint),
+  pushed: classifyPush(pushStdin(), head),
   base,
   baseExists,
   dirty: dirtyPaths(),
@@ -52,6 +57,7 @@ switch (decision.kind) {
       'no-base': `${base} does not exist (no origin yet)`,
       'nothing-pushed': 'the push only deletes refs',
       'not-head': 'the push sends a commit other than HEAD, and mutator can only measure the working tree (check it out and push from there)',
+      passed: 'already checked by pnpm ship',
       'no-targets': `no mutated source changed since ${base}`,
     }[decision.reason];
     console.warn(`mutation gate skipped: ${why}.`);

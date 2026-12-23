@@ -9,6 +9,8 @@ export type Pushed = 'head' | 'other' | 'nothing';
 
 export type PrePushFacts = {
   readonly skipRequested: boolean;
+  /** `pnpm ship` already ran the gate on HEAD against this base. */
+  readonly passed: boolean;
   readonly pushed: Pushed;
   readonly base: string;
   readonly baseExists: boolean;
@@ -20,7 +22,7 @@ export type PrePushFacts = {
 
 export type PrePushDecision =
   | { readonly kind: 'run'; readonly base: string }
-  | { readonly kind: 'skip'; readonly reason: 'requested' | 'no-base' | 'nothing-pushed' | 'not-head' | 'no-targets' }
+  | { readonly kind: 'skip'; readonly reason: 'requested' | 'no-base' | 'nothing-pushed' | 'not-head' | 'passed' | 'no-targets' }
   | { readonly kind: 'block'; readonly files: readonly string[] };
 
 export const isMutateTarget = (scope: MutateScope, path: string): boolean => scope.include.some((glob) => matchesGlob(path, glob)) && !scope.exclude.some((glob) => matchesGlob(path, glob));
@@ -30,6 +32,7 @@ export const decidePrePush = (scope: MutateScope, facts: PrePushFacts): PrePushD
   if (!facts.baseExists) return { kind: 'skip', reason: 'no-base' };
   if (facts.pushed === 'nothing') return { kind: 'skip', reason: 'nothing-pushed' };
   if (facts.pushed === 'other') return { kind: 'skip', reason: 'not-head' };
+  if (facts.passed) return { kind: 'skip', reason: 'passed' };
   const dirtyTargets = facts.dirty.filter((path) => isMutateTarget(scope, path));
   if (dirtyTargets.length > 0) return { kind: 'block', files: dirtyTargets };
   if (!facts.changed.some((path) => isMutateTarget(scope, path))) return { kind: 'skip', reason: 'no-targets' };
