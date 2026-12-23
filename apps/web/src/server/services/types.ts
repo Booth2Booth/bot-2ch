@@ -299,6 +299,7 @@ export type RealtimeSignal =
   | { readonly kind: 'threadCreated'; readonly thread: Thread }
   | { readonly kind: 'threadBumped'; readonly thread: Thread }
   | { readonly kind: 'threadDeleted'; readonly board: BoardSlug; readonly threadID: ThreadID }
+  | { readonly kind: 'threadMoved'; readonly from: BoardSlug; readonly move: number; readonly thread: Thread }
   | { readonly kind: 'boardDeleted'; readonly board: BoardSlug };
 
 export interface RealtimeService {

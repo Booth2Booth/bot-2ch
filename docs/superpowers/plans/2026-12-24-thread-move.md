@@ -103,7 +103,9 @@ Rules of `onIdle` + `notify`, in this order:
 
 - [ ] **Step 1: Extend `boardBatch` in `specs/room.qnt`.** Model one board and a thread that leaves and comes back: `leave` and `comeBack` commit move 1, 2, 3 and each puts its notify in flight, in any order and possibly twice. Views are compared with `latest`, where an away thread has no row. Add the const `MOVE_ORDER` (false: the room forgets the move number, option B of the spec). Keep every existing invariant, and add:
   - `awayStaysAway`: once the room has the newest departure, no flush shows the thread until a later arrival
-  - `caughtUpWhenQuiet`, extended to moved threads
+  - `caughtUpWhenQuiet`, exact for a thread that never moved and for a deleted one
+  - `placedWhenQuiet`: once quiet, a moved thread has a row on this board only while it is here, and always then. The row may be an older version: a post's upsert can overtake `arrived`, and the 45 s pull repairs it (accepted in the design)
+  - the witness `neverStaleAfterMove`, violated by design, which shows that accepted case
   - `deletedStaysDeleted`, extended to a late arrival
   - witnesses `neverCameBack` and `neverIgnoredStaleMove`
 - [ ] **Step 2: Run the spec.** Add the command lines to the header, in the format `scripts/spec-run.ts` reads: `boardCorrect` with `safety` (holds), `boardBugNoMoveOrder` with `awayStaysAway` (violated, bug instance), and both witnesses (violated by design). Run `mise exec -- pnpm spec:run`. Expected: every line ends as its comment says.

@@ -24,6 +24,7 @@ const toFrame = (frame: BoardFrame, change: BoardChange): BoardFrame => {
     case 'upsert':
       return { ...frame, upserted: [...frame.upserted, change.thread] };
     case 'deleted':
+    case 'departed':
       return { ...frame, deleted: [...frame.deleted, change.threadID] };
     default: {
       const _exhaustive: never = change;
