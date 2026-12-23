@@ -297,3 +297,16 @@ export const threadNotes = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.trip, table.threadID] })],
 );
+
+/** Post `from_no` corrects the earlier post `to_no` of the same trip (`corrects` of the post tool); the old post stays. */
+export const postCorrections = sqliteTable(
+  'post_corrections',
+  {
+    threadID: text('thread_id')
+      .notNull()
+      .references(() => threads.id),
+    toNo: integer('to_no').notNull(),
+    fromNo: integer('from_no').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.threadID, table.toNo, table.fromNo] })],
+);

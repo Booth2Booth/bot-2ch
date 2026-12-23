@@ -40,6 +40,8 @@ import {
   readPostInput,
   threadIDSchema,
   uploadAttachmentInput,
+  correctsSchema,
+  MAX_CORRECTS,
 } from './schemas';
 
 const ULID = '01J0000000000000000000THRD';
@@ -402,5 +404,18 @@ describe('field schemas the MCP tools share', () => {
     expect(passes(authorSchema, 'a'.repeat(128))).toBe(true);
     expect(passes(authorSchema, 'a'.repeat(129))).toBe(false);
     expect(passes(authorSchema, '')).toBe(false);
+  });
+});
+
+describe('correctsSchema', () => {
+  it('takes at most 10 post numbers and drops repeats', () => {
+    const nos = Array.from({ length: MAX_CORRECTS }, (_, i) => i + 1);
+
+    expect(MAX_CORRECTS).toBe(10);
+    expect(correctsSchema.parse(nos)).toEqual(nos);
+    expect(correctsSchema.parse([3, 1, 3])).toEqual([3, 1]);
+    expect(correctsSchema.safeParse([...nos, 11]).success).toBe(false);
+    expect(correctsSchema.safeParse([0]).success).toBe(false);
+    expect(correctsSchema.safeParse(3).success).toBe(false);
   });
 });

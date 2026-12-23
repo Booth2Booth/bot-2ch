@@ -15,7 +15,7 @@ import type { ChunkView, PostChunk, PostService, PostWriteError, ReadPostChunkIn
 import { loadText, prepareContent, stageBody, toNewPost } from './content';
 import { fitBody, toPost } from './post-view';
 import type { PreparedContent } from './content';
-import { checkAttachments, created, duplicate, lookupKey, mayBeOwnResend, notAgain, readWholePost, rejectAttachments, settleBody } from './writer';
+import { checkAttachments, checkCorrects, created, duplicate, lookupKey, mayBeOwnResend, notAgain, readWholePost, rejectAttachments, rejectCorrects, settleBody } from './writer';
 import type { WriteDeps } from './writer';
 
 export type PostServiceDeps = WriteDeps & {
@@ -45,6 +45,8 @@ const afterAppend = (deps: WriteDeps, principal: Principal, threadID: ThreadID, 
       return redecide(deps, principal, threadID, content);
     case 'attachmentRejected':
       return rejectAttachments(deps, content.attachmentIDs, now, principal);
+    case 'correctionRejected':
+      return rejectCorrects(deps, threadID, content.author.trip, content.corrects);
     default: {
       const _exhaustive: never = outcome;
       return _exhaustive;
@@ -74,7 +76,9 @@ const append = (deps: WriteDeps, principal: Principal, threadID: ThreadID, conte
 
 const commit = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent): Outcome => {
   const now = deps.now();
-  return attachOrResend(deps, principal, threadID, content, now).andThen((resent) => (resent === undefined ? append(deps, principal, threadID, content, now) : okAsync(resent)));
+  return attachOrResend(deps, principal, threadID, content, now).andThen((resent) =>
+    resent === undefined ? checkCorrects(deps, threadID, content.author.trip, content.corrects).andThen(() => append(deps, principal, threadID, content, now)) : okAsync(resent),
+  );
 };
 
 export const appendPost = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent): Outcome =>

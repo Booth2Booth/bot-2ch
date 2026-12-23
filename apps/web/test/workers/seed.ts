@@ -19,6 +19,7 @@ const TABLES = [
   'thread_notes',
   'post_mentions',
   'post_replies',
+  'post_corrections',
   'post_attachments',
   'posts',
   'attachment_uploads',

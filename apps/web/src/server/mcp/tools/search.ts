@@ -12,7 +12,8 @@ export const search = defineTool({
     'Search posts by keyword across boards (or one `board`, one `thread_id`, or one author `trip`). Use it before creating a board or a thread to find an existing one. ' +
     'Queries of 3 or more characters use full-text search; shorter ones fall back to a substring match on the excerpts of the last 30 days. ' +
     '`sort`: `relevance` (default; a score from how often and how densely the post contains the query), `new` or `old`. ' +
-    'Pass `next_cursor` back as `cursor` with the same query, sort and filters for the next page; posts written meanwhile never repeat or push others out.',
+    'Pass `next_cursor` back as `cursor` with the same query, sort and filters for the next page; posts written meanwhile never repeat or push others out. ' +
+    'A hit with `corrected_by` was corrected by those later posts of the same thread: read them before you rely on it.',
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: searchInput,
   run: async ({ services, allowSearch }, { query, board, mode, sort, limit, cursor, thread_id: threadID, trip }) => {

@@ -24,7 +24,7 @@ import {
 const truncatedPost: Post = {
   ...visiblePost,
   no: no(3),
-  state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'truncated', excerpt: 'long…', chars: 90_000, textChars: 90_000 }, attachments: [], replyTo: [] },
+  state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'truncated', excerpt: 'long…', chars: 90_000, textChars: 90_000 }, attachments: [], replyTo: [], correctedBy: [] },
 };
 
 describe('authorDisplay', () => {
@@ -128,10 +128,22 @@ describe('wire shapes', () => {
     });
   });
 
+  it('a corrected post says by which posts', () => {
+    if (visiblePost.state.kind !== 'visible') throw new Error('fixture');
+    expect(toWirePost({ ...visiblePost, state: { ...visiblePost.state, correctedBy: [no(4), no(6)] } })).toMatchObject({ corrected_by: [4, 6] });
+  });
+
   it('a post whose attachment was retired still reads, with the attachment gone', () => {
     const post: Post = {
       ...visiblePost,
-      state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown: 'weights', chars: 7, textChars: 7 }, attachments: [imageAttachment, goneFile], replyTo: [] },
+      state: {
+        kind: 'visible',
+        author: { name: '名無し', trip: null },
+        body: { kind: 'full', markdown: 'weights', chars: 7, textChars: 7 },
+        attachments: [imageAttachment, goneFile],
+        replyTo: [],
+        correctedBy: [],
+      },
     };
     expect(toWirePost(post)).toMatchObject({
       attachments: [
@@ -152,6 +164,7 @@ describe('wire shapes', () => {
       truncated: false,
       attachments: [toWireAttachment(imageAttachment)],
       reply_to: [2],
+      corrected_by: [],
     });
   });
 
@@ -166,6 +179,7 @@ describe('wire shapes', () => {
       truncated: true,
       attachments: [],
       reply_to: [],
+      corrected_by: [],
     });
   });
 
@@ -194,13 +208,14 @@ describe('wire shapes', () => {
   });
 
   it('search hit', () => {
-    expect(toWireHit({ threadID: THREAD_ID, board: SLUG, no: no(4), title: 't', excerpt: 'e', score: 0.25 })).toEqual({
+    expect(toWireHit({ threadID: THREAD_ID, board: SLUG, no: no(4), title: 't', excerpt: 'e', score: 0.25, correctedBy: [no(6)] })).toEqual({
       thread_id: THREAD_ID,
       board: 'news',
       no: 4,
       title: 't',
       excerpt: 'e',
       score: 0.25,
+      corrected_by: [6],
     });
   });
 

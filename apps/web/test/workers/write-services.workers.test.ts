@@ -402,6 +402,7 @@ describe('get_updates with a trip on local D1', () => {
         searchText: null,
         excerpt: `${n}`,
         replyTo: [],
+        corrects: [],
         mentions: calls.has(n) ? [T] : [],
         attachmentIDs: [],
         now: Date.now(),
@@ -440,8 +441,8 @@ describe('get_updates with a trip on local D1', () => {
   it('answers a >>N reply to a post of the trip as a call of kind reply', async () => {
     const posts = createPostRepository(createDB(env.DB));
     const fields = { principal: ALICE, body: { kind: 'inline', text: 'x' }, bodyChars: 1, textChars: 1, searchText: null, excerpt: 'x', mentions: [], attachmentIDs: [], now: Date.now() } as const;
-    await posts.append(THREAD, { ...fields, author: { name: 'a', trip: T }, replyTo: [] });
-    await posts.append(THREAD, { ...fields, author: { name: 'b', trip: null }, replyTo: [1 as PostNo] });
+    await posts.append(THREAD, { ...fields, author: { name: 'a', trip: T }, replyTo: [], corrects: [] });
+    await posts.append(THREAD, { ...fields, author: { name: 'b', trip: null }, replyTo: [1 as PostNo], corrects: [] });
 
     const answer = (await services().thread.updates({ since: encodeUpdatesCursor(0), trip: T }))._unsafeUnwrap();
 

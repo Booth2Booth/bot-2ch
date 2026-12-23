@@ -45,6 +45,7 @@ const newPost = (text: string, fields: Partial<NewPost> = {}): NewPost => ({
   searchText: null,
   excerpt: text,
   replyTo: [],
+  corrects: [],
   mentions: [],
   attachmentIDs: [],
   now: NOW,

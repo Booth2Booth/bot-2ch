@@ -39,7 +39,7 @@ const wholePost = (n: number, text: string, chars = 5, threadID = THREAD_ID, tex
   threadID,
   no: n,
   createdAt: NOW,
-  state: { kind: 'visible', author: { name: 'a', trip: null }, body: { kind: 'full', markdown: text, chars, textChars }, attachments: [], replyTo: [] },
+  state: { kind: 'visible', author: { name: 'a', trip: null }, body: { kind: 'full', markdown: text, chars, textChars }, attachments: [], replyTo: [], correctedBy: [] },
 });
 
 describe('thread.list', () => {
@@ -133,6 +133,7 @@ describe('thread.create', () => {
         searchText: null,
         excerpt: 'first',
         replyTo: [],
+        corrects: [],
         mentions: [],
         attachmentIDs: [],
         now: NOW,

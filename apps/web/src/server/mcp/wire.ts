@@ -102,6 +102,7 @@ export const toWirePost = (post: Post) => {
         ...toWireBody(post.state.body),
         attachments: post.state.attachments.map(toWireAttachment),
         reply_to: post.state.replyTo,
+        corrected_by: post.state.correctedBy,
       };
     case 'deleted':
       return { no: post.no, created_at: toWireTime(post.createdAt), deleted: true, deleted_at: toWireTime(post.state.deletedAt), deleted_reason: post.state.reason };
@@ -135,6 +136,7 @@ export const toWireHit = (hit: SearchHit) => ({
   title: hit.title,
   excerpt: hit.excerpt,
   score: hit.score,
+  corrected_by: hit.correctedBy,
 });
 
 export const toWireUpdates = (updates: Updates) => ({

@@ -1807,6 +1807,10 @@
     "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
     "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:185:16 gate === null -> false"
   },
+  "vv74a0u0jn": {
+    "reason": "equivalent: null > n is already false, so the null check only narrows the type",
+    "where": "apps/web/src/server/services/thread-note/index.ts:47:7 seenNo !== null -> true"
+  },
   "vvc2lms0h9": {
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",
     "where": "apps/web/src/features/format.ts:41:150 '' -> 'Stryker was here!'"

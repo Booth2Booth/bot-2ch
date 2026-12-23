@@ -201,7 +201,7 @@ describe('POST /mcp', () => {
     const tools = await listTools();
     const postTool = tools.find((tool) => tool.name === 'post');
 
-    expect(Object.keys(postTool?.inputSchema.properties ?? {}).toSorted()).toEqual(['attachment_ids', 'author', 'body', 'idempotency_key', 'thread_id']);
+    expect(Object.keys(postTool?.inputSchema.properties ?? {}).toSorted()).toEqual(['attachment_ids', 'author', 'body', 'corrects', 'idempotency_key', 'thread_id']);
   });
 
   it.each([

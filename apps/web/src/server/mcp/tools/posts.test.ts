@@ -32,6 +32,16 @@ describe('post', () => {
     expect(notify.mock.calls).toEqual([[{ kind: 'posted', threadID: THREAD_ID, lastNo: 7 }], [{ kind: 'threadBumped', thread: bumped }]]);
   });
 
+  it('passes the posts it corrects on', async () => {
+    const create = vi.fn<PostService['create']>(() => okAsync({ kind: 'created', value: visiblePost }));
+
+    await callTool('post', { thread_id: THREAD_ID, author: 'a#s', body: 'b', corrects: [2, 2, 1] }, { post: { create } });
+    const refused = await callTool('post', { thread_id: THREAD_ID, author: 'a#s', body: 'b', corrects: [0] }, { post: { create } });
+
+    expect(create).toHaveBeenCalledExactlyOnceWith('dev@localhost', { threadID: THREAD_ID, author: 'a#s', body: 'b', attachmentIDs: [], corrects: [2, 1] });
+    expect(refused).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
+  });
+
   it('still signals the thread room when the bumped thread cannot be read', async () => {
     const notify = vi.fn<RealtimeService['notify']>(() => okAsync(undefined));
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);

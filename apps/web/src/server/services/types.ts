@@ -199,7 +199,8 @@ export interface ThreadService {
 
 // --- posts: post, read_post / GET /api/threads/:id/posts/:no ---
 
-export type CreatePostInput = NewPostInput & { readonly threadID: ThreadID };
+/** `corrects`: earlier posts of the thread by the same trip that this one corrects. */
+export type CreatePostInput = NewPostInput & { readonly threadID: ThreadID; readonly corrects?: readonly PostNo[] };
 
 export type ChunkView = 'source' | 'plain';
 
@@ -251,6 +252,8 @@ export type SearchHit = {
   readonly title: string;
   readonly excerpt: string;
   readonly score: number;
+  /** Later live posts by the same trip that correct it. */
+  readonly correctedBy: readonly PostNo[];
 };
 
 export type SearchPage = {

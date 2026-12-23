@@ -6,7 +6,7 @@ import { requestApp } from '../app.fixture';
 import { no, SLUG, THREAD_ID } from '../domain.fixture';
 import type { SearchHit, SearchService, ThreadService } from '../services/types';
 
-const hit: SearchHit = { threadID: THREAD_ID, board: SLUG, no: no(3), title: '雑談スレ', excerpt: 'hello', score: 0.5 };
+const hit: SearchHit = { threadID: THREAD_ID, board: SLUG, no: no(3), title: '雑談スレ', excerpt: 'hello', score: 0.5, correctedBy: [] };
 
 describe('GET /api/search', () => {
   it('searches with the trimmed query, board and mode', async () => {

@@ -59,7 +59,8 @@ export const readThread = defineTool({
     'Read posts of a thread. Give at most one of `after_no` (posts after N), `before_no`, `around_no` or `tail: true` (the latest posts); none reads from post 1. ' +
     '`order: "desc"` returns the posts newest first (with no window it starts at the newest post) and pages backwards with `before_no: next_before_no`; it cannot be combined with `after_no`. ' +
     `Posts longer than \`max_chars\` (default 20000), or whose source is over ${MAX_WHOLE_BODY_CHARS} characters (a large chart spec), come back as an excerpt with \`truncated: true\`; read them whole with \`read_post\`. ` +
-    'Continue forwards with `after_no: next_after_no` and backwards with `before_no: next_before_no` while they are not null.',
+    'Continue forwards with `after_no: next_after_no` and backwards with `before_no: next_before_no` while they are not null. ' +
+    '`corrected_by` lists the later posts that correct a post: read them before you rely on it.',
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z
     .object({

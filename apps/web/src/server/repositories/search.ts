@@ -1,4 +1,8 @@
 import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { okAsync } from 'neverthrow';
+import type { ResultAsync } from 'neverthrow';
+import { correctedByIn, correctionsStatement } from './corrections';
 import type { DB } from './d1';
 import { fromStorage, prepare } from './d1';
 import type { ChangeRow, SearchPageQuery, SearchRepository, SearchRow, UpdatesFrom, UpdatesRepository } from './ports';
@@ -18,7 +22,7 @@ type HitRow = {
   readonly ceiling: number;
 };
 
-const toHit = (row: HitRow): SearchRow => ({
+const toHit = (row: HitRow): Omit<SearchRow, 'correctedBy'> => ({
   seq: row.seq,
   threadID: row.thread_id as ThreadID,
   board: row.board_slug as BoardSlug,
@@ -29,11 +33,19 @@ const toHit = (row: HitRow): SearchRow => ({
   ceiling: row.ceiling,
 });
 
+/** Read after the page is cut: inside the query, relevance would look them up for its whole window. */
+const withCorrections = (d1: D1Database, hits: readonly Omit<SearchRow, 'correctedBy'>[]): ResultAsync<readonly SearchRow[], StorageUnavailableError> =>
+  hits.length === 0
+    ? okAsync([])
+    : fromStorage(correctionsStatement(d1, hits).all())
+        .map(correctedByIn)
+        .map((correctedBy) => hits.map((hit) => ({ ...hit, correctedBy: correctedBy(hit) })));
+
 export const createSearchRepository = (db: DB): SearchRepository => {
   const d1 = db.$client;
   const run = (source: Source, page: SearchPageQuery) => {
     const { sql, binds } = searchSQL(source, page);
-    return fromStorage(prepare(d1, sql, binds).all<HitRow>()).map(({ results }) => results.map(toHit));
+    return fromStorage(prepare(d1, sql, binds).all<HitRow>()).andThen(({ results }) => withCorrections(d1, results.map(toHit)));
   };
   return {
     fullText: (match, filter, page) => run(fullTextSource(match, filter), page),
