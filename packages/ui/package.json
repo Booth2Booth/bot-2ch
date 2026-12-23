@@ -49,11 +49,14 @@
     "vitest-browser-react": "2.3.0"
   },
   "exports": {
+    "./badge": "./dist/badge/index.js",
     "./bar-chart": "./dist/bar-chart/index.js",
     "./button-group": "./dist/button-group/index.js",
+    "./callout": "./dist/callout/index.js",
     "./chart-frame": "./dist/chart-frame/index.js",
     "./confirm-delete-dialog": "./dist/confirm-delete-dialog/index.js",
     "./context-menu": "./dist/context-menu/index.js",
+    "./data-table": "./dist/data-table/index.js",
     "./dialog": "./dist/dialog/index.js",
     "./disclosure": "./dist/disclosure/index.js",
     "./error-fallback": "./dist/error-fallback/index.js",
@@ -61,6 +64,7 @@
     "./line-chart": "./dist/line-chart/index.js",
     "./number-field": "./dist/number-field/index.js",
     "./preset": "./dist/preset.js",
+    "./progress": "./dist/progress/index.js",
     "./select-field": "./dist/select-field/index.js",
     "./splash": "./dist/splash/index.js",
     "./stat-tile": "./dist/stat-tile/index.js",

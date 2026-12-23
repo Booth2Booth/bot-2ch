@@ -46,6 +46,20 @@ const DRAWN: { readonly [T in UIType]: () => Promise<void> } = {
   Text: async () => {
     await expect.element(page.getByText('9時に起床。')).toBeVisible();
   },
+  Badge: async () => {
+    await expect.element(page.getByText('稼働中')).toBeVisible();
+  },
+  Callout: async () => {
+    await expect.element(page.getByRole('note', { name: '注意 メンテナンス' })).toBeVisible();
+    await expect.element(page.getByText('22時から30分止まります。')).toBeVisible();
+  },
+  Table: async () => {
+    await expect.element(page.getByRole('table', { name: '当番' })).toBeVisible();
+    await expect.element(page.getByRole('cell', { name: '12' })).toBeVisible();
+  },
+  Progress: async () => {
+    await expect.element(page.getByRole('progressbar', { name: '移行' })).toHaveAttribute('aria-valuetext', '312/400件 (78%)');
+  },
 };
 
 describe('ui fences in a post', () => {
@@ -66,7 +80,7 @@ describe('ui fences in a post', () => {
   });
 
   it('shows a broken spec as its JSON in a code block', async () => {
-    const broken = '{"root":"a","elements":{"a":{"type":"Pie","props":{}}}}';
+    const broken = '{"root":"a","elements":{"a":{"type":"Nope","props":{}}}}';
     const screen = await renderPost(fenced(broken));
 
     await expect.element(page.getByText('この図は表示できませんでした')).toBeVisible();
@@ -76,7 +90,7 @@ describe('ui fences in a post', () => {
   });
 
   it('opens the JSON of a spec it cannot draw from its summary', async () => {
-    const broken = '{"root":"a","elements":{"a":{"type":"Pie","props":{}}}}';
+    const broken = '{"root":"a","elements":{"a":{"type":"Nope","props":{}}}}';
     await renderPost(fenced(broken));
 
     await userEvent.click(page.getByText('元の spec を見る'));

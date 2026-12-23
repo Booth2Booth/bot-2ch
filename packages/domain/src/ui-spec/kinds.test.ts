@@ -30,6 +30,10 @@ const EXAMPLE_SUMMARY: Readonly<Record<UIType, string>> = {
   Group: 'Stat 今日のレス: 312件; Stat 今週のレス: 1840件',
   Disclosure: '▸ 今日のログ: 9時に起床。 12時に昼食。; Stat 今日のレス: 312件',
   Text: '9時に起床。 12時に昼食。',
+  Badge: 'Badge 稼働中 (ok)',
+  Callout: 'Callout 注意「メンテナンス」: 22時から30分止まります。',
+  Table: 'Table「当番」3 列 / 2 行: 曜日, 担当, 件数',
+  Progress: 'Progress 移行: 312/400件 (78%)',
 };
 
 const time = (minutes: number): string => {
@@ -85,13 +89,15 @@ describe('UI_LIMITS', () => {
       textCharsPerSpec: 8000,
       lanesPerChart: 8,
       spansPerLane: 500,
+      columnsPerTable: 10,
+      rowsPerTable: 100,
     });
   });
 });
 
 describe('UI_KIND_BY_TYPE', () => {
   it('is keyed by the kind types and nothing else', () => {
-    expect(Object.keys(UI_KIND_BY_TYPE)).toEqual(['Line', 'Bar', 'Timeline', 'Stat', 'Group', 'Disclosure', 'Text']);
+    expect(Object.keys(UI_KIND_BY_TYPE)).toEqual(['Line', 'Bar', 'Timeline', 'Stat', 'Group', 'Disclosure', 'Text', 'Badge', 'Callout', 'Table', 'Progress']);
     for (const [key, kind] of Object.entries(UI_KIND_BY_TYPE)) expect(kind.type).toBe(key);
   });
 });
@@ -243,7 +249,9 @@ describe('markdownOf', () => {
           .map((element) => kind.markdownOf(element.props)),
       ]),
     );
-    expect(counted).toEqual({ Line: [''], Bar: [''], Timeline: [''], Stat: [''], Group: [''], Disclosure: [''], Text: ['9時に起床。\n12時に昼食。'] });
+    const { Text, ...others } = counted;
+    expect(Text).toEqual(['9時に起床。\n12時に昼食。']);
+    expect(Object.values(others)).toEqual(Object.keys(others).map(() => ['']));
     expect(textKind.markdownOf({ markdown: '😀 >>3' })).toBe('😀 >>3');
   });
 });

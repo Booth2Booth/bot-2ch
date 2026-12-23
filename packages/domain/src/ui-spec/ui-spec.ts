@@ -13,6 +13,8 @@ export const UI_LIMITS = {
   textCharsPerSpec: 8000,
   lanesPerChart: 8,
   spansPerLane: 500,
+  columnsPerTable: 10,
+  rowsPerTable: 100,
 } as const;
 
 export type UIElement = {

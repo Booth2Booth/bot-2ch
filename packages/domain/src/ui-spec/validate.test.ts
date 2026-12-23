@@ -13,6 +13,7 @@ const fences = (sources: readonly string[]): string => sources.map(fence).join('
 
 const stat = (over: Record<string, unknown> = {}) => ({ type: 'Stat', props: { label: 'a', value: 1 }, ...over });
 const lineProps = { title: 't', series: [{ name: 's', points: [{ t: '2026-12-20T00:00:00+09:00', v: 1 }] }] };
+const TYPES = 'Line, Bar, Timeline, Stat, Group, Disclosure, Text, Badge, Callout, Table or Progress';
 const single = (element: Record<string, unknown>, root = 'c') => json({ root, elements: { c: element } });
 const group = (children: readonly string[], extra: Record<string, unknown> = {}) =>
   json({
@@ -59,7 +60,7 @@ describe('parseUISpec', () => {
     ['root が elements に無い', json({ root: 'x', elements: { c: stat() } }), 'root'],
     ['root が空文字', json({ root: '', elements: { c: stat() } }), 'root'],
     ['elements が空', json({ root: 'x', elements: {} }), 'root'],
-    ['知らない type', single({ type: 'Pie', props: {} }), 'elements.c.type'],
+    ['知らない type', single({ type: 'Nope', props: {} }), 'elements.c.type'],
     ['prototype にある名前の type', single({ type: 'constructor', props: {} }), 'elements.c.type'],
     ['props が schema に合わない', single(stat({ props: { label: '', value: 1 } })), 'elements.c.props.label'],
     ['props が object でない', single(stat({ props: 1 })), 'elements.c.props'],
@@ -192,13 +193,13 @@ describe('parseUISpec', () => {
   });
 
   it('部品が多すぎるなら他の検査は走らない', () => {
-    const elements = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`e${i}`, { type: 'Pie', props: 1, children: ['e0'] }]));
+    const elements = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`e${i}`, { type: 'Nope', props: 1, children: ['e0'] }]));
     expect(failure(json({ root: 'e0', elements }))).toEqual([{ path: 'elements', message: 'at most 20 elements per spec' }]);
   });
 
   it('children が多すぎるなら他の検査は走らない', () => {
     const children = Array.from({ length: 1000 }, () => 'x');
-    const source = json({ root: 'g', elements: { g: { type: 'Group', props: { direction: 'row' }, children }, x: { type: 'Pie', props: 1 } } });
+    const source = json({ root: 'g', elements: { g: { type: 'Group', props: { direction: 'row' }, children }, x: { type: 'Nope', props: 1 } } });
     expect(failure(source)).toEqual([{ path: 'elements.g.children', message: 'at most 19 children per element' }]);
   });
 
@@ -226,7 +227,7 @@ describe('parseUISpec', () => {
   });
 
   it('メッセージ: 知らない type', () => {
-    expect(failure(single({ type: 'Pie', props: {} }))).toEqual([{ path: 'elements.c.type', message: 'unknown type "Pie" (use Line, Bar, Timeline, Stat, Group, Disclosure or Text)' }]);
+    expect(failure(single({ type: 'Nope', props: {} }))).toEqual([{ path: 'elements.c.type', message: `unknown type "Nope" (use ${TYPES})` }]);
   });
 
   it('メッセージ: root が elements に無い', () => {
@@ -243,7 +244,7 @@ describe('parseUISpec', () => {
       elements: {
         g: { type: 'Group', props: { direction: 'row' }, children: ['a', 'b'] },
         a: { type: 'Stat', props: { label: '', value: 1 } },
-        b: { type: 'Pie', props: {} },
+        b: { type: 'Nope', props: {} },
       },
     });
     expect(failure(source).map((issue) => issue.path)).toEqual(['elements.a.props.label', 'elements.b.type']);
@@ -299,8 +300,8 @@ describe('checkUIFences', () => {
   });
 
   it('2 つ目のフェンスの誤りは ui[1]', () => {
-    expect(checkUIFences(fences([valid, single({ type: 'Pie', props: {} })]))).toEqual(
-      err(new ValidationError([{ path: 'body.ui[1].elements.c.type', message: 'unknown type "Pie" (use Line, Bar, Timeline, Stat, Group, Disclosure or Text)' }])),
+    expect(checkUIFences(fences([valid, single({ type: 'Nope', props: {} })]))).toEqual(
+      err(new ValidationError([{ path: 'body.ui[1].elements.c.type', message: `unknown type "Nope" (use ${TYPES})` }])),
     );
   });
 

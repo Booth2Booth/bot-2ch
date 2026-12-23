@@ -11,7 +11,7 @@ export const missingText: UIRenderers = withoutText;
 export const unknownKind: UIRenderers = {
   ...UI_RENDERERS,
   // @ts-expect-error a renderer for a type that is not a ui kind
-  Pie: noop,
+  Nope: noop,
 };
 
 export const wrongProps: UIRenderers = {

@@ -28,6 +28,8 @@ describe('get_ui_catalog', () => {
       text_chars_per_spec: 8000,
       lanes_per_chart: 8,
       spans_per_lane: 500,
+      columns_per_table: 10,
+      rows_per_table: 100,
     });
     expect(payload.limits).toEqual(Object.fromEntries(Object.entries(UI_LIMITS).map(([name, value]) => [name.replace(/[A-Z]/g, (upper) => `_${upper.toLowerCase()}`), value])));
     expect(payload.examples).toEqual(Object.fromEntries(Object.values(UI_KIND_BY_TYPE).map((kind) => [kind.type, kind.example])));

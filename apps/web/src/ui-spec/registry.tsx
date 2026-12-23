@@ -1,8 +1,14 @@
 import { DISPLAY_TIME_ZONE } from '@bot-2ch/domain/display-time-zone';
+import { CALLOUT_TONE_WORD } from '@bot-2ch/domain/ui-spec/kinds/callout';
+import { progressReading } from '@bot-2ch/domain/ui-spec/kinds/progress';
 import type { UI_KIND_BY_TYPE, UIType } from '@bot-2ch/domain/ui-spec/ui-kinds';
 import { type BaseComponentProps, type Components, defineRegistry } from '@json-render/react';
+import { Badge } from '@bot-2ch/ui/badge';
 import { BarChart } from '@bot-2ch/ui/bar-chart';
+import { Callout } from '@bot-2ch/ui/callout';
+import { DataTable } from '@bot-2ch/ui/data-table';
 import { LineChart } from '@bot-2ch/ui/line-chart';
+import { Progress } from '@bot-2ch/ui/progress';
 import { StatTile } from '@bot-2ch/ui/stat-tile';
 import { TimelineChart } from '@bot-2ch/ui/timeline-chart';
 import type { ReactNode } from 'react';
@@ -30,6 +36,17 @@ export const UI_RENDERERS: UIRenderers = {
   Group: ({ props, children }) => <GroupRenderer props={props}>{children}</GroupRenderer>,
   Disclosure: ({ props, children }) => <DisclosureRenderer props={props}>{children}</DisclosureRenderer>,
   Text: ({ props }) => <TextRenderer props={props} />,
+  Badge: ({ props }) => <Badge tone={props.tone}>{props.label}</Badge>,
+  Callout: ({ props }) => (
+    <Callout tone={props.tone} toneLabel={CALLOUT_TONE_WORD[props.tone]} title={props.title}>
+      {props.text}
+    </Callout>
+  ),
+  Table: ({ props }) => <DataTable title={props.title} columns={props.columns} rows={props.rows} />,
+  Progress: ({ props }) => {
+    const { percent, text } = progressReading(props);
+    return <Progress label={props.label} percent={percent} valueText={text} />;
+  },
 };
 
 // The catalog is built from a record, so json-render types every component's props as unknown. The Renderer only
