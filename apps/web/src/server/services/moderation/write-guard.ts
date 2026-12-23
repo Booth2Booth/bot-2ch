@@ -1,3 +1,4 @@
+import { canonicalPrincipal } from '@bot-2ch/domain/canonical-principal';
 import { ForbiddenError, PrincipalBannedError, RateLimitedError } from '@bot-2ch/domain/errors';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import type { Principal } from '@bot-2ch/domain/model';
@@ -33,7 +34,7 @@ export const parseAdminPrincipals = (raw: string | undefined): ReadonlySet<strin
   new Set(
     (raw ?? '')
       .split(',')
-      .map((entry) => entry.trim())
+      .map(canonicalPrincipal)
       .filter((entry) => entry !== ''),
   );
 
