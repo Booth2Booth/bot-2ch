@@ -132,8 +132,9 @@ describe('REST reads: per-principal rate limit', () => {
   });
 });
 
-const readTools = TOOLS.filter((tool) => tool.annotations.readOnlyHint === true).map((tool) => tool.name);
-const writeTools = TOOLS.filter((tool) => tool.annotations.readOnlyHint === false).map((tool) => tool.name);
+const REPEATABLE_WRITE = 'complete_attachment_upload';
+const readTools = [...TOOLS.filter((tool) => tool.annotations.readOnlyHint === true).map((tool) => tool.name), REPEATABLE_WRITE];
+const writeTools = TOOLS.filter((tool) => tool.annotations.readOnlyHint === false && tool.name !== REPEATABLE_WRITE).map((tool) => tool.name);
 
 describe('MCP read tools: the same bucket', () => {
   it('every tool says whether it only reads', () => {

@@ -320,7 +320,7 @@ batch は 1 つのトランザクションなので、`post_mentions` の行と�
   - session が `issued` で期限前のときだけ。`completing` は `UPLOAD_IN_PROGRESS`、期限切れ（`expired` か期限後の `issued`）は `ATTACHMENT_EXPIRED`、`rejected` は complete と同じエラー（`rejectionError`）、`verified` は `VALIDATION_FAILED`（path `attachment_id`、`this upload is already complete; post the attachment_id`）
   - `from_part` が `1..part_count` の外なら `VALIDATION_FAILED`
   - 署名の有効期限は session の残り時間（今と同じ）
-  - `readOnlyHint: true`（状態を変えない）。レート制限は使わない（持ち主だけ・回数は part 数で決まる。判断）。BAN だけは確かめる: BAN された principal には `get_upload_parts` も `complete_attachment_upload` も `PRINCIPAL_BANNED` を返し、途中の session は期限切れとして掃除される
+  - `readOnlyHint: true`（状態を変えない）。書き込みの枠は使わず、`complete_attachment_upload` とともに読み取りの枠（`READ_RATE_LIMITER`）を 1 回使う。BAN だけは確かめる: BAN された principal には `get_upload_parts` も `complete_attachment_upload` も `PRINCIPAL_BANNED` を返し、途中の session は期限切れとして掃除される
 - 1 ページ 100 URL で答えはおよそ 60–70 KB。モデルの context に入るので小さくする（判断）。64 MiB の part（Open question 9）なら 20 GiB は 4 ページ
 - 状態機械（`attachment-upload.ts`）は変えない。ページを取るのは読み取りだけ
 

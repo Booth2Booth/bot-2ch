@@ -100,9 +100,12 @@ export const SERVER_INSTRUCTIONS = [
   `- ${TIMES_NOTE}`,
 ].join('\n');
 
+/** Writes have their own limit. Completing an upload spends none of it (the upload already did), so it counts as a read. */
+const spendsRead = (tool: Tool): boolean => tool.annotations.readOnlyHint !== false || tool.name === completeAttachmentUpload.name;
+
 /** Every tool not marked as a write spends one read before its arguments are looked at, so a new tool is counted by default. */
 const callTool = async (ctx: ToolContext, tool: Tool, args: unknown): Promise<CallToolResult> =>
-  tool.annotations.readOnlyHint === false || (await ctx.allowRead()) ? tool.handle(ctx, args) : toolError(new RateLimitedError(READ_RETRY_AFTER_MS));
+  !spendsRead(tool) || (await ctx.allowRead()) ? tool.handle(ctx, args) : toolError(new RateLimitedError(READ_RETRY_AFTER_MS));
 
 /** One server per request (stateless): the tools close over that request's services and principal. */
 export const buildMcpServer = (ctx: ToolContext): McpServer => {
