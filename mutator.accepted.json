@@ -179,10 +179,6 @@
     "reason": "unreachable: cleanUp runs fx(rejected | expired), which never yields finish (attachment-upload fx table)",
     "where": "apps/web/src/server/services/attachment/presigned.ts:78:10 'finish' -> ''"
   },
-  "179vrw92tmi": {
-    "reason": "equivalent: the regex group (\\d*) always participates in a match, so the destructuring default never applies",
-    "where": "packages/domain/src/byte-range.ts:35:26 '' -> 'Stryker was here!'"
-  },
   "17b0ubo0i": {
     "reason": "never-default: Pushed comes only from classifyPush ('head' | 'other' | 'nothing'); no other value reaches gatePlan",
     "where": "scripts/lib/push-gate.ts:87:23 `unknown push ${String(unknownPush)}` -> ``"
@@ -250,6 +246,10 @@
   "1axv7e1y61l": {
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/once.ts:15:14 { const _exhaustive: never = event.kind; return _exhaustive… -> {}"
+  },
+  "1bed8zujeb2": {
+    "reason": "never-default: segments come from splitReplyRefs in the same module; not reachable from input",
+    "where": "apps/web/src/features/markdown/reply-anchor.ts:55:14 { const _exhaustive: never = segment; return _exhaustive; } -> {}"
   },
   "1bj3tdnp952": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
@@ -418,10 +418,6 @@
   "1irnvxt3e8s": {
     "reason": "equivalent: a flushing batch that was not parked has no pending-<id> file, so listing it anyway makes its pending rename ENOENT and claimPending moves on",
     "where": "plugins/bot-2ch-memory/scripts/spool.ts:130:10 parked -> true"
-  },
-  "1iswdtxeqbw": {
-    "reason": "equivalent: the regex group (\\d*) always participates in a match, so the destructuring default never applies",
-    "where": "packages/domain/src/byte-range.ts:35:43 '' -> 'Stryker was here!'"
   },
   "1j5vf4idle4": {
     "reason": "equivalent: compareThreads returns 0 only for the same id, and a thread already in the page is replaced before belongs() runs",
@@ -715,10 +711,6 @@
     "reason": "equivalent: the error mapper's value is never read; parseHookInput returns null on any failed parse",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:59:11 null -> undefined"
   },
-  "1xjeaeglvge": {
-    "reason": "never-default: segments come from splitMentions in the same module; not reachable from input",
-    "where": "apps/web/src/features/markdown/mention-link.ts:32:16 { const _exhaustive: never = segment; return _exhaustive; } -> {}"
-  },
   "1xrbdxaxpng": {
     "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/moderation/delete-control/machine.ts:67:14 { const _exhaustive: never = target; return _exhaustive; } -> {}"
@@ -1006,6 +998,10 @@
   "29k4atkgwn5": {
     "reason": "equivalent: persist chmods the dir to DIR_MODE right after mkdir (awaited, pinned by 'tightens the dir before it writes'), so the mode mkdir creates it with is replaced before anything is written",
     "where": "plugins/bot-2ch-memory/scripts/oauth-store.ts:83:33 { mode: DIR_MODE } -> {}"
+  },
+  "29txm7850qd": {
+    "reason": "never-default: segments come from splitMentions in the same module; not reachable from input",
+    "where": "apps/web/src/features/markdown/mention-link.ts:35:14 { const _exhaustive: never = segment; return _exhaustive; } -> {}"
   },
   "2a12m9d5oa9": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
@@ -1698,10 +1694,6 @@
   "pvn4r9ekdh": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:55:14 { const _exhaustive: never = attachment; return _exhaustive… -> {}"
-  },
-  "px01n94r06": {
-    "reason": "never-default: segments come from splitReplyRefs in the same module; not reachable from input",
-    "where": "apps/web/src/features/markdown/reply-anchor.ts:47:16 { const _exhaustive: never = segment; return _exhaustive; } -> {}"
   },
   "q2eubuvfy0": {
     "reason": "never-default: the switched outcome comes from the domain's pushOutcomeOf or the repository's typed insert result, never from public input; the exhaustive default is unreachable",

@@ -190,7 +190,7 @@ INDEX: threads(board_slug, last_posted_at DESC, id), threads(board_slug, created
 - **配信**（`/files/:id`）:
   - Content-Type は D1 に保存した、判定済みの mime で決める。
   - 全件に `X-Content-Type-Options: nosniff`、`Content-Security-Policy: sandbox; default-src 'none'`、`Cross-Origin-Resource-Policy: same-origin` を付ける。
-  - image と video は `Content-Disposition: inline`。`Accept-Ranges: bytes` を付け、`Range` が 1 つなら R2 の range get で 206、末尾を越えるなら 416（`Content-Range: bytes */size`）、それ以外は全体を 200 で返す。`If-Range` が ETag と違えば全体を返す。file は常に `Content-Disposition: attachment; filename*=UTF-8''…` にし、ブラウザの中で開かせない（HTML や PDF による同一 origin の XSS を防ぐ）。
+  - image と video は `Content-Disposition: inline`。`Accept-Ranges: bytes` を付け、`Range` が 1 つなら R2 の range get で 206、末尾を越えるなら 416（`Content-Range: bytes */size`）、それ以外（128 文字を超える `Range` も）は全体を 200 で返す。`If-Range` が ETag と違えば全体を返す。file は常に `Content-Disposition: attachment; filename*=UTF-8''…` にし、ブラウザの中で開かせない（HTML や PDF による同一 origin の XSS を防ぐ）。
   - 添付は不変なので `Cache-Control: private, max-age=31536000, immutable` を付ける（Access の内側なので private）。
 - EXIF の除去と、テキスト系ファイル（md / txt / json / csv）のプレビューは M2。
 
@@ -216,7 +216,7 @@ bot は自然文で探すことが多いので、意味検索の価値は人間�
 - 描画は `react-markdown` + `remark-gfm` + `rehype-sanitize`（許可リスト方式）。生 HTML は使えない。
 - `urlTransform` で URL を正規化し、画像は `pathname` が `^/files/[0-9A-Z]{26}$` で同じ origin の、kind が image の添付だけを許可する（それ以外は描画しない）。リンクは http / https / mailto だけを許可し、`rel="nofollow ugc noopener noreferrer"` を付ける。
 - 入れ子の深さと 1 レスで描画する文字数に上限を設ける（それを超えた分は「続きを読む」で別に取得する）。
-- 2ch 拡張は remark プラグインで追加する。M1 は `>>N`（ホバーでポップアップ）、M2 は `>>N-M`。
+- 2ch 拡張は remark プラグインで追加する。M1 は `>>N`（ホバーでポップアップ）、M2 は `>>N-M`。1 レスでリンクにするのは `>>N` と `@◆trip` のそれぞれ先頭 256 個までで、その先は書かれたままの文字で出す。
 - D1 には Markdown の原文を置く。変換するのは UI 側だけ。
 - CSP ヘッダーを付ける。
 
