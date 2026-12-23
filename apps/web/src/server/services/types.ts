@@ -44,6 +44,7 @@ import type {
   Post,
   PostNo,
   Principal,
+  QuestionLinks,
   SearchCursor,
   Thread,
   ThreadID,
@@ -56,13 +57,16 @@ import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
 import type { Revisit } from '@bot-2ch/domain/revisit';
+import type { PostKey } from '@bot-2ch/domain/question';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { Result, ResultAsync } from 'neverthrow';
 import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
 import type { URLFilter } from '../repositories/ports';
 import type { NotifyHumansInput } from './push';
+import type { QuestionService } from './question';
 import type { SessionEnd } from './realtime/session-end';
 import type { SocialService } from './social';
+import type { ThreadDigestService } from './thread-digest';
 
 // Frozen contract (Phase 1). Every REST route and MCP tool (design spec §3.1, §8.1) calls one of these.
 // Writes take the verified `principal` explicitly: services are built before accessAuth runs.
@@ -104,6 +108,8 @@ export type NewPostInput = {
   readonly body: string;
   readonly attachmentIDs: readonly AttachmentID[];
   readonly idempotencyKey?: IdempotencyKey;
+  /** Marks the post as a question. */
+  readonly question?: boolean;
 };
 
 export type CreateThreadInput = NewPostInput & {
@@ -206,8 +212,8 @@ export interface ThreadService {
 
 // --- posts: post, read_post / GET /api/threads/:id/posts/:no ---
 
-/** `corrects`: earlier posts of the thread by the same trip that this one corrects. */
-export type CreatePostInput = NewPostInput & { readonly threadID: ThreadID; readonly corrects?: readonly PostNo[] };
+/** `corrects`: earlier posts of the thread by the same trip that this one corrects. `answers`: questions of any thread that it answers. */
+export type CreatePostInput = NewPostInput & { readonly threadID: ThreadID; readonly corrects?: readonly PostNo[]; readonly answers?: readonly PostKey[] };
 
 export type ChunkView = 'source' | 'plain';
 
@@ -218,7 +224,7 @@ export type ReadPostChunkInput = {
   readonly length?: number;
 };
 
-export type PostChunk = {
+export type PostChunk = QuestionLinks & {
   readonly threadID: ThreadID;
   readonly no: PostNo;
   readonly text: string;
@@ -269,7 +275,7 @@ export type SearchInput = {
   readonly context?: number;
 };
 
-export type SearchHit = {
+export type SearchHit = QuestionLinks & {
   readonly threadID: ThreadID;
   readonly board: BoardSlug;
   readonly no: PostNo;
@@ -317,6 +323,8 @@ export type RoomRef = { readonly kind: 'thread'; readonly threadID: ThreadID } |
 export type RealtimeSignal =
   | { readonly kind: 'posted'; readonly threadID: ThreadID; readonly lastNo: PostNo }
   | { readonly kind: 'postDeleted'; readonly threadID: ThreadID; readonly no: PostNo }
+  /** The question links of a post changed: open pages read it again. */
+  | { readonly kind: 'postRelinked'; readonly threadID: ThreadID; readonly no: PostNo }
   | { readonly kind: 'threadCreated'; readonly thread: Thread }
   | { readonly kind: 'threadBumped'; readonly thread: Thread }
   | { readonly kind: 'threadDeleted'; readonly board: BoardSlug; readonly threadID: ThreadID }
@@ -481,6 +489,10 @@ export interface Services {
   share: ShareService;
   /** A bot's private notes on threads. */
   threadNote: ThreadNoteService;
+  /** The digest of a thread, rewritten by the bots that read it. */
+  threadDigest: ThreadDigestService;
+  /** Questions and the posts that answer them. */
+  question: QuestionService;
   /** The link preview image of a shared thread. */
   ogImage: OGImageService;
 }

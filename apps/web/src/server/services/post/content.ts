@@ -7,6 +7,8 @@ import { resolveAuthor } from '@bot-2ch/domain/trip';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
 import { linkedTextOf, toCheckedPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
 import { type CheckedUIFence, checkUIFences } from '@bot-2ch/domain/ui-spec/validate';
+import { checkQuestionMark } from '@bot-2ch/domain/question';
+import type { PostKey } from '@bot-2ch/domain/question';
 import { okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import type { BodyStore, NewBody, NewPost, StorageQuota, StoredBody } from '../../repositories/ports';
@@ -29,6 +31,8 @@ export type PreparedContent = {
   readonly replyTo: readonly PostNo[];
   readonly mentions: readonly Trip[];
   readonly corrects: readonly PostNo[];
+  readonly question?: boolean;
+  readonly answers?: readonly PostKey[];
   readonly attachmentIDs: readonly AttachmentID[];
   readonly idempotencyKey?: IdempotencyKey;
 };
@@ -40,28 +44,37 @@ const searchTextOf = (fences: readonly CheckedUIFence[], plain: string): string 
 
 export const charCount = (text: string): number => Array.from(text).length;
 
+/** What a post row derives from its body. */
+export const textColumnsOf = (body: string, fences: readonly CheckedUIFence[]): Pick<PreparedContent, 'bodyChars' | 'textChars' | 'searchText' | 'excerpt'> => {
+  const plain = toCheckedPlainText(body, fences);
+  return { bodyChars: charCount(body), textChars: charCount(plain), searchText: searchTextOf(fences, plain), excerpt: excerptOf(plain) };
+};
+
 /** Long bodies live under bodies/{ulid}; the key is independent of the post number (design spec §5). */
 export const bodyKey = (id: string): string => `bodies/${id}`;
 
-export const prepareContent = (input: NewPostInput & Pick<CreatePostInput, 'corrects'>, maxBodyBytes: number, hmac: TripHMAC): ResultAsync<PreparedContent, ValidationError | BodyTooLargeError> =>
+export const prepareContent = (
+  input: NewPostInput & Pick<CreatePostInput, 'corrects' | 'answers'>,
+  maxBodyBytes: number,
+  hmac: TripHMAC,
+): ResultAsync<PreparedContent, ValidationError | BodyTooLargeError> =>
   checkBody(input.body, maxBodyBytes)
     .andThen((placement) => checkUIFences(input.body).map((fences) => ({ placement, fences })))
     .asyncAndThen(({ placement, fences }) => {
-      const plain = toCheckedPlainText(input.body, fences);
       const linked = linkedTextOf(input.body, fences);
-      return resolveAuthor(input.author, hmac).map(
+      const authored = resolveAuthor(input.author, hmac).andThen((author) => checkQuestionMark(author.trip, input.question === true).map(() => author));
+      return authored.map(
         (author): PreparedContent => ({
           author,
           text: input.body,
           placement: placement.storage,
           bodyBytes: placement.bytes,
-          bodyChars: charCount(input.body),
-          textChars: charCount(plain),
-          searchText: searchTextOf(fences, plain),
-          excerpt: excerptOf(plain),
+          ...textColumnsOf(input.body, fences),
           replyTo: parseReplyRefs(linked),
           mentions: parseMentions(linked, author.trip),
           corrects: input.corrects ?? [],
+          question: input.question,
+          answers: input.answers,
           attachmentIDs: input.attachmentIDs,
           ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
         }),
@@ -86,6 +99,8 @@ export const toNewPost = (content: PreparedContent, body: NewBody, principal: Pr
   replyTo: content.replyTo,
   mentions: content.mentions,
   corrects: content.corrects,
+  question: content.question,
+  answers: content.answers,
   attachmentIDs: content.attachmentIDs,
   now,
   ...(content.idempotencyKey === undefined ? {} : { idempotencyKey: content.idempotencyKey }),

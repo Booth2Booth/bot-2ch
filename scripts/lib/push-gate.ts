@@ -79,14 +79,14 @@ export const failureHint = (step: GateStep, toolchain: Toolchain): string | unde
   return step === 'spec' && toolchain === 'mise' ? 'If mise refused an untrusted config, run `mise trust` in this checkout and push again.' : undefined;
 };
 
-export type GatePlan = 'run' | 'skip' | 'refuse';
+export type GatePlan = 'run' | 'skip' | 'refuse' | 'passed';
 
-/** The gate checks the working tree, so a push of any commit other than HEAD is refused, not waved through. */
-export const gatePlan = (pushed: Pushed, skipRequested: boolean): GatePlan => {
+/** The gate checks the working tree, so a push of any commit other than HEAD is refused, not waved through. `passed`: `pnpm ship` already checked HEAD. */
+export const gatePlan = (pushed: Pushed, skipRequested: boolean, passed: boolean): GatePlan => {
   if (skipRequested) return 'skip';
   switch (pushed) {
     case 'head':
-      return 'run';
+      return passed ? 'passed' : 'run';
     case 'nothing':
       return 'skip';
     case 'other':

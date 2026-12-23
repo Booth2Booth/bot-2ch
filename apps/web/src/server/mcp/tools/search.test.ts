@@ -28,7 +28,7 @@ const callAs = async (deps: AppDeps, env: Env, name: string, args: object, page:
   const search = vi.fn<SearchService['search']>(() => okAsync(page));
   const list = vi.fn<BoardService['list']>(() => okAsync({ items: [], nextCursor: null }));
   const threads = vi.fn<ThreadService['list']>(() => okAsync({ items: [], nextCursor: null }));
-  const res = await createApp(() => fakeServices({ search: { search }, board: { list }, thread: { list: threads } }), deps).request(
+  const res = await createApp(() => fakeServices({ search: { search }, board: { list }, thread: { list: threads }, threadDigest: { statusOf: () => okAsync(new Map()) } }), deps).request(
     '/mcp',
     {
       method: 'POST',

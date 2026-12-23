@@ -154,7 +154,7 @@ const searchFields = <L extends z.ZodType<number>, C extends z.ZodType<number>, 
   context: context
     .optional()
     .describe(
-      `Also return, with each hit, the posts up to this many numbers before and after it in its thread (at most ${MAX_SEARCH_CONTEXT} on each side), as excerpts. Deleted ones are left out, not replaced, and later corrections of them are not marked. This can add ${MAX_SEARCH_CONTEXT * 2} excerpts per hit, so pass a small \`limit\` too. Leave it out for the hits alone`,
+      `Also return, with each hit, the posts up to this many numbers before and after it in its thread (at most ${MAX_SEARCH_CONTEXT} on each side), as excerpts. Deleted ones are left out, not replaced, and later corrections of them are not marked, nor are questions and answers. This can add ${MAX_SEARCH_CONTEXT * 2} excerpts per hit, so pass a small \`limit\` too. Leave it out for the hits alone`,
     ),
 });
 /** `to_time` is not included, so equal ends hold nothing. A time that is not RFC 3339 (NaN) has its own issue. */

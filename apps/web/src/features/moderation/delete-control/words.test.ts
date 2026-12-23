@@ -35,7 +35,7 @@ describe('what the delete dialog says', () => {
   it('a post: its number, and what stays', () => {
     expect(postWords(3)).toMatchObject({
       title: 'レス 3 を削除',
-      description: '本文と添付ファイルが読めなくなり、レス番号だけが残ります。元に戻せません。',
+      description: '本文と添付ファイルが読めなくなり、レス番号だけが残ります。スレの要約に書かれた内容は残ります。元に戻せません。',
       failures: { forbidden: 'レスを削除できるのは管理者だけです。', unavailable: 'レスを削除できませんでした。少し待ってから、もう一度押してください。' },
     });
   });

@@ -23,7 +23,10 @@ export const roomName = (room: RoomRef): string => {
   }
 };
 
-/** `posted` carries no board slug, so the writer also sends `threadBumped` for the board room. */
+/**
+ * A page answers `deleted` by reading the post again, whatever it says now, so postRelinked shares it.
+ * `posted` carries no board slug, so the writer also sends `threadBumped` for the board room.
+ */
 export const roomDeliveries = (signal: RealtimeSignal): readonly RoomDelivery[] => {
   switch (signal.kind) {
     case 'posted':
@@ -36,6 +39,7 @@ export const roomDeliveries = (signal: RealtimeSignal): readonly RoomDelivery[] 
     case 'boardDeleted':
       return [{ room: { kind: 'board', board: signal.board }, call: { kind: 'boardDeleted' } }];
     case 'postDeleted':
+    case 'postRelinked':
       return [{ room: { kind: 'thread', threadID: signal.threadID }, call: { kind: 'deleted', no: signal.no } }];
     default: {
       const _exhaustive: never = signal;

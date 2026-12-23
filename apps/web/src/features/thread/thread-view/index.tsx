@@ -37,6 +37,7 @@ import { ReplyAnchor } from '../reply-anchor';
 import { ShareButton } from '../share-button';
 import { PublishBadge, PublishFailure, type ShareControl, useShareControl } from '../share-control';
 import { ThreadProvider } from '../thread-context';
+import { ThreadDigest } from '../thread-digest';
 import { ThreadMenu } from '../thread-menu';
 import { type Place, createPlace } from './place';
 import * as styles from './styles.css';
@@ -332,7 +333,7 @@ const useThreadDrivers = ({ start, posts, end, gaps, source }: FollowInput) => {
   const { jumpUnread, jumpLatest, readGap, approachGap, jumpToPost, jumpToTop } = usePresses(drivers, latest, posts, seenNoOf(follow));
   useHashJump(jumpToPost);
   const awaitingLatest = follow.kind === 'reading' && follow.jump.kind === 'awaitingLatest';
-  return { endRef, list, unread: unreadCount(follow, end), awaitingLatest, paging: pagingState, jumpUnread, jumpLatest, readGap, approachGap, jumpToPost, jumpToTop };
+  return { endRef, list, unread: unreadCount(follow, end), awaitingLatest, paging: pagingState, jumpUnread, jumpLatest, readGap, approachGap, jumpToPost, jumpToTop, keepPlace: place.remember };
 };
 
 const ThreadNotice = ({ thread }: { readonly thread: Thread }) => {
@@ -530,7 +531,7 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
   const { data } = useSuspenseQuery(threadPostsQueryOptions(client, threadID));
   // The thread's end when the page opened: the stream pulls everything after it, and the badge counts from it.
   const [start] = useState(() => endOf(data, latestThread(data)?.postCount ?? 0));
-  const { live } = useViewPolicy();
+  const { live, digest } = useViewPolicy();
   const end = endOf(data, start);
   const posts = useMemo(() => flattenPosts(data), [data]);
   const items = useMemo(() => threadItems(posts, end), [posts, end]);
@@ -550,6 +551,7 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
             {thread === undefined ? null : <BackButton board={thread.board} />}
             <FloatingActions awaitingLatest={view.awaitingLatest} onLatest={view.jumpLatest} onTop={view.jumpToTop} />
             <ThreadHeader threadID={threadID} thread={thread} paging={view.paging} />
+            {digest ? <ThreadDigest threadID={threadID} end={end} onGrow={view.keepPlace} /> : null}
             <ol ref={view.list} className={styles.posts}>
               {items.map((item) =>
                 item.kind === 'post' ? (

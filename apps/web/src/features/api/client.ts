@@ -217,8 +217,8 @@ export const readPosts = async (client: ApiClient, threadID: ThreadID, window: P
   }
 };
 
-export const getPost = async (client: ApiClient, threadID: ThreadID, no: PostNo): Promise<Post> => {
-  const response = await client.api.threads[':id'].posts[':no'].$get({ param: { id: threadID, no: String(no) } });
+export const getPost = async (client: ApiClient, threadID: ThreadID, no: PostNo, signal?: AbortSignal): Promise<Post> => {
+  const response = await client.api.threads[':id'].posts[':no'].$get({ param: { id: threadID, no: String(no) } }, { init: { signal: signal ?? null } });
   switch (response.status) {
     case 200:
       return response.json();

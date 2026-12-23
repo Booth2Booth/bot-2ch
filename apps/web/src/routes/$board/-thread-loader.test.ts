@@ -15,11 +15,14 @@ const POSTS = `/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000`;
 const SHARE = `/api/threads/${THREAD_ID}/share`;
 
 const VIEWER = '/api/viewer';
+const DIGEST = `/api/threads/${THREAD_ID}/digest`;
+const digest = { threadID: THREAD_ID, version: 1, coversTo: 1, behind: 1, deletedNos: [], deletedOmitted: 0, author: { name: 'bot', trip: 'AbCdEfGhIj' }, createdAt: 1 };
 
-const load = async (share: () => Response, viewer: () => Response = () => json({ admin: true })) => {
+const load = async (share: () => Response, viewer: () => Response = () => json({ admin: true }), digestAnswer: () => Response = () => json({ digest })) => {
   const answers = new Map([
     [SHARE, share],
     [VIEWER, viewer],
+    [DIGEST, digestAnswer],
   ]);
   const fetch = vi.fn<ApiFetch>(async (input) => (answers.get(urlText(input)) ?? (() => json(page)))());
   const queryClient = new QueryClient();
@@ -29,21 +32,49 @@ const load = async (share: () => Response, viewer: () => Response = () => json({
 };
 
 describe('/$board/$threadId loader (SSR)', () => {
-  it('reads the first page from >>1, the public link and the viewer, and warms the caches the view reads', async () => {
+  it('reads the first page from >>1, the public link, the viewer and what the digest covers, and warms the caches the view reads', async () => {
     const { data, queryClient, urls } = await load(() => json({ share: { url: 'https://share.example/s/t' } }));
 
     expect(data).toEqual({ title: thread.title });
-    expect(urls).toEqual([POSTS, SHARE, VIEWER]);
+    expect(urls).toEqual([DIGEST, POSTS, SHARE, VIEWER].toSorted());
     expect(queryClient.getQueryData(threadPostsKey(THREAD_ID))).toEqual({ pages: [page], pageParams: [{ kind: 'head' }] });
     expect(queryClient.getQueryData(['thread', THREAD_ID, 'share'])).toEqual({ url: 'https://share.example/s/t' });
     // スレを削除 stands beside the public link's buttons: drawn late, it would push them.
     expect(queryClient.getQueryData(['viewer'])).toEqual({ admin: true });
+    expect(queryClient.getQueryData(['thread', THREAD_ID, 'digest'])).toEqual(digest);
   });
 
-  it('still loads the thread when neither the public link nor the viewer can be read', async () => {
+  it('starts every read before the first answer', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const held = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const fetch = vi.fn<ApiFetch>(async (input) => (urlText(input) === POSTS ? held : json({ error: 'INTERNAL' }, 500)));
+    const loader = Route.options.loader as unknown as (match: { context: unknown; params: unknown }) => Promise<unknown>;
+    const loaded = loader({ context: { queryClient: new QueryClient(), api: createApiClient(fetch) }, params: { board: 'news', threadId: THREAD_ID } });
+
+    await vi.waitFor(() => expect(fetch.mock.calls.map(([input]) => urlText(input)).toSorted()).toEqual([DIGEST, POSTS, SHARE, VIEWER].toSorted()));
+
+    answer(json(page));
+    await loaded;
+  });
+
+  it('still loads the thread when the digest is refused for too many reads, and draws no row', async () => {
+    const { data, queryClient } = await load(
+      () => json({ share: null }),
+      undefined,
+      () => json({ error: 'RATE_LIMITED' }, 429),
+    );
+
+    expect(data).toEqual({ title: thread.title });
+    expect(queryClient.getQueryData(['thread', THREAD_ID, 'digest'])).toBeUndefined();
+  });
+
+  it('still loads the thread when none of the public link, the viewer and the digest can be read', async () => {
     const { data } = await load(
       () => json({ error: 'SHARE_UNAVAILABLE' }, 503),
       () => json({ error: 'INTERNAL' }, 500),
+      () => json({ error: 'STORAGE_UNAVAILABLE' }, 503),
     );
 
     expect(data).toEqual({ title: thread.title });

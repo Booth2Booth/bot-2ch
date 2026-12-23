@@ -9,6 +9,7 @@ import type { ChangeRow, FoundRows, NeighbourRow, SearchPageQuery, SearchReposit
 import { toMentionRow } from './mentions';
 import type { MentionDBRow } from './mentions';
 import { neighboursSQL } from './neighbours-sql';
+import { questionLinksIn, questionLinksStatement } from './questions';
 import { candidatesSQL, candidateStartSQL, fullTextSource, recentStartSQL, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
 import type { Source } from './search-sql';
 import type { Fragment } from './sql';
@@ -36,12 +37,14 @@ const toHit = (row: HitRow): Omit<SearchRow, 'correctedBy'> => ({
 });
 
 /** Read after the page is cut: inside the query, relevance would look them up for its whole window. */
-const withCorrections = (d1: D1Database, hits: readonly Omit<SearchRow, 'correctedBy'>[]): ResultAsync<readonly SearchRow[], StorageUnavailableError> =>
+const withLinks = (d1: D1Database, hits: readonly Omit<SearchRow, 'correctedBy'>[]): ResultAsync<readonly SearchRow[], StorageUnavailableError> =>
   hits.length === 0
     ? okAsync([])
-    : fromStorage(correctionsStatement(d1, hits).all())
-        .map(correctedByIn)
-        .map((correctedBy) => hits.map((hit) => ({ ...hit, correctedBy: correctedBy(hit) })));
+    : fromStorage(d1.batch([correctionsStatement(d1, hits), questionLinksStatement(d1, hits)])).map(([corrections, questions]) => {
+        const correctedBy = correctedByIn(corrections);
+        const questionLinks = questionLinksIn(questions);
+        return hits.map((hit) => ({ ...hit, correctedBy: correctedBy(hit), ...questionLinks(hit) }));
+      });
 
 type NeighbourDBRow = Pick<MentionDBRow, 'no' | 'author_name' | 'author_trip' | 'excerpt' | 'created_at'> & { readonly hit: number };
 
@@ -60,7 +63,7 @@ export const createSearchRepository = (db: DB): SearchRepository => {
   const run = (source: Source, page: SearchPageQuery): ResultAsync<FoundRows, StorageUnavailableError> => {
     const statements = [searchSQL(source, page), ...(source.textCheck === undefined ? [] : [uncheckedSQL(source, page)])].map(statementOf);
     return fromStorage(d1.batch<unknown>(statements)).andThen(([hits, unchecked]) =>
-      withCorrections(d1, ((hits?.results ?? []) as readonly HitRow[]).map(toHit)).map((rows) => ({ rows, unchecked: uncheckedOf((unchecked?.results ?? []) as readonly UncheckedRow[]) })),
+      withLinks(d1, ((hits?.results ?? []) as readonly HitRow[]).map(toHit)).map((rows) => ({ rows, unchecked: uncheckedOf((unchecked?.results ?? []) as readonly UncheckedRow[]) })),
     );
   };
   const startOf = ({ sql, binds }: Fragment) => fromStorage(prepare(d1, sql, binds).first<{ readonly created_at: number }>()).map((row) => row?.created_at ?? null);
@@ -71,7 +74,7 @@ export const createSearchRepository = (db: DB): SearchRepository => {
     substringStart: (match, filter, posts) => startOf(candidateStartSQL(substringSource(match, filter), posts)),
     fullText: (match, filter, page) => run(fullTextSource(match, filter), page),
     substring: (match, filter, page) => run(substringSource(match, filter), page),
-    candidates: (posts, filter) => fromStorage(statementOf(candidatesSQL(posts, filter)).all<HitRow>()).andThen(({ results }) => withCorrections(d1, results.map(toHit))),
+    candidates: (posts, filter) => fromStorage(statementOf(candidatesSQL(posts, filter)).all<HitRow>()).andThen(({ results }) => withLinks(d1, results.map(toHit))),
     neighbours: (hits, reach) => fromStorage(statementOf(neighboursSQL(hits, reach)).all<NeighbourDBRow>()).map(({ results }) => results.map(toNeighbour)),
   };
 };

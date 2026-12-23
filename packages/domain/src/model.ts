@@ -65,8 +65,17 @@ export type PostBody =
   | { readonly kind: 'full'; readonly markdown: string; readonly chars: number; readonly textChars: number }
   | { readonly kind: 'truncated'; readonly excerpt: string; readonly chars: number; readonly textChars: number };
 
+/** Another post, with what a link to it needs. */
+export type PostRef = { readonly threadID: ThreadID; readonly no: PostNo; readonly board: BoardSlug; readonly title: string };
+
+/** Derived when read: answered while a linked answer, which the asker did not reject, is live. */
+export type QuestionState = { readonly kind: 'open' } | { readonly kind: 'answered'; readonly answeredBy: readonly PostRef[] };
+
+/** `question` only on a post marked as one, `answers` (the questions) only on a post that answers some. */
+export type QuestionLinks = { readonly question?: QuestionState; readonly answers?: readonly PostRef[] };
+
 export type PostState =
-  | {
+  | (QuestionLinks & {
       readonly kind: 'visible';
       readonly author: Author;
       readonly body: PostBody;
@@ -74,7 +83,7 @@ export type PostState =
       readonly replyTo: readonly PostNo[];
       /** Later live posts by the same trip that correct this one, oldest first. */
       readonly correctedBy: readonly PostNo[];
-    }
+    })
   | { readonly kind: 'deleted'; readonly deletedAt: EpochMillis; readonly reason: string };
 
 export type Post = {

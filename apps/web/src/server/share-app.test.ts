@@ -1,5 +1,5 @@
 import { AttachmentGoneError, PostNotFoundError, ShareNotFoundError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
-import type { EpochMillis, PostNo } from '@bot-2ch/domain/model';
+import type { EpochMillis, Post, PostNo } from '@bot-2ch/domain/model';
 import { errAsync, okAsync } from 'neverthrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { requestApp } from './app.fixture';
@@ -82,6 +82,8 @@ describe('createShareApp: only the share routes exist', () => {
     '/api/boards',
     `/api/threads/${THREAD_ID}/posts`,
     `/api/threads/${THREAD_ID}`,
+    `/api/threads/${THREAD_ID}/digest`,
+    `/s/${TOKEN}/api/digest`,
     '/api/viewer',
     '/api/shares',
     '/shared',
@@ -251,6 +253,44 @@ describe('why a post was deleted', () => {
     const { request } = setup({ overrides, renderPage });
 
     expect(await (await request(`/s/${TOKEN}`)).json()).toEqual({ ...head, posts: [visiblePost, gone] });
+  });
+});
+
+describe('questions and answers of other threads', () => {
+  const inside = { threadID: THREAD_ID, no: 3 as PostNo, board: thread.board, title: thread.title };
+  const outside = { threadID: '01JFZ8Y3X5K7M9N0P1Q2R3S4OT' as typeof THREAD_ID, no: 4 as PostNo, board: 'private' as typeof thread.board, title: 'himitsu' };
+  const visibleState = visiblePost.state as Extract<Post['state'], { kind: 'visible' }>;
+  const links = { question: { kind: 'answered' as const, answeredBy: [outside, inside] }, answers: [outside] };
+  const linked: Post = { ...visiblePost, state: { ...visibleState, ...links } };
+  const chunk = { threadID: THREAD_ID, no: visiblePost.no, offset: 0, text: 'x', totalChars: 1, nextOffset: null, correctedBy: [] };
+  const overrides: ServiceOverrides = {
+    thread: { read: () => okAsync({ ...head, posts: [linked] }) },
+    post: { get: () => okAsync(linked), readChunk: () => okAsync({ ...chunk, ...links }) },
+  };
+
+  it('stay inside Access: only links within the shared thread are published', async () => {
+    const { request } = setup({ overrides });
+    const question = { kind: 'answered', answeredBy: [inside] };
+    const shared = { ...visiblePost, state: { ...visibleState, question } };
+
+    expect(await (await request(`/s/${TOKEN}/api/posts`)).json()).toEqual({ ...head, posts: [shared] });
+    expect(await (await request(`/s/${TOKEN}/api/posts/1`)).json()).toEqual(shared);
+    expect(await (await request(`/s/${TOKEN}/api/posts/1/chunk`)).json()).toEqual({ ...chunk, question });
+    expect(await (await requestApp(`/api/threads/${THREAD_ID}/posts/1`, overrides)).json()).toEqual(linked);
+  });
+
+  it.each([
+    ['open', { kind: 'open' as const }],
+    ['answered elsewhere', { kind: 'answered' as const, answeredBy: [outside] }],
+  ])('do not show in a question that is %s: it reads like a post without a mark', async (_name, question) => {
+    const asked: Post = { ...visiblePost, state: { ...visibleState, question } };
+    const { request } = setup({
+      overrides: { thread: { read: () => okAsync({ ...head, posts: [asked] }) }, post: { get: () => okAsync(asked), readChunk: () => okAsync({ ...chunk, question }) } },
+    });
+
+    expect(await (await request(`/s/${TOKEN}/api/posts`)).json()).toEqual({ ...head, posts: [visiblePost] });
+    expect(await (await request(`/s/${TOKEN}/api/posts/1`)).json()).toEqual(visiblePost);
+    expect(await (await request(`/s/${TOKEN}/api/posts/1/chunk`)).json()).toEqual(chunk);
   });
 });
 

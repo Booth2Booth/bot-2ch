@@ -29,7 +29,7 @@ export const useThreadStream = (threadID: ThreadID, endNo: number): void => {
   const initialLastNo = useInitialLastNo(threadID, endNo);
   const queryKey = useMemo(() => threadPostsKey(threadID), [threadID]);
   const fetchPage = useCallback(async (id: ThreadID, afterNo: number) => readPosts(client, id, { kind: 'after', after: afterNo as PostNo }, MAX_RENDER_CHARS), [client]);
-  const fetchPost = useCallback(async (id: ThreadID, no: PostNo) => getPost(client, id, no), [client]);
+  const fetchPost = useCallback(async (id: ThreadID, no: PostNo, signal: AbortSignal) => getPost(client, id, no, signal), [client]);
   useThreadRoom({ threadID, initialLastNo, queryKey, fetchPage, fetchPost, postKey: postQueryKey });
 };
 

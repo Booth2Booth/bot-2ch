@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ThreadID } from '@bot-2ch/domain/model';
+import type { Post, QuestionLinks, ThreadID } from '@bot-2ch/domain/model';
 import { RECONNECT_BASE_MS } from '@bot-2ch/domain/thread-stream';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
@@ -11,6 +11,7 @@ import { ApiError } from '../features/api/client';
 import type { ThreadPostsData } from '../features/thread/cache';
 import { flattenPosts } from '../features/thread/cache';
 import type { ThreadPosts } from '../server/services/types';
+import { REREAD_BURST, REREAD_EVERY_MS } from './reread-pace';
 import { FakeSocket, socketFactory } from './fake-socket.fixture';
 import { useThreadStream } from './use-thread-stream';
 import type { ThreadStreamOptions } from './use-thread-stream';
@@ -243,6 +244,121 @@ describe('useThreadStream', () => {
     const data = client.getQueryData<ThreadPostsData>(key);
     expect(data === undefined ? [] : flattenPosts(data).map((p) => p.state.kind)).toEqual(['visible', 'deleted']);
     expect(client.getQueryData(previewKey)).toEqual({ ...deletedPost, no: no(2) });
+  });
+
+  describe('question links of the loaded posts', () => {
+    const ref = (n: number) => ({ threadID: THREAD_ID, no: no(n), board: thread.board, title: thread.title });
+    const linked = (n: number, links: QuestionLinks): Post => ({ ...visiblePost, no: no(n), state: { ...visiblePost.state, ...links } as Post['state'] });
+    const page = (...items: readonly Post[]): ThreadPosts => ({ thread, posts: items, nextAfterNo: null, nextBeforeNo: null });
+    const open = linked(1, { question: { kind: 'open' } });
+    const answered = linked(1, { question: { kind: 'answered', answeredBy: [ref(2)] } });
+    const answer = linked(2, { answers: [ref(1)] });
+    const watch = (client: QueryClient, fetchPost: ThreadStreamOptions['fetchPost'], fetchPage: ThreadStreamOptions['fetchPage'] = async () => page()) =>
+      renderHook(() => useThreadStream({ ...deleting, fetchPost, threadID: THREAD_ID, initialLastNo: 1, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
+    const shown = (client: QueryClient) => client.getQueryData<ThreadPostsData>(key)?.pages[0]?.posts;
+
+    it('are read again when the answer arrives', async () => {
+      const client = new QueryClient();
+      client.setQueryData(key, loaded(page(open)));
+      const fetchPost = vi.fn<ThreadStreamOptions['fetchPost']>(async () => answered);
+
+      watch(client, fetchPost, async (_id, afterNo) => (afterNo === 1 ? page(answer) : page()));
+      act(() => sockets()[0]?.fire('open'));
+      await flush();
+
+      expect(shown(client)).toEqual([answered, answer]);
+      expect(fetchPost).toHaveBeenCalledExactlyOnceWith(THREAD_ID, 1, expect.any(AbortSignal));
+    });
+
+    it('are read again when the answer is deleted', async () => {
+      const client = new QueryClient();
+      client.setQueryData(key, loaded(page(answered, answer)));
+      const gone: Post = { ...deletedPost, no: no(2) };
+      const fetchPost = vi.fn<ThreadStreamOptions['fetchPost']>(async (_id, n) => (n === 2 ? gone : open));
+
+      watch(client, fetchPost);
+      act(() => sockets()[0]?.fire('message', '{"type":"deleted","no":2}'));
+      await flush();
+      await flush();
+
+      expect(shown(client)).toEqual([open, gone]);
+      expect(fetchPost.mock.calls.map(([, n]) => n)).toEqual([2, 1]);
+    });
+
+    it('are read a few at a time when many change at once', async () => {
+      const client = new QueryClient();
+      const questions = Array.from({ length: REREAD_BURST + 3 }, (_, index) => linked(index + 1, { question: { kind: 'open' } }));
+      client.setQueryData(key, loaded(page(...questions)));
+      const fetchPost = vi.fn<ThreadStreamOptions['fetchPost']>(async (_id, n) => linked(n, { question: { kind: 'answered', answeredBy: [ref(50)] } }));
+      const many = linked(50, { answers: questions.map((question) => ref(question.no)) });
+
+      watch(client, fetchPost, async (_id, afterNo) => (afterNo === 1 ? page(many) : page()));
+      act(() => sockets()[0]?.fire('open'));
+      await flush();
+      expect(fetchPost).toHaveBeenCalledTimes(REREAD_BURST);
+
+      await act(async () => vi.advanceTimersByTimeAsync(3 * REREAD_EVERY_MS));
+      expect(fetchPost).toHaveBeenCalledTimes(questions.length);
+      expect(shown(client)?.filter(({ state }) => state.kind === 'visible' && state.question?.kind === 'open')).toEqual([]);
+    });
+
+    it('are not read any more once the page is left', async () => {
+      // Without the cache's own timers: only the stream's are counted below.
+      const client = new QueryClient({ defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } } });
+      const questions = Array.from({ length: 40 }, (_, index) => linked(index + 1, { question: { kind: 'open' } }));
+      client.setQueryData(key, loaded(page(...questions)));
+      const fetchPost = vi.fn<ThreadStreamOptions['fetchPost']>(async (_id, n) => linked(n, { question: { kind: 'answered', answeredBy: [ref(50)] } }));
+      const many = linked(50, { answers: questions.map((question) => ref(question.no)) });
+
+      const { unmount } = watch(client, fetchPost, async (_id, afterNo) => (afterNo === 1 ? page(many) : page()));
+      act(() => sockets()[0]?.fire('open'));
+      await flush();
+      unmount();
+      await flush();
+
+      expect(vi.getTimerCount()).toBe(0);
+      await act(async () => vi.advanceTimersByTimeAsync(60 * REREAD_EVERY_MS));
+      expect(fetchPost).toHaveBeenCalledTimes(REREAD_BURST);
+    });
+
+    it('are not read when the page is left in the very moment of their turn', async () => {
+      const client = new QueryClient();
+      const questions = Array.from({ length: REREAD_BURST + 1 }, (_, index) => linked(index + 1, { question: { kind: 'open' } }));
+      client.setQueryData(key, loaded(page(...questions)));
+      const fetchPost = vi.fn<ThreadStreamOptions['fetchPost']>(async (_id, n) => linked(n, { question: { kind: 'answered', answeredBy: [ref(50)] } }));
+      const many = linked(50, { answers: questions.map((question) => ref(question.no)) });
+      const { unmount } = watch(client, fetchPost, async (_id, afterNo) => (afterNo === 1 ? page(many) : page()));
+      act(() => sockets()[0]?.fire('open'));
+      await flush();
+
+      vi.advanceTimersByTime(REREAD_EVERY_MS);
+      unmount();
+      await flush();
+
+      expect(fetchPost).toHaveBeenCalledTimes(REREAD_BURST);
+    });
+
+    it('do not hold up the stream when their read fails, and are tried again', async () => {
+      const client = new QueryClient();
+      client.setQueryData(key, loaded(page(open)));
+      const fetchPost = vi.fn<ThreadStreamOptions['fetchPost']>().mockRejectedValueOnce(new ApiError(503, 'STORAGE_UNAVAILABLE')).mockResolvedValue(answered);
+      const pages = new Map([
+        [1, page(answer)],
+        [2, page(post(3))],
+      ]);
+
+      watch(client, fetchPost, async (_id, afterNo) => pages.get(afterNo) ?? page());
+      act(() => sockets()[0]?.fire('open'));
+      await flush();
+      expect(shown(client)).toEqual([open, answer]);
+
+      act(() => sockets()[0]?.fire('message', '{"type":"posted","lastNo":3}'));
+      await flush();
+      expect(loadedNos(client, key)).toEqual([1, 2, 3]);
+
+      await act(async () => vi.advanceTimersByTimeAsync(RECONNECT_BASE_MS));
+      expect(shown(client)).toEqual([answered, answer, post(3)]);
+    });
   });
 
   it('updates the preview even when the thread pages are not cached', async () => {
