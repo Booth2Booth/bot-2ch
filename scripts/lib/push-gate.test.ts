@@ -163,13 +163,17 @@ describe('failureHint: what to try when a step fails', () => {
 });
 
 describe('gatePlan: whether the gate runs for this push', () => {
-  it.each<{ pushed: Pushed; skipRequested: boolean; expected: GatePlan }>([
+  it.each<{ pushed: Pushed; skipRequested: boolean; passed?: boolean; expected: GatePlan }>([
     { pushed: 'head', skipRequested: false, expected: 'run' },
     { pushed: 'nothing', skipRequested: false, expected: 'skip' },
     { pushed: 'other', skipRequested: false, expected: 'refuse' },
     { pushed: 'head', skipRequested: true, expected: 'skip' },
     { pushed: 'other', skipRequested: true, expected: 'skip' },
-  ])('$pushed (skip requested: $skipRequested) -> $expected', ({ pushed, skipRequested, expected }) => {
-    expect(gatePlan(pushed, skipRequested)).toEqual(expected);
+    { pushed: 'head', skipRequested: false, passed: true, expected: 'passed' },
+    { pushed: 'other', skipRequested: false, passed: true, expected: 'refuse' },
+    { pushed: 'nothing', skipRequested: false, passed: true, expected: 'skip' },
+    { pushed: 'head', skipRequested: true, passed: true, expected: 'skip' },
+  ])('$pushed (skip requested: $skipRequested, passed: $passed) -> $expected', ({ pushed, skipRequested, passed = false, expected }) => {
+    expect(gatePlan(pushed, skipRequested, passed)).toEqual(expected);
   });
 });

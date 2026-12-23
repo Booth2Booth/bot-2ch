@@ -23,6 +23,7 @@ Root `package.json`:
 | `pnpm test`           | Run all vitest projects once (root `vitest.config.ts` → `projects`)         |
 | `pnpm test:watch`     | vitest in watch mode                                                        |
 | `pnpm test:coverage`  | vitest with v8 coverage                                                     |
+| `pnpm ship [branch]`  | Run both gates, then push HEAD to `origin/<branch>` (default: this branch) |
 | `pnpm mutate`         | Mutation testing (`@mizchi/mutator --since origin/main`)                    |
 | `pnpm spec:typecheck` | `quint typecheck` on every `specs/*.qnt`                                    |
 
@@ -30,7 +31,7 @@ Root `package.json`:
 - `pnpm spec:typecheck`: run it when you change `specs/*.qnt`.
 - dev / build / deploy for `apps/web` (wrangler + vite) are added to this table once `apps/web` defines them. Until then, don't guess script names.
 
-Git hooks (husky): pre-commit runs gitleaks, `pnpm typecheck` and `pnpm lint-staged`. pre-push runs the push gate (`pnpm gate`, `scripts/push-gate.ts`): only the steps the change since `origin/main` can break (lint, typecheck and related tests always; Workers, smoke, browser, quint and `pnpm test:mod` (plugin-mod) runs when their paths change; quint runs only the changed specs and the ones that import them), then the mutation gate. GitHub Actions run only for pull requests from forks and by hand, so the push gate is the check for everything pushed from here. The exception is the Security workflow (gitleaks and the deployment-value check), which also runs on every push to main.
+Git hooks (husky): pre-commit runs gitleaks, `pnpm typecheck` and `pnpm lint-staged`. pre-push runs the push gate (`pnpm gate`, `scripts/push-gate.ts`): only the steps the change since `origin/main` can break (lint, typecheck and related tests always; Workers, smoke, browser, quint and `pnpm test:mod` (plugin-mod) runs when their paths change; quint runs only the changed specs and the ones that import them), then the mutation gate. Push with `pnpm ship`: it runs the same gates before git connects, one ship at a time per clone, and the hook skips what ship checked. GitHub Actions run only for pull requests from forks and by hand, so the push gate is the check for everything pushed from here. The exception is the Security workflow (gitleaks and the deployment-value check), which also runs on every push to main.
 
 ## After Implementation
 
@@ -42,7 +43,7 @@ pnpm lint && pnpm typecheck && pnpm exec vitest run --changed origin/main
 
 - `pnpm lint`: Ensures code style and catches potential issues (type-aware oxlint)
 - `pnpm typecheck`: Uses `tsgo` (`@typescript/native-preview`) for fast type checking
-- `vitest run --changed origin/main`: The tests that import what the change touched, committed or not. It follows imports only, so also run by name a test that reads a changed file itself (`plugins/skills.test.ts`, `tests/workspace.test.ts`, `apps/web/src/pwa/sw.test.ts`)
+- `vitest run --changed origin/main`: The tests that import what the change touched, committed or not. It follows imports only, so also run by name a test that reads a changed file itself (`plugins/skills.test.ts`, `tests/workspace.test.ts`, `apps/web/src/pwa/sw.test.ts`, `scripts/ship.e2e.test.ts` for `scripts/ship.ts`, the two gate scripts and `.husky/pre-push`)
 - `pnpm test` (every vitest project): once before a deploy, on the commit that goes live (`deploying-bot-2ch`)
 
 Do NOT use `npx tsc` or `pnpm tsc` directly. Always use `pnpm typecheck`.

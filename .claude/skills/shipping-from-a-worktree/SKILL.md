@@ -1,6 +1,6 @@
 ---
 name: shipping-from-a-worktree
-description: Use when taking a bot-2ch change from a fresh git worktree to main — creating the worktree, pushing through the push gate, cleaning up — or when a push fails with "mise ERROR error parsing config file", "spawnSync quint ENOENT", "sign_and_send_pubkey: signing failed … communication with agent failed", a type-aware lint error about `any` in packages/ui, "the push sends a commit other than HEAD", or when `git push origin --delete` is stopped by the pre-push hook.
+description: Use when taking a bot-2ch change from a fresh git worktree to main — creating the worktree, pushing through the push gate, cleaning up — or when a push fails with "mise ERROR error parsing config file", "spawnSync quint ENOENT", "sign_and_send_pubkey: signing failed … communication with agent failed", a type-aware lint error about `any` in packages/ui, "the push sends a commit other than HEAD", "Connection to github.com closed by remote host", or when `git push origin --delete` is stopped by the pre-push hook.
 ---
 
 # Shipping from a worktree
@@ -25,10 +25,13 @@ mise trust
 ## 2. Push through the gate
 
 ```sh
-mise exec -- git push origin HEAD:main      # fast-forward only; never --force on main
+mise exec -- pnpm ship         # this branch, for a pull request
+mise exec -- pnpm ship main    # straight to main; fast-forward only, never --force
 ```
 
-The hook runs `scripts/push-gate.ts` and then the mutation gate (`scripts/pre-push-mutate.ts`):
+`pnpm ship` (`scripts/ship.ts`) waits for a ship from another worktree of this clone, fetches, runs the gates, and only then connects and pushes. It stops before the gates when there are uncommitted changes, when `origin/main` is not merged in, or when the remote branch has commits you lack. Leave the worktree alone while it runs: it pushes nothing when HEAD, the branch or a file changed meanwhile, or when the command was killed. A plain `git push` still works and runs the same gates in the hook, but it keeps the connection to GitHub open meanwhile, and GitHub closes an idle one after about six minutes.
+
+The gates are `scripts/push-gate.ts` and then the mutation gate (`scripts/pre-push-mutate.ts`):
 
 - The push gate picks steps from the paths changed since `origin/main` (`scripts/lib/push-gate.ts`): typecheck, lint, related tests (`vitest --changed`) and the deployment-value check every time; Workers tests, the smoke test, browser tests, the quint runs and the tool reference check only when their paths change. quint runs the changed specs and the ones that import them, not all of `specs/`.
 - It refuses a push of any commit other than HEAD (it checks the working tree). Check the commit out and push from there.
@@ -40,8 +43,10 @@ The hook runs `scripts/push-gate.ts` and then the mutation gate (`scripts/pre-pu
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `mise ERROR error parsing config file: …/.worktrees/<name>/mise.toml` | The new worktree's `mise.toml` is not trusted | `mise trust` in the worktree, then push again |
-| `spawnSync quint ENOENT` in the spec step | quint is installed by mise and is not on the hook's PATH | Push with `mise exec -- git push …` (the gate also runs the spec step through `mise exec` when mise is on PATH) |
+| `spawnSync quint ENOENT` in the spec step | quint is installed by mise and is not on the hook's PATH | Push with `mise exec -- pnpm ship` (the gate also runs the spec step through `mise exec` when mise is on PATH) |
 | `sign_and_send_pubkey: signing failed … communication with agent failed`, and the push or `git ls-remote` hangs or ends without `->` | The SSH agent (1Password) is locked or slow | Check the SSH login to GitHub (`ssh -T` as the `git` user to `github.com`). If it fails, ask the user to unlock the agent, then push again. Confirm with `git fetch origin && git log -1 origin/main` that the commit really reached `main` |
+| `Connection to github.com closed by remote host`, then the push fails although every check passed | A plain `git push` held the connection open through the checks | Push with `pnpm ship` |
+| `ship: waiting for the ship from another worktree` | Another worktree of this clone is shipping | Leave it; it goes on by itself |
 | Type-aware lint fails on `any` in `packages/ui/src/*.test.ts` | `packages/ui/dist` did not exist yet in the fresh worktree | Run `pnpm typecheck` once (the gate now runs typecheck before lint) |
 | `push gate: the push sends a commit other than HEAD` | Pushing a ref you have not checked out | `git switch` / `git checkout` it in a worktree and push from there |
 | A browser test times out once, then passes | The machine is busy | Run it once more; if it fails twice, note it and file an issue instead of looping |

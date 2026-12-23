@@ -32,6 +32,7 @@ pnpm mutate   # = mutator --since origin/main。差分の mutant だけを測る
   pnpm exec mutator accept <key> --reason "<なぜ等価か>"
   ```
 
+- `pnpm ship` が同じ差分で済ませていれば回さない（`GATE_PASSED`。`scripts/lib/ship.ts`）。dirty かどうかは ship が検査の前と後に確かめる
 - `MUTATOR_SKIP=1 git push` で飛ばせる（dirty でも飛ばす）
 
 ## never-default の mutant を accept する前に
