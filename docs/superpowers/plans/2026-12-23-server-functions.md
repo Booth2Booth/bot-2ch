@@ -83,7 +83,7 @@ Proves the wiring in a built Worker, both over HTTP and in process during SSR, b
 
 ```ts
 // server/page/context.ts
-export type BoardContext = { readonly kind: 'board'; readonly services: Services; readonly principal: Principal | null; readonly spendSearch: () => Promise<boolean>; readonly apiFetch: ApiFetch };
+export type BoardContext = { readonly kind: 'board'; readonly services: Services; readonly principal: Principal | null; readonly spendSearch: () => Promise<boolean>; readonly waitUntil: (promise: Promise<unknown>) => void; readonly apiFetch: ApiFetch };
 export type ShareContext = { readonly kind: 'share'; readonly apiFetch: ApiFetch };
 export type StartContext = BoardContext | ShareContext;
 export class NotBoardContextError extends Error {}
@@ -100,7 +100,7 @@ export const readBoard: (context: BoardContext, input: { readonly slug: string }
 export type RenderPage = (request: Request, context: StartContext) => Response | Promise<Response>;
 ```
 
-`BoardContext.apiFetch` exists only until Task 4. `spendSearch` is `allowSearch(c.env, c.var.principal ?? undefined)`.
+`BoardContext.apiFetch` exists only until Task 4. `spendSearch` is `allowSearch(c.env, c.var.principal ?? undefined)`; `waitUntil` is the request's `executionCtx.waitUntil`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -173,10 +173,16 @@ tanstackStart({ serverFns: { generateFunctionId: ({ functionName }) => functionN
 | `readShares` / `sharesFn` | GET | none | `share.list` | `SharedThreads` |
 | `readPushKey` / `pushKeyFn` | GET | none | `webPush.publicKey` | `string` |
 | `deleteBoard` / `deleteBoardFn` | POST | `{ slug, reason }` | `moderation.deleteBoard` | `null` |
+| `deleteThread` / `deleteThreadFn` | POST | `{ threadID, reason }` | `moderation.deleteThread` | `null` |
+| `deletePost` / `deletePostFn` | POST | `{ threadID, no, reason }` | `moderation.deletePost`, then `realtime.notify` | `null` |
 | `publishShare` / `publishShareFn` | POST | `{ threadID }` | `share.publish` | `ShareLink` |
 | `revokeShare` / `revokeShareFn` | POST | `{ threadID }` | `share.revoke` | `null` |
 | `subscribePush` / `subscribePushFn` | POST | `pushSubscriptionSchema` (domain) | `webPush.subscribe` | `null` |
 | `unsubscribePush` / `unsubscribePushFn` | POST | `{ endpoint }` (1..1024 characters) | `webPush.unsubscribe` | `null` |
+
+`deleteThread` and `deletePost` come from the thread view branch (`feat/share-copy-delete-ui`). After a successful `deletePost` the handler sends `{ kind: 'postDeleted', threadID, no }` inside `waitUntil`, as that branch's route does: without it, open pages keep showing the post.
+
+The read handlers return what the service gives, field for field. The notifications and memory branch (`feat/mcp-notify-memory`) adds `correctedBy` to posts, chunks and search hits, and the "Corrected by" line reads it.
 
 `threadsFn` takes no title `query`: the UI sends none, and one would have to spend a search. Schemas are strict, so a `query` is refused.
 
@@ -200,6 +206,9 @@ it('spends no search for a hot list without a query', ...); // spendSearch not c
 it('spends no search for the posts of a trip', ...);
 it.each(WRITES)('refuses $name without a principal', ...);  // status 401, the service is not called
 it.each(WRITES)('passes the verified principal to $name', ...); // revokeShare: its service takes no principal, so only the 401 applies
+it.each(['readPosts', 'readPost', 'readChunk', 'readSearch'])('%s keeps correctedBy', ...);
+it('signals a deleted post, and answers ok when the signal fails', ...); // realtime.notify inside waitUntil
+it('signals nothing when the delete is refused', ...);
 it.each(BAD_INPUTS)('answers $name as VALIDATION_FAILED', ...); // unknown window kind, post 0, empty reason, a `query` for readThreads: status 400, no service call
 it('answers the published threads without a share host as SHARE_UNAVAILABLE', ...); // the page switches to its explanation on this code
 it('is no admin without a principal', ...);                 // readViewer: { admin: false }, isAdmin not called
@@ -241,6 +250,8 @@ export interface ApiClient extends ThreadReads {
   getShares(): Promise<SharedThreads>;
   fetchPushKey(): Promise<string>;
   deleteBoard(slug: BoardSlug, reason: string): Promise<void>;
+  deleteThread(threadID: ThreadID, reason: string): Promise<void>;
+  deletePost(threadID: ThreadID, no: PostNo, reason: string): Promise<void>;
   publishThreadShare(threadID: ThreadID): Promise<ShareLink>;
   revokeThreadShare(threadID: ThreadID): Promise<void>;
   registerPush(subscription: PushSubscriptionJSON): Promise<void>;
@@ -284,7 +295,7 @@ it('answers every read with a JSON 404 on the board host', ...);          // api
 - [ ] **Step 3: Implement `serverClient`** and use it in `router.tsx`. Remove `apiFetch` from `BoardContext` and `dispatchAPI` from `createApp`; the share app keeps its own. `/s/<token>` is in the shared route tree, so the board host can render it too: its fetch is the constant JSON 404 above, which shows "This link is not shared" as today.
 - [ ] **Step 4: Move the smoke off `/api/*`:** share publish and revoke through `publishShareFn` / `revokeShareFn`, the VAPID check through `pushKeyFn` (`PUSH_UNAVAILABLE` or a key), the wrong-cursor check through `hotFn` (`VALIDATION_FAILED`), epoch milliseconds through `postsFn`. Add: `/` answers 200 with its board rows, a thread page contains its first post, and `/s/<unknown token>` on the board host is the not-shared page.
 - [ ] **Step 5: Run `pnpm smoke` and the browser tests.** Expected: PASS.
-- [ ] **Step 6: Check by hand in the built app:** navigate `/` → board → thread, load older posts, open a `>>N`, search, post through MCP and see it arrive, delete a board as an admin, publish and revoke a link, open that link on the share host. The Network panel shows `/_serverFn/<name>` and no `/api/`.
+- [ ] **Step 6: Check by hand in the built app:** navigate `/` → board → thread, load older posts, open a `>>N`, search, post through MCP and see it arrive, delete a board, a thread and a post as an admin (another open tab shows the post as deleted), publish and revoke a link, open that link on the share host. The Network panel shows `/_serverFn/<name>` and no `/api/`.
 - [ ] **Step 7: Check one rate-limited block:** with `spendSearch` forced to `false` in a local build, `/hot?query=…` answers 200 and shows the block's own error.
 - [ ] **Step 8: Commit** `feat(web): read and write the board through server functions`. PR, review, merge, deploy (`deploying-bot-2ch`).
 
@@ -292,7 +303,7 @@ it('answers every read with a JSON 404 on the board host', ...);          // api
 
 **Agent:** `api-developer`, then `rules-fmt`. **Rules:** `mutator`, `packages-domain`.
 
-**Precondition:** release 1 has been live for at least 7 days, and the Worker's logs for the last 24 hours show no `/api/` request on the main host. Rolling back past release 1 needs release 2 rolled back first.
+**Precondition:** release 1 has been live for at least 7 days, and the Worker's logs for the last 24 hours show no `/api/` request on the main host. `/api/updates` counts too: nothing in this repository calls it, but a bot outside it might, and that one has to move to MCP `get_updates` first. Rolling back past release 1 needs release 2 rolled back first.
 
 **Files:**
 - Delete: `server/routes/{boards,threads,search,social,push,viewer,shares}.ts` and their tests, `server/middleware/csrf.ts` and its test, `server/csrf-header.ts`, the `hc` client left in `features/api/client.ts`, `features/api/server-fetch.ts`'s board half
