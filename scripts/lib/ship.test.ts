@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { alreadyPassed, callers, isBusy, lockCommand, passReceipt, readProcesses, shipRefusal, shipTarget, tryLockCommand, type LockTool, type ShipFacts, type ShipTarget } from './ship';
+import {
+  alreadyPassed,
+  callers,
+  isBusy,
+  isStillCalledBy,
+  lockCommand,
+  passReceipt,
+  readProcesses,
+  shipRefusal,
+  shipTarget,
+  tryLockCommand,
+  type LockTool,
+  type ShipFacts,
+  type ShipTarget,
+} from './ship';
 
 const HEAD = 'a'.repeat(40);
 const BASE = 'b'.repeat(40);
@@ -108,6 +122,20 @@ describe('callers: the processes that must still be there when ship pushes', () 
 
   it('is empty for a process that is not there', () => {
     expect(callers(table, 99)).toEqual([]);
+  });
+
+  it.each<{ name: string; chain: readonly number[]; expected: boolean }>([
+    { name: 'the callers from before the wait still end the line', chain: [51, 50, 40, 30, 20], expected: true },
+    { name: 'the lock tool or anything above it was killed', chain: [50, 40], expected: false },
+    { name: 'the last caller is another one', chain: [50, 40, 30, 21], expected: false },
+    { name: 'ps does not show this process', chain: [], expected: false },
+  ])('isStillCalledBy: $expected when $name', ({ chain, expected }) => {
+    expect(isStillCalledBy(chain, [30, 20])).toBe(expected);
+  });
+
+  it('isStillCalledBy: false when nothing was recorded, which proves nothing', () => {
+    expect(isStillCalledBy([50, 40], [])).toBe(false);
+    expect(isStillCalledBy([], [])).toBe(false);
   });
 
   it('reads the output of ps', () => {

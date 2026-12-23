@@ -25,7 +25,7 @@ pnpm ship [送り先の branch]
 | 送り先 | 省くと今の branch。`pnpm ship main` で main へ送る |
 | 検査の前に止める条件 | 送り先が決まらない（detached HEAD）/ commit していない変更がある / `origin/main` を取り込んでいない / 送り先の branch に手元に無い commit がある |
 | 検査済みの印 | 環境変数 `GATE_PASSED`。ファイルに残さない。2 つの gate の script が、HEAD と分岐点（`git merge-base`）の両方が一致するときだけ省く。この 2 つで検査した差分が決まるので、検査中に main だけが進んでも印は有効。それ以外は全部検査する |
-| 検査の後に止める条件 | HEAD・branch・working tree のどれかが変わった / 呼び出し元（pnpm・tsx・lockf）のどれかが止められた。強制終了は知らせを受け取れないので、push の直前にプロセスの列を開始時と比べる |
+| 検査の後に止める条件 | HEAD・branch・working tree のどれかが変わった / 呼び出し元（pnpm・tsx・lockf）のどれかが止められた。強制終了は知らせを受け取れないので、順番を待つ前に記録したプロセスの列を、順番が来たときと各 gate の後に比べる |
 | 引数 | branch 名を 1 つだけ。`origin main`・`origin/main`・`-` 始まりは使い方を出して止める（そのままだとその名前の branch ができる） |
 | upstream | 送り先が今の branch と同じ名前のときだけ付ける |
 | skip との関係 | `GATE_SKIP` / `MUTATOR_SKIP` は hook の中でも同じように効くので、特別に扱わない |

@@ -58,3 +58,6 @@ export const callers = (processes: readonly ProcessEntry[], pid: number): readon
   const entry = processes.find((candidate) => candidate.pid === pid);
   return entry === undefined || !/ship/.test(entry.command) ? [] : [pid, ...callers(processes, entry.ppid)];
 };
+
+/** Whether the callers recorded before the wait for the lock are all still above this process. An empty record proves nothing. */
+export const isStillCalledBy = (chain: readonly number[], recorded: readonly number[]): boolean => recorded.length > 0 && chain.slice(-recorded.length).join() === recorded.join();

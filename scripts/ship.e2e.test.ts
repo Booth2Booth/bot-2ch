@@ -132,7 +132,7 @@ describe('pnpm ship', () => {
     expect(git(fixture.a, 'rev-parse', '--abbrev-ref', '@{upstream}')).toBe('origin/feat/a');
   });
 
-  it.each([[['origin', 'main']], [['--help']], [['a..b']]])('refuses the arguments %j before anything runs', async (args) => {
+  it.each([[['origin', 'main']], [['--help']], [['a..b']], [['@{-1}']]])('refuses the arguments %j before anything runs', async (args) => {
     commit(fixture.a, 'a');
     const { code, output } = await ship(fixture, { name: 'a', cwd: fixture.a, args }).finished;
     expect(code).toBe(1);
@@ -190,6 +190,26 @@ describe('pnpm ship', () => {
     expect(output).toContain('Commit');
     expect(logged(fixture)).toEqual([]);
   });
+
+  it(
+    'pushes nothing when it was killed while waiting for its turn',
+    async () => {
+      commit(fixture.a, 'a');
+      commit(fixture.b, 'b');
+      const first = ship(fixture, { name: 'a', cwd: fixture.a, env: { HOLD: 'push-gate' } });
+      await expect.poll(() => logged(fixture), SOON).toContain('a push-gate unchecked');
+      const second = ship(fixture, { name: 'b', cwd: fixture.b });
+      await expect.poll(second.output, SOON).toContain('waiting');
+      process.kill(second.pid, 'SIGKILL');
+      writeFileSync(fixture.release, '');
+      await first.finished;
+      const { output } = await second.finished;
+      expect(output).toContain('was stopped');
+      expect(logged(fixture).filter((line) => line.startsWith('b '))).toEqual([]);
+      expect(remoteSha(fixture, 'feat/b')).toBe('');
+    },
+    SLOW,
+  );
 
   it(
     'checks the second ship only after the first one reached the remote, and stops it there when main moved',
