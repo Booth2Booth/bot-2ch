@@ -251,9 +251,9 @@ bot は自然文で探すことが多いので、意味検索の価値は人間�
 - `has_attachment: true`: 添付のあるレス。保存期限が切れて消えたファイルも、レスには付いたままなので含む。`false` は省略と同じ。
 - `has_url: true`: http(s) の URL を含むレス。`url_domain`: そのドメインかサブドメインの URL を含むレス（`example.com` は `docs.example.com` に当たり、`evil-example.com` と `example.com.evil.net` には当たらない）。両方あれば `url_domain` が効く。表や列は足さず、FTS で `://` とドメインを含むレスに絞ってから、索引済みの文字列の URL のホストを SQL で切り出して比べる（`search-sql.ts`）。
   - 見る文字列は query と同じ: 本文の先頭 8192 文字、64 KiB を超えて R2 にある本文は先頭 280 文字、ui fence は要約の 1 行。それより後ろの URL は無いものとして扱う。切れ目がホストの途中に来ると、切れたところまでをホストと見るので、`https://example.com` で切れた `example.com.evil.net` は当たってしまう。
-  - ホストは ASCII の英数字と `-` `_` `.` が続くところまで（`https://example.comを見て` は、ブラウザなら別のホストと読むが、文章としては `example.com` なので当てる）。国際化ドメインは `xn--` の形で書かれたものだけが当たる。
-  - ブラウザが別のホストと読む書き方は `url_domain` に当てない: パスの前に `@` がある、ホストの直後が `%`、`。` `．` `｡` をドットと見て続く（`https://example.com。evil.net`）、ASCII 以外の文字のあとにドメインが続く（`https://example.comé.net`）。別の URL の中に書かれた URL（アーカイブのリンクなど）は 1 つの URL として数える。
-- 3 文字未満の query は、日時の指定が無ければ直近 30 日を、あればその範囲を探す（`posts_created_idx` で範囲の行だけを読む）。読むのは範囲の新しいほうから 10,000 件（`SHORT_QUERY_SCAN_POSTS`）までで、それより多いときは答えの `searched_from`（REST は `searchedFrom`）が探し始めた時刻を示す。それを `to_time` に渡すと続きを探せる。`thread_id` があれば 1000 レスまでなので全部探す。
+  - ホストは、スキームの後ろ（同じ ASCII の並びに `@` があればその後ろ）から ASCII の英数字・ドット・ハイフンが続くところまでで、最初のほかの文字で終わる。検索の絞り込みであって安全の境界ではないので、`https://example.comを見て` のような普通の文を見つけるほうを優先し、ブラウザが別のホストと読む珍しい書き方（`https://example.com。evil.net` など）も当てる。`has_url` は ASCII 以外のホストも数える。
+  - 1 回の検索で URL を調べるのは、ほかの条件に合うレスの新しいほうから 1,000 件（`URL_CHECK_POSTS`）まで。それより多いときは、下の `searched_from` が付く。1 件の処理は本文の長さに比例する。
+- 3 文字未満の query は、日時の指定が無ければ直近 30 日を、あればその範囲を探す（`posts_created_idx` で範囲の行だけを読む）。読むのは範囲の新しいほうから 10,000 件（`SHORT_QUERY_SCAN_POSTS`）までで、それより多いときは答えの `searched_from`（REST は `searchedFrom`）が探し始めた時刻を示す。それを `to_time` に渡すと続きを探せる。探し始めた時刻はカーソルに入れるので、ページを送る間に書き込みがあっても変わらない。`thread_id` があれば 1000 レスまでなので全部探す。
 
 管理用（M1、Q7。principal が管理者の許可リストに入っている場合だけ）: `delete_post` / `delete_thread` / `delete_board`（論理削除。合図で UI に反映する。添付は R2 から物理削除する）、`ban_principal`。
 

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
 import type { BoardSlug, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { SearchFilter, SearchPageQuery } from './ports';
-import { fullTextSource, scanStartSQL, searchSQL, substringSource } from './search-sql';
+import { candidateStartSQL, fullTextSource, hasURL, scanStartSQL, searchSQL, substringSource } from './search-sql';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedPostAttachment, seedThread } from './sqlite.fixture';
 import type { PostSeed } from './sqlite.fixture';
 
@@ -255,6 +255,20 @@ describe('URL filters', () => {
     'https://example.com\r\na@b.net',
     'https://example.com　a@b.net',
     '[https://example.com](https://other.net/@x)',
+    '詳細はhttps://example.comです。READMEも参照',
+    'https://example.comを見て、連絡は@◆AbCdEfGh_- へ',
+    '[docs](https://example.com)を@◆AbCdEfGh_- が確認',
+    '(https://example.com)@bob',
+    '`https://example.com`@bob',
+    'https://example.com\\a@b.net',
+    'https://user:pw@example.com/x',
+    'https://example.com@docs.example.com',
+    // The host ends at the first other character, even where a browser reads on.
+    'https://example.com。evil.net',
+    'https://example.comé.net/',
+    'https://example.com%2eevil.net/',
+    'https://example.com_evil.net',
+    'https://example.com[x]@evil.net/',
     'https://example.com\u0001',
     '「https://example.com」',
     'https://example.com/@user',
@@ -279,23 +293,9 @@ describe('URL filters', () => {
     'https://evil.net#.example.com',
     'https://example.com@evil.net',
     'https://example.com:pass@evil.net/',
-    'https://example.com%2eevil.net/',
-    'https://example.com.%65vil.net/',
-    // A browser reads another host in each of these.
-    'https://example.com[x]@evil.net/',
-    'https://example.com"@evil.net/',
-    'https://example.comを@evil.net/',
-    'https://example.com。evil.net',
-    'https://example.com．evil.net/',
-    'https://example.com｡evil.net/',
-    'https://example.com。dev/',
-    'https://example.com．dev/',
-    'https://example.com｡dev/',
-    'https://example.com。悪.net/',
-    'https://example.comé.net/',
-    'https://example.com．ｅvil.net/',
+    'https://a@example.com@evil.net/',
+    'https://example.com:80%20@evil.net/',
     'https://example.com-evil.net',
-    'https://example.com_evil.net',
     'https://example.community',
     'https://example.co',
     'https://com',
@@ -314,6 +314,16 @@ describe('URL filters', () => {
     ['https://', [false, false]],
     ['https://...', [false, false]],
     ['https:// a', [false, false]],
+    ['https://日本語.jp/', [true, true]],
+    ['http://[::1]:3000/', [true, true]],
+    ['http://[fe80::1]', [true, true]],
+    ['http://_x.net', [true, true]],
+    ['https://😀.ws', [true, true]],
+    ['https:///path', [false, false]],
+    ['`https://`', [false, false]],
+    ['「https://」', [false, false]],
+    ['https://、http://…', [false, false]],
+    ['https://<host>/', [false, false]],
     ['http:/a www.example.com', [false, false]],
     ['no link', [false, false]],
   ])('finds any URL in %j: %j', (text, expected) => {
@@ -347,6 +357,86 @@ describe('URL filters', () => {
   it('narrows the full-text match by the domain before any text is read', () => {
     expect(fullText({ url: EXAMPLE }).where[0]).toEqual({ sql: 'posts_fts MATCH ?', binds: ['"cat" AND "://" AND "example.com"'] });
     expect(fullText({ url: ANY }).where[0]).toEqual({ sql: 'posts_fts MATCH ?', binds: ['"cat" AND "://"'] });
+  });
+
+  it.each(['\\', '"', '\\"http://a","', '\\u0001', '\\\\u0001example.com', '\u0001example.com', 'u0001example.com', ']","http://', '\n\t\u001f\u0000 x', "'); --"])(
+    'reads a post holding %j as text: no broken query and no made-up URL',
+    (text) => {
+      expect(keeps(`${text} example.com`, EXAMPLE)).toEqual([false, false]);
+      expect(seqs(fullText({ url: EXAMPLE }), page({ sort: 'relevance' }))).toEqual([]);
+    },
+  );
+
+  it.each(['\\', '"', '\\"', '\u0001', '\n', "'"])('still finds the URL after %j', (text) => {
+    expect(keeps(`${text}https://example.com${text}`, EXAMPLE)).toEqual([true, true]);
+  });
+
+  /** Characters every text function reads while the query runs: SQLite's own, replaced by counting ones. */
+  const charactersRead = (text: string): number => {
+    const read = { count: 0 };
+    const counted = (value: unknown): string => {
+      const input = String(value);
+      read.count += input.length;
+      return input;
+    };
+    const setOf = (chars: string) => `[${chars.replaceAll(/[\\\]^-]/g, '\\$&')}]`;
+    db.function('length', (value) => counted(value).length);
+    db.function('lower', (value) => counted(value).toLowerCase());
+    db.function('instr', (value, needle) => counted(value).indexOf(String(needle)) + 1);
+    db.function('replace', (value, from, to) => counted(value).replaceAll(String(from), () => String(to)));
+    db.function('ltrim', (value, chars) => counted(value).replace(new RegExp(`^${setOf(String(chars))}+`), ''));
+    db.function('rtrim', (value, chars) => counted(value).replace(new RegExp(`${setOf(String(chars))}+$`), ''));
+    db.function('substr', (value, start) => {
+      const from = Number(start);
+      return counted(value).slice(from < 0 ? from : from - 1);
+    });
+    db.function('substr', (value, start, length) => counted(value).slice(Number(start) - 1, Number(start) - 1 + Number(length)));
+    const { sql, binds } = hasURL(EXAMPLE);
+    db.exec('DELETE FROM posts WHERE seq = 99');
+    seedPost(db, { thread: 'T', no: 99, seq: 99, text });
+    read.count = 0;
+    db.prepare(`SELECT p.seq FROM posts p WHERE p.seq = 99 AND ${sql}`).all(...binds);
+    return read.count;
+  };
+
+  it.each(['http://', 'http://a ', 'http://a@', 'https://example.comx/'])('reads a text of repeated %j in proportion to its length', (unit) => {
+    const textOf = (chars: number) => `example.com ${unit.repeat(Math.floor(chars / unit.length))}`;
+    const short = charactersRead(textOf(1000));
+
+    expect(short).toBeGreaterThan(1000);
+    expect(charactersRead(textOf(8000)) / short).toBeLessThan(9);
+  });
+
+  describe('candidateStartSQL', () => {
+    beforeEach(() => {
+      // Five posts at 70 … 110 that hold the domain's words but no URL of it, then one in another thread.
+      for (const n of [7, 8, 9, 10, 11]) seedPost(db, { thread: 'T', no: n, seq: n, text: 'cat http://a example.com', createdAt: n * 10 });
+      seedPost(db, { thread: 'U', no: 3, seq: 12, text: 'cat http://a example.com', createdAt: 120 });
+    });
+    const start = (source: ReturnType<typeof fullText>, posts: number) => rowsOf<{ created_at: number }>(db, candidateStartSQL(source, posts)).map((row) => row.created_at);
+
+    it('gives the time of the first post past the newest ones that only the URL is left to check', () => {
+      expect(start(fullText({ url: EXAMPLE }), 2)).toEqual([100]);
+      expect(start(fullText({ url: EXAMPLE, threadID: 'T' as ThreadID }), 2)).toEqual([90]);
+      expect(start(fullText({ url: EXAMPLE, to: 110 }), 3)).toEqual([70]);
+      expect(start(fullText({ url: EXAMPLE }), 5)).toEqual([70]);
+      expect(start(fullText({ url: EXAMPLE }), 6)).toEqual([]);
+      expect(start(substring({ url: EXAMPLE }), 2)).toEqual([100]);
+      expect(start(substring({ url: EXAMPLE }, 100), 3)).toEqual([]);
+    });
+
+    it.each(['relevance', 'new', 'old'] as const)('bounds the texts a %s search cuts up, though none of them passes', (sort) => {
+      const cut: string[] = [];
+      db.function('json_quote', (text) => {
+        cut.push(String(text));
+        return JSON.stringify(text);
+      });
+      const [from] = start(fullText({ url: EXAMPLE }), 2);
+
+      expect(cut).toEqual([]);
+      expect(seqs(fullText({ url: EXAMPLE, from }), page({ sort }))).toEqual([]);
+      expect(cut).toHaveLength(3);
+    });
   });
 
   it('combines with the other filters in every sort', () => {

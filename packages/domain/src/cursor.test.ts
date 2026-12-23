@@ -102,7 +102,27 @@ describe('search cursor', () => {
     expect(decodeSearchCursor(cursor, sort)).toEqual(ok(decoded));
   });
 
+  it.each<{ sort: SearchSort; expected: string; decoded: SearchAfter }>([
+    { sort: 'new', expected: 's1_n_2~10', decoded: { kind: 'seq', seq: 2, start: 36 } },
+    { sort: 'old', expected: 's1_o_2~10', decoded: { kind: 'seq', seq: 2, start: 36 } },
+    { sort: 'relevance', expected: 's1_r_1_2_3~10', decoded: { kind: 'score', score: 1, seq: 2, ceiling: 3, start: 36 } },
+  ])('keeps where a $sort search started', ({ sort, expected, decoded }) => {
+    const cursor = encodeSearchCursor(sort, { score: 1, seq: 2, ceiling: 3, start: 36 });
+    expect(cursor).toBe(expected);
+    expect(decodeSearchCursor(cursor, sort)).toEqual(ok(decoded));
+  });
+
+  it('keeps a start of 0, and adds none to a search without one', () => {
+    expect(decodeSearchCursor(encodeSearchCursor('new', { score: 1, seq: 2, ceiling: 3, start: 0 }), 'new')).toEqual(ok({ kind: 'seq', seq: 2, start: 0 }));
+    expect(decodeSearchCursor('s1_n_2', 'new')._unsafeUnwrap()).not.toHaveProperty('start');
+  });
+
   it.each<{ raw: string; sort: SearchSort }>([
+    { raw: 's1_n_1~', sort: 'new' },
+    { raw: 's1_n_1~A', sort: 'new' },
+    { raw: 's1_n_1~1~1', sort: 'new' },
+    { raw: 's1_n_~1', sort: 'new' },
+    { raw: 's1_r_1_2_3~-1', sort: 'relevance' },
     { raw: 's1_n_10', sort: 'old' },
     { raw: 's1_o_10', sort: 'new' },
     { raw: 's1_n_10', sort: 'relevance' },

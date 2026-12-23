@@ -249,12 +249,18 @@ export type SearchPageQuery = { readonly sort: SearchSort; readonly after?: Sear
  * (≥ 3 characters) and `pattern` the escaped LIKE pattern of a shorter query.
  */
 export interface SearchRepository {
-  fullText(match: { readonly phrase: string; readonly needle: string }, filter: SearchFilter, page: SearchPageQuery): Storage<readonly SearchRow[]>;
+  fullText(match: FullTextMatch, filter: SearchFilter, page: SearchPageQuery): Storage<readonly SearchRow[]>;
+  /** Substring match on excerpts of live posts, written at or after `since`. */
+  substring(match: SubstringMatch, filter: SearchFilter, page: SearchPageQuery): Storage<readonly SearchRow[]>;
   /** When the first post past the newest `posts` of the range was written, or null when the range holds no more than that. */
   scanStart(range: TimeRange, posts: number): Storage<EpochMillis | null>;
-  /** Substring match on excerpts of live posts, written at or after `since`. */
-  substring(match: { readonly pattern: string; readonly needle: string; readonly since: EpochMillis }, filter: SearchFilter, page: SearchPageQuery): Storage<readonly SearchRow[]>;
+  /** The same over the posts of a full-text search whose URLs are still to be checked. */
+  fullTextStart(match: FullTextMatch, filter: SearchFilter, posts: number): Storage<EpochMillis | null>;
+  substringStart(match: SubstringMatch, filter: SearchFilter, posts: number): Storage<EpochMillis | null>;
 }
+
+export type FullTextMatch = { readonly phrase: string; readonly needle: string };
+export type SubstringMatch = { readonly pattern: string; readonly needle: string; readonly since: EpochMillis };
 
 /** One post written after a cursor, with its thread. */
 export type ChangeRow = {

@@ -1,7 +1,6 @@
 import type { SearchAfter } from '@bot-2ch/domain/cursor';
-import type { EpochMillis } from '@bot-2ch/domain/model';
 import type { SearchSort } from '@bot-2ch/domain/read-params';
-import type { SearchFilter, SearchPageQuery, TimeRange, URLFilter } from './ports';
+import type { FullTextMatch, SearchFilter, SearchPageQuery, SubstringMatch, TimeRange, URLFilter } from './ports';
 import { allOf, beyond, fragment } from './sql';
 import type { Fragment } from './sql';
 
@@ -28,45 +27,46 @@ const withinRange = (column: string, { from, to }: TimeRange): readonly (Fragmen
 /** The text posts_fts indexed for a post (its triggers use the same expression); the contentless index keeps no copy. */
 const INDEXED_TEXT = 'COALESCE(p.search_text, substr(p.body_inline, 1, 8192), p.excerpt)';
 
-const replaceAll = (text: string, pairs: readonly (readonly [string, string])[]): string => pairs.reduce((inner, [from, to]) => `replace(${inner}, ${from}, ${to})`, text);
-
-/** The indexed text in lower case, with ` \x01` for each `http(s)://`, `.` for the dots a browser reads as one, and a space wherever a host must have ended. */
-const URL_TEXT = replaceAll(`lower(${INDEXED_TEXT})`, [
-  ['char(1)', "' '"],
-  ["'https://'", "'http://'"],
-  ["'http://'", "' ' || char(1)"],
-  ...['。', '．', '｡'].map((dot) => [`'${dot}'`, "'.'"] as const),
-  ...["'/'", "'?'", "'#'", 'char(9)', 'char(10)', 'char(13)', "'\u3000'"].map((end) => [end, "' '"] as const),
-]);
-
-const HOST_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789-_.';
-
 /**
- * Each URL of the indexed text: its host as far as it is plain ASCII, and the `tail` up to the path. Cut in SQL, not
- * matched with LIKE / GLOB: D1 takes patterns of at most 50 bytes, and a pattern cannot say where a host ends.
+ * The indexed text as a JSON array split at each `http(s)://`: item 0 comes before the first URL, every later one
+ * starts with a host. One pass over the text, where cutting the rest off per URL would read it once per URL. The text
+ * keeps no backslash and no U+0001 of its own, so the `\u0001` json_quote writes is always one of these marks.
  */
-const URLS = `WITH RECURSIVE
-  found(rest, follows_scheme) AS (
-    SELECT ${URL_TEXT}, 0
-    UNION ALL SELECT substr(rest, instr(rest, char(1)) + 1), 1 FROM found WHERE instr(rest, char(1)) > 0
-  ),
-  authorities(authority) AS (SELECT substr(rest, 1, instr(rest || ' ', ' ') - 1) FROM found WHERE follows_scheme),
-  urls(host, tail) AS (SELECT rtrim(substr(authority, 1, length(authority) - length(ltrim(authority, '${HOST_CHARS}'))), '.'), ltrim(authority, '${HOST_CHARS}') FROM authorities)`;
+const URL_ITEMS = (() => {
+  const plain = `replace(replace(lower(${INDEXED_TEXT}), char(1), ' '), '\\', ' ')`;
+  const marked = `replace(replace(${plain}, 'https://', 'http://'), 'http://', char(1))`;
+  return `json_each('[' || replace(json_quote(${marked}), '\\u0001', '","') || ']')`;
+})();
 
+const HOST_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789-.';
+/** What may stand before the @ of a host. Not the ( ) * ' , ; that prose and Markdown put after a URL. */
+const USERINFO_CHARS = `${HOST_CHARS}_~%:!$&+=`;
+
+/** The part of `text` before the first character outside `chars`. */
+const leading = (text: string, chars: string): string => `substr(${text}, 1, length(${text}) - length(ltrim(${text}, '${chars}')))`;
 /**
- * Tails after which a browser reads another host: https://example.com@evil.net, https://example.com%2eevil.net,
- * https://example.comé.net. Other text right after a host (`https://example.comを見て`) ends it.
+ * The host of each URL that holds the domain somewhere: up to the last @ of the ASCII authority is userinfo. Each
+ * LIMIT -1 keeps SQLite from merging the steps, which would run every trim of a step once per use of its result.
  */
-const HOST_ENDS = "tail NOT GLOB '*@*' AND tail NOT GLOB '%*' AND tail NOT GLOB '[^ -~]*.[a-z0-9]*'";
+const HOSTS = (() => {
+  const urls = `SELECT value AS url, ${leading('value', `${USERINFO_CHARS}@`)} AS authority FROM ${URL_ITEMS} WHERE key > 0 AND instr(value, ?) > 0 LIMIT -1`;
+  const hosts = `SELECT substr(url, length(rtrim(authority, '${USERINFO_CHARS}')) + 1) AS rest FROM (${urls}) LIMIT -1`;
+  return `SELECT rtrim(${leading('rest', HOST_CHARS)}, '.') AS host FROM (${hosts}) LIMIT -1`;
+})();
 
-/** The instr() spares a short query, which no index narrows, from cutting up texts that cannot match. */
-const hasURL = (url: URLFilter): Fragment => {
+/** The start of any host: a letter or digit of any script, _ or an IPv6 [, but no space, dot, bracket or punctuation. */
+const HOST_START = '[0-9a-z_[\u00c0-\u1fff\u3041-\ud7a3\u{10000}-\u{10ffff}]*';
+
+/** Each instr() is a cheap look before the costly one: most texts, and most URLs of a text, do not hold the domain at all. */
+export const hasURL = (url: URLFilter): Fragment => {
   switch (url.kind) {
     case 'any':
-      return fragment(`instr(${INDEXED_TEXT}, '://') > 0 AND EXISTS (${URLS} SELECT 1 FROM urls WHERE host <> '')`);
+      return fragment(`instr(${INDEXED_TEXT}, '://') > 0 AND EXISTS (SELECT 1 FROM ${URL_ITEMS} WHERE key > 0 AND value GLOB '${HOST_START}')`);
     case 'domain':
+      // Cut out with substr(): D1 takes LIKE and GLOB patterns of at most 50 bytes, and a domain may be longer.
       return fragment(
-        `instr(lower(${INDEXED_TEXT}), ?) > 0 AND EXISTS (${URLS} SELECT 1 FROM urls WHERE substr('.' || host, -length(?) - 1) = '.' || ? AND ${HOST_ENDS})`,
+        `instr(lower(${INDEXED_TEXT}), ?) > 0 AND EXISTS (SELECT 1 FROM (${HOSTS}) WHERE substr('.' || host, -length(?) - 1) = '.' || ?)`,
+        url.domain,
         url.domain,
         url.domain,
         url.domain,
@@ -86,8 +86,10 @@ const filterOf = (filter: SearchFilter, boardColumn: string): readonly (Fragment
   filter.authorName === undefined ? undefined : fragment('p.author_name = ?', filter.authorName),
   ...withinRange('p.created_at', filter),
   filter.hasAttachment === true ? fragment(HAS_ATTACHMENT) : undefined,
-  filter.url === undefined ? undefined : hasURL(filter.url),
 ];
+
+/** The filter that reads whole texts; `Source.where` holds the cheap ones, which decide who its candidates are. */
+const textCheckOf = ({ url }: SearchFilter): Fragment | undefined => (url === undefined ? undefined : hasURL(url));
 
 /** The keyset of each sort: seq for new / old (the FTS rowid), (score, seq) for relevance. */
 const keysetOf = (after: SearchAfter | undefined, sort: SearchSort, seqColumn: string): Fragment | undefined => {
@@ -107,14 +109,21 @@ const keysetOf = (after: SearchAfter | undefined, sort: SearchSort, seqColumn: s
 /** The relevance window stays where the first page put it: up to its newest seq. */
 const ceilingOf = (after: SearchAfter | undefined, seqColumn: string): Fragment | undefined => (after?.kind === 'score' ? fragment(`${seqColumn} <= ?`, after.ceiling) : undefined);
 
-export type Source = { readonly select: string; readonly text: string; readonly needle: string; readonly where: readonly (Fragment | undefined)[]; readonly seqColumn: string };
+export type Source = {
+  readonly select: string;
+  readonly text: string;
+  readonly needle: string;
+  readonly where: readonly (Fragment | undefined)[];
+  readonly textCheck: Fragment | undefined;
+  readonly seqColumn: string;
+};
 
 const COLUMNS = 'p.seq AS seq, p.thread_id AS thread_id, t.board_slug AS board_slug, p.no AS no, t.title AS title, p.excerpt AS excerpt';
 
 /** new / old: the keyset on the indexed seq column inside the scan; only the returned rows are scored. */
 const byDate = (source: Source, page: SearchPageQuery, direction: 'ASC' | 'DESC'): Fragment => {
   const score = scoreOf(source.text, source.needle);
-  const where = allOf([...source.where, keysetOf(page.after, page.sort, source.seqColumn)]);
+  const where = allOf([...source.where, source.textCheck, keysetOf(page.after, page.sort, source.seqColumn)]);
   return {
     sql: `SELECT ${COLUMNS}, ${score.sql} AS score, 0 AS ceiling ${source.select} WHERE ${where.sql} ORDER BY ${source.seqColumn} ${direction} LIMIT ?`,
     binds: [...score.binds, ...where.binds, page.limit],
@@ -126,7 +135,7 @@ const byDate = (source: Source, page: SearchPageQuery, direction: 'ASC' | 'DESC'
  * outside, since the score exists only once computed. The window's newest seq rides along for the next cursor.
  */
 const byRelevance = (source: Source, page: SearchPageQuery): Fragment => {
-  const where = allOf([...source.where, ceilingOf(page.after, source.seqColumn)]);
+  const where = allOf([...source.where, source.textCheck, ceilingOf(page.after, source.seqColumn)]);
   const score = scoreOf('body', source.needle);
   const keyset = keysetOf(page.after, page.sort, source.seqColumn);
   const newest = `SELECT ${COLUMNS}, ${source.text} AS body ${source.select} WHERE ${where.sql} ORDER BY ${source.seqColumn} DESC LIMIT ?`;
@@ -163,11 +172,12 @@ const phrasesOf = (phrase: string, url: URLFilter | undefined): string => {
   return [phrase, '"://"', ...(url.kind === 'domain' ? [`"${url.domain}"`] : [])].join(' AND ');
 };
 
-export const fullTextSource = (match: { readonly phrase: string; readonly needle: string }, filter: SearchFilter): Source => ({
+export const fullTextSource = (match: FullTextMatch, filter: SearchFilter): Source => ({
   select: `FROM posts_fts f JOIN posts p ON p.seq = f.rowid ${JOINS}`,
   text: INDEXED_TEXT,
   needle: match.needle,
   where: [fragment('posts_fts MATCH ?', phrasesOf(match.phrase, filter.url)), ...filterOf(filter, 't.board_slug'), fragment(LIVE)],
+  textCheck: textCheckOf(filter),
   seqColumn: fullTextSeqColumn(filter),
 });
 
@@ -177,7 +187,7 @@ export const fullTextSource = (match: { readonly phrase: string; readonly needle
  */
 const scannedPosts = (filter: SearchFilter): string => (filter.threadID === undefined && (filter.from !== undefined || filter.to !== undefined) ? 'posts p INDEXED BY posts_created_idx' : 'posts p');
 
-export const substringSource = (match: { readonly pattern: string; readonly needle: string; readonly since: EpochMillis }, filter: SearchFilter): Source => ({
+export const substringSource = (match: SubstringMatch, filter: SearchFilter): Source => ({
   select: `FROM ${scannedPosts(filter)} ${JOINS}`,
   text: 'p.excerpt',
   needle: match.needle,
@@ -187,8 +197,18 @@ export const substringSource = (match: { readonly pattern: string; readonly need
     ...filterOf({ ...filter, from: Math.max(match.since, filter.from ?? match.since) }, 't.board_slug'),
     fragment(LIVE),
   ],
+  textCheck: textCheckOf(filter),
   seqColumn: 'p.seq',
 });
+
+/**
+ * The time of the first candidate of a text check past the newest `posts`; no row when there are no more. Read before
+ * the search: a post that fails the check fills no page, so a LIMIT alone would let the search read every candidate.
+ */
+export const candidateStartSQL = (source: Source, posts: number): Fragment => {
+  const where = allOf(source.where);
+  return { sql: `SELECT p.created_at AS created_at ${source.select} WHERE ${where.sql} ORDER BY ${source.seqColumn} DESC LIMIT 1 OFFSET ?`, binds: [...where.binds, posts] };
+};
 
 /** The time of the first post past the newest `posts` of the range, from the time index alone; no row when the range holds no more. */
 export const scanStartSQL = (range: TimeRange, posts: number): Fragment => {

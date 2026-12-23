@@ -270,7 +270,7 @@ export type SearchHit = {
 export type SearchPage = {
   readonly hits: readonly SearchHit[];
   readonly nextCursor: SearchCursor | null;
-  /** Set when a short query's date range held more posts than it reads: nothing written before this time was searched. */
+  /** Set when there were more posts than a short query or a URL filter reads: nothing written before this time was searched. The same on every page. */
   readonly searchedFrom?: EpochMillis;
 };
 

@@ -1727,10 +1727,6 @@
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:105:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "p0nem4sb4v": {
-    "reason": "never-default: the TextMatch is built only by textMatchOf in the same module; unreachable",
-    "where": "apps/web/src/server/services/search/index.ts:58:14 { const _exhaustive: never = match; return _exhaustive; } -> {}"
-  },
   "p10uscd8bl": {
     "reason": "equivalent: the never-default of an exhaustive switch over a closed union (ProbeResult, PushEvent, the upsert outcome) is unreachable; the type checker proves every case is handled",
     "where": "apps/web/src/features/push/machine.ts:124:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"

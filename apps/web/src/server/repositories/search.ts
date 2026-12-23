@@ -8,8 +8,9 @@ import { fromStorage, prepare } from './d1';
 import type { ChangeRow, SearchPageQuery, SearchRepository, SearchRow, UpdatesFrom, UpdatesRepository } from './ports';
 import { toMentionRow } from './mentions';
 import type { MentionDBRow } from './mentions';
-import { fullTextSource, scanStartSQL, searchSQL, substringSource } from './search-sql';
+import { candidateStartSQL, fullTextSource, scanStartSQL, searchSQL, substringSource } from './search-sql';
 import type { Source } from './search-sql';
+import type { Fragment } from './sql';
 
 type HitRow = {
   readonly seq: number;
@@ -47,11 +48,11 @@ export const createSearchRepository = (db: DB): SearchRepository => {
     const { sql, binds } = searchSQL(source, page);
     return fromStorage(prepare(d1, sql, binds).all<HitRow>()).andThen(({ results }) => withCorrections(d1, results.map(toHit)));
   };
+  const startOf = ({ sql, binds }: Fragment) => fromStorage(prepare(d1, sql, binds).first<{ readonly created_at: number }>()).map((row) => row?.created_at ?? null);
   return {
-    scanStart: (range, posts) => {
-      const { sql, binds } = scanStartSQL(range, posts);
-      return fromStorage(prepare(d1, sql, binds).first<{ readonly created_at: number }>()).map((row) => row?.created_at ?? null);
-    },
+    scanStart: (range, posts) => startOf(scanStartSQL(range, posts)),
+    fullTextStart: (match, filter, posts) => startOf(candidateStartSQL(fullTextSource(match, filter), posts)),
+    substringStart: (match, filter, posts) => startOf(candidateStartSQL(substringSource(match, filter), posts)),
     fullText: (match, filter, page) => run(fullTextSource(match, filter), page),
     substring: (match, filter, page) => run(substringSource(match, filter), page),
   };
