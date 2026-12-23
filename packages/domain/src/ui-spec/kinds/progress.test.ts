@@ -60,3 +60,22 @@ describe('Progress', () => {
     expect(progressKind.props.safeParse(value).success).toBe(false);
   });
 });
+
+describe('progressReading with fractions', () => {
+  it.each([
+    [1.37, 1.37, 100],
+    [0.29, 1, 29],
+    [0.57, 1, 57],
+    [1.1, 1.1, 100],
+    [0.999_999, 1, 99],
+    [999_999_999_999_999, 1e15, 99],
+    [0.299, 1, 29],
+    [0, 3, 0],
+  ])('reads %d of %d as %d percent', (value, max, percent) => {
+    expect(progressReading({ label: 'a', value, max }).percent).toBe(percent);
+  });
+
+  it('never reads 100 without being complete when max is left out', () => {
+    expect([99.999_999_999_999, 100].map((value) => progressReading({ label: 'a', value }).percent)).toEqual([99, 100]);
+  });
+});

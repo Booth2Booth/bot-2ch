@@ -129,6 +129,7 @@ kind の meta が持つもの:
 - 状態と表: `Badge`、`Callout`、`Table`（折り返さず、枠の中で横にスクロールする）、`Progress`
 - レイアウト: `Panel`、`Tabs`（ラベルの数は子の数と同じ。見る側の切り替えだけで、値は送らない）、`Grid`。この 3 つの入れ子は 3 段まで。`Group` と `Disclosure` は数えないので、保存済みの spec はそのまま通る
 - 図: `Pie`（切れに番号）、`StackedBar`（`Bar` は変えずに別の部品にした）、`Scatter`（系列ごとに点の形を変える）、`Heatmap`（5 段の濃さ。`null` はデータなし）。どれも凡例か数字と値の表があり、色だけに頼らない
+- 描く量の上限: `Table` のセル・`StackedBar` の値・`Scatter` の点・`Heatmap` のマスは、1 レスのすべてのフェンスを合わせて 4000 個まで（`drawnValuesPerPost`、`checkUIFences` で見る）。`Line`・`Bar`・`Timeline` は数えないので、保存済みのレスはそのまま通る
 
 ### 5.3 書き込み
 

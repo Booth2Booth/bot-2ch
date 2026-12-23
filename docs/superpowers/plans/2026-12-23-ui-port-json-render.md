@@ -35,10 +35,11 @@
 
 ### 上限（`UI_LIMITS` に足す。今ある値は変えない）
 
-`columnsPerTable` 10 / `rowsPerTable` 100 / `slicesPerChart` 8 / `columnsPerHeatmap` 31 / `rowsPerHeatmap` 24 / `tabsPerElement` 8 / `layoutDepth` 3
+`columnsPerTable` 10 / `rowsPerTable` 100 / `slicesPerChart` 8 / `columnsPerHeatmap` 31 / `rowsPerHeatmap` 24 / `tabsPerElement` 8 / `layoutDepth` 3 / `drawnValuesPerPost` 4000
 
 - `layoutDepth` は Panel・Tabs・Grid が入れ子になる深さ。Group と Disclosure は数えない。数えると、すでに書かれた深い spec が表示できなくなる。
 - 深さは木だと確かめたあとに数える（循環で止まらなくなるのを防ぐ）。
+- `drawnValuesPerPost` は Table のセル・StackedBar の値・Scatter の点・Heatmap のマスを、投稿のすべての fence で合計した数。Line・Bar・Timeline は数えない（保存済みの投稿を無効にしないため）。1 投稿の SSR の HTML は、上限が無いと Heatmap で約 50MB、Scatter で約 157MB になった。4000 なら、測った中で最大の Heatmap（24 行 2 列を 76 個）でも約 5.2MB、密な形は 2〜3.3MB で、Bar の最大（約 3.2MB）に近い。
 
 ## タスク（それぞれ Red → Green → Refactor）
 
@@ -60,3 +61,10 @@ web は `@bot-2ch/ui` を `dist` から読む。ui を変えたら、web の typ
 - 検索と絞り込みの送信は、青く塗った文字ボタンから枠だけの icon button にする。青い塗りは「選択中」にだけ使う。
 - Hot / Latest の並べ替えは icon だけにする（炎と時計。名前は aria-label と tooltip）。炎はヘッダーの Hot と同じ意味。選択中は塗りに加えて下線でも示す。Tooltip は元の design system から移し、`IconButton` も同じものを使う。
 - 編集していないもの（別の作業の担当）: スレ表示の Latest（角丸と実線の outline）、公開リンク、レスのメニュー、本文 Markdown の表。
+
+## レビューで直したこと
+
+- 0 に近い値は、新しい図では有効数字 2 桁で書く（`compactValue`）。Bar は保存済みの投稿の見た目を変えないため `compactNumber` のまま。
+- Scatter の目盛りは、短くすると同じ文字になるとき（数分間の Unix ms など）、最小値からの差で書く。何からの差かは軸の名前に書く。
+- Badge の長い label は折り返す。省略はしない。
+- Progress は小数の誤差で 1% 減らさない。100% は完了のときだけ。

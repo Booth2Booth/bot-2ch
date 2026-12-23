@@ -29,6 +29,7 @@ export const scatterKind = defineUIKind({
   description: 'Scatter plot of points with two numeric axes. Use to show how two numbers relate; each series gets its own marker shape. Use Line for values over time.',
   markdownOf: () => '',
   acceptsChildren: false,
+  drawnValues: ({ series }) => series.reduce((sum, { points }) => sum + points.length, 0),
   summarize: ({ title, x, y, series }) => `Scatter「${title}」${series.length} 系列 / ${series.flatMap(({ points }) => points).length} 点, ${x.label} × ${y.label}`,
   example: {
     root: 'chart',

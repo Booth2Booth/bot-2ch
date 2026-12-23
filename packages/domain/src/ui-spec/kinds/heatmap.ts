@@ -30,6 +30,7 @@ export const heatmapKind = defineUIKind({
     'Grid of cells shaded by value, for example posts per weekday and hour. Every row has one value per column; use null for no data. Values are written in the cells when there are few enough columns.',
   markdownOf: () => '',
   acceptsChildren: false,
+  drawnValues: ({ columns, rows }) => columns.length * rows.length,
   summarize: ({ title, columns, rows }) => {
     const values = numbersOf(rows);
     return `Heatmap「${title}」${rows.length} 行 / ${columns.length} 列, ${Math.min(...values)}〜${Math.max(...values)}`;

@@ -22,6 +22,8 @@ export const UI_LIMITS = {
   // A month of days, or 24 hours.
   columnsPerHeatmap: 31,
   rowsPerHeatmap: 24,
+  // Table cells, StackedBar values, Scatter points and Heatmap cells, over every fence of the post.
+  drawnValuesPerPost: 4000,
 } as const;
 
 export type UIElement = {

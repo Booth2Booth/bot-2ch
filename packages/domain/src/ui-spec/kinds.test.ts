@@ -103,6 +103,7 @@ describe('UI_LIMITS', () => {
       slicesPerChart: 8,
       columnsPerHeatmap: 31,
       rowsPerHeatmap: 24,
+      drawnValuesPerPost: 4000,
     });
   });
 });

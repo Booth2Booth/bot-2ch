@@ -26,6 +26,7 @@ export const tableKind = defineUIKind({
     'Table of text and numbers. Every row has one cell per column. A column of numbers is aligned to the end unless align says otherwise. Cells are plain text on one line; a wide table scrolls sideways.',
   markdownOf: () => '',
   acceptsChildren: false,
+  drawnValues: ({ columns, rows }) => columns.length * rows.length,
   summarize: ({ title, columns, rows }) => `Table「${title}」${columns.length} 列 / ${rows.length} 行: ${columns.map(({ label }) => label).join(', ')}`,
   example: {
     root: 'table',

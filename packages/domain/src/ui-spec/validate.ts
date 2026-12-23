@@ -164,6 +164,15 @@ const prefixIssues = (index: number, issues: readonly ValidationIssue[]): readon
 /** A top-level ui fence and the spec it holds, as parseUISpec read it. */
 export type CheckedUIFence = { readonly block: UIFenceBlock; readonly spec: UISpec };
 
+const DRAWN_VALUES = new Map(Object.values(KINDS).map(({ type, drawnValues }) => [type, drawnValues]));
+const drawnValuesOf = ({ elements }: UISpec): number => Object.values(elements).reduce((sum, { type, props }) => sum + (DRAWN_VALUES.get(type)?.(props) ?? 0), 0);
+
+const checkDrawnValues = (fences: readonly CheckedUIFence[]): Result<readonly CheckedUIFence[], ValidationError> => {
+  const total = fences.reduce((sum, { spec }) => sum + drawnValuesOf(spec), 0);
+  if (total <= UI_LIMITS.drawnValuesPerPost) return ok(fences);
+  return err(new ValidationError([issue('body.ui', `Table, StackedBar, Scatter and Heatmap draw at most ${UI_LIMITS.drawnValuesPerPost} values per post together, but this post has ${total}`)]));
+};
+
 export const checkUIFences = (markdown: string): Result<readonly CheckedUIFence[], ValidationError> => {
   // One fence past the cap is enough to reject, so a body of many fences is not scanned to the end.
   const blocks = findUIFences(markdown, { limit: UI_LIMITS.fencesPerPost + 1 });
@@ -175,5 +184,7 @@ export const checkUIFences = (markdown: string): Result<readonly CheckedUIFence[
       .map((spec): CheckedUIFence => ({ block, spec }))
       .mapErr((issues) => prefixIssues(index, issues)),
   );
-  return Result.combineWithAllErrors(results).mapErr((failed) => new ValidationError(failed.flat()));
+  return Result.combineWithAllErrors(results)
+    .mapErr((failed) => new ValidationError(failed.flat()))
+    .andThen(checkDrawnValues);
 };

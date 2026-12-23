@@ -30,6 +30,7 @@ export const stackedBarKind = defineUIKind({
     'Horizontal bars split into the same series, stacked from the start. Use to show what each total is made of. Every bar has one value per series, 0 or more; use Bar for a single value or negative ones.',
   markdownOf: () => '',
   acceptsChildren: false,
+  drawnValues: ({ series, bars }) => series.length * bars.length,
   summarize: ({ title, series, bars }) => {
     const totals = bars.map(({ label, values }) => ({ label, total: totalOf(values) }));
     const top = totals.reduce((best, bar) => (bar.total > best.total ? bar : best));

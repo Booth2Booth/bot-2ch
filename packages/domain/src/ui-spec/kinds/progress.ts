@@ -16,9 +16,12 @@ const props = z
 
 export type ProgressProps = z.output<typeof props>;
 
-/** How far it is, as a whole percentage (rounded down, so 100 means complete) and as the text beside the bar. */
+/** Rounded down, so only a complete one reads 100. toPrecision drops the noise of binary fractions (0.29 * 100 is 28.999…). */
+const percentOf = (value: number, max: number): number => (value === max ? 100 : Math.min(99, Math.floor(Number(((value * 100) / max).toPrecision(12)))));
+
+/** How far it is, as a whole percentage and as the text beside the bar. */
 export const progressReading = ({ value, max, unit = '' }: ProgressProps): { readonly percent: number; readonly text: string } => {
-  const percent = Math.floor((value * 100) / (max ?? DEFAULT_MAX));
+  const percent = percentOf(value, max ?? DEFAULT_MAX);
   return { percent, text: max === undefined ? `${percent}%` : `${value}/${max}${unit} (${percent}%)` };
 };
 
