@@ -80,6 +80,22 @@ describe('the share host on local D1', () => {
     expect([revoked.status, await revoked.text()]).toEqual([404, await unknown.text()]);
   });
 
+  it('shows a deleted post as deleted without the reason, which stays behind Access', async () => {
+    const s = makeServices(shareEnv, ctx);
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const threadID = (await s.thread.create(ALICE, { board: SLUG, title: 'スレ', author: '名無し', body: '一つめ', attachmentIDs: [] }))._unsafeUnwrap().value.thread.id;
+    const { no } = (await s.post.create(ALICE, { threadID, author: '名無し', body: '二つめ', attachmentIDs: [] }))._unsafeUnwrap().value;
+    const url = (await s.share.publish(threadID, ALICE))._unsafeUnwrap().url;
+    const admin = makeServices({ ...shareEnv, ADMIN_PRINCIPALS: ALICE } as Env, ctx);
+    (await admin.moderation.deletePost(ALICE, { threadID, no, reason: 'ひみつの理由' }))._unsafeUnwrap();
+
+    const answers = await Promise.all([`${url}/api/posts`, `${url}/api/posts/${no}`, `${url}/api/posts/${no}/chunk`].map(async (path) => (await get(path)).text()));
+
+    expect(answers.map((body) => /ひみつ|reason/.test(body))).toEqual([false, false, false]);
+    expect(answers[1]).toContain('"kind":"deleted"');
+    expect((await s.post.get(threadID, no))._unsafeUnwrap().state).toMatchObject({ kind: 'deleted', reason: 'ひみつの理由' });
+  });
+
   it('draws the published thread’s link preview, and answers 404 once revoked although the image is cached', async () => {
     const caching = fakeExecutionContext();
     const s = makeServices(shareEnv, ctx);
