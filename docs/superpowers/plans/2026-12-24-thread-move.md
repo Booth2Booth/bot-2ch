@@ -20,6 +20,8 @@ Chosen by the user: start after `fix/hardening-medium` and the `fix/low-*` branc
 2. Check whether `feat/semantic-search` is in `main`. If it is, do Task 2 Step 6. If it is not, that branch adds the reset when it lands.
 3. Check whether release 1 of `2026-12-23-server-functions.md` is in `main`. If it is, Task 4 adds a server function to `server/page/writes.ts` in place of the REST route, with the same input and the same errors.
 
+State on 2026-12-24, at the start: the hardening branches are in `main` (migrations up to 0023). `feat/semantic-search` and the server functions are not, so Task 2 Step 6 is skipped and Task 4 keeps the REST route. Check both again before the PR.
+
 ## Global Constraints
 
 - Only `ADMIN_PRINCIPALS` may move a thread, by the guard inside the service.
@@ -31,7 +33,7 @@ Chosen by the user: start after `fix/hardening-medium` and the `fix/low-*` branc
 - The migration number is the next free one in `main`, made by `drizzle-kit generate`. Never hand-edit it.
 - Every state is an automaton with `transition` and `fx` (`state-machines`), with its spec written first.
 - No personal values in tracked files: absolute paths, profiles, domains, emails.
-- Finish each task with `pnpm lint && pnpm typecheck && pnpm test`. No surviving mutant in `packages/domain` or `server/services`.
+- Other sessions share this machine, so a task runs only the tests its files touch: `VITEST_MAX_WORKERS=4 nice -n 10 pnpm exec vitest run <paths>`, then `nice -n 10 pnpm typecheck` and oxlint on its files. This replaces every `pnpm test` and `pnpm mutate` in the tasks below. The push gate runs the full set and the mutation gate once, on the finished branch; no mutant may survive there in `packages/domain` or `server/services`. One command at a time. Instead of `pnpm spec:run`, run each command of the spec you changed by hand as `nice -n 10 mise exec -- quint run … --n-threads 4`; the flag stays out of the spec's header. At most three browser test files in a run. Never set `VITEST_MAX_WORKERS` for a push or for mutator, and never use `GATE_SKIP` or `MUTATOR_SKIP`.
 - Commit each task on the branch. Ship by PR; merge when the review agent says it is ready, then deploy.
 
 ## Review Focus
@@ -138,7 +140,7 @@ expect(roomDeliveries({ kind: 'threadMoved', from: SLUG, move: 7, thread: moved 
 ```
 
 - [ ] **Step 4: Run them.** `pnpm exec vitest run apps/web/src/server/services/realtime`. Expected: FAIL on the new cases only.
-- [ ] **Step 5: Implement** the interfaces above. `RoomDO.#board` reads and stores `placements` beside `deleted`.
+- [ ] **Step 5: Implement** the interfaces above. `RoomDO.#board` reads and stores `placements` beside `deleted`. A notice that changes only `placements` must still give a new state, even when `pending` is unchanged and the alarm is set, or the move number is lost. Leave the socket leases (`socket-lease.ts`, module `socketLease`) alone.
 - [ ] **Step 6: Add the Workers test** in `room.workers.test.ts`: `departed` with move 1, then an upsert of the same thread, then the alarm. The socket gets one frame, with the thread in `deleted` and nothing in `upserted`.
 - [ ] **Step 7: Run** `pnpm test && pnpm test:workers && pnpm mutate`. Expected: PASS, no survivors.
 - [ ] **Step 8: Commit** `feat(realtime): order a thread's moves in the board room, so a late signal cannot bring its row back`.
@@ -241,7 +243,7 @@ it.each(['full', 'archived'])('moves a thread that is %s')
 ```
 
 - [ ] **Step 2: Run them.** `pnpm exec vitest run apps/web/src/server/services/moderation`. Expected: FAIL.
-- [ ] **Step 3: Implement `moveThread(deps, admin, input)`** in `move.ts`. Order: guard (`'move_thread'`), `requireLiveThread`, same board, `boards.require`, repository. The read after the write and the signal go through `deps.defer`. Move `requireLiveThread` to a file both modules import.
+- [ ] **Step 3: Implement `moveThread(deps, admin, input)`** in `move.ts`. Order: guard (`'move_thread'`), `requireLiveThread`, same board, `boards.require`, repository. The read after the write and the signal go through `deps.defer`. Use `requireLiveThread` of `services/thread/require-live-thread.ts`, which also refuses a thread on a deleted board. Leave the one in `moderation/index.ts` as it is: the deletes need its `ThreadRecord`.
 - [ ] **Step 4: Add the hints** and their rows in `tool-result.test.ts`:
   - `ALREADY_ON_BOARD`: `The thread is already on this board; nothing to do.`
   - `THREAD_MOVED`: `Someone moved the thread at the same time. Read it again (read_thread) and decide whether it still needs to move.`
