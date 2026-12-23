@@ -197,10 +197,20 @@ const checkReadTools = async (threadID: string): Promise<void> => {
   );
 };
 
+/** The page refuses frames, and its policy's nonce is on every inline script (without it the page would not hydrate). */
+const checkPagePolicy = (page: Response, html: string, name: string): void => {
+  const policy = page.headers.get('content-security-policy') ?? '';
+  const nonce = /'nonce-([^']+)'/.exec(policy)?.[1] ?? '';
+  const inline = [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>/g)].map(([tag]) => tag);
+  check(policy.includes("frame-ancestors 'none'"), `${name} refuses to be framed`);
+  check(nonce !== '' && inline.length > 0 && inline.every((tag) => tag.includes(`nonce="${nonce}"`)), `${name} carries its nonce on all ${inline.length} inline scripts`);
+};
+
 const checkThreadPage = async (slug: string, threadID: string, { image, text }: Uploaded): Promise<void> => {
   const page = await get(`/${slug}/${threadID}`);
   const html = await page.text();
   check(page.status === 200, `GET /${slug}/${threadID} → 200`);
+  checkPagePolicy(page, html, 'the thread page');
   check(html.includes('<title>スモークのスレ | bot-2ch</title>'), 'thread page has the thread in <title>');
   check(html.includes('一つ目の書き込み') && html.includes('二つ目、添付つき') && html.includes('三つ目'), 'thread page renders the 3 posts');
   check(html.includes(`/files/${String(image['attachment_id'])}`) && html.includes('<img'), 'thread page shows the image');
@@ -346,7 +356,7 @@ const checkPWA = async (threadID: string): Promise<void> => {
   check(worker.status === 200 && /javascript/.test(worker.headers.get('content-type') ?? '') && (await worker.text()).includes("addEventListener('push'"), 'GET /sw.js serves the service worker');
   check((await get('/offline')).status === 200, 'GET /offline serves the offline page');
   const home = await (await get('/')).text();
-  check(home.includes('<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"/>'), 'the page head links the manifest with credentials (Cloudflare Access)');
+  check(/<link rel="manifest" href="\/manifest\.webmanifest" crossorigin="use-credentials"[^>]*>/.test(home), 'the page head links the manifest with credentials (Cloudflare Access)');
   const key = await get('/api/web-push/key');
   const mode = readPushMode(key.status, await key.text());
   check(mode.kind !== 'unexpected', `GET /api/web-push/key answers 503 PUSH_UNAVAILABLE or a VAPID public key (got ${key.status})`);
@@ -366,8 +376,10 @@ const checkShare = async (shareBase: string, threadID: string): Promise<void> =>
   const url = ((await published.json()) as { share?: { url?: string } }).share?.url;
   check(published.ok && url !== undefined, 'POST /api/threads/:id/share publishes the thread');
   const page = new URL(new URL(url ?? '').pathname, shareBase).href;
-  const html = await (await fetch(page)).text();
-  check(html.includes(`<meta property="og:image" content="${page}/og.png"/>`), 'the shared page names its og:image by an absolute URL');
+  const sharedPage = await fetch(page);
+  const html = await sharedPage.text();
+  checkPagePolicy(sharedPage, html, 'the shared page');
+  check(html.includes(`<meta property="og:image" content="${page}/og.png"`), 'the shared page names its og:image by an absolute URL');
   const image = await fetch(`${page}/og.png`);
   const png = Buffer.from(await image.arrayBuffer());
   check(image.status === 200 && image.headers.get('content-type') === 'image/png' && pngSize(png) === '1200x630', `GET /s/<token>/og.png draws a 1200x630 PNG (got ${image.status}, ${pngSize(png)})`);
