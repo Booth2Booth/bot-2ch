@@ -194,6 +194,7 @@ export interface AttachmentRepository {
 
 export interface ModerationRepository {
   isBanned(principal: Principal): Storage<boolean>;
+  /** Also revokes every live public link the principal published and deletes their push subscriptions, in one batch. */
   ban(principal: Principal, reason: string, by: Principal, now: EpochMillis): Storage<void>;
   /** Soft-deletes a visible post and marks its attachments deleted (object requested) in one batch; `false` when it was already deleted. */
   deletePost(threadID: ThreadID, no: PostNo, reason: string, by: Principal, now: EpochMillis): Storage<boolean>;
@@ -461,17 +462,19 @@ export type PushRecipients = { readonly recipients: readonly PushSubscriptionRow
 export interface PushSubscriptionRepository {
   /**
    * The owner may re-subscribe (rotated keys); an endpoint owned by another principal is 'taken' and left unchanged.
-   * A new endpoint is 'limited' once the principal holds `limit`, counted inside the INSERT (no count-then-insert race).
+   * A banned principal stores nothing, read inside the INSERT too. Storing confirms the row at `now`. A new endpoint is 'limited' once the principal holds `limit`, counted inside the INSERT (no count-then-insert race).
    */
-  upsert(subscription: PushSubscriptionRow, now: EpochMillis, limit: number): ResultAsync<'stored' | 'taken' | 'limited', StorageUnavailableError>;
+  upsert(subscription: PushSubscriptionRow, now: EpochMillis, limit: number): ResultAsync<'stored' | 'banned' | 'taken' | 'limited', StorageUnavailableError>;
   /** Only the owner's row; `true` when one was removed. */
   remove(principal: Principal, endpoint: string): ResultAsync<boolean, StorageUnavailableError>;
-  /** Every principal's subscriptions, oldest first: bots write with their human's identity, so the sender's own devices count too. */
-  recipients(limit: number): ResultAsync<PushRecipients, StorageUnavailableError>;
+  /** Every principal's subscriptions a page confirmed at or after `confirmedSince`, oldest first: bots write with their human's identity, so the sender's own devices count too. */
+  recipients(limit: number, confirmedSince: EpochMillis): ResultAsync<PushRecipients, StorageUnavailableError>;
   markDelivered(endpoint: string, now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
   /** One more consecutive failure; the row goes once it reaches `maxFailures`. */
   markFailed(endpoint: string, maxFailures: number): ResultAsync<void, StorageUnavailableError>;
   drop(endpoint: string): ResultAsync<void, StorageUnavailableError>;
+  /** Drops the rows last confirmed before `time`. */
+  purgeBefore(time: EpochMillis): ResultAsync<void, StorageUnavailableError>;
 }
 
 export type PushNotificationRecord = {

@@ -29,11 +29,14 @@ export type PushState =
   | { readonly kind: 'off' }
   | { readonly kind: 'subscribing'; readonly request: Request }
   | { readonly kind: 'on'; readonly endpoint: string }
+  /** On, and registering again to keep the server's 30-day lease. */
+  | { readonly kind: 'renewing'; readonly endpoint: string; readonly request: Request }
   | { readonly kind: 'unsubscribing'; readonly endpoint: string; readonly request: Request }
   | { readonly kind: 'failed'; readonly from: { readonly kind: 'off' } | { readonly kind: 'on'; readonly endpoint: string }; readonly reason: FailedReason };
 
 export type PushEvent =
   | { readonly kind: 'mounted' }
+  | { readonly kind: 'shown' }
   | { readonly kind: 'issued' }
   | { readonly kind: 'pressed' }
   | { readonly kind: 'probed'; readonly result: ProbeResult }
@@ -64,6 +67,7 @@ const probed = (result: ProbeResult): PushState => {
   }
 };
 
+// oxlint-disable-next-line complexity -- one case label per event kind; two of them change the state
 const fromChecking = (state: Extract<PushState, { kind: 'checking' }>, event: PushEvent): PushState => {
   switch (event.kind) {
     case 'issued':
@@ -71,6 +75,7 @@ const fromChecking = (state: Extract<PushState, { kind: 'checking' }>, event: Pu
     case 'probed':
       return probed(event.result);
     case 'mounted':
+    case 'shown':
     case 'pressed':
     case 'subscribed':
     case 'subscribeFailed':
@@ -95,6 +100,7 @@ const fromSubscribing = (state: Extract<PushState, { kind: 'subscribing' }>, eve
     case 'subscribeFailed':
       return event.reason === 'denied' ? { kind: 'denied' } : { kind: 'failed', from: { kind: 'off' }, reason: event.reason };
     case 'mounted':
+    case 'shown':
     case 'pressed':
     case 'probed':
     case 'unsubscribed':
@@ -108,6 +114,7 @@ const fromSubscribing = (state: Extract<PushState, { kind: 'subscribing' }>, eve
   }
 };
 
+// oxlint-disable-next-line complexity -- one case label per event kind; four of them change the state
 const fromUnsubscribing = (state: Extract<PushState, { kind: 'unsubscribing' }>, event: PushEvent): PushState => {
   switch (event.kind) {
     case 'issued':
@@ -119,6 +126,7 @@ const fromUnsubscribing = (state: Extract<PushState, { kind: 'unsubscribing' }>,
     case 'unsubscribeKept':
       return { kind: 'failed', from: { kind: 'off' }, reason: 'kept' };
     case 'mounted':
+    case 'shown':
     case 'pressed':
     case 'probed':
     case 'subscribed':
@@ -133,6 +141,18 @@ const fromUnsubscribing = (state: Extract<PushState, { kind: 'unsubscribing' }>,
 
 /** A press starts the opposite of the settled state; a failed state retries what failed. */
 const onPress = (state: PushState, next: PushState, event: PushEvent): PushState => (event.kind === 'pressed' ? next : state);
+
+/** A press waits for the answer, so a register can never land after the delete of an unsubscribe. */
+const fromRenewing = (state: Extract<PushState, { kind: 'renewing' }>, event: PushEvent): PushState => {
+  if (event.kind === 'issued') return { ...state, request: 'started' };
+  if (event.kind !== 'probed') return state;
+  return event.result.kind === 'unsynced' ? { kind: 'on', endpoint: state.endpoint } : probed(event.result);
+};
+
+const fromOn = (state: Extract<PushState, { kind: 'on' }>, event: PushEvent): PushState => {
+  if (event.kind === 'shown') return { kind: 'renewing', endpoint: state.endpoint, request: 'requested' };
+  return onPress(state, { kind: 'unsubscribing', endpoint: state.endpoint, request: 'requested' }, event);
+};
 
 // oxlint-disable-next-line complexity -- one case label per state kind, routed to per-state handlers
 export const transition = (state: PushState, event: PushEvent): PushState => {
@@ -150,7 +170,9 @@ export const transition = (state: PushState, event: PushEvent): PushState => {
     case 'subscribing':
       return fromSubscribing(state, event);
     case 'on':
-      return onPress(state, { kind: 'unsubscribing', endpoint: state.endpoint, request: 'requested' }, event);
+      return fromOn(state, event);
+    case 'renewing':
+      return fromRenewing(state, event);
     case 'unsubscribing':
       return fromUnsubscribing(state, event);
     case 'failed':
@@ -162,10 +184,11 @@ export const transition = (state: PushState, event: PushEvent): PushState => {
   }
 };
 
-// oxlint-disable-next-line complexity -- one case label per state kind; only the three request states have effects
+// oxlint-disable-next-line complexity -- one case label per state kind; only the four request states have effects
 export const fx = (state: PushState): readonly PushEffect[] => {
   switch (state.kind) {
     case 'checking':
+    case 'renewing':
       return state.request === 'requested' ? [{ kind: 'probe' }] : [];
     case 'subscribing':
       return state.request === 'requested' ? [{ kind: 'subscribe' }] : [];

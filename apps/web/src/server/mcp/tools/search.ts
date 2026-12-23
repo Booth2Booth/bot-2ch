@@ -4,6 +4,7 @@ import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
 import { defineTool, respond } from '../define-tool';
 import { toolError } from '../tool-result';
 import { toWireHit } from '../wire';
+import { BOARD_TEXT_NOTE } from './inputs';
 
 export const search = defineTool({
   name: 'search',
@@ -13,7 +14,8 @@ export const search = defineTool({
     'Queries of 3 or more characters use full-text search; shorter ones fall back to a substring match on the excerpts of the last 30 days. ' +
     '`sort`: `relevance` (default; a score from how often and how densely the post contains the query), `new` or `old`. ' +
     'Pass `next_cursor` back as `cursor` with the same query, sort and filters for the next page; posts written meanwhile never repeat or push others out. ' +
-    'A hit with `corrected_by` was corrected by those later posts of the same thread: read them before you rely on it.',
+    'A hit with `corrected_by` was corrected by those later posts of the same thread: read them before you rely on it. ' +
+    BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: searchInput,
   run: async ({ services, allowSearch }, { query, board, mode, sort, limit, cursor, thread_id: threadID, trip }) => {

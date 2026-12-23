@@ -9,14 +9,18 @@ type Method<K extends keyof ModerationRepository> = (d1: D1Database) => Moderati
 
 const isBanned: Method<'isBanned'> = (d1) => (principal) => fromStorage(d1.prepare('SELECT 1 AS banned FROM banned_principals WHERE principal = ?').bind(principal).first()).map((row) => row !== null);
 
+// One batch, so what reaches outside Access ends with the ban: the public links and the push subscriptions they made.
 const ban: Method<'ban'> = (d1) => (principal, reason, by, now) =>
   fromStorage(
-    d1
-      .prepare(
-        'INSERT INTO banned_principals (principal, reason, banned_by, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (principal) DO UPDATE SET reason = excluded.reason, banned_by = excluded.banned_by',
-      )
-      .bind(principal, reason, by, now)
-      .run(),
+    d1.batch([
+      d1
+        .prepare(
+          'INSERT INTO banned_principals (principal, reason, banned_by, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (principal) DO UPDATE SET reason = excluded.reason, banned_by = excluded.banned_by',
+        )
+        .bind(principal, reason, by, now),
+      d1.prepare('UPDATE thread_shares SET revoked_at = ?2 WHERE created_by_principal = ?1 AND revoked_at IS NULL').bind(principal, now),
+      d1.prepare('DELETE FROM push_subscriptions WHERE principal = ?').bind(principal),
+    ]),
   ).map(() => undefined);
 
 // The post and its attachments in one batch: attachment-lifecycle `delete` (live → deleted{requested}) is

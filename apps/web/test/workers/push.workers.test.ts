@@ -1,3 +1,4 @@
+import { env } from 'cloudflare:workers';
 import type { Principal } from '@bot-2ch/domain/model';
 import { ok } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -11,6 +12,9 @@ import { ALICE, BOB, NOW, resetDB, THREAD } from './seed';
 const sub = (endpoint: string, principal: Principal = ALICE) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${endpoint}`, principal, p256dh: `p-${endpoint}`, auth: `a-${endpoint}` });
 
 const CAP = 10;
+
+/** Every row is confirmed since then. */
+const EVER = 0;
 
 let subscriptions: PushSubscriptionRepository;
 let notifications: PushNotificationRepository;
@@ -26,13 +30,13 @@ describe('push subscription repository', () => {
   it('stores a subscription, and lets its owner rotate the keys', async () => {
     expect(await subscriptions.upsert(sub('a'), NOW, CAP)).toEqual(ok('stored'));
     expect(await subscriptions.upsert({ ...sub('a'), p256dh: 'p2', auth: 'a2' }, NOW + 1, CAP)).toEqual(ok('stored'));
-    expect(await subscriptions.recipients(10)).toEqual(ok({ recipients: [{ ...sub('a'), p256dh: 'p2', auth: 'a2' }], total: 1 }));
+    expect(await subscriptions.recipients(10, EVER)).toEqual(ok({ recipients: [{ ...sub('a'), p256dh: 'p2', auth: 'a2' }], total: 1 }));
   });
 
   it('refuses another principal taking over an endpoint, leaving the owner’s row unchanged', async () => {
     await subscriptions.upsert(sub('a'), NOW, CAP);
     expect(await subscriptions.upsert({ ...sub('a', BOB), p256dh: 'evil', auth: 'evil' }, NOW + 1, CAP)).toEqual(ok('taken'));
-    expect(await subscriptions.recipients(10)).toEqual(ok({ recipients: [sub('a')], total: 1 }));
+    expect(await subscriptions.recipients(10, EVER)).toEqual(ok({ recipients: [sub('a')], total: 1 }));
   });
 
   it('lists every principal’s recipients oldest first, up to the limit', async () => {
@@ -40,7 +44,7 @@ describe('push subscription repository', () => {
     await subscriptions.upsert(sub('a'), NOW + 1, CAP);
     await subscriptions.upsert(sub('c', BOB), NOW + 3, CAP);
     await subscriptions.upsert(sub('d'), NOW + 4, CAP);
-    expect((await subscriptions.recipients(3)).map(({ recipients, total }) => ({ endpoints: recipients.map((row) => row.endpoint), total }))).toEqual(
+    expect((await subscriptions.recipients(3, EVER)).map(({ recipients, total }) => ({ endpoints: recipients.map((row) => row.endpoint), total }))).toEqual(
       ok({ endpoints: [sub('a').endpoint, sub('b').endpoint, sub('c').endpoint], total: 4 }),
     );
   });
@@ -49,7 +53,7 @@ describe('push subscription repository', () => {
     await subscriptions.upsert(sub('a'), NOW, CAP);
     expect(await subscriptions.remove(BOB, sub('a').endpoint)).toEqual(ok(false));
     expect(await subscriptions.remove(ALICE, sub('a').endpoint)).toEqual(ok(true));
-    expect(await subscriptions.recipients(10)).toEqual(ok({ recipients: [], total: 0 }));
+    expect(await subscriptions.recipients(10, EVER)).toEqual(ok({ recipients: [], total: 0 }));
   });
 
   it('drops a subscription after the given number of consecutive failures; a success resets the count', async () => {
@@ -59,9 +63,9 @@ describe('push subscription repository', () => {
     await subscriptions.markDelivered(sub('a').endpoint, NOW + 5);
     await subscriptions.markFailed(sub('a').endpoint, 3);
     await subscriptions.markFailed(sub('a').endpoint, 3);
-    expect((await subscriptions.recipients(10)).map(({ recipients }) => recipients.length)).toEqual(ok(1));
+    expect((await subscriptions.recipients(10, EVER)).map(({ recipients }) => recipients.length)).toEqual(ok(1));
     await subscriptions.markFailed(sub('a').endpoint, 3);
-    expect(await subscriptions.recipients(10)).toEqual(ok({ recipients: [], total: 0 }));
+    expect(await subscriptions.recipients(10, EVER)).toEqual(ok({ recipients: [], total: 0 }));
   });
 
   it('refuses a new endpoint once the principal holds the cap, but still lets the owner rotate one it holds', async () => {
@@ -71,7 +75,7 @@ describe('push subscription repository', () => {
     expect(await subscriptions.upsert({ ...sub('b'), p256dh: 'p2', auth: 'a2' }, NOW + 3, 2)).toEqual(ok('stored'));
     expect(await subscriptions.upsert(sub('c', BOB), NOW + 4, 2)).toEqual(ok('stored'));
     expect(await subscriptions.upsert(sub('a', BOB), NOW + 5, 2)).toEqual(ok('taken'));
-    expect((await subscriptions.recipients(10)).map(({ recipients }) => recipients.map((row) => [row.endpoint, row.p256dh]))).toEqual(
+    expect((await subscriptions.recipients(10, EVER)).map(({ recipients }) => recipients.map((row) => [row.endpoint, row.p256dh]))).toEqual(
       ok([
         [sub('a').endpoint, sub('a').p256dh],
         [sub('b').endpoint, 'p2'],
@@ -101,13 +105,63 @@ describe('push subscription repository', () => {
     const outcomes = await Promise.all(Array.from({ length: 15 }, async (_, index) => subscriptions.upsert(sub(`r${index}`), NOW + index, CAP)));
     expect(outcomes.filter((outcome) => outcome.isOk() && outcome.value === 'stored')).toHaveLength(CAP);
     expect(outcomes.filter((outcome) => outcome.isOk() && outcome.value === 'limited')).toHaveLength(5);
-    expect((await subscriptions.recipients(100)).map(({ total }) => total)).toEqual(ok(CAP));
+    expect((await subscriptions.recipients(100, EVER)).map(({ total }) => total)).toEqual(ok(CAP));
+  });
+
+  it('stores nothing for a banned principal, whatever else would refuse it', async () => {
+    await subscriptions.upsert(sub('a'), NOW, CAP);
+    await subscriptions.upsert(sub('b', BOB), NOW, CAP);
+    await env.DB.prepare("INSERT INTO banned_principals (principal, reason, banned_by, created_at) VALUES (?, 'spam', 'admin', 1)").bind(ALICE).run();
+    for (const [name, cap] of [
+      ['a', CAP],
+      ['b', CAP],
+      ['c', CAP],
+      ['c', 0],
+    ] as const) {
+      expect(await subscriptions.upsert({ ...sub(name), p256dh: 'new' }, NOW + 9, cap)).toEqual(ok('banned'));
+    }
+    expect((await subscriptions.recipients(10, EVER)).map(({ recipients }) => recipients.map((row) => row.p256dh))).toEqual(ok([sub('a').p256dh, sub('b').p256dh]));
+    expect((await subscriptions.recipients(10, NOW + 1)).map(({ total }) => total)).toEqual(ok(0));
+  });
+
+  it('sends only to rows confirmed since the given time, and a page that registers again confirms its row', async () => {
+    await subscriptions.upsert(sub('a'), NOW, CAP);
+    await subscriptions.upsert(sub('b'), NOW + 1, CAP);
+    expect((await subscriptions.recipients(10, NOW + 1)).map(({ recipients, total }) => [recipients.map((row) => row.endpoint), total])).toEqual(ok([[sub('b').endpoint], 1]));
+
+    await subscriptions.upsert(sub('a'), NOW + 9, CAP);
+    expect((await subscriptions.recipients(10, NOW + 9)).map(({ recipients }) => recipients.map((row) => row.endpoint))).toEqual(ok([sub('a').endpoint]));
+  });
+
+  it('neither a delivery nor another principal’s attempt confirms a row', async () => {
+    await subscriptions.upsert(sub('a'), NOW, CAP);
+    await subscriptions.markDelivered(sub('a').endpoint, NOW + 5);
+    await subscriptions.upsert(sub('a', BOB), NOW + 5, CAP);
+    expect(await subscriptions.recipients(10, NOW + 1)).toEqual(ok({ recipients: [], total: 0 }));
+  });
+
+  it('reads a row never confirmed (written by the code before the column) by when it was made', async () => {
+    await subscriptions.upsert(sub('a'), NOW, CAP);
+    await env.DB.prepare('UPDATE push_subscriptions SET last_confirmed_at = NULL').run();
+    expect((await subscriptions.recipients(10, NOW)).map(({ total }) => total)).toEqual(ok(1));
+    expect((await subscriptions.recipients(10, NOW + 1)).map(({ total }) => total)).toEqual(ok(0));
+  });
+
+  it('purges the rows not confirmed since a time; an expired browser that registers again is back', async () => {
+    await subscriptions.upsert(sub('a'), NOW, CAP);
+    await subscriptions.upsert(sub('b'), NOW + 1, CAP);
+    await env.DB.prepare('UPDATE push_subscriptions SET last_confirmed_at = NULL WHERE endpoint = ?').bind(sub('b').endpoint).run();
+    expect(await subscriptions.purgeBefore(NOW + 1)).toEqual(ok(undefined));
+    expect((await subscriptions.recipients(10, EVER)).map(({ recipients }) => recipients.map((row) => row.endpoint))).toEqual(ok([sub('b').endpoint]));
+
+    expect(await subscriptions.upsert(sub('a'), NOW + 9, CAP)).toEqual(ok('stored'));
+    expect((await subscriptions.recipients(10, NOW + 9)).map(({ total }) => total)).toEqual(ok(1));
   });
 
   it('drops a gone subscription', async () => {
     await subscriptions.upsert(sub('a'), NOW, CAP);
     await subscriptions.drop(sub('a').endpoint);
-    expect(await subscriptions.recipients(10)).toEqual(ok({ recipients: [], total: 0 }));
+    expect(await subscriptions.recipients(10, EVER)).toEqual(ok({ recipients: [], total: 0 }));
   });
 });
 

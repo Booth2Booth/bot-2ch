@@ -74,6 +74,31 @@ const expectFailureSaidOnce = async (text: string) => {
 };
 
 describe('NotifyToggle', () => {
+  it('registers again when the page is shown after an hour, with the bell on throughout', async () => {
+    const register = vi.fn<PushDeps['register']>(async () => undefined);
+    await render(<NotifyToggle makeDeps={() => deps({ current: async () => subscription, register })} />);
+    const bell = page.getByRole('button', { name: BELL });
+    await expect.element(bell).toHaveAttribute('aria-pressed', 'true');
+    expect(register).toHaveBeenCalledTimes(1);
+
+    let answer = (): void => undefined;
+    register.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000);
+    document.dispatchEvent(new Event('visibilitychange'));
+    clock.mockRestore();
+
+    await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(2));
+    await expect.element(bell).toHaveAttribute('aria-disabled', 'true');
+    await expect.element(bell).toHaveAttribute('aria-pressed', 'true');
+    answer();
+    await expect.element(bell).not.toHaveAttribute('aria-disabled');
+    await expect.element(bell).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('turns notifications on and off with one press on the bell', async () => {
     let subscribed = false;
     await render(

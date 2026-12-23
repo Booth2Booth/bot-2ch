@@ -1,17 +1,22 @@
 import { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { env } from 'cloudflare:workers';
-import type { BoardSlug, PostNo, Principal, Trip } from '@bot-2ch/domain/model';
+import type { BoardSlug, EpochMillis, PostNo, Principal, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { ShareToken } from '@bot-2ch/domain/share-token';
 import { ok } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { createDB } from '../../src/server/repositories/d1';
 import { createFileStore } from '../../src/server/repositories/files';
 import { createModerationRepository } from '../../src/server/repositories/moderation';
 import type { ModerationRepository, NewPost, PostRepository, SearchRepository, UpdatesRepository } from '../../src/server/repositories/ports';
 import { createPostRepository } from '../../src/server/repositories/posts';
+import { createPushSubscriptionRepository } from '../../src/server/repositories/push';
 import { createRateLimit } from '../../src/server/repositories/rate-limit';
 import { createSearchRepository, createUpdatesRepository } from '../../src/server/repositories/search';
+import { createShareRepository } from '../../src/server/repositories/shares';
 import { ALICE, BOB, NOW, OTHER_THREAD, resetDB, SLUG, seedAttachment, seedBoard, seedThread, THREAD } from './seed';
 
 const no = (n: number) => n as PostNo;
+const THIRD_THREAD = '01JFZ8Y3X5K7M9N0P1Q2R3S4TC' as ThreadID;
 let moderation: ModerationRepository;
 let posts: PostRepository;
 let search: SearchRepository;
@@ -49,6 +54,33 @@ describe('moderation repository', () => {
     expect(await moderation.ban(BOB, 'more spam', ALICE, NOW)).toEqual(ok(undefined));
     expect(await moderation.isBanned(BOB)).toEqual(ok(true));
     expect(await moderation.isBanned('carol' as Principal)).toEqual(ok(false));
+  });
+
+  it('ends every live public link and push subscription of the banned principal, also when banned again', async () => {
+    const db = createDB(env.DB);
+    const shares = createShareRepository(db);
+    const subscriptions = createPushSubscriptionRepository(db);
+    const share = (fill: string, threadID: ThreadID, createdByPrincipal: Principal) => ({ token: fill.repeat(43) as ShareToken, threadID, createdByPrincipal, createdAt: NOW as EpochMillis });
+    const subscribe = async (endpoint: string, principal: Principal) => subscriptions.upsert({ endpoint, principal, p256dh: 'p', auth: 'a' }, NOW, 10);
+    await seedThread(OTHER_THREAD);
+    await seedThread(THIRD_THREAD);
+    await shares.insert(share('a', THREAD, BOB));
+    await shares.revoke(THREAD, 'a'.repeat(43) as ShareToken, NOW + 1);
+    await shares.insert(share('b', THREAD, BOB));
+    await shares.insert(share('c', OTHER_THREAD, BOB));
+    await shares.insert(share('d', THIRD_THREAD, ALICE));
+    await subscribe('https://push.example.test/bob', BOB);
+    await subscribe('https://push.example.test/alice', ALICE);
+
+    await moderation.ban(BOB, 'spam', ALICE, NOW + 5);
+    const revokedAt = async () => (await env.DB.prepare('SELECT revoked_at FROM thread_shares ORDER BY token').all<{ revoked_at: number | null }>()).results.map((row) => row.revoked_at);
+    expect(await revokedAt()).toEqual([NOW + 1, NOW + 5, NOW + 5, null]);
+    expect((await subscriptions.recipients(10, 0)).map(({ recipients }) => recipients.map((row) => row.principal))).toEqual(ok([ALICE]));
+
+    // A link from before bans ended them.
+    await env.DB.prepare("UPDATE thread_shares SET revoked_at = NULL WHERE thread_id = ? AND token LIKE 'b%'").bind(THREAD).run();
+    await moderation.ban(BOB, 'more spam', ALICE, NOW + 9);
+    expect(await revokedAt()).toEqual([NOW + 1, NOW + 9, NOW + 5, null]);
   });
 
   it('soft-deletes a post once, marking only its live attachments deleted in the same batch', async () => {
