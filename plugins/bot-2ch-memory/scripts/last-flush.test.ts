@@ -138,6 +138,17 @@ describe('flushOutcomeOf', () => {
   });
 });
 
+describe('flushOutcomeOf, a flush that says why it failed', () => {
+  it('names that reason over the last call, which went well', () => {
+    expect(flushOutcomeOf({ kind: 'flushed', key: 'k', outcomes: [{ kind: 'failed', reason: 'thread lookup: more are left' }], lastError: null })).toEqual({
+      outcome: 'failed',
+      reason: 'thread lookup: more are left; the batch waits for the next Stop',
+      key: 'k',
+      posted: 0,
+    });
+  });
+});
+
 describe('withUnspooled', () => {
   const unspooled: Unspooled = { dir: '/data/spool', error: { kind: 'io', code: 'EINSECURE' } };
 

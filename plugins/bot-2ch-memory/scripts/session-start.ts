@@ -47,7 +47,7 @@ type ThreadLookup = { readonly threadID: string | null; readonly unauthorized: U
 const threadOf = async (deps: RecallDeps): Promise<ThreadLookup> => {
   const cached = await deps.cache.get(deps.key);
   if (cached !== null) return { threadID: cached.threadID, unauthorized: null };
-  const found = await findThread(deps.client, deps.config.board, deps.key);
+  const found = await findThread(deps.client, deps.config.board, deps.key, deps.canPage);
   if (!found.ok) return { threadID: null, unauthorized: found.error.kind === 'unauthorized' ? found.error.reason : null };
   if (found.value?.open === true) await deps.cache.set(deps.key, { threadID: found.value.threadID, part: found.value.part });
   return { threadID: found.value?.threadID ?? null, unauthorized: null };

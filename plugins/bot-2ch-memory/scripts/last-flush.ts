@@ -101,10 +101,11 @@ const closedGateOf = (gate: Extract<FlushEnd, { readonly kind: 'gateClosed' }>['
 // A run that posted and then failed is a failure: its last batch still waits.
 const flushedOf = ({ key, outcomes, lastError }: Extract<FlushEnd, { readonly kind: 'flushed' }>): Summary => {
   const posted = outcomes.filter((outcome) => outcome.kind === 'posted').length;
-  if (outcomes.at(-1)?.kind === 'failed') {
+  const last = outcomes.at(-1);
+  if (last?.kind === 'failed') {
     return lastError?.kind === 'unauthorized'
       ? { outcome: 'unauthorized', reason: errorOf(lastError), key, posted }
-      : { outcome: 'failed', reason: reasonOf(`${errorOf(lastError)}; ${RETRY}`), key, posted };
+      : { outcome: 'failed', reason: reasonOf(`${last.reason ?? errorOf(lastError)}; ${RETRY}`), key, posted };
   }
   return posted > 0 ? { outcome: 'posted', reason: `${posted} batch(es) posted`, key, posted } : { outcome: 'empty', reason: 'nothing to post', key, posted };
 };
