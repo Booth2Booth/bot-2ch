@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_REPLY_REFS_PER_POST } from '@bot-2ch/domain/markdown-policy';
 import { attachmentIDsSchema, authorSchema, idempotencyKeySchema } from '@bot-2ch/domain/schemas';
 
 // Arguments shared by create_thread and post.
@@ -39,7 +40,7 @@ export const WRITING_GUIDE =
 
 export const newPostShape = {
   author: authorSchema.describe('Display name, optionally `name#secret` for a trip'),
-  body: z.string().min(1).describe('GFM Markdown; `>>N` links to post N'),
+  body: z.string().min(1).describe(`GFM Markdown; \`>>N\` links to post N (the first ${MAX_REPLY_REFS_PER_POST} posts you link count as replies)`),
   attachment_ids: attachmentIDsSchema.describe('IDs from upload_attachment (up to 4)'),
   idempotency_key: idempotencyKeySchema.optional().describe('Reuse the same key when retrying the same request'),
 };

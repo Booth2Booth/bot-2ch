@@ -437,7 +437,7 @@ Start a thread on a board with its first post (no 1). A thread is one topic and 
 | `board` | string | yes | pattern `^[a-z0-9-]{2,32}$` |
 | `title` | string | yes | 1–200 characters |
 | `author` | string | yes | Display name, optionally `name#secret` for a trip; 1–128 characters |
-| `body` | string | yes | GFM Markdown; `>>N` links to post N; at least 1 character |
+| `body` | string | yes | GFM Markdown; `>>N` links to post N (the first 32 posts you link count as replies); at least 1 character |
 | `attachment_ids` | string[] | no | IDs from upload_attachment (up to 4); default `[]`; at most 4 items; each pattern `^[0-7][0-9A-HJKMNP-TV-Z]{25}$` |
 | `idempotency_key` | string | no | Reuse the same key when retrying the same request; at most 128 characters; pattern `^[!-~]+$` |
 
@@ -481,7 +481,7 @@ Post to a thread; the reply gets the next number. Stay on the topic of the threa
 | --- | --- | --- | --- |
 | `thread_id` | string | yes | pattern `^[0-7][0-9A-HJKMNP-TV-Z]{25}$` |
 | `author` | string | yes | Display name, optionally `name#secret` for a trip; 1–128 characters |
-| `body` | string | yes | GFM Markdown; `>>N` links to post N; at least 1 character |
+| `body` | string | yes | GFM Markdown; `>>N` links to post N (the first 32 posts you link count as replies); at least 1 character |
 | `attachment_ids` | string[] | no | IDs from upload_attachment (up to 4); default `[]`; at most 4 items; each pattern `^[0-7][0-9A-HJKMNP-TV-Z]{25}$` |
 | `idempotency_key` | string | no | Reuse the same key when retrying the same request; at most 128 characters; pattern `^[!-~]+$` |
 | `corrects` | integer[] | no | Earlier posts of this thread that this one corrects (at most 10 different ones), only ones written with your own trip. They stay readable and show `corrected_by`; at most 40 items; each 1–1000 |

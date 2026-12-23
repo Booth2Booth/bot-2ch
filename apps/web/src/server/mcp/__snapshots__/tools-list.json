@@ -170,7 +170,7 @@
         "body": {
           "type": "string",
           "minLength": 1,
-          "description": "GFM Markdown; `>>N` links to post N"
+          "description": "GFM Markdown; `>>N` links to post N (the first 32 posts you link count as replies)"
         },
         "attachment_ids": {
           "default": [],
@@ -334,7 +334,7 @@
         "body": {
           "type": "string",
           "minLength": 1,
-          "description": "GFM Markdown; `>>N` links to post N"
+          "description": "GFM Markdown; `>>N` links to post N (the first 32 posts you link count as replies)"
         },
         "attachment_ids": {
           "default": [],

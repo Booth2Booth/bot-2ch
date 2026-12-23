@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LINK_REL, LINK_SCHEMES, MAX_RENDER_CHARS, MAX_RENDER_DEPTH, imageURL, linkURL, parseReplyRefs, replyRefPattern, transformURL } from './markdown-policy';
+import { LINK_REL, LINK_SCHEMES, MAX_RENDER_CHARS, MAX_RENDER_DEPTH, MAX_REPLY_REFS_PER_POST, imageURL, linkURL, parseReplyRefs, replyRefPattern, transformURL } from './markdown-policy';
 import type { PostNo } from './model';
 
 const origin = 'https://bbs.example.test';
@@ -89,6 +89,18 @@ describe('parseReplyRefs (>>N, written to post_replies)', () => {
     { name: 'inside text', markdown: 'see>>4.', expected: no(4) },
   ])('$name', ({ markdown, expected }) => {
     expect(parseReplyRefs(markdown)).toEqual(expected);
+  });
+
+  it('keeps the first MAX_REPLY_REFS_PER_POST distinct numbers, by where they appear', () => {
+    const body = Array.from({ length: MAX_REPLY_REFS_PER_POST + 3 }, (_, i) => `>>${900 - i} >>900`).join(' ');
+
+    expect(MAX_REPLY_REFS_PER_POST).toBe(32);
+    expect(parseReplyRefs(body)).toEqual(Array.from({ length: 32 }, (_, i) => 869 + i));
+  });
+
+  it('counts only the numbers a post can have', () => {
+    const wrong = Array.from({ length: MAX_REPLY_REFS_PER_POST }, (_, i) => `>>${1001 + i}`).join(' ');
+    expect(parseReplyRefs(`>>0 ${wrong} >>5`)).toEqual(no(5));
   });
 });
 
