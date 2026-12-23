@@ -64,6 +64,18 @@ describe.runIf(server.browser === 'chromium')('under a finger on a 375 px phone'
   });
 });
 
+describe.runIf(server.browser === 'chromium')('the sort switch under a finger', () => {
+  afterEach(async () => touch(false));
+
+  it('has two targets of at least 44 x 44 px', async () => {
+    await touch(true);
+    const root = await show('hot');
+    const boxes = [...root.querySelectorAll('[role="radio"]')].map((element) => element.getBoundingClientRect());
+    expect(boxes).toHaveLength(2);
+    expect(Math.min(...boxes.flatMap(({ width, height }) => [width, height]))).toBeGreaterThanOrEqual(44);
+  });
+});
+
 describe('under a mouse', () => {
   it('keeps the rows of a list as dense as 32 px', async () => {
     const root = await show('board');

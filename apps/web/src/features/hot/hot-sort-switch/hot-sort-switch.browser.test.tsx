@@ -49,3 +49,52 @@ describe('HotSortSwitch in a browser', () => {
     expect(other).toBe('rgba(0, 0, 0, 0)');
   });
 });
+
+const renderSwitch = (sort: HotSort) =>
+  render(
+    <>
+      <button type="button">前</button>
+      <HotSortSwitch sort={sort} onSort={vi.fn<(sort: HotSort) => void>()} />
+    </>,
+  );
+
+describe('HotSortSwitch icons', () => {
+  it('shows a different icon for each order and no words', async () => {
+    await renderSwitch('momentum');
+    const [hot, latest] = ['Hot', 'Latest'].map((name) => page.getByRole('radio', { name, exact: true }).element());
+
+    expect([hot?.textContent, latest?.textContent]).toEqual(['', '']);
+    expect(hot?.querySelector('svg')).not.toBeNull();
+    expect(latest?.querySelector('svg')).not.toBeNull();
+    expect(hot?.querySelector('svg')?.innerHTML).not.toBe(latest?.querySelector('svg')?.innerHTML);
+  });
+
+  it('says the name in a tooltip on keyboard focus, and follows the arrow keys', async () => {
+    await renderSwitch('momentum');
+    page.getByRole('button', { name: '前' }).element().focus();
+
+    await userEvent.tab();
+    await expect.element(page.getByRole('tooltip')).toHaveTextContent('Hot');
+    await userEvent.keyboard('{ArrowRight}');
+
+    await expect.element(page.getByRole('tooltip')).toHaveTextContent('Latest');
+  });
+
+  it.each(['Hot', 'Latest'])('says %s in a tooltip on hover', async (name) => {
+    await renderSwitch('momentum');
+    await userEvent.hover(page.getByRole('button', { name: '前' }));
+
+    await userEvent.hover(page.getByRole('radio', { name }));
+
+    await expect.element(page.getByRole('tooltip')).toHaveTextContent(name);
+  });
+
+  it('underlines the selected order, so that it does not rest on colour alone', async () => {
+    await renderSwitch('latest');
+    const line = (name: string) => getComputedStyle(page.getByRole('radio', { name }).element()).borderBottomColor;
+
+    expect(line('Hot')).toBe('rgba(0, 0, 0, 0)');
+    expect(line('Latest')).not.toBe('rgba(0, 0, 0, 0)');
+    expect(line('Latest')).not.toBe(getComputedStyle(page.getByRole('radio', { name: 'Latest' }).element()).backgroundColor);
+  });
+});

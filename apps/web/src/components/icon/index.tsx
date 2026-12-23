@@ -25,6 +25,14 @@ export const SearchIcon = () => (
   </Svg>
 );
 
+/** Recent: a clock, for the order that puts the most recent post first (not LatestIcon, the jump to the newest post). */
+export const RecentIcon = () => (
+  <Svg>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </Svg>
+);
+
 /** Filter: a funnel, for narrowing the list below. */
 export const FilterIcon = () => (
   <Svg>

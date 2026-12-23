@@ -19,14 +19,3 @@ export const root = css({
   '&[data-hovered]': { bg: 'bg.muted' },
   '&[data-pending]': { color: 'text.muted', cursor: 'progress' },
 });
-
-/** The look of the notification hints' tooltip (notify-toggle). */
-export const tooltip = css({
-  maxWidth: '[min(16rem, calc(100vw - 2rem))]',
-  paddingInline: '2',
-  paddingBlock: '1',
-  borderRadius: 'sm',
-  bg: 'text.primary',
-  color: 'bg.canvas',
-  fontSize: 'xs',
-});

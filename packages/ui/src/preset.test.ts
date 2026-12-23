@@ -183,6 +183,13 @@ describe('text on chart fills', () => {
   });
 });
 
+describe('a selected segment (accent.base fill)', () => {
+  it('is 3:1 against the canvas an unselected one shows, and its icon and underline 4.5:1 against the fill', () => {
+    expect(contrast(value(colors.accent, 'base'), value(colors.bg, 'canvas'))).toBeGreaterThanOrEqual(3);
+    expect(contrast(value(colors.text, 'onAccent'), value(colors.accent, 'base'))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe('sizes', () => {
   it('has the 44px touch target and the 24px dense one', () => {
     const sizes = botUiPreset.theme?.tokens?.sizes ?? {};

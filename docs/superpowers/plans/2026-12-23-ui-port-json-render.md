@@ -58,4 +58,5 @@ web は `@bot-2ch/ui` を `dist` から読む。ui を変えたら、web の typ
 - 押せるものの高さは `sizes.control`（指は 44px、マウスは 32px）。一覧の行のリンク、並べ替え、期間、板の選択、More、添付に使う。レスの中の 1 行の見出し（値の表、Disclosure、元の spec）は `sizes.summary`（指は 44px、マウスは 24px）。ヘッダーと入力欄は常に 44px で、ヘッダー全体の高さは変えない。
 - キーボードのフォーカスは marching ants だけにする。重なっていた青い実線の outline を外す。
 - 検索と絞り込みの送信は、青く塗った文字ボタンから枠だけの icon button にする。青い塗りは「選択中」にだけ使う。
+- Hot / Latest の並べ替えは icon だけにする（炎と時計。名前は aria-label と tooltip）。炎はヘッダーの Hot と同じ意味。選択中は塗りに加えて下線でも示す。Tooltip は元の design system から移し、`IconButton` も同じものを使う。
 - 編集していないもの（別の作業の担当）: スレ表示の Latest（角丸と実線の outline）、公開リンク、レスのメニュー、本文 Markdown の表。
