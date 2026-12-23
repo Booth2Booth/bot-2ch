@@ -40,6 +40,28 @@ describe('forgetShare', () => {
     expect(queryClient.getQueryData(sharesKey)).toEqual(listed(['a']));
   });
 
+  it('touches no other entry: a read of a thread goes on', async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(sharesKey, listed(['a']));
+    let answer: (value: string) => void = () => undefined;
+    const held = new Promise<string>((resolve) => (answer = resolve));
+    const reading = queryClient.fetchQuery({ queryKey: ['thread'], queryFn: async () => held });
+
+    await forgetShare(queryClient, share('a').url);
+    answer('posts');
+
+    expect(await reading).toBe('posts');
+  });
+
+  it('does not make another entry stale', async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['thread'], 'posts');
+
+    await forgetShare(queryClient, share('a').url);
+
+    expect(queryClient.getQueryState(['thread'])?.isInvalidated).toBe(false);
+  });
+
   it.each<[string, SharesAnswer | undefined]>([
     ['a list that was never read', undefined],
     ['a deployment without a share host', { kind: 'unavailable' }],
