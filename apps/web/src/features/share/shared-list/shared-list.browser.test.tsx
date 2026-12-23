@@ -30,14 +30,14 @@ const json = (body: unknown): Response => new Response(JSON.stringify(body), { h
 
 const NO_KEYS: readonly unknown[] = [];
 
-/** A server that lists what is left after each revoke. */
-const setup = async (initial: readonly PublishedThread[]) => {
+/** A server that lists what is left after each revoke; with `isAnswerLost`, the revoke's answer never arrives. */
+const setup = async (initial: readonly PublishedThread[], isAnswerLost = false) => {
   let shares = initial;
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input instanceof Request ? input.url : input);
     if (init?.method !== 'DELETE') return json({ shares, truncated: false });
     shares = shares.filter((row) => url !== `/api/threads/${row.threadID}/share`);
-    return json({ share: null });
+    return isAnswerLost ? new Response(JSON.stringify({ error: 'STORAGE_UNAVAILABLE' }), { status: 503 }) : json({ share: null });
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const list = () => (
@@ -68,8 +68,14 @@ const press = async (control: Locator): Promise<void> => {
 const rowOf = (title: string): Locator => browser.getByRole('listitem').filter({ hasText: title });
 const list = (): Locator => browser.getByRole('region', { name: '公開中のスレ' });
 
+/** From the row's ⋯ menu. */
+const openRevoke = async (title: string): Promise<void> => {
+  await press(rowOf(title).getByRole('button', { name: 'スレの操作' }));
+  await press(browser.getByRole('menuitem', { name: '公開をやめる' }));
+};
+
 const revoke = async (title: string): Promise<void> => {
-  await press(rowOf(title).getByRole('button', { name: '公開をやめる' }));
+  await openRevoke(title);
   await expect.element(browser.getByRole('button', { name: 'キャンセル' })).toHaveFocus();
   await press(browser.getByRole('alertdialog').getByRole('button', { name: '公開をやめる' }));
 };
@@ -91,7 +97,7 @@ describe('SharedList', () => {
       await expect.element(row).toBeVisible();
       const link = row.getByRole('link').element().getBoundingClientRect();
       const copy = row.getByRole('button', { name: '公開URLをコピー' }).element().getBoundingClientRect();
-      const stop = row.getByRole('button', { name: '公開をやめる' }).element().getBoundingClientRect();
+      const stop = row.getByRole('button', { name: 'スレの操作' }).element().getBoundingClientRect();
       const time = row.element().querySelector('time')?.getBoundingClientRect();
       expect(copy.left).toBeGreaterThanOrEqual(link.right);
       expect(copy.left).toBeGreaterThanOrEqual(time?.right ?? Number.NaN);
@@ -99,7 +105,7 @@ describe('SharedList', () => {
       expect(stop.top).toBe(copy.top);
       expect(stop.left).toBeGreaterThanOrEqual(copy.right);
       expect(stop.right).toBeLessThanOrEqual(width);
-      expect([copy.width, copy.height, stop.width, stop.height]).toEqual([44, 44, 44, 44]);
+      expect([copy.width, copy.height, stop.width, stop.height]).toEqual([24, 24, 24, 24]);
     }
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
   });
@@ -108,7 +114,7 @@ describe('SharedList', () => {
     await browser.viewport(360, 740);
     await setup([UNBROKEN]);
 
-    await press(rowOf(UNBROKEN.title).getByRole('button', { name: '公開をやめる' }));
+    await openRevoke(UNBROKEN.title);
 
     const dialog = browser.getByRole('alertdialog', { name: UNBROKEN.title });
     await expect.element(dialog).toBeVisible();
@@ -137,15 +143,30 @@ describe('SharedList', () => {
     await expect.element(list()).toHaveFocus();
   });
 
-  it('gives the focus back to the button when the dialog is cancelled', async () => {
-    await setup([SHORT, LONG]);
-    const stop = rowOf(SHORT.title).getByRole('button', { name: '公開をやめる' });
+  it('moves the focus to the list when the dialog of a revoke without an answer is cancelled, and the link turns out to be gone', async () => {
+    await setup([SHORT, LONG], true);
+    await revoke(SHORT.title);
+    await expect.element(browser.getByRole('alert')).toBeVisible();
 
-    await press(stop);
+    await press(browser.getByRole('button', { name: 'キャンセル' }));
+
+    await expect.element(rowOf(SHORT.title)).not.toBeInTheDocument();
+    await expect.element(list()).toHaveFocus();
+    await frames();
+    await expect.element(list()).toHaveFocus();
+    expect(browser.getByRole('listitem').elements()).toHaveLength(1);
+  });
+
+  it('gives the focus back to the menu button when the dialog is cancelled', async () => {
+    await setup([SHORT, LONG]);
+    const menu = rowOf(SHORT.title).getByRole('button', { name: 'スレの操作' });
+
+    await openRevoke(SHORT.title);
     await expect.element(browser.getByRole('button', { name: 'キャンセル' })).toHaveFocus();
     await userEvent.keyboard('{Escape}');
 
-    await expect.element(stop).toHaveFocus();
+    await expect.element(menu).toHaveFocus();
+    await expect.element(menu).toHaveAccessibleDescription(SHORT.title);
   });
 
   it("keeps the title as the focused button's description while its tooltip is up", async () => {

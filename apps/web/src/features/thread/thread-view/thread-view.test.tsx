@@ -761,8 +761,9 @@ describe('ThreadView without live updates (the share page)', () => {
 describe('ThreadView publish control', () => {
   it('offers to publish on the main host, beside 共有', async () => {
     renderView(DEFAULT_VIEW_POLICY, page([post(1)], ofThread(1)), [], () => json({ share: null }));
-    expect(await screen.findByRole('button', { name: '外部に公開' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: '雑談スレ' })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'スレの操作' }));
+    expect(await screen.findByRole('menuitem', { name: '外部に公開' })).toBeTruthy();
   });
 
   it('shows 公開中 beside the title while the thread is public', async () => {
@@ -776,6 +777,6 @@ describe('ThreadView publish control', () => {
     const { shareReads } = renderView(sharedPolicy, page([post(1)], ofThread(1)), [], () => json({ share: null }));
     await act(async () => undefined);
     expect(shareReads()).toBe(0);
-    expect(screen.queryByRole('button', { name: '外部に公開' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'スレの操作' })).toBeNull();
   });
 });

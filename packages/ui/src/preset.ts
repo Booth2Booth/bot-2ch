@@ -113,6 +113,8 @@ export const botUiPreset: Preset = definePreset({
         bottomBarHeight: { value: '48px' },
         // Smallest target for a dense control under a mouse (WCAG 2.5.8).
         targetMin: { value: '24px' },
+        // Drawn box of an icon button in a header or toolbar.
+        gridButton: { value: '28px' },
         // Touch target: 44px at the 16px root, which this preset keeps (upstream sets 15px, where it would be 41px).
         tap: { value: '2.75rem' },
         // Readable line length of a post body.

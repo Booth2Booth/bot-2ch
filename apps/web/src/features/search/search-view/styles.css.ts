@@ -1,11 +1,16 @@
-import { css } from '#styled/css';
+import { iconButtonRow } from '@bot-2ch/ui/icon-button';
+import { css, cx } from '#styled/css';
 
 export const form = css({
   display: 'flex',
   alignItems: 'flex-end',
-  gap: '2',
+  // Under a finger the invisible part of the button's target is gap enough.
+  gap: { base: '0', _finePointer: '2' },
   marginBlockEnd: '4',
 });
+
+/** As tall as the input, with the button in its middle. */
+export const submitRoot = cx(iconButtonRow({ size: 'lg', edge: 'end' }), css({ alignItems: 'center', height: 'tap' }));
 
 export const field = css({
   display: 'flex',

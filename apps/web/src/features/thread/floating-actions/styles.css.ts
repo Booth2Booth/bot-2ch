@@ -22,7 +22,7 @@ export const back = css({
   zIndex: 'sticky',
 });
 
-/** A square, 44 px (WCAG 2.5.5) button that shows only its icon. */
+/** Over the text of the posts, so it keeps a frame and a fill that the design system's icon button has not: 44 px, with a 16 px icon. */
 export const button = css({
   display: 'inline-flex',
   alignItems: 'center',
@@ -35,7 +35,7 @@ export const button = css({
   borderStyle: 'solid',
   borderColor: 'border.default',
   bg: 'bg.surface',
-  color: 'bbs.link',
+  color: 'text.secondary',
   boxShadow: 'md',
   cursor: 'pointer',
   '&[data-hovered]': { bg: 'bg.hover' },

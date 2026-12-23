@@ -1,11 +1,11 @@
 import type { HotWindow } from '@bot-2ch/domain/hot';
 import type { BoardSlug } from '@bot-2ch/domain/model';
+import { IconButton } from '@bot-2ch/ui/icon-button';
+import { FilterIcon } from '@bot-2ch/ui/icons';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type FormEvent, useCallback, useMemo } from 'react';
 import { Button, Form, Input, type Key, Label, ListBox, ListBoxItem, Popover, SearchField, Select, SelectValue } from 'react-aria-components';
-import { FilterIcon } from '../../../components/icon';
-import { IconButton } from '../../../components/icon-button';
 import { useApiClient } from '../../api/api-context';
 import { boardActivityQueryOptions } from '../../api/social';
 import { HOT_WINDOW_LABELS } from '../format-rate';
@@ -32,9 +32,11 @@ export const HotQueryForm = ({ query, onQuery }: { readonly query: string; reado
           </Label>
           <Input className={styles.input} />
         </SearchField>
-        <IconButton label="Filter" type="submit" lang="en">
-          <FilterIcon />
-        </IconButton>
+        <div className={styles.submitRoot}>
+          <IconButton size="lg" aria-label="Filter" tooltip="Filter" type="submit" lang="en">
+            <FilterIcon size={14} />
+          </IconButton>
+        </div>
       </Form>
     </search>
   );

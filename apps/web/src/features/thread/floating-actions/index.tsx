@@ -2,8 +2,8 @@ import type { BoardSlug } from '@bot-2ch/domain/model';
 import { useRouter } from '@tanstack/react-router';
 import { type ReactNode, type Ref, type RefObject, useCallback, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { Button } from 'react-aria-components';
+import { BackIcon, LatestIcon, TopIcon } from '@bot-2ch/ui/icons';
 import { Tooltip } from '@bot-2ch/ui/tooltip';
-import { BackIcon, LatestIcon, TopIcon } from '../../../components/icon';
 import { isStandalone } from '../../pwa/standalone';
 import { useViewPolicy } from '../../share/view-policy';
 import { farDown } from './far-down';
@@ -45,7 +45,7 @@ const TopButton = ({ onPress, latest }: TopProps) => {
   }, [latest]);
   return (
     <FloatingButton ref={own} label="先頭へ" tooltipSide="left" onPress={onPress}>
-      <TopIcon />
+      <TopIcon size={16} />
     </FloatingButton>
   );
 };
@@ -64,7 +64,7 @@ export const FloatingActions = ({ awaitingLatest, onLatest, onTop }: Props) => {
     <div className={styles.stack}>
       {isFarDown ? <TopButton onPress={onTop} latest={latest} /> : null}
       <FloatingButton ref={latest} label="最新へ" tooltipSide="left" onPress={onLatest} isPending={awaitingLatest}>
-        <LatestIcon />
+        <LatestIcon size={16} />
       </FloatingButton>
     </div>
   );
@@ -87,7 +87,7 @@ const InstalledBackButton = ({ board }: { readonly board: BoardSlug }) => {
   return (
     <div className={styles.back}>
       <FloatingButton label="戻る" tooltipSide="right" onPress={goBack}>
-        <BackIcon />
+        <BackIcon size={16} />
       </FloatingButton>
     </div>
   );

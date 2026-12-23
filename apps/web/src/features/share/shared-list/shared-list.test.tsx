@@ -81,7 +81,8 @@ const rowOf = async (title: string): Promise<HTMLElement> => {
 };
 
 const openDialog = async (title: string): Promise<HTMLElement> => {
-  fireEvent.click(within(await rowOf(title)).getByRole('button', { name: '公開をやめる' }));
+  fireEvent.click(within(await rowOf(title)).getByRole('button', { name: 'スレの操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '公開をやめる' }));
   const dialog = await screen.findByRole('alertdialog');
   // react-aria focuses the dialog a frame later; a reader's next press comes after that.
   await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'キャンセル' })));
@@ -141,9 +142,9 @@ describe('SharedList', () => {
 
     expect(screen.getAllByRole('button').map((button) => [button.getAttribute('aria-label'), document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent])).toEqual([
       ['公開URLをコピー', '雑談スレ'],
-      ['公開をやめる', '雑談スレ'],
+      ['スレの操作', '雑談スレ'],
       ['公開URLをコピー', 'ビルドの相談'],
-      ['公開をやめる', 'ビルドの相談'],
+      ['スレの操作', 'ビルドの相談'],
     ]);
   });
 
@@ -230,7 +231,7 @@ describe('SharedList', () => {
   it('never offers 外部に公開: not while the row leaves, nor after', async () => {
     const seen = vi.fn<() => void>();
     const observer = new MutationObserver(() => {
-      if (screen.queryByRole('button', { name: '外部に公開' }) !== null) seen();
+      if (screen.queryByRole('menuitem', { name: '外部に公開' }) !== null) seen();
     });
     observer.observe(document.body, { childList: true, subtree: true, attributes: true });
     setup(statefulAPI([FIRST, SECOND]));
@@ -392,7 +393,7 @@ describe('SharedList', () => {
   it('says how to publish when nothing is published', async () => {
     setup(fakeAPI({ list: listing({}) }));
 
-    expect((await screen.findByText(/公開中のスレはありません/)).textContent).toBe('公開中のスレはありません。スレのヘッダーの「外部に公開」で公開すると、ここに並びます。');
+    expect((await screen.findByText(/公開中のスレはありません/)).textContent).toBe('公開中のスレはありません。スレの見出しの「…」にある「外部に公開」で公開すると、ここに並びます。');
     expect(screen.queryByRole('list')).toBeNull();
     expect(screen.queryAllByRole('button')).toEqual([]);
   });

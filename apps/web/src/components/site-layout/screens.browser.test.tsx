@@ -36,10 +36,23 @@ describe.runIf(server.browser === 'chromium')('under a finger on a 375 px phone'
     expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
   });
 
+  it('the notification notes open with targets of at least 44 px', async () => {
+    await page.viewport(375, 800);
+    await touch(true);
+    await show('attachments');
+    await page.getByRole('button', { name: 'メニュー（通知: 要確認）' }).click();
+    await page.getByRole('menuitem', { name: '通知: オフ（要確認）' }).click();
+
+    await expect.element(page.getByRole('dialog')).toBeVisible();
+    const notes = [...page.getByRole('dialog').element().querySelectorAll('button')];
+    expect(notes).toHaveLength(3);
+    expect(lowerThan(44, notes)).toEqual([]);
+  });
+
   it.each([
-    ['the notification notes', 'attachments', '通知: オフ（要確認）', '[role="dialog"] button'],
-    ['the board options', 'hot', 'Board', '[role="option"]'],
-  ] as const)('%s open with targets of at least 44 px', async (_what, screen, opener, targets) => {
+    ['the menu', 'attachments', 'メニュー（通知: 要確認）', '[role="menuitem"]', 36],
+    ['the board options', 'hot', 'Board', '[role="option"]', 44],
+  ] as const)('%s open with targets of the right height', async (_what, screen, opener, targets, least) => {
     await page.viewport(375, 800);
     await touch(true);
     await show(screen);
@@ -47,7 +60,7 @@ describe.runIf(server.browser === 'chromium')('under a finger on a 375 px phone'
 
     await expect.poll(() => document.querySelectorAll(targets).length).toBeGreaterThan(0);
     const heights = [...document.querySelectorAll(targets)].map((element) => element.getBoundingClientRect().height);
-    expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(least);
   });
 });
 
@@ -119,6 +132,6 @@ describe('the search forms', () => {
       buttonPastForm: (button?.right ?? Number.NaN) - (area?.right ?? Number.NaN),
       buttonWidth: button?.width,
       gap: (button?.left ?? Number.NaN) - (input?.right ?? Number.NaN),
-    }).toEqual({ sideways: 0, buttonPastForm: 0, buttonWidth: 44, gap: 8 });
+    }).toEqual({ sideways: 0, buttonPastForm: 0, buttonWidth: 28, gap: 8 });
   });
 });
