@@ -17,15 +17,12 @@ const copied: ShareControlState = { kind: 'public', url, copy: 'copied' };
 const copyFailed: ShareControlState = { kind: 'public', url, copy: 'failed' };
 const confirming: ShareControlState = { kind: 'confirming', url, read: 'checked' };
 const confirmingUnchecked: ShareControlState = { kind: 'confirming', url, read: 'unchecked' };
-const revoking: ShareControlState = { kind: 'revoking', url, read: 'checked', request: 'requested' };
-const revokeSent: ShareControlState = { kind: 'revoking', url, read: 'checked', request: 'sent' };
-const revokingUnchecked: ShareControlState = { kind: 'revoking', url, read: 'unchecked', request: 'requested' };
-const revokeSentUnchecked: ShareControlState = { kind: 'revoking', url, read: 'unchecked', request: 'sent' };
+const revoking: ShareControlState = { kind: 'revoking', url, request: 'requested' };
+const revokeSent: ShareControlState = { kind: 'revoking', url, request: 'sent' };
 const refreshing: ShareControlState = { kind: 'refreshing', request: 'requested' };
 const refreshSent: ShareControlState = { kind: 'refreshing', request: 'sent' };
 const publishFailed: ShareControlState = { kind: 'failed', retry: { kind: 'publish' } };
-const revokeFailed: ShareControlState = { kind: 'failed', retry: { kind: 'revoke', url, read: 'checked' } };
-const revokeFailedUnchecked: ShareControlState = { kind: 'failed', retry: { kind: 'revoke', url, read: 'unchecked' } };
+const revokeFailed: ShareControlState = { kind: 'failed', retry: { kind: 'revoke', url } };
 const unknown: ShareControlState = { kind: 'unknown' };
 const checkingPrivate: ShareControlState = { kind: 'checking', url: null, request: 'requested' };
 const checkingPrivateSent: ShareControlState = { kind: 'checking', url: null, request: 'sent' };
@@ -50,13 +47,10 @@ const STATES: readonly (readonly [string, ShareControlState])[] = [
   ['confirming unchecked', confirmingUnchecked],
   ['revoking requested', revoking],
   ['revoking sent', revokeSent],
-  ['revoking unchecked requested', revokingUnchecked],
-  ['revoking unchecked sent', revokeSentUnchecked],
   ['refreshing requested', refreshing],
   ['refreshing sent', refreshSent],
   ['failed publish', publishFailed],
   ['failed revoke', revokeFailed],
-  ['failed revoke unchecked', revokeFailedUnchecked],
   ['unknown', unknown],
   ['checking private requested', checkingPrivate],
   ['checking private sent', checkingPrivateSent],
@@ -136,7 +130,7 @@ const MOVES: Readonly<Record<string, ShareControlState>> = {
   'confirming + confirmed': revoking,
   // The link came from the cache and nothing has read it since: closing the dialog reads it.
   'confirming unchecked + cancelled': checkingPublic,
-  'confirming unchecked + confirmed': revokingUnchecked,
+  'confirming unchecked + confirmed': revoking,
 
   'revoking requested + issued': revokeSent,
   'revoking requested + revoked': refreshing,
@@ -145,13 +139,6 @@ const MOVES: Readonly<Record<string, ShareControlState>> = {
   'revoking sent + revoked': refreshing,
   'revoking sent + rejected unavailable': unavailable,
   'revoking sent + rejected failed': revokeFailed,
-  'revoking unchecked requested + issued': revokeSentUnchecked,
-  'revoking unchecked requested + revoked': refreshing,
-  'revoking unchecked requested + rejected unavailable': unavailable,
-  'revoking unchecked requested + rejected failed': revokeFailedUnchecked,
-  'revoking unchecked sent + revoked': refreshing,
-  'revoking unchecked sent + rejected unavailable': unavailable,
-  'revoking unchecked sent + rejected failed': revokeFailedUnchecked,
 
   // Another reader may have published the thread again since: the read after a revoke says what it has now.
   'refreshing requested + issued': refreshSent,
@@ -169,9 +156,8 @@ const MOVES: Readonly<Record<string, ShareControlState>> = {
   'failed publish + publishPressed': publishing,
 
   'failed revoke + confirmed': revoking,
-  'failed revoke + cancelled': shared,
-  'failed revoke unchecked + confirmed': revokingUnchecked,
-  'failed revoke unchecked + cancelled': checkingPublic,
+  // The server may have ended the link before the answer was lost: closing the dialog reads it.
+  'failed revoke + cancelled': checkingPublic,
 
   // A cached status keeps its buttons working while it is read again; a press leaves the read behind.
   // A read another control cancelled is no answer: it is sent again.
@@ -262,7 +248,6 @@ describe('fx', () => {
     ['confirming', confirming, []],
     ['revoking requested: revoke the link shown', revoking, [{ kind: 'revoke', url }]],
     ['revoking sent', revokeSent, []],
-    ['revoking an unchecked link: revoke it all the same', revokingUnchecked, [{ kind: 'revoke', url }]],
     ['refreshing requested: read the share again', refreshing, [{ kind: 'load' }]],
     ['refreshing sent', refreshSent, []],
     ['failed publish', publishFailed, []],

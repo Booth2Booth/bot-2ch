@@ -88,6 +88,7 @@ const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: Threa
   const { queryKey } = options;
   return {
     load: async () => queryClient.fetchQuery(options),
+    check: async () => queryClient.fetchQuery(options),
     publish: async () => {
       const share = await publishThreadShare(client, threadID);
       await queryClient.cancelQueries({ queryKey }, { revert: false });
@@ -138,10 +139,12 @@ export type PublishedLink = {
   readonly url: string;
   /** Runs once the server has revoked the link, before the automaton hears of it. */
   readonly onRevoked: () => Promise<void>;
+  /** Reads whether the link is still live, after a revoke of it got no answer. */
+  readonly onCheck: ShareControlDeps['check'];
 };
 
-/** The same automaton for a link already read (a row of the published list): it reads no status. Key the caller by the url. */
-export const usePublishedControl = ({ threadID, url, onRevoked }: PublishedLink): ShareControl => {
+/** The same automaton for a link already read (a row of the published list): it reads no status of its own. Key the caller by the url. */
+export const usePublishedControl = ({ threadID, url, onRevoked, onCheck }: PublishedLink): ShareControl => {
   const client = useApiClient();
   const queryClient = useQueryClient();
   const report = useReportLink();
@@ -152,7 +155,7 @@ export const usePublishedControl = ({ threadID, url, onRevoked }: PublishedLink)
       await onRevoked();
     };
     // The list is what is read again, and it shows a newer link as a row of its own: nothing is left to read here.
-    return createShareControl({ ...requests, revoke, load: async () => null }, { kind: 'public', url, copy: 'settled' });
+    return createShareControl({ ...requests, revoke, load: async () => null, check: onCheck }, { kind: 'public', url, copy: 'settled' });
   });
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
   return useMemo(() => ({ state, dispatch: driver.dispatch }), [state, driver]);

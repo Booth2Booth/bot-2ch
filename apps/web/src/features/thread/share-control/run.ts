@@ -12,6 +12,8 @@ import type { ReadFailure, ShareControlEffect, ShareControlEvent, ShareControlSt
 
 export type ShareControlDeps = {
   readonly load: () => Promise<ShareLink | null>;
+  /** Reads again a status that may be old. */
+  readonly check: () => Promise<ShareLink | null>;
   readonly publish: () => Promise<ShareLink>;
   /** Ends this link, never a newer one of the thread. */
   readonly revoke: (url: string) => Promise<void>;
@@ -45,10 +47,10 @@ const load = async (deps: ShareControlDeps, dispatch: Dispatch): Promise<void> =
   }
 };
 
-/** Same read as `load`, answered as the check of a cached status. */
+/** Answered as the check of a status that may be old. */
 const check = async (deps: ShareControlDeps, dispatch: Dispatch): Promise<void> => {
   try {
-    const share = await deps.load();
+    const share = await deps.check();
     dispatch({ kind: 'answered', answer: { kind: 'checked', url: share === null ? null : share.url } });
   } catch (error) {
     const failure = readFailureOf(error);

@@ -4,8 +4,8 @@
  *
  * The route loader reads GET /api/threads/:id/share for the server HTML, and the control starts from the cached answer
  * (Checking), which may be old on a later visit: the page shows it at once, with its buttons working, and reads it once
- * more. A press leaves that read behind, and its late answer is ignored; cancelling the dialog of a link that was never read again
- * reads it then. A read that another control of the thread cancels (its publish or revoke answered) is no answer: it is sent again. When the loader could not read it, the page reads it once after hydration (again when the window
+ * more. A press leaves that read behind, and its late answer is ignored; cancelling the dialog of a link that was never read again,
+ * or whose revoke got no answer, reads it then. A read that another control of the thread cancels (its publish or revoke answered) is no answer: it is sent again. When the loader could not read it, the page reads it once after hydration (again when the window
  * regains focus after a transient failure of that read). It then offers 外部に公開 (POST, answers the live share
  * when there is one) or 公開URLをコピー / 公開をやめる (DELETE behind a confirm dialog, naming the link shown: a no-op when that one is
  * already revoked or replaced). After a revoke the status is read again, so a newer link another reader published shows up.
@@ -16,9 +16,9 @@
  *
  * Mirrors apps/web/src/features/thread/share-control/machine.ts (and run.ts's failureOf):
  *   Ctl variants             <-> ShareControlState (idle / loading{request} / unavailable / private / publishing{request}
- *                                / public{url, copy} / confirming{url, read} / revoking{url, read, request} / refreshing{request}
+ *                                / public{url, copy} / confirming{url, read} / revoking{url, request} / refreshing{request}
  *                                / checking{url or null, request} / failed{retry} / unknown); bool = request sent
- *   Link.checked             <-> read: 'checked' or 'unchecked' (a cached link not read again yet)
+ *   Link.checked             <-> confirming.read: 'checked' or 'unchecked' (a cached link not read again yet); failed{revoke} is always unchecked
  *   init                     <-> index.tsx startOf: Idle, or shareControlFrom(the loader's answer)
  *   actions issueCheck / serveCheck / receiveCheck <-> effect check, its request, `answered{checked or checkFailed}`
  *   actions cancelCheck / cancelLoad <-> another control's cancelQueries / removeQueries: `answered{checkFailed or loadFailed: cancelled}`
@@ -57,7 +57,9 @@
  *   mise exec -- quint run specs/share-control.qnt --main=correct --step=lostRevokeStep --invariant=safety --max-samples 1000000 --max-steps 14 # holds (guided: a revoke whose answer is lost, then a cancel, with the check still out)
  *   mise exec -- quint run specs/share-control.qnt --main=bugCancelKeepsCache --invariant=publicWasRead --max-samples 50000 --max-steps 12 # violated (bug instance)
  *   mise exec -- quint run specs/share-control.qnt --main=bugCancelledReadTaken --invariant=publicWasRead --max-samples 50000 --max-steps 12 # violated (bug instance)
- *   mise exec -- quint run specs/share-control.qnt --main=bugStaleCheckJoined --step=lostRevokeStep --invariant=checkIsNewerThanRevoke --max-samples 1000000 --max-steps 14 # violated (bug instance, guided)
+ *   mise exec -- quint run specs/share-control.qnt --main=bugStaleCheckJoined --step=lostRevokeStep --invariant=restsOnNoEndedLink --max-samples 1000000 --max-steps 14 # violated (bug instance, guided)
+ *   mise exec -- quint run specs/share-control.qnt --main=bugLostRevokeKeepsLink --step=lostRevokeStep --invariant=restsOnNoEndedLink --max-samples 1000000 --max-steps 14 # violated (bug instance, guided)
+ *   mise exec -- quint run specs/share-control.qnt --main=correct --step=lostRevokeStep --invariant=neverCorrectedAfterLostRevoke --max-samples 1000000 --max-steps 14 # violated by design (witness, guided)
  *   mise exec -- quint run specs/share-control.qnt --main=correct --step=recheckStep --invariant=neverCorrectedAfterCancel --max-samples 100000 --max-steps 25 # violated by design (witness, guided)
  *   mise exec -- quint run specs/share-control.qnt --main=correct --step=recheckStep --invariant=neverCorrectedAfterResend --max-samples 100000 --max-steps 25 # violated by design (witness, guided)
  *   mise exec -- quint run specs/share-control.qnt --main=correct --invariant=neverCorrected --max-samples 50000 --max-steps 20             # violated by design (witness)
@@ -96,8 +98,10 @@ module shareControl {
   const CANCELLED_READ_RESENDS: bool
   /** false models a revoke that leaves an older check out, for the check of a cancelled retry to join. */
   const REVOKE_DROPS_CHECK: bool
+  /** false models a failed revoke whose link still counts as read: cancelling shows it again without asking. */
+  const LOST_REVOKE_UNCHECKS: bool
 
-  /** The link a confirm dialog is about; unchecked = found in the cache and not read again yet. */
+  /** The link a confirm dialog is about; unchecked = found in the cache and not read again yet, or a revoke of it got no answer. */
   type Link = { url: int, checked: bool }
   type Retry = RetryPublish | RetryRevoke(Link)
   /** The clipboard write of the publish press: none to tell, not over yet, or its outcome to report once. */
@@ -162,11 +166,10 @@ module shareControl {
   var endedToken: int
   var corrected: bool
   /** Ghosts: a cancelled dialog asked for the check again; a cancelled check was sent again; the last link this page's revokes ended on
-   *  the server, whether or not the answer arrived; a check said that link is still live. */
+   *  the server, whether or not the answer arrived. */
   var cancelRechecked: bool
   var checkResent: bool
   var killedToken: int
-  var staleCheckTaken: bool
 
   pure val BOOLS = Set(false, true)
   pure val BUTTONS = Set(PublishButton, RevokeButton, ConfirmButton, CancelButton)
@@ -237,7 +240,7 @@ module shareControl {
     | Loading(_) => loadedTo(c, a)
     | Refreshing(_) => loadedTo(c, a)
     | Publishing(_) => match a { | Published(t) => Public({ url: t, copy: Waiting }) | Rejected(f) => rejectedTo(f, RetryPublish) | _ => c }
-    | Revoking(r) => match a { | Revoked => revokedTo({ url: r.url, checked: r.checked }) | Rejected(f) => rejectedTo(f, RetryRevoke({ url: r.url, checked: r.checked })) | _ => c }
+    | Revoking(r) => match a { | Revoked => revokedTo({ url: r.url, checked: r.checked }) | Rejected(f) => rejectedTo(f, RetryRevoke({ url: r.url, checked: r.checked and not(LOST_REVOKE_UNCHECKS) })) | _ => c }
     | _ => c
   }
 
@@ -290,8 +293,8 @@ module shareControl {
   }
   action unchangedReads = all { statusRead' = statusRead, newerShown' = newerShown, unchangedCheck }
   action unchangedCheck = all { check' = check, endedToken' = endedToken, corrected' = corrected, unchangedRecheck }
-  action unchangedRecheck = all { cancelRechecked' = cancelRechecked, unchangedStale }
-  action unchangedStale = all { checkResent' = checkResent, killedToken' = killedToken, staleCheckTaken' = staleCheckTaken }
+  action unchangedRecheck = all { cancelRechecked' = cancelRechecked, unchangedKilled }
+  action unchangedKilled = all { checkResent' = checkResent, killedToken' = killedToken }
   action unchangedCopy = all { copies' = copies, reports' = reports, reportedOtherURL' = reportedOtherURL, reportedFailure' = reportedFailure }
 
   action init = all {
@@ -311,7 +314,7 @@ module shareControl {
     confirmed' = false, unconfirmedRevoke' = false, revokeAnswered' = false, unavailableAnswered' = false, publishSent' = 0,
     unavailableFromTransient' = false, transientLoadFailed' = false,
     copies' = List(), publishesShown' = 0, reports' = 0, reportedOtherURL' = false, reportedFailure' = false,
-    newerShown' = false, cancelRechecked' = false, checkResent' = false, killedToken' = 0, staleCheckTaken' = false,
+    newerShown' = false, cancelRechecked' = false, checkResent' = false, killedToken' = 0,
   }
 
   /** `mounted`: only idle moves (a second one from StrictMode is ignored). */
@@ -339,7 +342,7 @@ module shareControl {
       unconfirmedRevoke' = unconfirmedRevoke, revokeAnswered' = revokeAnswered, unavailableAnswered' = unavailableAnswered, publishSent' = publishSent,
       unavailableFromTransient' = unavailableFromTransient, transientLoadFailed' = transientLoadFailed,
       unchangedCopy, publishesShown' = publishesShown,
-      statusRead' = statusRead, newerShown' = newerShown, check' = check, endedToken' = endedToken, corrected' = corrected, unchangedStale,
+      statusRead' = statusRead, newerShown' = newerShown, check' = check, endedToken' = endedToken, corrected' = corrected, unchangedKilled,
       cancelRechecked' = (cancelRechecked or match after { | Checking(_) => b == CancelButton and ctl != after | _ => false }),
     }
   }
@@ -410,7 +413,7 @@ module shareControl {
       confirmed' = confirmed, unconfirmedRevoke' = unconfirmedRevoke, revokeAnswered' = revokeAnswered, unavailableAnswered' = unavailableAnswered, publishSent' = publishSent,
       unavailableFromTransient' = unavailableFromTransient, transientLoadFailed' = transientLoadFailed, unchangedCopy, publishesShown' = publishesShown,
       statusRead' = statusRead, newerShown' = newerShown, check' = check, endedToken' = endedToken, corrected' = corrected,
-      cancelRechecked' = cancelRechecked, checkResent' = checkResent, staleCheckTaken' = staleCheckTaken,
+      cancelRechecked' = cancelRechecked, checkResent' = checkResent,
       killedToken' = match req { | RevokeReq(url) => if (not(gone) and url == liveToken) url else killedToken | _ => killedToken },
     }
   }
@@ -472,7 +475,6 @@ module shareControl {
       check' = NoCheck,
       ctl' = after,
       cancelRechecked' = cancelRechecked, checkResent' = checkResent, killedToken' = killedToken,
-      staleCheckTaken' = (staleCheckTaken or (ctl != after and killedToken != 0 and a == Loaded(killedToken))),
       corrected' = (corrected or (modeOf(ctl) != modeOf(after) and modeOf(after) != Hidden)),
       statusRead' = match a { | Loaded(_) => (statusRead or ctl != after) | _ => statusRead },
       unavailableAnswered' = (unavailableAnswered or (ctl != after and a == LoadFailed(FailUnavailable))),
@@ -489,7 +491,7 @@ module shareControl {
     check' = NoCheck,
     ctl' = match ctl { | Checking(k) => if (CANCELLED_READ_RESENDS) Checking({ ...k, request: CheckRequested }) else statusAs(k.url) | _ => ctl },
     checkResent' = (checkResent or match ctl { | Checking(_) => CANCELLED_READ_RESENDS | _ => false }),
-    cancelRechecked' = cancelRechecked, killedToken' = killedToken, staleCheckTaken' = staleCheckTaken,
+    cancelRechecked' = cancelRechecked, killedToken' = killedToken,
     endedToken' = endedToken, corrected' = corrected, statusRead' = statusRead, newerShown' = newerShown,
     inflight' = inflight, answers' = answers, unchangedServer,
     confirmed' = confirmed, unconfirmedRevoke' = unconfirmedRevoke, revokeAnswered' = revokeAnswered, unavailableAnswered' = unavailableAnswered, publishSent' = publishSent,
@@ -596,9 +598,9 @@ module shareControl {
   val publicWasRead = match ctl { | Public(_) => statusRead | _ => true }
   /** A link this page ended is never shown again, whichever read answers late (tokens are never reused). */
   val endedLinkStaysGone = endedToken != 0 implies linkOf(ctl) != endedToken
-  /** A check never brings back a link this page's own revoke had already ended on the server (its answer lost, the dialog cancelled). */
-  val checkIsNewerThanRevoke = not(staleCheckTaken)
-  val safety = checkIsNewerThanRevoke and endedLinkStaysGone and privateWasRead and publicWasRead and atMostOneRequest and revokeOnlyAfterConfirm and notPublicAfterRevoke and unavailableShowsNoButton and transientLoadRetries and reportsOnlyPublished and reportNamesShownURL
+  /** 公開中 never rests on a link this page's own revoke ended on the server, whether or not the answer arrived. */
+  val restsOnNoEndedLink = match ctl { | Public(p) => killedToken == 0 or p.url != killedToken | _ => true }
+  val safety = restsOnNoEndedLink and endedLinkStaysGone and privateWasRead and publicWasRead and atMostOneRequest and revokeOnlyAfterConfirm and notPublicAfterRevoke and unavailableShowsNoButton and transientLoadRetries and reportsOnlyPublished and reportNamesShownURL
 
   // --- reachability witnesses (violated by design) ---
   val neverReported = reports == 0
@@ -611,6 +613,8 @@ module shareControl {
   val neverCorrected = not(corrected)
   /** The dialog of an old cached link was cancelled, and the check sent then put the other buttons there. */
   val neverCorrectedAfterCancel = not(corrected and cancelRechecked)
+  /** A revoke ended the link and its answer was lost, the dialog was cancelled, and the check put 外部に公開 there. */
+  val neverCorrectedAfterLostRevoke = not(killedToken != 0 and not(revokeAnswered) and cancelRechecked and corrected and ctl == Private)
   /** The same after another control cancelled the check. */
   val neverCorrectedAfterResend = not(corrected and checkResent)
   val neverRevoked = not(revokeAnswered)
@@ -623,54 +627,58 @@ module shareControl {
 }
 
 module correct {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true).*
 }
 
 module bugNoIssued {
-  import shareControl(ACK_REQUEST = false, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true).*
+  import shareControl(ACK_REQUEST = false, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true).*
 }
 
 module bugRevokeWithoutConfirm {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = false, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = false, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true).*
 }
 
 module bugRevokedStaysPublic {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = false, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = false, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true).*
 }
 
 module bugUnavailableRetries {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = false, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = false, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true).*
 }
 
 module bugTransientHides {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = false, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = false, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true).*
 }
 
 module bugCopyOfAnotherURL {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = false, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = false, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true).*
 }
 
 module bugNoRereadAfterRevoke {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = false, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = false, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true).*
 }
 
 module bugTrustsCache {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = false, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = false, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true).*
 }
 
 /** Its revoke leaves the check out too: dropping it hides the mix-up. */
 module bugLateCheckTaken {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = false, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = false).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = false, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = false, LOST_REVOKE_UNCHECKS = true).*
 }
 
 module bugCancelKeepsCache {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = false, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = false, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true).*
 }
 
 module bugCancelledReadTaken {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = false, REVOKE_DROPS_CHECK = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = false, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true).*
 }
 
 module bugStaleCheckJoined {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = false).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = false, LOST_REVOKE_UNCHECKS = true).*
+}
+
+module bugLostRevokeKeepsLink {
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = false).*
 }

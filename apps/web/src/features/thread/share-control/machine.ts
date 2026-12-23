@@ -8,7 +8,8 @@ import type { LinkOutcome } from '../share';
 // again (`refreshing`): another reader may have published the thread since.
 // `checking` shows a status found in the cache, which may be old, and reads it once more. Its buttons work meanwhile; a
 // press leaves that read behind, so its answer has a kind of its own that no other state takes. A dialog opened on such
-// a link remembers that it is `unchecked`, and cancelling it reads the status again. A read that another control of the
+// a link remembers that it is `unchecked`, and cancelling it reads the status again; so does cancelling after a revoke that got no answer, which may have ended
+// the link. A read that another control of the
 // thread cancelled is no answer, and is sent again.
 
 type Request = 'requested' | 'sent';
@@ -29,7 +30,7 @@ export type ReadFailure = ShareFailure | 'cancelled';
 type ConfirmedLink = { readonly url: string; readonly read: 'checked' | 'unchecked' };
 
 /** What a retry after a failure sends again. */
-export type ShareRetry = { readonly kind: 'publish' } | ({ readonly kind: 'revoke' } & ConfirmedLink);
+export type ShareRetry = { readonly kind: 'publish' } | { readonly kind: 'revoke'; readonly url: string };
 
 export type ShareControlState =
   | { readonly kind: 'idle' }
@@ -39,7 +40,7 @@ export type ShareControlState =
   | { readonly kind: 'publishing'; readonly request: Request }
   | { readonly kind: 'public'; readonly url: string; readonly copy: ShareCopy }
   | ({ readonly kind: 'confirming' } & ConfirmedLink)
-  | ({ readonly kind: 'revoking'; readonly request: Request } & ConfirmedLink)
+  | { readonly kind: 'revoking'; readonly url: string; readonly request: Request }
   | { readonly kind: 'refreshing'; readonly request: Request }
   | { readonly kind: 'checking'; readonly url: string | null; readonly request: CheckRequest }
   | { readonly kind: 'failed'; readonly retry: ShareRetry }
@@ -223,7 +224,7 @@ const revokeAnswer = (state: Extract<ShareControlState, { kind: 'revoking' }>, a
     case 'revoked':
       return { kind: 'refreshing', request: 'requested' };
     case 'rejected':
-      return rejectedTo(answer.failure, { kind: 'revoke', url: state.url, read: state.read });
+      return rejectedTo(answer.failure, { kind: 'revoke', url: state.url });
     case 'loaded':
     case 'loadFailed':
     case 'checked':
@@ -297,9 +298,9 @@ const onPublic = (state: Public, event: ShareControlEvent): ShareControlState =>
 const confirmPress = (state: ShareControlState, { url, read }: ConfirmedLink, button: SharePress): ShareControlState => {
   switch (button) {
     case 'confirm':
-      return { kind: 'revoking', url, read, request: 'requested' };
+      return { kind: 'revoking', url, request: 'requested' };
     case 'cancel':
-      return read === 'checked' ? shown(url) : shareControlFrom(url);
+      return read === 'unchecked' ? shareControlFrom(url) : shown(url);
     case 'publish':
     case 'revoke':
       return state;
@@ -316,7 +317,7 @@ const onFailed = (state: Extract<ShareControlState, { kind: 'failed' }>, event: 
     case 'publish':
       return onRest(state, event, (button) => privatePress(state, button));
     case 'revoke':
-      return onRest(state, event, (button) => confirmPress(state, retry, button));
+      return onRest(state, event, (button) => confirmPress(state, { url: retry.url, read: 'unchecked' }, button));
     default: {
       const _exhaustive: never = retry;
       return _exhaustive;

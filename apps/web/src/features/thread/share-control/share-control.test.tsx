@@ -46,10 +46,11 @@ const Harness = () => {
 };
 
 const revoked = async (): Promise<void> => undefined;
+const stillLive = async () => ({ url: URL_ });
 
 /** A row of the published list. */
 const ListedHarness = () => {
-  const { state, dispatch } = usePublishedControl({ threadID: THREAD_ID, url: URL_, onRevoked: revoked });
+  const { state, dispatch } = usePublishedControl({ threadID: THREAD_ID, url: URL_, onRevoked: revoked, onCheck: stillLive });
   return <PublicActions state={state} dispatch={dispatch} />;
 };
 
@@ -567,6 +568,30 @@ describe('ShareControl after the route loader read the status', () => {
     while (outstanding().includes('GET')) await next('GET', json({ share: null }));
 
     await waitFor(() => expect(names()).toEqual(['外部に公開']));
+  });
+
+  it.each([
+    ['ended the link', null, ['外部に公開']],
+    ['never got the request', { url: URL_ }, ['公開URLをコピー', '公開をやめる']],
+  ])('reads a checked link again when its revoke got no answer and the dialog is cancelled: the server %s', async (_name, now, expected) => {
+    let live: { readonly url: string } | null = { url: URL_ };
+    const fetch = fakeAPI({
+      get: () => json({ share: live }),
+      del: () => {
+        live = now;
+        return json({ error: 'STORAGE_UNAVAILABLE' }, 503);
+      },
+    });
+    setup(fetch);
+    fireEvent.click(await screen.findByRole('button', { name: '公開をやめる' }));
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await screen.findByRole('alert');
+
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
+
+    await waitFor(() => expect(names()).toEqual(expected));
+    await waitFor(() => expect(methods(fetch)).toEqual(['GET', 'DELETE', 'GET']));
   });
 
   it('keeps a listed link as it is when its dialog is cancelled, and reads no status', async () => {
