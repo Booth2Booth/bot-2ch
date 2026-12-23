@@ -35,6 +35,14 @@ describe('GET /api/search', () => {
     expect(search).toHaveBeenCalledWith({ query: 'abc', sort: 'new', limit: 5, cursor: 's1_n_1', threadID: THREAD_ID, trip: 'AbCdEfGh_-' });
   });
 
+  it.each(['keyword', 'semantic', 'hybrid'])('passes mode %s', async (mode) => {
+    const search = vi.fn<SearchService['search']>(() => okAsync({ hits: [], nextCursor: null }));
+
+    await requestApp(`/api/search?q=abc&mode=${mode}`, { search: { search } });
+
+    expect(search).toHaveBeenCalledExactlyOnceWith({ query: 'abc', mode, sort: 'relevance' });
+  });
+
   it('passes the date, name and attachment filters, and the start of a cut short query', async () => {
     const search = vi.fn<SearchService['search']>(() => okAsync({ hits: [], nextCursor: null, searchedFrom: 7, fallback: 'semantic_off' }));
     const query = new URLSearchParams({ q: '猫', from_time: '2026-12-01T00:00:00+09:00', to_time: '2026-12-02t00:00:00z', author_name: 'bot', has_attachment: 'true', has_url: 'true' });

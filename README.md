@@ -138,7 +138,7 @@ Cloudflare's Rate Limiting docs advise against IP keys for the same reasons. If 
 
 `search` finds posts by keyword. With a Vectorize index it can also find them by meaning (`mode: "semantic"` or `"hybrid"`); the default stays `keyword`. Post texts are sent to Workers AI (`@cf/baai/bge-m3`) in your account, and the vectors are stored in your index. Both are billed by use. Run these from `apps/web`:
 
-1. Check the model with your own token (Workers AI: Read). It must print three `ok` lines; it also proves that the vectors have 1024 dimensions:
+1. Check the model with your own token (Workers AI: Read). It ranks made-up posts for three paraphrased questions and prints `ok` where the right one came first (`MISS` means the model is weak on that question). It stops with an error unless the vectors have the 1024 dimensions the index needs:
 
    ```sh
    CLOUDFLARE_ACCOUNT_ID=<your-account-id> CLOUDFLARE_API_TOKEN=<your-token> pnpm -w semantic:eval
@@ -152,7 +152,7 @@ Cloudflare's Rate Limiting docs advise against IP keys for the same reasons. If 
    pnpm exec cf vectorize metadata-indexes create <your-index> --property-name thread --index-type string
    pnpm exec cf vectorize metadata-indexes create <your-index> --property-name trip --index-type string
    pnpm exec cf vectorize metadata-indexes create <your-index> --property-name at --index-type number
-   pnpm exec cf vectorize metadata-indexes list <your-index>   # all four, before you go on
+   pnpm exec cf vectorize metadata-indexes list --index-name <your-index>   # all four, before you go on
    ```
 
 3. Apply the migrations, set `BOT2CH_VECTORIZE_INDEX=<your-index>` with the other deployment values, and deploy.
@@ -586,7 +586,7 @@ Search posts across boards, by keyword unless `mode` says otherwise. Narrow it w
 | --- | --- | --- | --- |
 | `query` | string | yes | 1–200 characters |
 | `board` | string | no | pattern `^[a-z0-9-]{2,32}$` |
-| `mode` | `"keyword"` \| `"semantic"` \| `"hybrid"` | no | `keyword` (default; posts that contain the query), `semantic` (posts close in meaning, even without a word in common) or `hybrid` (both, ranked together). The last two look at the 100 best posts only; `sort` orders those |
+| `mode` | `"keyword"` \| `"semantic"` \| `"hybrid"` | no | `keyword` (default; posts that contain the query), `semantic` (posts close in meaning, even without a word in common) or `hybrid` (both, ranked together). The last two look at the 100 nearest passages only (a long post has up to 8), `hybrid` also at the 100 best keyword hits; `sort` orders what they found |
 | `sort` | `"relevance"` \| `"new"` \| `"old"` | no | `relevance` (default; ranks the 1000 newest matches), `new` (newest posts first) or `old`; default `"relevance"` |
 | `limit` | integer | no | Hits per page (default 50, at most 100); 1–100 |
 | `cursor` | string | no | `next_cursor` from the previous page. Pass the same query, mode, sort and every filter: with others the pages do not belong together; 1–2048 characters |

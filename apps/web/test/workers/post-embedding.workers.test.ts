@@ -1,7 +1,7 @@
 import { applyD1Migrations } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import type { PostNo, Trip } from '@bot-2ch/domain/model';
-import { EMBED_GRACE_MS, transition } from '@bot-2ch/domain/post-embedding';
+import { EMBED_GRACE_MS, fx, transition } from '@bot-2ch/domain/post-embedding';
 import type { PostEmbedding } from '@bot-2ch/domain/post-embedding';
 import { errAsync, okAsync } from 'neverthrow';
 import { StorageUnavailableError } from '@bot-2ch/domain/errors';
@@ -189,6 +189,17 @@ describe('createEmbeddingRepository', () => {
     expect((await rows.findPending({ threadID: THREAD, no: no(2) }))._unsafeUnwrap()?.source).toEqual({ kind: 'text', text: 'a summary' });
     expect((await rows.findPending({ threadID: THREAD, no: no(3) }))._unsafeUnwrap()?.source).toEqual({ kind: 'r2', key: 'bodies/long' });
     expect((await rows.findPending({ threadID: THREAD, no: no(4) }))._unsafeUnwrap()).toBeUndefined();
+  });
+
+  it.each(STATES)('lists a post that is $kind for exactly the work fx names', async (state) => {
+    await write('x');
+    await put(state);
+    const rows = createEmbeddingRepository(db);
+
+    const embed = (await rows.listPending(NOW, 10))._unsafeUnwrap().map(({ embedding }) => ({ embedding, work: 'embed' }));
+    const remove = (await rows.listRemoving(NOW, 10))._unsafeUnwrap().map(({ embedding }) => ({ embedding, work: 'removeVectors' }));
+
+    expect([...embed, ...remove]).toEqual(fx(state).map((effect) => ({ embedding: state, work: effect.kind })));
   });
 
   it('lists due posts with the fewest failures first, then the newest', async () => {

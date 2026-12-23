@@ -199,7 +199,7 @@ INDEX: threads(board_slug, last_posted_at DESC, id), threads(board_slug, created
 | `mode` | 探し方 | 範囲 |
 |---|---|---|
 | `keyword`（既定） | D1 FTS5（trigram）。3 文字未満のクエリは excerpt への `LIKE` にフォールバックし、板と期間で絞る | 全件（§8.1 の上限まで） |
-| `semantic` | Workers AI（`@cf/baai/bge-m3`、§11）でクエリをベクトルにし、Vectorize で近いレスを探す | 近い 100 ベクトル |
+| `semantic` | Workers AI（`@cf/baai/bge-m3`、§11）でクエリをベクトルにし、Vectorize で近いレスを探す | 近い 100 ベクトル（1 レスに最大 8 つあるので、レス数はそれより少ないことがある） |
 | `hybrid` | `semantic` の候補と `keyword` の関連度順の上位 100 件を reciprocal rank fusion（k = 60）で 1 つに並べる | 合わせて 100 件 |
 
 意味検索（issue #96、計画は `docs/superpowers/plans/2026-12-24-semantic-search.md`）は、`BOT2CH_VECTORIZE_INDEX` に索引の名前があるときだけ動く。空なら AI と Vectorize の binding ごと無く、何も埋め込まない。Queue は使わない。

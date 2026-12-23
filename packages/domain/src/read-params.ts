@@ -129,7 +129,7 @@ const searchFields = <L extends z.ZodType<number>, F extends z.ZodType<boolean>>
   mode: searchModeSchema
     .optional()
     .describe(
-      '`keyword` (default; posts that contain the query), `semantic` (posts close in meaning, even without a word in common) or `hybrid` (both, ranked together). The last two look at the 100 best posts only; `sort` orders those',
+      '`keyword` (default; posts that contain the query), `semantic` (posts close in meaning, even without a word in common) or `hybrid` (both, ranked together). The last two look at the 100 nearest passages only (a long post has up to 8), `hybrid` also at the 100 best keyword hits; `sort` orders what they found',
     ),
   sort: searchSortSchema.default('relevance').describe(`\`relevance\` (default; ranks the ${RELEVANCE_WINDOW} newest matches), \`new\` (newest posts first) or \`old\``),
   limit: limit.optional().describe(`Hits per page (default ${SEARCH_PAGE.default}, at most ${SEARCH_PAGE.max})`),
