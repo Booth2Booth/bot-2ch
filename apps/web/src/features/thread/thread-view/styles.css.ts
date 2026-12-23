@@ -40,7 +40,7 @@ export const titleRoot = css({
 /** 共有 and the ⋯ menu: one row that never wraps, at the end of the line (alone on it on a phone). */
 export const headerActions = cx(
   iconButtonRow({ size: 'lg', edge: 'end' }),
-  css({ marginInlineStart: 'auto', paddingBlockStart: { base: '0', _finePointer: '[calc((token(fontSizes.xl) * token(lineHeights.tight) - 28px) / 2)]' } }),
+  css({ marginInlineStart: 'auto', paddingBlockStart: { base: '0', _finePointer: '[calc((token(fontSizes.xl) * token(lineHeights.tight) - token(sizes.gridButton)) / 2)]' } }),
 );
 
 /** Empty until a read fails; an <output> (a polite status region). */

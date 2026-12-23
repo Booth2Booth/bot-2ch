@@ -36,7 +36,7 @@ export const iconButton = cva({
     size: {
       sm: { '--icon-button-pad': { base: 'calc((var(--sizes-tap) - 24px) / 2)', _finePointer: '0px' }, boxSize: { base: 'tap', _finePointer: 'targetMin' } },
       md: { '--icon-button-pad': { base: 'calc((var(--sizes-tap) - 24px) / 2)', _finePointer: '0px' }, boxSize: { base: 'tap', _finePointer: 'targetMin' } },
-      lg: { '--icon-button-pad': { base: 'calc((var(--sizes-tap) - 28px) / 2)', _finePointer: '0px' }, boxSize: { base: 'tap', _finePointer: '[28px]' } },
+      lg: { '--icon-button-pad': { base: 'calc((var(--sizes-tap) - var(--sizes-grid-button)) / 2)', _finePointer: '0px' }, boxSize: { base: 'tap', _finePointer: 'gridButton' } },
     },
     /** How a toggle shows that it is on: in colour (its icon changes shape too), or as the filled segment of a switch. */
     selected: {
@@ -74,7 +74,7 @@ export const iconButtonRow = cva({
   variants: {
     size: {
       md: { '--icon-button-pad': { base: 'calc((var(--sizes-tap) - 24px) / 2)', _finePointer: '0px' } },
-      lg: { '--icon-button-pad': { base: 'calc((var(--sizes-tap) - 28px) / 2)', _finePointer: '0px' } },
+      lg: { '--icon-button-pad': { base: 'calc((var(--sizes-tap) - var(--sizes-grid-button)) / 2)', _finePointer: '0px' } },
     },
     edge: {
       none: {},

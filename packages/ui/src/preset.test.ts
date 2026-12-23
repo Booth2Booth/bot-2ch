@@ -212,6 +212,7 @@ describe('sizes', () => {
     const sizes = botUiPreset.theme?.tokens?.sizes ?? {};
     expect(sizes['tap']?.value).toBe('2.75rem');
     expect(sizes['targetMin']?.value).toBe('24px');
+    expect(sizes['gridButton']?.value).toBe('28px');
   });
 
   it('gives a dense control the touch target under a finger, and 32px (a summary 24px) under a mouse', () => {
