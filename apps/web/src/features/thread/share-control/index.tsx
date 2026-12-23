@@ -1,6 +1,6 @@
 import type { ThreadID } from '@bot-2ch/domain/model';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, Dialog, DialogTrigger, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { GlobeIcon, GlobeOffIcon, LinkIcon } from '../../../components/icon';
 import { IconButton } from '../../../components/icon-button';
@@ -80,7 +80,8 @@ type Report = ShareControlDeps['report'];
 
 /**
  * The requests of one thread, which keep its cached status true for the next visit: a publish answers it, and a revoke
- * leaves it unknown (another reader may have published since). Either way an older read still out is dropped.
+ * leaves it unknown (another reader may have published since). Either way an older read still out is dropped: it rejects,
+ * where the default revert would resolve it with the old data, and a control still waiting for it reads again.
  */
 const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID, report: Report): ShareControlDeps => {
   const options = threadShareQueryOptions(client, threadID);
@@ -89,13 +90,15 @@ const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: Threa
     load: async () => queryClient.fetchQuery(options),
     publish: async () => {
       const share = await publishThreadShare(client, threadID);
-      await queryClient.cancelQueries({ queryKey });
+      await queryClient.cancelQueries({ queryKey }, { revert: false });
       queryClient.setQueryData(queryKey, share);
       return share;
     },
     revoke: async (url) => {
+      // Before the request too: if its answer is lost, the next read must not join one that left before it.
+      await queryClient.cancelQueries({ queryKey }, { revert: false });
       await revokeThreadShare(client, threadID, url);
-      await queryClient.cancelQueries({ queryKey });
+      // Removing cancels a read still out, which left before the answer.
       queryClient.removeQueries({ queryKey });
     },
     copy: async (url) => copyPromised(browserLinkDeps(), url),
@@ -166,18 +169,40 @@ export const PublishBadge = ({ state }: { readonly state: ShareControlState }) =
     </span>
   ) : null;
 
-/** The control that had focus is replaced by the other mode's: hand the focus to the new one, but not for a check nobody pressed. */
-const useFocusAcrossModes = (mode: Mode, isChecking: boolean): RefObject<HTMLButtonElement | null> => {
+type FocusAcrossModes = {
+  readonly primary: RefObject<HTMLButtonElement | null>;
+  /** The element around one mode's buttons. */
+  readonly buttons: RefObject<HTMLDivElement | null>;
+  /** Notes whether those buttons have the focus; called just before they are replaced. */
+  readonly onReplace: () => void;
+};
+
+/** The control that had focus is replaced by the other mode's: hand the focus to the new one. After a check nobody pressed, only if a replaced button had it. */
+const useFocusAcrossModes = (mode: Mode, isChecking: boolean): FocusAcrossModes => {
   const primary = useRef<HTMLButtonElement>(null);
+  const buttons = useRef<HTMLDivElement>(null);
+  const hadFocus = useRef(false);
+  const onReplace = useCallback(() => {
+    hadFocus.current = buttons.current?.contains(document.activeElement) ?? false;
+  }, []);
   const previous = useRef({ mode, isChecking });
   useEffect(() => {
     // USEEFFECT_JUSTIFICATION: imperative DOM focus, for when the button that had it (外部に公開 or the dialog's) is gone
     const from = previous.current;
     previous.current = { mode, isChecking };
-    if (from.isChecking || from.mode === 'hidden' || from.mode === mode) return;
+    if (from.mode === 'hidden' || from.mode === mode || (from.isChecking && !hadFocus.current)) return;
     if (document.activeElement === document.body) primary.current?.focus();
   }, [mode, isChecking]);
-  return primary;
+  return { primary, buttons, onReplace };
+};
+
+type ModeButtonsProps = Pick<FocusAcrossModes, 'onReplace'> & { readonly children: ReactNode };
+
+/** One mode's buttons; key it by the mode. */
+const ModeButtons = ({ onReplace, children }: ModeButtonsProps) => {
+  // USEEFFECT_JUSTIFICATION: imperative DOM focus; this cleanup is the last moment the replaced button is still in the document
+  useLayoutEffect(() => onReplace, [onReplace]);
+  return children;
 };
 
 const PUBLISH_FAILED = '公開できませんでした。もう一度押してください';
@@ -274,11 +299,13 @@ export const PublicActions = ({ state, dispatch, primary, thread }: PublicAction
 /** 外部に公開 (which also copies the public URL), or 公開URLをコピー and 公開をやめる (behind a confirm); nothing until the status is read or without a share host. */
 export const PublishActions = ({ state, dispatch }: ShareControl) => {
   const mode = modeOf(state);
-  const primary = useFocusAcrossModes(mode, state.kind === 'checking');
+  const { primary, buttons, onReplace } = useFocusAcrossModes(mode, state.kind === 'checking');
   if (mode === 'hidden') return null;
   return (
-    <div className={styles.root}>
-      {mode === 'private' ? <PrivateActions state={state} dispatch={dispatch} primary={primary} /> : <PublicActions state={state} dispatch={dispatch} primary={primary} />}
+    <div ref={buttons} className={styles.root}>
+      <ModeButtons key={mode} onReplace={onReplace}>
+        {mode === 'private' ? <PrivateActions state={state} dispatch={dispatch} primary={primary} /> : <PublicActions state={state} dispatch={dispatch} primary={primary} />}
+      </ModeButtons>
     </div>
   );
 };

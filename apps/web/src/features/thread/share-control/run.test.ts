@@ -1,3 +1,4 @@
+import { CancelledError } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import { type ShareControlState, shareControlFrom } from './machine';
@@ -137,7 +138,7 @@ describe('createShareControl', () => {
     driver.dispatch({ kind: 'pressed', button: 'revoke' });
     driver.dispatch({ kind: 'pressed', button: 'confirm' });
     await flush();
-    expect(driver.getState()).toEqual({ kind: 'failed', retry: { kind: 'revoke', url } });
+    expect(driver.getState()).toEqual({ kind: 'failed', retry: { kind: 'revoke', url, read: 'checked' } });
 
     fail = false;
     live = null;
@@ -312,6 +313,23 @@ describe('createShareControl from a cached status', () => {
 
     expect(driver.getState()).toEqual({ kind: 'checking', url, request: 'lost' });
     expect(warn).toHaveBeenCalledExactlyOnceWith('[share-control] check', error);
+  });
+
+  it.each<[string, ShareControlState | undefined]>([
+    ['the check of a cached status', shareControlFrom(url)],
+    ['the first read', undefined],
+  ])('sends %s again when another control cancels it, without a warning', async (_name, initial) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    warn.mockClear();
+    const load = vi.fn<ShareControlDeps['load']>().mockRejectedValueOnce(new CancelledError()).mockResolvedValueOnce(null);
+    const { driver } = setup({ load }, initial);
+
+    driver.dispatch({ kind: 'mounted' });
+    await flush();
+
+    expect(driver.getState()).toEqual({ kind: 'private' });
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('does not take a late check for the read after a revoke: the ended link stays gone', async () => {

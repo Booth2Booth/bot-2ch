@@ -1,10 +1,11 @@
+import { CancelledError } from '@tanstack/react-query';
 import { ApiError } from '../../api/client';
 import { createDriver } from '../../automaton/driver';
 import type { Driver } from '../../automaton/driver';
 import type { LinkOutcome } from '../share';
 import type { ShareLink } from '../../../server/services/types';
 import { fx, initialShareControl, transition } from './machine';
-import type { ShareControlEffect, ShareControlEvent, ShareControlState, ShareFailure } from './machine';
+import type { ReadFailure, ShareControlEffect, ShareControlEvent, ShareControlState, ShareFailure } from './machine';
 
 // The driver of machine.ts: the three requests are injected (bound to one thread) with the clipboard and the notice,
 // and every answer goes back in as an event, so none of them rejects.
@@ -29,12 +30,15 @@ export const failureOf = (error: unknown): ShareFailure => {
   return error.code === 'SHARE_UNAVAILABLE' || error.status === 404 ? 'unavailable' : 'failed';
 };
 
+/** A read cancelled in the query cache has no answer of its own. */
+const readFailureOf = (error: unknown): ReadFailure => (error instanceof CancelledError ? 'cancelled' : failureOf(error));
+
 const load = async (deps: ShareControlDeps, dispatch: Dispatch): Promise<void> => {
   try {
     const share = await deps.load();
     dispatch({ kind: 'answered', answer: { kind: 'loaded', url: share === null ? null : share.url } });
   } catch (error) {
-    const failure = failureOf(error);
+    const failure = readFailureOf(error);
     // No share host is the normal answer of a deployment without one; anything else is worth a look.
     if (failure === 'failed') console.warn('[share-control] load', error);
     dispatch({ kind: 'answered', answer: { kind: 'loadFailed', failure } });
@@ -47,7 +51,7 @@ const check = async (deps: ShareControlDeps, dispatch: Dispatch): Promise<void> 
     const share = await deps.load();
     dispatch({ kind: 'answered', answer: { kind: 'checked', url: share === null ? null : share.url } });
   } catch (error) {
-    const failure = failureOf(error);
+    const failure = readFailureOf(error);
     if (failure === 'failed') console.warn('[share-control] check', error);
     dispatch({ kind: 'answered', answer: { kind: 'checkFailed', failure } });
   }
