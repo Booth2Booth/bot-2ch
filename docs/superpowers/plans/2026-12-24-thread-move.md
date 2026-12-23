@@ -188,15 +188,15 @@ it.each(['a deleted thread', 'a deleted destination', 'a missing destination', '
 - [ ] **Step 4: Implement `moveThread`** as one `d1.batch`:
 
 ```sql
-UPDATE threads SET board_slug = ?to WHERE id = ?id AND board_slug = ?from AND deleted_at IS NULL
+UPDATE threads SET board_slug = ?to WHERE id = ?id AND board_slug = ?from AND ?from <> ?to AND deleted_at IS NULL
   AND EXISTS (SELECT 1 FROM boards WHERE slug = ?to AND deleted_at IS NULL);
 INSERT INTO thread_moves (thread_id, from_board, to_board, reason, moved_by, moved_at)
   SELECT ?id, ?from, ?to, ?reason, ?by, ?now WHERE changes() = 1 RETURNING id;
 UPDATE boards SET last_posted_at = MAX(created_at, COALESCE((SELECT MAX(last_posted_at) FROM threads WHERE threads.board_slug = boards.slug), 0))
-  WHERE slug IN (?from, ?to);
+  WHERE slug IN (?from, ?to) AND changes() = 1;
 ```
 
-The third statement is 0005's formula, deleted threads included. It changes nothing when nothing moved.
+The third statement is 0005's formula, deleted threads included. `changes()` there counts the INSERT, so a refused move changes nothing, even on a board whose stored value is above the formula (two posts committed out of clock order).
 
 - [ ] **Step 5: Run** `pnpm test:workers`. Expected: PASS.
 - [ ] **Step 6 (only if semantic search is in `main`): Mark the thread's posts as not indexed** in the same batch, only when the move happened, so the hourly job writes their new board to Vectorize. Until it runs, a semantic search filtered by board can miss them. Add the test `'marks every live post of a moved thread for indexing, and none when nothing moved'`.

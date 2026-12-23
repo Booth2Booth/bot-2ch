@@ -53,6 +53,8 @@ const boardActivity = async () => {
   const { results } = await env.DB.prepare('SELECT slug, last_posted_at FROM boards ORDER BY slug').all<{ slug: string; last_posted_at: number }>();
   return Object.fromEntries(results.map((row) => [row.slug, row.last_posted_at]));
 };
+// Above every thread's maximum, as two posts committed out of clock order leave it: a recompute would lower it.
+const raiseBoards = async () => env.DB.prepare('UPDATE boards SET last_posted_at = 60').run();
 const embedStates = async () =>
   (await env.DB.prepare('SELECT thread_id, no, embed_state, embed_attempts, embed_after FROM posts ORDER BY thread_id, no').all<{ thread_id: string; no: number; embed_state: string }>()).results;
 
@@ -118,6 +120,7 @@ describe('moveThread', () => {
   it('records one move when the same request is sent again', async () => {
     const id = await moved();
     await env.DB.prepare("UPDATE posts SET embed_state = 'embedded'").run();
+    await raiseBoards();
     const before = [await threadRow(), await boardActivity(), await embedStates()];
 
     expect(await move()).toEqual(ok(null));
@@ -126,13 +129,29 @@ describe('moveThread', () => {
     expect([await threadRow(), await boardActivity(), await embedStates()]).toEqual(before);
   });
 
+  it('moves nothing and records nothing when `to` is the board the thread is on', async () => {
+    await env.DB.prepare("UPDATE posts SET embed_state = 'embedded'").run();
+    await raiseBoards();
+    const before = [await threadRow(), await boardActivity(), await embedStates()];
+
+    expect(await move({ ...MOVE, to: SLUG })).toEqual(ok(null));
+
+    expect(await history()).toEqual([]);
+    expect([await threadRow(), await boardActivity(), await embedStates()]).toEqual(before);
+  });
+
   it.each([
     ['a deleted thread', `UPDATE threads SET deleted_at = 3 WHERE id = '${THREAD}'`, MOVE],
     ['a deleted destination', "UPDATE boards SET deleted_at = 3 WHERE slug = 'dev'", MOVE],
     ['a missing destination', "UPDATE boards SET title = 't' WHERE slug = 'dev'", { ...MOVE, to: 'nowhere' as BoardSlug }],
-    ['a thread that is no longer on `from`', "UPDATE boards SET title = 't' WHERE slug = 'dev'", { ...MOVE, from: MISC }],
+    [
+      'a thread that is no longer on `from`',
+      "INSERT INTO boards (slug, title, description, created_by_principal, created_at, last_posted_at) VALUES ('misc', 'MISC', '', 'admin', 3, 60)",
+      { ...MOVE, from: MISC },
+    ],
   ] as const)('moves nothing and records nothing for %s', async (_name, arrange, request) => {
     await env.DB.prepare("UPDATE posts SET embed_state = 'embedded'").run();
+    await raiseBoards();
     // A one-row write just before: a changes() that the batch's own UPDATE did not reset would record a move.
     await env.DB.prepare(arrange).run();
     const before = [await threadRow(), await boardActivity(), await embedStates()];

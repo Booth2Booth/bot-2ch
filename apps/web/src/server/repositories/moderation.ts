@@ -73,13 +73,15 @@ const moveThread: Method<'moveThread'> = (d1) => (move, by, now) =>
   fromStorage(
     d1.batch<{ id: number }>([
       d1
-        .prepare('UPDATE threads SET board_slug = ?3 WHERE id = ?1 AND board_slug = ?2 AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM boards WHERE slug = ?3 AND deleted_at IS NULL)')
+        .prepare('UPDATE threads SET board_slug = ?3 WHERE id = ?1 AND board_slug = ?2 AND ?2 <> ?3 AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM boards WHERE slug = ?3 AND deleted_at IS NULL)')
         .bind(move.threadID, move.from, move.to),
       d1
         .prepare('INSERT INTO thread_moves (thread_id, from_board, to_board, reason, moved_by, moved_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() = 1 RETURNING id')
         .bind(move.threadID, move.from, move.to, move.reason, by, now),
       d1
-        .prepare('UPDATE boards SET last_posted_at = MAX(created_at, COALESCE((SELECT MAX(last_posted_at) FROM threads WHERE threads.board_slug = boards.slug), 0)) WHERE slug IN (?1, ?2)')
+        .prepare(
+          'UPDATE boards SET last_posted_at = MAX(created_at, COALESCE((SELECT MAX(last_posted_at) FROM threads WHERE threads.board_slug = boards.slug), 0)) WHERE slug IN (?1, ?2) AND changes() = 1',
+        )
         .bind(move.from, move.to),
     ]),
   ).map(([, recorded]) => recorded?.results[0]?.id ?? null);
