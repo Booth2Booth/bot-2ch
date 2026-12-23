@@ -1,10 +1,13 @@
 import { badgeKind } from './kinds/badge';
 import { barKind } from './kinds/bar';
+import { boxPlotKind } from './kinds/box-plot';
 import { calloutKind } from './kinds/callout';
+import { curveKind } from './kinds/curve';
 import { disclosureKind } from './kinds/disclosure';
 import { gridKind } from './kinds/grid';
 import { groupKind } from './kinds/group';
 import { heatmapKind } from './kinds/heatmap';
+import { intervalKind } from './kinds/interval';
 import { lineKind } from './kinds/line';
 import { panelKind } from './kinds/panel';
 import { pieKind } from './kinds/pie';
@@ -36,6 +39,9 @@ export const UI_KIND_BY_TYPE = {
   StackedBar: stackedBarKind,
   Scatter: scatterKind,
   Heatmap: heatmapKind,
+  Curve: curveKind,
+  BoxPlot: boxPlotKind,
+  Interval: intervalKind,
 } as const;
 
 export type UIType = keyof typeof UI_KIND_BY_TYPE;
