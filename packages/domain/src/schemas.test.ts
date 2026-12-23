@@ -24,7 +24,7 @@ import {
   MAX_QUERY_CHARS,
   pageCursorSchema,
   principalSchema,
-  queryCountSchema,
+  queryReadCharsSchema,
   queryOffsetSchema,
   queryPostNoSchema,
   RESERVED_SLUGS,
@@ -342,9 +342,11 @@ describe('query string numbers', () => {
   it.each(['0', '1001', 'x', '1.5'])('rejects the query post number %j', (raw) => expect(passes(queryPostNoSchema, raw)).toBe(false));
 
   it('coerces counts from 1 and offsets from 0', () => {
-    expect(queryCountSchema.parse('1')).toBe(1);
-    expect(passes(queryCountSchema, '0')).toBe(false);
-    expect(passes(queryCountSchema, '1.5')).toBe(false);
+    expect(queryReadCharsSchema.parse('1')).toBe(1);
+    expect(passes(queryReadCharsSchema, '0')).toBe(false);
+    expect(passes(queryReadCharsSchema, '1.5')).toBe(false);
+    expect(passes(queryReadCharsSchema, '200000')).toBe(true);
+    expect(passes(queryReadCharsSchema, '200001')).toBe(false);
     expect(queryOffsetSchema.parse('0')).toBe(0);
     expect(passes(queryOffsetSchema, '-1')).toBe(false);
     expect(passes(queryOffsetSchema, '0.5')).toBe(false);

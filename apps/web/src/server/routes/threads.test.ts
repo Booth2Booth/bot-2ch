@@ -100,7 +100,14 @@ describe('GET /api/threads/:id/posts', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it.each(['after=0', 'until=1001', 'before=x', 'tail=yes', 'max_chars=0', 'limit=-1', 'limit=101', 'order=newest'])('rejects ?%s', async (query) => {
+  it('takes max_chars up to MAX_READ_CHARS', async () => {
+    const spy = vi.fn<ThreadService['read']>(() => okAsync({ thread, posts: [], nextAfterNo: null, nextBeforeNo: null }));
+
+    expect((await requestApp(`${base}/posts?max_chars=200000`, { thread: { read: spy } })).status).toBe(200);
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ maxChars: 200_000 }));
+  });
+
+  it.each(['after=0', 'until=1001', 'before=x', 'tail=yes', 'max_chars=0', 'max_chars=200001', 'limit=-1', 'limit=101', 'order=newest'])('rejects ?%s', async (query) => {
     const res = await requestApp(`${base}/posts?${query}`);
 
     expect(res.status).toBe(400);
@@ -139,6 +146,10 @@ describe('GET /api/threads/:id/posts/:no', () => {
 });
 
 describe('GET /api/threads/:id/posts/:no/chunk', () => {
+  it('rejects a length over MAX_READ_CHARS', async () => {
+    expect((await requestApp(`${base}/posts/1/chunk?length=200001`)).status).toBe(400);
+  });
+
   const chunk = { threadID: THREAD_ID, no: no(1), text: 'hel', offset: 0, totalChars: 9, nextOffset: 3, correctedBy: [] };
 
   it('reads a chunk from offset with length', async () => {

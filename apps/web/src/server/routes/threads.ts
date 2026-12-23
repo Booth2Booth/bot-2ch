@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { errorBody, errorHeaders } from '../http-error';
 import { toPostWindow } from '../post-window';
 import { POSTS_PAGE, queryLimitSchema, readOrderSchema } from '@bot-2ch/domain/read-params';
-import { queryCountSchema, queryOffsetSchema, queryPostNoSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
+import { queryOffsetSchema, queryPostNoSchema, queryReadCharsSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
 import { requireSameOriginJSON } from '../middleware/csrf';
 import type { HonoEnv, ThreadService } from '../services/types';
 import type { ThreadID } from '@bot-2ch/domain/model';
@@ -21,14 +21,14 @@ export const postsQuery = z.object({
   before: queryPostNoSchema.optional(),
   around: queryPostNoSchema.optional(),
   tail: z.enum(['1', 'true']).optional(),
-  max_chars: queryCountSchema.optional(),
+  max_chars: queryReadCharsSchema.optional(),
   limit: queryLimitSchema(POSTS_PAGE).optional(),
   order: readOrderSchema,
 });
 
 export type PostsQuery = z.infer<typeof postsQuery>;
 
-export const chunkQuery = z.object({ offset: queryOffsetSchema.optional(), length: queryCountSchema.optional() });
+export const chunkQuery = z.object({ offset: queryOffsetSchema.optional(), length: queryReadCharsSchema.optional() });
 
 /** GET /:id/posts after validation: also what the share host answers for its thread. */
 export const readThreadPosts = (thread: ThreadService, threadID: ThreadID, query: PostsQuery) => {

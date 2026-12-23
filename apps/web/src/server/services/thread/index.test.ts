@@ -17,6 +17,7 @@ import type { MentionRow, PostRecord, UpdatesRepository } from '../../repositori
 import type { WriteGuard } from '../moderation/write-guard';
 import { A1, ALICE, fakeBoards, fakeWriteDeps, NOW, no, OTHER_ID, pendingAttachment, SLUG, thread, THREAD_ID, threadRecord, visibleRecord } from '../write.fixture';
 import type { PageOrder } from '@bot-2ch/domain/cursor';
+import { DEFAULT_READ_MAX_CHARS } from '@bot-2ch/domain/limits';
 import { THREADS_PAGE, UPDATES_THREADS } from '@bot-2ch/domain/read-params';
 import { createThreadService, RECENT_POSTS, UPDATES_PAGE_POSTS } from './index';
 import { CALLS_PAGE } from './window';
@@ -317,7 +318,18 @@ describe('thread.read', () => {
     );
   });
 
-  it('reads everything whole without max_chars, and shows deleted posts', async () => {
+  it('reads bodies up to DEFAULT_READ_MAX_CHARS whole without max_chars', async () => {
+    const { service, deps } = setup();
+    deps.threads.require.mockReturnValue(okAsync(threadRecord({ postCount: 2 })));
+    deps.posts.range.mockReturnValue(okAsync([r2Record(1, DEFAULT_READ_MAX_CHARS), r2Record(2, DEFAULT_READ_MAX_CHARS + 1)]));
+
+    const result = await service.read({ threadID: THREAD_ID, window: { kind: 'tail' } });
+
+    expect(deps.bodies.get).toHaveBeenCalledExactlyOnceWith('bodies/1');
+    expect(result.map((posts) => posts.posts.map((post) => (post.state.kind === 'visible' ? post.state.body.kind : undefined)))).toEqual(ok(['full', 'truncated']));
+  });
+
+  it('shows deleted posts', async () => {
     const { service, deps } = setup();
     const removed: PostRecord = { threadID: THREAD_ID, no: no(2), createdAt: NOW, state: { kind: 'deleted', deletedAt: 1, reason: 'x' } };
     deps.posts.range.mockReturnValue(okAsync([visibleRecord(1, 'hello'), removed]));

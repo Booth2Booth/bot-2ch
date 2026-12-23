@@ -133,7 +133,7 @@ export type PostWindow =
 export type ReadThreadInput = {
   readonly threadID: ThreadID;
   readonly window: PostWindow;
-  /** Bodies longer than this come back as `truncated` (MCP default 20k). */
+  /** Bodies longer than this come back as `truncated` (default DEFAULT_READ_MAX_CHARS). */
   readonly maxChars?: number;
   readonly limit?: number;
   /** `asc` (default) or `desc`: newest first, paged with `before`. */
