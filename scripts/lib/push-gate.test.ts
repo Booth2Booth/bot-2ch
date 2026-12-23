@@ -50,7 +50,7 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
     },
     { name: 'the memory plugin kit test', changed: ['plugins/bot-2ch-memory/hooks/mod.test.tsx'], expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'plugin-mod'] },
     { name: 'the script that stages the kit test', changed: ['scripts/plugin-test.ts'], expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'plugin-mod'] },
-    { name: 'another plugin', changed: ['plugins/bot-2ch/hooks/hook.ts'], expected: ['typecheck', 'lint', 'related-tests', 'deployment-values'] },
+    { name: 'another plugin', changed: ['plugins/bot-2ch-deploy/hooks/hook.ts'], expected: ['typecheck', 'lint', 'related-tests', 'deployment-values'] },
     { name: 'a path that only shares the memory plugin name', changed: ['plugins/bot-2ch-memory-extra/a.ts'], expected: ['typecheck', 'lint', 'related-tests', 'deployment-values'] },
     {
       name: 'the Worker config',

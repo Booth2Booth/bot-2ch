@@ -1,24 +1,11 @@
 import { css } from '#styled/css';
 
-/** The publish buttons beside 共有, and a failed publish said under them. */
-export const root = css({
-  display: 'flex',
-  flexDirection: 'column',
-  alignItems: 'flex-end',
-  gap: '2',
-});
-
-/** 公開URLをコピー and 公開をやめる: one row that never wraps. */
-export const buttonsRoot = css({
-  display: 'flex',
-  gap: '2',
-});
-
-/** One line box of the title (fontSize xl, lineHeight tight): the chip is centred in it, on the title's first line. */
+/** One line box of the title (fontSize xl, lineHeight tight): the chip is centred in it, on the title's first line. As wide as the chip, which may still be to come. */
 export const badgeRoot = css({
   display: 'inline-flex',
   alignItems: 'center',
   flexShrink: '0',
+  width: '[4.25rem]',
   height: '[calc(token(fontSizes.xl) * token(lineHeights.tight))]',
 });
 
@@ -38,7 +25,9 @@ export const badge = css({
   whiteSpace: 'nowrap',
 });
 
+/** A line of its own under the title and the buttons. */
 export const error = css({
+  flexBasis: 'full',
   textAlign: 'end',
   fontSize: 'sm',
   color: 'text.primary',

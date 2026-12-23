@@ -82,7 +82,7 @@ describe('changesWorker', () => {
   it.each([
     'docs/a.md',
     'specs/room.qnt',
-    'plugins/bot-2ch/hooks/hook.ts',
+    'plugins/bot-2ch-deploy/hooks/hook.ts',
     'tests/a.ts',
     'scripts/push-gate.ts',
     '.claude/skills/x/SKILL.md',

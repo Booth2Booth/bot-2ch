@@ -8,7 +8,7 @@ import { threadPostsQueryOptions } from '../../api/queries';
 import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
 import { type Driver, createDriver } from '../../automaton/driver';
 import { countOf, noRange } from '../../format';
-import { DeleteThreadButton, ThreadModeration } from '../../moderation/thread-moderation';
+import { ThreadModeration } from '../../moderation/thread-moderation';
 import { useThreadStream } from '../../realtime-port';
 import { useViewPolicy } from '../../share/view-policy';
 import { postElementID, postNoOfHash } from '../../markdown/reply-anchor';
@@ -35,8 +35,9 @@ import { PostItem } from '../post-item';
 import { ReadingProgress } from '../reading-progress';
 import { ReplyAnchor } from '../reply-anchor';
 import { ShareButton } from '../share-button';
-import { PublishActions, PublishBadge, type ShareControl, useShareControl } from '../share-control';
+import { PublishBadge, PublishFailure, type ShareControl, useShareControl } from '../share-control';
 import { ThreadProvider } from '../thread-context';
+import { ThreadMenu } from '../thread-menu';
 import { type Place, createPlace } from './place';
 import * as styles from './styles.css';
 
@@ -468,7 +469,7 @@ type HeaderRowProps = {
   readonly control?: ShareControl;
 };
 
-/** The title (with ■公開中 while public), 共有, the publish buttons and an admin's delete button. */
+/** The title (with 公開中 while public), 共有 and the ⋯ menu. */
 const HeaderRow = ({ thread, control }: HeaderRowProps) => (
   <div className={styles.headerRow}>
     <div className={styles.titleRoot}>
@@ -479,9 +480,9 @@ const HeaderRow = ({ thread, control }: HeaderRowProps) => (
     </div>
     <div className={styles.headerActions}>
       <ShareButton />
-      {control === undefined ? null : <PublishActions state={control.state} dispatch={control.dispatch} />}
-      <DeleteThreadButton />
+      <ThreadMenu control={control} />
     </div>
+    {control === undefined ? null : <PublishFailure state={control.state} />}
   </div>
 );
 

@@ -1,9 +1,10 @@
 import type { ThreadID } from '@bot-2ch/domain/model';
+import { IconButton, iconButtonRow } from '@bot-2ch/ui/icon-button';
+import { IconMenu, IconMenuItem } from '@bot-2ch/ui/icon-menu';
+import { GlobeIcon, GlobeOffIcon, LinkIcon } from '@bot-2ch/ui/icons';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Button, Dialog, DialogTrigger, Heading, Modal, ModalOverlay } from 'react-aria-components';
-import { GlobeIcon, GlobeOffIcon, LinkIcon } from '../../../components/icon';
-import { IconButton } from '../../../components/icon-button';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useApiClient } from '../../api/api-context';
 import type { ApiClient } from '../../api/client';
 import { publishThreadShare, revokeThreadShare } from '../../api/client';
@@ -16,11 +17,11 @@ import { createShareControl } from './run';
 import type { ShareControlDeps } from './run';
 import * as styles from './styles.css';
 
-/** What the header shows: nothing (loading, no share host, the status unknown), the publish button, or the public link's controls. */
+/** What the header shows: nothing (loading, no share host, the status unknown), 外部に公開, or the public link's controls. */
 type Mode = 'hidden' | 'private' | 'public';
 
 // oxlint-disable-next-line complexity -- one case label per state kind
-const modeOf = (state: ShareControlState): Mode => {
+export const modeOf = (state: ShareControlState): Mode => {
   switch (state.kind) {
     case 'idle':
     case 'loading':
@@ -47,7 +48,7 @@ const modeOf = (state: ShareControlState): Mode => {
 };
 
 // oxlint-disable-next-line complexity -- one case label per state kind
-const urlOf = (state: ShareControlState): string | undefined => {
+export const urlOf = (state: ShareControlState): string | undefined => {
   switch (state.kind) {
     case 'public':
     case 'confirming':
@@ -98,7 +99,13 @@ const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: Threa
     revoke: async (url) => {
       // Before the request too: if its answer is lost, the next read must not join one that left before it.
       await queryClient.cancelQueries({ queryKey }, { revert: false });
-      await revokeThreadShare(client, threadID, url);
+      try {
+        await revokeThreadShare(client, threadID, url);
+      } catch (error) {
+        // A control of an earlier visit sends its dropped read again at once: that one may have left before the request.
+        await queryClient.cancelQueries({ queryKey }, { revert: false });
+        throw error;
+      }
       // Removing cancels a read still out, which left before the answer.
       queryClient.removeQueries({ queryKey });
     },
@@ -161,154 +168,96 @@ export const usePublishedControl = ({ threadID, url, onRevoked, onCheck }: Publi
   return useMemo(() => ({ state, dispatch: driver.dispatch }), [state, driver]);
 };
 
+/** No answer yet: 公開中 and the ⋯ menu may still come, so their places are kept. */
+export const isUnread = (state: ShareControlState): boolean => state.kind === 'idle' || state.kind === 'loading';
+
 /** A globe and 公開中 beside the title while the thread has a live public link, centred on the title's first line. */
-export const PublishBadge = ({ state }: { readonly state: ShareControlState }) =>
-  modeOf(state) === 'public' ? (
+export const PublishBadge = ({ state }: { readonly state: ShareControlState }) => {
+  const isPublic = modeOf(state) === 'public';
+  if (!isPublic && !isUnread(state)) return null;
+  return (
     <span className={styles.badgeRoot}>
-      <span className={styles.badge}>
-        <GlobeIcon size="sm" />
-        公開中
-      </span>
+      {isPublic ? (
+        <span className={styles.badge}>
+          <GlobeIcon />
+          公開中
+        </span>
+      ) : null}
     </span>
-  ) : null;
-
-type FocusAcrossModes = {
-  readonly primary: RefObject<HTMLButtonElement | null>;
-  /** The element around one mode's buttons. */
-  readonly buttons: RefObject<HTMLDivElement | null>;
-  /** Notes whether those buttons have the focus; called just before they are replaced. */
-  readonly onReplace: () => void;
-};
-
-/** The control that had focus is replaced by the other mode's: hand the focus to the new one. After a check nobody pressed, only if a replaced button had it. */
-const useFocusAcrossModes = (mode: Mode, isChecking: boolean): FocusAcrossModes => {
-  const primary = useRef<HTMLButtonElement>(null);
-  const buttons = useRef<HTMLDivElement>(null);
-  const hadFocus = useRef(false);
-  const onReplace = useCallback(() => {
-    hadFocus.current = buttons.current?.contains(document.activeElement) ?? false;
-  }, []);
-  const previous = useRef({ mode, isChecking });
-  useEffect(() => {
-    // USEEFFECT_JUSTIFICATION: imperative DOM focus, for when the button that had it (外部に公開 or the dialog's) is gone
-    const from = previous.current;
-    previous.current = { mode, isChecking };
-    if (from.mode === 'hidden' || from.mode === mode || (from.isChecking && !hadFocus.current)) return;
-    if (document.activeElement === document.body) primary.current?.focus();
-  }, [mode, isChecking]);
-  return { primary, buttons, onReplace };
-};
-
-type ModeButtonsProps = Pick<FocusAcrossModes, 'onReplace'> & { readonly children: ReactNode };
-
-/** One mode's buttons; key it by the mode. */
-const ModeButtons = ({ onReplace, children }: ModeButtonsProps) => {
-  // USEEFFECT_JUSTIFICATION: imperative DOM focus; this cleanup is the last moment the replaced button is still in the document
-  useLayoutEffect(() => onReplace, [onReplace]);
-  return children;
+  );
 };
 
 const PUBLISH_FAILED = '公開できませんでした。もう一度押してください';
 const REVOKE_FAILED = '公開をやめられませんでした。もう一度押してください';
 
-type ModeProps = { readonly state: ShareControlState; readonly dispatch: (event: ShareControlEvent) => void; readonly primary: RefObject<HTMLButtonElement | null> };
+/** A failed publish, said in the header itself: the menu it was started from has closed. */
+export const PublishFailure = ({ state }: { readonly state: ShareControlState }) =>
+  state.kind === 'failed' && state.retry.kind === 'publish' ? (
+    <p role="alert" className={styles.error}>
+      {PUBLISH_FAILED}
+    </p>
+  ) : null;
 
-const PrivateActions = ({ state, dispatch, primary }: ModeProps) => {
-  const handlePublish = useCallback(() => dispatch({ kind: 'pressed', button: 'publish' }), [dispatch]);
-  return (
-    <>
-      <IconButton ref={primary} label="外部に公開" onPress={handlePublish} isPending={state.kind === 'publishing' || state.kind === 'refreshing'}>
-        <GlobeIcon />
-      </IconButton>
-      {state.kind === 'failed' ? (
-        <p role="alert" className={styles.error}>
-          {PUBLISH_FAILED}
-        </p>
-      ) : null}
-    </>
-  );
-};
-
-/** Which thread the buttons are for, where a page shows several. */
+/** Which thread the controls are for, where a page shows several. */
 type ListedThread = { readonly title: string; readonly titleID: string };
 
-type CopyButtonProps = { readonly url: string; readonly primary?: RefObject<HTMLButtonElement | null>; readonly thread?: ListedThread };
-
-const CopyButton = ({ url, primary, thread }: CopyButtonProps) => {
+/** Copies the public URL and says how it went. Nothing is awaited before writeText: it needs the press's user activation. */
+export const useCopyPublicURL = (url: string | undefined): (() => Promise<void>) => {
   const report = useReportLink();
-  // Nothing is awaited before writeText: it needs the press's user activation.
-  const handlePress = useCallback(async () => {
-    report(await copyLink(browserLinkDeps(), url));
+  return useCallback(async () => {
+    if (url !== undefined) report(await copyLink(browserLinkDeps(), url));
   }, [report, url]);
-  return (
-    <IconButton ref={primary} label="公開URLをコピー" aria-describedby={thread?.titleID} onPress={handlePress}>
-      <LinkIcon />
-    </IconButton>
-  );
 };
 
-const RevokeDialog = ({ state, dispatch, thread }: ShareControl & { readonly thread?: ListedThread }) => {
+/** The confirm dialog of 公開をやめる. It stays beside the menu that opens it, whose item is gone by then. */
+export const RevokeDialog = ({ state, dispatch, thread }: ShareControl & { readonly thread?: ListedThread }) => {
   const isPending = state.kind === 'revoking';
-  const handleOpenChange = useCallback((isOpen: boolean) => dispatch(isOpen ? { kind: 'pressed', button: 'revoke' } : { kind: 'pressed', button: 'cancel' }), [dispatch]);
   const handleCancel = useCallback(() => dispatch({ kind: 'pressed', button: 'cancel' }), [dispatch]);
+  const handleOpenChange = useCallback((isOpen: boolean) => !isOpen && handleCancel(), [handleCancel]);
   const handleConfirm = useCallback(() => dispatch({ kind: 'pressed', button: 'confirm' }), [dispatch]);
   return (
-    <DialogTrigger isOpen={isDialogOpen(state)} onOpenChange={handleOpenChange}>
-      <IconButton label="公開をやめる" aria-describedby={thread?.titleID}>
-        <GlobeOffIcon />
-      </IconButton>
-      <ModalOverlay className={styles.overlay} isDismissable={!isPending} isKeyboardDismissDisabled={isPending}>
-        <Modal className={styles.modal}>
-          <Dialog role="alertdialog" className={styles.dialog}>
-            <Heading slot="title" className={styles.dialogTitle}>
-              {thread === undefined ? '公開をやめますか' : `「${thread.title}」の公開をやめますか`}
-            </Heading>
-            <p className={styles.description}>公開をやめると、この URL は二度と開けなくなります。もう一度公開すると新しい URL になります。</p>
-            {state.kind === 'failed' ? (
-              <p role="alert" className={styles.dialogError}>
-                {REVOKE_FAILED}
-              </p>
-            ) : null}
-            <div className={styles.dialogActions}>
-              {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- an irreversible confirmation focuses the least destructive action (WAI-ARIA APG alertdialog) */}
-              <Button className={styles.cancel} onPress={handleCancel} isDisabled={isPending} autoFocus>
-                キャンセル
-              </Button>
-              <Button className={styles.confirm} onPress={handleConfirm} isPending={isPending}>
-                公開をやめる
-              </Button>
-            </div>
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
-    </DialogTrigger>
+    <ModalOverlay className={styles.overlay} isOpen={isDialogOpen(state)} onOpenChange={handleOpenChange} isDismissable={!isPending} isKeyboardDismissDisabled={isPending}>
+      <Modal className={styles.modal}>
+        <Dialog role="alertdialog" className={styles.dialog}>
+          <Heading slot="title" className={styles.dialogTitle}>
+            {thread === undefined ? '公開をやめますか' : `「${thread.title}」の公開をやめますか`}
+          </Heading>
+          <p className={styles.description}>公開をやめると、この URL は二度と開けなくなります。もう一度公開すると新しい URL になります。</p>
+          {state.kind === 'failed' ? (
+            <p role="alert" className={styles.dialogError}>
+              {REVOKE_FAILED}
+            </p>
+          ) : null}
+          <div className={styles.dialogActions}>
+            {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- an irreversible confirmation focuses the least destructive action (WAI-ARIA APG alertdialog) */}
+            <Button className={styles.cancel} onPress={handleCancel} isDisabled={isPending} autoFocus>
+              キャンセル
+            </Button>
+            <Button className={styles.confirm} onPress={handleConfirm} isPending={isPending}>
+              公開をやめる
+            </Button>
+          </div>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
   );
 };
 
-export type PublicActionsProps = ShareControl & Pick<CopyButtonProps, 'primary' | 'thread'>;
-
-/** 公開URLをコピー and 公開をやめる (behind a confirm); nothing in a state without a link. */
-export const PublicActions = ({ state, dispatch, primary, thread }: PublicActionsProps) => {
+/** A row of the published list: 公開URLをコピー, and 公開をやめる in its ⋯ menu (behind a confirm); nothing in a state without a link. */
+export const PublicActions = ({ state, dispatch, thread }: ShareControl & { readonly thread?: ListedThread }) => {
   const url = urlOf(state);
+  const copy = useCopyPublicURL(url);
+  const revoke = useCallback(() => dispatch({ kind: 'pressed', button: 'revoke' }), [dispatch]);
   if (url === undefined) return null;
   return (
-    <div className={styles.buttonsRoot}>
-      <CopyButton url={url} primary={primary} thread={thread} />
+    <div className={iconButtonRow()}>
+      <IconButton aria-label="公開URLをコピー" tooltip="公開URLをコピー" aria-describedby={thread?.titleID} onPress={copy}>
+        <LinkIcon />
+      </IconButton>
+      <IconMenu aria-label="スレの操作" aria-describedby={thread?.titleID}>
+        <IconMenuItem label="公開をやめる" icon={<GlobeOffIcon />} onAction={revoke} />
+      </IconMenu>
       <RevokeDialog state={state} dispatch={dispatch} thread={thread} />
-    </div>
-  );
-};
-
-/** 外部に公開 (which also copies the public URL), or 公開URLをコピー and 公開をやめる (behind a confirm); nothing until the status is read or without a share host. */
-export const PublishActions = ({ state, dispatch }: ShareControl) => {
-  const mode = modeOf(state);
-  const { primary, buttons, onReplace } = useFocusAcrossModes(mode, state.kind === 'checking');
-  if (mode === 'hidden') return null;
-  return (
-    <div ref={buttons} className={styles.root}>
-      <ModeButtons key={mode} onReplace={onReplace}>
-        {mode === 'private' ? <PrivateActions state={state} dispatch={dispatch} primary={primary} /> : <PublicActions state={state} dispatch={dispatch} primary={primary} />}
-      </ModeButtons>
     </div>
   );
 };
