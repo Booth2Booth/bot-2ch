@@ -141,10 +141,11 @@ export const toWireHit = (hit: SearchHit) => ({
   corrected_by: hit.correctedBy,
 });
 
-export const toWireSearchPage = ({ hits, nextCursor, searchedFrom }: SearchPage) => ({
+export const toWireSearchPage = ({ hits, nextCursor, searchedFrom, fallback }: SearchPage) => ({
   hits: hits.map(toWireHit),
   next_cursor: nextCursor,
   ...(searchedFrom === undefined ? {} : { searched_from: toWireTime(searchedFrom) }),
+  ...(fallback === undefined ? {} : { fallback }),
 });
 
 export const toWireUpdates = (updates: Updates) => ({

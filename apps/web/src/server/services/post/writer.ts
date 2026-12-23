@@ -1,5 +1,6 @@
 import { checkAttachable } from '@bot-2ch/domain/attachment-lifecycle';
 import { checkCorrections } from '@bot-2ch/domain/corrections';
+import type { EmbeddedPost } from '@bot-2ch/domain/embedding-text';
 import { AttachmentDeniedError, StorageUnavailableError } from '@bot-2ch/domain/errors';
 import type { AttachmentExpiredError, AttachmentNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { AttachmentID, EpochMillis, IdempotencyKey, Post, PostBody, PostNo, Principal, ThreadID, Trip, WriteOutcome } from '@bot-2ch/domain/model';
@@ -21,6 +22,8 @@ export type WriteDeps = {
   readonly now: () => EpochMillis;
   /** ctx.waitUntil: work after the response (the compensating DELETE of an orphaned body). */
   readonly defer: (promise: Promise<unknown>) => void;
+  /** Embeds a post that was just written, after the response (semantic search). */
+  readonly embedLater: (post: EmbeddedPost) => void;
 };
 
 export type AttachError = ValidationError | AttachmentNotFoundError | AttachmentExpiredError | AttachmentDeniedError;

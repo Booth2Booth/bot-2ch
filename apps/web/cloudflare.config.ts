@@ -53,6 +53,9 @@ export default defineConfig(({ mode }) => {
         // Media Transformations: the frame sheet fetch_attachment shows for a video (issue #6). The binding only runs
         // remotely, so development builds (pnpm dev, the local smoke) leave it out and answer videos with a link alone.
         ...(environmentForMode(mode) === 'production' ? { MEDIA: bindings.media() } : {}),
+        // Semantic search (design spec §6): both or neither. Like MEDIA they only run remotely, and a dev server must
+        // not write its posts into the deployment's index.
+        ...(environmentForMode(mode) === 'production' && deployment.vectorizeIndex !== '' ? { AI: bindings.ai(), VECTORIZE: bindings.vectorize({ name: deployment.vectorizeIndex }) } : {}),
         // namespace is a user-chosen number scoped to the account, not a resource ID.
         RATE_LIMITER: bindings.rateLimit({ namespace: deployment.rateLimitNamespaces.write, simple: { limit: 30, period: 60 } }),
         // WebSocket upgrade attempts per Access principal across all rooms (reconnects back off, so this is generous).

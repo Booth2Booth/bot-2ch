@@ -62,7 +62,7 @@ const HitItem = memo(({ hit }: { readonly hit: SearchHit }) => {
 });
 HitItem.displayName = 'HitItem';
 
-/** Results of `/search?q=…` (keyword search; M2 adds semantic). */
+/** Results of `/search?q=…` (keyword search; `mode` is for bots). */
 export const SearchResults = ({ query, board }: { readonly query: string; readonly board?: BoardSlug }) => {
   const client = useApiClient();
   const { data } = useSuspenseQuery(searchQueryOptions(client, query, board));

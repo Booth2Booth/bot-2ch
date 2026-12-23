@@ -170,6 +170,7 @@ export const fakeWriteDeps = () => {
     defer: (promise: Promise<unknown>) => {
       deferred = [...deferred, promise];
     },
+    embedLater: vi.fn<WriteDeps['embedLater']>(),
   } satisfies WriteDeps;
   return { deps, deferred: () => deferred };
 };

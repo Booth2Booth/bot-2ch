@@ -1,5 +1,6 @@
 import type { AttachmentDelivery, DeliveryError } from './attachment/delivery';
 import type { PresignedUploads } from './attachment/presigned';
+import type { EmbeddedPost } from '@bot-2ch/domain/embedding-text';
 import type { ListedBoard, ListedThreadNote, MentionRow } from '../repositories/ports';
 import type {
   AttachmentDeniedError,
@@ -272,10 +273,26 @@ export type SearchPage = {
   readonly nextCursor: SearchCursor | null;
   /** Set when there were more posts than a short query or a URL filter reads: nothing written before this time was searched. The same on every page. */
   readonly searchedFrom?: EpochMillis;
+  /** Set when a semantic or hybrid search was answered with the keyword results instead. */
+  readonly fallback?: SearchFallback;
 };
+
+/** `semantic_off`: this deployment has no index. `semantic_failed`: the model or the index did not answer. */
+export type SearchFallback = 'semantic_off' | 'semantic_failed';
 
 export interface SearchService {
   search(input: SearchInput): ResultAsync<SearchPage, BoardNotFoundError | ValidationError | RateLimitedError | StorageUnavailableError>;
+}
+
+// --- embedding: the vectors semantic search looks at; nothing happens without an index ---
+
+export interface EmbeddingService {
+  /** Embeds one post right after its write (waitUntil). */
+  embedPost(post: EmbeddedPost): ResultAsync<void, StorageUnavailableError>;
+  /** Cron: embeds what is not embedded yet, a bounded number a run. */
+  embedPending(now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
+  /** Cron: takes the vectors of deleted posts out of the index. */
+  removeDeleted(now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
 }
 
 // --- realtime: notify after writes (waitUntil) / GET /ws/threads/:id, GET /ws/boards/:slug ---
@@ -437,6 +454,7 @@ export interface Services {
   thread: ThreadService;
   post: PostService;
   search: SearchService;
+  embedding: EmbeddingService;
   realtime: RealtimeService;
   attachment: AttachmentService;
   moderation: ModerationService;

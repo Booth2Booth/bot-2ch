@@ -99,6 +99,17 @@ describe('post.create', () => {
     expect(deps.posts.require).toHaveBeenCalledWith(THREAD_ID, 2);
   });
 
+  it('embeds the post it wrote, and nothing for a resend', async () => {
+    const { service, deps } = setup();
+
+    await service.create(ALICE, input({ idempotencyKey: KEY }));
+    expect(deps.embedLater).toHaveBeenCalledExactlyOnceWith({ threadID: THREAD_ID, no: 2 });
+
+    deps.posts.findByKey.mockReturnValue(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(2) } }));
+    await service.create(ALICE, input({ idempotencyKey: KEY }));
+    expect(deps.embedLater).toHaveBeenCalledOnce();
+  });
+
   it('passes the posts it corrects on, once they are the author’s own', async () => {
     const { service, deps } = setup();
     deps.posts.correctionTargets.mockReturnValue(okAsync([{ no: no(1), trip: ZERO_TRIP, live: true }]));

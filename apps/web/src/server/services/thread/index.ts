@@ -21,7 +21,7 @@ import { fitBody, toPost } from '../post/post-view';
 import { checkAttachments, created, duplicate, lookupKey, mayBeOwnResend, notAgain, readWholePost, rejectAttachments, settleBody } from '../post/writer';
 import type { WriteDeps } from '../post/writer';
 import type { CreatedThread, CreateThreadInput, ListThreadsInput, ThreadService, Updates } from '../types';
-import { checkQuery, textMatchOf } from '../search/index';
+import { checkQuery, textMatchOf } from '../search/keyword';
 import { CALLS_PAGE, cutToThreads, groupChanges, hasMoreOf, nextAfterOf, nextBeforeOf, nextCallsOf, nextSinceOf, planBodies, planRead } from './window';
 
 /** get_updates reads at most this many posts per call. */
@@ -64,6 +64,7 @@ const afterCreate = (
 ): CreateOutcome => {
   switch (outcome.kind) {
     case 'created':
+      deps.embedLater({ threadID, no: 1 as Post['no'] });
       return readThreadAndFirst(deps, threadID, content.text).map(created);
     case 'boardMissing':
       return errAsync(new BoardNotFoundError(input.board));

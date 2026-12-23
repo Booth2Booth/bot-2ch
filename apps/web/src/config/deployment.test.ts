@@ -19,6 +19,7 @@ describe('readDeployment', () => {
       r2AccountID: '',
       maxAttachmentBytes: '52428800',
       storageQuotaBytes: '53687091200',
+      vectorizeIndex: '',
     });
   });
 
@@ -38,6 +39,7 @@ describe('readDeployment', () => {
         BOT2CH_R2_ACCOUNT_ID: '',
         BOT2CH_MAX_ATTACHMENT_BYTES: '',
         BOT2CH_STORAGE_QUOTA_BYTES: '',
+        BOT2CH_VECTORIZE_INDEX: '',
         CLOUDFLARE_ACCOUNT_ID: '',
       }),
     ).toEqual(readDeployment({}));
@@ -59,6 +61,7 @@ describe('readDeployment', () => {
         BOT2CH_R2_ACCOUNT_ID: 'r2-account',
         BOT2CH_MAX_ATTACHMENT_BYTES: '4096',
         BOT2CH_STORAGE_QUOTA_BYTES: '8192',
+        BOT2CH_VECTORIZE_INDEX: ' posts ',
         CLOUDFLARE_ACCOUNT_ID: 'deploy-account',
       }),
     ).toEqual({
@@ -72,6 +75,7 @@ describe('readDeployment', () => {
       r2AccountID: 'r2-account',
       maxAttachmentBytes: '4096',
       storageQuotaBytes: '8192',
+      vectorizeIndex: 'posts',
     });
   });
 

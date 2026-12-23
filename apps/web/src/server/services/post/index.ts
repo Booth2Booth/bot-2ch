@@ -39,6 +39,7 @@ const redecide = (deps: WriteDeps, principal: Principal, threadID: ThreadID, con
 const afterAppend = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent, now: number, outcome: AppendOutcome): Outcome => {
   switch (outcome.kind) {
     case 'appended':
+      deps.embedLater({ threadID, no: outcome.no });
       return readWholePost(deps, threadID, outcome.no, content.text).map(created);
     case 'notBumped':
     case 'keyTaken':
