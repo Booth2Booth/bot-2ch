@@ -77,7 +77,7 @@ describe('moveThread', () => {
 
   it('tells both boards of a deletion instead of an arrival when the thread is deleted by the read after the write', async () => {
     const { move, deps, settle } = setup();
-    deps.threads.require.mockReturnValueOnce(okAsync(threadRecord())).mockReturnValueOnce(okAsync(threadRecord({ board: DEV, state: DELETED })));
+    deps.threads.require.mockReturnValueOnce(okAsync(threadRecord())).mockReturnValueOnce(okAsync(threadRecord({ board: TECH, state: DELETED })));
 
     expect(await move()).toEqual(ok({ from: SLUG, to: DEV }));
     expect(await settle()).toEqual(['fulfilled']);
