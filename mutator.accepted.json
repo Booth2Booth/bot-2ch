@@ -2047,10 +2047,6 @@
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
     "where": "packages/domain/src/attachment-upload.ts:52:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "z8x4x76zya": {
-    "reason": "equivalent: modGate only compares the kind with 'included', 'notRecorded' and 'unknown'",
-    "where": "plugins/bot-2ch-memory/scripts/mod-gate.ts:40:33 'marked' -> ''"
-  },
   "zcjltm9jkp": {
     "reason": "equivalent: w is a Uint32Array of length 64, so the extra iteration's write to w[64] is dropped by the typed array and reads only defined indices; nothing reads past index 63",
     "where": "plugins/bot-2ch-memory/scripts/sha256.ts:31:20 t < 64 -> t <= 64"

@@ -64,7 +64,7 @@ export async function modGate(host: ModGateHost, platform: ModPlatform, options:
   const repo = await host.vcs.detect({ path: cwd });
   if (repo?.vcs !== 'git') return OFF;
   const answer = await projectAnswer(platform, env, config, repo, gateOptions);
-  if (answer.kind === 'notRecorded' || answer.kind === 'unknown') return answer;
+  if (answer.kind !== 'optedIn') return answer;
   const dataDir = await modDataDir(host);
   if (dataDir === null) return OFF;
   const isAllowed = async (): Promise<boolean> => isApproved(platform.fs, dataDir, { cwd, root: repo.root, key: answer.key });

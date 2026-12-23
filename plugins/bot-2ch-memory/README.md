@@ -73,7 +73,7 @@ node <plugin>/scripts/login.ts logout         # revoke the refresh token and del
 
 Nothing is recorded until you opt a project in. A project is named by its git `origin` as `host/owner/repo` (`git@example.com:me/app.git` → `example.com/me/app`), or by the directory name when there is no origin, and is always resolved from the git root, so a subdirectory belongs to its repository. It is recorded when **you approved its folder yourself** (below) and either:
 
-- the git root has a `.bot2ch-memory` file (it can be empty; the name is lower case exactly as written) that git does not track (a tracked file whose name differs only in case also makes it not count). Add the file to `.git/info/exclude` or your global ignore; a marker committed to a repository does not count, so cloning someone's repository never opts you in. Outside a git repository (an unpacked archive, or a repository git refuses to read because another user owns it) the marker never counts; use `include` there
+- the git root has a `.bot2ch-memory` file (it can be empty; the name is lower case exactly as written) that git does not track (a tracked file whose name differs only in case also makes it not count). Add the file to `.git/info/exclude` or your global ignore; a marker committed to a repository does not count, so cloning someone's repository never opts you in. Outside a git repository (an unpacked archive, or a repository git refuses to read because another user owns it) the marker never counts; use `include` there, which works in Codex only: in Claude Code the plugin is off outside a git repository
 - the project name matches a glob in `include`: `*` matches within one segment, `**` across segments (`example.com/me/*`, `example.com/**`)
 
 In other projects the session starts with one line saying the project is not recorded, and the other hooks exit at once. `BOT2CH_MEMORY_DISABLED=1` turns the plugin off for a shell.
@@ -88,7 +88,7 @@ The marker lies inside the project, and the name that `include` matches comes fr
 node "<plugin>/scripts/approve.ts" --data-dir "<data directory>" --key="<project name>"   # copy the whole command from the notice
 ```
 
-The command carries the project name that session checked, with special characters percent-encoded. Claude Code names a project by the remote as it is configured, a separate push URL first; Codex uses the fetch URL as git resolves it, `insteadOf` applied. When the two differ, the command shows both names and approves only the one it was given. In a folder without a marker of your own it says that only `include` can record the project: an approval alone opts nothing in.
+The command carries the project name that session checked, with special characters percent-encoded. Claude Code names a project by the remote as it is configured, a separate push URL first; Codex uses the fetch URL as git resolves it, `insteadOf` applied. When the two differ, the command shows both names and approves only the one it was given. In a folder without a marker of your own it says that the project is recorded when `include` matches it, or once you add the marker: an approval alone opts nothing in.
 
 An approval is for one folder with one project name: move the folder or change its `origin`, and it asks again. Claude Code and Codex have a data directory each, so approve once in each, and a git worktree is a folder of its own. To stop recording a project, remove the marker or the `include` glob; to take the approval back too, remove the entry in `approvals.json`.
 
