@@ -13,7 +13,7 @@ const fences = (sources: readonly string[]): string => sources.map(fence).join('
 
 const stat = (over: Record<string, unknown> = {}) => ({ type: 'Stat', props: { label: 'a', value: 1 }, ...over });
 const lineProps = { title: 't', series: [{ name: 's', points: [{ t: '2026-12-20T00:00:00+09:00', v: 1 }] }] };
-const TYPES = 'Line, Bar, Timeline, Stat, Group, Disclosure, Text, Badge, Callout, Table, Progress, Panel, Tabs or Grid';
+const TYPES = 'Line, Bar, Timeline, Stat, Group, Disclosure, Text, Badge, Callout, Table, Progress, Panel, Tabs, Grid, Pie, StackedBar, Scatter or Heatmap';
 const single = (element: Record<string, unknown>, root = 'c') => json({ root, elements: { c: element } });
 const group = (children: readonly string[], extra: Record<string, unknown> = {}) =>
   json({

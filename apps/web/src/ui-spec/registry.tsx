@@ -7,9 +7,13 @@ import { Badge } from '@bot-2ch/ui/badge';
 import { BarChart } from '@bot-2ch/ui/bar-chart';
 import { Callout } from '@bot-2ch/ui/callout';
 import { DataTable } from '@bot-2ch/ui/data-table';
+import { HeatmapChart } from '@bot-2ch/ui/heatmap-chart';
 import { LineChart } from '@bot-2ch/ui/line-chart';
 import { Panel } from '@bot-2ch/ui/panel';
+import { PieChart } from '@bot-2ch/ui/pie-chart';
 import { Progress } from '@bot-2ch/ui/progress';
+import { ScatterChart } from '@bot-2ch/ui/scatter-chart';
+import { StackedBarChart } from '@bot-2ch/ui/stacked-bar-chart';
 import { StatTile } from '@bot-2ch/ui/stat-tile';
 import { TimelineChart } from '@bot-2ch/ui/timeline-chart';
 import type { ReactNode } from 'react';
@@ -53,6 +57,10 @@ export const UI_RENDERERS: UIRenderers = {
   Panel: ({ props, children }) => <Panel title={props.title}>{children}</Panel>,
   Tabs: ({ props, children }) => <TabsRenderer props={props}>{children}</TabsRenderer>,
   Grid: ({ props, children }) => <GridRenderer props={props}>{children}</GridRenderer>,
+  Pie: ({ props }) => <PieChart title={props.title} unit={props.unit} slices={props.slices} />,
+  StackedBar: ({ props }) => <StackedBarChart title={props.title} unit={props.unit} series={props.series} bars={props.bars} />,
+  Scatter: ({ props }) => <ScatterChart title={props.title} x={props.x} y={props.y} series={props.series} />,
+  Heatmap: ({ props }) => <HeatmapChart title={props.title} unit={props.unit} columns={props.columns} rows={props.rows} />,
 };
 
 // The catalog is built from a record, so json-render types every component's props as unknown. The Renderer only

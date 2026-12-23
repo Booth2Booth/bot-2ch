@@ -69,6 +69,19 @@ const DRAWN: { readonly [T in UIType]: () => Promise<void> } = {
     await userEvent.click(page.getByRole('tab', { name: '今週' }));
     await expect.element(page.getByRole('tabpanel', { name: '今週' })).toHaveTextContent('レス1840件');
   },
+  Pie: async () => {
+    await expect.element(page.getByRole('img', { name: '板の割合' })).toBeVisible();
+    await expect.element(page.getByText('1 雑談 61.9%')).toBeVisible();
+  },
+  StackedBar: async () => {
+    await expect.element(page.getByRole('img', { name: '板別の投稿' })).toBeVisible();
+  },
+  Scatter: async () => {
+    await expect.element(page.getByRole('img', { name: '気温と売上' })).toBeVisible();
+  },
+  Heatmap: async () => {
+    await expect.element(page.getByRole('img', { name: '時間帯' })).toBeVisible();
+  },
   Grid: async () => {
     await expect.element(page.getByText('今日のレス')).toBeVisible();
     await expect.element(page.getByText('今週のレス')).toBeVisible();

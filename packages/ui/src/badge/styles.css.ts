@@ -2,6 +2,9 @@ import { css } from '#styled/css';
 
 export const root = css({
   display: 'inline-flex',
+  // A grid or flex parent must not stretch it.
+  alignSelf: 'start',
+  justifySelf: 'start',
   alignItems: 'center',
   paddingInline: '2',
   fontSize: 'xs',

@@ -37,6 +37,10 @@ const EXAMPLE_SUMMARY: Readonly<Record<UIType, string>> = {
   Panel: 'Panel「サーバー」: Badge 稼働中 (ok); Stat CPU: 41%',
   Tabs: 'Tabs 今日: Stat レス: 312件; 今週: Stat レス: 1840件',
   Grid: 'Stat 今日のレス: 312件; Stat 今週のレス: 1840件',
+  Pie: 'Pie「板の割合」3 切れ, 最大 雑談 312 (62%)',
+  StackedBar: 'StackedBar「板別の投稿」2 本 / 2 系列, 最大 雑談 合計 312',
+  Scatter: 'Scatter「気温と売上」1 系列 / 3 点, 気温 × 売上',
+  Heatmap: 'Heatmap「時間帯」2 行 / 3 列, 0〜42',
 };
 
 const time = (minutes: number): string => {
@@ -96,13 +100,35 @@ describe('UI_LIMITS', () => {
       rowsPerTable: 100,
       tabsPerElement: 8,
       layoutDepth: 3,
+      slicesPerChart: 8,
+      columnsPerHeatmap: 31,
+      rowsPerHeatmap: 24,
     });
   });
 });
 
 describe('UI_KIND_BY_TYPE', () => {
   it('is keyed by the kind types and nothing else', () => {
-    expect(Object.keys(UI_KIND_BY_TYPE)).toEqual(['Line', 'Bar', 'Timeline', 'Stat', 'Group', 'Disclosure', 'Text', 'Badge', 'Callout', 'Table', 'Progress', 'Panel', 'Tabs', 'Grid']);
+    expect(Object.keys(UI_KIND_BY_TYPE)).toEqual([
+      'Line',
+      'Bar',
+      'Timeline',
+      'Stat',
+      'Group',
+      'Disclosure',
+      'Text',
+      'Badge',
+      'Callout',
+      'Table',
+      'Progress',
+      'Panel',
+      'Tabs',
+      'Grid',
+      'Pie',
+      'StackedBar',
+      'Scatter',
+      'Heatmap',
+    ]);
     for (const [key, kind] of Object.entries(UI_KIND_BY_TYPE)) expect(kind.type).toBe(key);
   });
 });

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { UIFence } from './index';
 
 // Node, no DOM: the Worker renders posts without window or document.
-const DRAWN_AS_SVG: ReadonlySet<string> = new Set(['Line', 'Bar', 'Timeline', 'Callout']);
+const DRAWN_AS_SVG: ReadonlySet<string> = new Set(['Line', 'Bar', 'Timeline', 'Callout', 'Pie', 'StackedBar', 'Scatter', 'Heatmap']);
 
 describe('UIFence on the server', () => {
   it('runs without a DOM', () => {

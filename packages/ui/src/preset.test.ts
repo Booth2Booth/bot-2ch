@@ -51,7 +51,7 @@ const colors = botUiPreset.theme?.semanticTokens?.colors as unknown as {
   readonly bg: ColorGroup;
   readonly bbs: ColorGroup;
   readonly text: ColorGroup;
-  readonly chart: { readonly series: ColorGroup };
+  readonly chart: { readonly series: ColorGroup; readonly heat: ColorGroup };
   readonly state: ColorGroup;
   readonly danger: ColorGroup;
   readonly accent: ColorGroup;
@@ -153,6 +153,33 @@ describe('Badge and Callout tones', () => {
   ])('%s text is AA on its ground', (_name, pair) => {
     const [fg, bg] = pair();
     expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+// Values written on the chart fills (Pie, StackedBar, Heatmap) are 12px text.
+describe('text on chart fills', () => {
+  it.each(['1', '2', '3', '4', '5', '6', '7', '8'])('text.onAccent is AA on chart.series.%s', (key) => {
+    expect(contrast(value(colors.text, 'onAccent'), value(colors.chart.series, key))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each([
+    ['1', 'primary'],
+    ['2', 'primary'],
+    ['3', 'primary'],
+    ['4', 'onAccent'],
+    ['5', 'onAccent'],
+  ])('chart.heat.%s carries text.%s', (key, text) => {
+    expect(contrast(value(colors.text, text), value(colors.chart.heat, key))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('gets lighter with every heat level, by at least 0.08 ΔEok, starting above the surface', () => {
+    const levels = [value(colors.bg, 'surface'), ...['1', '2', '3', '4', '5'].map((key) => value(colors.chart.heat, key))];
+    for (const [index, level] of levels.entries()) {
+      const next = levels[index + 1];
+      if (next === undefined) continue;
+      expect(luminance(next)).toBeGreaterThan(luminance(level));
+      expect(distance(level, next)).toBeGreaterThanOrEqual(0.08);
+    }
   });
 });
 

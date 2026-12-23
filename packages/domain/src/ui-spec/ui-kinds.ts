@@ -4,9 +4,13 @@ import { calloutKind } from './kinds/callout';
 import { disclosureKind } from './kinds/disclosure';
 import { gridKind } from './kinds/grid';
 import { groupKind } from './kinds/group';
+import { heatmapKind } from './kinds/heatmap';
 import { lineKind } from './kinds/line';
 import { panelKind } from './kinds/panel';
+import { pieKind } from './kinds/pie';
 import { progressKind } from './kinds/progress';
+import { scatterKind } from './kinds/scatter';
+import { stackedBarKind } from './kinds/stacked-bar';
 import { statKind } from './kinds/stat';
 import { tableKind } from './kinds/table';
 import { tabsKind } from './kinds/tabs';
@@ -28,6 +32,10 @@ export const UI_KIND_BY_TYPE = {
   Panel: panelKind,
   Tabs: tabsKind,
   Grid: gridKind,
+  Pie: pieKind,
+  StackedBar: stackedBarKind,
+  Scatter: scatterKind,
+  Heatmap: heatmapKind,
 } as const;
 
 export type UIType = keyof typeof UI_KIND_BY_TYPE;

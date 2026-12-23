@@ -316,6 +316,14 @@ export const botUiPreset: Preset = definePreset({
             7: { value: 'oklch(0.70 0.17 20)' },
             8: { value: 'oklch(0.68 0.04 265)' },
           },
+          // Heatmap shades, lowest to highest: text.primary is AA on 1-3 and text.onAccent on 4-5.
+          heat: {
+            1: { value: 'oklch(0.31 0.05 255)' },
+            2: { value: 'oklch(0.40 0.09 255)' },
+            3: { value: 'oklch(0.50 0.12 255)' },
+            4: { value: 'oklch(0.70 0.12 250)' },
+            5: { value: 'oklch(0.86 0.08 240)' },
+          },
         },
         // BBS colours. Each one is AA (4.5:1) as text on bg.canvas, bg.surface and bg.elevated (preset.test.ts).
         bbs: {

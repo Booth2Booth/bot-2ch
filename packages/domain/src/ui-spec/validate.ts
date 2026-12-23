@@ -99,7 +99,7 @@ const knownTypes = (): string =>
     .join(', ')
     .replace(/, (\w+)$/, ' or $1');
 
-type ParsedElement = { readonly key: string; readonly element: UIElement; readonly textChars: number };
+type ParsedElement = { readonly key: string; readonly element: UIElement; readonly isLayout: boolean; readonly textChars: number };
 
 // Returns the element with its props as the kind's schema parsed them, and the Text markdown it adds.
 const parseElement = (key: string, element: UIElement): Result<ParsedElement, readonly ValidationIssue[]> => {
@@ -112,7 +112,7 @@ const parseElement = (key: string, element: UIElement): Result<ParsedElement, re
   const mismatch = kind.childrenIssue?.(parsed.data, childIDs(element).length);
   return mismatch !== undefined
     ? err([issue(`${atElement(key)}.children`, mismatch)])
-    : ok({ key, element: { ...element, props: parsed.data }, textChars: Array.from(kind.markdownOf(parsed.data)).length });
+    : ok({ key, element: { ...element, props: parsed.data }, isLayout: kind.countsAsLayout === true, textChars: Array.from(kind.markdownOf(parsed.data)).length });
 };
 
 const textIssues = (elements: readonly ParsedElement[]): readonly ValidationIssue[] => {
@@ -121,15 +121,15 @@ const textIssues = (elements: readonly ParsedElement[]): readonly ValidationIssu
 };
 
 // Only for a spec whose structure and tree checks passed: a cycle would never end.
-const depthIssues = (spec: UISpec): readonly ValidationIssue[] => {
+const depthIssues = (root: string, elements: readonly ParsedElement[]): readonly ValidationIssue[] => {
   const walk = (ids: readonly string[], depth: number): readonly ValidationIssue[] =>
-    Object.entries(spec.elements)
-      .filter(([key]) => ids.includes(key))
-      .flatMap(([key, element]) => {
-        const own = kindOf(element.type)?.countsAsLayout === true ? depth + 1 : depth;
+    elements
+      .filter(({ key }) => ids.includes(key))
+      .flatMap(({ key, element, isLayout }) => {
+        const own = isLayout ? depth + 1 : depth;
         return own > layoutDepth ? [issue(atElement(key), `Panel, Tabs and Grid nest at most ${layoutDepth} deep`)] : walk(childIDs(element), own);
       });
-  return walk([spec.root], 0);
+  return walk([root], 0);
 };
 
 const orIssues = (issues: readonly ValidationIssue[], spec: UISpec): Result<UISpec, readonly ValidationIssue[]> => (issues.length > 0 ? err(issues) : ok(spec));
@@ -142,7 +142,7 @@ const checkSpec = (spec: UISpec): Result<UISpec, readonly ValidationIssue[]> => 
   return elements.match(
     (parsed) =>
       orIssues([...issues, ...textIssues(parsed)], { root: spec.root, elements: Object.fromEntries(parsed.map(({ key, element }) => [key, element])) }).andThen((tree) =>
-        orIssues(depthIssues(tree), tree),
+        orIssues(depthIssues(tree.root, parsed), tree),
       ),
     () => err(issues),
   );
