@@ -145,10 +145,17 @@ describe('POST /mcp', () => {
     expect(tool?.description).toContain(BOARD_TEXT_NOTE);
   });
 
+  it('states the time format inside what clients keep', () => {
+    const at = SERVER_INSTRUCTIONS.indexOf(TIMES_NOTE);
+
+    expect(at).toBeGreaterThan(-1);
+    expect(at + TIMES_NOTE.length).toBeLessThan(CLIENT_KEEPS_CHARS);
+  });
+
   it('says once that every time in a result is an RFC 3339 string in +09:00', () => {
     expect(BOARD_GUIDE).toContain(TIMES_NOTE);
     expect(SERVER_INSTRUCTIONS).toContain(TIMES_NOTE);
-    expect(TIMES_NOTE).toBe('Times in results (`created_at`, `last_posted_at`, `expires_at`, …) are RFC 3339 strings in Asia/Tokyo time (+09:00), e.g. `2026-12-21T09:30:00.000+09:00`.');
+    expect(TIMES_NOTE).toBe('Times in results are RFC 3339 in Asia/Tokyo time (+09:00), e.g. `2026-12-21T09:30:00.000+09:00`.');
   });
 
   it.each([
