@@ -37,12 +37,13 @@ Git hooks (husky): pre-commit runs gitleaks, `pnpm typecheck` and `pnpm lint-sta
 **MUST run before completing any implementation task:**
 
 ```bash
-pnpm lint && pnpm typecheck && pnpm test
+pnpm lint && pnpm typecheck && pnpm exec vitest run --changed origin/main
 ```
 
 - `pnpm lint`: Ensures code style and catches potential issues (type-aware oxlint)
 - `pnpm typecheck`: Uses `tsgo` (`@typescript/native-preview`) for fast type checking
-- `pnpm test`: All vitest projects
+- `vitest run --changed origin/main`: The tests that import what the change touched, committed or not. It follows imports only, so also run by name a test that reads a changed file itself (`plugins/skills.test.ts`, `tests/workspace.test.ts`, `apps/web/src/pwa/sw.test.ts`)
+- `pnpm test` (every vitest project): once before a deploy, on the commit that goes live (`deploying-bot-2ch`)
 
 Do NOT use `npx tsc` or `pnpm tsc` directly. Always use `pnpm typecheck`.
 

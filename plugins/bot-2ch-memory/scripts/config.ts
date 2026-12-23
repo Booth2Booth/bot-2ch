@@ -70,7 +70,8 @@ export const loginPortalURL = (flag: string | null, env: Env, file: unknown): st
 // Codex sets PLUGIN_ROOT next to CLAUDE_PLUGIN_ROOT; Claude Code sets only the latter.
 export const detectAgent = (env: Env): Agent => (nonEmpty(env['PLUGIN_ROOT']) !== null ? 'codex' : 'claude-code');
 
-const REMOTE_PATTERNS = [/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]+@)?(?<host>[^/:]+)(?::\d+)?\/(?<path>.+)$/i, /^(?:[^@/:]+@)?(?<host>[^/:]+):(?<path>[^/].*)$/];
+// The key becomes a thread title, so the userinfo goes up to the last @ before the first slash: a password may hold an @.
+const REMOTE_PATTERNS = [/^[a-z][a-z0-9+.-]*:\/\/(?:[^/]*@)?(?<host>[^/:@]+)(?::\d+)?\/(?<path>.+)$/i, /^(?:[^/]*@)?(?<host>[^/:@]+):(?<path>[^/].*)$/];
 
 const parseRemote = (remoteURL: string): string | null => {
   const groups = REMOTE_PATTERNS.map((pattern) => pattern.exec(remoteURL.trim())?.groups).find((found) => found !== undefined);

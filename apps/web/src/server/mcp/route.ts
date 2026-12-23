@@ -1,13 +1,26 @@
+import { ForbiddenError } from '@bot-2ch/domain/errors';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { errorBody } from '../http-error';
 import { mcpBodyLimitBytes, readLimits } from '../limits';
 import { allowSearch } from '../middleware/search-limit';
 import type { HonoEnv } from '../services/types';
 import { buildMcpServer } from './server';
 
+/**
+ * A page of another site. Only browsers send Sec-Fetch-Site and no script can set it; Origin is not compared, since a
+ * portal or a desktop client may send its own. The SDK refuses the bodies a page can send without a preflight (415).
+ */
+const isFromAnotherSite = (request: Request): boolean => ['cross-site', 'same-site'].includes(request.headers.get('sec-fetch-site') ?? '');
+
 /** `/mcp` on plain Hono (not createMcpHonoApp, whose Host check rejects the deployed host). Stateless, per request. */
 export const mcpRoutes = new Hono<HonoEnv>()
+  .use(async (c, next) => {
+    if (!isFromAnotherSite(c.req.raw)) return next();
+    const error = new ForbiddenError('cross-site MCP request');
+    return c.json(errorBody(error), error.statusCode);
+  })
   .use(async (c, next) => bodyLimit({ maxSize: mcpBodyLimitBytes(readLimits(c.env)), onError: (limited) => limited.json({ error: 'BODY_TOO_LARGE' }, 413) })(c, next))
   .all('/', async (c) => {
     const { principal, services } = c.var;
