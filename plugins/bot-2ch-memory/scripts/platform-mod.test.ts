@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createModPlatform, MAX_RANGED_BYTES, MAX_READ_BYTES, modDataDir, MOD_ENV_NAMES, type ModHost } from './platform-mod.ts';
-import type { PlatformFS } from './platform.ts';
+import type { PlatformFS, RunProcess } from './platform.ts';
 import { makeRunGit } from './project.ts';
 import { err, ok } from './result.ts';
 
@@ -612,8 +612,24 @@ describe('createModPlatform process', () => {
     const runGit = makeRunGit({ run: platform.process.run, now: platform.clock.now, outside: '/home/u' }, Date.now() + 1500);
     expect(await runGit('/r', ['ls-files'])).toEqual(ok({ exitCode: 0, stdout: '' }));
     expect(run.mock.calls).toEqual([
-      [['git', '-C', '/r', '-c', 'core.fsmonitor=false', 'ls-files'], { cwd: '/home/u', timeoutMs: expect.any(Number), env: { GIT_ALLOW_PROTOCOL: ':', GIT_NO_LAZY_FETCH: '1' } }],
+      [
+        ['git', '-C', '/r', '-c', 'core.fsmonitor=false', 'ls-files'],
+        { cwd: '/home/u', timeoutMs: expect.any(Number), env: { GIT_ALLOW_PROTOCOL: expect.stringMatching(/^[0-9a-f-]{36}$/), GIT_NO_LAZY_FETCH: '1' } },
+      ],
     ]);
+  });
+
+  // This code is public: a repository could name its transport after a fixed value.
+  it('allows git a transport name no repository can know', async () => {
+    const allowed: unknown[] = [];
+    const run: RunProcess = async (_argv, init) => {
+      allowed.push(init.addEnv?.['GIT_ALLOW_PROTOCOL']);
+      return ok({ exitCode: 0, stdout: '' });
+    };
+    const runGit = makeRunGit({ run, now: Date.now, outside: '/home/u' }, Date.now() + 1500);
+    await runGit('/r', ['ls-files']);
+    await runGit('/r', ['ls-files']);
+    expect(new Set(allowed).size).toBe(2);
   });
 
   it('refuses to run when it cannot read a name it must drop', async () => {

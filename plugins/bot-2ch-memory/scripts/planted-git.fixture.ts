@@ -39,6 +39,13 @@ export const fetchThroughHelper = (root: string): Planted => {
   return planted;
 };
 
+/** As fetchThrough, but the config names a transport without a name, whose git command is an alias of the config. */
+export const fetchThroughAlias = (root: string, planted: Planted): void => {
+  fetchThrough(root, planted);
+  gitIn(root, ['config', 'remote.origin.vcs', '']);
+  gitIn(root, ['config', 'alias.remote-', `!'${planted.path}'`]);
+};
+
 /** A sparse index that names a tree the repository lacks: ls-files must read that tree to list the index. */
 export const loseSparseTree = (root: string): void => {
   mkdirSync(join(root, 'far', 'deep'), { recursive: true });

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createFakeGit, FAIL, exitWith, onCommand, overflow, sleepMS, type GitCase } from './fake-git.fixture.ts';
 import { toSlashes } from './path.ts';
-import { fetchThrough, fetchThroughHelper, loseSparseTree, plantCommand } from './planted-git.fixture.ts';
+import { fetchThrough, fetchThroughAlias, fetchThroughHelper, loseSparseTree, plantCommand } from './planted-git.fixture.ts';
 import { createNodeProcess, nodeFS } from './platform-node.ts';
 import { gitBudgetOf, gitTimeoutOf, makeRunGit, readProject, type ProjectIO } from './project.ts';
 import { err } from './result.ts';
@@ -130,6 +130,17 @@ describe('readProject', () => {
     loseSparseTree(root);
     const planted = fetchThroughHelper(root);
     await readProject(io, root, SLOW_GIT_MS);
+    expect(planted.ran()).toBe(false);
+  });
+
+  // A git from before 2024 fetches a missing object whatever GIT_NO_LAZY_FETCH says.
+  it.skipIf(process.platform === 'win32')('does not fetch through an alias of the repository with a git that ignores GIT_NO_LAZY_FETCH', async () => {
+    const root = repoWithMarker();
+    const planted = plantCommand(tmp());
+    loseSparseTree(root);
+    fetchThroughAlias(root, planted);
+    const run: ProjectIO['run'] = async (argv, init) => io.run(argv, { ...init, addEnv: { ...init.addEnv, GIT_NO_LAZY_FETCH: '0' } });
+    await readProject({ ...io, run }, root, SLOW_GIT_MS);
     expect(planted.ran()).toBe(false);
   });
 
