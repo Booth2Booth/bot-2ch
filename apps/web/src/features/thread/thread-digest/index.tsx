@@ -104,10 +104,12 @@ const Facts = ({ digest, newer, now }: { readonly digest: DigestStatus; readonly
   <span className={styles.facts}>
     <span className={styles.headline}>
       <span className={styles.range}>要約 &gt;&gt;{noRange(1, digest.coversTo)}</span>
-      <Badge>
-        <span className={styles.spoken}>その後 </span>
-        <span className={styles.count}>+{newer}</span> 件
-      </Badge>
+      <span>
+        <Badge>
+          <span className={styles.spoken}>その後 </span>
+          <span className={styles.count}>{`+${newer} 件`}</span>
+        </Badge>
+      </span>
     </span>
     <span className={styles.byline}>
       <span className={styles.name}>{digest.author.name}</span>

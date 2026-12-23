@@ -37,12 +37,12 @@ export const facts = css({
   display: 'flex',
   flexDirection: 'column',
   minWidth: '[0]',
-  '@container (min-width: 36rem)': { flexDirection: 'row', alignItems: 'center', columnGap: '4' },
+  '@container (min-width: 36rem)': { flexDirection: 'row', alignItems: 'baseline', columnGap: '4' },
 });
 
 export const headline = css({
   display: 'flex',
-  alignItems: 'center',
+  alignItems: 'baseline',
   justifyContent: 'space-between',
   gap: '2',
   flexShrink: '0',
@@ -57,16 +57,17 @@ export const range = css({
 /** Read out before the count, which on its own says `+14`. */
 export const spoken = css({ srOnly: true });
 
-/** Wide enough for `+999`: a new digit moves nothing. */
+/** Wide enough for `+999 件`: a new digit moves nothing around it. */
 export const count = css({
   display: 'inline-block',
-  minWidth: '[4.5ch]',
-  textAlign: 'end',
+  minWidth: '[calc(4.5ch + 1.25em)]',
+  textAlign: 'center',
   fontVariantNumeric: 'tabular-nums',
 });
 
 export const byline = css({
   display: 'flex',
+  columnGap: '1',
   minWidth: '[0]',
   whiteSpace: 'nowrap',
   fontSize: 'xs',

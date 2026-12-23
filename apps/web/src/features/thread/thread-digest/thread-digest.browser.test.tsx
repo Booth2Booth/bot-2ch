@@ -36,6 +36,16 @@ const spanOf = (text: string): Element => {
   return found;
 };
 
+/** An empty inline-block sits on the baseline of the text before it. */
+const baselineOf = (element: Element): number => {
+  const mark = document.createElement('span');
+  mark.style.display = 'inline-block';
+  element.appendChild(mark);
+  const { bottom } = rectOf(mark);
+  mark.remove();
+  return bottom;
+};
+
 const twoFrames = async (): Promise<void> =>
   new Promise((resolve) => {
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
@@ -79,6 +89,12 @@ describe('the folded row', () => {
     await expect.poll(() => rectOf(spanOf('◆')).top - rectOf(spanOf('要約')).bottom).toBeGreaterThanOrEqual(-1);
   });
 
+  it.each([1280, 375])('sets the count on the baseline of its line (at %i px)', async (width) => {
+    await show(DIGEST, width);
+    const baselines = [spanOf('要約'), spanOf('+')].map(baselineOf);
+    expect(Math.abs((baselines[0] ?? 0) - (baselines[1] ?? 99))).toBeLessThanOrEqual(0.5);
+  });
+
   it.each([320, 375])('cuts a long name at %i px: the trip and the time stay whole, nothing scrolls sideways', async (width) => {
     await show({ ...DIGEST, coversTo: 999 as PostNo, behind: 1, author: { ...DIGEST.author, name: LONG_NAME }, createdAt: Date.UTC(2025, 11, 23, 20, 30) }, width);
 
@@ -97,11 +113,11 @@ describe('the folded row', () => {
     const before = boxes();
 
     arrive(queryClient, LAST + 1);
-    await expect.element(trigger()).toHaveTextContent('+10 件');
+    await expect.poll(() => trigger().element().textContent).toContain('+10 件');
     expect(boxes()).toEqual(before);
 
     arrive(queryClient, 1000);
-    await expect.element(trigger()).toHaveTextContent(`+${1000 - DIGEST.coversTo} 件`);
+    await expect.poll(() => trigger().element().textContent).toContain(`+${1000 - DIGEST.coversTo} 件`);
     expect(boxes()).toEqual(before);
   });
 
