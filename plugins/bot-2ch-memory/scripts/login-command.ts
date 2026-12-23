@@ -20,6 +20,7 @@ import { authFileOf, isUsableFor, loadPortalAuth, removePortalAuth, savePortalAu
 import type { HttpFetch, PlatformFS } from './platform.ts';
 import { fromThrowable } from './result.ts';
 import { configFileOf, readConfigFile } from './runtime.ts';
+import { terminalText } from './terminal-text.ts';
 
 /** print is for the user (stderr); output is the one result line (stdout). Neither ever gets a token, code or verifier. */
 export type LoginDeps = {
@@ -63,23 +64,27 @@ export const parseCommand = (argv: readonly string[]): Command | null => {
   return parsed.ok ? toCommand(parsed.value.positionals, parsed.value.values['portal-url']) : null;
 };
 
+// A login URL fits in a line; a server's own text gets less.
+const MAX_LINE_CHARS = 4096;
+const MAX_TOLD_CHARS = 200;
+
+const told = (text: string): string => terminalText(text, MAX_TOLD_CHARS);
+
 const oauthMessage = (error: OAuthError): string => {
   switch (error.kind) {
     case 'network':
-      return `Portal か認可サーバーに届きませんでした（${error.message}）`;
+      return `Portal か認可サーバーに届きませんでした（${told(error.message)}）`;
     case 'discovery':
-      return `Portal の OAuth の設定を読めませんでした（${error.message}）`;
+      return `Portal の OAuth の設定を読めませんでした（${told(error.message)}）`;
     case 'rejected':
-      return `認可サーバーに断られました（${error.status}${error.error === null ? '' : ` ${error.error}`}）`;
+      return `認可サーバーに断られました（${error.status}${error.error === null ? '' : ` ${told(error.error)}`}）`;
   }
 };
 
 const callbackMessage = (error: CallbackError): string => {
   switch (error.kind) {
-    case 'stateMismatch':
-      return 'ログインの応答が別の要求のものでした（state が一致しません）。もう一度 login を実行してください';
     case 'denied':
-      return `ログインが許可されませんでした（${error.error}）`;
+      return `ログインが許可されませんでした（${told(error.error)}）`;
     case 'codeMissing':
       return 'ログインの応答に code がありませんでした';
     case 'timeout':
@@ -166,13 +171,15 @@ const logout = async (deps: LoginDeps): Promise<number> => {
   return 0;
 };
 
-const withPortalURL = async (deps: LoginDeps, command: Command, run: (deps: LoginDeps, portalURL: string) => Promise<number>): Promise<number> => {
+const withPortalURL = async (deps: LoginDeps, command: Command, act: (deps: LoginDeps, portalURL: string) => Promise<number>): Promise<number> => {
   const portalURL = loginPortalURL(command.portalURLFlag, deps.env, await readConfigFile(deps.fs, configFileOf(deps.home)));
-  return portalURL === null ? fail(deps, NOT_SET) : run(deps, portalURL);
+  return portalURL === null ? fail(deps, NOT_SET) : act(deps, portalURL);
 };
 
-/** `login` / `status` / `logout`; the exit code comes back. */
-export const runLoginCommand = async (deps: LoginDeps): Promise<number> => {
+// Every line for the terminal passes here, whoever wrote the text in it.
+const plainPrinting = (deps: LoginDeps): LoginDeps => ({ ...deps, print: (line) => deps.print(terminalText(line, MAX_LINE_CHARS)) });
+
+const run = async (deps: LoginDeps): Promise<number> => {
   const command = parseCommand(deps.argv);
   if (command === null) {
     deps.print(USAGE);
@@ -187,3 +194,6 @@ export const runLoginCommand = async (deps: LoginDeps): Promise<number> => {
       return logout(deps);
   }
 };
+
+/** `login` / `status` / `logout`; the exit code comes back. */
+export const runLoginCommand = async (deps: LoginDeps): Promise<number> => run(plainPrinting(deps));

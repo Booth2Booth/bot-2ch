@@ -194,6 +194,10 @@ describe('discover', () => {
     ['token_endpoint', 'http://example.cloudflareaccess.com/token', 'is not https'],
     ['token_endpoint', 'https://other.example.com/token', 'is on another origin'],
     ['token_endpoint', 'not a url', 'is not https'],
+    ['registration_endpoint', 'http://example.cloudflareaccess.com/register', 'is not https'],
+    ['registration_endpoint', 'http://127.0.0.1:9999/register', 'is on another origin'],
+    ['registration_endpoint', 'https://other.example.com/register', 'is on another origin'],
+    ['registration_endpoint', 'not a url', 'is not https'],
     ['revocation_endpoint', 'http://example.cloudflareaccess.com/revoke', 'is not https'],
     ['revocation_endpoint', 'https://other.example.com/revoke', 'is on another origin'],
   ];
@@ -203,23 +207,72 @@ describe('discover', () => {
     expect(await discover(FAKE_PORTAL_URL, fake.fetchFn)).toEqual({ ok: false, error: { kind: 'discovery', message: `the ${key} of ${FAKE_ISSUER} ${problem}` } });
   });
 
-  it('accepts http endpoints on a loopback issuer', async () => {
-    const issuer = 'http://127.0.0.1:8787';
-    const loopback = { authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, registration_endpoint: `${issuer}/register`, revocation_endpoint: `${issuer}/revoke` };
+  // The Portal, its metadata and the authorization server, each at the URL given; every request is recorded.
+  const servers = (portalURL: string, metadataURL: string, issuer: string) => {
+    let urls: readonly string[] = [];
+    const endpoints = { authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, registration_endpoint: `${issuer}/register`, revocation_endpoint: `${issuer}/revoke` };
     const fetchFn: typeof fetch = async (input) => {
       const url = input instanceof Request ? input.url : input.toString();
-      if (url === FAKE_PORTAL_URL) return new Response(null, { status: 401 });
-      if (url === FAKE_WELL_KNOWN_RESOURCE_URL) return json(200, { resource: FAKE_PORTAL_URL, authorization_servers: [issuer] });
-      return json(200, { issuer, ...loopback, code_challenge_methods_supported: ['S256'] });
+      urls = [...urls, url];
+      if (url === portalURL) return new Response(null, { status: 401, headers: { 'www-authenticate': `Bearer resource_metadata="${metadataURL}"` } });
+      if (url === metadataURL) return json(200, { resource: portalURL, authorization_servers: [issuer] });
+      return json(200, { issuer, ...endpoints, code_challenge_methods_supported: ['S256'] });
     };
     const value = {
       issuer,
-      authorizationEndpoint: loopback.authorization_endpoint,
-      tokenEndpoint: loopback.token_endpoint,
-      registrationEndpoint: loopback.registration_endpoint,
-      revocationEndpoint: loopback.revocation_endpoint,
+      authorizationEndpoint: endpoints.authorization_endpoint,
+      tokenEndpoint: endpoints.token_endpoint,
+      registrationEndpoint: endpoints.registration_endpoint,
+      revocationEndpoint: endpoints.revocation_endpoint,
     };
+    return { fetchFn, urls: () => urls, value };
+  };
+
+  const LOCAL_PORTAL = 'http://localhost:8787/mcp';
+
+  it.each([
+    ['http on loopback', LOCAL_PORTAL, 'http://127.0.0.1:8787/meta', 'http://[::1]:8788'],
+    ['https off it', LOCAL_PORTAL, 'https://portal.example.com/meta', FAKE_ISSUER],
+    ['a metadata URL and an issuer each on another origin than the Portal', FAKE_PORTAL_URL, 'https://meta.example.com/meta', 'https://login.example.net/tenant'],
+  ])('follows %s', async (_name, portalURL, metadataURL, issuer) => {
+    const { fetchFn, value } = servers(portalURL, metadataURL, issuer);
+    expect(await discover(portalURL, fetchFn)).toEqual({ ok: true, value });
+  });
+
+  const refusedURLs: readonly (readonly [string, string])[] = [
+    ['http://portal.example.com', 'is not https'],
+    ['http://192.168.0.1', 'is not https'],
+    ['ftp://portal.example.com', 'is not https'],
+    ['not a url', 'is not https'],
+    ['http://127.0.0.1:9999', 'is on loopback, and the Portal is not'],
+    ['https://127.0.0.1', 'is on loopback, and the Portal is not'],
+    ['https://127.1.2.3', 'is on loopback, and the Portal is not'],
+    ['https://localhost', 'is on loopback, and the Portal is not'],
+    ['https://a.localhost', 'is on loopback, and the Portal is not'],
+    ['https://localhost.', 'is on loopback, and the Portal is not'],
+    ['https://[::1]', 'is on loopback, and the Portal is not'],
+  ];
+  it.each(refusedURLs)('sends nothing to a resource metadata URL at %s', async (url, problem) => {
+    const { fetchFn, urls } = servers(FAKE_PORTAL_URL, url, FAKE_ISSUER);
+    expect(await discover(FAKE_PORTAL_URL, fetchFn)).toEqual({ ok: false, error: { kind: 'discovery', message: `the resource metadata URL ${url} ${problem}` } });
+    expect(urls()).toEqual([FAKE_PORTAL_URL]);
+  });
+
+  it.each(refusedURLs)('sends nothing to an authorization server at %s', async (url, problem) => {
+    const { fetchFn, urls } = servers(FAKE_PORTAL_URL, FAKE_WELL_KNOWN_RESOURCE_URL, url);
+    expect(await discover(FAKE_PORTAL_URL, fetchFn)).toEqual({ ok: false, error: { kind: 'discovery', message: `the authorization server ${url} ${problem}` } });
+    expect(urls()).toEqual([FAKE_PORTAL_URL, FAKE_WELL_KNOWN_RESOURCE_URL]);
+  });
+
+  it.each(['https://127.example.com', 'https://notlocalhost.example.com', 'https://localhost.example.com', 'https://notlocalhost'])('takes %s for a host off loopback', async (issuer) => {
+    const { fetchFn, value } = servers(FAKE_PORTAL_URL, FAKE_WELL_KNOWN_RESOURCE_URL, issuer);
     expect(await discover(FAKE_PORTAL_URL, fetchFn)).toEqual({ ok: true, value });
+  });
+
+  it('refuses http off loopback for a Portal on loopback too', async () => {
+    const { fetchFn, urls } = servers(LOCAL_PORTAL, 'http://portal.example.com/meta', FAKE_ISSUER);
+    expect(await discover(LOCAL_PORTAL, fetchFn)).toMatchObject({ ok: false, error: { message: 'the resource metadata URL http://portal.example.com/meta is not https' } });
+    expect(urls()).toEqual([LOCAL_PORTAL]);
   });
 
   it.each(['http://portal.example.com/mcp', 'not a url'])('refuses the portal URL %s before sending anything', async (portalURL) => {
