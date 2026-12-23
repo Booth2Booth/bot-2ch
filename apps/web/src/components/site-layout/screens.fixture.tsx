@@ -6,7 +6,7 @@ import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRou
 import { type ReactNode, Suspense } from 'react';
 import { ApiClientProvider } from '../../features/api/api-context';
 import { createApiClient } from '../../features/api/client';
-import { boardQueryKey, searchQueryOptions, viewerQueryOptions } from '../../features/api/queries';
+import { boardQueryKey, searchQueryOptions, sharesQueryOptions, viewerQueryOptions } from '../../features/api/queries';
 import { boardActivityQueryOptions, hotQueryOptions, tripPostsQueryOptions } from '../../features/api/social';
 import { AttachmentList } from '../../features/attachments/attachment-list';
 import { BoardHeader, ThreadList } from '../../features/board/board-view';
@@ -20,6 +20,7 @@ import { PostBody } from '../../features/markdown/post-body';
 import { NotifyToggle } from '../../features/push/notify-toggle';
 import type { PushDeps } from '../../features/push/run';
 import { SearchForm, SearchResults } from '../../features/search/search-view';
+import { SharedList } from '../../features/share/shared-list';
 import { TripPosts } from '../../features/trip/trip-posts';
 import { SLUG, THREAD_ID, board, no, thread } from '../../server/domain.fixture';
 import { UIFence } from '../../ui-spec/ui-fence';
@@ -66,6 +67,11 @@ const seeded = (): QueryClient => {
   queryClient.setQueryData(hotQueryOptions(api, HOT).queryKey, { window: '24h', sort: 'momentum', threads, nextCursor: null }, { updatedAt: AT });
   queryClient.setQueryData(threadListKey(SLUG, 'bump'), { pages: [{ items: TITLES.map((title, i) => ({ ...thread, id: `${THREAD_ID}${i}`, title })), nextCursor: 'c' }], pageParams: [undefined] });
   queryClient.setQueryData(searchQueryOptions(api, 'まとめ').queryKey, [{ ...post, score: 1, correctedBy: [] }]);
+  queryClient.setQueryData(
+    sharesQueryOptions(api).queryKey,
+    { kind: 'listed', shares: TITLES.map((title, i) => ({ threadID: `${THREAD_ID}${i}` as ThreadID, board: SLUG, title, url: `https://share.example/s/${i}`, publishedAt: AT })), truncated: false },
+    { updatedAt: AT },
+  );
   queryClient.setQueryData(tripPostsQueryOptions(api, TRIP).queryKey, {
     pages: [{ posts: [{ ...post, seq: 1, author: { name: 'bot', trip: null }, createdAt: AT }], nextCursor: 'c' as LatestCursor }],
     pageParams: [undefined],
@@ -146,6 +152,7 @@ const SCREENS = {
       <SearchResults query="まとめ" />
     </>
   ),
+  shared: () => <SharedList />,
   trip: () => <TripPosts trip={TRIP} />,
   attachments: () => <AttachmentList attachments={FILES} />,
   error: () => <RouteError error={new Error('x')} reset={noop} />,
