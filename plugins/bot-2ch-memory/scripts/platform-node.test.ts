@@ -198,6 +198,18 @@ describe('createNodeProcess', () => {
     }
   });
 
+  it('adds names to the env this process gives the child, over a value of its own', async () => {
+    vi.stubEnv('BOT2CH_PLATFORM_KEEP', 'kept');
+    vi.stubEnv('BOT2CH_PLATFORM_ADD', 'inherited');
+    try {
+      const { run } = createNodeProcess();
+      const script = 'process.stdout.write(`${process.env.BOT2CH_PLATFORM_KEEP}:${process.env.BOT2CH_PLATFORM_ADD}`)';
+      expect(await run([node, '-e', script], { cwd: dir, timeoutMS: 5000, addEnv: { BOT2CH_PLATFORM_ADD: 'added' } })).toEqual(ok({ exitCode: 0, stdout: 'kept:added' }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('times out a command that runs too long', async () => {
     const { run } = createNodeProcess();
     const started = Date.now();

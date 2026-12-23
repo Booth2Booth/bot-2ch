@@ -57,13 +57,14 @@ export interface HttpReply {
 /** The global fetch is one. */
 export type HttpFetch = (url: string, init: HttpRequest) => Promise<HttpReply>;
 
-/** env replaces the inherited environment; withoutEnv only drops names from it. */
+/** env replaces the inherited environment; withoutEnv only drops names from it, and addEnv sets names over either. */
 export type RunInit = {
   readonly cwd: string;
   readonly timeoutMS: number;
   readonly stdin?: string;
   readonly env?: Readonly<Record<string, string>>;
   readonly withoutEnv?: ReadonlySet<string>;
+  readonly addEnv?: Readonly<Record<string, string>>;
 };
 
 /** Any exit code is an answer. */

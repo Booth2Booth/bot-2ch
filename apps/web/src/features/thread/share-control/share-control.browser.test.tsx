@@ -10,6 +10,7 @@ import type { ThreadPosts } from '../../../server/services/types';
 import '../../../styles.css';
 import { ApiClientProvider } from '../../api/api-context';
 import { createApiClient } from '../../api/client';
+import { threadShareQueryOptions } from '../../api/queries';
 import { routerHref, routerNavigate } from '../../route/router-href';
 import { threadPostsKey, type ThreadPostsData } from '../cache';
 import { ThreadView } from '../thread-view';
@@ -42,23 +43,30 @@ const navigate = async (href: string): Promise<void> =>
     throw new Error(`unexpected route change to ${to}`);
   });
 
+const NOW: Promise<void> = Promise.resolve();
+
+/** What an earlier visit left in the cache, and when the read that checks it answers. */
+type Cached = { readonly share: { readonly url: string } | null; readonly beforeCheck: Promise<void>; readonly isAdmin?: boolean };
+
 /** A share endpoint that remembers publish and revoke, starting from `initial`; it publishes after `beforePublish`. */
-const setup = async (initial: string | null, beforePublish: Promise<void> = Promise.resolve()) => {
+const setup = async (initial: string | null, beforePublish: Promise<void> = NOW, cached?: Cached) => {
   let share = initial;
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input instanceof Request ? input.url : input);
-    if (url.endsWith('/api/viewer')) return json({ admin: false });
+    if (url.endsWith('/api/viewer')) return json({ admin: cached?.isAdmin ?? false });
     if (!url.endsWith('/share')) return json(head);
     if (init?.method === 'POST') {
       await beforePublish;
       share = URL_;
     }
     if (init?.method === 'DELETE') share = null;
+    if (init?.method === undefined || init.method === 'GET') await cached?.beforeCheck;
     return json({ share: share === null ? null : { url: share } });
   };
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const data: ThreadPostsData = { pages: [head], pageParams: [{ kind: 'head' }] };
   queryClient.setQueryData(threadPostsKey(THREAD_ID), data);
+  if (cached !== undefined) queryClient.setQueryData(threadShareQueryOptions(createApiClient(fetch), THREAD_ID).queryKey, cached.share);
   await render(
     <RouterProvider navigate={navigate} useHref={useHref}>
       <QueryClientProvider client={queryClient}>
@@ -146,6 +154,83 @@ describe('ShareControl in the thread header', () => {
     await expect.element(browser.getByText('公開中')).toBeVisible();
     await expect.element(menu).not.toHaveAttribute('data-pending');
     await expect.element(menu).toHaveFocus();
+  });
+
+  const LINK = { url: URL_ };
+  const menuButton = () => browser.getByRole('button', { name: 'スレの操作' });
+  const item = (name: string) => browser.getByRole('menuitem', { name });
+  /** The page of an earlier status, `share`, and what lets the check answer that it is `now`. */
+  const setupChecked = async (share: Cached['share'], now: string | null, isAdmin = false): Promise<() => void> => {
+    let answer: () => void = () => undefined;
+    const beforeCheck = new Promise<void>((resolve) => (answer = resolve));
+    await setup(now, NOW, { share, beforeCheck, isAdmin });
+    await expect.element(menuButton()).toBeVisible();
+    return () => answer();
+  };
+
+  it.each([
+    ['published', null, URL_, 1],
+    ['revoked', LINK, null, 0],
+  ])('keeps the focus on the same menu button when the thread turns out to be %s elsewhere', async (_name, share, now, badges) => {
+    const answer = await setupChecked(share, now);
+    const button = menuButton().element();
+    menuButton().element().focus();
+    await expect.element(menuButton()).toHaveFocus();
+
+    answer();
+
+    await expect.poll(() => browser.getByText('公開中').elements().length).toBe(badges);
+    expect(menuButton().element()).toBe(button);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it.each(['共有', undefined])('leaves the focus where it is when the menu button did not have it (%s)', async (held) => {
+    const answer = await setupChecked(null, URL_);
+    // The reader was on the menu button before, and left it.
+    menuButton().element().focus();
+    menuButton().element().blur();
+    if (held !== undefined) browser.getByRole('button', { name: held }).element().focus();
+    const before = document.activeElement;
+
+    answer();
+
+    await expect.element(browser.getByText('公開中')).toBeVisible();
+    expect(document.activeElement).toBe(before);
+  });
+
+  it.each([
+    ['published', null, URL_, '外部に公開', '公開URLをコピー'],
+    ['revoked', LINK, null, '公開URLをコピー', '外部に公開'],
+    ['revoked', LINK, null, '公開をやめる', '外部に公開'],
+  ])('keeps the keyboard in the open menu when the thread turns out to be %s elsewhere and the item that had it is replaced (%#)', async (_name, share, now, held, next) => {
+    const answer = await setupChecked(share, now);
+    await press(menuButton());
+    await expect.element(item(held)).toBeVisible();
+    item(held).element().focus();
+    await expect.element(item(held)).toHaveFocus();
+
+    answer();
+
+    await expect.element(item(next)).toBeVisible();
+    await expect.element(item(held)).not.toBeInTheDocument();
+    await expect.poll(() => browser.getByRole('menu').element().contains(document.activeElement)).toBe(true);
+    await userEvent.keyboard('{ArrowDown}');
+    await expect.poll(() => document.activeElement?.getAttribute('role')).toBe('menuitem');
+    await userEvent.keyboard('{Escape}');
+    await expect.element(browser.getByRole('menu')).not.toBeInTheDocument();
+    await expect.element(menuButton()).toHaveFocus();
+  });
+
+  it('keeps the focus on スレを削除 when the items above it are replaced', async () => {
+    const answer = await setupChecked(LINK, null, true);
+    await press(menuButton());
+    await expect.element(item('スレを削除')).toBeVisible();
+    item('スレを削除').element().focus();
+
+    answer();
+
+    await expect.element(item('外部に公開')).toBeVisible();
+    await expect.element(item('スレを削除')).toHaveFocus();
   });
 
   it('covers Latest with the dialog, focuses キャンセル, and gives the focus back to the menu button after the revoke', async () => {

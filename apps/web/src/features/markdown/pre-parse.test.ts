@@ -48,9 +48,28 @@ describe('prepareMarkdown: containers deeper than the cap become text before par
     ['+', '+ ', '\\+'],
     ['1.', '1. ', '1\\.'],
     ['2)', '2) ', '2\\)'],
+    ['[^a]:', '[^a]: ', '\\[^a]:'],
+    ['[^a-b.c>]:', '[^a-b.c>]: ', '\\[^a-b.c>]:'],
+    ['a label with escaped brackets', '[^a\\]\\[b]: ', '\\[^a\\]\\[b]:'],
   ])('%s: the marker past the cap is escaped', (_name, marker, escaped) => {
     const deep = `${marker.repeat(max + 2)}x`;
     expect(prepareMarkdown(deep)).toBe(`${marker.repeat(max)}${escaped}${marker.slice(marker.trimEnd().length)}${marker}x`);
+  });
+
+  it('counts footnote definitions written without a space after the colon', () => {
+    expect(prepareMarkdown(`${'[^a]:'.repeat(max + 2)}x`)).toBe(`${'[^a]:'.repeat(max)}\\[^a]:[^a]:x`);
+  });
+
+  it.each([
+    ['a label with a space', '[^a b]:'],
+    ['an empty label', '[^]:'],
+    ['a label with a bracket', '[^a[b]:'],
+    ['a label that ends in a backslash', '[^a\\]:'],
+    ['a reference without a colon', '[^a]'],
+    ['a link definition', '[a]:'],
+  ])('leaves what starts no footnote definition as written: %s', (_name, text) => {
+    const line = `${'> '.repeat(max)}${text} x`;
+    expect(prepareMarkdown(line)).toBe(line);
   });
 
   it('keeps nesting at the cap as it is', () => {

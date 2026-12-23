@@ -29,8 +29,9 @@ const DELIMITER = /\\.|[*_~]/g;
 
 const THEMATIC_BREAK = /^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const REPLY = /^ {0,3}>>(?=[0-9])/;
-/** One container marker: a blockquote `>` or a list bullet / number followed by a space or the line end. */
-const CONTAINER = /^[ \t]*(?:>|[-*+](?=[ \t]|$)|[0-9]{1,9}[.)](?=[ \t]|$))[ \t]?/;
+/** One container marker: a blockquote `>`, a list bullet / number followed by a space or the line end, or the
+ * `[^label]:` of a GFM footnote definition (shown as text, but the parser nests them like quotes). */
+const CONTAINER = /^[ \t]*(?:>|[-*+](?=[ \t]|$)|[0-9]{1,9}[.)](?=[ \t]|$)|\[\^(?:\\\S|[^\\[\]\s])+\]:)[ \t]?/;
 /** The head of a fence opener (CommonMark 4.5): up to 3 spaces of indent and the run; the info string follows. */
 const OPENER_HEAD = /^ {0,3}(?:`{3,}|~{3,})/;
 /** A fence closer: only the run and trailing spaces or tabs. */
@@ -114,8 +115,8 @@ const capDelimiterRuns = (line: string, limit: number, escape: Escape): string =
 
 const escapeReply = (rest: string): string => rest.replace('>>', '\\>\\>');
 
-/** The marker of a container match with a backslash before its symbol (`>`, `-`, `1.` → `1\.`). */
-const escapeMarker = (marker: string): string => marker.replace(/([>*+-]|[.)])/, '\\$1');
+/** The marker of a container match with a backslash before its symbol (`>`, `-`, `[^a]:`, `1.` → `1\.`). */
+const escapeMarker = (marker: string): string => marker.replace(/[[>*+\-.)]/, '\\$&');
 
 /** Escapes the container marker past `max`; with `replies`, a line-leading `>>N` (in any container) too. */
 const capContainers = (line: string, max: number, replies: boolean): string => {

@@ -44,7 +44,7 @@ type Setup = {
 // Each host fs call takes a tick, as the host's do, so a write the hook does not await is not on disk when it resolves.
 const later = async (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 1));
 
-type Run = { readonly argv: string; readonly timeoutMs: number | undefined };
+type Run = { readonly argv: string; readonly cwd: string | undefined; readonly timeoutMs: number | undefined };
 
 const setUp = (setup: Setup = {}) => {
   // The data dir is there and empty, as the host makes it: spool/ and every file in it come from the mod.
@@ -99,7 +99,7 @@ const setUp = (setup: Setup = {}) => {
     },
     process: {
       run: async (argv, init) => {
-        runs.push({ argv: argv.join(' '), timeoutMs: init?.timeoutMs });
+        runs.push({ argv: argv.join(' '), cwd: init?.cwd, timeoutMs: init?.timeoutMs });
         // chmod 700 fails on a directory that is not there, as it does on disk.
         if (argv[0] === 'chmod') return { exitCode: files.isDir(argv[2] ?? '') ? 0 : 1, stdout: '', stderr: '' };
         await setup.gitHeld;
@@ -537,7 +537,7 @@ describe('createModMemory, the recall details', () => {
     expect(blocks.at(-1)?.text).toContain(loginNotice('notLoggedIn', 'scripts/login.ts', 'https://portal.example.com/mcp'));
   });
 
-  it('asks git which posts the checkout sees within BOT2CH_MEMORY_GIT_TIMEOUT_MS', async () => {
+  it('asks git, from the home directory, which posts the checkout sees within BOT2CH_MEMORY_GIT_TIMEOUT_MS', async () => {
     const { memory, settle, runs } = setUp({ env: { BOT2CH_MEMORY_GIT_TIMEOUT_MS: '700' } });
     await memory.promptSubmit({ text: 'wire the mod' });
     await memory.turnComplete(turn);
@@ -545,7 +545,7 @@ describe('createModMemory, the recall details', () => {
     runs.length = 0;
     await memory.promptContext(CORE);
     const views = runs.filter((run) => !run.argv.includes('ls-files') && run.argv.startsWith('git'));
-    expect([views.length > 0, views.every((run) => (run.timeoutMs ?? 0) > 0 && (run.timeoutMs ?? 0) <= 700)]).toEqual([true, true]);
+    expect([views.length > 0, views.every((run) => (run.timeoutMs ?? 0) > 0 && (run.timeoutMs ?? 0) <= 700), new Set(views.map((run) => run.cwd))]).toEqual([true, true, new Set([HOME])]);
   });
 
   it('asks git nothing more once the recall has spent its 8 s on the board', async () => {

@@ -1,4 +1,5 @@
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +13,7 @@ import { toSlashes } from './path.ts';
 import { configFileOf, dataDirOf, isRecallSource, loadGate, parseConfigFile, type Gate } from './runtime.ts';
 
 const fake = createFakeGit(createNodeProcess().run);
-const io: ProjectIO = { run: fake.run, fs: nodeFS, now: Date.now };
+const io: ProjectIO = { run: fake.run, fs: nodeFS, now: Date.now, outside: tmpdir() };
 
 describe('dataDirOf', () => {
   it('prefers CLAUDE_PLUGIN_DATA, then PLUGIN_DATA, then ~/.config/bot-2ch/data', () => {

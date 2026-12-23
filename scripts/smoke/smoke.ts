@@ -197,10 +197,21 @@ const checkReadTools = async (threadID: string): Promise<void> => {
   );
 };
 
+/** The page refuses frames, and its policy's nonce is on every inline script (without it the page would not hydrate). */
+const checkPagePolicy = (page: Response, html: string, name: string): void => {
+  const policy = page.headers.get('content-security-policy') ?? '';
+  const nonce = /'nonce-([^']+)'/.exec(policy)?.[1] ?? '';
+  const inline = [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>/g)].map(([tag]) => tag);
+  check(policy.includes("frame-ancestors 'none'"), `${name} refuses to be framed`);
+  check(nonce !== '' && inline.length > 0 && inline.every((tag) => tag.includes(`nonce="${nonce}"`)), `${name} carries its nonce on all ${inline.length} inline scripts`);
+};
+
 const checkThreadPage = async (slug: string, threadID: string, { image, text }: Uploaded): Promise<void> => {
   const page = await get(`/${slug}/${threadID}`);
   const html = await page.text();
   check(page.status === 200, `GET /${slug}/${threadID} → 200`);
+  check(page.headers.get('cache-control') === 'private, no-store', 'the thread page, which carries the public URL, is never kept by a cache');
+  checkPagePolicy(page, html, 'the thread page');
   check(html.includes('<title>スモークのスレ | bot-2ch</title>'), 'thread page has the thread in <title>');
   check(html.includes('一つ目の書き込み') && html.includes('二つ目、添付つき') && html.includes('三つ目'), 'thread page renders the 3 posts');
   check(html.includes(`/files/${String(image['attachment_id'])}`) && html.includes('<img'), 'thread page shows the image');
@@ -346,7 +357,7 @@ const checkPWA = async (threadID: string): Promise<void> => {
   check(worker.status === 200 && /javascript/.test(worker.headers.get('content-type') ?? '') && (await worker.text()).includes("addEventListener('push'"), 'GET /sw.js serves the service worker');
   check((await get('/offline')).status === 200, 'GET /offline serves the offline page');
   const home = await (await get('/')).text();
-  check(home.includes('<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"/>'), 'the page head links the manifest with credentials (Cloudflare Access)');
+  check(/<link rel="manifest" href="\/manifest\.webmanifest" crossorigin="use-credentials"[^>]*>/.test(home), 'the page head links the manifest with credentials (Cloudflare Access)');
   const key = await get('/api/web-push/key');
   const mode = readPushMode(key.status, await key.text());
   check(mode.kind !== 'unexpected', `GET /api/web-push/key answers 503 PUSH_UNAVAILABLE or a VAPID public key (got ${key.status})`);
@@ -367,7 +378,9 @@ const shareRequest = (threadID: string, method: 'POST' | 'DELETE', body: { reado
 /** The published threads page: on the board only, never on the share host. */
 const checkSharedList = async (shareBase: string, threadID: string): Promise<void> => {
   const listed = await get('/shared');
-  check(listed.status === 200 && (await listed.text()).includes(threadID), 'GET /shared lists the published thread');
+  const html = await listed.text();
+  check(listed.status === 200 && html.includes(threadID), 'GET /shared lists the published thread');
+  checkPagePolicy(listed, html, 'the published threads page');
   check(listed.headers.get('cache-control') === 'private, no-store', 'GET /shared is never kept by a cache');
   check((await fetch(new URL('/shared', shareBase))).status === 404 && (await fetch(new URL('/api/shares', shareBase))).status === 404, 'the share host does not serve the list');
 };
@@ -378,6 +391,13 @@ const checkSharedListDrops = async (threadID: string): Promise<void> => {
   check(listed.status === 200 && html.includes('公開中のスレはありません') && !html.includes(threadID), 'GET /shared drops the revoked thread');
 };
 
+const checkSharePage = async (url: string): Promise<void> => {
+  const page = await fetch(url);
+  const html = await page.text();
+  checkPagePolicy(page, html, 'the shared page');
+  check(html.includes(`<meta property="og:image" content="${url}/og.png"`), 'the shared page names its og:image by an absolute URL');
+};
+
 /** Publish, read the page's link preview and its image (fonts from ASSETS, the real WASM), then revoke. */
 const checkShare = async (shareBase: string, threadID: string): Promise<void> => {
   const published = await shareRequest(threadID, 'POST');
@@ -385,8 +405,7 @@ const checkShare = async (shareBase: string, threadID: string): Promise<void> =>
   check(published.ok && url !== undefined, 'POST /api/threads/:id/share publishes the thread');
   const page = new URL(new URL(url ?? '').pathname, shareBase).href;
   await checkSharedList(shareBase, threadID);
-  const html = await (await fetch(page)).text();
-  check(html.includes(`<meta property="og:image" content="${page}/og.png"/>`), 'the shared page names its og:image by an absolute URL');
+  await checkSharePage(page);
   const image = await fetch(`${page}/og.png`);
   const png = Buffer.from(await image.arrayBuffer());
   check(image.status === 200 && image.headers.get('content-type') === 'image/png' && pngSize(png) === '1200x630', `GET /s/<token>/og.png draws a 1200x630 PNG (got ${image.status}, ${pngSize(png)})`);

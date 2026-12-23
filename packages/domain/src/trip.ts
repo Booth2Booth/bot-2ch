@@ -23,12 +23,18 @@ const TRIP_MARK_LOOKALIKES = /[◆♦◈⬥◊❖]/g;
 /** NFC, without invisible characters, trimmed, and ◆ look-alikes replaced with ◇ so a name cannot fake a trip. */
 const normalizeName = (name: string): string => removeInvisibleCharacters(name.normalize('NFC')).replace(TRIP_MARK_LOOKALIKES, '◇').trim();
 
-const checkName = (raw: string): Result<string, ValidationError> => {
+/** The name as it is stored, or what is wrong with it. */
+const toStoredName = (raw: string): Result<string, string> => {
   const name = normalizeName(raw);
-  if (name === '') return err(nameIssue('name is required'));
-  if (Array.from(name).length > MAX_AUTHOR_NAME_CHARS) return err(nameIssue(`name is longer than ${MAX_AUTHOR_NAME_CHARS} characters`));
+  if (name === '') return err('name is required');
+  if (Array.from(name).length > MAX_AUTHOR_NAME_CHARS) return err(`name is longer than ${MAX_AUTHOR_NAME_CHARS} characters`);
   return ok(name);
 };
+
+const checkName = (raw: string): Result<string, ValidationError> => toStoredName(raw).mapErr(nameIssue);
+
+/** A display name to look posts up by, normalized as the stored ones are. No stored name holds # or ◆. */
+export const parseDisplayName = (raw: string): Result<string, string> => (/[#◆]/.test(raw) ? err('must be the name alone, without # or ◆ (`trip` takes the characters after ◆)') : toStoredName(raw));
 
 export const parseAuthor = (raw: string): Result<ParsedAuthor, ValidationError> => {
   const hash = raw.indexOf('#');

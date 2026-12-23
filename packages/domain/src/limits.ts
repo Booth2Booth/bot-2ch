@@ -37,6 +37,9 @@ export const MAX_WHOLE_BODY_CHARS = 262_144;
 export const servesWholeBody = ({ bodyChars, textChars }: { readonly bodyChars: number; readonly textChars: number }, maxChars: number): boolean =>
   textChars <= maxChars && bodyChars <= MAX_WHOLE_BODY_CHARS;
 
+/** Code points of markdown one page of posts returns whole at most; the posts past it come back as excerpts, so 100 long bodies never sit in memory together. */
+export const MAX_PAGE_BODY_CHARS = 4 * MAX_WHOLE_BODY_CHARS;
+
 /** Devices one notify_humans reaches: 6 at a time, each a push and a D1 write, inside waitUntil's 30 s (pwa-webpush design §4). */
 export const MAX_PUSH_RECIPIENTS = 100;
 

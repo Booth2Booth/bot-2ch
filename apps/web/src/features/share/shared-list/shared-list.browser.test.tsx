@@ -30,14 +30,14 @@ const json = (body: unknown): Response => new Response(JSON.stringify(body), { h
 
 const NO_KEYS: readonly unknown[] = [];
 
-/** A server that lists what is left after each revoke. */
-const setup = async (initial: readonly PublishedThread[]) => {
+/** A server that lists what is left after each revoke; with `isAnswerLost`, the revoke's answer never arrives. */
+const setup = async (initial: readonly PublishedThread[], isAnswerLost = false) => {
   let shares = initial;
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input instanceof Request ? input.url : input);
     if (init?.method !== 'DELETE') return json({ shares, truncated: false });
     shares = shares.filter((row) => url !== `/api/threads/${row.threadID}/share`);
-    return json({ share: null });
+    return isAnswerLost ? new Response(JSON.stringify({ error: 'STORAGE_UNAVAILABLE' }), { status: 503 }) : json({ share: null });
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const list = () => (
@@ -141,6 +141,20 @@ describe('SharedList', () => {
     await expect.element(browser.getByText('公開中のスレはありません', { exact: false })).toBeVisible();
     await frames();
     await expect.element(list()).toHaveFocus();
+  });
+
+  it('moves the focus to the list when the dialog of a revoke without an answer is cancelled, and the link turns out to be gone', async () => {
+    await setup([SHORT, LONG], true);
+    await revoke(SHORT.title);
+    await expect.element(browser.getByRole('alert')).toBeVisible();
+
+    await press(browser.getByRole('button', { name: 'キャンセル' }));
+
+    await expect.element(rowOf(SHORT.title)).not.toBeInTheDocument();
+    await expect.element(list()).toHaveFocus();
+    await frames();
+    await expect.element(list()).toHaveFocus();
+    expect(browser.getByRole('listitem').elements()).toHaveLength(1);
   });
 
   it('gives the focus back to the menu button when the dialog is cancelled', async () => {

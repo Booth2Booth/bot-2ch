@@ -56,6 +56,7 @@ import type { Revisit } from '@bot-2ch/domain/revisit';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { Result, ResultAsync } from 'neverthrow';
 import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
+import type { URLFilter } from '../repositories/ports';
 import type { NotifyHumansInput } from './push';
 import type { SocialService } from './social';
 
@@ -134,7 +135,7 @@ export type PostWindow =
 export type ReadThreadInput = {
   readonly threadID: ThreadID;
   readonly window: PostWindow;
-  /** Bodies longer than this come back as `truncated` (MCP default 20k). */
+  /** Bodies longer than this come back as `truncated` (default DEFAULT_READ_MAX_CHARS). */
   readonly maxChars?: number;
   readonly limit?: number;
   /** `asc` (default) or `desc`: newest first, paged with `before`. */
@@ -246,6 +247,13 @@ export type SearchInput = {
   readonly cursor?: SearchCursor;
   readonly threadID?: ThreadID;
   readonly trip?: Trip;
+  /** The whole display name, normalized as stored. */
+  readonly authorName?: string;
+  /** Written at or after `from` and before `to`. */
+  readonly from?: EpochMillis;
+  readonly to?: EpochMillis;
+  readonly hasAttachment?: boolean;
+  readonly url?: URLFilter;
 };
 
 export type SearchHit = {
@@ -262,6 +270,8 @@ export type SearchHit = {
 export type SearchPage = {
   readonly hits: readonly SearchHit[];
   readonly nextCursor: SearchCursor | null;
+  /** Set when there were more posts than a short query or a URL filter reads: nothing written before this time was searched. The same on every page. */
+  readonly searchedFrom?: EpochMillis;
 };
 
 export interface SearchService {
@@ -354,13 +364,16 @@ export type PublishedThreads = { readonly shares: readonly PublishedThread[]; re
 
 export type ShareStatusError = ShareUnavailableError | ThreadNotFoundError | StorageUnavailableError;
 
+/** The write guard's refusals: a banned caller, or one over its write limit. */
+export type ShareWriteRefusal = PrincipalBannedError | RateLimitedError;
+
 export interface ShareService {
   /** The thread's live share, or null; SHARE_UNAVAILABLE (before any read) when no share host is configured. */
   status(threadID: ThreadID): ResultAsync<ShareLink | null, ShareStatusError>;
   /** The live share if there is one, else a new one with a fresh random token. The thread must be live. */
-  publish(threadID: ThreadID, principal: Principal): ResultAsync<ShareLink, ShareStatusError>;
+  publish(threadID: ThreadID, principal: Principal): ResultAsync<ShareLink, ShareStatusError | ShareWriteRefusal>;
   /** Ends the share with this token for good, never a newer one. Idempotent, and works without a share host or a live thread. */
-  revoke(threadID: ThreadID, token: ShareToken): ResultAsync<void, StorageUnavailableError>;
+  revoke(threadID: ThreadID, token: ShareToken, principal: Principal): ResultAsync<void, ShareWriteRefusal | StorageUnavailableError>;
   /** The thread behind a share-host token; every miss (malformed, unknown, revoked, deleted thread or board) is the same 404. */
   resolve(token: string): ResultAsync<ThreadID, ShareNotFoundError | StorageUnavailableError>;
   /** Every thread whose public link opens, whoever published it; SHARE_UNAVAILABLE (before any read) without a share host. */

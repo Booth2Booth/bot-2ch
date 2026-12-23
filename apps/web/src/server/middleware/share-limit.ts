@@ -3,14 +3,15 @@ import { createMiddleware } from 'hono/factory';
 import { errorBody, errorHeaders } from '../http-error';
 import { createRateLimit } from '../repositories/rate-limit';
 import type { HonoEnv } from '../services/types';
+import { networkOf } from './client-network';
 
-// The share host has no Access principal, so SHARE_RATE_LIMITER is keyed by the client IP (CF-Connecting-IP).
+// The share host has no Access principal, so SHARE_RATE_LIMITER is keyed by the client's network (CF-Connecting-IP).
 // Every request counts, unknown paths included. A missing or failing limiter lets it through (logged), like search.
 
 /** The binding's period: a refused client may try again after it. */
 export const SHARE_RETRY_AFTER_MS = 60_000;
 
-export const shareLimitKey = (ip: string | undefined): string => `share:${ip === undefined || ip === '' ? 'unknown' : ip}`;
+export const shareLimitKey = (ip: string | undefined): string => `share:${ip === undefined || ip === '' ? 'unknown' : networkOf(ip)}`;
 
 const allowShare = async (env: Env, ip: string | undefined): Promise<boolean> =>
   createRateLimit(env.SHARE_RATE_LIMITER)(shareLimitKey(ip)).match(

@@ -260,6 +260,94 @@ describe('SharedList', () => {
     await waitFor(() => expect(requests(fetch)).toEqual(['GET /api/shares', 'DELETE /api/threads/t1/share', 'DELETE /api/threads/t1/share', 'GET /api/shares']));
   });
 
+  /** Confirms a revoke whose answer is lost, then cancels the dialog. */
+  const loseRevokeAndCancel = async (title: string) => {
+    const dialog = await openDialog(title);
+    confirm(dialog);
+    await within(dialog).findByRole('alert');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  };
+  const lost = () => json({ error: 'STORAGE_UNAVAILABLE' }, 503);
+
+  it('drops the row of a link that a revoke without an answer had ended, once its dialog is cancelled', async () => {
+    let shares = [FIRST, SECOND];
+    const fetch = fakeAPI({
+      list: () => json({ shares, truncated: false }),
+      del: () => {
+        shares = [SECOND];
+        return lost();
+      },
+    });
+    setup(fetch);
+
+    await loseRevokeAndCancel('雑談スレ');
+
+    await waitFor(() => expect(screen.queryByRole('link', { name: '雑談スレ' })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('region', { name: '公開中のスレ' })));
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(requests(fetch)).toEqual(['GET /api/shares', 'DELETE /api/threads/t1/share', 'GET /api/shares']);
+  });
+
+  it('keeps the row and its buttons when the link is still there after such a revoke', async () => {
+    const fetch = fakeAPI({ list: listing({ shares: [FIRST, SECOND] }), del: lost });
+    setup(fetch);
+
+    await loseRevokeAndCancel('雑談スレ');
+
+    await waitFor(() => expect(requests(fetch)).toHaveLength(3));
+    await settle();
+    expect(within(await rowOf('雑談スレ')).getAllByRole('button')).toHaveLength(2);
+  });
+
+  it('keeps the row when the list cannot be read after such a revoke', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let broken = false;
+    const fetch = fakeAPI({
+      list: () => (broken ? lost() : json({ shares: [FIRST, SECOND], truncated: false })),
+      del: () => {
+        broken = true;
+        return lost();
+      },
+    });
+    setup(fetch);
+
+    await loseRevokeAndCancel('雑談スレ');
+
+    await waitFor(() => expect(requests(fetch)).toHaveLength(3));
+    await settle();
+    expect(within(await rowOf('雑談スレ')).getAllByRole('button')).toHaveLength(2);
+  });
+
+  it('does not take a list read that left before such a revoke for the answer', async () => {
+    let shares = [FIRST, SECOND];
+    let answerOld: () => void = () => undefined;
+    let isHeld = false;
+    const list = (): Response | Promise<Response> => {
+      const response = json({ shares, truncated: false });
+      if (!isHeld) return response;
+      isHeld = false;
+      return new Promise<Response>((resolve) => (answerOld = () => resolve(response)));
+    };
+    const queryClient = setup(
+      fakeAPI({
+        list,
+        del: () => {
+          shares = [SECOND];
+          return lost();
+        },
+      }),
+    );
+    await rowOf('雑談スレ');
+    isHeld = true;
+    void queryClient.invalidateQueries();
+
+    await loseRevokeAndCancel('雑談スレ');
+    await act(async () => answerOld());
+
+    await waitFor(() => expect(screen.queryByRole('link', { name: '雑談スレ' })).toBeNull());
+  });
+
   it('leaves the focus alone when a row nobody was on goes away', async () => {
     let shares = [FIRST, SECOND];
     const queryClient = setup(fakeAPI({ list: () => json({ shares, truncated: false }) }));

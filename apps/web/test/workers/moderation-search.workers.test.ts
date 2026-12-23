@@ -135,13 +135,14 @@ describe('search repository', () => {
     await posts.append(OTHER_THREAD, post('別の雑談スレです'));
   });
 
-  const relevance = { sort: 'relevance', limit: 10, window: 1000 } as const;
-  const newest = { sort: 'new', limit: 10, window: 1000 } as const;
+  const relevance = { sort: 'relevance', limit: 10, window: 1000, checked: 2000 } as const;
+  const newest = { sort: 'new', limit: 10, window: 1000, checked: 2000 } as const;
+  const NOTHING = { rows: [], unchecked: null };
   const fts = { phrase: '"雑談ス"', needle: '雑談ス' };
   const like = (pattern: string, since = 0) => ({ pattern, needle: '雑談', since });
 
   it('matches a phrase with FTS5 across boards or in one board, best first', async () => {
-    const hits = await search.fullText(fts, {}, relevance);
+    const hits = (await search.fullText(fts, {}, relevance)).map(({ rows }) => rows);
     expect(hits.map((rows) => rows.map((row) => [row.threadID, row.no, row.board, row.title]).toSorted((a, b) => String(a).localeCompare(String(b))))).toEqual(
       ok(
         [
@@ -151,26 +152,26 @@ describe('search repository', () => {
       ),
     );
     expect(hits.map((rows) => rows.every((row) => row.score > 0))).toEqual(ok(true));
-    expect((await search.fullText(fts, { board: 'misc' as BoardSlug }, relevance)).map((rows) => rows.map((row) => row.threadID))).toEqual(ok([OTHER_THREAD]));
+    expect((await search.fullText(fts, { board: 'misc' as BoardSlug }, relevance)).map(({ rows }) => rows.map((row) => row.threadID))).toEqual(ok([OTHER_THREAD]));
   });
 
   it('matches a substring of excerpts with LIKE, scoped by board and time, newest first', async () => {
-    expect((await search.substring(like('%雑談%'), {}, newest)).map((rows) => rows.map((row) => row.threadID))).toEqual(ok([OTHER_THREAD, THREAD]));
-    expect((await search.substring(like('%雑談%'), { board: SLUG }, newest)).map((rows) => rows.map((row) => row.no))).toEqual(ok([1]));
-    expect(await search.substring(like('%雑談%', NOW + 1), {}, newest)).toEqual(ok([]));
+    expect((await search.substring(like('%雑談%'), {}, newest)).map(({ rows }) => rows.map((row) => row.threadID))).toEqual(ok([OTHER_THREAD, THREAD]));
+    expect((await search.substring(like('%雑談%'), { board: SLUG }, newest)).map(({ rows }) => rows.map((row) => row.no))).toEqual(ok([1]));
+    expect(await search.substring(like('%雑談%', NOW + 1), {}, newest)).toEqual(ok(NOTHING));
   });
 
   it('honours the LIKE escape character', async () => {
-    expect((await search.substring({ pattern: '%0\\%\\_%', needle: '0%_', since: 0 }, {}, newest)).map((rows) => rows.map((row) => row.no))).toEqual(ok([2]));
-    expect(await search.substring({ pattern: '%0\\_\\%%', needle: '0_%', since: 0 }, {}, newest)).toEqual(ok([]));
+    expect((await search.substring({ pattern: '%0\\%\\_%', needle: '0%_', since: 0 }, {}, newest)).map(({ rows }) => rows.map((row) => row.no))).toEqual(ok([2]));
+    expect(await search.substring({ pattern: '%0\\_\\%%', needle: '0_%', since: 0 }, {}, newest)).toEqual(ok(NOTHING));
   });
 
   it('leaves out deleted posts, threads and boards on both paths', async () => {
     await moderation.deletePost(THREAD, no(1), 'x', ALICE, 1);
     await moderation.deleteBoard('misc' as BoardSlug, 'x', ALICE, 1);
 
-    expect(await search.fullText(fts, {}, relevance)).toEqual(ok([]));
-    expect(await search.substring(like('%雑談%'), {}, newest)).toEqual(ok([]));
+    expect(await search.fullText(fts, {}, relevance)).toEqual(ok(NOTHING));
+    expect(await search.substring(like('%雑談%'), {}, newest)).toEqual(ok(NOTHING));
   });
 });
 

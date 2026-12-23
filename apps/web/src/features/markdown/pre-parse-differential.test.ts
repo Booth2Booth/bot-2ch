@@ -52,6 +52,7 @@ const anyLine = (pick: Pick): string =>
     () => topLevelLine(pick),
     () => `${pick(['- ', '1. ', '> '])}${fenceLine(pick)}`,
     () => `${'- '.repeat(pick([1, 300]))}x`,
+    () => `${pick(['[^a]:', '[^a-b]: ', '[^\\]]:']).repeat(pick([1, 300]))}${pick(['x', '> x', '>>5', '- x'])}`,
     () => pick(['- a', '<div>', '<!--', '-->', '| a |', '|---|']),
     () => `${'*'.repeat(300)}x${'*'.repeat(300)}`,
     () => `  ${fenceLine(pick).trimStart()}`,
@@ -132,6 +133,10 @@ describe('whatever the parser makes of the fences, the prepared body stays withi
     ['a fence in a list item that ends on a dedent', ['- a', '  ~~~', '>'.repeat(19_000)]],
     ['a fence in an HTML block', ['<div>', '~~~', '', '*'.repeat(6000)]],
     ['quotes indented 4 under a list item', ['- a', `    ${'>'.repeat(19_000)} x`]],
+    ['footnote definitions inside each other', ['[^a]:'.repeat(3800)]],
+    ['footnote definitions with an escaped bracket in the label', ['[^\\]]:'.repeat(2700)]],
+    ['footnote definitions mixed with quotes', ['[^a]:> '.repeat(2700)]],
+    ['footnote definitions in a fence the parser reads as HTML', ['<div>', '~~~', '', '[^a]:'.repeat(3800)]],
     ['spaced quotes indented 4 under a numbered item', ['10. a', `    ${'> '.repeat(19_000)}x`]],
   ])('%s', (_name, lines) => {
     expect(depthOf(parse(prepareMarkdown(lines.join('\n'))))).toBeLessThanOrEqual(BOUND);

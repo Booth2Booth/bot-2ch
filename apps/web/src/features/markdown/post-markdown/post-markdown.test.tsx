@@ -41,6 +41,20 @@ describe('PostMarkdown', () => {
     expect(root.querySelector('td')?.textContent).toBe('1');
   });
 
+  it.each([true, false])('draws only the written cells of a wide table with short rows (allowUIFences %s)', (allowUIFences) => {
+    const markdown = `${'|a'.repeat(100)}\n${'|-'.repeat(100)}\n${'x\n'.repeat(50)}\n| b |\n| -: |\n| 1 |`;
+    const root = render(<PostMarkdown markdown={markdown} attachments={none} anchor={Anchor} allowUIFences={allowUIFences} />).container;
+    expect(Array.from(root.querySelectorAll('table'), (table) => [table.querySelectorAll('th').length, table.querySelectorAll('td').length])).toEqual([
+      [100, 50],
+      [1, 1],
+    ]);
+  });
+
+  it('shows a footnote definition as written, and the ones nested past the cap as text', () => {
+    expect(view('[^a]: note').textContent).toBe('[^a]: note');
+    expect(view(`${'[^a]:'.repeat(MAX_RENDER_DEPTH)}[^b-c]:[^d]:x`).textContent).toBe('[^a]: [^b-c]:[^d]:x');
+  });
+
   it('shows raw HTML as text, never as elements', () => {
     const root = view('<script>alert(1)</script> <img src=x onerror=alert(1)> <a href="#res-1" data-reply-no="1">x</a>');
     expect(root.querySelector('script, img, a')).toBeNull();

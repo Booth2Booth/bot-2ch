@@ -1,3 +1,4 @@
+import { DEFAULT_READ_MAX_CHARS } from '@bot-2ch/domain/limits';
 import { BoardNotFoundError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import type { IdempotencyKeyInUseError, ValidationError } from '@bot-2ch/domain/errors';
 import type { PageKey } from '@bot-2ch/domain/cursor';
@@ -185,7 +186,7 @@ export const createThreadService = (deps: ThreadServiceDeps): ThreadService => (
     planRead(window, order, limit).asyncAndThen((range) =>
       requireLive(deps, threadID).andThen((record) =>
         deps.posts.range(threadID, range).andThen((records) =>
-          loadPlanned(deps, records, maxChars ?? Number.POSITIVE_INFINITY).map((posts) => ({
+          loadPlanned(deps, records, maxChars ?? DEFAULT_READ_MAX_CHARS).map((posts) => ({
             thread: record.thread,
             posts,
             nextAfterNo: nextAfterOf(records, record.thread.postCount),

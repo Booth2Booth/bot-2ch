@@ -338,7 +338,7 @@ function modRun(host: ModHost, env: ModEnv): RunProcess {
         cwd: init.cwd,
         timeoutMs: init.timeoutMS,
         ...(init.stdin === undefined ? {} : { stdin: init.stdin }),
-        ...(init.env === undefined ? {} : { env: { ...init.env } }),
+        ...(init.env === undefined && init.addEnv === undefined ? {} : { env: { ...init.env, ...init.addEnv } }),
       });
       return ok({ exitCode: answer.exitCode, stdout: answer.stdout });
     } catch (e) {
