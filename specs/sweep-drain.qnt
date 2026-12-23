@@ -10,8 +10,8 @@
  *
  * Mirrors drain.ts 1:1:
  *   Drain variants <-> DrainState (sweeping{batch} / done{reason})
- *   swept          <-> transition() case batchSwept
- *   sweepBatch     <-> running fx(sweeping) = sweepBatch and dispatching `batchSwept`
+ *   swept          <-> transition() of a BatchSwept
+ *   sweepBatch     <-> running fx(sweeping) = sweepBatch and dispatching its BatchSwept
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
  *   mise exec -- quint typecheck specs/sweep-drain.qnt

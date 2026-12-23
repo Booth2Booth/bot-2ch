@@ -19,11 +19,12 @@ export type BatchTally = { readonly listed: number; readonly failed: number };
 
 export type DrainState = { readonly kind: 'sweeping'; readonly batch: number } | { readonly kind: 'done'; readonly reason: 'empty' | 'stalled' | 'budget' };
 
-export type DrainEvent = { readonly kind: 'batchSwept'; readonly tally: BatchTally; readonly now: EpochMillis };
+/** The one event: a batch was swept, and the time is now `now`. */
+export type BatchSwept = { readonly tally: BatchTally; readonly now: EpochMillis };
 
 export type DrainEffect = { readonly kind: 'sweepBatch' };
 
-const afterBatch = (batch: number, { tally, now }: DrainEvent, deadline: EpochMillis): DrainState => {
+const afterBatch = (batch: number, { tally, now }: BatchSwept, deadline: EpochMillis): DrainState => {
   if (tally.listed < SWEEP_BATCH) return { kind: 'done', reason: 'empty' };
   // Every row failed: the next listing would answer the same rows.
   if (tally.failed === tally.listed) return { kind: 'done', reason: 'stalled' };
@@ -31,7 +32,7 @@ const afterBatch = (batch: number, { tally, now }: DrainEvent, deadline: EpochMi
   return { kind: 'sweeping', batch: batch + 1 };
 };
 
-export const transition = (state: DrainState, event: DrainEvent, deadline: EpochMillis): DrainState => {
+export const transition = (state: DrainState, event: BatchSwept, deadline: EpochMillis): DrainState => {
   switch (state.kind) {
     case 'sweeping':
       return afterBatch(state.batch, event, deadline);
@@ -51,10 +52,7 @@ export type DrainBudget = { readonly deadline: EpochMillis; readonly now: () => 
 /** Runs `sweepBatch` until the state asks for no more; resolves to the failures of every batch. */
 export const drain = ({ deadline, now }: DrainBudget, sweepBatch: () => Storage<BatchTally>): Storage<number> => {
   const run = (state: DrainState, failures: number): Storage<number> =>
-    fx(state).reduce<Storage<number>>(
-      (_done, _effect) => sweepBatch().andThen((tally) => run(transition(state, { kind: 'batchSwept', tally, now: now() }, deadline), failures + tally.failed)),
-      okAsync(failures),
-    );
+    fx(state).reduce<Storage<number>>((_done, _effect) => sweepBatch().andThen((tally) => run(transition(state, { tally, now: now() }, deadline), failures + tally.failed)), okAsync(failures));
   return run({ kind: 'sweeping', batch: 1 }, 0);
 };
 

@@ -7,10 +7,6 @@
     "reason": "equivalent: snapOutOfFence only branches on side === 'before', so any other string means 'after'; the 'after' end is pinned by the fence-boundary tests in index.test.ts",
     "where": "apps/web/src/server/services/post/index.ts:110:111 'after' -> ''"
   },
-  "10n0z0wl6tj": {
-    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
-    "where": "apps/web/src/server/services/thread/index.ts:68:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
-  },
   "10oj29uk68o": {
     "reason": "equivalent: an empty catch block also makes parseJSON return undefined",
     "where": "apps/web/src/server/middleware/request-log.ts:10:11 { return undefined; } -> {}"
@@ -215,9 +211,17 @@
     "reason": "equivalent: {} leaves open and listOffset undefined; continuesList treats an undefined listOffset like 0 (undefined === 0 fails, indentOf >= undefined is false, afterText undefined is falsy) and stepOutsideFence/step read open === undefined, so the scan is the same as the outside-a-list state",
     "where": "packages/domain/src/ui-spec/fences.ts:95:20 { open: undefined, listOffset: 0, afterText: false } -> {}"
   },
+  "191dcjeo04l": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/post/index.ts:59:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
+  },
   "19csgxv1nyb": {
     "reason": "equivalent: a fence run is all one character (OPENER_HEAD / CLOSER_RUN match `{3} or ~{3}), so its first and last characters are the same",
     "where": "apps/web/src/features/markdown/pre-parse.ts:51:52 startsWith -> endsWith"
+  },
+  "19d4ubkl8ch": {
+    "reason": "never-default: the switched outcome is the typed result of the repository conditional INSERT, never taken from public input; the exhaustive default is unreachable",
+    "where": "apps/web/src/server/services/attachment/refuse-upload.ts:25:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
   },
   "19npcxfhwvp": {
     "reason": "equivalent: the 'failed' case returns its input unchanged; without the label the never-default returns the same state",
@@ -246,6 +250,10 @@
   "1anbphjfu53": {
     "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:220:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
+  "1arkk1ov9qq": {
+    "reason": "never-default: the drain state is built only by transition() and the driver start, never taken from input; the exhaustive default is unreachable",
+    "where": "apps/web/src/server/services/sweep/drain.ts:41:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "1axv7e1y61l": {
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
@@ -631,6 +639,10 @@
     "reason": "not reachable under node, not equivalent: the .client() branch (the browser fetch) exists only in the browser bundle the Start compiler builds; vitest runs createIsomorphicFn's .server() branch. Covered only by a browser/E2E run",
     "where": "apps/web/src/features/api/api-fetch.ts:5:55 fetch(input, init) -> undefined"
   },
+  "1rsw74d1nm7": {
+    "reason": "equivalent: without the done label a done state falls into the never-default branch, which returns the same state the case returns",
+    "where": "apps/web/src/server/services/sweep/drain.ts:39:10 'done' -> ''"
+  },
   "1rvwtww7vws": {
     "reason": "equivalent: only the open phase has a socket field; for any other phase phase.socket is undefined, so the socket comparison already returns the same state",
     "where": "packages/domain/src/thread-stream.ts:222:7 phase.kind !== 'open' -> false"
@@ -694,10 +706,6 @@
   "1w1jlbjiww5": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:257:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
-  "1w98bgukhye": {
-    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
-    "where": "apps/web/src/server/services/post/index.ts:50:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
   },
   "1wyztqkqugl": {
     "reason": "never-default: the switched outcome comes from the domain's pushOutcomeOf or the repository's typed insert result, never from public input; the exhaustive default is unreachable",
@@ -1130,6 +1138,10 @@
   "2g3ev1bxyqd": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/room.ts:91:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "2g834k21tz9": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/thread/index.ts:81:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
   },
   "2g90fg43tts": {
     "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",

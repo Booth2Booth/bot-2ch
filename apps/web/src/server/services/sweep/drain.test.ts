@@ -7,7 +7,7 @@ import type { BatchTally, DrainState } from './drain';
 
 const outage = new StorageUnavailableError();
 const first: DrainState = { kind: 'sweeping', batch: 1 };
-const swept = (listed: number, failed: number, now = 0) => ({ kind: 'batchSwept', tally: { listed, failed }, now }) as const;
+const swept = (listed: number, failed: number, now = 0) => ({ tally: { listed, failed }, now });
 const DEADLINE = 1000;
 
 describe('transition (specs/sweep-drain.qnt)', () => {
