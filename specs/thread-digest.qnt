@@ -27,7 +27,7 @@
  *   mise exec -- quint run specs/thread-digest.qnt --main=bugPrunesReplaced --invariant=undoKept --step=rewriteStep --max-samples 40000 --max-steps 40 # violated (bug instance)
  *   mise exec -- quint run specs/thread-digest.qnt --main=correct --invariant=neverConflict --max-samples 40000 --max-steps 25                # violated by design (witness)
  *   mise exec -- quint run specs/thread-digest.qnt --main=correct --invariant=neverDuplicate --max-samples 40000 --max-steps 25               # violated by design (witness)
- *   mise exec -- quint run specs/thread-digest.qnt --main=correct --invariant=neverRestored --max-samples 40000 --max-steps 25                # violated by design (witness)
+ *   mise exec -- quint run specs/thread-digest.qnt --main=correct --invariant=neverRestored --step=removeStep --max-samples 40000 --max-steps 25 # violated by design (witness)
  *   mise exec -- quint run specs/thread-digest.qnt --main=correct --invariant=neverPruned --step=rewriteStep --max-samples 40000 --max-steps 40 # violated by design (witness)
  *   mise exec -- quint run specs/thread-digest.qnt --main=correct --invariant=neverLostRace --max-samples 40000 --max-steps 25                # violated by design (witness)
  */
@@ -186,10 +186,13 @@ module threadDigest {
 
   action removeAll = all { currentOf(s.rows) > 0, s' = withRemoved(s, s.rows.map(r => r.version)) }
 
-  action step = any { post, deletePost, send, handle, commit, removeOne, removeAll }
+  action step = any { post, deletePost, send, sendRewrite, handle, commit, removeOne, removeAll }
 
   /** Guided: rewrites only, so that the history passes the cap. */
   action rewriteStep = any { sendRewrite, handle, commit }
+
+  /** Guided: rewrites and removals. */
+  action removeStep = any { sendRewrite, handle, commit, removeOne }
 
   /** A version never takes the place of one its writer did not name. */
   val noSilentOverwrite = not(s.overwrote)
