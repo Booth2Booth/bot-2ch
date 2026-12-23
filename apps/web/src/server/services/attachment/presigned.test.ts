@@ -16,7 +16,7 @@ import { ATTACHMENT_TTL_MS, LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domai
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { UploadObjects, UploadRecord, UploadRepository } from '../../repositories/ports';
-import type { WriteGuard } from '../moderation/write-guard';
+import type { BanGuard, WriteGuard } from '../moderation/write-guard';
 import { A1, ALICE, BOB, fakeAttachments, NOW } from '../write.fixture';
 import { createPresignedUploads } from './presigned';
 import type { PartToSign } from './presign';
@@ -42,7 +42,16 @@ const record = (session: UploadSession, fields: Partial<UploadRecord> = {}): Upl
 
 const issuedAt = (now: number): UploadSession => ({ kind: 'issued', expiresAt: now + UPLOAD_SESSION_TTL_MS });
 
-const setup = (options: { readonly guard?: WriteGuard; readonly signer?: 'none'; readonly clock?: readonly number[]; readonly limits?: typeof LIMITS; readonly quotaBytes?: number } = {}) => {
+const setup = (
+  options: {
+    readonly guard?: WriteGuard;
+    readonly banGuard?: BanGuard;
+    readonly signer?: 'none';
+    readonly clock?: readonly number[];
+    readonly limits?: typeof LIMITS;
+    readonly quotaBytes?: number;
+  } = {},
+) => {
   let deferred: readonly Promise<unknown>[] = [];
   let ticks = options.clock ?? [];
   const uploads = {
@@ -70,6 +79,7 @@ const setup = (options: { readonly guard?: WriteGuard; readonly signer?: 'none';
     attachments,
     signer: options.signer === 'none' ? undefined : sign,
     guard: options.guard ?? (() => okAsync(undefined)),
+    banGuard: options.banGuard ?? (() => okAsync(undefined)),
     limits: options.limits ?? LIMITS,
     quota: { quotaBytes: options.quotaBytes ?? QUOTA },
     newID: () => A1,
@@ -87,6 +97,30 @@ const setup = (options: { readonly guard?: WriteGuard; readonly signer?: 'none';
   };
   return { service: uploadsService, uploads, objects, attachments, sign, settle };
 };
+
+describe('a banned principal', () => {
+  const banned = new PrincipalBannedError(ALICE);
+  const calls = [
+    { name: 'complete', run: ({ service }: ReturnType<typeof setup>) => service.complete(ALICE, { attachmentID: A1, parts: [{ partNumber: 1, etag: 'e1' }] }) },
+    { name: 'parts', run: ({ service }: ReturnType<typeof setup>) => service.parts(ALICE, { attachmentID: A1, fromPart: 1 }) },
+  ];
+
+  it.each(calls)('is refused by $name before the session is read, with nothing changed', async ({ run }) => {
+    const banGuard = vi.fn<BanGuard>(() => errAsync(banned));
+    const given = setup({ banGuard });
+    given.uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW))));
+
+    expect(await run(given)).toEqual(err(banned));
+    expect(banGuard).toHaveBeenCalledExactlyOnceWith(ALICE);
+    expect([given.uploads.require, given.uploads.save, given.objects.complete, given.sign].map((fn) => fn.mock.calls.length)).toEqual([0, 0, 0, 0]);
+  });
+
+  it.each(calls)('is all $name checks: the write limit is not spent', async ({ run }) => {
+    const guard = vi.fn<WriteGuard>(() => okAsync(undefined));
+    await run(setup({ guard }));
+    expect(guard).not.toHaveBeenCalled();
+  });
+});
 
 describe('issue (upload_attachment with size)', () => {
   it('creates the multipart upload, records the session, and signs one URL per part for its own key', async () => {

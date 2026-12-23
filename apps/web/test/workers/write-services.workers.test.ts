@@ -435,6 +435,19 @@ describe('web push guards on the composed services', () => {
   });
 });
 
+describe('presigned uploads on the composed services', () => {
+  it('stops a principal banned after it started an upload, without spending its write limit', async () => {
+    const signing = { R2_ACCESS_KEY_ID: 'k', R2_SECRET_ACCESS_KEY: 's', R2_ACCOUNT_ID: 'acc', FILES_BUCKET_NAME: 'files' } as Partial<Env>;
+    const issued = (await services(signing).attachment.issueUpload(ALICE, { filename: 'a.bin', bytes: 10 }))._unsafeUnwrap();
+    const overLimit = services({ ...signing, RATE_LIMITER: { limit: async () => ({ success: false }) } } as unknown as Partial<Env>);
+    expect((await overLimit.attachment.uploadParts(ALICE, { attachmentID: issued.attachmentID, fromPart: 1 })).isOk()).toBe(true);
+
+    await services().moderation.banPrincipal(ROOT, { principal: ALICE, reason: 'spam' });
+    expect((await overLimit.attachment.uploadParts(ALICE, { attachmentID: issued.attachmentID, fromPart: 1 }))._unsafeUnwrapErr().code).toBe('PRINCIPAL_BANNED');
+    expect((await overLimit.attachment.completeUpload(ALICE, { attachmentID: issued.attachmentID, parts: [{ partNumber: 1, etag: 'e' }] }))._unsafeUnwrapErr().code).toBe('PRINCIPAL_BANNED');
+  });
+});
+
 describe('get_updates with a trip on local D1', () => {
   const T = 'AbCdEfGhIj' as Trip;
   const append = async (count: number, calls: ReadonlySet<number>) => {

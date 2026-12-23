@@ -43,6 +43,7 @@ const build = (db: Awaited<ReturnType<typeof resetDB>>, options: Options = {}) =
     attachments,
     signer: async (part) => `https://r2.example/${part.key}?partNumber=${part.partNumber}&uploadId=${encodeURIComponent(part.uploadID)}`,
     guard: () => okAsync(undefined),
+    banGuard: () => okAsync(undefined),
     limits: { maxImageBytes: 50 * MiB, maxAttachmentBytes: options.maxAttachmentBytes ?? 50 * MiB, denylist: ['exe'] },
     quota: { quotaBytes: options.quotaBytes ?? 50 * GiB },
     newID: () => {

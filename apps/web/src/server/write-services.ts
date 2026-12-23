@@ -34,7 +34,7 @@ import { createUploadObjects } from './repositories/upload-objects';
 import { createUploadRepository } from './repositories/uploads';
 import { createBoardService } from './services/board';
 import { createModerationService } from './services/moderation';
-import { createAdminGuard, createRateGuard, createWriteGuard, parseAdminPrincipals } from './services/moderation/write-guard';
+import { createAdminGuard, createBanGuard, createRateGuard, createWriteGuard, parseAdminPrincipals } from './services/moderation/write-guard';
 import { createOGImageService } from './services/og-image';
 import type { OGImageDeps } from './services/og-image';
 import { createPostService } from './services/post';
@@ -101,7 +101,7 @@ const makeShareService = (env: Env, db: ReturnType<typeof makeRepositories>['db'
   createShareService({ ...deps, shareHost: shareHostOf(env), shares: createShareRepository(db), randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)) });
 
 /** Large uploads as presigned R2 parts; the S3 credentials are optional. */
-const makePresignedUploads = (env: Env, db: ReturnType<typeof makeRepositories>['db'], deps: Pick<PresignedDeps, 'attachments' | 'guard' | 'limits' | 'quota' | 'now' | 'defer'>) => {
+const makePresignedUploads = (env: Env, db: ReturnType<typeof makeRepositories>['db'], deps: Pick<PresignedDeps, 'attachments' | 'guard' | 'banGuard' | 'limits' | 'quota' | 'now' | 'defer'>) => {
   const credentials = r2Credentials(env);
   return createPresignedUploads({
     ...deps,
@@ -152,7 +152,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
   const purge = { attachments, files, moderation, realtime };
   const quota = { quotaBytes: limits.storageQuotaBytes };
   const kindLimits = { maxImageBytes: limits.maxImageBytes, maxAttachmentBytes: limits.maxAttachmentBytes, denylist: parseDenylist(env.ATTACHMENT_DENYLIST) };
-  const presigned = makePresignedUploads(env, db, { attachments, guard, limits: kindLimits, quota, now, defer });
+  const presigned = makePresignedUploads(env, db, { attachments, guard, banGuard: createBanGuard(guardDeps), limits: kindLimits, quota, now, defer });
   return {
     board: createBoardService({ boards, guard, now }),
     thread: createThreadService({ ...write, boards, updates: createUpdatesRepository(db), guard, hmac, maxBodyBytes: limits.maxBodyBytes }),

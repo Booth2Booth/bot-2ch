@@ -3,7 +3,7 @@ import type { KindLimits } from '@bot-2ch/domain/attachment-kind';
 import { finishDeadlinePassed, fx, partsDeadline, rejectionError, settledAnswer, transition, uploadSessionTTL } from '@bot-2ch/domain/attachment-upload';
 import type { PartsError, SettledError, UploadEffect, UploadEvent, UploadRejection, UploadSession } from '@bot-2ch/domain/attachment-upload';
 import { AttachmentExpiredError, AttachmentNotFoundError, StorageQuotaExceededError, StorageUnavailableError, UploadsUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
-import type { AttachmentDeniedError, AttachmentTooLargeError } from '@bot-2ch/domain/errors';
+import type { AttachmentDeniedError, AttachmentTooLargeError, PrincipalBannedError } from '@bot-2ch/domain/errors';
 import { normalizeFilename } from '@bot-2ch/domain/filename';
 import type { Attachment, AttachmentID, EpochMillis, Principal } from '@bot-2ch/domain/model';
 import { LARGE_ATTACHMENT_BYTES } from '@bot-2ch/domain/limits';
@@ -13,7 +13,7 @@ import type { PartPage, PartPlan } from '@bot-2ch/domain/part-plan';
 import { errAsync, okAsync, ResultAsync } from 'neverthrow';
 import type { AttachmentRepository, StorageQuota, UploadedPart, UploadObjects, UploadRecord, UploadRepository } from '../../repositories/ports';
 import { HEAD_BYTES } from '../../repositories/files';
-import type { WriteGuard } from '../moderation/write-guard';
+import type { BanGuard, WriteGuard } from '../moderation/write-guard';
 import type { WriteGuardError } from '../types';
 import { fileKey, toAttachment } from './index';
 import type { PartSigner } from './presign';
@@ -29,6 +29,8 @@ export type PresignedDeps = {
   /** undefined when the R2 S3 credentials are not configured: the presigned path fails closed. */
   readonly signer: PartSigner | undefined;
   readonly guard: WriteGuard;
+  /** `complete` and `parts` go on with an upload `issue` already paid for: a ban ends them, the write limit does not. */
+  readonly banGuard: BanGuard;
   readonly limits: KindLimits;
   readonly quota: StorageQuota;
   readonly newID: () => string;
@@ -55,8 +57,8 @@ export type UploadPartsInput = { readonly attachmentID: AttachmentID; readonly f
 export type CompleteUploadInput = { readonly attachmentID: AttachmentID; readonly parts: readonly UploadedPart[] };
 
 type IssueError = UploadsUnavailableError | WriteGuardError | AttachmentDeniedError | AttachmentTooLargeError | StorageQuotaExceededError | AttachmentExpiredError | StorageUnavailableError;
-type CompleteError = AttachmentNotFoundError | SettledError | ValidationError | StorageUnavailableError;
-type UploadPartsError = AttachmentNotFoundError | PartsError | UploadsUnavailableError | StorageUnavailableError;
+type CompleteError = PrincipalBannedError | AttachmentNotFoundError | SettledError | ValidationError | StorageUnavailableError;
+type UploadPartsError = PrincipalBannedError | AttachmentNotFoundError | PartsError | UploadsUnavailableError | StorageUnavailableError;
 
 type Storage<T> = ResultAsync<T, StorageUnavailableError>;
 
@@ -353,9 +355,12 @@ const parts = (deps: PresignedDeps, record: UploadRecord, fromPart: number): Res
     );
 };
 
-/** Another principal's upload answers as if there were none. */
-const requireOwn = (deps: PresignedDeps, principal: Principal, attachmentID: AttachmentID): ResultAsync<UploadRecord, AttachmentNotFoundError | StorageUnavailableError> =>
-  deps.uploads.require(attachmentID).andThen((found) => (found.uploadedBy === principal ? okAsync(found) : errAsync(new AttachmentNotFoundError(attachmentID))));
+/** The upload of a principal that may still write; another principal's answers as if there were none. */
+const requireOwn = (deps: PresignedDeps, principal: Principal, attachmentID: AttachmentID): ResultAsync<UploadRecord, PrincipalBannedError | AttachmentNotFoundError | StorageUnavailableError> =>
+  deps
+    .banGuard(principal)
+    .andThen(() => deps.uploads.require(attachmentID))
+    .andThen((found) => (found.uploadedBy === principal ? okAsync(found) : errAsync(new AttachmentNotFoundError(attachmentID))));
 
 export const createPresignedUploads = (deps: PresignedDeps) => ({
   issue: (principal: Principal, input: IssueUploadInput): ResultAsync<IssuedUpload, IssueError> => issue(deps, principal, input),
