@@ -7,6 +7,7 @@ import { cacheKeyOf } from './cache-key';
 import { cardOf } from './card';
 import { createOGImageService, type OGImageDeps } from './index';
 import { parseSlices } from './slices';
+import { MAX_TITLE_SLICES } from './title';
 
 const slices = parseSlices({ kanji: 'U+4e00-9fff', kana: 'U+3041-30ff', latin: 'U+20-7e,U+2026', cyrillic: 'U+400-4ff' });
 const subject = { title: '動的 🚀 スレ', board: 'dev' as BoardSlug, postCount: 128 };
@@ -75,6 +76,16 @@ describe('ogImage.render', () => {
     await service.render({ ...subject, title: '🚀' });
 
     expect(deps.draw.mock.calls[0]?.[0]).toEqual(cardOf({ ...subject, title: 'bot-2ch' }, ['og-kana', 'og-latin']));
+  });
+
+  it('cuts a title that needs too many fonts', async () => {
+    const many = parseSlices(Object.fromEntries(Array.from({ length: 60 }, (_, index) => [`s${index}`, `U+${(0x4e00 + index).toString(16)}`])));
+    const { deps, service } = setup({ slices: many });
+    const title = Array.from({ length: 60 }, (_, index) => String.fromCodePoint(0x4e00 + index)).join('');
+
+    await service.render({ ...subject, title });
+
+    expect(deps.loadSlice).toHaveBeenCalledTimes(MAX_TITLE_SLICES);
   });
 
   it('still draws when the cache cannot be read, and logs why', async () => {

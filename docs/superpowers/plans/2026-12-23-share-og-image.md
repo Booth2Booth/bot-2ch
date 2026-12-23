@@ -57,6 +57,11 @@ Not in scope: og tags for pages behind Access, showing post text, per-share opt-
 - `title.ts`: the drawable title (drop uncovered, collapse whitespace, trim, fall back to the site name).
 - `card.ts`: the satori element tree from `{ title, board, postCount }` and the family names. Colours are the preset's
   canvas / text / accent values. `boxSizing: 'border-box'`, `lineClamp: 4`, `wordBreak: 'break-word'`.
+- `title.ts`: half-width kana become full-width and a grapheme keeps only its base character, because satori draws a
+  grapheme with one font and boxes a mark from another slice. A title that needs over 32 slices is cut.
+- `repositories/og-fonts.ts` hands out each slice as the same buffer for the isolate's life. satori copies every buffer it
+  has not seen into WASM memory and never frees it: with fresh buffers, 300 ordinary cards grew it from 2 to 154 MB (Node);
+  with reused ones it stayed at 2 MB.
 - `mark.ts`: the favicon's art as a data URI (a test keeps it equal to `public/favicon.svg`).
 - `cache-key.ts`: the SHA-256 key. Raise its layout version when the card looks different for the same content.
 

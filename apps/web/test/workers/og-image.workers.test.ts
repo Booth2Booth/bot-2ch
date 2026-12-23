@@ -67,6 +67,11 @@ describe('the og:image in workerd', () => {
     expect(await render(`🚀 ${KANJI} 𠮷`)).toEqual(await render(KANJI));
   });
 
+  it('draws half-width kana with voicing marks as the full-width kana, which are not boxes', async () => {
+    expect(await render('ﾃﾞﾌﾟﾛｲ (ﾟoﾟ)')).toEqual(await render('デプロイ (゜o゜)'));
+    expect(await render('ﾟ')).not.toEqual(await render('ﾟ', loadFixedOnly));
+  });
+
   it('fails as an error without the ASSETS binding', async () => {
     expect(await serviceWith(createSliceLoader(undefined)).render({ title: KANJI, board, postCount: 1 })).toEqual(err(new StorageUnavailableError()));
   });

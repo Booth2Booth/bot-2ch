@@ -1,5 +1,5 @@
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
-import type { ResultAsync } from 'neverthrow';
+import { okAsync, type ResultAsync } from 'neverthrow';
 import { type FontSlice, parseSlices } from '../services/og-image/slices';
 import { fromStorage } from './d1';
 import coverage from './og-font-coverage.json';
@@ -33,7 +33,24 @@ const readSlice = async (assets: Fetcher | undefined, id: string): Promise<Array
   return response.arrayBuffer();
 };
 
+type KeptSlices = Map<string, ArrayBuffer>;
+
+const isolateSlices: KeptSlices = new Map();
+
+/** The buffer read first wins, also over a concurrent render's read of the same slice. */
+const keep = (kept: KeptSlices, id: string, data: ArrayBuffer): ArrayBuffer => {
+  const first = kept.get(id) ?? data;
+  kept.set(id, first);
+  return first;
+};
+
+/**
+ * A slice is read once per isolate and handed out as the same buffer: satori copies every buffer it has not seen into
+ * WASM memory and never frees it (about 0.5 MB a card), which would fill the isolate after some 200 renders.
+ */
 export const createSliceLoader =
-  (assets: Fetcher | undefined) =>
-  (id: string): ResultAsync<ArrayBuffer, StorageUnavailableError> =>
-    fromStorage(readSlice(assets, id));
+  (assets: Fetcher | undefined, kept: KeptSlices = isolateSlices) =>
+  (id: string): ResultAsync<ArrayBuffer, StorageUnavailableError> => {
+    const known = kept.get(id);
+    return known === undefined ? fromStorage(readSlice(assets, id)).map((data) => keep(kept, id, data)) : okAsync(known);
+  };

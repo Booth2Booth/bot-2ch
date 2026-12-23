@@ -5,7 +5,7 @@ import type { OGImageService } from '../types';
 import { cacheKeyOf } from './cache-key';
 import { type CardContent, type CardNode, cardOf, cardText } from './card';
 import { type FontSlice, pickSlices } from './slices';
-import { drawableTitle } from './title';
+import { drawableTitle, fitSlices } from './title';
 
 // The share page's og:image (docs/superpowers/plans/2026-12-23-share-og-image.md).
 
@@ -57,7 +57,7 @@ const drawAndStore = (deps: OGImageDeps, key: string, content: CardContent): Sto
 
 export const createOGImageService = (deps: OGImageDeps): OGImageService => ({
   render: (subject) => {
-    const content = { ...subject, title: drawableTitle(deps.slices, subject.title, SITE_NAME) };
+    const content = { ...subject, title: fitSlices(deps.slices, drawableTitle(deps.slices, subject.title, SITE_NAME)) };
     return ResultAsync.fromSafePromise<string, StorageUnavailableError>(cacheKeyOf(content)).andThen((key) =>
       readCache(deps, key).andThen((cached) => (cached === null ? drawAndStore(deps, key, content) : okAsync(cached))),
     );
