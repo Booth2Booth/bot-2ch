@@ -169,13 +169,14 @@ describe('keyboard focus', () => {
     expect(wrong).toEqual([]);
   });
 
-  it.each(DIALOGS)('shows exactly one ring on the buttons of %s', async (_name, open) => {
+  it.each(DIALOGS)('shows exactly one ring on both buttons of %s', async (name, open) => {
     await setup();
     await userEvent.tab();
     await open();
     await expect.element(browser.getByRole('alertdialog')).toBeVisible();
-    const { checked, wrong } = await ringsOf(buttons(browser.getByRole('alertdialog').element()).filter((one) => !one.hasAttribute('disabled')));
-    expect(checked).toBeGreaterThan(0);
+    if (name === 'スレを削除') await userEvent.fill(browser.getByRole('textbox'), '荒らし');
+    const { checked, wrong } = await ringsOf(buttons(browser.getByRole('alertdialog').element()));
+    expect(checked).toBe(2);
     expect(wrong).toEqual([]);
   });
 
