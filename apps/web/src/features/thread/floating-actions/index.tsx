@@ -1,7 +1,8 @@
 import type { BoardSlug } from '@bot-2ch/domain/model';
 import { useRouter } from '@tanstack/react-router';
-import { type RefObject, useCallback, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { type ReactNode, type Ref, type RefObject, useCallback, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { Button } from 'react-aria-components';
+import { Tooltip } from '@bot-2ch/ui/tooltip';
 import { BackIcon, LatestIcon, TopIcon } from '../../../components/icon';
 import { isStandalone } from '../../pwa/standalone';
 import { useViewPolicy } from '../../share/view-policy';
@@ -9,6 +10,25 @@ import { farDown } from './far-down';
 import * as styles from './styles.css';
 
 const hiddenOnServer = (): boolean => false;
+
+type FloatingButtonProps = {
+  /** The accessible name, said again in the tooltip on hover and keyboard focus. */
+  readonly label: string;
+  /** The side towards the middle of the page: the button sits at the edge. */
+  readonly tooltipSide: 'left' | 'right';
+  readonly onPress: () => void;
+  readonly isPending?: boolean;
+  readonly ref?: Ref<HTMLButtonElement>;
+  readonly children: ReactNode;
+};
+
+const FloatingButton = ({ label, tooltipSide, onPress, isPending = false, ref, children }: FloatingButtonProps) => (
+  <Tooltip content={label} placement={tooltipSide}>
+    <Button ref={ref} className={styles.button} onPress={onPress} isPending={isPending} aria-label={label}>
+      {children}
+    </Button>
+  </Tooltip>
+);
 
 type TopProps = { readonly onPress: () => void; readonly latest: RefObject<HTMLButtonElement | null> };
 
@@ -24,9 +44,9 @@ const TopButton = ({ onPress, latest }: TopProps) => {
     };
   }, [latest]);
   return (
-    <Button ref={own} className={styles.button} onPress={onPress} aria-label="先頭へ">
+    <FloatingButton ref={own} label="先頭へ" tooltipSide="left" onPress={onPress}>
       <TopIcon />
-    </Button>
+    </FloatingButton>
   );
 };
 
@@ -43,9 +63,9 @@ export const FloatingActions = ({ awaitingLatest, onLatest, onTop }: Props) => {
   return (
     <div className={styles.stack}>
       {isFarDown ? <TopButton onPress={onTop} latest={latest} /> : null}
-      <Button ref={latest} className={styles.button} onPress={onLatest} isPending={awaitingLatest} aria-label="最新へ">
+      <FloatingButton ref={latest} label="最新へ" tooltipSide="left" onPress={onLatest} isPending={awaitingLatest}>
         <LatestIcon />
-      </Button>
+      </FloatingButton>
     </div>
   );
 };
@@ -66,9 +86,9 @@ const InstalledBackButton = ({ board }: { readonly board: BoardSlug }) => {
   }, [router, board]);
   return (
     <div className={styles.back}>
-      <Button className={styles.button} onPress={goBack} aria-label="戻る">
+      <FloatingButton label="戻る" tooltipSide="right" onPress={goBack}>
         <BackIcon />
-      </Button>
+      </FloatingButton>
     </div>
   );
 };

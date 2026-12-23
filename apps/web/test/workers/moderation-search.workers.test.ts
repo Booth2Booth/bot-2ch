@@ -58,21 +58,21 @@ describe('moderation repository', () => {
     await posts.append(THREAD, { ...post('y'), attachmentIDs: [ids[2]] as unknown as NewPost['attachmentIDs'] });
     await env.DB.prepare('UPDATE attachments SET swept_at = 1 WHERE id = ?').bind(ids[1]).run();
 
-    expect(await moderation.deletePost(THREAD, no(1), 'spam', 9)).toEqual(ok(true));
+    expect(await moderation.deletePost(THREAD, no(1), 'spam', ALICE, 9)).toEqual(ok(true));
     const marks = (await env.DB.prepare('SELECT id, deleted_at FROM attachments ORDER BY id').all<{ id: string; deleted_at: number | null }>()).results;
     expect(marks).toEqual([
       { id: ids[0], deleted_at: 9 },
       { id: ids[1], deleted_at: null },
       { id: ids[2], deleted_at: null },
     ]);
-    expect(await moderation.deletePost(THREAD, no(1), 'spam', 10)).toEqual(ok(false));
-    expect(await moderation.deletePost(THREAD, no(3), 'spam', 9)).toEqual(ok(false));
+    expect(await moderation.deletePost(THREAD, no(1), 'spam', ALICE, 10)).toEqual(ok(false));
+    expect(await moderation.deletePost(THREAD, no(3), 'spam', ALICE, 9)).toEqual(ok(false));
     expect((await env.DB.prepare('SELECT deleted_at FROM attachments WHERE id = ?').bind(ids[0]).first<{ deleted_at: number }>())?.deleted_at).toBe(9);
   });
 
   it('soft-deletes a thread once and lists it until purged', async () => {
-    expect(await moderation.deleteThread(THREAD, 'spam', 9)).toEqual(ok(true));
-    expect(await moderation.deleteThread(THREAD, 'spam', 9)).toEqual(ok(false));
+    expect(await moderation.deleteThread(THREAD, 'spam', ALICE, 9)).toEqual(ok(true));
+    expect(await moderation.deleteThread(THREAD, 'spam', ALICE, 9)).toEqual(ok(false));
     expect((await moderation.listUnpurged(10)).map((records) => records.map((record) => [record.thread.id, record.purge]))).toEqual(ok([[THREAD, 'requested']]));
 
     await moderation.markPurged(THREAD, 10);
@@ -83,8 +83,8 @@ describe('moderation repository', () => {
   it('soft-deletes a board with its live threads in one batch, once', async () => {
     await seedThread(OTHER_THREAD, { deletedAt: 3 });
 
-    expect(await moderation.deleteBoard(SLUG, 'closed', 9)).toEqual(ok([THREAD]));
-    expect(await moderation.deleteBoard(SLUG, 'closed', 9)).toEqual(ok([]));
+    expect(await moderation.deleteBoard(SLUG, 'closed', ALICE, 9)).toEqual(ok([THREAD]));
+    expect(await moderation.deleteBoard(SLUG, 'closed', ALICE, 9)).toEqual(ok([]));
     expect((await env.DB.prepare('SELECT deleted_at FROM boards').first<{ deleted_at: number }>())?.deleted_at).toBe(9);
   });
 });
@@ -104,20 +104,20 @@ describe('moderation repository: attachments of deleted threads stop being serve
   it('deleteThread marks every live attachment of the thread deleted in the same batch, once', async () => {
     await env.DB.prepare('UPDATE attachments SET swept_at = 1 WHERE id = ?').bind(ids[1]).run();
 
-    expect(await moderation.deleteThread(THREAD, 'spam', 9)).toEqual(ok(true));
+    expect(await moderation.deleteThread(THREAD, 'spam', ALICE, 9)).toEqual(ok(true));
     expect(await marks()).toEqual([
       { id: ids[0], deleted_at: 9 },
       { id: ids[1], deleted_at: null },
       { id: ids[2], deleted_at: null },
     ]);
-    expect(await moderation.deleteThread(THREAD, 'spam', 10)).toEqual(ok(false));
+    expect(await moderation.deleteThread(THREAD, 'spam', ALICE, 10)).toEqual(ok(false));
     expect((await marks())[0]).toEqual({ id: ids[0], deleted_at: 9 });
   });
 
   it('deleteBoard marks the attachments of every thread it deletes, and leaves earlier deletions alone', async () => {
     await env.DB.prepare('UPDATE threads SET deleted_at = 3 WHERE id = ?').bind(OTHER_THREAD).run();
 
-    expect(await moderation.deleteBoard(SLUG, 'closed', 9)).toEqual(ok([THREAD]));
+    expect(await moderation.deleteBoard(SLUG, 'closed', ALICE, 9)).toEqual(ok([THREAD]));
     expect(await marks()).toEqual([
       { id: ids[0], deleted_at: 9 },
       { id: ids[1], deleted_at: 9 },
@@ -166,8 +166,8 @@ describe('search repository', () => {
   });
 
   it('leaves out deleted posts, threads and boards on both paths', async () => {
-    await moderation.deletePost(THREAD, no(1), 'x', 1);
-    await moderation.deleteBoard('misc' as BoardSlug, 'x', 1);
+    await moderation.deletePost(THREAD, no(1), 'x', ALICE, 1);
+    await moderation.deleteBoard('misc' as BoardSlug, 'x', ALICE, 1);
 
     expect(await search.fullText(fts, {}, relevance)).toEqual(ok([]));
     expect(await search.substring(like('%雑談%'), {}, newest)).toEqual(ok([]));
@@ -200,7 +200,7 @@ describe('updates repository', () => {
   it('says whether each post is still live', async () => {
     await posts.append(THREAD, post('a'));
     await posts.append(THREAD, post('b'));
-    await moderation.deletePost(THREAD, no(1), 'x', 1);
+    await moderation.deletePost(THREAD, no(1), 'x', ALICE, 1);
 
     expect((await updates.whatsNew(at(0, 10))).map((changes) => changes.rows.map((row) => [row.no, row.live]))).toEqual(
       ok([
@@ -213,7 +213,7 @@ describe('updates repository', () => {
   it('skips deleted threads and starts from 0 on an empty table', async () => {
     expect(await updates.whatsNew(at(0, 10))).toEqual(ok({ rows: [], calls: [], maxSeq: 0 }));
     await posts.append(THREAD, post('a'));
-    await moderation.deleteThread(THREAD, 'x', 1);
+    await moderation.deleteThread(THREAD, 'x', ALICE, 1);
 
     expect(await updates.whatsNew(at(0, 10))).toEqual(ok({ rows: [], calls: [], maxSeq: 1 }));
   });

@@ -66,8 +66,7 @@ export const tableScroll = css({
   maxWidth: 'full',
   marginBlock: '2',
   overflowX: 'auto',
-  outline: 'none',
-  '&:focus-visible': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[1px]' },
+  ringInset: 'accent',
 });
 
 export const table = css({

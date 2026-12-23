@@ -58,7 +58,6 @@ const control = css.raw({
   fontSize: 'lg',
   cursor: 'pointer',
   '&[data-hovered]': { bg: 'bg.muted', borderColor: 'border.emphasis' },
-  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
 });
 
 export const close = css(control);
@@ -112,7 +111,6 @@ export const original = css({
   flexShrink: '0',
   color: 'accent.base',
   textDecoration: 'underline',
-  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
 });
 
 export const trigger = css({
@@ -121,5 +119,4 @@ export const trigger = css({
   borderWidth: '0',
   bg: 'transparent',
   cursor: 'zoom-in',
-  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
 });

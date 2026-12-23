@@ -54,7 +54,7 @@ describe('deletePost', () => {
 
     expect(await service.deletePost(ROOT, { threadID: THREAD_ID, no: no(3), reason: 'spam' })).toEqual(ok(undefined));
     await settle();
-    expect(deps.moderation.deletePost).toHaveBeenCalledWith(THREAD_ID, 3, 'spam', NOW);
+    expect(deps.moderation.deletePost).toHaveBeenCalledWith(THREAD_ID, 3, 'spam', ROOT, NOW);
     expect(deps.attachments.ofPost).toHaveBeenCalledWith(THREAD_ID, 3);
     expect(deps.attachments.save).toHaveBeenCalledExactlyOnceWith(attached.id, { kind: 'deleted', deletedAt: NOW, object: 'done' }, NOW);
     expect(deps.files.delete).toHaveBeenCalledTimes(4);
@@ -115,7 +115,7 @@ describe('deleteThread', () => {
 
     expect(await service.deleteThread(ROOT, { threadID: THREAD_ID, reason: 'spam' })).toEqual(ok(undefined));
     await settle();
-    expect(deps.moderation.deleteThread).toHaveBeenCalledWith(THREAD_ID, 'spam', NOW);
+    expect(deps.moderation.deleteThread).toHaveBeenCalledWith(THREAD_ID, 'spam', ROOT, NOW);
     expect(deps.realtime.notify).toHaveBeenCalledWith({ kind: 'threadDeleted', board: SLUG, threadID: THREAD_ID });
     expect(deps.attachments.save.mock.calls[0]?.[1]).toEqual({ kind: 'deleted', deletedAt: NOW, object: 'requested' });
     expect(deps.moderation.markPurged).toHaveBeenCalledWith(THREAD_ID, NOW);
@@ -138,7 +138,7 @@ describe('deleteBoard', () => {
 
     expect(await service.deleteBoard(ROOT, { board: SLUG, reason: 'closed' })).toEqual(ok(undefined));
     await settle();
-    expect(deps.moderation.deleteBoard).toHaveBeenCalledWith(SLUG, 'closed', NOW);
+    expect(deps.moderation.deleteBoard).toHaveBeenCalledWith(SLUG, 'closed', ROOT, NOW);
     expect(deps.threads.require).toHaveBeenCalledWith(THREAD_ID);
     expect(deps.realtime.notify.mock.calls).toEqual([[{ kind: 'boardDeleted', board: SLUG }], [{ kind: 'threadDeleted', board: SLUG, threadID: THREAD_ID }]]);
     expect(deps.moderation.markPurged).toHaveBeenCalledWith(THREAD_ID, NOW);

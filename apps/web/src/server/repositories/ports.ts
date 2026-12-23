@@ -195,11 +195,11 @@ export interface ModerationRepository {
   isBanned(principal: Principal): Storage<boolean>;
   ban(principal: Principal, reason: string, by: Principal, now: EpochMillis): Storage<void>;
   /** Soft-deletes a visible post and marks its attachments deleted (object requested) in one batch; `false` when it was already deleted. */
-  deletePost(threadID: ThreadID, no: PostNo, reason: string, now: EpochMillis): Storage<boolean>;
+  deletePost(threadID: ThreadID, no: PostNo, reason: string, by: Principal, now: EpochMillis): Storage<boolean>;
   /** Soft-deletes a live thread; `false` when it was already deleted. */
-  deleteThread(threadID: ThreadID, reason: string, now: EpochMillis): Storage<boolean>;
+  deleteThread(threadID: ThreadID, reason: string, by: Principal, now: EpochMillis): Storage<boolean>;
   /** Soft-deletes a live board and its live threads in one batch; the ids of the threads it deleted. */
-  deleteBoard(board: BoardSlug, reason: string, now: EpochMillis): Storage<readonly ThreadID[]>;
+  deleteBoard(board: BoardSlug, reason: string, by: Principal, now: EpochMillis): Storage<readonly ThreadID[]>;
   markPurged(threadID: ThreadID, now: EpochMillis): Storage<void>;
   /** Deleted threads whose attachments are not purged yet. */
   listUnpurged(limit: number): Storage<readonly ThreadRecord[]>;

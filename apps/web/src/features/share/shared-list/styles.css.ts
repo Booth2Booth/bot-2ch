@@ -1,10 +1,5 @@
 import { css } from '#styled/css';
 
-export const root = css({
-  outline: 'none',
-  '&:focus-visible': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
-});
-
 export const list = css({
   listStyleType: 'none',
 });
@@ -29,6 +24,10 @@ export const main = css({
 });
 
 export const title = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  minHeight: 'control',
+  paddingBlock: '1',
   color: 'bbs.link',
   wordBreak: '[auto-phrase]',
   overflowWrap: 'anywhere',
