@@ -6,7 +6,7 @@ import { createAttachmentRepository } from './repositories/attachments';
 import { createBodyStore } from './repositories/bodies';
 import { createBoardRepository } from './repositories/boards';
 import { createBoardActivityRepository } from './repositories/board-activity';
-import { createDB } from './repositories/d1';
+import { createDB, fromStorage } from './repositories/d1';
 import { requestManual, resolveAddresses } from './repositories/dns';
 import { createFileListing, createFileStore } from './repositories/files';
 import { createHotRepository } from './repositories/hot';
@@ -16,6 +16,8 @@ import { createMentionRepository } from './repositories/mentions';
 import { createModerationRepository } from './repositories/moderation';
 import { createPostRepository } from './repositories/posts';
 import { createPushNotificationRepository, createPushSubscriptionRepository } from './repositories/push';
+import { createOGImageCache } from './repositories/og-cache';
+import { createSliceLoader, FONT_SLICES } from './repositories/og-fonts';
 import { createRateLimit } from './repositories/rate-limit';
 import { createSearchRepository, createUpdatesRepository } from './repositories/search';
 import { createShareRepository } from './repositories/shares';
@@ -30,6 +32,8 @@ import { createUploadRepository } from './repositories/uploads';
 import { createBoardService } from './services/board';
 import { createModerationService } from './services/moderation';
 import { createAdminGuard, createWriteGuard, parseAdminPrincipals } from './services/moderation/write-guard';
+import { createOGImageService } from './services/og-image';
+import type { OGImageDeps } from './services/og-image';
 import { createPostService } from './services/post';
 import { createPushService } from './services/push';
 import type { PushServiceDeps } from './services/push';
@@ -92,6 +96,24 @@ const makePushService = (env: Env, db: ReturnType<typeof makeRepositories>['db']
 const makeShareService = (env: Env, db: ReturnType<typeof makeRepositories>['db'], deps: Pick<ShareServiceDeps, 'threads' | 'boards' | 'now'>) =>
   createShareService({ ...deps, shareHost: shareHostOf(env), shares: createShareRepository(db), randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)) });
 
+/** Loads the WASM on the first render of an isolate: Node tests and every other request go without it. */
+const drawLazily: OGImageDeps['draw'] = (card, fonts) => {
+  const draw = async () => {
+    const { drawCard } = await import('./repositories/og-draw');
+    return drawCard(card, fonts);
+  };
+  return fromStorage(draw());
+};
+
+const makeOGImageService = (env: Env, defer: OGImageDeps['defer']) =>
+  createOGImageService({ slices: FONT_SLICES, loadSlice: createSliceLoader(env.ASSETS), draw: drawLazily, cache: createOGImageCache(async () => caches.open('og-image')), defer });
+
+/** What the share host needs beyond the board's own services. */
+const makeShareServices = (env: Env, db: ReturnType<typeof makeRepositories>['db'], { defer, ...deps }: Pick<ShareServiceDeps, 'threads' | 'boards' | 'now'> & Pick<OGImageDeps, 'defer'>) => ({
+  share: makeShareService(env, db, deps),
+  ogImage: makeOGImageService(env, defer),
+});
+
 /**
  * Every service but realtime, built per request from env and ctx (design spec §3.2). The Room DO service comes
  * from the realtime stream and is passed in, so moderation's threadDeleted signals go through the same bundle.
@@ -144,6 +166,6 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
     moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),
     social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), activity: createBoardActivityRepository(db), now }),
     webPush: makePushService(env, db, { threads, posts, guard, now, defer }),
-    share: makeShareService(env, db, { threads, boards, now }),
+    ...makeShareServices(env, db, { threads, boards, now, defer }),
   };
 };
