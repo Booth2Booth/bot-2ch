@@ -70,7 +70,9 @@ describe('shipTarget: the branch named on the command line', () => {
     { args: ['--', 'main'], expected: { kind: 'named', branch: 'main' } },
     { args: ['--'], expected: { kind: 'current' } },
     { args: ['origin', 'main'], expected: { kind: 'usage' } },
+    { args: ['main', 'feat/x'], expected: { kind: 'usage' } },
     { args: ['origin'], expected: { kind: 'usage' } },
+    { args: ['origins'], expected: { kind: 'named', branch: 'origins' } },
     { args: ['origin/main'], expected: { kind: 'usage' } },
     { args: ['refs/heads/main'], expected: { kind: 'usage' } },
     { args: ['--help'], expected: { kind: 'usage' } },
@@ -109,7 +111,7 @@ describe('callers: the processes that must still be there when ship pushes', () 
   });
 
   it('reads the output of ps', () => {
-    expect(readProcesses('    1     0 /sbin/launchd\n  123    45 node a.ts --b c\n\n')).toEqual([
+    expect(readProcesses('    1     0 /sbin/launchd\nps: 7 8 odd\n  123    45 node a.ts --b c\n\n')).toEqual([
       { pid: 1, ppid: 0, command: '/sbin/launchd' },
       { pid: 123, ppid: 45, command: 'node a.ts --b c' },
     ]);

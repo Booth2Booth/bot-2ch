@@ -51,10 +51,7 @@ export type ProcessEntry = { readonly pid: number; readonly ppid: number; readon
 
 /** Reads `ps -Ao pid=,ppid=,command=`. */
 export const readProcesses = (output: string): readonly ProcessEntry[] =>
-  output.split('\n').flatMap((line) => {
-    const [, pid, ppid, command] = /^ *(\d+) +(\d+) (.*)$/.exec(line) ?? [];
-    return command === undefined ? [] : [{ pid: Number(pid), ppid: Number(ppid), command }];
-  });
+  Array.from(output.matchAll(/^ *(\d+) +(\d+) (.*)/gm), ([, pid, ppid, command]) => ({ pid: Number(pid), ppid: Number(ppid), command: String(command) }));
 
 /** `pid` and its ancestors that belong to this ship. A killed one hands its child to another parent, which shortens the list. */
 export const callers = (processes: readonly ProcessEntry[], pid: number): readonly number[] => {
