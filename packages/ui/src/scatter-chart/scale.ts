@@ -45,7 +45,7 @@ type Span = readonly [low: number, high: number];
 const TINY_SPAN = 1e-290;
 const ENLARGE = 2 ** 200;
 /** What to multiply a span by so that d3 can divide it into ticks: one near the smallest double has infinitely many steps to it. */
-const axisFactor = ([low, high]: Span): number => (high - low < TINY_SPAN ? ENLARGE : spanFactor(low, high));
+const axisFactor = ([low, high]: Span): number => (high > low && high - low < TINY_SPAN ? ENLARGE : spanFactor(low, high));
 
 /** The axis over `span`, for values measured from `base`. No labels when two ticks would read the same. */
 const axisFrom = (base: number, span: Span, range: Span) => {

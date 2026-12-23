@@ -134,6 +134,17 @@ describe('scatterModel around one large value', () => {
     expect(xTicks.map(({ label }) => label)).toEqual(['−1.0', '−0.5', '0.0', '0.5', '1.0']);
     expect(series[0]?.dots[0]?.x).toBe(xTicks[2]?.at);
   });
+
+  it.each([
+    [1e300, '1e+300'],
+    [-1e300, '−1e+300'],
+    [1.7e308, '1.7e308'],
+  ])('puts %d in the middle, at its own tick, where one more or less is the same double', (value, label) => {
+    const { xBase, xTicks, series } = scatterModel({ series: [{ name: 'a', points: [{ x: value, y: 1 }] }] });
+    expect(xBase).toBeUndefined();
+    expect(xTicks).toEqual([{ at: 187, label }]);
+    expect(series[0]?.dots[0]?.x).toBe(187);
+  });
 });
 
 describe('drawnAxisTitle', () => {
