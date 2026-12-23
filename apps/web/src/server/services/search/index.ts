@@ -3,19 +3,28 @@ import { MAX_QUERY_CHARS } from '@bot-2ch/domain/schemas';
 import type { BoardSlug, EpochMillis } from '@bot-2ch/domain/model';
 import { err, ok, okAsync, Result } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
-import type { BoardRepository, SearchFilter, SearchPageQuery, SearchRepository, SearchRow, TextMatch } from '../../repositories/ports';
+import type { BoardRepository, SearchFilter, FoundRows, SearchPageQuery, SearchRepository, SearchRow, TextMatch } from '../../repositories/ports';
 import { decodeSearchCursor, encodeSearchCursor } from '@bot-2ch/domain/cursor';
 import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { SearchCursor } from '@bot-2ch/domain/model';
 import { RELEVANCE_WINDOW, SEARCH_PAGE } from '@bot-2ch/domain/read-params';
 import type { SearchSort } from '@bot-2ch/domain/read-params';
-import type { SearchHit, SearchPage, SearchService } from '../types';
+import type { SearchHit, SearchInput, SearchPage, SearchService } from '../types';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 
 /** The trigram index needs 3 characters; shorter queries scan excerpts instead. */
 export const MIN_FULL_TEXT_CHARS = 3;
-/** A short query only scans this recent a window of posts. */
+/** A short query without a date range only scans this recent a window of posts. */
 export const SHORT_QUERY_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+/** A short query with a date range reads at most this many posts, the newest of the range. */
+export const SHORT_QUERY_SCAN_POSTS = 10_000;
+/** A URL filter reads the text of at most this many posts, the newest that pass everything else. */
+export const URL_CHECK_POSTS = 1000;
+/**
+ * The most posts one page checks, whatever its cursor says. Above URL_CHECK_POSTS, since posts written in the same
+ * millisecond as the start, or while `old` is paged, come on top.
+ */
+export const URL_CHECK_LIMIT = 2000;
 
 export type SearchServiceDeps = {
   readonly boards: BoardRepository;
@@ -48,13 +57,40 @@ const requireBoardIfGiven = (deps: SearchServiceDeps, board: BoardSlug | undefin
 
 const readAfter = (cursor: SearchCursor | undefined, sort: SearchSort): Result<SearchAfter | undefined, ValidationError> => (cursor === undefined ? ok(undefined) : decodeSearchCursor(cursor, sort));
 
-const run = (deps: SearchServiceDeps, query: string, filter: SearchFilter, page: SearchPageQuery): ResultAsync<readonly SearchRow[], StorageUnavailableError> => {
-  const match = textMatchOf(query);
+/** The earliest time the caller asked for; a short query without a date range asks for the last 30 days. */
+const askedFrom = (deps: SearchServiceDeps, kind: TextMatch['kind'], { from, to }: SearchFilter): EpochMillis =>
+  Math.max(0, kind === 'substring' && from === undefined && to === undefined ? deps.now() - SHORT_QUERY_WINDOW_MS : (from ?? 0));
+
+type Found = FoundRows & { readonly start?: EpochMillis };
+type Read = { readonly deps: SearchServiceDeps; readonly needle: string; readonly filter: SearchFilter; readonly page: SearchPageQuery; readonly asked: EpochMillis };
+
+/** Only a URL filter reads whole texts, so only it needs a start. A thread holds at most 1000 posts: all are read. */
+const runFullText = ({ deps, needle, filter, page, asked }: Read, phrase: string): ResultAsync<Found, StorageUnavailableError> => {
+  const match = { phrase, needle };
+  if (filter.url === undefined) return deps.search.fullText(match, filter, page);
+  const bounded = page.after?.start !== undefined || filter.threadID !== undefined;
+  const start = bounded ? okAsync(page.after?.start ?? asked) : deps.search.fullTextStart(match, { ...filter, from: asked }, URL_CHECK_POSTS).map((at) => at ?? asked);
+  return start.andThen((from) => deps.search.fullText(match, { ...filter, from }, page).map((found) => ({ ...found, start: from })));
+};
+
+const shortQueryStart = ({ deps, needle, filter, page, asked }: Read, pattern: string): ResultAsync<EpochMillis, StorageUnavailableError> => {
+  if (page.after?.start !== undefined) return okAsync(page.after.start);
+  if (filter.threadID !== undefined) return okAsync(asked);
+  const { from, to, url } = filter;
+  const scanned = from === undefined && to === undefined ? okAsync(asked) : deps.search.scanStart({ from, to }, SHORT_QUERY_SCAN_POSTS).map((at) => at ?? asked);
+  if (url === undefined) return scanned;
+  return scanned.andThen((since) => deps.search.substringStart({ pattern, needle, since }, filter, URL_CHECK_POSTS).map((at) => at ?? since));
+};
+
+const runSubstring = (read: Read, pattern: string): ResultAsync<Found, StorageUnavailableError> =>
+  shortQueryStart(read, pattern).andThen((since) => read.deps.search.substring({ pattern, needle: read.needle, since }, read.filter, read.page).map((found) => ({ ...found, start: since })));
+
+const run = (read: Read, match: TextMatch): ResultAsync<Found, StorageUnavailableError> => {
   switch (match.kind) {
     case 'fullText':
-      return deps.search.fullText({ phrase: match.phrase, needle: query }, filter, page);
+      return runFullText(read, match.phrase);
     case 'substring':
-      return deps.search.substring({ pattern: match.pattern, needle: query, since: deps.now() - SHORT_QUERY_WINDOW_MS }, filter, page);
+      return runSubstring(read, match.pattern);
     default: {
       const _exhaustive: never = match;
       return _exhaustive;
@@ -62,13 +98,27 @@ const run = (deps: SearchServiceDeps, query: string, filter: SearchFilter, page:
   }
 };
 
+const filterOf = ({ board, threadID, trip, authorName, from, to, hasAttachment, url }: SearchInput): SearchFilter => ({ board, threadID, trip, authorName, from, to, hasAttachment, url });
+
 const toHit = ({ seq: _seq, ceiling: _ceiling, ...hit }: SearchRow): SearchHit => hit;
 
-/** `rows` holds up to limit + 1 hits: the extra one only says that another page follows. */
-const searchPageOf = (rows: readonly SearchRow[], limit: number, sort: SearchSort): SearchPage => {
-  const kept = rows.slice(0, limit);
-  const last = kept.at(-1);
-  return { hits: kept.map(toHit), nextCursor: rows.length > limit && last !== undefined ? encodeSearchCursor(sort, last) : null };
+/** Just before the first unchecked post, so that the next page starts with it. */
+const beforeUnchecked = (seq: number, sort: 'new' | 'old'): number => (sort === 'new' ? seq + 1 : seq - 1);
+
+/** `rows` holds up to limit + 1 hits: the extra one only says that another page follows. So does a post left unchecked. */
+const nextCursorOf = ({ rows, unchecked, start }: Found, limit: number, sort: SearchSort): SearchCursor | null => {
+  const last = rows.length > limit ? rows[limit - 1] : undefined;
+  if (last !== undefined) return encodeSearchCursor(sort, { ...last, start });
+  if (unchecked === null || sort === 'relevance') return null;
+  return encodeSearchCursor(sort, { score: 0, seq: beforeUnchecked(unchecked.seq, sort), ceiling: 0, start });
+};
+
+/** relevance cannot page on to the posts it left unchecked, so it searched only from after the latest of them. */
+const searchedFromOf = ({ unchecked, start }: Found, sort: SearchSort, asked: EpochMillis): EpochMillis => (sort === 'relevance' && unchecked !== null ? unchecked.createdAt + 1 : (start ?? asked));
+
+const searchPageOf = (found: Found, limit: number, sort: SearchSort, asked: EpochMillis): SearchPage => {
+  const searchedFrom = searchedFromOf(found, sort, asked);
+  return { hits: found.rows.slice(0, limit).map(toHit), nextCursor: nextCursorOf(found, limit, sort), ...(searchedFrom > asked ? { searchedFrom } : {}) };
 };
 
 /** M1 is keyword only: `semantic` and `hybrid` answer with the keyword results until Vectorize lands (M2). */
@@ -77,7 +127,12 @@ export const createSearchService = (deps: SearchServiceDeps): SearchService => (
     const { sort, limit = SEARCH_PAGE.default } = input;
     return Result.combine([checkQuery(input.query), readAfter(input.cursor, sort)])
       .asyncAndThen(([checked, after]) => requireBoardIfGiven(deps, input.board).map(() => ({ checked, after })))
-      .andThen(({ checked, after }) => run(deps, checked, { board: input.board, threadID: input.threadID, trip: input.trip }, { sort, after, limit: limit + 1, window: RELEVANCE_WINDOW }))
-      .map((rows) => searchPageOf(rows, limit, sort));
+      .andThen(({ checked, after }) => {
+        const match = textMatchOf(checked);
+        const filter = filterOf(input);
+        const asked = askedFrom(deps, match.kind, filter);
+        const page = { sort, after, limit: limit + 1, window: filter.url === undefined ? RELEVANCE_WINDOW : URL_CHECK_LIMIT, checked: URL_CHECK_LIMIT };
+        return run({ deps, needle: checked, filter, page, asked }, match).map((found) => searchPageOf(found, limit, sort, asked));
+      });
   },
 });

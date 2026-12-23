@@ -224,21 +224,52 @@ export type SearchRow = {
 };
 
 /** Which posts may match, besides the text. */
-export type SearchFilter = { readonly board?: BoardSlug; readonly threadID?: ThreadID; readonly trip?: Trip };
+export type SearchFilter = TimeRange & {
+  readonly board?: BoardSlug;
+  readonly threadID?: ThreadID;
+  readonly trip?: Trip;
+  /** The whole display name, as stored. */
+  readonly authorName?: string;
+  /** Only posts with an attachment; false filters nothing. */
+  readonly hasAttachment?: boolean;
+  readonly url?: URLFilter;
+};
 
-/** One page of hits: the order, where the previous page stopped, and how many rows to read. */
-/** `window`: relevance ranks only the newest this many matches (up to the cursor's ceiling). */
-export type SearchPageQuery = { readonly sort: SearchSort; readonly after?: SearchAfter; readonly limit: number; readonly window: number };
+/** Only posts with an http(s) URL: any, or one of `domain` (lower case) or a subdomain of it. */
+export type URLFilter = { readonly kind: 'any' } | { readonly kind: 'domain'; readonly domain: string };
+
+/** Written at or after `from` and before `to`. */
+export type TimeRange = { readonly from?: EpochMillis; readonly to?: EpochMillis };
+
+/**
+ * One page of hits: the order, where the previous page stopped, and how many rows to read. `window`: relevance ranks
+ * only the newest this many matches (up to the cursor's ceiling). `checked`: a URL filter reads at most this many texts.
+ */
+export type SearchPageQuery = { readonly sort: SearchSort; readonly after?: SearchAfter; readonly limit: number; readonly window: number; readonly checked: number };
+
+/** A post that passed every filter but the URL, which was not checked. */
+export type UncheckedPost = { readonly seq: number; readonly createdAt: EpochMillis };
+
+/** `unchecked`: the next post in the sort's direction past the `checked` ones (relevance: the latest written of them all), or null. */
+export type FoundRows = { readonly rows: readonly SearchRow[]; readonly unchecked: UncheckedPost | null };
 
 /**
  * The text to look for. `needle` is the query itself (scores count its occurrences); `phrase` is the FTS5 phrase
  * (≥ 3 characters) and `pattern` the escaped LIKE pattern of a shorter query.
  */
 export interface SearchRepository {
-  fullText(match: { readonly phrase: string; readonly needle: string }, filter: SearchFilter, page: SearchPageQuery): Storage<readonly SearchRow[]>;
-  /** Substring match on excerpts of live posts, newer than `since`. */
-  substring(match: { readonly pattern: string; readonly needle: string; readonly since: EpochMillis }, filter: SearchFilter, page: SearchPageQuery): Storage<readonly SearchRow[]>;
+  fullText(match: FullTextMatch, filter: SearchFilter, page: SearchPageQuery): Storage<FoundRows>;
+  /** Substring match on excerpts of live posts, written at or after `since`. */
+  substring(match: SubstringMatch, filter: SearchFilter, page: SearchPageQuery): Storage<FoundRows>;
+  /** When the first post past the newest `posts` of the range was written, or null when the range holds no more than that. */
+  scanStart(range: TimeRange, posts: number): Storage<EpochMillis | null>;
+  /** The same over the posts of a full-text search whose URLs are still to be checked. */
+  fullTextStart(match: FullTextMatch, filter: SearchFilter, posts: number): Storage<EpochMillis | null>;
+  substringStart(match: SubstringMatch, filter: SearchFilter, posts: number): Storage<EpochMillis | null>;
 }
+
+export type FullTextMatch = { readonly phrase: string; readonly needle: string };
+export type SubstringMatch = { readonly pattern: string; readonly needle: string; readonly since: EpochMillis };
 
 /** One post written after a cursor, with its thread. */
 export type ChangeRow = {

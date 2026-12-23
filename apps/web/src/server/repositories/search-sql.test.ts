@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
+import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { BoardSlug, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { SearchFilter, SearchPageQuery } from './ports';
-import { fullTextSource, searchSQL, substringSource } from './search-sql';
-import { migratedSQLite, rowsOf, seedBoard, seedPost, seedThread } from './sqlite.fixture';
+import { candidateStartSQL, fullTextSource, hasURL, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
+import { migratedSQLite, rowsOf, seedBoard, seedPost, seedPostAttachment, seedThread } from './sqlite.fixture';
+import type { PostSeed } from './sqlite.fixture';
 
 type Hit = {
   readonly seq: number;
@@ -34,16 +36,18 @@ beforeEach(() => {
   seedThread(db, { id: 'T', board: 'news', title: 'tt', createdAt: 0, lastPostedAt: 0 });
   seedThread(db, { id: 'U', board: 'misc', title: 'uu', createdAt: 0, lastPostedAt: 0 });
   seedPost(db, { thread: 'T', no: 1, seq: 1, text: TEXTS[1] ?? '', createdAt: 10 });
-  seedPost(db, { thread: 'U', no: 1, seq: 2, text: TEXTS[2] ?? '', trip: TRIP, createdAt: 20 });
-  seedPost(db, { thread: 'T', no: 2, seq: 3, text: TEXTS[3] ?? '', createdAt: 30 });
+  seedPost(db, { thread: 'U', no: 1, seq: 2, text: TEXTS[2] ?? '', name: 'bot', trip: TRIP, createdAt: 20 });
+  seedPost(db, { thread: 'T', no: 2, seq: 3, text: TEXTS[3] ?? '', name: 'bot', createdAt: 30 });
   seedPost(db, { thread: 'U', no: 2, seq: 4, text: TEXTS[4] ?? '', createdAt: 40 });
   seedPost(db, { thread: 'T', no: 3, seq: 5, text: TEXTS[5] ?? '', trip: TRIP, createdAt: 50 });
   seedPost(db, { thread: 'T', no: 4, seq: 6, text: TEXTS[6] ?? '', createdAt: 60, deletedAt: 61 });
+  seedPostAttachment(db, { thread: 'T', no: 1, id: 'A1' });
+  seedPostAttachment(db, { thread: 'U', no: 1, id: 'A2' });
 });
 
 const fullText = (filter: SearchFilter = {}) => fullTextSource({ phrase: '"cat"', needle: 'cat' }, filter);
 const substring = (filter: SearchFilter = {}, since = 0) => substringSource({ pattern: '%cat%', needle: 'cat', since }, filter);
-const page = (query: Partial<SearchPageQuery> & Pick<SearchPageQuery, 'sort'>): SearchPageQuery => ({ limit: 10, window: 1000, ...query });
+const page = (query: Partial<SearchPageQuery> & Pick<SearchPageQuery, 'sort'>): SearchPageQuery => ({ limit: 10, window: 1000, checked: 2000, ...query });
 const seqs = (source: ReturnType<typeof fullText>, query: SearchPageQuery) => rowsOf<Hit>(db, searchSQL(source, query)).map((hit) => hit.seq);
 
 describe.each([
@@ -99,8 +103,36 @@ describe.each([
     [{ threadID: 'U' as ThreadID }, [2]],
     [{ trip: TRIP }, [5, 2]],
     [{ threadID: 'T' as ThreadID, trip: TRIP }, [5]],
+    [{ from: 20 }, [5, 3, 2]],
+    [{ from: 21 }, [5, 3]],
+    [{ to: 30 }, [2, 1]],
+    [{ to: 31 }, [3, 2, 1]],
+    [{ from: 20, to: 50 }, [3, 2]],
+    [{ authorName: 'bot' }, [3, 2]],
+    [{ authorName: 'bo' }, []],
+    [{ authorName: 'Bot' }, []],
+    [{ authorName: 'bot', trip: TRIP }, [2]],
+    [{ hasAttachment: true }, [2, 1]],
+    [{ hasAttachment: false }, [5, 3, 2, 1]],
+    [{ board: 'misc' as BoardSlug, trip: TRIP, authorName: 'bot', from: 20, to: 21, hasAttachment: true }, [2]],
+    [{ threadID: 'T' as ThreadID, from: 10, to: 31, hasAttachment: true }, [1]],
   ])('filters by %j', (filter, expected) => {
     expect(seqs(source(filter), page({ sort: 'new' }))).toEqual(expected);
+  });
+
+  it('filters before the relevance window is cut, and keeps the filter and the ceiling on the next page', () => {
+    const filter = { to: 31 };
+    const first = rowsOf<Hit>(db, searchSQL(source(filter), page({ sort: 'relevance', window: 2, limit: 1 })));
+
+    expect(first.map((hit) => [hit.seq, hit.ceiling])).toEqual([[2, 3]]);
+    expect(seqs(source(filter), page({ sort: 'relevance', window: 2, after: { kind: 'score', score: first[0]?.score ?? 0, seq: 2, ceiling: 3 } }))).toEqual([3]);
+  });
+
+  it.each([
+    ['new', 3, [2]],
+    ['old', 2, [3]],
+  ] as const)('continues %s from a cursor inside a date range', (sort, seq, expected) => {
+    expect(seqs(source({ from: 20, to: 50 }), page({ sort, after: { kind: 'seq', seq } }))).toEqual(expected);
   });
 
   it('drops posts of a deleted thread or board', () => {
@@ -125,8 +157,382 @@ describe('searchSQL query plans', () => {
   });
 });
 
+describe('date range query plans of a short query', () => {
+  const plan = (sql: { readonly sql: string; readonly binds: readonly (string | number | null)[] }): string =>
+    (db.prepare(`EXPLAIN QUERY PLAN ${sql.sql}`).all(...sql.binds) as { detail: string }[]).map((row) => row.detail).join('\n');
+
+  it.each([{ from: 20 }, { to: 50 }, { from: 20, to: 50, trip: TRIP }, { from: 20, board: 'news' as BoardSlug }])('seeks the time index for %j, never the whole table', (filter) => {
+    expect(plan(searchSQL(substring(filter), page({ sort: 'new' })))).toMatch(/posts_created_idx \(created_at>/);
+  });
+
+  it.each([
+    [{ from: 20 }, true],
+    [{ to: 50 }, true],
+    [{}, false],
+    [{ from: 20, threadID: 'T' as ThreadID }, false],
+  ])('fixes the time index for %j: %s', (filter, fixed) => {
+    expect(substring(filter).select.includes('INDEXED BY posts_created_idx')).toBe(fixed);
+  });
+
+  it('reads the thread for a thread', () => {
+    expect(plan(searchSQL(substring({ from: 20, threadID: 'T' as ThreadID }), page({ sort: 'new' })))).toContain('(thread_id=?)');
+  });
+
+  it('keeps the plan of a search without a range', () => {
+    expect(plan(searchSQL(substring({ trip: TRIP }), page({ sort: 'new' })))).toContain('posts_author_trip_idx');
+  });
+
+  it('finds the scan start in the time index alone', () => {
+    expect(plan(scanStartSQL({ from: 0, to: 60 }, 2))).toContain('COVERING INDEX posts_created_idx (created_at>? AND created_at<?)');
+  });
+});
+
+describe('scanStartSQL', () => {
+  const start = (range: { readonly from?: number; readonly to?: number }, posts: number) => rowsOf<{ created_at: number }>(db, scanStartSQL(range, posts)).map((row) => row.created_at);
+
+  // Six posts (one deleted) at 10, 20, … 60.
+  it.each([
+    [{}, 2, [40]],
+    [{ to: 60 }, 2, [30]],
+    [{ from: 40 }, 2, [40]],
+    [{ from: 41 }, 2, []],
+    [{ from: 20, to: 50 }, 3, []],
+    [{ from: 20, to: 51 }, 3, [20]],
+  ])('for %j and %d posts gives %j: the time of the first post past the newest ones', (range, posts, expected) => {
+    expect(start(range, posts)).toEqual(expected);
+  });
+});
+
+describe('continuing before a scan start', () => {
+  it('finds every post once: from the start on, then everything before it', () => {
+    const [start] = rowsOf<{ created_at: number }>(db, scanStartSQL({ to: 60 }, 2)).map((row) => row.created_at);
+
+    expect(seqs(substring({ to: 60 }, start), page({ sort: 'new' }))).toEqual([5, 3]);
+    expect(seqs(substring({ to: start }), page({ sort: 'new' }))).toEqual([2, 1]);
+  });
+});
+
 describe('substring window', () => {
   it('only scans posts written since the window start', () => {
     expect(seqs(substring({}, 30), page({ sort: 'new' }))).toEqual([5, 3]);
+  });
+});
+
+describe('URL filters', () => {
+  const ANY = { kind: 'any' } as const;
+  const EXAMPLE = { kind: 'domain', domain: 'example.com' } as const;
+  const LONG = 'x'.repeat(8192);
+
+  /** Whether a post holding `cat` and then `text` passes the filter, on both paths. */
+  const keeps = (text: string, url: NonNullable<SearchFilter['url']>, fields: Partial<PostSeed> = {}): readonly boolean[] => {
+    seedPost(db, { thread: 'T', no: 5, seq: 7, text: `cat ${text}`, ...fields });
+    return [fullText({ url }), substring({ url })].map((source) => seqs(source, page({ sort: 'new' })).includes(7));
+  };
+
+  it.each([
+    'https://example.com',
+    'http://example.com',
+    'HTTPS://EXAMPLE.COM/A',
+    'https://example.com/path?q=1#x',
+    'https://example.com?q=1',
+    'https://example.com#x',
+    'https://example.com:8080/x',
+    'https://docs.example.com/x',
+    'https://a.b.example.com',
+    'https://my_app.example.com/',
+    'https://_dmarc.example.com',
+    'see https://example.com.',
+    'see https://example.com, and mail a@b.example',
+    '(https://example.com)',
+    '[docs](https://example.com)',
+    '<https://example.com>',
+    '**https://example.com**',
+    'https://example.comを見て',
+    'https://example.com。',
+    'https://example.com。次の文。',
+    'https://example.comの使用率は50%です',
+    'https://example.com/を見て。b.example',
+    'https://example.com?a@b.example',
+    'https://example.com#a@b.example',
+    'https://example.com\ta@b.example',
+    'https://example.com\r\na@b.example',
+    'https://example.com　a@b.example',
+    '[https://example.com](https://other.net/@x)',
+    '詳細はhttps://example.comです。READMEも参照',
+    'https://example.comを見て、連絡は@◆AbCdEfGh_- へ',
+    '[docs](https://example.com)を@◆AbCdEfGh_- が確認',
+    '(https://example.com)@bob',
+    '`https://example.com`@bob',
+    'https://example.com\\a@b.example',
+    'https://user:pw@example.com/x',
+    'https://example.com@docs.example.com',
+    // The host ends at the first other character, even where a browser reads on.
+    'https://example.com。evil.example',
+    'https://example.comé.net/',
+    'https://example.com%2eevil.net/',
+    'https://example.com[x]@evil.example/',
+    'https://example.com\u0001',
+    '「https://example.com」',
+    'https://example.com/@user',
+    'https://example.com\nnext',
+    'https://other.net and https://example.com',
+    'https://evil-example.com https://example.com/',
+    'https://web.archive.org/web/2026/https://example.com/',
+  ])('finds example.com in %j', (text) => {
+    expect(keeps(text, EXAMPLE)).toEqual([true, true]);
+  });
+
+  it.each([
+    'example.com',
+    'https://other.net/ says example.com',
+    'https://evil-example.com',
+    'https://evilexample.com',
+    'https://example.com_evil.net',
+    'https://my_example.com',
+    'https://example.com.evil.example',
+    'https://example.com.evil.example/example.com',
+    'https://evil.example/example.com',
+    'https://evil.example/.example.com/',
+    'https://evil.example/?to=example.com',
+    'https://evil.example#.example.com',
+    'https://example.com@evil.example',
+    'https://example.com:pass@evil.example/',
+    'https://a@example.com@evil.example/',
+    'https://example.com:80%20@evil.example/',
+    'https://example.com-evil.example',
+    'https://example.community',
+    'https://example.co',
+    'https://com',
+    'ftp://example.com',
+    'mailto:a@example.com',
+    'https:/example.com',
+    'https:// example.com',
+  ])('does not take %j for example.com', (text) => {
+    expect(keeps(text, EXAMPLE)).toEqual([false, false]);
+  });
+
+  it.each([
+    ['https://a', [true, true]],
+    ['x http://localhost:3000/', [true, true]],
+    ['https://user@host/', [true, true]],
+    ['https://', [false, false]],
+    ['https://...', [false, false]],
+    ['https:// a', [false, false]],
+    ['https://日本語.jp/', [true, true]],
+    ['http://[::1]:3000/', [true, true]],
+    ['http://[fe80::1]', [true, true]],
+    ['http://_x.net', [true, true]],
+    ['https://😀.ws', [true, true]],
+    ['https:///path', [false, false]],
+    ['`https://`', [false, false]],
+    ['「https://」', [false, false]],
+    ['https://、http://…', [false, false]],
+    ['https://<host>/', [false, false]],
+    ['http:/a www.example.com', [false, false]],
+    ['no link', [false, false]],
+  ])('finds any URL in %j: %j', (text, expected) => {
+    expect(keeps(text, ANY)).toEqual(expected);
+  });
+
+  it('takes a longer domain than a LIKE pattern holds on D1, and only it or its subdomains', () => {
+    const domain = `${'a'.repeat(63)}.${'b'.repeat(63)}.example.com`;
+
+    expect(keeps(`https://www.${domain}/`, { kind: 'domain', domain })).toEqual([true, true]);
+    expect(seqs(fullText({ url: { kind: 'domain', domain: `c.${domain}` } }), page({ sort: 'new' }))).toEqual([]);
+  });
+
+  it('reads the indexed text: 8192 characters of a body, the search text of a ui fence, the excerpt of a body in R2', () => {
+    expect(keeps('', EXAMPLE, { body: `cat ${LONG} https://example.com` })).toEqual([false, false]);
+  });
+
+  it.each([
+    ['a body past its excerpt', { body: 'cat and later https://example.com' }, [true, true]],
+    ['a search text', { body: 'cat', searchText: 'cat https://example.com' }, [true, true]],
+    ['a body whose search text has no URL', { body: 'cat https://example.com', searchText: 'cat' }, [false, false]],
+    ['a body in R2 whose excerpt has none', { body: null }, [false, false]],
+  ])('reads %s', (_name, fields, expected) => {
+    expect(keeps('', EXAMPLE, fields)).toEqual(expected);
+  });
+
+  it('reads the excerpt of a body in R2', () => {
+    expect(keeps('https://example.com', EXAMPLE, { body: null })).toEqual([true, true]);
+  });
+
+  it('narrows the full-text match by the domain before any text is read', () => {
+    expect(fullText({ url: EXAMPLE }).where[0]).toEqual({ sql: 'posts_fts MATCH ?', binds: ['"cat" AND "://" AND "example.com"'] });
+    expect(fullText({ url: ANY }).where[0]).toEqual({ sql: 'posts_fts MATCH ?', binds: ['"cat" AND "://"'] });
+  });
+
+  it.each(['\\', '"', '\\"http://a","', '\\u0001', '\\\\u0001example.com', '\u0001example.com', 'u0001example.com', ']","http://', '\n\t\u001f\u0000 x', "'); --"])(
+    'reads a post holding %j as text: no broken query and no made-up URL',
+    (text) => {
+      expect(keeps(`${text} example.com`, EXAMPLE)).toEqual([false, false]);
+      expect(seqs(fullText({ url: EXAMPLE }), page({ sort: 'relevance' }))).toEqual([]);
+    },
+  );
+
+  it.each(['\\', '"', '\\"', '\u0001', '\n', "'"])('still finds the URL after %j', (text) => {
+    expect(keeps(`${text}https://example.com${text}`, EXAMPLE)).toEqual([true, true]);
+  });
+
+  /** Characters every text function reads while the query runs: SQLite's own, replaced by counting ones. */
+  const charactersRead = (text: string): number => {
+    const read = { count: 0 };
+    const counted = (value: unknown): string => {
+      const input = String(value);
+      read.count += input.length;
+      return input;
+    };
+    const setOf = (chars: string) => `[${chars.replaceAll(/[\\\]^-]/g, '\\$&')}]`;
+    db.function('length', (value) => counted(value).length);
+    db.function('lower', (value) => counted(value).toLowerCase());
+    db.function('instr', (value, needle) => counted(value).indexOf(String(needle)) + 1);
+    db.function('replace', (value, from, to) => counted(value).replaceAll(String(from), () => String(to)));
+    db.function('ltrim', (value, chars) => counted(value).replace(new RegExp(`^${setOf(String(chars))}+`), ''));
+    db.function('rtrim', (value, chars) => counted(value).replace(new RegExp(`${setOf(String(chars))}+$`), ''));
+    db.function('substr', (value, start) => {
+      const from = Number(start);
+      return counted(value).slice(from < 0 ? from : from - 1);
+    });
+    db.function('substr', (value, start, length) => counted(value).slice(Number(start) - 1, Number(start) - 1 + Number(length)));
+    const { sql, binds } = hasURL(EXAMPLE);
+    db.exec('DELETE FROM posts WHERE seq = 99');
+    seedPost(db, { thread: 'T', no: 99, seq: 99, text });
+    read.count = 0;
+    db.prepare(`SELECT p.seq FROM posts p WHERE p.seq = 99 AND ${sql}`).all(...binds);
+    return read.count;
+  };
+
+  it.each(['http://', 'http://a ', 'http://a@', 'https://example.comx/'])('reads a text of repeated %j in proportion to its length', (unit) => {
+    const textOf = (chars: number) => `example.com ${unit.repeat(Math.floor(chars / unit.length))}`;
+    const short = charactersRead(textOf(1000));
+
+    expect(short).toBeGreaterThan(1000);
+    expect(charactersRead(textOf(8000)) / short).toBeLessThan(9);
+  });
+
+  describe('candidateStartSQL', () => {
+    beforeEach(() => {
+      // Five posts at 70 … 110 that hold the domain's words but no URL of it, then one in another thread.
+      for (const n of [7, 8, 9, 10, 11]) seedPost(db, { thread: 'T', no: n, seq: n, text: 'cat http://a example.com', createdAt: n * 10 });
+      seedPost(db, { thread: 'U', no: 3, seq: 12, text: 'cat http://a example.com', createdAt: 120 });
+    });
+    const start = (source: ReturnType<typeof fullText>, posts: number) => rowsOf<{ created_at: number }>(db, candidateStartSQL(source, posts)).map((row) => row.created_at);
+
+    it('gives the time of the first post past the newest ones that only the URL is left to check', () => {
+      expect(start(fullText({ url: EXAMPLE }), 2)).toEqual([100]);
+      expect(start(fullText({ url: EXAMPLE, threadID: 'T' as ThreadID }), 2)).toEqual([90]);
+      expect(start(fullText({ url: EXAMPLE, to: 110 }), 3)).toEqual([70]);
+      expect(start(fullText({ url: EXAMPLE }), 5)).toEqual([70]);
+      expect(start(fullText({ url: EXAMPLE }), 6)).toEqual([]);
+      expect(start(substring({ url: EXAMPLE }), 2)).toEqual([100]);
+      expect(start(substring({ url: EXAMPLE }, 100), 3)).toEqual([]);
+    });
+
+    it.each(['relevance', 'new', 'old'] as const)('bounds the texts a %s search cuts up, though none of them passes', (sort) => {
+      const cut: string[] = [];
+      db.function('json_quote', (text) => {
+        cut.push(String(text));
+        return JSON.stringify(text);
+      });
+      const [from] = start(fullText({ url: EXAMPLE }), 2);
+
+      expect(cut).toEqual([]);
+      expect(seqs(fullText({ url: EXAMPLE, from }), page({ sort }))).toEqual([]);
+      expect(cut).toHaveLength(3);
+    });
+
+    describe.each([
+      ['full text', fullText],
+      ['substring', substring],
+    ] as const)('over %s', (_name, source) => {
+      const SORTS = ['relevance', 'new', 'old'] as const;
+      // Leaves the crafted posts as the only candidates of a short query too.
+      beforeEach(() => db.exec('UPDATE posts SET deleted_at = 1 WHERE seq < 7'));
+      const countCuts = () => {
+        const cut: string[] = [];
+        db.function('json_quote', (text) => {
+          cut.push(String(text));
+          return JSON.stringify(text);
+        });
+        return cut;
+      };
+      /** A cursor of each sort that every candidate still lies behind, as one with an edited start does. */
+      const before = (sort: (typeof SORTS)[number]): SearchAfter => {
+        if (sort === 'relevance') return { kind: 'score', score: 1e9, seq: 99, ceiling: 99, start: 0 };
+        return { kind: 'seq', seq: sort === 'new' ? 99 : 0, start: 0 };
+      };
+
+      it.each(SORTS)('cuts up no text that another filter of a %s search refuses', (sort) => {
+        const cut = countCuts();
+
+        expect(seqs(source({ url: EXAMPLE, board: 'misc' as BoardSlug }), page({ sort }))).toEqual([]);
+        expect(cut).toHaveLength(1);
+        expect(seqs(source({ url: EXAMPLE, hasAttachment: true }), page({ sort }))).toEqual([]);
+        expect(seqs(source({ url: EXAMPLE, authorName: 'nobody' }), page({ sort }))).toEqual([]);
+        db.exec("UPDATE threads SET deleted_at = 1 WHERE id = 'T'");
+        expect(seqs(source({ url: EXAMPLE }), page({ sort }))).toEqual([]);
+        expect(cut).toHaveLength(2);
+      });
+
+      it.each(SORTS)('cuts up at most `checked` texts of a %s search, wherever its cursor starts', (sort) => {
+        const cut = countCuts();
+
+        expect(seqs(source({ url: EXAMPLE }), page({ sort, checked: 4 }))).toEqual([]);
+        expect(cut).toHaveLength(4);
+        expect(seqs(source({ url: EXAMPLE }), page({ sort, checked: 4, after: before(sort) }))).toEqual([]);
+        expect(cut).toHaveLength(8);
+        expect(seqs(source({ url: EXAMPLE, threadID: 'T' as ThreadID }), page({ sort, checked: 4 }))).toEqual([]);
+        expect(cut).toHaveLength(12);
+      });
+
+      it('stops cutting up texts once a page by date is full', () => {
+        for (const n of [13, 14, 15]) seedPost(db, { thread: 'T', no: n, seq: n, text: 'cat https://example.com', createdAt: n * 10 });
+        const cut = countCuts();
+
+        expect(seqs(source({ url: EXAMPLE }), page({ sort: 'new', limit: 2 }))).toEqual([15, 14]);
+        expect(cut).toHaveLength(2);
+      });
+
+      it('names the first candidate left unchecked, in the direction of the sort', () => {
+        const left = (query: Parameters<typeof page>[0], filter: SearchFilter = {}) => rowsOf(db, uncheckedSQL(source({ url: EXAMPLE, ...filter }), page(query)));
+
+        expect(left({ sort: 'new', checked: 4 })).toEqual([{ seq: 8, created_at: 80 }]);
+        expect(left({ sort: 'old', checked: 4 })).toEqual([{ seq: 11, created_at: 110 }]);
+        expect(left({ sort: 'new', checked: 4, after: { kind: 'seq', seq: 12 } })).toEqual([{ seq: 7, created_at: 70 }]);
+        expect(left({ sort: 'old', checked: 4, after: { kind: 'seq', seq: 7 } })).toEqual([{ seq: 12, created_at: 120 }]);
+        expect(left({ sort: 'new', checked: 4 }, { threadID: 'T' as ThreadID })).toEqual([{ seq: 7, created_at: 70 }]);
+        expect(left({ sort: 'new', checked: 6 })).toEqual([]);
+      });
+
+      it('names the latest one for relevance, whose pages cannot go on by seq', () => {
+        db.exec('UPDATE posts SET created_at = 200 WHERE seq = 7');
+        const left = (query: Partial<SearchPageQuery>) => rowsOf(db, uncheckedSQL(source({ url: EXAMPLE }), page({ sort: 'relevance', ...query })));
+
+        expect(left({ checked: 4 })).toEqual([{ seq: 7, created_at: 200 }]);
+        expect(left({ checked: 4, after: { kind: 'score', score: 1, seq: 8, ceiling: 11 } })).toEqual([{ seq: 7, created_at: 200 }]);
+        expect(left({ checked: 5, after: { kind: 'score', score: 1, seq: 8, ceiling: 11 } })).toEqual([]);
+      });
+
+      it('keeps the same posts checked on every page of relevance: the ceiling is the newest candidate, matching or not', () => {
+        seedPost(db, { thread: 'T', no: 13, seq: 13, text: 'cat https://example.com', createdAt: 130 });
+        seedPost(db, { thread: 'T', no: 14, seq: 14, text: 'cat http://a example.com', createdAt: 140 });
+
+        expect(rowsOf<Hit>(db, searchSQL(source({ url: EXAMPLE }), page({ sort: 'relevance' }))).map((hit) => [hit.seq, hit.ceiling])).toEqual([[13, 14]]);
+      });
+    });
+  });
+
+  it('combines with the other filters in every sort', () => {
+    seedPost(db, { thread: 'T', no: 5, seq: 7, text: 'cat https://example.com', name: 'bot', createdAt: 70 });
+    seedPost(db, { thread: 'U', no: 3, seq: 8, text: 'cat cat https://example.com', trip: TRIP, createdAt: 80 });
+    seedPost(db, { thread: 'T', no: 6, seq: 9, text: 'cat https://example.com', createdAt: 90 });
+
+    for (const source of [fullText, substring]) {
+      expect(seqs(source({ url: EXAMPLE, to: 90 }), page({ sort: 'relevance', window: 2 }))).toEqual([8, 7]);
+      expect(seqs(source({ url: EXAMPLE, trip: TRIP }), page({ sort: 'new' }))).toEqual([8]);
+      expect(seqs(source({ url: EXAMPLE, authorName: 'bot', from: 70 }), page({ sort: 'old' }))).toEqual([7]);
+      expect(seqs(source({ url: EXAMPLE }), page({ sort: 'old', after: { kind: 'seq', seq: 7 } }))).toEqual([8, 9]);
+    }
   });
 });

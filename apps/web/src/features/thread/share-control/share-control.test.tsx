@@ -46,10 +46,11 @@ const Harness = () => {
 };
 
 const revoked = async (): Promise<void> => undefined;
+const stillLive = async () => ({ url: URL_ });
 
 /** A row of the published list. */
 const ListedHarness = () => {
-  const { state, dispatch } = usePublishedControl({ threadID: THREAD_ID, url: URL_, onRevoked: revoked });
+  const { state, dispatch } = usePublishedControl({ threadID: THREAD_ID, url: URL_, onRevoked: revoked, onCheck: stillLive });
   return <PublicActions state={state} dispatch={dispatch} />;
 };
 
@@ -449,5 +450,161 @@ describe('ShareControl after the route loader read the status', () => {
     expect(statusOf(queryClient)).toEqual({ url: URL_ });
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  const names = () => screen.queryAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent);
+
+  it.each<[string, (answer: (response: Response) => Promise<void>) => Promise<void>]>([
+    ['answers while the dialog is open', async (answer) => answer(json({ share: null }))],
+    ['is still out', async () => undefined],
+  ])('reads an old link again when its dialog is cancelled and the first check %s', async (_name, meanwhile) => {
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
+    const { fetch, answer } = heldAPI();
+    setup(fetch, { queryClient });
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await screen.findByRole('alertdialog');
+    await meanwhile(answer);
+    fetch.mockImplementation(async () => json({ share: null }));
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
+    await answer(json({ share: null }));
+
+    await waitFor(() => expect(names()).toEqual(['外部に公開']));
+  });
+
+  it('reads an old link again when its dialog is cancelled after the first check was lost', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
+    let fail = true;
+    const fetch = fakeAPI({ get: () => (fail ? json({ error: 'INTERNAL' }, 500) : json({ share: null })) });
+    setup(fetch, { queryClient });
+    await waitFor(() => expect(warn).toHaveBeenCalledOnce());
+
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await screen.findByRole('alertdialog');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
+
+    await waitFor(() => expect(names()).toEqual(['外部に公開']));
+    warn.mockRestore();
+  });
+
+  /** Requests answered one by one: `next(method)` waits for the oldest one of that method still out. */
+  const steppedAPI = () => {
+    let out: readonly { readonly method: string; readonly answer: (response: Response) => void }[] = [];
+    const fetch = vi.fn<ApiFetch>(
+      async (_input, init) =>
+        new Promise<Response>((resolve) => {
+          out = [...out, { method: init?.method ?? 'GET', answer: resolve }];
+        }),
+    );
+    const next = async (method: string, response: Response): Promise<void> => {
+      await waitFor(() => expect(out.map((request) => request.method)).toContain(method));
+      const request = out.find((candidate) => candidate.method === method);
+      out = out.filter((candidate) => candidate !== request);
+      await act(async () => request?.answer(response));
+    };
+    return { fetch, next, outstanding: () => out.map((request) => request.method) };
+  };
+
+  /** The reader confirms a revoke, leaves before it answers and comes back: the page shows the link again and checks it. */
+  const revokeLeaveAndReturn = async (fetch: ApiFetch, queryClient: QueryClient) => {
+    const first = render(appOf(fetch, queryClient));
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    first.unmount();
+    render(appOf(fetch, queryClient));
+  };
+
+  it('does not take the old link for the answer of a check that an earlier visit cancelled when its revoke answered', async () => {
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
+    const { fetch, next, outstanding } = steppedAPI();
+    await revokeLeaveAndReturn(fetch, queryClient);
+    expect(names()).toEqual(['公開URLをコピー', '公開をやめる']);
+
+    await next('DELETE', json({ revoked: { threadID: THREAD_ID } }));
+    fetch.mockImplementation(async () => json({ share: null }));
+    // Whatever read is still out by now left after the revoke was answered, or is dropped.
+    while (outstanding().includes('GET')) await next('GET', json({ share: null }));
+
+    await waitFor(() => expect(names()).toEqual(['外部に公開']));
+    expect(statusOf(queryClient)).toBeNull();
+  });
+
+  it('does the same for the first read of the status, when the cache holds a link under a failed read', async () => {
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
+    const { fetch, next, outstanding } = steppedAPI();
+    const first = render(appOf(fetch, queryClient));
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    first.unmount();
+    while (outstanding().includes('GET')) await next('GET', json({ error: 'INTERNAL' }, 500));
+    await queryClient.prefetchQuery({ ...threadShareQueryOptions(createApiClient(fakeAPI({ get: () => json({ error: 'INTERNAL' }, 500) })), THREAD_ID) });
+    render(appOf(fetch, queryClient));
+    expect(names()).toEqual([]);
+
+    await next('DELETE', json({ revoked: { threadID: THREAD_ID } }));
+    while (outstanding().includes('GET')) await next('GET', json({ share: null }));
+
+    await waitFor(() => expect(names()).toEqual(['外部に公開']));
+  });
+
+  it('does not let a check that left before a lost revoke bring the ended link back', async () => {
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
+    const { fetch, next, outstanding } = steppedAPI();
+    setup(fetch, { queryClient });
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    // The server ended the link, and the answer was lost on the way back.
+    await next('DELETE', json({ error: 'STORAGE_UNAVAILABLE' }, 503));
+    await screen.findByRole('alert');
+
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
+    await next('GET', json({ share: { url: URL_ } }));
+    while (outstanding().includes('GET')) await next('GET', json({ share: null }));
+
+    await waitFor(() => expect(names()).toEqual(['外部に公開']));
+  });
+
+  it.each([
+    ['ended the link', null, ['外部に公開']],
+    ['never got the request', { url: URL_ }, ['公開URLをコピー', '公開をやめる']],
+  ])('reads a checked link again when its revoke got no answer and the dialog is cancelled: the server %s', async (_name, now, expected) => {
+    let live: { readonly url: string } | null = { url: URL_ };
+    const fetch = fakeAPI({
+      get: () => json({ share: live }),
+      del: () => {
+        live = now;
+        return json({ error: 'STORAGE_UNAVAILABLE' }, 503);
+      },
+    });
+    setup(fetch);
+    fireEvent.click(await screen.findByRole('button', { name: '公開をやめる' }));
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await screen.findByRole('alert');
+
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
+
+    await waitFor(() => expect(names()).toEqual(expected));
+    await waitFor(() => expect(methods(fetch)).toEqual(['GET', 'DELETE', 'GET']));
+  });
+
+  it('keeps a listed link as it is when its dialog is cancelled, and reads no status', async () => {
+    const fetch = fakeAPI({ get: () => json({ share: null }) });
+    render(appOf(fetch, newQueryClient(), <ListedHarness />));
+
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await act(async () => Promise.resolve());
+    expect(names()).toEqual(['公開URLをコピー', '公開をやめる']);
+    expect(methods(fetch)).toEqual([]);
   });
 });

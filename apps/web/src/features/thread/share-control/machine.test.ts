@@ -15,7 +15,8 @@ const shared: ShareControlState = { kind: 'public', url, copy: 'settled' };
 const copying: ShareControlState = { kind: 'public', url, copy: 'waiting' };
 const copied: ShareControlState = { kind: 'public', url, copy: 'copied' };
 const copyFailed: ShareControlState = { kind: 'public', url, copy: 'failed' };
-const confirming: ShareControlState = { kind: 'confirming', url };
+const confirming: ShareControlState = { kind: 'confirming', url, read: 'checked' };
+const confirmingUnchecked: ShareControlState = { kind: 'confirming', url, read: 'unchecked' };
 const revoking: ShareControlState = { kind: 'revoking', url, request: 'requested' };
 const revokeSent: ShareControlState = { kind: 'revoking', url, request: 'sent' };
 const refreshing: ShareControlState = { kind: 'refreshing', request: 'requested' };
@@ -43,6 +44,7 @@ const STATES: readonly (readonly [string, ShareControlState])[] = [
   ['public copied', copied],
   ['public copy failed', copyFailed],
   ['confirming', confirming],
+  ['confirming unchecked', confirmingUnchecked],
   ['revoking requested', revoking],
   ['revoking sent', revokeSent],
   ['refreshing requested', refreshing],
@@ -66,10 +68,12 @@ const EVENTS: readonly (readonly [string, ShareControlEvent])[] = [
   ['loaded public', { kind: 'answered', answer: { kind: 'loaded', url: other } }],
   ['loadFailed unavailable', { kind: 'answered', answer: { kind: 'loadFailed', failure: 'unavailable' } }],
   ['loadFailed failed', { kind: 'answered', answer: { kind: 'loadFailed', failure: 'failed' } }],
+  ['loadFailed cancelled', { kind: 'answered', answer: { kind: 'loadFailed', failure: 'cancelled' } }],
   ['checked private', { kind: 'answered', answer: { kind: 'checked', url: null } }],
   ['checked public', { kind: 'answered', answer: { kind: 'checked', url: other } }],
   ['checkFailed unavailable', { kind: 'answered', answer: { kind: 'checkFailed', failure: 'unavailable' } }],
   ['checkFailed failed', { kind: 'answered', answer: { kind: 'checkFailed', failure: 'failed' } }],
+  ['checkFailed cancelled', { kind: 'answered', answer: { kind: 'checkFailed', failure: 'cancelled' } }],
   ['published', { kind: 'answered', answer: { kind: 'published', url: other } }],
   ['revoked', { kind: 'answered', answer: { kind: 'revoked' } }],
   ['rejected unavailable', { kind: 'answered', answer: { kind: 'rejected', failure: 'unavailable' } }],
@@ -92,10 +96,12 @@ const MOVES: Readonly<Record<string, ShareControlState>> = {
   'loading requested + loaded public': { kind: 'public', url: other, copy: 'settled' },
   'loading requested + loadFailed unavailable': unavailable,
   'loading requested + loadFailed failed': unknown,
+  'loading requested + loadFailed cancelled': loading,
   'loading sent + loaded private': unshared,
   'loading sent + loaded public': { kind: 'public', url: other, copy: 'settled' },
   'loading sent + loadFailed unavailable': unavailable,
   'loading sent + loadFailed failed': unknown,
+  'loading sent + loadFailed cancelled': loading,
 
   'unknown + focused': loading,
 
@@ -122,6 +128,9 @@ const MOVES: Readonly<Record<string, ShareControlState>> = {
 
   'confirming + cancelled': shared,
   'confirming + confirmed': revoking,
+  // The link came from the cache and nothing has read it since: closing the dialog reads it.
+  'confirming unchecked + cancelled': checkingPublic,
+  'confirming unchecked + confirmed': revoking,
 
   'revoking requested + issued': revokeSent,
   'revoking requested + revoked': refreshing,
@@ -137,51 +146,61 @@ const MOVES: Readonly<Record<string, ShareControlState>> = {
   'refreshing requested + loaded public': { kind: 'public', url: other, copy: 'settled' },
   'refreshing requested + loadFailed unavailable': unavailable,
   'refreshing requested + loadFailed failed': unknown,
+  'refreshing requested + loadFailed cancelled': refreshing,
   'refreshing sent + loaded private': unshared,
   'refreshing sent + loaded public': { kind: 'public', url: other, copy: 'settled' },
   'refreshing sent + loadFailed unavailable': unavailable,
   'refreshing sent + loadFailed failed': unknown,
+  'refreshing sent + loadFailed cancelled': refreshing,
 
   'failed publish + publishPressed': publishing,
 
   'failed revoke + confirmed': revoking,
-  'failed revoke + cancelled': shared,
+  // The server may have ended the link before the answer was lost: closing the dialog reads it.
+  'failed revoke + cancelled': checkingPublic,
 
   // A cached status keeps its buttons working while it is read again; a press leaves the read behind.
+  // A read another control cancelled is no answer: it is sent again.
   'checking private requested + issued': checkingPrivateSent,
   'checking private requested + publishPressed': publishing,
   'checking private requested + checked private': unshared,
   'checking private requested + checked public': { kind: 'public', url: other, copy: 'settled' },
   'checking private requested + checkFailed unavailable': unavailable,
   'checking private requested + checkFailed failed': checkingPrivateLost,
+  'checking private requested + checkFailed cancelled': checkingPrivate,
   'checking private sent + publishPressed': publishing,
   'checking private sent + checked private': unshared,
   'checking private sent + checked public': { kind: 'public', url: other, copy: 'settled' },
   'checking private sent + checkFailed unavailable': unavailable,
   'checking private sent + checkFailed failed': checkingPrivateLost,
+  'checking private sent + checkFailed cancelled': checkingPrivate,
   'checking private lost + focused': checkingPrivate,
   'checking private lost + publishPressed': publishing,
   'checking private lost + checked private': unshared,
   'checking private lost + checked public': { kind: 'public', url: other, copy: 'settled' },
   'checking private lost + checkFailed unavailable': unavailable,
   'checking private lost + checkFailed failed': checkingPrivateLost,
+  'checking private lost + checkFailed cancelled': checkingPrivate,
   'checking public requested + issued': checkingPublicSent,
-  'checking public requested + revokePressed': confirming,
+  'checking public requested + revokePressed': confirmingUnchecked,
   'checking public requested + checked private': unshared,
   'checking public requested + checked public': { kind: 'public', url: other, copy: 'settled' },
   'checking public requested + checkFailed unavailable': unavailable,
   'checking public requested + checkFailed failed': checkingPublicLost,
-  'checking public sent + revokePressed': confirming,
+  'checking public requested + checkFailed cancelled': checkingPublic,
+  'checking public sent + revokePressed': confirmingUnchecked,
   'checking public sent + checked private': unshared,
   'checking public sent + checked public': { kind: 'public', url: other, copy: 'settled' },
   'checking public sent + checkFailed unavailable': unavailable,
   'checking public sent + checkFailed failed': checkingPublicLost,
+  'checking public sent + checkFailed cancelled': checkingPublic,
   'checking public lost + focused': checkingPublic,
-  'checking public lost + revokePressed': confirming,
+  'checking public lost + revokePressed': confirmingUnchecked,
   'checking public lost + checked private': unshared,
   'checking public lost + checked public': { kind: 'public', url: other, copy: 'settled' },
   'checking public lost + checkFailed unavailable': unavailable,
   'checking public lost + checkFailed failed': checkingPublicLost,
+  'checking public lost + checkFailed cancelled': checkingPublic,
 };
 
 const TABLE = STATES.flatMap(([stateName, state]) =>
@@ -233,6 +252,7 @@ describe('fx', () => {
     ['refreshing sent', refreshSent, []],
     ['failed publish', publishFailed, []],
     ['failed revoke', revokeFailed, []],
+    ['confirming unchecked: the check waits for the dialog', confirmingUnchecked, []],
     ['unknown', unknown, []],
     ['checking requested: read the cached status again', checkingPublic, [{ kind: 'check' }]],
     ['checking sent', checkingPublicSent, []],

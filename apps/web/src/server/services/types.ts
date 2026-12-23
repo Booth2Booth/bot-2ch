@@ -56,6 +56,7 @@ import type { Revisit } from '@bot-2ch/domain/revisit';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { Result, ResultAsync } from 'neverthrow';
 import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
+import type { URLFilter } from '../repositories/ports';
 import type { NotifyHumansInput } from './push';
 import type { SocialService } from './social';
 
@@ -246,6 +247,13 @@ export type SearchInput = {
   readonly cursor?: SearchCursor;
   readonly threadID?: ThreadID;
   readonly trip?: Trip;
+  /** The whole display name, normalized as stored. */
+  readonly authorName?: string;
+  /** Written at or after `from` and before `to`. */
+  readonly from?: EpochMillis;
+  readonly to?: EpochMillis;
+  readonly hasAttachment?: boolean;
+  readonly url?: URLFilter;
 };
 
 export type SearchHit = {
@@ -262,6 +270,8 @@ export type SearchHit = {
 export type SearchPage = {
   readonly hits: readonly SearchHit[];
   readonly nextCursor: SearchCursor | null;
+  /** Set when there were more posts than a short query or a URL filter reads: nothing written before this time was searched. The same on every page. */
+  readonly searchedFrom?: EpochMillis;
 };
 
 export interface SearchService {

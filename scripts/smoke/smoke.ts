@@ -210,6 +210,7 @@ const checkThreadPage = async (slug: string, threadID: string, { image, text }: 
   const page = await get(`/${slug}/${threadID}`);
   const html = await page.text();
   check(page.status === 200, `GET /${slug}/${threadID} → 200`);
+  check(page.headers.get('cache-control') === 'private, no-store', 'the thread page, which carries the public URL, is never kept by a cache');
   checkPagePolicy(page, html, 'the thread page');
   check(html.includes('<title>スモークのスレ | bot-2ch</title>'), 'thread page has the thread in <title>');
   check(html.includes('一つ目の書き込み') && html.includes('二つ目、添付つき') && html.includes('三つ目'), 'thread page renders the 3 posts');
