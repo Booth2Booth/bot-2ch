@@ -7,11 +7,14 @@ export type ProjectError = { readonly kind: 'git'; readonly message: string };
 
 export type Project = { readonly key: string; readonly root: string; readonly hasMarker: boolean };
 
-/** What reading a project needs: git, the marker's existence and the clock its deadline runs on. */
-export type ProjectIO = { readonly run: RunProcess; readonly fs: PlatformFS; readonly now: () => number };
+/**
+ * What reading a project needs: git, the marker's existence and the clock its deadline runs on.
+ * outside: the directory git starts in, the user's home. Windows looks for `git` there first, so it is never the opened repository.
+ */
+export type ProjectIO = { readonly run: RunProcess; readonly fs: PlatformFS; readonly now: () => number; readonly outside: string };
 
-/** What git alone needs: the runner and the clock the shared deadline runs on. */
-export type GitIO = Pick<ProjectIO, 'run' | 'now'>;
+/** What git alone needs: the runner, the clock the shared deadline runs on and the directory to start in. */
+export type GitIO = Pick<ProjectIO, 'run' | 'now' | 'outside'>;
 
 export type GitOutcome = Result<RunOutput, RunError>;
 
@@ -49,11 +52,18 @@ const REPOSITORY_ENV: ReadonlySet<string> = new Set([
   'GIT_ICASE_PATHSPECS',
 ]);
 
+// The opened repository's config is not the user's, and git runs commands it names: core.fsmonitor to read the index,
+// and the transport's (upload-pack, ssh, ext) to fetch an object a partial clone lacks. -c wins over that config.
+const PROTOCOLS = ['file', 'git', 'ssh', 'http', 'https', 'ext', 'fd'];
+const NO_REPOSITORY_COMMANDS = ['core.fsmonitor=false', 'protocol.allow=never', ...PROTOCOLS.map((name) => `protocol.${name}.allow=never`)].flatMap((setting) => ['-c', setting]);
+
+const NO_OUTSIDE: RunError = { kind: 'failed', message: 'no home directory to run git from' };
+
 // Every call shares the one deadline, so the calls together never outlast it.
 export const makeRunGit =
   (io: GitIO, deadline: number): RunGit =>
   async (cwd, args) =>
-    io.run(['git', ...args], { cwd, timeoutMS: Math.max(1, deadline - io.now()), withoutEnv: REPOSITORY_ENV });
+    io.outside === '' ? err(NO_OUTSIDE) : io.run(['git', '-C', cwd, ...NO_REPOSITORY_COMMANDS, ...args], { cwd: io.outside, timeoutMS: Math.max(1, deadline - io.now()), withoutEnv: REPOSITORY_ENV });
 
 const gitError = (args: readonly string[], error: RunError): ProjectError => ({ kind: 'git', message: error.kind === 'timeout' ? `timed out: git ${args.join(' ')}` : error.message });
 
@@ -88,6 +98,9 @@ const TOP_ARGS = ['rev-parse', '--show-toplevel'];
 const ORIGIN_ARGS = ['remote', 'get-url', 'origin'];
 
 export const readProject = async (io: ProjectIO, cwd: string, timeoutMS: number = DEFAULT_TIMEOUT_MS): Promise<Result<Project, ProjectError>> => {
+  // git -C exits 128 for a missing directory, as it does outside a repository: only the latter is an answer.
+  const there = await fromPromise(io.fs.stat(cwd), String);
+  if (!there.ok) return err({ kind: 'git', message: there.error });
   const runGit = makeRunGit(io, io.now() + timeoutMS);
   const top = gitOutput(TOP_ARGS, await runGit(cwd, TOP_ARGS));
   if (!top.ok) return top;

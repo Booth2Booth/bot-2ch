@@ -83,7 +83,7 @@ async function loginScriptOf(host: ModMemoryHost): Promise<string> {
 // oxlint-disable-next-line func-style -- validate follows $ past an import only into a function declaration
 async function recallOf(host: ModMemoryHost, platform: ModPlatform, gate: Recorded, startedAt: number): Promise<RecallOutput> {
   const now = platform.clock.now;
-  const io = { run: platform.process.run, now };
+  const io = { run: platform.process.run, now, outside: platform.home };
   const client = createMCPClient(gate.config, { fs: platform.fs, home: platform.home, dataDir: gate.dataDir, fetchFn: platform.http.fetch, timeoutMS: () => recallTimeoutMS(startedAt, now()), now });
   return recallFor({
     fs: platform.fs,

@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import { readCheckout, readView } from './checkout-git.ts';
 import { isVisible, type Checkout, type View } from './checkout.ts';
 import { createFakeGit, FAIL, exitWith, logTo, onCommand, when, type GitCase } from './fake-git.fixture.ts';
 import { createNodeProcess } from './platform-node.ts';
+import { fetchThrough, plantCommand } from './planted-git.fixture.ts';
 import type { GitIO } from './project.ts';
 
 // A spy that still runs the real execFile, so a test can tell no git was started at all.
@@ -18,7 +19,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 });
 
 const fake = createFakeGit(createNodeProcess().run);
-const io: GitIO = { run: fake.run, now: Date.now };
+const io: GitIO = { run: fake.run, now: Date.now, outside: homedir() };
 
 /** Generous deadline for cases that are not about the deadline (issue #23). */
 const SLOW_GIT_MS = 15_000;
@@ -183,6 +184,16 @@ describe('readView', () => {
     const { root } = repo();
     git(root, 'branch', 'feat/open');
     expect(await readView(io, root, [on('feat/open', 'deadbee')], SLOW_GIT_MS)).toEqual({ kind: 'all' });
+  });
+
+  // The sha comes from a post: asking about one this clone lacks must not fetch it. The planted command is a sh script.
+  it.skipIf(process.platform === 'win32')('does not fetch an unknown commit through the upload-pack command of the repository', async () => {
+    const { root } = repo();
+    git(root, 'branch', 'feat/open');
+    const planted = plantCommand(tmp());
+    fetchThrough(root, planted);
+    expect(await readView(io, root, [on('feat/open', 'deadbeef'.repeat(5))], SLOW_GIT_MS)).toEqual({ kind: 'all' });
+    expect(planted.ran()).toBe(false);
   });
 
   it('shows everything in a shallow clone', async () => {

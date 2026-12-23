@@ -30,7 +30,7 @@ const HARD_STOP_MS = 4000;
 const LINGER_MS = 1500;
 const LOGIN_SCRIPT = fileURLToPath(new URL('./login.ts', import.meta.url));
 const NOTHING: Output = { text: '', cursor: null };
-const io = { run: createNodeProcess().run, fs: nodeFS, now: Date.now };
+const io = { run: createNodeProcess().run, fs: nodeFS, now: Date.now, outside: homedir() };
 
 // A run ends by letting the event loop drain: on Windows a process.exit made while fetch's handles are still closing
 // aborts Node (0xC0000409). The unref'd hard stop forces the exit only when something still holds the loop open.

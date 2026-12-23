@@ -63,7 +63,7 @@ const flushRecorded = async (gate: Extract<Gate, { readonly kind: 'recorded' }>,
 
 // A git that failed leaves the spool alone: the batch goes out at the next Stop.
 const flushIn = async (sessionID: string, cwd: string): Promise<FlushEnd> => {
-  const gate = await loadGate({ run: runner.run, fs: nodeFS, now: Date.now }, process.env, homedir(), cwd, undefined, { gitTimeoutMS: FLUSH_GIT_TIMEOUT_MS });
+  const gate = await loadGate({ run: runner.run, fs: nodeFS, now: Date.now, outside: homedir() }, process.env, homedir(), cwd, undefined, { gitTimeoutMS: FLUSH_GIT_TIMEOUT_MS });
   return gate.kind === 'recorded' ? flushRecorded(gate, sessionID) : { kind: 'gateClosed', gate };
 };
 

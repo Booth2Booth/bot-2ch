@@ -594,7 +594,7 @@ describe('createModPlatform process', () => {
     async (name) => {
       const { host, calls } = fakeHost({}, { [name]: '1' });
       const platform = await createModPlatform(host);
-      const runGit = makeRunGit({ run: platform.process.run, now: platform.clock.now }, Date.now() + 1500);
+      const runGit = makeRunGit({ run: platform.process.run, now: platform.clock.now, outside: '/home/u' }, Date.now() + 1500);
       expect(await runGit('/r', ['ls-files'])).toEqual(err({ kind: 'failed', message: `${name} is set and a mod cannot drop it from git` }));
       expect(calls.filter((call) => call.startsWith('run '))).toEqual([]);
     },
@@ -604,9 +604,11 @@ describe('createModPlatform process', () => {
   it("runs the gate's git when the host sets none of the names it drops", async () => {
     const { host, calls } = fakeHost();
     const platform = await createModPlatform(host);
-    const runGit = makeRunGit({ run: platform.process.run, now: platform.clock.now }, Date.now() + 1500);
+    const runGit = makeRunGit({ run: platform.process.run, now: platform.clock.now, outside: '/home/u' }, Date.now() + 1500);
     expect(await runGit('/r', ['ls-files'])).toEqual(ok({ exitCode: 0, stdout: '' }));
-    expect(calls.filter((call) => call.startsWith('run '))).toEqual(['run git ls-files']);
+    expect(calls.filter((call) => call.startsWith('run '))).toEqual([
+      'run git -C /r -c core.fsmonitor=false -c protocol.allow=never -c protocol.file.allow=never -c protocol.git.allow=never -c protocol.ssh.allow=never -c protocol.http.allow=never -c protocol.https.allow=never -c protocol.ext.allow=never -c protocol.fd.allow=never ls-files',
+    ]);
   });
 
   it('refuses to run when it cannot read a name it must drop', async () => {

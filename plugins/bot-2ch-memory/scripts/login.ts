@@ -13,7 +13,7 @@ process.exitCode = await runLoginCommand({
   argv: process.argv.slice(2),
   fetchFn: fetch,
   now: Date.now,
-  openBrowser: (url) => openBrowser(url, spawn, process.platform),
+  openBrowser: (url) => openBrowser(url, spawn, process.platform, homedir()),
   print: (line) => process.stderr.write(`${line}\n`),
   output: (line) => process.stdout.write(`${line}\n`),
   listen: listenForCallback,

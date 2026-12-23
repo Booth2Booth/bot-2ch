@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 const PLUGIN_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-type Handler = { readonly type: string; readonly command: string; readonly args?: readonly string[] };
+type Handler = { readonly type: string; readonly command: string; readonly commandWindows?: string; readonly args?: readonly string[] };
 type HooksFile = { readonly hooks: Readonly<Record<string, readonly { readonly hooks: readonly Handler[] }[]>> };
 type Manifest = { readonly name: string; readonly version: string; readonly description: string; readonly hooks?: unknown };
 
@@ -41,6 +41,12 @@ describe('hooks/codex.json (Codex)', () => {
   // Codex keeps PostToolUse: its transcript holds tool calls as code, which this plugin does not parse.
   it('hooks all four events', () => {
     expect(Object.keys(file.hooks).toSorted()).toEqual(['PostToolUse', 'SessionStart', 'Stop', 'UserPromptSubmit']);
+  });
+
+  // cmd.exe looks in the working directory, the opened repository, before PATH: a node.exe there must not be started.
+  it('starts node on Windows without looking in the working directory', () => {
+    const command = 'set "NoDefaultCurrentDirectoryInExePath=1" && node "${PLUGIN_ROOT}/scripts/hook.ts" 2>NUL || exit /b 0';
+    expect(handlersOf(file).map((handler) => handler.commandWindows)).toEqual([command, command, command, command]);
   });
 
   // Codex runs a command hook with sh -c; without node on PATH the hook must still exit 0, silently. Windows has no /bin/sh.
