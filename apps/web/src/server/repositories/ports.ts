@@ -236,6 +236,11 @@ export type SearchRow = {
   readonly correctedBy: readonly PostNo[];
 };
 
+/** A live post near a hit; `hit` is the place of that hit among the posts asked about. */
+export type NeighbourRow = { readonly hit: number; readonly post: Neighbour };
+export type Neighbour = Pick<PostSummaryRow, 'no' | 'author' | 'excerpt' | 'createdAt'>;
+export type PostPlace = Pick<SearchRow, 'threadID' | 'no'>;
+
 /** Which posts may match, besides the text. */
 export type SearchFilter = TimeRange & {
   readonly board?: BoardSlug;
@@ -281,6 +286,8 @@ export interface SearchRepository {
   substringStart(match: SubstringMatch, filter: SearchFilter, posts: number): Storage<EpochMillis | null>;
   /** Which of the given posts (at most 100) are live and pass every filter, in no order; their score is 0. */
   candidates(posts: CandidatePosts, filter: SearchFilter): Storage<readonly SearchRow[]>;
+  /** The live posts of the same thread up to `reach` numbers before and after each hit, without the hit, in the order of `no`. */
+  neighbours(hits: readonly PostPlace[], reach: number): Storage<readonly NeighbourRow[]>;
 }
 
 export type CandidatePosts = { readonly kind: 'posts'; readonly posts: readonly EmbeddedPost[] } | { readonly kind: 'seqs'; readonly seqs: readonly number[] };

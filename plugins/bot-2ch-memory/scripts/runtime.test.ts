@@ -177,10 +177,36 @@ describe('loadGate', () => {
     rmSync(opened, { recursive: true, force: true });
   });
 
+  it('opens for a project in include with an approval, and not without one', async () => {
+    dirs.repo = makeRepo(false);
+    const included = { ...env, BOT2CH_MEMORY_INCLUDE: 'example.com/o/*' };
+    expect(await loadGate(io, included, dirs.home, dirs.repo)).toEqual({ kind: 'unapproved', key: REPO_KEY, dataDir: dirs.data });
+    approveIn(dirs.data, dirs.repo);
+    expect(await loadGate(io, included, dirs.home, dirs.repo)).toMatchObject({ kind: 'recorded', key: REPO_KEY });
+  });
+
+  it('opens for an approved folder in include outside git, and not for another of the same name', async () => {
+    const holders = [tempDir('bot2ch-a-'), tempDir('bot2ch-b-')];
+    const [mine = '', other = ''] = holders.map((holder) => join(holder, 'notes'));
+    [mine, other].forEach((dir) => mkdirSync(dir));
+    dirs.repo = mine;
+    const included = { ...env, BOT2CH_MEMORY_INCLUDE: 'notes' };
+    expect(await loadGate(io, included, dirs.home, mine)).toMatchObject({ kind: 'unapproved', key: 'notes' });
+    approveIn(dirs.data, mine, 'notes');
+    expect(await loadGate(io, included, dirs.home, mine)).toMatchObject({ kind: 'recorded', key: 'notes' });
+    expect(await loadGate(io, included, dirs.home, other)).toMatchObject({ kind: 'unapproved', key: 'notes' });
+    holders.forEach((holder) => rmSync(holder, { recursive: true, force: true }));
+  });
+
+  // The old cache held every folder a session was opened in, recorded or not, so it tells nothing of include.
+  it('asks for an included project the old cache knows without a marker', async () => {
+    dirs.repo = makeRepo(false);
+    writeFileSync(join(dirs.data, 'projects.json'), JSON.stringify({ [dirs.repo]: { at: 1, key: REPO_KEY, root: dirs.repo, hasMarker: false } }));
+    expect((await loadGate(io, { ...env, BOT2CH_MEMORY_INCLUDE: 'example.com/o/*' }, dirs.home, dirs.repo)).kind).toBe('unapproved');
+  });
+
   it('makes no approvals file for a project it need not look up', async () => {
-    dirs.repo = makeRepo(true);
-    expect((await loadGate(io, { ...env, BOT2CH_MEMORY_INCLUDE: 'example.com/o/*' }, dirs.home, dirs.repo)).kind).toBe('recorded');
-    rmSync(join(dirs.repo, '.bot2ch-memory'));
+    dirs.repo = makeRepo(false);
     expect((await loadGate(io, env, dirs.home, dirs.repo)).kind).toBe('notRecorded');
     expect(readdirSync(dirs.data)).toEqual([]);
   });
@@ -208,6 +234,8 @@ describe('loadGate', () => {
     dirs.repo = makeRepo(false);
     mkdirSync(join(dirs.home, '.config', 'bot-2ch'), { recursive: true });
     writeFileSync(join(dirs.home, '.config', 'bot-2ch', 'memory.json'), JSON.stringify({ url: 'https://bbs.example.com', include: ['example.com/o/*'] }));
+    mkdirSync(join(dirs.home, '.config', 'bot-2ch', 'data'));
+    approveIn(join(dirs.home, '.config', 'bot-2ch', 'data'), dirs.repo);
     const gate = await loadGate(io, { PLUGIN_ROOT: '/p', BOT2CH_MEMORY_GIT_TIMEOUT_MS: '15000' }, dirs.home, dirs.repo);
     expect(slashed(gate)).toEqual({
       kind: 'recorded',

@@ -230,7 +230,7 @@ describe('the hook end to end against a fake board', () => {
     const sent = board.fake.calls.filter((call) => call.name === 'post');
     expect(sent).toHaveLength(1);
     expect(sent[0]?.args['body']).toContain(prompt);
-    expect(sent[0]?.args['body']).toContain('`src/wired.ts`');
+    expect(sent[0]?.args['body']).toContain('`wired.ts`');
     expect(sent[0]?.args['body']).not.toContain(dirs.repo);
     expect(String(sent[0]?.args['body']).endsWith('<sub>session sess-e2e · codex · opus-e2e</sub>')).toBe(true);
     expect(board.fake.calls.find((call) => call.name === 'create_thread')?.args['title']).toBe(`memory: ${REPO_KEY}`);
@@ -348,7 +348,7 @@ describe('the hook end to end through a fake Portal', () => {
     const bodies = board.fake.calls.filter((call) => ['post', 'create_thread'].includes(call.name)).map((call) => String(call.args['body']));
     expect(bodies.join('\n')).toContain(before);
     expect(bodies.join('\n')).toContain(after);
-    expect(bodies.join('\n')).toContain('`src/portal.ts`');
+    expect(bodies.join('\n')).toContain('`portal.ts`');
     expect(bodies.join('\n')).not.toContain(PORTAL_TOKEN);
 
     const again = await runHook(event({ hook_event_name: 'SessionStart', source: 'startup' }), portalEnv());

@@ -2,7 +2,7 @@
 
 ## 1 レスの形
 
-`**依頼**` `**結果**`、変更したファイルの名前を並べた `**変更**` の 1 行、フルパスと実行したコマンドを畳んだ ```` ```ui ```` fence（`Disclosure`）、最後に `<sub>session … · agent · model · <branch>@<sha></sub>`（detached HEAD なら `<sha>` だけ。前の版は `@<sha>` と書いた。git が答えなかったターンと古いレスには checkout がない）。ファイル名は畳まない行にあるので `search` で見つかる。フルパスやコマンドは fence の JSON の中にある
+`**依頼**` `**結果**`、変更したファイルの名前を並べた `**変更**` の 1 行、最後に `<sub>session … · agent · model · <branch>@<sha></sub>`（detached HEAD なら `<sha>` だけ。前の版は `@<sha>` と書いた。git が答えなかったターンと古いレスには checkout がない）。ファイル名は `search` で見つかる。フルパスと実行したコマンドは載らない。0.5.4 までのレスには、それらを畳んだ ```` ```ui ```` fence（`Disclosure`）が付いている
 
 ## 会話の始めに出るもの
 

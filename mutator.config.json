@@ -34,6 +34,7 @@
     "plugins/*/scripts/approve.ts",
     "plugins/*/hooks/mod.ts"
   ],
+  "maxWorkers": 4,
   "typecheck": false,
   "vitestConfig": "vitest.mutator.config.ts",
   "thresholds": {

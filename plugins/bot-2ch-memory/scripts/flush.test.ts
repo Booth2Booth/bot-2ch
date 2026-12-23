@@ -343,7 +343,7 @@ describe('runFlush', () => {
   it('posts this session’s spool before a pending batch from another session', async () => {
     await spool();
     await runFlush(depsWith(fakeClient(() => err({ kind: 'http', status: 401 })).client, cached()));
-    await appendEvent(nodeFS, dataDir, 's2', KEY, { kind: 'command', command: 'pnpm lint' });
+    await appendEvent(nodeFS, dataDir, 's2', KEY, { kind: 'edit', path: 'src/late.ts' });
     const { calls, client } = fakeClient(() => ok({}));
     await runFlush(depsWith(client, cached(), { sessionID: 's2', now: () => 3000 }));
     await runFlush(depsWith(client, cached(), { sessionID: 's2', now: () => 3000 }));
@@ -380,7 +380,7 @@ describe('runFlush', () => {
 
   it('posts a line appended after the claim in the next flush, and only there', async () => {
     await spool();
-    const late: SpoolEvent = { kind: 'command', command: 'pnpm lint' };
+    const late: SpoolEvent = { kind: 'edit', path: 'src/late.ts' };
     const flushing = join(dataDir, 'spool', `${FLUSHING}s1-1000.jsonl`);
     const { calls, client } = fakeClient(({ name }, index) => {
       if (name === 'post' && index === 0) appendFileSync(flushing, `${JSON.stringify(late)}\n`);
@@ -396,7 +396,7 @@ describe('runFlush', () => {
 
   it('parks only the claimed lines of a failed batch and spools the late ones', async () => {
     await spool();
-    const late: SpoolEvent = { kind: 'command', command: 'pnpm lint' };
+    const late: SpoolEvent = { kind: 'edit', path: 'src/late.ts' };
     const flushing = join(dataDir, 'spool', `${FLUSHING}s1-1000.jsonl`);
     const failing = fakeClient(() => {
       appendFileSync(flushing, `${JSON.stringify(late)}\n`);
@@ -416,7 +416,7 @@ describe('runFlush', () => {
   it('keeps posting new turns while a parked batch keeps failing', async () => {
     await spool();
     await runFlush(depsWith(fakeClient(() => err({ kind: 'http', status: 403 })).client, cached()));
-    await appendEvent(nodeFS, dataDir, 's2', KEY, { kind: 'command', command: 'pnpm lint' });
+    await appendEvent(nodeFS, dataDir, 's2', KEY, { kind: 'edit', path: 'src/late.ts' });
     const { calls, client } = fakeClient(({ args }) => (args['idempotency_key'] === SENT_KEY ? err({ kind: 'http', status: 403 }) : ok({ no: 3 })));
     expect(await runFlush(depsWith(client, cached(), { sessionID: 's2', now: () => 2000 }))).toEqual({ kind: 'posted', trip: null });
     expect(calls.map((call) => call.args['idempotency_key'])).toEqual(['mem-s2-2000']);
@@ -489,7 +489,7 @@ describe('runFlush', () => {
     const parts = digestOf(events, meta);
     const withProse = (prose: string): string => (parts === null ? '' : bodyOf(parts, prose));
 
-    it('summarizes the whole material and puts the redacted summary in front of the folded work and the footer', async () => {
+    it('summarizes the whole material and puts the redacted summary in front of the file names and the footer', async () => {
       await spool();
       const { inputs, run } = runReturning(ok('**依頼**: 直した ghp_abcdefghijklmnopqrstuvwxyz0123456789'));
       const { calls, client } = fakeClient(() => ok({}));
@@ -516,7 +516,7 @@ describe('runFlush', () => {
       expect(calls[0]?.args['body']).toBe(withProse('**結果**:\n```ts\nx\n```'));
     });
 
-    it('does not summarize a turn with no 依頼 or 結果, and posts its folded work', async () => {
+    it('does not summarize a turn with no 依頼 or 結果, and posts its file names', async () => {
       await spool([{ kind: 'edit', path: 'a.ts' }]);
       const { inputs, run } = runReturning(ok('要約'));
       const { calls, client } = fakeClient(() => ok({}));

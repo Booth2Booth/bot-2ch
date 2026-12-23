@@ -81,7 +81,7 @@ const posted = (result: unknown): Step => ({ event: { kind: 'posted' }, outcome:
 
 const eventOnly = (event: FlushEvent): Step => ({ event, outcome: null });
 
-/** A summary replaces only the prose; the folded work and the footer stay as the digest wrote them. */
+/** A summary replaces only the prose; the file names and the footer stay as the digest wrote them. */
 const proseOf = async (digest: Digest, deps: FlushDeps): Promise<string | null> => {
   if (digest.prose === null || deps.summarizer === 'none') return digest.prose;
   const summary = await deps.summarize(digest.material);
