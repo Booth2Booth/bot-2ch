@@ -8,7 +8,7 @@ import { fromStorage, prepare } from './d1';
 import type { ChangeRow, FoundRows, SearchPageQuery, SearchRepository, SearchRow, UncheckedPost, UpdatesFrom, UpdatesRepository } from './ports';
 import { toMentionRow } from './mentions';
 import type { MentionDBRow } from './mentions';
-import { candidateStartSQL, fullTextSource, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
+import { candidatesSQL, candidateStartSQL, fullTextSource, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
 import type { Source } from './search-sql';
 import type { Fragment } from './sql';
 
@@ -62,6 +62,7 @@ export const createSearchRepository = (db: DB): SearchRepository => {
     substringStart: (match, filter, posts) => startOf(candidateStartSQL(substringSource(match, filter), posts)),
     fullText: (match, filter, page) => run(fullTextSource(match, filter), page),
     substring: (match, filter, page) => run(substringSource(match, filter), page),
+    candidates: (posts, filter) => fromStorage(statementOf(candidatesSQL(posts, filter)).all<HitRow>()).andThen(({ results }) => withCorrections(d1, results.map(toHit))),
   };
 };
 

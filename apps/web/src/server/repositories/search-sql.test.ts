@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
 import type { SearchAfter } from '@bot-2ch/domain/cursor';
-import type { BoardSlug, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { SearchFilter, SearchPageQuery } from './ports';
-import { candidateStartSQL, fullTextSource, hasURL, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
+import { candidatesSQL, candidateStartSQL, fullTextSource, hasURL, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedPostAttachment, seedThread } from './sqlite.fixture';
 import type { PostSeed } from './sqlite.fixture';
 
@@ -140,6 +140,50 @@ describe.each([
     expect(seqs(source(), page({ sort: 'new' }))).toEqual([5, 3, 1]);
     db.exec("UPDATE boards SET deleted_at = 1 WHERE slug = 'news'");
     expect(seqs(source(), page({ sort: 'new' }))).toEqual([]);
+  });
+});
+
+describe('candidatesSQL', () => {
+  const at = (threadID: string, no: number) => ({ threadID: threadID as ThreadID, no: no as PostNo });
+  const ALL = { kind: 'seqs', seqs: [1, 2, 3, 4, 5, 6] } as const;
+  const found = (posts: Parameters<typeof candidatesSQL>[0], filter: SearchFilter = {}) =>
+    rowsOf<Hit>(db, candidatesSQL(posts, filter))
+      .map((hit) => hit.seq)
+      .toSorted((a, b) => a - b);
+
+  it('reads the live ones of the posts it is given, by seq or by thread and number, without a score', () => {
+    expect(found(ALL)).toEqual([1, 2, 3, 4, 5]);
+    expect(found({ kind: 'seqs', seqs: [4, 99] })).toEqual([4]);
+    expect(found({ kind: 'posts', posts: [at('T', 2), at('U', 1), at('U', 9), at('T', 4)] })).toEqual([2, 3]);
+    expect(found({ kind: 'posts', posts: [] })).toEqual([]);
+    expect(rowsOf<Hit>(db, candidatesSQL({ kind: 'seqs', seqs: [5] }, {}))).toEqual([{ seq: 5, thread_id: 'T', board_slug: 'news', no: 3, title: 'tt', excerpt: 'cat', score: 0, ceiling: 0 }]);
+  });
+
+  it.each([
+    [{ board: 'misc' as BoardSlug }, [2, 4]],
+    [{ threadID: 'T' as ThreadID }, [1, 3, 5]],
+    [{ trip: TRIP }, [2, 5]],
+    [{ authorName: 'bot' }, [2, 3]],
+    [{ from: 20, to: 40 }, [2, 3]],
+    [{ hasAttachment: true }, [1, 2]],
+    [{ url: { kind: 'any' } }, []],
+  ] as const)('filters by %j', (filter, expected) => {
+    expect(found(ALL, filter)).toEqual(expected);
+  });
+
+  it('drops posts of a deleted thread or board', () => {
+    db.exec("UPDATE threads SET deleted_at = 1 WHERE id = 'U'");
+    expect(found(ALL)).toEqual([1, 3, 5]);
+    db.exec("UPDATE boards SET deleted_at = 1 WHERE slug = 'news'");
+    expect(found(ALL)).toEqual([]);
+  });
+
+  it.each([ALL, { kind: 'posts', posts: [at('T', 1)] } as const])('reads no post but those, whatever the filter', (posts) => {
+    const { sql, binds } = candidatesSQL(posts, { trip: TRIP, board: 'news' as BoardSlug, from: 1 });
+    const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...binds) as { detail: string }[]).map((step) => step.detail);
+
+    expect(plan[0]).toContain('SCAN k');
+    expect(plan[1]).toMatch(/^SEARCH p USING .*(rowid=\?|seq=\?|thread_id=\? AND no=\?)\)/);
   });
 });
 

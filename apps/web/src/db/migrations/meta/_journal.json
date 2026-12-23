@@ -169,6 +169,20 @@
       "when": 1798052226095,
       "tag": "0023_pending_uploads",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1798064168459,
+      "tag": "0024_post_embedding",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1798064170954,
+      "tag": "0025_post_embedding_triggers",
+      "breakpoints": true
     }
   ]
 }

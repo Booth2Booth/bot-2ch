@@ -27,6 +27,11 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
       expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'web-browser'],
     },
     {
+      name: 'a ui fence renderer',
+      changed: ['apps/web/src/ui-spec/registry.tsx'],
+      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'web-browser'],
+    },
+    {
       name: 'the realtime client (server and browser both read it)',
       changed: ['apps/web/src/realtime/stream-driver.ts'],
       expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'workers', 'web-browser'],
