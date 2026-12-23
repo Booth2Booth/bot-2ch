@@ -29,7 +29,7 @@ export const fill = css({
 export const label = css({
   position: 'fixed',
   insetBlockEnd: '[calc(token(spacing.3) + token(spacing.3) + env(safe-area-inset-bottom))]',
-  insetInlineEnd: '[calc(token(spacing.3) + 2.75rem + token(spacing.2) + env(safe-area-inset-right))]',
+  insetInlineEnd: '[calc(token(spacing.3) + token(sizes.tap) + token(spacing.2) + env(safe-area-inset-right))]',
   paddingInline: '2',
   paddingBlock: '[2px]',
   borderWidth: '1px',

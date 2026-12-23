@@ -81,7 +81,7 @@ const control = {
 
 export const textArea = css({ ...control, resize: 'vertical' });
 
-export const input = css({ ...control, fontFamily: 'mono' });
+export const input = css({ ...control, minHeight: 'control', fontFamily: 'mono' });
 
 export const hint = css({
   fontSize: 'xs',
@@ -105,7 +105,7 @@ export const actions = css({
 });
 
 export const cancel = css({
-  paddingBlock: '1',
+  minHeight: 'control',
   paddingInline: '3',
   borderRadius: 'sm',
   borderWidth: '0',
@@ -118,7 +118,7 @@ export const cancel = css({
 });
 
 export const submit = css({
-  paddingBlock: '1',
+  minHeight: 'control',
   paddingInline: '3',
   borderRadius: 'sm',
   borderWidth: '0',

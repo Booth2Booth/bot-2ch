@@ -33,7 +33,7 @@ export const titleRoot = css({
   display: 'flex',
   alignItems: 'flex-start',
   gap: '2',
-  paddingBlockStart: '[calc((2.75rem - token(fontSizes.xl) * token(lineHeights.tight)) / 2)]',
+  paddingBlockStart: '[calc((token(sizes.tap) - token(fontSizes.xl) * token(lineHeights.tight)) / 2)]',
 });
 
 /** 共有 and the publish buttons: one row that never wraps, at the end of the line (alone on it on a phone). */
@@ -118,7 +118,7 @@ export const gapActions = css({
 });
 
 export const gapButton = css({
-  paddingBlock: '1',
+  minHeight: 'control',
   paddingInline: '4',
   borderWidth: '1px',
   borderStyle: 'solid',
@@ -139,7 +139,7 @@ export const gapStatus = css({
 /** Zero-height and sticky at the bottom, level with 先頭へ: the row under it holds the count, too wide to share on a phone. */
 export const badgeRoot = css({
   position: 'sticky',
-  insetBlockEnd: '[calc(token(spacing.3) + 2.75rem + token(spacing.2) + env(safe-area-inset-bottom))]',
+  insetBlockEnd: '[calc(token(spacing.3) + token(sizes.tap) + token(spacing.2) + env(safe-area-inset-bottom))]',
   zIndex: 'sticky',
   height: '[0]',
   display: 'flex',
@@ -150,7 +150,7 @@ export const badgeRoot = css({
 });
 export const badge = css({
   pointerEvents: 'auto',
-  paddingBlock: '2',
+  minHeight: 'tap',
   paddingInline: '4',
   borderRadius: 'sm',
   bg: 'accent.base',
