@@ -6,7 +6,7 @@ import { requestApp } from '../app.fixture';
 import { no, SLUG, THREAD_ID } from '../domain.fixture';
 import type { SearchHit, SearchService, ThreadService } from '../services/types';
 
-const hit: SearchHit = { threadID: THREAD_ID, board: SLUG, no: no(3), title: '雑談スレ', excerpt: 'hello', score: 0.5 };
+const hit: SearchHit = { threadID: THREAD_ID, board: SLUG, no: no(3), title: '雑談スレ', excerpt: 'hello', score: 0.5, correctedBy: [] };
 
 describe('GET /api/search', () => {
   it('searches with the trimmed query, board and mode', async () => {
@@ -102,6 +102,18 @@ describe('GET /api/updates', () => {
 
     expect(res.status).toBe(200);
     expect(spy).toHaveBeenCalledExactlyOnceWith({ trip: 'AbCdEfGhIj', sinceTime: Date.UTC(2026, 11, 21, 0, 0, 0) });
+  });
+
+  it.each([
+    ['one exclude_board', 'exclude_board=dev', ['dev']],
+    ['a repeated exclude_board', 'exclude_board=dev&exclude_board=misc', ['dev', 'misc']],
+  ])('passes %s on as a list', async (_name, query, excludeBoards) => {
+    const spy = vi.fn<ThreadService['updates']>(() => okAsync(updates));
+
+    const res = await requestApp(`/api/updates?${query}`, { thread: { updates: spy } });
+
+    expect(res.status).toBe(200);
+    expect(spy).toHaveBeenCalledExactlyOnceWith({ excludeBoards });
   });
 
   it('refuses since with since_time', async () => {

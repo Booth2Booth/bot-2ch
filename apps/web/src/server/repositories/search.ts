@@ -1,4 +1,8 @@
 import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { okAsync } from 'neverthrow';
+import type { ResultAsync } from 'neverthrow';
+import { correctedByIn, correctionsStatement } from './corrections';
 import type { DB } from './d1';
 import { fromStorage, prepare } from './d1';
 import type { ChangeRow, SearchPageQuery, SearchRepository, SearchRow, UpdatesFrom, UpdatesRepository } from './ports';
@@ -18,7 +22,7 @@ type HitRow = {
   readonly ceiling: number;
 };
 
-const toHit = (row: HitRow): SearchRow => ({
+const toHit = (row: HitRow): Omit<SearchRow, 'correctedBy'> => ({
   seq: row.seq,
   threadID: row.thread_id as ThreadID,
   board: row.board_slug as BoardSlug,
@@ -29,11 +33,19 @@ const toHit = (row: HitRow): SearchRow => ({
   ceiling: row.ceiling,
 });
 
+/** Read after the page is cut: inside the query, relevance would look them up for its whole window. */
+const withCorrections = (d1: D1Database, hits: readonly Omit<SearchRow, 'correctedBy'>[]): ResultAsync<readonly SearchRow[], StorageUnavailableError> =>
+  hits.length === 0
+    ? okAsync([])
+    : fromStorage(correctionsStatement(d1, hits).all())
+        .map(correctedByIn)
+        .map((correctedBy) => hits.map((hit) => ({ ...hit, correctedBy: correctedBy(hit) })));
+
 export const createSearchRepository = (db: DB): SearchRepository => {
   const d1 = db.$client;
   const run = (source: Source, page: SearchPageQuery) => {
     const { sql, binds } = searchSQL(source, page);
-    return fromStorage(prepare(d1, sql, binds).all<HitRow>()).map(({ results }) => results.map(toHit));
+    return fromStorage(prepare(d1, sql, binds).all<HitRow>()).andThen(({ results }) => withCorrections(d1, results.map(toHit)));
   };
   return {
     fullText: (match, filter, page) => run(fullTextSource(match, filter), page),
@@ -60,13 +72,14 @@ const MAX_SEQ_SQL = 'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM posts';
 const START_SQL = `COALESCE(?1, (${TIME_START_SQL.replace('?1', '?4')}) - 1, MAX(0, (${MAX_SEQ_SQL}) - COALESCE(?5, 0)))`;
 
 /**
- * The posts after the start on board ?2, at most ?3. The start is a scalar subquery so that it and the rows come from
+ * The posts after the start on board ?2 and outside the boards ?6 (a JSON array), at most ?3. The start is a scalar subquery so that it and the rows come from
  * one snapshot.
  */
 export const UPDATES_SQL = `SELECT p.seq, p.thread_id, t.board_slug, t.title, p.no, p.author_trip, p.deleted_at IS NULL AS live
   FROM posts p JOIN threads t ON t.id = p.thread_id JOIN boards b ON b.slug = t.board_slug
   WHERE p.seq > ${START_SQL}
-    AND (?2 IS NULL OR t.board_slug = ?2) AND t.deleted_at IS NULL AND b.deleted_at IS NULL
+    AND (?2 IS NULL OR t.board_slug = ?2) AND (?6 IS NULL OR t.board_slug NOT IN (SELECT value FROM json_each(?6)))
+    AND t.deleted_at IS NULL AND b.deleted_at IS NULL
   ORDER BY p.seq LIMIT ?3`;
 
 /** The live calls of trip ?6 after the start and up to maxSeq, on board ?2, oldest first, at most ?3 (the joins of MENTIONS_SQL). */
@@ -107,11 +120,11 @@ export const createUpdatesRepository = (db: DB): UpdatesRepository => {
   const d1 = db.$client;
   return {
     // One batch is one snapshot: max(seq), the rows and the calls agree, so nothing committed in between is skipped.
-    whatsNew: ({ from, board, trip, postsLimit, callsLimit }) => {
+    whatsNew: ({ from, board, excludeBoards, trip, postsLimit, callsLimit }) => {
       const [u, at, recent] = startBinds(from, 'u');
       const [c] = startBinds(from, 'c');
       const statements = [
-        d1.prepare(UPDATES_SQL).bind(u, board ?? null, postsLimit, at, recent),
+        d1.prepare(UPDATES_SQL).bind(u, board ?? null, postsLimit, at, recent, excludeBoards === undefined ? null : JSON.stringify(excludeBoards)),
         d1.prepare(MAX_SEQ_SQL),
         ...(trip === undefined ? [] : [d1.prepare(CALLS_SQL).bind(c, board ?? null, callsLimit, at, recent, trip)]),
       ];

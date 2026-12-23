@@ -25,6 +25,7 @@ const newPost = (text: string, now: number): NewPost => ({
   searchText: null,
   excerpt: text,
   replyTo: [],
+  corrects: [],
   mentions: [],
   attachmentIDs: [],
   now,

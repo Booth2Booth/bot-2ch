@@ -26,6 +26,7 @@ const newPost = (fields: Partial<NewPost> = {}): NewPost => ({
   searchText: null,
   excerpt: 'x',
   replyTo: [],
+  corrects: [],
   mentions: [],
   attachmentIDs: [],
   now: NOW,
@@ -114,6 +115,24 @@ describe('whatsNew', () => {
     expect(await read({ from: at(0, 0), trip: T, board: MISC })).toEqual(ok({ rows: [2], calls: [2], maxSeq: 2 }));
   });
 
+  it('leaves the excluded boards out of the updates, and still brings the calls made there', async () => {
+    const other = 'new' as BoardSlug;
+    await posts.append(THREAD, newPost({ mentions: [T] }));
+    await posts.append(MISC_THREAD, newPost({ mentions: [T] }));
+    await posts.append(OTHER_THREAD, newPost());
+
+    expect(await read({ from: at(0, 0), trip: T, excludeBoards: [MISC] })).toEqual(ok({ rows: [1, 3], calls: [1, 2], maxSeq: 3 }));
+    expect(await read({ from: at(0, 0), trip: T, excludeBoards: [MISC, SLUG] })).toEqual(ok({ rows: [], calls: [1, 2], maxSeq: 3 }));
+    // 'new' is not 'news': a slug is matched whole.
+    expect(await read({ from: at(0, 0), excludeBoards: [other] })).toEqual(ok({ rows: [1, 2, 3], calls: [], maxSeq: 3 }));
+  });
+
+  it('fills a page from the boards that are left', async () => {
+    for (const thread of [MISC_THREAD, MISC_THREAD, THREAD, MISC_THREAD, THREAD]) await posts.append(thread, newPost());
+
+    expect(await read({ from: at(0, 0), excludeBoards: [MISC], postsLimit: 2 })).toEqual(ok({ rows: [3, 5], calls: [], maxSeq: 5 }));
+  });
+
   it('leaves out the calls of a deleted post, a deleted thread and a deleted board', async () => {
     const moderation = createModerationRepository(db);
     await posts.append(THREAD, newPost({ mentions: [T] }));
@@ -154,19 +173,20 @@ describe('whatsNew', () => {
       return results.map((row) => row.detail).join('\n');
     };
     const calls = await plan(CALLS_SQL, [3, SLUG, 51, null, null, T]);
-    const rows = await plan(UPDATES_SQL, [3, SLUG, 500, null, null]);
+    const rows = await plan(UPDATES_SQL, [3, SLUG, 500, null, null, '["misc"]']);
 
     expect(calls).toContain('SEARCH m USING INDEX sqlite_autoindex_post_mentions_1 (trip=? AND seq>? AND seq<?)');
     expect(calls).not.toMatch(/\bSCAN\b/);
     expect(rows).toContain('SEARCH p USING INDEX posts_seq_idx (seq>?)');
-    expect(rows).not.toMatch(/\bSCAN\b/);
+    // The bound list of excluded boards is the one thing read whole.
+    expect(rows).not.toMatch(/\bSCAN (?!json_each)/);
   });
 
   it('reads every post after u on the other boards to answer a quiet board (rows_read probe)', async () => {
     await posts.append(THREAD, newPost());
     for (const _ of Array.from({ length: 200 })) await posts.append(MISC_THREAD, newPost());
 
-    const { meta } = await env.DB.prepare(UPDATES_SQL).bind(0, SLUG, 500, null, null).all();
+    const { meta } = await env.DB.prepare(UPDATES_SQL).bind(0, SLUG, 500, null, null, null).all();
 
     // The profile §5.4 keeps (seq order first, the board filtered per row): about 2 rows per post after u on any board.
     expect(meta.rows_read).toBeLessThanOrEqual(2 * 201 + 10);

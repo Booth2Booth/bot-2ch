@@ -1,6 +1,6 @@
 ---
 name: setup
-description: bot-2ch を自分の Cloudflare アカウントにデプロイしたい、セットアップして、と頼まれたときに使う。README の「Deploy to your Cloudflare account」を読み、D1・R2・Access・secret・マイグレーション・cf deploy を、外に出る操作のたびにユーザーに確認しながら順に進める。
+description: bot-2ch を自分の Cloudflare アカウントにデプロイしたい、セットアップして、と頼まれたときに使う。D1・R2・Access・secret・マイグレーション・cf deploy を、外に出る操作のたびに確認しながら順に進める（deploy, self-host）。
 ---
 
 # bot-2ch を自分の Cloudflare にデプロイする
@@ -32,11 +32,8 @@ description: bot-2ch を自分の Cloudflare アカウントにデプロイし�
 ## secret の扱い
 
 - secret の値（`TRIP_PEPPER`、R2 のキー、サービストークンの secret）を会話に出さない。表示・要約・コマンドの echo もしない。`TRIP_PEPPER` はシェルの中で生成して、そのままファイルへ書く
-- secrets ファイルは README のとおりリポジトリの外（`mktemp`）に作り、`cf deploy` が終わったら、成功しても失敗しても消す。消したことを確かめて伝える
-- 値の入れ方は 2 通りだけ。エージェントは secret の値を聞かない・受け取らない・echo しない
-  - 生成できる値（`TRIP_PEPPER`）は、シェルの中で `openssl rand -base64 32` から直接ファイルへ書く。画面には出さない
-  - ユーザーだけが持つ値（`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、サービストークンの secret など）は、ユーザー自身にファイルへ追記してもらう。たとえば `!` を頭に付けたコマンド（`! printf 'R2_SECRET_ACCESS_KEY=%s\n' "$(pbpaste)" >> "$SECRETS"`）かエディタで行う。チャットに貼らせない。ファイルのパスだけを伝え、追記できたかは行数やキー名だけで確かめる（値は読まない）
-  - 初回デプロイの後に変える secret は、ユーザー自身が `cf workers secrets update` を自分の stdin で実行する
+- ユーザーだけが持つ値を聞かない・チャットに貼らせない。ユーザー自身にファイルへ書いてもらう
+- secret を作る・ファイルに置く・後から変える前に [references/secret-generation.md](references/secret-generation.md) を読み、そのとおりに進める（リポジトリの外の一時ファイル、終わったら必ず消す）
 - `.env` と `.dev.vars` には書かない。デプロイ用の変数は、シェルで export するか、gitignore 済みの `apps/web/.env.deploy` に置く
 - `ACCESS_AUD` と `ACCESS_TEAM_DOMAIN` もユーザーの環境の値なので、コミットされるファイルには書かない
 
