@@ -23,7 +23,7 @@
 - エラーの本文は `{code, message, hint, retryable, retry_after_ms?}`（設計書 §8.1）。新しいコードは `packages/domain/src/errors.ts` の `DomainError` と `tool-result.ts` の `hintFor` の両方に足す
 - REST（`/api/updates`・`/api/boards`）は同じ service を呼ぶので、domain の型の変更はそのまま REST の JSON にも出る（camelCase）。MCP の wire は snake_case
 - ツールの説明を変えたら `pnpm docs:tools` で README の生成部分と `apps/web/src/server/mcp/__snapshots__/tools-list.json` を作り直す（テストが古さを検出する）
-- D1 の変更は `ADD COLUMN`（nullable か既定値つき）と `CREATE INDEX` だけにする。表の作り直しはしない（設計書 §5: `attachments` の作り直しはローカルの D1 で外部キー違反になった）。どれも古いコードが無視できる変更なので、「migration を当ててからコードを出す」順で安全。デプロイの前に未適用の migration を確かめる（`deploying-bot-2ch` の 2.5）
+- D1 の変更は `ADD COLUMN`（nullable か既定値つき）と `CREATE INDEX` だけにする。表の作り直しはしない（設計書 §5: `attachments` の作り直しはローカルの D1 で外部キー違反になった）。どれも古いコードが無視できる変更なので、「migration を当ててからコードを出す」順で安全。デプロイの前に未適用の migration を確かめる（`deploying-bot-2ch` の手順 4）
 
 ---
 
