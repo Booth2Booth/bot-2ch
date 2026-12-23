@@ -41,6 +41,18 @@ const load = async (deps: ShareControlDeps, dispatch: Dispatch): Promise<void> =
   }
 };
 
+/** Same read as `load`, answered as the check of a cached status. */
+const check = async (deps: ShareControlDeps, dispatch: Dispatch): Promise<void> => {
+  try {
+    const share = await deps.load();
+    dispatch({ kind: 'answered', answer: { kind: 'checked', url: share === null ? null : share.url } });
+  } catch (error) {
+    const failure = failureOf(error);
+    if (failure === 'failed') console.warn('[share-control] check', error);
+    dispatch({ kind: 'answered', answer: { kind: 'checkFailed', failure } });
+  }
+};
+
 const publishedURL = async (deps: ShareControlDeps): Promise<string> => (await deps.publish()).url;
 
 /** The copy starts with the request, before any await: the press's user activation is gone by the answer. */
@@ -70,6 +82,9 @@ const run = (deps: ShareControlDeps, effect: ShareControlEffect, dispatch: Dispa
     case 'load':
       void load(deps, dispatch);
       return;
+    case 'check':
+      void check(deps, dispatch);
+      return;
     case 'publish':
       void publish(deps, dispatch);
       return;
@@ -86,7 +101,7 @@ const run = (deps: ShareControlDeps, effect: ShareControlEffect, dispatch: Dispa
   }
 };
 
-/** `initial` is `private` or `public` for a status already read elsewhere: those states ignore mount and focus. */
+/** `initial` is `shareControlFrom` a cached status, or `public` for a link another read keeps true: that one ignores mount and focus. */
 export const createShareControl = (deps: ShareControlDeps, initial: ShareControlState = initialShareControl): Driver<ShareControlState, ShareControlEvent> =>
   createDriver<ShareControlState, ShareControlEvent, ShareControlEffect>(initial, {
     transition,

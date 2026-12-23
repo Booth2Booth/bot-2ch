@@ -14,8 +14,14 @@ const page = { thread, posts: [1, 2, 3].map((no) => ({ ...visiblePost, no: no as
 const POSTS = `/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000`;
 const SHARE = `/api/threads/${THREAD_ID}/share`;
 
-const load = async (share: () => Response) => {
-  const fetch = vi.fn<ApiFetch>(async (input) => (urlText(input) === SHARE ? share() : json(page)));
+const VIEWER = '/api/viewer';
+
+const load = async (share: () => Response, viewer: () => Response = () => json({ admin: true })) => {
+  const answers = new Map([
+    [SHARE, share],
+    [VIEWER, viewer],
+  ]);
+  const fetch = vi.fn<ApiFetch>(async (input) => (answers.get(urlText(input)) ?? (() => json(page)))());
   const queryClient = new QueryClient();
   const loader = Route.options.loader as unknown as (match: { context: unknown; params: unknown }) => Promise<{ title: string | undefined }>;
   const data = await loader({ context: { queryClient, api: createApiClient(fetch) }, params: { board: 'news', threadId: THREAD_ID } });
@@ -23,17 +29,22 @@ const load = async (share: () => Response) => {
 };
 
 describe('/$board/$threadId loader (SSR)', () => {
-  it('reads the first page from >>1 and the public link, and warms the caches the view reads', async () => {
+  it('reads the first page from >>1, the public link and the viewer, and warms the caches the view reads', async () => {
     const { data, queryClient, urls } = await load(() => json({ share: { url: 'https://share.example/s/t' } }));
 
     expect(data).toEqual({ title: thread.title });
-    expect(urls).toEqual([POSTS, SHARE]);
+    expect(urls).toEqual([POSTS, SHARE, VIEWER]);
     expect(queryClient.getQueryData(threadPostsKey(THREAD_ID))).toEqual({ pages: [page], pageParams: [{ kind: 'head' }] });
     expect(queryClient.getQueryData(['thread', THREAD_ID, 'share'])).toEqual({ url: 'https://share.example/s/t' });
+    // スレを削除 stands beside the public link's buttons: drawn late, it would push them.
+    expect(queryClient.getQueryData(['viewer'])).toEqual({ admin: true });
   });
 
-  it('still loads the thread when the public link cannot be read', async () => {
-    const { data } = await load(() => json({ error: 'SHARE_UNAVAILABLE' }, 503));
+  it('still loads the thread when neither the public link nor the viewer can be read', async () => {
+    const { data } = await load(
+      () => json({ error: 'SHARE_UNAVAILABLE' }, 503),
+      () => json({ error: 'INTERNAL' }, 500),
+    );
 
     expect(data).toEqual({ title: thread.title });
   });

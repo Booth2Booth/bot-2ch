@@ -318,7 +318,7 @@ describe('ShareControl after the route loader read the status', () => {
   it.each([
     ['private', null, ['外部に公開']],
     ['public', { url: URL_ }, ['公開URLをコピー', '公開をやめる']],
-  ])('draws the buttons of a %s thread in the server HTML, hydrates them as they are and reads nothing again', async (_name, share, names) => {
+  ])('draws the buttons of a %s thread in the server HTML, hydrates them as they are and reads the status once more', async (_name, share, names) => {
     const fetch = fakeAPI({ get: () => json({ share }) });
     const queryClient = await loaded(fetch);
     const consoleError = vi.spyOn(console, 'error');
@@ -334,7 +334,7 @@ describe('ShareControl after the route loader read the status', () => {
 
     expect([...container.querySelectorAll('button')]).toEqual(served);
     expect(consoleError).not.toHaveBeenCalled();
-    expect(methods(fetch)).toEqual([]);
+    expect(methods(fetch)).toEqual(['GET']);
     consoleError.mockRestore();
   });
 
@@ -381,25 +381,73 @@ describe('ShareControl after the route loader read the status', () => {
     await waitFor(() => expect(statusOf(queryClient)).toBeUndefined());
   });
 
-  it('drops a status read that was still out when the publish answered: its answer is older', async () => {
+  /** A GET that answers when the test says so. */
+  const heldAPI = () => {
+    let answerNow: (response: Response) => void = () => undefined;
+    const held = new Promise<Response>((resolve) => {
+      answerNow = resolve;
+    });
+    const fetch = vi.fn<ApiFetch>(async (_input, init) => (init?.method === 'POST' ? json({ share: { url: URL_ } }) : held));
+    return { fetch, answer: async (response: Response) => act(async () => answerNow(response)) };
+  };
+
+  it.each([
+    ['published', null, { url: URL_ }, ['公開URLをコピー', '公開をやめる']],
+    ['revoked', { url: URL_ }, null, ['外部に公開']],
+  ])('corrects a cached status when the thread was %s elsewhere since, without taking the focus', async (_name, before, now, names) => {
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: before }) }));
+    setup(fakeAPI({ get: () => json({ share: now }) }), { queryClient });
+
+    await waitFor(() => expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(names));
+
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('shows the cached status as it is, ready to press, while it is read again', async () => {
     const queryClient = await loaded(fakeAPI({ get: () => json({ share: null }) }));
-    let answerLate: (response: Response) => void = () => undefined;
-    const late = vi.fn<ApiFetch>(
-      async () =>
-        new Promise<Response>((resolve) => {
-          answerLate = resolve;
-        }),
-    );
-    setup(fakeAPI({ get: () => json({ share: null }) }), { queryClient });
-    const reading = queryClient.prefetchQuery(threadShareQueryOptions(createApiClient(late), THREAD_ID));
-    await waitFor(() => expect(late).toHaveBeenCalledOnce());
+    const { fetch, answer } = heldAPI();
+    setup(fetch, { queryClient });
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+
+    const button = screen.getByRole('button', { name: '外部に公開' });
+    expect(button.getAttribute('data-pending')).toBeNull();
+    expect(button.getAttribute('aria-disabled')).toBeNull();
+    await answer(json({ share: null }));
+
+    expect(screen.getByRole('button', { name: '外部に公開' })).toBe(button);
+  });
+
+  it('keeps the cached status when reading it again fails, and tries once more on focus', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
+    let fail = true;
+    const fetch = fakeAPI({ get: () => (fail ? json({ error: 'INTERNAL' }, 500) : json({ share: null })) });
+    setup(fetch, { queryClient });
+    await waitFor(() => expect(warn).toHaveBeenCalledOnce());
+    expect(screen.getByText('公開中')).toBeTruthy();
+
+    fail = false;
+    fireEvent.focus(window);
+
+    expect(await screen.findByRole('button', { name: '外部に公開' })).toBeTruthy();
+    expect(methods(fetch)).toEqual(['GET', 'GET']);
+    warn.mockRestore();
+  });
+
+  it('drops its own read of the status that was still out when the publish answered: that answer is older', async () => {
+    const warn = vi.spyOn(console, 'warn');
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: null }) }));
+    const { fetch, answer } = heldAPI();
+    setup(fetch, { queryClient });
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
 
     fireEvent.click(screen.getByRole('button', { name: '外部に公開' }));
     await screen.findByText('公開中');
-    answerLate(json({ share: null }));
-    await reading;
-    await act(async () => Promise.resolve());
+    await answer(json({ share: null }));
 
+    expect(screen.getByText('公開中')).toBeTruthy();
     expect(statusOf(queryClient)).toEqual({ url: URL_ });
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

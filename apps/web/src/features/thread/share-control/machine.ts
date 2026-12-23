@@ -6,8 +6,13 @@ import type { LinkOutcome } from '../share';
 // hides it too, until the window regains focus and the status is read again. The publish press also copies the URL:
 // `copy` is that write's outcome, told once and only while the page shows that URL. After a revoke the status is read
 // again (`refreshing`): another reader may have published the thread since.
+// `checking` shows a status found in the cache, which may be old, and reads it once more. Its buttons work meanwhile; a
+// press leaves that read behind, so its answer has a kind of its own that no other state takes.
 
 type Request = 'requested' | 'sent';
+
+/** `lost`: the read failed on the way, and is sent again when the window regains focus. */
+type CheckRequest = Request | 'lost';
 
 /** The publish press's clipboard write: none to tell, not over yet, or its outcome (told once, then settled). */
 export type ShareCopy = 'settled' | 'waiting' | LinkOutcome;
@@ -28,6 +33,7 @@ export type ShareControlState =
   | { readonly kind: 'confirming'; readonly url: string }
   | { readonly kind: 'revoking'; readonly url: string; readonly request: Request }
   | { readonly kind: 'refreshing'; readonly request: Request }
+  | { readonly kind: 'checking'; readonly url: string | null; readonly request: CheckRequest }
   | { readonly kind: 'failed'; readonly retry: ShareRetry }
   | { readonly kind: 'unknown' };
 
@@ -38,6 +44,8 @@ export type SharePress = 'publish' | 'revoke' | 'confirm' | 'cancel';
 export type ShareAnswer =
   | { readonly kind: 'loaded'; readonly url: string | null }
   | { readonly kind: 'loadFailed'; readonly failure: ShareFailure }
+  | { readonly kind: 'checked'; readonly url: string | null }
+  | { readonly kind: 'checkFailed'; readonly failure: ShareFailure }
   | { readonly kind: 'published'; readonly url: string }
   | { readonly kind: 'revoked' }
   | { readonly kind: 'rejected'; readonly failure: ShareFailure };
@@ -53,6 +61,8 @@ export type ShareControlEvent =
 
 export type ShareControlEffect =
   | { readonly kind: 'load' }
+  /** Reads a cached status again. */
+  | { readonly kind: 'check' }
   /** Sends the publish and starts copying the URL it will answer. */
   | { readonly kind: 'publish' }
   | { readonly kind: 'revoke'; readonly url: string }
@@ -62,6 +72,8 @@ export const initialShareControl: ShareControlState = { kind: 'idle' };
 
 /** Public with no copy to tell. */
 const shown = (url: string): ShareControlState => ({ kind: 'public', url, copy: 'settled' });
+
+const statusAs = (url: string | null): ShareControlState => (url === null ? { kind: 'private' } : shown(url));
 
 type Requesting = Extract<ShareControlState, { kind: 'loading' | 'publishing' | 'revoking' | 'refreshing' }>;
 
@@ -122,9 +134,11 @@ const onIdle = (state: ShareControlState, event: ShareControlEvent): ShareContro
 const loadAnswer = (state: ShareControlState, answer: ShareAnswer): ShareControlState => {
   switch (answer.kind) {
     case 'loaded':
-      return answer.url === null ? { kind: 'private' } : shown(answer.url);
+      return statusAs(answer.url);
     case 'loadFailed':
       return answer.failure === 'unavailable' ? { kind: 'unavailable' } : { kind: 'unknown' };
+    case 'checked':
+    case 'checkFailed':
     case 'published':
     case 'revoked':
     case 'rejected':
@@ -136,8 +150,8 @@ const loadAnswer = (state: ShareControlState, answer: ShareAnswer): ShareControl
   }
 };
 
-/** Where the control starts when the status is already read (the route loader): as after its own read. */
-export const shareControlFrom = (url: string | null): ShareControlState => loadAnswer(initialShareControl, { kind: 'loaded', url });
+/** Where the control starts from a cached status (the route loader's read). */
+export const shareControlFrom = (url: string | null): ShareControlState => ({ kind: 'checking', url, request: 'requested' });
 
 /** The status read failed on the way: read it again when the window regains focus. */
 const onUnknown = (state: ShareControlState, event: ShareControlEvent): ShareControlState => {
@@ -167,6 +181,8 @@ const publishAnswer = (state: ShareControlState, answer: ShareAnswer): ShareCont
       return rejectedTo(answer.failure, { kind: 'publish' });
     case 'loaded':
     case 'loadFailed':
+    case 'checked':
+    case 'checkFailed':
     case 'revoked':
       return state;
     default: {
@@ -184,6 +200,8 @@ const revokeAnswer = (state: Extract<ShareControlState, { kind: 'revoking' }>, a
       return rejectedTo(answer.failure, { kind: 'revoke', url: state.url });
     case 'loaded':
     case 'loadFailed':
+    case 'checked':
+    case 'checkFailed':
     case 'published':
       return state;
     default: {
@@ -209,10 +227,10 @@ const privatePress = (state: ShareControlState, button: SharePress): ShareContro
   }
 };
 
-const publicPress = (state: Extract<ShareControlState, { kind: 'public' }>, button: SharePress): ShareControlState => {
+const publicPress = (state: ShareControlState, url: string, button: SharePress): ShareControlState => {
   switch (button) {
     case 'revoke':
-      return { kind: 'confirming', url: state.url };
+      return { kind: 'confirming', url };
     case 'publish':
     case 'confirm':
     case 'cancel':
@@ -237,7 +255,7 @@ const onPublic = (state: Public, event: ShareControlEvent): ShareControlState =>
     case 'issued':
       return state.copy === 'copied' || state.copy === 'failed' ? shown(state.url) : state;
     case 'pressed':
-      return publicPress(state, event.button);
+      return publicPress(state, state.url, event.button);
     case 'mounted':
     case 'focused':
     case 'answered':
@@ -280,6 +298,47 @@ const onFailed = (state: Extract<ShareControlState, { kind: 'failed' }>, event: 
   }
 };
 
+type Checking = Extract<ShareControlState, { kind: 'checking' }>;
+
+const checkAnswer = (state: Checking, answer: ShareAnswer): ShareControlState => {
+  switch (answer.kind) {
+    case 'checked':
+      return statusAs(answer.url);
+    case 'checkFailed':
+      return answer.failure === 'unavailable' ? { kind: 'unavailable' } : { ...state, request: 'lost' };
+    case 'loaded':
+    case 'loadFailed':
+    case 'published':
+    case 'revoked':
+    case 'rejected':
+      return state;
+    default: {
+      const _exhaustive: never = answer;
+      return _exhaustive;
+    }
+  }
+};
+
+const onChecking = (state: Checking, event: ShareControlEvent): ShareControlState => {
+  switch (event.kind) {
+    case 'issued':
+      return state.request === 'requested' ? { ...state, request: 'sent' } : state;
+    case 'focused':
+      return state.request === 'lost' ? { ...state, request: 'requested' } : state;
+    case 'pressed':
+      return state.url === null ? privatePress(state, event.button) : publicPress(state, state.url, event.button);
+    case 'answered':
+      return checkAnswer(state, event.answer);
+    case 'mounted':
+    case 'copied':
+      return state;
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
+  }
+};
+
 // oxlint-disable-next-line complexity -- one case label per state kind, routed to per-state handlers
 export const transition = (state: ShareControlState, event: ShareControlEvent): ShareControlState => {
   switch (state.kind) {
@@ -301,6 +360,8 @@ export const transition = (state: ShareControlState, event: ShareControlEvent): 
       return onRequest(state, event, (answer) => revokeAnswer(state, answer));
     case 'refreshing':
       return onRequest(state, event, (answer) => loadAnswer(state, answer));
+    case 'checking':
+      return onChecking(state, event);
     case 'failed':
       return onFailed(state, event);
     case 'unknown':
@@ -312,7 +373,7 @@ export const transition = (state: ShareControlState, event: ShareControlEvent): 
   }
 };
 
-const once = (request: Request, effect: ShareControlEffect): readonly ShareControlEffect[] => (request === 'requested' ? [effect] : []);
+const once = (request: CheckRequest, effect: ShareControlEffect): readonly ShareControlEffect[] => (request === 'requested' ? [effect] : []);
 
 const reportOf = (copy: ShareCopy): readonly ShareControlEffect[] => {
   switch (copy) {
@@ -335,6 +396,8 @@ export const fx = (state: ShareControlState): readonly ShareControlEffect[] => {
     case 'loading':
     case 'refreshing':
       return once(state.request, { kind: 'load' });
+    case 'checking':
+      return once(state.request, { kind: 'check' });
     case 'publishing':
       return once(state.request, { kind: 'publish' });
     case 'revoking':
