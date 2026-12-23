@@ -37,12 +37,12 @@ export const HotSortSwitch = ({ sort, onSort, edge = 'start' }: Props) => {
     >
       <Tooltip content="Hot">
         <ToggleButton className={option} id="momentum" aria-label="Hot">
-          <HotIcon size={14} />
+          <HotIcon />
         </ToggleButton>
       </Tooltip>
       <Tooltip content="Latest">
         <ToggleButton className={option} id="latest" aria-label="Latest">
-          <HistoryIcon size={14} />
+          <HistoryIcon />
         </ToggleButton>
       </Tooltip>
     </ToggleButtonGroup>

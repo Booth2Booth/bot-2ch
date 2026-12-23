@@ -13,7 +13,7 @@ export const ShareButton = () => {
   }, [report]);
   return (
     <IconButton size="lg" aria-label="共有" tooltip="共有" onPress={handlePress}>
-      <ShareIcon size={14} />
+      <ShareIcon />
     </IconButton>
   );
 };

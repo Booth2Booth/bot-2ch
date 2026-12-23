@@ -37,7 +37,7 @@ const renderOne = (props: Partial<Parameters<typeof IconButton>[0]> = {}) =>
     <>
       <button type="button">前</button>
       <IconButton aria-label="共有" {...props}>
-        <ShareIcon />
+        {props.children ?? <ShareIcon />}
       </IconButton>
     </>,
   );
@@ -58,6 +58,31 @@ describe('IconButton', () => {
     await touch(true);
 
     expect([sideOf(element), paintedSide(element)]).toEqual([[target, target], box]);
+  });
+
+  it.each([
+    [undefined, 14, 16],
+    ['sm', 14, 16],
+    ['md', 14, 16],
+    ['lg', 16, 18],
+  ] as const)('%s draws its icon %i px wide under a mouse and %i px under a finger, in the middle of the box', async (size, mouse, finger) => {
+    await renderOne({ size });
+    const icon = button().element().querySelector('svg');
+    if (icon === null) throw new Error('no icon');
+    const middles = () => [button().element(), icon].map((one) => one.getBoundingClientRect()).map(({ x, y, width, height }) => [x + width / 2, y + height / 2]);
+    expect(sideOf(icon)).toEqual([mouse, mouse]);
+    expect(middles()[0]).toEqual(middles()[1]);
+
+    await touch(true);
+
+    expect(sideOf(icon)).toEqual([finger, finger]);
+    expect(middles()[0]).toEqual(middles()[1]);
+  });
+
+  it('leaves the size of an icon that asks for one', async () => {
+    await renderOne({ size: 'lg', children: <ShareIcon size={16} /> });
+    await touch(true);
+    expect(button().element().querySelector('svg')?.getBoundingClientRect().width).toBe(16);
   });
 
   it('has no border and no fill at rest, and draws its icon in text.secondary', async () => {
@@ -201,7 +226,7 @@ describe('iconButtonRow', () => {
       <div data-testid="row" className={iconButtonRow({ size: 'lg', edge: 'end' })}>
         {NAMES.map((name) => (
           <IconButton key={name} size="lg" aria-label={name} onPress={() => onPress?.(name)}>
-            <ShareIcon size={14} />
+            <ShareIcon />
           </IconButton>
         ))}
       </div>,

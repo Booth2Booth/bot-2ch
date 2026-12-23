@@ -201,6 +201,8 @@ export const botUiPreset: Preset = definePreset({
         control: { value: { base: '{sizes.tap}', _finePointer: '2rem' } },
         // The same for a one-line summary inside a post.
         summary: { value: { base: '{sizes.tap}', _finePointer: '{sizes.targetMin}' } },
+        // Frame of a button that floats over the page; what else floats beside it measures from this.
+        floatingButton: { value: { base: '2.25rem', _finePointer: '{sizes.gridButton}' } },
       },
       colors: {
         bg: {
