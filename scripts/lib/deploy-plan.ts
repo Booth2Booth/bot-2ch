@@ -7,18 +7,13 @@ const isFields = (value: unknown): value is Fields => typeof value === 'object' 
 
 const at = (value: unknown, key: string): unknown => (isFields(value) ? value[key] : undefined);
 
-const listAt = (value: unknown, key: string): readonly unknown[] => {
-  const list = at(value, key);
-  return Array.isArray(list) ? list : [];
-};
-
 export type LiveVersion = { readonly kind: 'version'; readonly id: string } | { readonly kind: 'split' } | { readonly kind: 'unreadable' };
 
 /** `cf workers deployments list`: the first deployment is the one serving traffic. */
 export const liveVersionOf = (response: unknown): LiveVersion => {
-  const versions = listAt(listAt(response, 'deployments')[0], 'versions');
-  if (versions.length > 1) return { kind: 'split' };
-  const id = at(versions[0], 'version_id');
+  const versions = at(at(at(response, 'deployments'), '0'), 'versions');
+  if (at(versions, '1') !== undefined) return { kind: 'split' };
+  const id = at(at(versions, '0'), 'version_id');
   return typeof id === 'string' ? { kind: 'version', id } : { kind: 'unreadable' };
 };
 
@@ -31,8 +26,7 @@ const COMMIT_MESSAGE = /^commit:([0-9a-f]{40})$/;
 
 /** `cf workers versions get`: the commit the version was built from, when its deploy recorded one. */
 export const baselineOf = (version: unknown): Baseline => {
-  const message = at(at(version, 'annotations'), 'workers/message');
-  const sha = typeof message === 'string' ? COMMIT_MESSAGE.exec(message)?.[1] : undefined;
+  const sha = COMMIT_MESSAGE.exec(String(at(at(version, 'annotations'), 'workers/message')))?.[1];
   return sha === undefined ? { kind: 'unrecorded' } : { kind: 'commit', sha };
 };
 

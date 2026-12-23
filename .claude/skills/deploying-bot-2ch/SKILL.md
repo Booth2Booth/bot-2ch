@@ -25,7 +25,7 @@ The user's request to deploy is the confirmation CLAUDE.md asks for. Deploying a
    cd .worktrees/deploy && mise trust && pnpm install --frozen-lockfile --prefer-offline
    ```
 
-   If `.worktrees/deploy` already exists, another deploy may be using it: ask, or use another name. Remove the worktree when the deploy is verified or turned out not to be needed (`git worktree remove .worktrees/deploy`).
+   If `.worktrees/deploy` already exists, another deploy may be using it: ask, or use another name. Remove the worktree when the deploy is verified or turned out not to be needed: `cd` to the main checkout (the first line above), then `git worktree remove .worktrees/deploy`.
 
 ## 2. Load the deployment values
 
@@ -52,7 +52,7 @@ pnpm -s deploy:plan    # read-only; from anywhere in the deploy worktree
 | `plan: deploy (N changed file(s) since <sha>)` | Tell the user which commits go out (`git log --oneline <sha>..HEAD`), then continue |
 | `plan: deploy (the live version records no commit)` | Continue. The live version came from a deploy without `--message`, or from a secret update; the diff is unknown, so everything ships |
 | `plan: deploy (the live commit is not in origin/main)` | Tell the user that the live version was built from a commit outside `main` and that this deploy replaces it, then continue |
-| `plan: skip (…)` | Do step 4, then stop without deploying and report that production is current. Deploy only if a value in the env file changed since the last deploy (git cannot see that) or the user asks to deploy anyway |
+| `plan: skip (…)` | Do step 4, then stop without deploying, even though the user said 「デプロイして」, and report that production is current. Add that a changed env value or a forced redeploy is not detected, and deploy if the user answers that they want one |
 | `plan: hold (…)` | Don't deploy. Uncommitted changes or HEAD not at `origin/main`: fix the checkout (step 1) and plan again. Split traffic: ask the user which version should win |
 
 An error with no `plan:` line is not a plan: fix its cause and run it again. The `migration:` and `portal:` lines are used in steps 4 and 6.
@@ -65,7 +65,7 @@ Run this whatever the plan says, even when it lists no `migration:` line: the pl
 pnpm exec cf d1 migrations list "$BOT2CH_D1_ID" --dir src/db/migrations --profile "${BOT2CH_CF_PROFILE:?}"
 ```
 
-`[]` means nothing is pending. Otherwise, once the user agrees, take a Time Travel bookmark and apply them, and only then deploy:
+`[]` means nothing is pending. Otherwise ask the user, also when the plan was `skip` (the live code may already be waiting for the migration). When they agree, take a Time Travel bookmark and apply them, and only then deploy. When they decline, don't deploy:
 
 ```sh
 pnpm exec cf d1 time-travel get-bookmark "$BOT2CH_D1_ID" --profile "${BOT2CH_CF_PROFILE:?}"
@@ -74,7 +74,7 @@ pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profi
 
 ## 5. Build and deploy
 
-`pnpm lint && pnpm typecheck && pnpm test` must pass at this commit; the pre-push hook already ran them for a commit pushed through it. Then, from `apps/web` in the deploy worktree (`cf` is not installed at the repository root):
+`pnpm lint && pnpm typecheck && pnpm test` must pass at this commit: run it at the root of the deploy worktree unless this session already did for the same commit. Then, from `apps/web` in the deploy worktree (`cf` is not installed at the repository root):
 
 ```sh
 pnpm -F @bot-2ch/ui build && pnpm panda:codegen   # cf deploy runs vite build, but not these
@@ -113,6 +113,7 @@ pnpm exec cf deploy --profile "${BOT2CH_CF_PROFILE:?}" --message "commit:$(git r
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `deploy plan: BOT2CH_CF_PROFILE is not set` | The env file was not loaded in this shell | Load it (step 2) in the same command |
+| `deploy plan: cf workers … failed` | The reason is cf's own message printed below it: a wrong account or profile, an expired login, or the network | Fix that and plan again. Don't deploy without a plan |
 | `This Worker does not exist yet` / `required secrets have not been set` | Deploying to the wrong account (the `default` profile may belong to another account), or the env file was not loaded | Load the env file and pass `--profile "${BOT2CH_CF_PROFILE:?}"`. Do **not** pass `--secrets-file`: the Worker exists, and a new `TRIP_PEPPER` would change every trip |
 | `More than one account available` | `CLOUDFLARE_ACCOUNT_ID` is not set | Load the env file |
 | `bot-2ch` missing from `cf workers scripts search` | Wrong account, or the result is paged | Load the env file (it sets the account), then search again. Don't conclude "not deployed" from one page |

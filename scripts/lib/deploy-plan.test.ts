@@ -73,6 +73,8 @@ describe('changesWorker', () => {
     'package.json',
     'something-new/file.ts',
     'nested/docs/file.ts',
+    'page.mdx',
+    'apps/web/src/app.test.tsx.html',
   ])('counts %s', (path) => {
     expect(changesWorker(path)).toBe(true);
   });
@@ -141,7 +143,7 @@ describe('planDeploy', () => {
 
   it('names the migrations and asks for a portal resync', () => {
     const migration = 'apps/web/src/db/migrations/0017_x.sql';
-    const paths = [migration, 'apps/web/src/db/migrations/meta/_journal.json', 'apps/web/src/server/mcp/tools.ts'];
+    const paths = [migration, 'apps/web/src/db/seed.sql', 'apps/web/src/db/migrations/meta/_journal.json', 'apps/web/src/server/mcp/tools.ts'];
     expect(planDeploy(facts({ changed: paths }))).toEqual({ kind: 'deploy', live: LIVE, paths, migrations: [migration], resyncPortal: true });
   });
 
