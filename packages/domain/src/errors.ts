@@ -118,6 +118,31 @@ export class ThreadArchivedError extends Error {
   }
 }
 
+/** move_thread to the board the thread is already on; a resend of a move whose answer was lost ends here. */
+export class ThreadAlreadyOnBoardError extends Error {
+  override readonly name = 'ThreadAlreadyOnBoardError';
+  readonly code = 'ALREADY_ON_BOARD';
+  readonly statusCode = 409;
+  readonly retryable = false;
+  constructor(
+    readonly threadID: ThreadID,
+    readonly board: BoardSlug,
+  ) {
+    super(`thread ${threadID} is already on board ${board}`);
+  }
+}
+
+/** move_thread that lost a race with another move. */
+export class ThreadMovedError extends Error {
+  override readonly name = 'ThreadMovedError';
+  readonly code = 'THREAD_MOVED';
+  readonly statusCode = 409;
+  readonly retryable = true;
+  constructor(readonly threadID: ThreadID) {
+    super(`thread ${threadID} was moved at the same time`);
+  }
+}
+
 export class PostNotFoundError extends Error {
   override readonly name = 'PostNotFoundError';
   readonly code = 'POST_NOT_FOUND';
@@ -386,6 +411,8 @@ export type DomainError =
   | ThreadNotFoundError
   | ThreadFullError
   | ThreadArchivedError
+  | ThreadAlreadyOnBoardError
+  | ThreadMovedError
   | PostNotFoundError
   | BodyTooLargeError
   | AttachmentNotFoundError

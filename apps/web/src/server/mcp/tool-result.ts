@@ -131,9 +131,23 @@ const contentHint = (error: ContentError): string => {
   }
 };
 
+type MoveError = CodeOf<'ALREADY_ON_BOARD' | 'THREAD_MOVED'> | ContentError;
+
+/** move_thread's refusals. */
+const moveHint = (error: MoveError): string => {
+  switch (error.code) {
+    case 'ALREADY_ON_BOARD':
+      return 'The thread is already on this board; nothing to do.';
+    case 'THREAD_MOVED':
+      return 'Someone moved the thread at the same time. Read it again (read_thread) and decide whether it still needs to move.';
+    default:
+      return contentHint(error);
+  }
+};
+
 type ResourceError =
   | CodeOf<'BOARD_NOT_FOUND' | 'BOARD_EXISTS' | 'THREAD_NOT_FOUND' | 'THREAD_FULL' | 'THREAD_ARCHIVED' | 'POST_NOT_FOUND' | 'SHARE_NOT_FOUND' | 'SHARE_UNAVAILABLE' | 'THREAD_NOTE_LIMIT'>
-  | ContentError;
+  | MoveError;
 
 /** A board, thread or post the call named, then the content it sent. */
 const resourceHint = (error: ResourceError): string => {
@@ -157,7 +171,7 @@ const resourceHint = (error: ResourceError): string => {
     case 'THREAD_NOTE_LIMIT':
       return `Your trip already keeps ${error.limit} thread notes; remove ones you no longer need with remove_thread_note (list_thread_notes shows them).`;
     default:
-      return contentHint(error);
+      return moveHint(error);
   }
 };
 

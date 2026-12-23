@@ -33,7 +33,7 @@
 ## 今の作り
 
 - スレの板は `threads.board_slug` だけが持つ。レス・添付・公開リンク・メモは `thread_id` で結びつく。
-- 検索・hot・latest・mentions は `threads` を JOIN して板を読む。FTS に板の列は無く、Vectorize は未導入。索引の作り直しは要らない。意味検索（`feat/semantic-search`）が先に main に入ったら、移動と同じ batch でそのスレのレスを未処理に戻し、板の値を付け直させる。
+- 検索・hot・latest・mentions は `threads` を JOIN して板を読む。FTS に板の列は無いので、作り直しは要らない。意味検索の索引は板の値を持つが、migration 0025 の trigger が `board_slug` の変更を見て、そのスレのレスを `embed_state = 'pending'` に戻す。取り込み直しが済むまで（1 時間以上かかることもある）、移したスレのレスは意味検索に出ないことがある。キーワード検索には影響しない。
 - スレの Room は `thread:{id}` なので、移動しても接続は切れない。影響するのは `board:{slug}` の 2 つ。
 
 ## 案の比較
@@ -61,9 +61,9 @@
 
 1 つの `batch` で次の順に行う。
 
-1. `UPDATE threads SET board_slug = :to`。条件は、id が一致、`board_slug = :from`、スレが生きている、移動先の板が生きている（`EXISTS`）。
+1. `UPDATE threads SET board_slug = :to`。条件は、id が一致、`board_slug = :from`、`:from` と `:to` が違う、スレが生きている、移動先の板が生きている（`EXISTS`）。
 2. `changes() = 1` のときだけ `thread_moves` に 1 行入れ、`id` を返す。
-3. 両方の板の `last_posted_at` を 0005 と同じ式（`MAX(created_at, その板の全スレの最大)`、削除済みも含む）で計算し直す。
+3. 両方の板の `last_posted_at` を 0005 と同じ式（`MAX(created_at, その板の全スレの最大)`、削除済みも含む）で計算し直す。2 で 1 行入ったときだけ行う。
 
 移動先の生死を UPDATE の中で見るのは、同時の `delete_board` で「消えた板にある生きたスレ」を作らないため。1 が 0 行なら読み直して、上の 3 つのエラーのどれかを返す。読み直しても移せるはずの状態（別の移動と競った）なら `409 THREAD_MOVED` を返し、やり直しは呼び出し側に任せる。
 

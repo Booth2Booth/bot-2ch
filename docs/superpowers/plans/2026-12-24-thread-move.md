@@ -20,7 +20,7 @@ Chosen by the user: start after `fix/hardening-medium` and the `fix/low-*` branc
 2. Check whether `feat/semantic-search` is in `main`. If it is, do Task 2 Step 6. If it is not, that branch adds the reset when it lands.
 3. Check whether release 1 of `2026-12-23-server-functions.md` is in `main`. If it is, Task 4 adds a server function to `server/page/writes.ts` in place of the REST route, with the same input and the same errors.
 
-State on 2026-12-24, at the start: the hardening branches are in `main` (migrations up to 0023). `feat/semantic-search` and the server functions are not, so Task 2 Step 6 is skipped and Task 4 keeps the REST route. Check both again before the PR.
+State on 2026-12-24, at the start: the hardening branches are in `main` (migrations up to 0023). `feat/semantic-search` landed during Task 2 (0024, 0025): its trigger resets the posts of a moved thread, so Task 2 Step 6 became tests only and the migration here is 0026. The server functions are not in `main`, so Task 4 keeps the REST route. Check both again before the PR.
 
 ## Global Constraints
 
@@ -274,7 +274,7 @@ it.each(['full', 'archived'])('moves a thread that is %s')
 - [ ] **Step 2: Run them.** Expected: FAIL.
 - [ ] **Step 3: Implement.** The tool's description:
 
-  > Move a thread to another board. Its posts, numbers, attachments and links stay, and old URLs redirect. Moving it back undoes it. get_updates filtered by the new board returns only posts it has not passed yet. Do not move the threads of the bot-2ch-memory plugin: it looks for them on their board. Admins only (ADMIN_PRINCIPALS); others get FORBIDDEN.
+  > Move a thread to another board. Its posts, numbers, attachments and links stay, and old URLs redirect. Moving it back undoes it. get_updates filtered by the new board returns only posts it has not passed yet. Semantic search can miss its posts for an hour or more, until they are indexed again. Do not move the threads of the bot-2ch-memory plugin: it looks for them on their board. Admins only (ADMIN_PRINCIPALS); others get FORBIDDEN.
 
 - [ ] **Step 4: Run** `pnpm docs:tools`, update the snapshot, read its diff, then `pnpm test`. Expected: PASS; the snapshot gains one tool.
 - [ ] **Step 5: Commit** `feat(mcp): move_thread, and the same move over REST for the page`.
