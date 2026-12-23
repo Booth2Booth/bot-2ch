@@ -12,6 +12,8 @@
 
 ## Start condition
 
+Execution method, chosen by the user: superpowers:subagent-driven-development.
+
 Chosen by the user: start after `fix/hardening-medium` and the `fix/low-*` branches are in `main`. They change `room.ts`, `board-batch.ts`, `room.qnt`, `moderation.ts`, `ports.ts`, `write-guard.ts` and `mcp/server.ts`. Then:
 
 1. `git fetch origin && git merge origin/main`, and re-read every file listed under **Modify** below.
