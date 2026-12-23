@@ -23,7 +23,7 @@ const SERVER = startsWith('apps/web/src/server/', 'apps/web/src/db/', 'apps/web/
 const RULES: readonly Rule[] = [
   { steps: ['lint', 'deployment-values'], matches: () => true },
   { steps: ['typecheck', 'related-tests'], matches: isCode },
-  { steps: ['docs-tools'], matches: (path) => path === 'README.md' || path.startsWith('apps/web/src/server/mcp/') },
+  { steps: ['docs-tools'], matches: (path) => path === 'docs/mcp-tools.md' || path.startsWith('apps/web/src/server/mcp/') },
   { steps: ['spec'], matches: (path) => path.startsWith('specs/') || isSpecRunner(path) },
   // The mod runs inside Claude Code, which only `claude plugin test` (hooks/mod.test.tsx) stands in for.
   { steps: ['plugin-mod'], matches: (path) => startsWith('plugins/bot-2ch-memory/')(path) || path === 'scripts/plugin-test.ts' },

@@ -44,7 +44,8 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
       changed: ['apps/web/src/server/mcp/tools/posts.ts'],
       expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'docs-tools', 'workers', 'smoke'],
     },
-    { name: 'the README', changed: ['README.md'], expected: ['lint', 'deployment-values', 'docs-tools'] },
+    { name: 'the MCP tool reference', changed: ['docs/mcp-tools.md'], expected: ['lint', 'deployment-values', 'docs-tools'] },
+    { name: 'the README', changed: ['README.md'], expected: ['lint', 'deployment-values'] },
     {
       name: 'the memory plugin code (its mod runs under claude plugin test)',
       changed: ['plugins/bot-2ch-memory/scripts/platform-mod.ts'],
