@@ -18,7 +18,7 @@ export type IconMenuProps = Pick<IconButtonProps, 'aria-label' | 'aria-described
 export const IconMenu = ({ icon, buttonRef, size, onOpenChange, children, ...button }: IconMenuProps): React.JSX.Element => (
   <MenuTrigger onOpenChange={onOpenChange}>
     <IconButton {...button} ref={buttonRef} size={size}>
-      {icon ?? <MoreIcon size={size === 'lg' ? 14 : 12} />}
+      {icon ?? <MoreIcon />}
     </IconButton>
     <Popover className={styles.popover} placement="bottom end" offset={4}>
       <Menu className={styles.menu}>{children}</Menu>

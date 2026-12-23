@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { cleanup, render } from 'vitest-browser-react';
 import '../../styles.css';
-import { installedPhone, leavePhone, setupThreadPage } from '../../features/thread/thread-view/controls.fixture';
-import { geometryOf, iconControls, overlapping, pastTheEdge } from './controls.fixture';
+import { LAST, installedPhone, leavePhone, setupThreadPage } from '../../features/thread/thread-view/controls.fixture';
+import { centresOf, geometryOf, iconControls, overlapping, pastTheEdge } from './controls.fixture';
 import { SCREEN_NAMES, Screen, type ScreenName } from './screens.fixture';
 
 vi.mock('../../features/realtime-port', async (original) => ({ ...(await original<object>()), useBoardStream: () => undefined }));
@@ -32,27 +32,37 @@ afterEach(leavePhone);
 const CASES = SCREEN_NAMES.flatMap((name) => [320, 375, 1280].map((width) => [name, width] as const));
 
 describe('icon buttons under a mouse', () => {
-  it.each(CASES)('on %s at %i px are a 14 px icon in a 28 px box, or 12 px in 24 px', async (name, width) => {
+  it.each(CASES)('on %s at %i px are a 16 px icon in a 28 px box, or 14 px in 24 px', async (name, width) => {
     const root = await show(name, width);
     const icons = iconControls(root).map(geometryOf);
 
     expect(icons.length).toBeGreaterThanOrEqual(1);
-    expect(icons.filter(({ target, box, icon, offCentre }) => offCentre > 0.5 || !['28,28/28/14', '24,24/24/12'].includes(`${target.join(',')}/${box}/${icon}`))).toEqual([]);
+    expect(icons.filter(({ target, box, icon, offCentre }) => offCentre > 0.5 || !['28,28/28/16', '24,24/24/14'].includes(`${target.join(',')}/${box}/${icon}`))).toEqual([]);
     expect(overlapping(root)).toEqual([]);
     expect(pastTheEdge(root)).toEqual([]);
     expect(sideways()).toBe(0);
   });
 
-  it('are 28 px in the thread header and 24 px in a post, while the floating ones keep their 44 px frame around a 16 px icon', async () => {
+  it('are 28 px in the thread header and 24 px in a post, and 28 px where they float, with the icon of the header', async () => {
     await installedPhone();
     await setupThreadPage();
     const icons = iconControls(document).map(geometryOf);
     const sizes = (wanted: (name: string) => boolean) => new Set(icons.filter(({ name }) => wanted(name)).map(({ target, box, icon }) => `${target.join('x')} ${box} ${icon}`));
 
-    expect(sizes((name) => FLOATING.includes(name))).toEqual(new Set(['44x44 44 16']));
-    expect(sizes((name) => name.startsWith('レス'))).toEqual(new Set(['24x24 24 12']));
-    expect(sizes((name) => !name.startsWith('レス') && !FLOATING.includes(name))).toEqual(new Set(['28x28 28 14']));
+    expect(sizes((name) => FLOATING.includes(name))).toEqual(new Set(['28x28 28 16']));
+    expect(sizes((name) => name.startsWith('レス'))).toEqual(new Set(['24x24 24 14']));
+    expect(sizes((name) => !name.startsWith('レス') && !FLOATING.includes(name))).toEqual(new Set(['28x28 28 16']));
     expect(overlapping(document)).toEqual([]);
+    expect(sideways()).toBe(0);
+  });
+
+  it.each([320, 375, 1280])('have one centre line in a thread at %i px: the ⋯ of the heading and of every post', async (width) => {
+    await installedPhone(width);
+    await setupThreadPage();
+    const { heading, posts } = centresOf(document);
+    expect(posts).toHaveLength(LAST);
+    expect(posts.filter((x) => Math.abs(x - heading) > 0.5)).toEqual([]);
+    expect(pastTheEdge(document)).toEqual([]);
     expect(sideways()).toBe(0);
   });
 

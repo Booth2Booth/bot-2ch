@@ -37,7 +37,7 @@ export const SearchForm = ({ query, onSearch }: SearchFormProps) => {
         </SearchField>
         <div className={styles.submitRoot}>
           <IconButton size="lg" aria-label="Search" tooltip="Search" type="submit" lang="en">
-            <SearchIcon size={14} />
+            <SearchIcon />
           </IconButton>
         </div>
       </Form>

@@ -138,7 +138,7 @@ export const gapStatus = css({
 /** Zero-height and sticky at the bottom, level with 先頭へ: the row under it holds the count, too wide to share on a phone. */
 export const badgeRoot = css({
   position: 'sticky',
-  insetBlockEnd: '[calc(token(spacing.3) + token(sizes.tap) + token(spacing.2) + env(safe-area-inset-bottom))]',
+  insetBlockEnd: '[calc(token(spacing.3) * 2 + token(sizes.floatingButton) + env(safe-area-inset-bottom))]',
   zIndex: 'sticky',
   height: '[0]',
   display: 'flex',

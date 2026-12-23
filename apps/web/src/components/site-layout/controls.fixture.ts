@@ -99,3 +99,14 @@ export const pastTheEdge = (root: Document | Element): readonly string[] =>
       return left < 0 || right > document.documentElement.clientWidth;
     })
     .map(nameOf);
+
+const centreOf = (element: Element | null): number => {
+  const { left, right } = element?.getBoundingClientRect() ?? new DOMRect(Number.NaN);
+  return (left + right) / 2;
+};
+
+/** Where the ⋯ of the thread's heading and those of its posts are, across the page. */
+export const centresOf = (root: Document | Element) => ({
+  heading: centreOf(root.querySelector('button[aria-label="スレの操作"]')),
+  posts: [...root.querySelectorAll('button[aria-label^="レス "]')].map(centreOf),
+});
