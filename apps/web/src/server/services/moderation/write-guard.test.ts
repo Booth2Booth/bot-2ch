@@ -2,7 +2,7 @@ import { ForbiddenError, PrincipalBannedError, RateLimitedError, StorageUnavaila
 import type { Principal } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
-import { createAdminGuard, createWriteGuard, parseAdminPrincipals, RATE_LIMIT_RETRY_AFTER_MS, type WriteGuardDeps } from './write-guard';
+import { createAdminGuard, createBanGuard, createRateGuard, createWriteGuard, parseAdminPrincipals, RATE_LIMIT_RETRY_AFTER_MS, type WriteGuardDeps } from './write-guard';
 
 const p = (value: string) => value as Principal;
 const outage = new StorageUnavailableError();
@@ -42,6 +42,34 @@ describe('createWriteGuard', () => {
   it('passes storage failures through', async () => {
     expect(await createWriteGuard({ environment: 'production', isBanned: () => errAsync(outage), limit: () => okAsync(true) })(p('a'))).toEqual(err(outage));
     expect(await createWriteGuard({ environment: 'production', isBanned: () => okAsync(false), limit: () => errAsync(outage) })(p('a'))).toEqual(err(outage));
+  });
+});
+
+describe('createBanGuard', () => {
+  it('refuses only a banned principal', async () => {
+    const isBanned = vi.fn<WriteGuardDeps['isBanned']>((principal) => okAsync(principal === 'mallory'));
+    const guard = createBanGuard({ isBanned });
+
+    expect(await guard(p('alice'))).toEqual(ok(undefined));
+    expect(await guard(p('mallory'))).toEqual(err(new PrincipalBannedError(p('mallory'))));
+    expect(isBanned.mock.calls).toEqual([['alice'], ['mallory']]);
+  });
+
+  it('fails closed when the ban list cannot be read', async () => {
+    expect(await createBanGuard({ isBanned: () => errAsync(outage) })(p('a'))).toEqual(err(outage));
+  });
+});
+
+describe('createRateGuard', () => {
+  it('spends the same budget as the writes', async () => {
+    const limit = vi.fn<WriteGuardDeps['limit']>(() => okAsync(true));
+
+    expect(await createRateGuard({ environment: 'production', limit })(p('alice'))).toEqual(ok(undefined));
+    expect(limit).toHaveBeenCalledExactlyOnceWith('write:alice');
+  });
+
+  it('answers RATE_LIMITED with a retry delay when over the limit', async () => {
+    expect(await createRateGuard({ environment: 'production', limit: () => okAsync(false) })(p('alice'))).toEqual(err(new RateLimitedError(RATE_LIMIT_RETRY_AFTER_MS)));
   });
 });
 

@@ -96,6 +96,8 @@ const settle = async () => act(async () => new Promise((resolve) => setTimeout(r
 const writeText = vi.fn<(text: string) => Promise<void>>();
 
 beforeEach(() => {
+  // A list read under Suspense is fresh for one second. On a busy machine a remount came later and read it again.
+  vi.useFakeTimers({ toFake: ['Date'] });
   // jsdom has no CSS.escape; react-aria's overlays use it.
   globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
   writeText.mockReset();
@@ -106,6 +108,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 

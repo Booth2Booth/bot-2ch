@@ -40,6 +40,7 @@ const services = (extra: Partial<Env> & { readonly SHARE_HOST?: string } = {}) =
   makeWriteServices(
     {
       ...env,
+      RATE_LIMITER: { limit: async () => ({ success: true }) },
       ...extra,
       ADMIN_PRINCIPALS: ROOT,
       TRIP_PEPPER: 'test-pepper',
@@ -47,7 +48,6 @@ const services = (extra: Partial<Env> & { readonly SHARE_HOST?: string } = {}) =
       MAX_IMAGE_BYTES: '',
       MAX_ATTACHMENT_BYTES: '',
       ATTACHMENT_DENYLIST: '',
-      RATE_LIMITER: { limit: async () => ({ success: true }) },
     } as Env,
     ctx,
     realtime,
@@ -70,8 +70,8 @@ describe('write path on local D1 / R2', () => {
     const created = (await s.thread.create(ALICE, { board: SLUG, title: 'スレ', author: '名無し', body: '今日の雑談スレです', attachmentIDs: [] }))._unsafeUnwrap();
     const threadID = created.value.thread.id;
 
-    const first = (await s.post.create(ALICE, { threadID, author: 'bot#secret', body: '>>1 こんにちは', attachmentIDs: [], idempotencyKey: 'k1' as IdempotencyKey }))._unsafeUnwrap();
-    const again = (await s.post.create(ALICE, { threadID, author: 'bot#secret', body: '>>1 こんにちは', attachmentIDs: [], idempotencyKey: 'k1' as IdempotencyKey }))._unsafeUnwrap();
+    const first = (await s.post.create(ALICE, { threadID, author: 'bot#sentinel-secret', body: '>>1 こんにちは', attachmentIDs: [], idempotencyKey: 'k1' as IdempotencyKey }))._unsafeUnwrap();
+    const again = (await s.post.create(ALICE, { threadID, author: 'bot#sentinel-secret', body: '>>1 こんにちは', attachmentIDs: [], idempotencyKey: 'k1' as IdempotencyKey }))._unsafeUnwrap();
 
     expect([first.kind, first.value.no, again.kind, again.value.no]).toEqual(['created', 2, 'duplicate', 2]);
     expect(first.value.state.kind === 'visible' ? [first.value.state.author.trip?.length, first.value.state.replyTo] : undefined).toEqual([10, [1]]);
@@ -279,6 +279,26 @@ describe('write path on local D1 / R2', () => {
     expect((await s.attachment.get(uploaded.id))._unsafeUnwrapErr().code).toBe('ATTACHMENT_NOT_FOUND');
   });
 
+  it('sweeps more expired uploads and sessions than one batch holds in a single run', async () => {
+    const indexes = Array.from({ length: 105 }, (_, index) => index);
+    const many = JSON.stringify(indexes);
+    const opened = JSON.stringify(await Promise.all(indexes.map(async (index) => (await env.FILES.createMultipartUpload(`files/S${index}`)).uploadId)));
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO attachments (id, kind, r2_key, filename, mime, bytes, sha256, uploaded_by_principal, created_at)
+         SELECT 'E' || value, 'file', 'files/E' || value, 'f', 'application/octet-stream', 1, '', ?1, 1 FROM json_each(?2)`,
+      ).bind(ALICE, many),
+      env.DB.prepare(
+        `INSERT INTO attachment_uploads (id, r2_key, upload_id, filename, bytes, uploaded_by_principal, created_at, expires_at)
+         SELECT 'S' || key, 'files/S' || key, value, 'f', 1, ?1, 1, 2 FROM json_each(?2)`,
+      ).bind(ALICE, opened),
+    ]);
+
+    expect(await services().attachment.sweepExpired(Date.now())).toEqual(ok(undefined));
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM attachments WHERE swept_at IS NULL OR object_deleted_at IS NULL').first('n')).toBe(0);
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM attachment_uploads WHERE expired_at IS NULL OR cleaned_at IS NULL').first('n')).toBe(0);
+  }, 20_000);
+
   it('retires a file over 1 GiB 30 days after upload: R2 drops it and its frames, and read_thread shows it gone (Review Focus 5)', async () => {
     const s = services();
     await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
@@ -386,6 +406,65 @@ describe('web push wiring', () => {
     const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
     const raw = (await crypto.subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer;
     expect((await s.webPush.subscribe(ALICE, { endpoint, keys: { p256dh: p256dhOf(new Uint8Array(raw)), auth } })).isOk()).toBe(true);
+  });
+});
+
+describe('web push guards on the composed services', () => {
+  const ENDPOINT = 'https://fcm.googleapis.com/fcm/send/guarded';
+  const overLimit = { RATE_LIMITER: { limit: async () => ({ success: false }) } } as unknown as Partial<Env>;
+  const vapid = { VAPID_PUBLIC_KEY: 'pub', VAPID_PRIVATE_KEY: 'priv', VAPID_SUBJECT: 'mailto:ops@example.com' } as unknown as Partial<Env>;
+  const browserKeys = async () => {
+    const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
+    return { p256dh: p256dhOf(new Uint8Array((await crypto.subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer)), auth: p256dhOf(new Uint8Array(16).fill(9)) };
+  };
+  const rows = async () => env.DB.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').first('n');
+  const ban = async () => env.DB.prepare("INSERT INTO banned_principals (principal, reason, banned_by, created_at) VALUES (?, 'spam', 'admin', 1)").bind(ALICE).run();
+
+  it('spends the write limit to subscribe and to unsubscribe, and changes nothing over it', async () => {
+    const keys = await browserKeys();
+    expect((await services(overLimit).webPush.subscribe(ALICE, { endpoint: ENDPOINT, keys }))._unsafeUnwrapErr().code).toBe('RATE_LIMITED');
+    expect(await rows()).toBe(0);
+
+    expect((await services().webPush.subscribe(ALICE, { endpoint: ENDPOINT, keys })).isOk()).toBe(true);
+    expect((await services(overLimit).webPush.unsubscribe(ALICE, ENDPOINT))._unsafeUnwrapErr().code).toBe('RATE_LIMITED');
+    expect(await rows()).toBe(1);
+  });
+
+  it('refuses a banned principal before spending its limit, but lets it turn notifications off', async () => {
+    const keys = await browserKeys();
+    expect((await services().webPush.subscribe(ALICE, { endpoint: ENDPOINT, keys })).isOk()).toBe(true);
+    await ban();
+    expect((await services(overLimit).webPush.subscribe(ALICE, { endpoint: ENDPOINT, keys }))._unsafeUnwrapErr().code).toBe('PRINCIPAL_BANNED');
+    expect(await services().webPush.unsubscribe(ALICE, ENDPOINT)).toEqual(ok(undefined));
+    expect(await rows()).toBe(0);
+  });
+
+  it.each([
+    { name: 'a deleted thread', remove: (s: ReturnType<typeof services>, threadID: ThreadID) => s.moderation.deleteThread(ROOT, { threadID, reason: 'x' }) },
+    { name: 'a thread on a deleted board', remove: (s: ReturnType<typeof services>) => s.moderation.deleteBoard(ROOT, { board: SLUG, reason: 'x' }) },
+  ])('notifies nobody about $name', async ({ remove }) => {
+    const s = services(vapid);
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const threadID = (await s.thread.create(ALICE, { board: SLUG, title: 't', author: 'a', body: 'b', attachmentIDs: [] }))._unsafeUnwrap().value.thread.id;
+    expect((await s.webPush.notify(ALICE, { threadID, title: 'done', message: 'before' })).isOk()).toBe(true);
+    expect((await remove(s, threadID)).isOk()).toBe(true);
+    await settle();
+
+    expect((await s.webPush.notify(ALICE, { threadID, title: 'done', message: 'after' }))._unsafeUnwrapErr().code).toBe('THREAD_NOT_FOUND');
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM push_notifications').first('n')).toBe(1);
+  });
+});
+
+describe('presigned uploads on the composed services', () => {
+  it('stops a principal banned after it started an upload, without spending its write limit', async () => {
+    const signing = { R2_ACCESS_KEY_ID: 'k', R2_SECRET_ACCESS_KEY: 's', R2_ACCOUNT_ID: 'acc', FILES_BUCKET_NAME: 'files' } as Partial<Env>;
+    const issued = (await services(signing).attachment.issueUpload(ALICE, { filename: 'a.bin', bytes: 10 }))._unsafeUnwrap();
+    const overLimit = services({ ...signing, RATE_LIMITER: { limit: async () => ({ success: false }) } } as unknown as Partial<Env>);
+    expect((await overLimit.attachment.uploadParts(ALICE, { attachmentID: issued.attachmentID, fromPart: 1 })).isOk()).toBe(true);
+
+    await services().moderation.banPrincipal(ROOT, { principal: ALICE, reason: 'spam' });
+    expect((await overLimit.attachment.uploadParts(ALICE, { attachmentID: issued.attachmentID, fromPart: 1 }))._unsafeUnwrapErr().code).toBe('PRINCIPAL_BANNED');
+    expect((await overLimit.attachment.completeUpload(ALICE, { attachmentID: issued.attachmentID, parts: [{ partNumber: 1, etag: 'e' }] }))._unsafeUnwrapErr().code).toBe('PRINCIPAL_BANNED');
   });
 });
 
@@ -507,7 +586,7 @@ describe('thread notes on local D1', () => {
       trip: written.trip,
       notes: [{ reason: 'r', revisit: { kind: 'posts_after', count: 1, fromNo: 1 as PostNo }, seenNo: 1, thread: { lastNo: 1 } }],
     });
-    expect((await services().threadNote.list(ALICE, 'bot#other'))._unsafeUnwrap().notes).toEqual([]);
+    expect((await services().threadNote.list(ALICE, 'bot#another-secret'))._unsafeUnwrap().notes).toEqual([]);
     expect(await env.DB.prepare('SELECT author_trip FROM posts').first()).toEqual({ author_trip: written.trip });
     const { results } = await env.DB.prepare('SELECT * FROM thread_notes').all();
     expect(results).toHaveLength(1);

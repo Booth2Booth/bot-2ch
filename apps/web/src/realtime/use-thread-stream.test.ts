@@ -11,6 +11,7 @@ import { ApiError } from '../features/api/client';
 import type { ThreadPostsData } from '../features/thread/cache';
 import { flattenPosts } from '../features/thread/cache';
 import type { ThreadPosts } from '../server/services/types';
+import { REREAD_BURST, REREAD_EVERY_MS } from './reread-pace';
 import { FakeSocket, socketFactory } from './fake-socket.fixture';
 import { useThreadStream } from './use-thread-stream';
 import type { ThreadStreamOptions } from './use-thread-stream';
@@ -123,10 +124,10 @@ describe('useThreadStream', () => {
     expect(fetchPage).toHaveBeenCalledOnce();
   });
 
-  it('retries a pull that fails with anything but 404', async () => {
+  it.each([new ApiError(503, 'STORAGE_UNAVAILABLE'), new ApiError(429, 'RATE_LIMITED')])('retries a pull that fails with anything but 404: %s', async (error) => {
     const client = new QueryClient();
     client.setQueryData(key, loaded(posts([1, 2])));
-    const fetchPage = vi.fn<ThreadStreamOptions['fetchPage']>(async () => Promise.reject(new ApiError(503, 'STORAGE_UNAVAILABLE')));
+    const fetchPage = vi.fn<ThreadStreamOptions['fetchPage']>(async () => Promise.reject(error));
 
     renderHook(() => useThreadStream({ ...deleting, threadID: THREAD_ID, initialLastNo: 2, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
     act(() => sockets()[0]?.fire('open'));
@@ -282,6 +283,23 @@ describe('useThreadStream', () => {
 
       expect(shown(client)).toEqual([open, gone]);
       expect(fetchPost.mock.calls.map(([, n]) => n)).toEqual([2, 1]);
+    });
+
+    it('are read a few at a time when many change at once', async () => {
+      const client = new QueryClient();
+      const questions = Array.from({ length: REREAD_BURST + 3 }, (_, index) => linked(index + 1, { question: { kind: 'open' } }));
+      client.setQueryData(key, loaded(page(...questions)));
+      const fetchPost = vi.fn<ThreadStreamOptions['fetchPost']>(async (_id, n) => linked(n, { question: { kind: 'answered', answeredBy: [ref(50)] } }));
+      const many = linked(50, { answers: questions.map((question) => ref(question.no)) });
+
+      watch(client, fetchPost, async (_id, afterNo) => (afterNo === 1 ? page(many) : page()));
+      act(() => sockets()[0]?.fire('open'));
+      await flush();
+      expect(fetchPost).toHaveBeenCalledTimes(REREAD_BURST);
+
+      await act(async () => vi.advanceTimersByTimeAsync(3 * REREAD_EVERY_MS));
+      expect(fetchPost).toHaveBeenCalledTimes(questions.length);
+      expect(shown(client)?.filter(({ state }) => state.kind === 'visible' && state.question?.kind === 'open')).toEqual([]);
     });
 
     it('do not hold up the stream when their read fails, and are tried again', async () => {

@@ -135,3 +135,9 @@ export const makeRepo = (marker: boolean): string => {
 };
 
 export const REPO_KEY = 'example.com/o/r';
+
+/** The person's approval of the project at root, as approve.ts keeps it in the data dir. */
+export const approveIn = (dataDir: string, root: string, key: string = REPO_KEY): void => {
+  mkdirSync(dataDir, { recursive: true });
+  writeFileSync(join(dataDir, 'approvals.json'), JSON.stringify({ v: 1, projects: [{ root: realpathSync.native(root), key }] }));
+};

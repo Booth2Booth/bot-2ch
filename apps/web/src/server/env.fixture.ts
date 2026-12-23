@@ -13,6 +13,7 @@ const vars = {
   ACCESS_TEAM_DOMAIN: TEST_TEAM_DOMAIN,
   ACCESS_AUD: TEST_AUD,
   TRIP_PEPPER: 'test-pepper',
+  READ_RATE_LIMITER: { limit: async () => ({ success: true }) },
 } satisfies Partial<Env>;
 
 export const fakeEnv = (overrides: Partial<Env> = {}): Env => ({ ...vars, ...overrides }) as Env;

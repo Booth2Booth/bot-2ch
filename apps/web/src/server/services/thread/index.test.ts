@@ -4,6 +4,7 @@ import {
   AttachmentNotFoundError,
   BoardNotFoundError,
   PrincipalBannedError,
+  StorageQuotaExceededError,
   StorageUnavailableError,
   ThreadNotFoundError,
   ValidationError,
@@ -15,7 +16,7 @@ import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { MentionRow, PostRecord, UpdatesRepository } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
-import { A1, ALICE, fakeBoards, fakeWriteDeps, NOW, no, OTHER_ID, pendingAttachment, SLUG, thread, THREAD_ID, threadRecord, visibleRecord } from '../write.fixture';
+import { A1, ALICE, fakeBoards, fakeWriteDeps, NOW, no, OTHER_ID, pendingAttachment, QUOTA_BYTES, SLUG, thread, THREAD_ID, threadRecord, visibleRecord } from '../write.fixture';
 import type { PageOrder } from '@bot-2ch/domain/cursor';
 import { DEFAULT_READ_MAX_CHARS } from '@bot-2ch/domain/limits';
 import { THREADS_PAGE, UPDATES_THREADS } from '@bot-2ch/domain/read-params';
@@ -151,7 +152,7 @@ describe('thread.create', () => {
 
     expect((await service.create(ALICE, input({ question: true })))._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
     expect(deps.posts.createThread).not.toHaveBeenCalled();
-    expect((await service.create(ALICE, input({ author: 'a#s', question: true }))).isOk()).toBe(true);
+    expect((await service.create(ALICE, input({ author: 'a#a-long-secret', question: true }))).isOk()).toBe(true);
     expect(deps.posts.createThread).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ post: expect.objectContaining({ question: true }) }));
   });
 
@@ -171,6 +172,38 @@ describe('thread.create', () => {
 
     expect(await service.create(ALICE, input({ idempotencyKey: KEY }))).toEqual(ok({ kind: 'duplicate', value: { thread: thread(), post: wholePost(1, 'hello') } }));
     expect(deps.posts.createThread).not.toHaveBeenCalled();
+  });
+
+  describe('a first post over 64 KiB', () => {
+    const long = 'x'.repeat(65 * 1024);
+    const over = { kind: 'overQuota', usedBytes: 940_000 } as const;
+
+    it('goes to R2 with its size and the storage quota', async () => {
+      const { service, deps, deferred } = setup();
+      deps.threads.require.mockReturnValue(okAsync(threadRecord()));
+
+      expect((await service.create(ALICE, input({ body: long }))).isOk()).toBe(true);
+      expect(deps.posts.createThread.mock.calls[0]?.[0].post.body).toEqual({ kind: 'r2', key: 'bodies/ID2', bytes: 65 * 1024, quota: { quotaBytes: QUOTA_BYTES } });
+      expect(deferred()).toEqual([]);
+    });
+
+    it('is refused over the storage quota, and the staged body deleted', async () => {
+      const { service, deps, deferred } = setup();
+      deps.posts.createThread.mockReturnValue(okAsync(over));
+
+      expect(await service.create(ALICE, input({ body: long, idempotencyKey: KEY }))).toEqual(err(new StorageQuotaExceededError(940_000, QUOTA_BYTES, 65 * 1024)));
+      await Promise.allSettled(deferred());
+      expect(deps.posts.findByKey).toHaveBeenCalledTimes(2);
+      expect(deps.bodies.delete).toHaveBeenCalledExactlyOnceWith('bodies/ID2');
+    });
+
+    it('is the duplicate when its first attempt used up the quota', async () => {
+      const { service, deps } = setup();
+      deps.posts.createThread.mockReturnValue(okAsync(over));
+      deps.posts.findByKey.mockReturnValueOnce(okAsync({ kind: 'miss' })).mockReturnValue(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(1) } }));
+
+      expect((await service.create(ALICE, input({ body: long, idempotencyKey: KEY }))).map((outcome) => [outcome.kind, outcome.value.thread.id])).toEqual(ok(['duplicate', THREAD_ID]));
+    });
   });
 
   it('answers a create_thread resend that raced its first attempt (attachments already attached) as the duplicate', async () => {

@@ -65,6 +65,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('createShareApp: the request log', () => {
+  it('never reads or summarizes a body, whatever the path', async () => {
+    const { print, request } = setup();
+    const body = JSON.stringify({ method: 'tools/call', params: { name: 'post', arguments: { author: 'a#b' } } });
+
+    await request('/mcp', { method: 'POST', body, headers: { 'content-type': 'application/json', 'content-length': String(body.length) } });
+
+    expect(print.mock.calls).toEqual([[expect.stringMatching(/^POST \/mcp -> 404 \d+ms$/)]]);
+  });
+});
+
 describe('createShareApp: only the share routes exist', () => {
   it.each([
     '/',

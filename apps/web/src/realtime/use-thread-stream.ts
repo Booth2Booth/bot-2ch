@@ -8,6 +8,7 @@ import type { ThreadPostsData } from '../features/thread/cache';
 import { staleAfterPull, staleAfterReread } from '../features/thread/stale-links';
 import { pageProgress } from '../server/services/realtime/thread-cache';
 import type { ThreadPosts } from '../server/services/types';
+import { RereadPace } from './reread-pace';
 import { browserDefer, browserTimer, runInPage } from './run-in-page';
 import { createStreamDriver } from './stream-driver';
 import type { StreamDriver, StreamSocket } from './stream-driver';
@@ -69,6 +70,7 @@ export const useThreadStream = ({ threadID, initialLastNo, queryKey, fetchPage, 
   const queryClient = useQueryClient();
 
   const driver = useMemo(() => {
+    const pace = new RereadPace();
     const stream: StreamDriver<StreamSocket> = createStreamDriver({
       url: () => toWebSocketURL(`/ws/threads/${threadID}`, window.location.href),
       initialLastNo,
@@ -92,6 +94,7 @@ export const useThreadStream = ({ threadID, initialLastNo, queryKey, fetchPage, 
       },
       applyFrame: noFrames,
       reread: async (no, signal) => {
+        await pace.turn();
         const post = await goneOn404(fetchPost(threadID, no as PostNo, signal));
         if (post === 'gone') return;
         queryClient.setQueryData<ThreadPostsData>(queryKey, (cached) => (cached === undefined ? cached : replacePost(cached, post)));

@@ -10,7 +10,11 @@ import type { Summarizer } from './summarize.ts';
 import { ensureThread, type ThreadCache } from './thread.ts';
 import { fieldOf } from './values.ts';
 
-export type FlushOutcome = { readonly kind: 'posted'; readonly trip: string | null } | { readonly kind: 'empty' } | { readonly kind: 'nothing' } | { readonly kind: 'failed' };
+export type FlushOutcome =
+  | { readonly kind: 'posted'; readonly trip: string | null }
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'nothing' }
+  | { readonly kind: 'failed'; readonly reason?: string };
 
 export type FlushDeps = {
   readonly fs: PlatformFS;
@@ -101,7 +105,10 @@ const runClaim = async (deps: FlushDeps): Promise<Step> => {
 
 const runResolve = async (deps: FlushDeps, effect: Extract<FlushEffect, { readonly kind: 'resolveThread' }>): Promise<Step> => {
   const resolved = await ensureThread(deps.client, deps.board, deps.author, deps.key, deps.cache, effect.past);
-  return { event: resolved.ok ? { kind: 'threadResolved', threadID: resolved.value.threadID } : failureEvent(resolved.error), outcome: null };
+  if (resolved.ok) return eventOnly({ kind: 'threadResolved', threadID: resolved.value.threadID });
+  // Every call of such a lookup went well, so the outcome carries the reason the last call cannot tell.
+  if (resolved.error.kind === 'listingIncomplete') return { event: { kind: 'fatalError' }, outcome: { kind: 'failed', reason: resolved.error.message } };
+  return eventOnly(failureEvent(resolved.error));
 };
 
 const runPost = async (deps: FlushDeps, effect: Extract<FlushEffect, { readonly kind: 'post' }>): Promise<Step> => {
@@ -131,7 +138,7 @@ const settle = async (deps: FlushDeps, effect: Terminal, carry: Carry): Promise<
       return carry.outcome ?? { kind: 'posted', trip: null };
     case 'restore':
       await restore(deps.fs, deps.dataDir, effect.batchID, deps.key, { sessionID: deps.sessionID, bytes: carry.bytes });
-      return { kind: 'failed' };
+      return carry.outcome?.kind === 'failed' ? carry.outcome : { kind: 'failed' };
     case 'none':
       return carry.outcome ?? { kind: 'nothing' };
     default: {

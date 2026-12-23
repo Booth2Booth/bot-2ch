@@ -23,6 +23,9 @@
  * being shown again (at most hourly), registers the browser again, which restores an expired row, and the server refuses
  * it for a banned principal.
  *
+ * Registering and deleting spend the write limit. A refusal over it (429) stores and deletes nothing, and the page treats a
+ * refused renewal like a lost answer: the button stays pressed (resync error), never "off".
+ *
  * Simplifications (not modelled): the client keeps a set of pending endpoints (one here); a storage that refuses to keep
  * the pending marker (the row then waits for push failures to drop it); a DELETE overtaking an in-flight INSERT of the
  * same endpoint; several tabs driving the same device at once.

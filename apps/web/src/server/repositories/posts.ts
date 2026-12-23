@@ -2,12 +2,15 @@ import type { CorrectionTarget } from '@bot-2ch/domain/corrections';
 import { PostNotFoundError, StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { ATTACHMENT_TTL_MS, MAX_POSTS_PER_THREAD } from '@bot-2ch/domain/limits';
 import type { Author, PostNo, QuestionLinks, ThreadID, Trip } from '@bot-2ch/domain/model';
+import { fitsQuota } from '@bot-2ch/domain/storage-quota';
 import { errAsync, okAsync, Result, ResultAsync } from 'neverthrow';
+import { usedBytes, withinQuota } from './attachments';
+import type { Condition } from './attachments';
 import type { DB } from './d1';
 import { constraintHit, fromStorage } from './d1';
 import type { ConstraintHit } from './d1';
 import { correctedByIn, correctionsStatement } from './corrections';
-import type { AppendOutcome, AttachmentRecord, CreateThreadOutcome, KeyLookup, NewPost, OrderedRange, PostRecord, PostRepository, StoredBody } from './ports';
+import type { AppendOutcome, AttachmentRecord, CreateThreadOutcome, KeyLookup, NewBody, NewPost, NewThread, OrderedRange, OverQuota, PostRecord, PostRepository, StoredBody } from './ports';
 import { postFactsIn, postFactsStatement, questionLinksIn, questionLinksStatement } from './questions';
 import { answerableQuestionSQL, keysJSON } from './questions-sql';
 import { attachmentColumnsOf, toAttachmentRecord } from './rows';
@@ -20,16 +23,17 @@ type Statement = D1PreparedStatement;
 
 const insertPostSQL = (
   noExpr: string,
-) => `INSERT INTO posts (thread_id, no, seq, author_name, author_trip, principal, idempotency_key, body_inline, body_r2_key, body_chars, excerpt, created_at, text_chars, search_text)
-  SELECT id, ${noExpr}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM posts), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12
+) => `INSERT INTO posts (thread_id, no, seq, author_name, author_trip, principal, idempotency_key, body_inline, body_r2_key, body_r2_bytes, body_chars, excerpt, created_at, text_chars, search_text)
+  SELECT id, ${noExpr}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM posts), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13
   FROM threads WHERE id = ?1 AND changes() = 1 RETURNING no`;
 
-const bodyColumns = (body: StoredBody): readonly [string | null, string | null] => {
+/** body_inline, body_r2_key, body_r2_bytes. */
+const bodyColumns = (body: NewBody): readonly [string | null, string | null, number | null] => {
   switch (body.kind) {
     case 'inline':
-      return [body.text, null];
+      return [body.text, null, null];
     case 'r2':
-      return [null, body.key];
+      return [null, body.key, body.bytes];
     default: {
       const _exhaustive: never = body;
       return _exhaustive;
@@ -53,6 +57,45 @@ const insertPost = (d1: D1Database, threadID: ThreadID, post: NewPost, noExpr: s
       post.textChars,
       post.searchText,
     );
+
+/** The storage quota, asked by the first statement of the batch: an inline body takes no room in R2, so it always passes. */
+const admissionOf = ({ body, principal }: NewPost): Condition => (body.kind === 'inline' ? { sql: 'TRUE', params: [] } : withinQuota(principal, body.bytes, body.quota));
+
+/** Opens the batch of a post: writes no row unless the thread takes posts and the body fits. */
+const bumpThread = (d1: D1Database, threadID: ThreadID, post: NewPost): Statement => {
+  const admission = admissionOf(post);
+  return d1
+    .prepare(
+      `UPDATE threads SET post_count = post_count + 1, last_posted_at = ?
+       WHERE id = ? AND post_count < ${MAX_POSTS_PER_THREAD} AND is_archived = 0 AND deleted_at IS NULL AND ${admission.sql} RETURNING post_count`,
+    )
+    .bind(post.now, threadID, ...admission.params);
+};
+
+/** Opens the batch of a new thread: writes no row unless the board is live and the first body fits. */
+const insertThread = (d1: D1Database, { id, board, title, post }: NewThread): Statement => {
+  const admission = admissionOf(post);
+  return d1
+    .prepare(
+      `INSERT INTO threads (id, board_slug, title, created_by_principal, created_at, last_posted_at, post_count, is_archived)
+       SELECT ?, slug, ?, ?, ?, ?, 1, 0 FROM boards WHERE slug = ? AND deleted_at IS NULL AND ${admission.sql} RETURNING id`,
+    )
+    .bind(id, title, post.principal, post.now, post.now, board, ...admission.params);
+};
+
+/** Last in the batch, so it gates nothing: what the principal stores, to tell a refused long body from a missing thread or board. */
+const usageProbe = (d1: D1Database, { body, principal }: NewPost): readonly Statement[] => {
+  if (body.kind === 'inline') return [];
+  const used = usedBytes(principal);
+  return [d1.prepare(`SELECT ${used.sql} AS used`).bind(...used.params)];
+};
+
+/** The batch wrote nothing: over quota when the long body does not fit in what the probe read. */
+const overQuotaOf = ({ body }: NewPost, results: readonly D1Result[]): OverQuota | undefined => {
+  const usage = results.at(-1)?.results[0] as { used: number } | undefined;
+  if (body.kind === 'inline' || usage === undefined) return undefined;
+  return fitsQuota(usage.used, body.bytes, body.quota.quotaBytes) ? undefined : { kind: 'overQuota', usedBytes: usage.used };
+};
 
 /** Rows a follow-up statement is expected to write; the next one is gated on it through changes(). */
 type FollowUp = { readonly statement: Statement; readonly writes: number };
@@ -320,31 +363,18 @@ export const createPostRepository = (db: DB): PostRepository => {
         (row): KeyLookup => (row === null ? { kind: 'miss' } : { kind: 'hit', post: { threadID: row.thread_id as ThreadID, no: row.no as PostNo } }),
       ),
 
-    append: (threadID, post) => {
-      const bump = d1
-        .prepare(
-          `UPDATE threads SET post_count = post_count + 1, last_posted_at = ?2
-           WHERE id = ?1 AND post_count < ${MAX_POSTS_PER_THREAD} AND is_archived = 0 AND deleted_at IS NULL RETURNING post_count`,
-        )
-        .bind(threadID, post.now);
-      return runBatch(d1, [bump, insertPost(d1, threadID, post, 'post_count'), ...followUps(d1, threadID, post)])
-        .map(([bumped]): AppendOutcome => {
-          const row = bumped?.results[0] as { post_count: number } | undefined;
-          return row === undefined ? { kind: 'notBumped' } : { kind: 'appended', no: row.post_count as PostNo };
+    append: (threadID, post) =>
+      runBatch(d1, [bumpThread(d1, threadID, post), insertPost(d1, threadID, post, 'post_count'), ...followUps(d1, threadID, post), ...usageProbe(d1, post)])
+        .map((results): AppendOutcome => {
+          const row = results[0]?.results[0] as { post_count: number } | undefined;
+          return row === undefined ? (overQuotaOf(post, results) ?? { kind: 'notBumped' }) : { kind: 'appended', no: row.post_count as PostNo };
         })
-        .orElse((error) => conflictOutcome(error, APPEND_CONFLICTS));
-    },
+        .orElse((error) => conflictOutcome<AppendOutcome>(error, APPEND_CONFLICTS)),
 
     createThread: (thread) => {
       const { post } = thread;
-      const create = d1
-        .prepare(
-          `INSERT INTO threads (id, board_slug, title, created_by_principal, created_at, last_posted_at, post_count, is_archived)
-           SELECT ?1, slug, ?2, ?3, ?4, ?4, 1, 0 FROM boards WHERE slug = ?5 AND deleted_at IS NULL RETURNING id`,
-        )
-        .bind(thread.id, thread.title, post.principal, post.now, thread.board);
-      return runBatch(d1, [create, insertPost(d1, thread.id, post, '1'), ...followUps(d1, thread.id, post)])
-        .map(([created]): CreateThreadOutcome => ((created?.results.length ?? 0) === 1 ? { kind: 'created' } : { kind: 'boardMissing' }))
+      return runBatch(d1, [insertThread(d1, thread), insertPost(d1, thread.id, post, '1'), ...followUps(d1, thread.id, post), ...usageProbe(d1, post)])
+        .map((results): CreateThreadOutcome => (results[0]?.results.length === 1 ? { kind: 'created' } : (overQuotaOf(post, results) ?? { kind: 'boardMissing' })))
         .orElse((error) => conflictOutcome<CreateThreadOutcome>(error, { 'idempotency-key': { kind: 'keyTaken' }, attachment: { kind: 'attachmentRejected' } }));
     },
 

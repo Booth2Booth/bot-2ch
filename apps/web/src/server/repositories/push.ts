@@ -44,7 +44,12 @@ export const createPushSubscriptionRepository = (db: DB): PushSubscriptionReposi
     recipients: (limit, confirmedSince) =>
       fromStorage(
         d1
-          .prepare(`SELECT endpoint, principal, p256dh, auth, COUNT(*) OVER () AS total FROM push_subscriptions WHERE ${CONFIRMED_AT} >= ?2 ORDER BY created_at, endpoint LIMIT ?1`)
+          .prepare(
+            `SELECT endpoint, principal, p256dh, auth, COUNT(*) OVER () AS total
+             FROM (SELECT endpoint, principal, p256dh, auth, ${CONFIRMED_AT} AS confirmed_at, ROW_NUMBER() OVER (PARTITION BY principal ORDER BY ${CONFIRMED_AT} DESC, endpoint) AS turn
+                   FROM push_subscriptions WHERE ${CONFIRMED_AT} >= ?2)
+             ORDER BY turn, confirmed_at DESC, endpoint LIMIT ?1`,
+          )
           .bind(limit, confirmedSince)
           .all<SubscriptionDBRow & { readonly total: number }>(),
       ).map(({ results }) => ({ recipients: results.map(toSubscription), total: results[0]?.total ?? 0 })),

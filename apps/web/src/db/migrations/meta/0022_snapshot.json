@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "4e3e4248-66d4-44c1-afd2-b6f0d27d8f21",
+  "id": "47013e03-af32-4fca-9764-b03cc08af365",
   "prevId": "d9d45170-845f-42c8-9e13-e8e36e306315",
   "tables": {
     "attachment_uploads": {
@@ -474,118 +474,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "post_answers": {
-      "name": "post_answers",
-      "columns": {
-        "question_thread_id": {
-          "name": "question_thread_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "question_no": {
-          "name": "question_no",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "answer_thread_id": {
-          "name": "answer_thread_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "answer_no": {
-          "name": "answer_no",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "linked_by_trip": {
-          "name": "linked_by_trip",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "linked_by_principal": {
-          "name": "linked_by_principal",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "linked_at": {
-          "name": "linked_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "rejected_at": {
-          "name": "rejected_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "post_answers_answer_idx": {
-          "name": "post_answers_answer_idx",
-          "columns": [
-            "answer_thread_id",
-            "answer_no"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "post_answers_question_thread_id_threads_id_fk": {
-          "name": "post_answers_question_thread_id_threads_id_fk",
-          "tableFrom": "post_answers",
-          "tableTo": "threads",
-          "columnsFrom": [
-            "question_thread_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "post_answers_answer_thread_id_threads_id_fk": {
-          "name": "post_answers_answer_thread_id_threads_id_fk",
-          "tableFrom": "post_answers",
-          "tableTo": "threads",
-          "columnsFrom": [
-            "answer_thread_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "post_answers_question_thread_id_question_no_answer_thread_id_answer_no_pk": {
-          "columns": [
-            "question_thread_id",
-            "question_no",
-            "answer_thread_id",
-            "answer_no"
-          ],
-          "name": "post_answers_question_thread_id_question_no_answer_thread_id_answer_no_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "post_attachments": {
       "name": "post_attachments",
       "columns": {
@@ -799,67 +687,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "post_questions": {
-      "name": "post_questions",
-      "columns": {
-        "thread_id": {
-          "name": "thread_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "no": {
-          "name": "no",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "seq": {
-          "name": "seq",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "post_questions_seq_idx": {
-          "name": "post_questions_seq_idx",
-          "columns": [
-            "seq"
-          ],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {
-        "post_questions_thread_id_threads_id_fk": {
-          "name": "post_questions_thread_id_threads_id_fk",
-          "tableFrom": "post_questions",
-          "tableTo": "threads",
-          "columnsFrom": [
-            "thread_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "post_questions_thread_id_no_pk": {
-          "columns": [
-            "thread_id",
-            "no"
-          ],
-          "name": "post_questions_thread_id_no_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "post_replies": {
       "name": "post_replies",
       "columns": {
@@ -991,6 +818,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "body_r2_bytes": {
+          "name": "body_r2_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "body_chars": {
           "name": "body_chars",
           "type": "integer",
@@ -1072,6 +906,15 @@
           ],
           "isUnique": false,
           "where": "\"posts\".\"body_r2_key\" IS NOT NULL"
+        },
+        "posts_body_bytes_idx": {
+          "name": "posts_body_bytes_idx",
+          "columns": [
+            "principal",
+            "body_r2_bytes"
+          ],
+          "isUnique": false,
+          "where": "\"posts\".\"body_r2_bytes\" IS NOT NULL"
         },
         "posts_author_trip_idx": {
           "name": "posts_author_trip_idx",
