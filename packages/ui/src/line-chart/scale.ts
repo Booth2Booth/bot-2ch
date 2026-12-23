@@ -98,12 +98,14 @@ const pointByPoint = ({ series, timeZone, unit }: TableInput): ChartTable => ({
   rows: series.flatMap(({ name, points }) => points.toSorted((a, b) => a.t - b.t).map(({ t, v }) => [name, formatZoned(timeZone, t), String(v)])),
 });
 
-/** Time x series, or one point per row when the series share so few times that most of those cells would be blank. */
+const repeatsTime = ({ points }: LineSeries): boolean => new Set(points.map((point) => point.t)).size < points.length;
+
+/** Time x series, or one point per row when most of those cells would be blank or one cell would have to hold two values. */
 export const lineTable = (input: TableInput): ChartTable => {
   const points = input.series.flatMap((one) => one.points);
   const instants = [...new Set(points.map((point) => point.t))].toSorted((a, b) => a - b);
   const wideCells = instants.length * (input.series.length + 1);
-  return wideCells > points.length * POINT_COLUMNS ? pointByPoint(input) : timeBySeries(input, instants);
+  return wideCells > points.length * POINT_COLUMNS || input.series.some(repeatsTime) ? pointByPoint(input) : timeBySeries(input, instants);
 };
 
 export const lineLegend = (series: readonly LineSeries[]) => series.map((one, colorIndex) => ({ name: one.name, colorIndex }));
