@@ -320,6 +320,25 @@ describe('post.create', () => {
       expect(deps.bodies.delete).toHaveBeenCalledWith('bodies/ID1');
     });
 
+    it('stages no body for a correction refused before the write', async () => {
+      const { service, deps } = setup();
+
+      expect((await service.create(ALICE, input({ author: 'bot#s', body: long, corrects: [no(1)] }))).isErr()).toBe(true);
+      expect(deps.bodies.put).not.toHaveBeenCalled();
+    });
+
+    it('deletes the staged body when the batch rolls back over a correction', async () => {
+      const { service, deps, deferred } = setup();
+      deps.posts.correctionTargets.mockReturnValue(okAsync([{ no: no(1), trip: ZERO_TRIP, live: true }]));
+      deps.posts.append.mockReturnValue(okAsync({ kind: 'correctionRejected' }));
+
+      await service.create(ALICE, input({ author: 'bot#s', body: long, corrects: [no(1)] }));
+      await Promise.allSettled(deferred());
+
+      expect(deps.bodies.put).toHaveBeenCalledWith('bodies/ID1', long);
+      expect(deps.bodies.delete).toHaveBeenCalledWith('bodies/ID1');
+    });
+
     it('leaves the body to the Cron when the batch itself fails (it may have committed)', async () => {
       const { service, deps, deferred } = setup();
       const outage = new StorageUnavailableError();
