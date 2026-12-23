@@ -573,6 +573,46 @@ describe('ShareControl after the route loader read the status', () => {
     expect(await offeredOnce(false)).toEqual(PRIVATE);
   });
 
+  it('stays public when an earlier visit published the thread while this one was checking the old status', async () => {
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: null }) }));
+    const { fetch, next, outstanding } = steppedAPI();
+    const first = render(appOf(fetch, queryClient));
+    await next('GET', json({ share: null }));
+    await choose('外部に公開');
+    first.unmount();
+    setup(fetch, { queryClient });
+    await waitFor(() => expect(outstanding()).toEqual(['POST', 'GET']));
+
+    await next('POST', json({ share: { url: URL_ } }));
+    while (outstanding().includes('GET')) await next('GET', json({ share: { url: URL_ } }));
+
+    expect(await offeredOnce(true)).toEqual(PUBLIC);
+  });
+
+  it('does not let the check that an earlier visit sent again just before a lost revoke bring the ended link back', async () => {
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
+    const { fetch, next, outstanding } = steppedAPI();
+    const first = render(appOf(fetch, queryClient));
+    await waitFor(() => expect(outstanding()).toEqual(['GET']));
+    first.unmount();
+    setup(fetch, { queryClient });
+    await choose('公開をやめる');
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await waitFor(() => expect(outstanding()).toEqual(['GET', 'GET', 'DELETE']));
+    // The server ended the link, and the answer was lost on the way back.
+    await next('DELETE', json({ error: 'STORAGE_UNAVAILABLE' }, 503));
+    await screen.findByRole('alert');
+
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
+    // Both left before the DELETE.
+    await next('GET', json({ share: { url: URL_ } }));
+    await next('GET', json({ share: { url: URL_ } }));
+    while (outstanding().includes('GET')) await next('GET', json({ share: null }));
+
+    expect(await offeredOnce(false)).toEqual(PRIVATE);
+  });
+
   it('does not let a check that left before a lost revoke bring the ended link back', async () => {
     const queryClient = await loaded(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
     const { fetch, next, outstanding } = steppedAPI();

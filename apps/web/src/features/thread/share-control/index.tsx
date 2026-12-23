@@ -99,7 +99,13 @@ const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: Threa
     revoke: async (url) => {
       // Before the request too: if its answer is lost, the next read must not join one that left before it.
       await queryClient.cancelQueries({ queryKey }, { revert: false });
-      await revokeThreadShare(client, threadID, url);
+      try {
+        await revokeThreadShare(client, threadID, url);
+      } catch (error) {
+        // A control of an earlier visit sends its dropped read again at once: that one may have left before the request.
+        await queryClient.cancelQueries({ queryKey }, { revert: false });
+        throw error;
+      }
       // Removing cancels a read still out, which left before the answer.
       queryClient.removeQueries({ queryKey });
     },

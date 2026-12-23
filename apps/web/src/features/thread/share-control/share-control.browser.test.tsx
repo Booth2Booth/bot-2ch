@@ -2,7 +2,7 @@ import type { PostNo } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Suspense } from 'react';
 import { RouterProvider } from 'react-aria-components';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page as browser, userEvent, type Locator } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import { THREAD_ID, thread, visiblePost } from '../../../server/domain.fixture';
@@ -231,6 +231,45 @@ describe('ShareControl in the thread header', () => {
 
     await expect.element(item('外部に公開')).toBeVisible();
     await expect.element(item('スレを削除')).toHaveFocus();
+  });
+
+  /** Holds back the animation frames, in which react-aria gives the focus back, until the returned call. */
+  const holdFrames = (): (() => void) => {
+    let held: readonly FrameRequestCallback[] = [];
+    const spy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      held = [...held, callback];
+      return 0;
+    });
+    return () => {
+      spy.mockRestore();
+      for (const callback of held) requestAnimationFrame(callback);
+    };
+  };
+
+  it.each(['before', 'after'] as const)('gives the focus back to the menu button on キャンセル when the check answers %s react-aria does so', async (order) => {
+    const answer = await setupChecked(LINK, null);
+    await choose('公開をやめる');
+    await expect.element(browser.getByRole('button', { name: 'キャンセル' })).toHaveFocus();
+    const button = menuButton().element();
+    let isPublicAtFocus: readonly boolean[] = [];
+    button.addEventListener('focus', () => {
+      isPublicAtFocus = [...isPublicAtFocus, document.body.textContent.includes('公開中')];
+    });
+    const releaseFrames = order === 'before' ? holdFrames() : () => undefined;
+
+    try {
+      await userEvent.keyboard('{Enter}');
+      if (order === 'after') await vi.waitUntil(() => document.activeElement === button);
+      answer();
+      await expect.poll(() => browser.getByText('公開中').elements().length).toBe(0);
+    } finally {
+      releaseFrames();
+    }
+
+    await expect.element(menuButton()).toHaveFocus();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(document.activeElement).toBe(button);
+    expect(isPublicAtFocus).toEqual([order === 'after']);
   });
 
   it('covers Latest with the dialog, focuses キャンセル, and gives the focus back to the menu button after the revoke', async () => {
