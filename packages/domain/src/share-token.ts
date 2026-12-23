@@ -15,6 +15,13 @@ export const shareTokenSchema = z
 
 export type ShareToken = z.infer<typeof shareTokenSchema>;
 
+/** The URL a page shows, read back as its token. Any host: the token is what names the link. */
+export const shareURLSchema = z
+  .string()
+  .regex(/^https:\/\/[^/?#]+\/s\/[^/?#]+$/)
+  .transform((url) => url.slice(url.lastIndexOf('/') + 1))
+  .pipe(shareTokenSchema);
+
 export const encodeShareToken = (bytes: Uint8Array): Result<ShareToken, RangeError> =>
   bytes.length === SHARE_TOKEN_BYTES ? ok(encodeBase64URL(bytes) as ShareToken) : err(new RangeError(`a share token needs ${SHARE_TOKEN_BYTES} bytes, got ${bytes.length}`));
 

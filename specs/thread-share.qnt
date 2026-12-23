@@ -4,14 +4,17 @@
  *
  * A reader inside Access publishes a thread (POST /api/threads/:id/share) and the server issues a fresh token;
  * `share-bot-2ch.<domain>/s/<token>` then shows the thread to anyone. Revoking (DELETE) ends that token for good;
- * publishing again issues a new one. Publishing twice at once (two tabs, a retry) must leave one live token: the
+ * publishing again issues a new one. A page may still show a link that was revoked and replaced since: its revoke names
+ * the link it shows and must leave the newer one alone. Publishing twice at once (two tabs, a retry) must leave one live token: the
  * request reads, then writes, and only the database's partial unique index (one unrevoked share per thread) stops a
  * second insert. A token resolves only while its share is unrevoked and its thread and board are live.
  *
  * Mirrors apps/web/src/server/services/share:
  *   shares                 <-> thread_shares rows (token, thread_id, revoked_at)
  *   publishRead/Write      <-> share.publish: find the live share, else insert (ON CONFLICT DO NOTHING + reread)
- *   revoke                 <-> share.revoke: set revoked_at on the live share (a second revoke is a no-op)
+ *   revoke                 <-> share.revoke(thread, token): set revoked_at on the live share whose token the page shows
+ *                              (a link already gone, or replaced by a newer one, is a no-op that answers success;
+ *                              a request that names no link is a 400 before the service, so it is no step here)
  *   resolve(token)         <-> share.resolve: the joined read every share-host request starts from
  *   listed                 <-> share.list: the tokens of GET /api/shares (its 200-row cut is not modelled)
  *
@@ -22,6 +25,8 @@
  *   mise exec -- quint run specs/thread-share.qnt --main=bugReusedToken --invariant=revokedNeverResolves --max-samples 100000 --max-steps 20 # violated (bug instance)
  *   mise exec -- quint run specs/thread-share.qnt --main=bugIgnoresDeletion --invariant=resolvesOnlyLive --max-samples 100000 --max-steps 20 # violated (bug instance)
  *   mise exec -- quint run specs/thread-share.qnt --main=bugListIgnoresDeletion --invariant=listedIffResolves --max-samples 100000 --max-steps 20 # violated (bug instance)
+ *   mise exec -- quint run specs/thread-share.qnt --main=bugRevokeIgnoresToken --invariant=revokeEndsOnlyShown --max-samples 100000 --max-steps 20 # violated (bug instance)
+ *   mise exec -- quint run specs/thread-share.qnt --main=correct --invariant=neverStaleRevoke --max-samples 100000 --max-steps 20     # violated by design (witness)
  *   mise exec -- quint run specs/thread-share.qnt --main=correct --invariant=neverResolves --max-samples 10000 --max-steps 10         # violated by design (witness)
  *   mise exec -- quint run specs/thread-share.qnt --main=correct --invariant=neverReshared --max-samples 100000 --max-steps 20        # violated by design (witness)
  */
@@ -34,6 +39,8 @@ module threadShare {
   const CHECK_LIVE: bool
   /** false models a list with its own condition, which forgets a deleted thread or board. */
   const LIST_CHECKS_LIVE: bool
+  /** false models a revoke that names only the thread: it ends whatever link is live now. */
+  const REVOKE_NAMES_TOKEN: bool
 
   pure val THREADS = Set(1, 2)
 
@@ -48,8 +55,11 @@ module threadShare {
   var boardLive: bool
   var nextToken: int
   var nextRequest: int
-  /** Ghost: every token that was ever revoked. */
+  /** Ghost: every token that was ever revoked, or named by a revoke that was answered. */
   var everRevoked: Set[int]
+  /** Ghosts: a revoke ended a link other than the one it was for; a revoke was handled while a newer link was live. */
+  var endedAnother: bool
+  var staleRevoke: bool
 
   def liveSharesOf(s: Set[Share], t: int): Set[Share] = s.filter(sh => sh.thread == t and not(sh.revoked))
 
@@ -71,6 +81,8 @@ module threadShare {
     nextToken' = 100,
     nextRequest' = 0,
     everRevoked' = Set(),
+    endedAnother' = false,
+    staleRevoke' = false,
   }
 
   /** The request reads the live share first (a deleted thread or board answers 404 and ends the request). */
@@ -85,6 +97,8 @@ module threadShare {
       boardLive' = boardLive,
       nextToken' = nextToken,
       everRevoked' = everRevoked,
+      endedAnother' = endedAnother,
+      staleRevoke' = staleRevoke,
     }
 
   /** Inserts unless it saw a live share; with the index, an insert that meets a live share is dropped (DO NOTHING). */
@@ -101,13 +115,19 @@ module threadShare {
       threadLive' = threadLive,
       boardLive' = boardLive,
       everRevoked' = everRevoked,
+      endedAnother' = endedAnother,
+      staleRevoke' = staleRevoke,
     }
 
-  action revoke = nondet t = THREADS.oneOf()
-    val live = liveSharesOf(shares, t)
+  /** From a page that shows any share ever issued, live or not: the page may not have refetched since. */
+  action revoke = nondet shown = shares.oneOf()
+    val live = liveSharesOf(shares, shown.thread)
+    val ended = if (REVOKE_NAMES_TOKEN) live.filter(sh => sh.token == shown.token) else live
     all {
-      shares' = shares.map(sh => if (sh.thread == t and not(sh.revoked)) { ...sh, revoked: true } else sh),
-      everRevoked' = everRevoked.union(live.map(sh => sh.token)),
+      shares' = shares.map(sh => if (sh.in(ended)) { ...sh, revoked: true } else sh),
+      everRevoked' = everRevoked.union(ended.map(sh => sh.token)).union(Set(shown.token)),
+      endedAnother' = (endedAnother or ended.exists(sh => sh.token != shown.token)),
+      staleRevoke' = (staleRevoke or live.exists(sh => sh.token != shown.token)),
       pending' = pending,
       threadLive' = threadLive,
       boardLive' = boardLive,
@@ -124,6 +144,8 @@ module threadShare {
       nextToken' = nextToken,
       nextRequest' = nextRequest,
       everRevoked' = everRevoked,
+      endedAnother' = endedAnother,
+      staleRevoke' = staleRevoke,
     }
 
   action deleteBoard = all {
@@ -134,6 +156,8 @@ module threadShare {
     nextToken' = nextToken,
     nextRequest' = nextRequest,
     everRevoked' = everRevoked,
+    endedAnother' = endedAnother,
+    staleRevoke' = staleRevoke,
   }
 
   action step = any { publishRead, publishWrite, revoke, deleteThread, deleteBoard }
@@ -153,31 +177,41 @@ module threadShare {
   /** The list holds exactly the URLs that open: none that is a 404, and none left out. */
   val listedIffResolves = shares.forall(sh => sh.token.in(listed) iff resolve(sh.token) != Missing)
 
-  val safety = atMostOneLive and revokedNeverResolves and resolvesOnlyLive and listedIffResolves
+  /** Stopping the link a page shows never ends another one, however old the page is. */
+  val revokeEndsOnlyShown = not(endedAnother)
+
+  val safety = atMostOneLive and revokedNeverResolves and revokeEndsOnlyShown and resolvesOnlyLive and listedIffResolves
 
   /** Witness: some token resolves. */
   val neverResolves = shares.forall(sh => resolve(sh.token) == Missing)
 
   /** Witness: a thread is published, revoked and published again. */
   val neverReshared = THREADS.forall(t => not(shares.exists(sh => sh.thread == t and sh.revoked) and liveSharesOf(shares, t).size() > 0))
+
+  /** Witness: a page revokes the link it shows after that one was replaced by a newer live link. */
+  val neverStaleRevoke = not(staleRevoke)
 }
 
 module correct {
-  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = true, CHECK_LIVE = true, LIST_CHECKS_LIVE = true).*
+  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = true, CHECK_LIVE = true, LIST_CHECKS_LIVE = true, REVOKE_NAMES_TOKEN = true).*
 }
 
 module bugNoUniqueIndex {
-  import threadShare(UNIQUE_LIVE = false, FRESH_TOKEN = true, CHECK_LIVE = true, LIST_CHECKS_LIVE = true).*
+  import threadShare(UNIQUE_LIVE = false, FRESH_TOKEN = true, CHECK_LIVE = true, LIST_CHECKS_LIVE = true, REVOKE_NAMES_TOKEN = true).*
 }
 
 module bugReusedToken {
-  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = false, CHECK_LIVE = true, LIST_CHECKS_LIVE = true).*
+  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = false, CHECK_LIVE = true, LIST_CHECKS_LIVE = true, REVOKE_NAMES_TOKEN = true).*
 }
 
 module bugIgnoresDeletion {
-  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = true, CHECK_LIVE = false, LIST_CHECKS_LIVE = true).*
+  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = true, CHECK_LIVE = false, LIST_CHECKS_LIVE = true, REVOKE_NAMES_TOKEN = true).*
 }
 
 module bugListIgnoresDeletion {
-  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = true, CHECK_LIVE = true, LIST_CHECKS_LIVE = false).*
+  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = true, CHECK_LIVE = true, LIST_CHECKS_LIVE = false, REVOKE_NAMES_TOKEN = true).*
+}
+
+module bugRevokeIgnoresToken {
+  import threadShare(UNIQUE_LIVE = true, FRESH_TOKEN = true, CHECK_LIVE = true, LIST_CHECKS_LIVE = true, REVOKE_NAMES_TOKEN = false).*
 }

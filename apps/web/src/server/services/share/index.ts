@@ -68,7 +68,7 @@ export const createShareService = (deps: ShareServiceDeps): ShareService => ({
         .andThen((live) => (live === null ? insertShare(deps, threadID, principal) : okAsync(live)))
         .map((token) => linkOf(host, token)),
     ),
-  revoke: (threadID) => deps.shares.revoke(threadID, deps.now()),
+  revoke: (threadID, token) => deps.shares.revoke(threadID, token, deps.now()),
   resolve: (token) => {
     const parsed = shareTokenSchema.safeParse(token);
     if (!parsed.success) return errAsync(new ShareNotFoundError());

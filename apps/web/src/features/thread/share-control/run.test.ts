@@ -23,8 +23,8 @@ const setup = (overrides: Partial<ShareControlDeps> = {}) => {
       log('publish');
       return { url };
     }),
-    revoke: vi.fn<ShareControlDeps['revoke']>(async () => {
-      log('revoke');
+    revoke: vi.fn<ShareControlDeps['revoke']>(async (shown) => {
+      log(`revoke ${shown}`);
     }),
     copy: vi.fn<ShareControlDeps['copy']>(async () => 'copied'),
     report: vi.fn<ShareControlDeps['report']>(),
@@ -47,7 +47,7 @@ describe('failureOf', () => {
 });
 
 describe('createShareControl', () => {
-  it('reads once on mount, then publishes and revokes one request at a time', async () => {
+  it('reads once on mount, then publishes, revokes the link it published and reads again, one request at a time', async () => {
     const { driver, deps, calls } = setup();
 
     driver.dispatch({ kind: 'mounted' });
@@ -66,7 +66,7 @@ describe('createShareControl', () => {
     await flush();
 
     expect(driver.getState()).toEqual({ kind: 'private' });
-    expect(calls()).toEqual(['load', 'publish', 'revoke']);
+    expect(calls()).toEqual(['load', 'publish', `revoke ${url}`, 'load']);
     expect(deps.publish).toHaveBeenCalledOnce();
   });
 
@@ -128,7 +128,8 @@ describe('createShareControl', () => {
   it('keeps the share and the dialog after a failed revoke, and revokes on the next confirm', async () => {
     let fail = true;
     const revoke = vi.fn<ShareControlDeps['revoke']>(async () => (fail ? Promise.reject(new ApiError(503, 'STORAGE_UNAVAILABLE')) : undefined));
-    const { driver } = setup({ load: async () => ({ url }), revoke });
+    let live: { readonly url: string } | null = { url };
+    const { driver } = setup({ load: async () => live, revoke });
     driver.dispatch({ kind: 'mounted' });
     await flush();
 
@@ -138,10 +139,11 @@ describe('createShareControl', () => {
     expect(driver.getState()).toEqual({ kind: 'failed', retry: { kind: 'revoke', url } });
 
     fail = false;
+    live = null;
     driver.dispatch({ kind: 'pressed', button: 'confirm' });
     await flush();
     expect(driver.getState()).toEqual({ kind: 'private' });
-    expect(revoke).toHaveBeenCalledTimes(2);
+    expect(revoke.mock.calls).toEqual([[url], [url]]);
   });
 
   it('starts the copy inside the press, before the publish answers, and says it once', async () => {
@@ -206,7 +208,37 @@ describe('createShareControl', () => {
     expect(deps.report).not.toHaveBeenCalled();
   });
 
-  it('starts at a public link it is given: mount and focus read nothing, and a revoke is its only request', async () => {
+  it('shows the newer link another reader published, after revoking the one on the page', async () => {
+    const newer = 'https://share.example/s/newer';
+    let live = url;
+    const { driver, deps } = setup({ load: async () => ({ url: live }) });
+    driver.dispatch({ kind: 'mounted' });
+    await flush();
+
+    live = newer;
+    driver.dispatch({ kind: 'pressed', button: 'revoke' });
+    driver.dispatch({ kind: 'pressed', button: 'confirm' });
+    await flush();
+
+    expect(deps.revoke).toHaveBeenCalledExactlyOnceWith(url);
+    expect(driver.getState()).toEqual({ kind: 'public', url: newer, copy: 'settled' });
+  });
+
+  it('does not call a revoke failed when only the read after it fails', async () => {
+    const load = vi.fn<ShareControlDeps['load']>().mockResolvedValueOnce({ url }).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { driver } = setup({ load });
+    driver.dispatch({ kind: 'mounted' });
+    await flush();
+
+    driver.dispatch({ kind: 'pressed', button: 'revoke' });
+    driver.dispatch({ kind: 'pressed', button: 'confirm' });
+    await flush();
+
+    expect(driver.getState()).toEqual({ kind: 'unknown' });
+  });
+
+  it('starts at a public link it is given: mount and focus read nothing, and a revoke is what it sends first', async () => {
     const log = vi.fn<(request: string) => void>();
     const deps: ShareControlDeps = {
       load: async () => {
@@ -217,7 +249,7 @@ describe('createShareControl', () => {
         log('publish');
         return { url };
       },
-      revoke: async () => log('revoke'),
+      revoke: async (shown) => log(`revoke ${shown}`),
       copy: async () => {
         log('copy');
         return 'copied';
@@ -235,6 +267,6 @@ describe('createShareControl', () => {
     driver.dispatch({ kind: 'pressed', button: 'revoke' });
     driver.dispatch({ kind: 'pressed', button: 'confirm' });
     await flush();
-    expect([driver.getState(), log.mock.calls]).toEqual([{ kind: 'private' }, [['revoke']]]);
+    expect([driver.getState(), log.mock.calls]).toEqual([{ kind: 'private' }, [[`revoke ${url}`], ['load']]]);
   });
 });

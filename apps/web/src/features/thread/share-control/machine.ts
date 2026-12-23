@@ -1,10 +1,11 @@
 import type { LinkOutcome } from '../share';
 
 // The public link control of a thread (docs/superpowers/plans/2026-12-21-public-share.md §D; specs/share-control.qnt). Publishing returns the
-// live share when there is one and revoking twice is a no-op, so a request whose answer was lost is simply sent again.
+// live share when there is one, and a revoke names the link shown (a no-op when that one is gone or replaced), so a request whose answer was lost is simply sent again.
 // `unavailable` (no share host, or the thread gone) hides the control; `unknown` (the status read failed on the way)
 // hides it too, until the window regains focus and the status is read again. The publish press also copies the URL:
-// `copy` is that write's outcome, told once and only while the page shows that URL.
+// `copy` is that write's outcome, told once and only while the page shows that URL. After a revoke the status is read
+// again (`refreshing`): another reader may have published the thread since.
 
 type Request = 'requested' | 'sent';
 
@@ -26,6 +27,7 @@ export type ShareControlState =
   | { readonly kind: 'public'; readonly url: string; readonly copy: ShareCopy }
   | { readonly kind: 'confirming'; readonly url: string }
   | { readonly kind: 'revoking'; readonly url: string; readonly request: Request }
+  | { readonly kind: 'refreshing'; readonly request: Request }
   | { readonly kind: 'failed'; readonly retry: ShareRetry }
   | { readonly kind: 'unknown' };
 
@@ -53,7 +55,7 @@ export type ShareControlEffect =
   | { readonly kind: 'load' }
   /** Sends the publish and starts copying the URL it will answer. */
   | { readonly kind: 'publish' }
-  | { readonly kind: 'revoke' }
+  | { readonly kind: 'revoke'; readonly url: string }
   | { readonly kind: 'report'; readonly outcome: LinkOutcome };
 
 export const initialShareControl: ShareControlState = { kind: 'idle' };
@@ -61,7 +63,7 @@ export const initialShareControl: ShareControlState = { kind: 'idle' };
 /** Public with no copy to tell. */
 const shown = (url: string): ShareControlState => ({ kind: 'public', url, copy: 'settled' });
 
-type Requesting = Extract<ShareControlState, { kind: 'loading' | 'publishing' | 'revoking' }>;
+type Requesting = Extract<ShareControlState, { kind: 'loading' | 'publishing' | 'revoking' | 'refreshing' }>;
 
 /** A request state takes `issued` (the request is out) and the request's answer; presses wait for the answer. */
 const onRequest = (state: Requesting, event: ShareControlEvent, answered: (answer: ShareAnswer) => ShareControlState): ShareControlState => {
@@ -174,7 +176,7 @@ const publishAnswer = (state: ShareControlState, answer: ShareAnswer): ShareCont
 const revokeAnswer = (state: Extract<ShareControlState, { kind: 'revoking' }>, answer: ShareAnswer): ShareControlState => {
   switch (answer.kind) {
     case 'revoked':
-      return { kind: 'private' };
+      return { kind: 'refreshing', request: 'requested' };
     case 'rejected':
       return rejectedTo(answer.failure, { kind: 'revoke', url: state.url });
     case 'loaded':
@@ -294,6 +296,8 @@ export const transition = (state: ShareControlState, event: ShareControlEvent): 
       return onRest(state, event, (button) => confirmPress(state, state.url, button));
     case 'revoking':
       return onRequest(state, event, (answer) => revokeAnswer(state, answer));
+    case 'refreshing':
+      return onRequest(state, event, (answer) => loadAnswer(state, answer));
     case 'failed':
       return onFailed(state, event);
     case 'unknown':
@@ -326,11 +330,12 @@ const reportOf = (copy: ShareCopy): readonly ShareControlEffect[] => {
 export const fx = (state: ShareControlState): readonly ShareControlEffect[] => {
   switch (state.kind) {
     case 'loading':
+    case 'refreshing':
       return once(state.request, { kind: 'load' });
     case 'publishing':
       return once(state.request, { kind: 'publish' });
     case 'revoking':
-      return once(state.request, { kind: 'revoke' });
+      return once(state.request, { kind: 'revoke', url: state.url });
     case 'public':
       return reportOf(state.copy);
     case 'idle':
