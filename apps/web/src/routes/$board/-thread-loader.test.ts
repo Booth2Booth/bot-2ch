@@ -16,7 +16,7 @@ const SHARE = `/api/threads/${THREAD_ID}/share`;
 
 const VIEWER = '/api/viewer';
 const DIGEST = `/api/threads/${THREAD_ID}/digest`;
-const digest = { threadID: THREAD_ID, version: 1, coversTo: 1, behind: 1, deletedNos: [], author: { name: 'bot', trip: 'AbCdEfGhIj' }, createdAt: 1 };
+const digest = { threadID: THREAD_ID, version: 1, coversTo: 1, behind: 1, deletedNos: [], deletedOmitted: 0, author: { name: 'bot', trip: 'AbCdEfGhIj' }, createdAt: 1 };
 
 const load = async (share: () => Response, viewer: () => Response = () => json({ admin: true }), digestAnswer: () => Response = () => json({ digest })) => {
   const answers = new Map([

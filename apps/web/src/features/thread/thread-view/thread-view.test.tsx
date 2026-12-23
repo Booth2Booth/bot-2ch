@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { Post, PostNo, Thread, Trip } from '@bot-2ch/domain/model';
+import type { DigestStatus } from '@bot-2ch/domain/thread-digest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Suspense } from 'react';
@@ -125,7 +126,7 @@ const isShareRead = (input: RequestInfo | URL | undefined): boolean => urlText(i
 const noShareHost = () => new Response(JSON.stringify({ error: 'SHARE_UNAVAILABLE' }), { status: 503, headers: { 'content-type': 'application/json' } });
 
 /** Answers range reads with `reads` in order, under the view policy (the main host's by default); the share and viewer reads apart. */
-const renderView = (policy: ViewPolicy, first: ThreadPosts, reads: readonly ThreadPosts[], share: () => Response = noShareHost) => {
+const renderView = (policy: ViewPolicy, first: ThreadPosts, reads: readonly ThreadPosts[], share: () => Response = noShareHost, digest: DigestStatus | null = null) => {
   let left = reads;
   const fetch = vi.fn<ApiFetch>(async (input) => {
     if (isViewerRead(input)) return json({ admin: false });
@@ -137,6 +138,7 @@ const renderView = (policy: ViewPolicy, first: ThreadPosts, reads: readonly Thre
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const data: ThreadPostsData = { pages: [first], pageParams: [{ kind: 'head' }] };
   queryClient.setQueryData(threadPostsKey(THREAD_ID), data);
+  queryClient.setQueryData(threadDigestQueryOptions(createApiClient(fetch), THREAD_ID).queryKey, digest);
   render(
     <TestRouter>
       <QueryClientProvider client={queryClient}>
@@ -188,24 +190,26 @@ const range = (from: number, to: number): readonly Post[] => Array.from({ length
 const ofThread = (postCount: number): Thread => ({ ...thread, postCount });
 
 describe('the digest of the thread', () => {
-  const digest = { threadID: THREAD_ID, version: 1, coversTo: 1 as PostNo, behind: 1, deletedNos: [], author: { name: 'bot', trip: 'AbCdEfGhIj' as Trip }, createdAt: 1 };
-  const withDigest = async (policy: ViewPolicy) => {
-    const { queryClient } = renderView(policy, page([post(1), post(2)], ofThread(2)), []);
-    await act(async () => {
-      queryClient.setQueryData(threadDigestQueryOptions(createApiClient(vi.fn<ApiFetch>()), THREAD_ID).queryKey, digest);
-      // The query tells its observers in a later task.
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+  const digest: DigestStatus = {
+    threadID: THREAD_ID,
+    version: 1,
+    coversTo: 1 as PostNo,
+    behind: 1,
+    deletedNos: [],
+    deletedOmitted: 0,
+    author: { name: 'bot', trip: 'AbCdEfGhIj' as Trip },
+    createdAt: 1,
   };
+  const withDigest = (policy: ViewPolicy) => renderView(policy, page([post(1), post(2)], ofThread(2)), [], noShareHost, digest);
 
-  it('shows between the header and the posts', async () => {
-    await withDigest(DEFAULT_VIEW_POLICY);
+  it('shows between the header and the posts', () => {
+    withDigest(DEFAULT_VIEW_POLICY);
     const row = screen.getByRole('region', { name: '要約' });
     expect([row.previousElementSibling?.tagName, row.nextElementSibling?.tagName]).toEqual(['HEADER', 'OL']);
   });
 
-  it('never shows on the share page, whatever its cache holds', async () => {
-    await withDigest(sharedPolicy);
+  it('never shows on the share page, whatever its cache holds', () => {
+    withDigest(sharedPolicy);
     expect(screen.queryByRole('region', { name: '要約' })).toBeNull();
   });
 });

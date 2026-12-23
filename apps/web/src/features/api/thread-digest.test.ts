@@ -6,7 +6,16 @@ import { THREAD_ID } from '../../server/domain.fixture';
 import { ApiError, type ApiFetch, createApiClient } from './client';
 import { threadDigestQueryOptions, threadDigestTextQueryOptions } from './thread-digest';
 
-const STATUS: DigestStatus = { threadID: THREAD_ID, version: 3, coversTo: 120 as PostNo, behind: 14, deletedNos: [], author: { name: 'bot', trip: 'AbCdEfGhIj' as Trip }, createdAt: 1 };
+const STATUS: DigestStatus = {
+  threadID: THREAD_ID,
+  version: 3,
+  coversTo: 120 as PostNo,
+  behind: 14,
+  deletedNos: [],
+  deletedOmitted: 0,
+  author: { name: 'bot', trip: 'AbCdEfGhIj' as Trip },
+  createdAt: 1,
+};
 
 const urlText = (input: RequestInfo | URL | undefined): string => (input instanceof Request ? input.url : String(input instanceof URL ? input.href : input));
 
@@ -36,14 +45,14 @@ describe('threadDigestQueryOptions', () => {
 });
 
 describe('threadDigestTextQueryOptions', () => {
-  it('reads the text of one version, under its own key', async () => {
+  it('reads the text of one version once, under its own key', async () => {
     const { client, urls, queryClient } = setup({ digest: { ...STATUS, body: 'done >>1' } });
     const options = threadDigestTextQueryOptions(client, THREAD_ID, 3);
 
     expect(options.queryKey).toEqual(['thread', THREAD_ID, 'digest', 3]);
     expect(await queryClient.fetchQuery(options)).toEqual({ ...STATUS, body: 'done >>1' });
+    await queryClient.fetchQuery(options);
     expect(urls()).toEqual([`/api/threads/${THREAD_ID}/digest/3`]);
-    expect(options.refetchOnWindowFocus).toBe(false);
   });
 
   it('fails at once on a removed version', async () => {

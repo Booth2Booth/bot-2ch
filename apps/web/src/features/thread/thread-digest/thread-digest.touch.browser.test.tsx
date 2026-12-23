@@ -13,6 +13,7 @@ const DIGEST: ThreadDigest = {
   coversTo: (LAST - 1) as PostNo,
   behind: 1,
   deletedNos: [],
+  deletedOmitted: 0,
   author: { name: 'bot', trip: 'AbCdEfGhIj' as Trip },
   createdAt: Date.UTC(2026, 11, 23, 20, 30),
   body: '決まったこと >>1',

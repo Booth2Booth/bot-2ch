@@ -1,12 +1,13 @@
 import type { PostNo, Trip } from '@bot-2ch/domain/model';
 import type { ThreadDigest } from '@bot-2ch/domain/thread-digest';
 import type { QueryClient } from '@tanstack/react-query';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page as browser, userEvent } from 'vitest/browser';
 import { ringsOf } from '../../../components/site-layout/controls.fixture';
 import { THREAD_ID, visiblePost } from '../../../server/domain.fixture';
 import { type ThreadPostsData, appendPosts, threadPostsKey } from '../cache';
 import { LAST, leavePhone, openThreadPage } from '../thread-view/controls.fixture';
+import { WAIT_MS } from './opening';
 
 // The digest's row in the thread page (Panda stylesheet, Chromium and WebKit): its lines, the height it reserves, and
 // where the page stands when it opens. The view holds the posts through a change above them, which must not hide the row.
@@ -19,6 +20,7 @@ const DIGEST: ThreadDigest = {
   coversTo: (LAST - 9) as PostNo,
   behind: 9,
   deletedNos: [7 as PostNo],
+  deletedOmitted: 0,
   author: { name: 'bot', trip: 'AbCdEfGhIj' as Trip },
   createdAt: Date.UTC(2026, 11, 23, 20, 30),
   body: paragraphs(30),
@@ -76,7 +78,10 @@ const show = async (digest: ThreadDigest, width = 1280, digestHeld?: Promise<voi
 };
 
 beforeEach(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-afterEach(leavePhone);
+afterEach(async () => {
+  vi.useRealTimers();
+  await leavePhone();
+});
 
 describe('the folded row', () => {
   it('is one line on a PC and two on a phone, under the title and above the posts', async () => {
@@ -175,6 +180,7 @@ describe('opening the row', () => {
     });
     await show(DIGEST, 1280, held);
     await press();
+    await expect.element(browser.getByText('要約を読み込んでいます…')).toBeVisible();
     window.scrollTo({ top: 1200, behavior: 'instant' });
     await twoFrames();
     const reading = [...document.querySelectorAll('article[id^="res-"]')].find((one) => rectOf(one).top >= 0);
@@ -185,6 +191,32 @@ describe('opening the row', () => {
     await twoFrames();
 
     expect(Math.abs(rectOf(reading ?? document.body).top - before)).toBeLessThanOrEqual(1);
+  });
+
+  it.each([1280, 375])('waits on the row without moving anything, then moves the posts once (at %i px)', async (width) => {
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await show(DIGEST, width, held);
+    // Only the timers the wait and the query use; the frames below stay real.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const row = triggerRect();
+    const folded = firstPost().top;
+
+    await press();
+    await vi.advanceTimersByTimeAsync(WAIT_MS - 1);
+    await twoFrames();
+    expect(document.querySelector('output')?.textContent).toBe('要約を読み込んでいます…');
+    expect([triggerRect(), firstPost().top, trigger().element().ariaExpanded]).toEqual([row, folded, 'false']);
+
+    answer();
+    await expect.poll(() => trigger().element().ariaExpanded).toBe('true');
+    const opened = firstPost().top;
+    expect(document.querySelector('[role="group"]')?.textContent).toContain('決まったこと 0');
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+    await twoFrames();
+    expect([firstPost().top, triggerRect().top, window.scrollY]).toEqual([opened, row.top, 0]);
   });
 
   it('goes on to the first post after the digest', async () => {

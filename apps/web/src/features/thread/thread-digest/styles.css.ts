@@ -5,6 +5,20 @@ export const root = css({
   bg: 'bg.surface',
 });
 
+export const head = css({ position: 'relative' });
+
+/** On the row's lower edge, over it: the row keeps its size. */
+export const busy = css({
+  position: 'absolute',
+  insetInline: '0',
+  bottom: '0',
+  height: '[2px]',
+  bg: 'accent.base',
+  animation: 'loading',
+  pointerEvents: 'none',
+  _motionReduce: { animation: '[none]' },
+});
+
 /** Every line inside is one line, so the folded row keeps its height whatever the name or the count. */
 export const trigger = css({
   display: 'grid',
@@ -54,7 +68,7 @@ export const range = css({
   fontVariantNumeric: 'tabular-nums',
 });
 
-/** Read out before the count, which on its own says `+14`. */
+/** Read out and not drawn: what the count counts, and that the text is being read. */
 export const spoken = css({ srOnly: true });
 
 /** Wide enough for `+999 件`: a new digit moves nothing around it. */
