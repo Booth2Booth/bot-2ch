@@ -80,6 +80,22 @@ describe('BarChart', () => {
     }
   });
 
+  it('is drawn as wide as the content of its container', async () => {
+    await render(
+      <div
+        // oxlint-disable-next-line react/forbid-dom-props -- the test fixes the content width it measures against
+        style={{ width: 358 }}
+      >
+        <BarChart title="板別" unit="件" bars={[{ label: 'a', value: 3 }]} />
+      </div>,
+    );
+    const svg = page.getByRole('img', { name: '板別' }).element();
+    if (!(svg instanceof SVGSVGElement)) throw new Error('not an <svg>');
+    const container = svg.parentElement?.clientWidth ?? 0;
+    expect(container).toBeGreaterThan(0);
+    expect((svg.getScreenCTM()?.a ?? 0) * viewBoxWidth(svg)).toBeCloseTo(container, 0);
+  });
+
   it('renders text at least 11px at phone width', async () => {
     await page.viewport(390, 800);
     await render(
