@@ -5,6 +5,7 @@ import {
   AttachmentExpiredError,
   AttachmentNotFoundError,
   AttachmentTooLargeError,
+  PendingUploadLimitError,
   PrincipalBannedError,
   StorageQuotaExceededError,
   StorageUnavailableError,
@@ -12,12 +13,13 @@ import {
   UploadsUnavailableError,
   ValidationError,
 } from '@bot-2ch/domain/errors';
-import { ATTACHMENT_TTL_MS, LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domain/limits';
+import { ATTACHMENT_TTL_MS, LARGE_ATTACHMENT_RETENTION_MS, MAX_PENDING_UPLOADS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { UploadObjects, UploadRecord, UploadRepository } from '../../repositories/ports';
 import type { BanGuard, WriteGuard } from '../moderation/write-guard';
 import { A1, ALICE, BOB, fakeAttachments, NOW } from '../write.fixture';
+import { SWEEP_BATCH } from '../sweep/drain';
 import { createPresignedUploads } from './presigned';
 import type { PartToSign } from './presign';
 
@@ -237,6 +239,16 @@ describe('issue (upload_attachment with size)', () => {
     expect(attachments.usage).toHaveBeenCalledExactlyOnceWith(ALICE);
     expect(objects.abort).toHaveBeenCalledExactlyOnceWith(KEY, 'u-1');
     expect(sign).not.toHaveBeenCalled();
+  });
+
+  it('refuses one more session than may wait for a post, signs nothing and aborts the multipart upload', async () => {
+    const { service, uploads, objects, attachments, sign, settle } = setup();
+    uploads.insert.mockReturnValue(okAsync('tooManyPending'));
+
+    expect(await service.issue(ALICE, { filename: 'a.bin', bytes: 1 })).toEqual(err(new PendingUploadLimitError(MAX_PENDING_UPLOADS_PER_PRINCIPAL)));
+    await settle();
+    expect(objects.abort).toHaveBeenCalledExactlyOnceWith(KEY, 'u-1');
+    expect([attachments.usage.mock.calls, sign.mock.calls]).toEqual([[], []]);
   });
 
   it('aborts the multipart upload of a session over the quota even when the usage cannot be read', async () => {
@@ -763,7 +775,7 @@ describe('sweep (Cron)', () => {
     uploads.listExpired.mockReturnValue(okAsync([expiring]));
     uploads.listCleanupRequested.mockReturnValue(okAsync([leftover]));
 
-    expect(await service.sweep(NOW)).toEqual(ok(0));
+    expect(await service.sweep(NOW, NOW + 1)).toEqual(ok(0));
     expect(uploads.save.mock.calls.map(([, from, to]) => [from.kind, to])).toEqual([
       ['issued', { kind: 'expired', cleanup: 'requested' }],
       ['expired', { kind: 'expired', cleanup: 'done' }],
@@ -776,6 +788,31 @@ describe('sweep (Cron)', () => {
     expect(objects.delete.mock.calls).toEqual([[KEY], ['files/other']]);
   });
 
+  const manyExpired = Array.from({ length: SWEEP_BATCH }, (_, index) => record(issuedAt(NOW - UPLOAD_SESSION_TTL_MS), { id: `S${index}` as typeof A1 }));
+  const manyRequested = manyExpired.map((one) => ({ ...one, session: { kind: 'expired', cleanup: 'requested' } as const }));
+
+  it('repeats both lists while full batches come back', async () => {
+    const { service, uploads } = setup();
+    uploads.listExpired.mockReturnValueOnce(okAsync(manyExpired)).mockReturnValueOnce(okAsync(manyExpired.slice(1)));
+    uploads.listCleanupRequested.mockReturnValueOnce(okAsync(manyRequested)).mockReturnValueOnce(okAsync(manyRequested));
+
+    expect(await service.sweep(NOW, NOW + 1)).toEqual(ok(0));
+    expect(uploads.listExpired.mock.calls).toEqual([
+      [NOW, SWEEP_BATCH],
+      [NOW, SWEEP_BATCH],
+    ]);
+    expect(uploads.listCleanupRequested.mock.calls).toEqual([[SWEEP_BATCH], [SWEEP_BATCH], [SWEEP_BATCH]]);
+  });
+
+  it('runs one batch of each list once the deadline is past', async () => {
+    const { service, uploads } = setup();
+    uploads.listExpired.mockReturnValue(okAsync(manyExpired));
+    uploads.listCleanupRequested.mockReturnValue(okAsync(manyRequested));
+
+    expect(await service.sweep(NOW, NOW)).toEqual(ok(0));
+    expect([uploads.listExpired.mock.calls.length, uploads.listCleanupRequested.mock.calls.length]).toEqual([1, 1]);
+  });
+
   it('leaves a session another writer moved, and counts failures of both lists without stopping', async () => {
     const { service, uploads, objects } = setup();
     const other = 'other' as typeof A1;
@@ -784,7 +821,7 @@ describe('sweep (Cron)', () => {
     uploads.save.mockReturnValueOnce(okAsync(false)).mockReturnValueOnce(errAsync(new StorageUnavailableError()));
     objects.abort.mockReturnValue(errAsync(new StorageUnavailableError()));
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    expect(await service.sweep(NOW)).toEqual(ok(2));
+    expect(await service.sweep(NOW, NOW + 1)).toEqual(ok(2));
     expect(log.mock.calls.map(([message, id]) => [message, id])).toEqual([
       ['[sweeper] expired upload failed', other],
       ['[sweeper] upload cleanup failed', other],
@@ -797,7 +834,7 @@ describe('sweep (Cron)', () => {
     uploads.listCleanupRequested.mockReturnValue(okAsync([record({ kind: 'expired', cleanup: 'requested' })]));
     objects.delete.mockReturnValue(errAsync(new StorageUnavailableError()));
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    expect(await service.sweep(NOW)).toEqual(ok(1));
+    expect(await service.sweep(NOW, NOW + 1)).toEqual(ok(1));
     expect(uploads.cleanupFailed.mock.calls).toEqual([[A1, NOW]]);
     expect(uploads.save).not.toHaveBeenCalled();
     log.mockRestore();
@@ -806,13 +843,13 @@ describe('sweep (Cron)', () => {
   it('does not expire a session that is still live', async () => {
     const { service, uploads } = setup();
     uploads.listExpired.mockReturnValue(okAsync([record(issuedAt(NOW))]));
-    expect(await service.sweep(NOW)).toEqual(ok(0));
+    expect(await service.sweep(NOW, NOW + 1)).toEqual(ok(0));
     expect(uploads.save).not.toHaveBeenCalled();
   });
 
   it('fails as a whole when a listing fails', async () => {
     const { service, uploads } = setup();
     uploads.listExpired.mockReturnValue(errAsync(new StorageUnavailableError()));
-    expect(await service.sweep(NOW)).toEqual(err(new StorageUnavailableError()));
+    expect(await service.sweep(NOW, NOW + 1)).toEqual(err(new StorageUnavailableError()));
   });
 });

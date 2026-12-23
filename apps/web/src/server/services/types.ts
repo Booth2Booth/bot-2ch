@@ -1,5 +1,6 @@
 import type { AttachmentDelivery, DeliveryError } from './attachment/delivery';
 import type { PresignedUploads } from './attachment/presigned';
+import type { UploadRefusal } from './attachment/refuse-upload';
 import type { ListedBoard, ListedThreadNote, MentionRow } from '../repositories/ports';
 import type {
   AttachmentDeniedError,
@@ -320,7 +321,7 @@ export type AttachmentContent =
 export type AttachmentOpenError = AttachmentNotFoundError | AttachmentGoneError | StorageUnavailableError;
 
 export interface AttachmentService {
-  upload(principal: Principal, input: UploadAttachmentInput): ResultAsync<Attachment, AttachmentTooLargeError | AttachmentDeniedError | StorageQuotaExceededError | WriteGuardError>;
+  upload(principal: Principal, input: UploadAttachmentInput): ResultAsync<Attachment, AttachmentTooLargeError | AttachmentDeniedError | UploadRefusal | WriteGuardError>;
   /** upload_attachment({ size }): an R2 multipart upload and one presigned URL per part. */
   issueUpload: PresignedUploads['issue'];
   /** complete_attachment_upload: complete, check the stored object, and only then make it attachable. */

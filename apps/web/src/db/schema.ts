@@ -128,7 +128,13 @@ export const attachments = sqliteTable(
     retiredAt: integer('retired_at'),
   },
   (table) => [
-    index('attachments_pending_idx').on(table.attachedAt, table.createdAt),
+    // Uploads no post uses yet, for the hourly expiry and for the cap per principal: a swept or attached row leaves both.
+    index('attachments_expiry_idx')
+      .on(table.createdAt)
+      .where(sql`${table.attachedAt} IS NULL AND ${table.sweptAt} IS NULL AND ${table.deletedAt} IS NULL`),
+    index('attachments_waiting_idx')
+      .on(table.uploadedByPrincipal)
+      .where(sql`${table.attachedAt} IS NULL AND ${table.sweptAt} IS NULL AND ${table.deletedAt} IS NULL`),
     index('attachments_object_idx').on(table.objectDeletedAt, table.sweptAt, table.deletedAt),
     // The storage quota sums a principal's stored bytes from this index alone (covering).
     index('attachments_principal_idx').on(table.uploadedByPrincipal, table.objectDeletedAt, table.bytes),

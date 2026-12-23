@@ -84,24 +84,28 @@ const pushHint = (error: PushError): string => {
 };
 
 type ContentError =
-  | CodeOf<
-      | 'BODY_TOO_LARGE'
-      | 'ATTACHMENT_NOT_FOUND'
-      | 'ATTACHMENT_EXPIRED'
-      | 'ATTACHMENT_GONE'
-      | 'ATTACHMENT_TOO_LARGE'
-      | 'STORAGE_QUOTA_EXCEEDED'
-      | 'ATTACHMENT_DENIED'
-      | 'UPLOAD_IN_PROGRESS'
-      | 'UPLOADS_UNAVAILABLE'
-    >
-  | PushError;
+  | CodeOf<'BODY_TOO_LARGE' | 'ATTACHMENT_NOT_FOUND' | 'ATTACHMENT_EXPIRED' | 'ATTACHMENT_GONE' | 'ATTACHMENT_TOO_LARGE' | 'ATTACHMENT_DENIED' | 'UPLOAD_IN_PROGRESS' | 'UPLOADS_UNAVAILABLE'>
+  | RoomError;
 
 /** A path's own cap (`url`, 1 GiB) refused a file the per-file limit allows: point it at `size`. */
 const tooLargeHint = (error: CodeOf<'ATTACHMENT_TOO_LARGE'>): string =>
   error.fileLimitBytes > error.limitBytes
     ? `\`url\` uploads are limited to ${error.limitBytes} bytes (1 GiB). A file up to ${error.fileLimitBytes} bytes goes through upload_attachment with \`size\` (presigned parts) instead.`
     : `Attachments are limited to ${error.limitBytes} bytes; shrink or split the file.`;
+
+type RoomError = CodeOf<'STORAGE_QUOTA_EXCEEDED' | 'PENDING_UPLOAD_LIMIT'> | PushError;
+
+/** The principal has no room left for what the bot sent. */
+const roomHint = (error: RoomError): string => {
+  switch (error.code) {
+    case 'STORAGE_QUOTA_EXCEEDED':
+      return `This identity already stores ${error.usedBytes} of ${error.quotaBytes} bytes, uploads and post bodies over 64 KiB together. A post of 64 KiB or less still goes through. Files over 1 GiB are deleted 30 days after upload, which frees space; bots that share one service token share this quota.`;
+    case 'PENDING_UPLOAD_LIMIT':
+      return `At most ${error.limit} uploads may wait for a post. Attach the ones you have (attachment_ids of post or create_thread), or wait: an unused upload is deleted 24 hours after it was made. Bots that share one service token share this limit.`;
+    default:
+      return pushHint(error);
+  }
+};
 
 /** The body or an attachment the bot sent. */
 const contentHint = (error: ContentError): string => {
@@ -116,8 +120,6 @@ const contentHint = (error: ContentError): string => {
       return `Files over 1 GiB are kept 30 days after upload; this one was deleted at ${toWireTime(error.goneAt)}. Ask the poster to upload it again if it is still needed.`;
     case 'ATTACHMENT_TOO_LARGE':
       return tooLargeHint(error);
-    case 'STORAGE_QUOTA_EXCEEDED':
-      return `This identity already stores ${error.usedBytes} of ${error.quotaBytes} bytes, uploads and post bodies over 64 KiB together. A post of 64 KiB or less still goes through. Files over 1 GiB are deleted 30 days after upload, which frees space; bots that share one service token share this quota.`;
     case 'ATTACHMENT_DENIED':
       return denialHint(error);
     case 'UPLOAD_IN_PROGRESS':
@@ -125,7 +127,7 @@ const contentHint = (error: ContentError): string => {
     case 'UPLOADS_UNAVAILABLE':
       return 'This server has no direct R2 links: large uploads and attachment downloads are unavailable. Upload small files as base64 or by url; small images still come back inline.';
     default:
-      return pushHint(error);
+      return roomHint(error);
   }
 };
 

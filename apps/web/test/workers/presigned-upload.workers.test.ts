@@ -176,8 +176,8 @@ describe('presigned upload (real D1 + R2)', () => {
     const uploadID = await uploadIDOf(issued.attachmentID);
     await putParts(key, uploadID, issued.parts);
 
-    expect(await service.sweep(NOW + UPLOAD_SESSION_TTL_MS - 1)).toEqual(ok(0));
-    expect(await service.sweep(NOW + UPLOAD_SESSION_TTL_MS)).toEqual(ok(0));
+    expect(await service.sweep(NOW + UPLOAD_SESSION_TTL_MS - 1, clock)).toEqual(ok(0));
+    expect(await service.sweep(NOW + UPLOAD_SESSION_TTL_MS, clock)).toEqual(ok(0));
     const row = await env.DB.prepare('SELECT expired_at, cleaned_at FROM attachment_uploads WHERE id = ?').bind(issued.attachmentID).first();
     expect(row).toEqual({ expired_at: NOW + UPLOAD_SESSION_TTL_MS, cleaned_at: NOW });
     // The aborted upload takes no more parts.

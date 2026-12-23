@@ -170,7 +170,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
       defer,
       presigned,
       deliver: makeDelivery(env, { attachments, files }, now, defer),
-      sweep: createSweeper({ ...purge, bodies, fileListing, sweepUploads: (at) => presigned.sweep(at) }),
+      sweep: createSweeper({ ...purge, bodies, fileListing, sweepUploads: (at, deadline) => presigned.sweep(at, deadline), clock: now }),
     }),
     moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),
     social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), activity: createBoardActivityRepository(db), now }),

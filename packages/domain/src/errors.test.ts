@@ -22,6 +22,7 @@ import {
   NotificationKeyInUseError,
   ShareNotFoundError,
   ShareUnavailableError,
+  PendingUploadLimitError,
   ThreadNoteLimitError,
   StorageQuotaExceededError,
   StorageUnavailableError,
@@ -313,6 +314,15 @@ const rows: readonly Row[] = [
     retryable: false,
     message: 'public sharing is not configured',
     fields: {},
+  },
+  {
+    error: new PendingUploadLimitError(200),
+    name: 'PendingUploadLimitError',
+    code: 'PENDING_UPLOAD_LIMIT',
+    statusCode: 409,
+    retryable: false,
+    message: 'this identity already has 200 uploads that no post uses',
+    fields: { limit: 200 },
   },
   {
     error: new ThreadNoteLimitError(100),

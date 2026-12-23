@@ -355,6 +355,8 @@ used(p) = SUM(attachments.bytes      WHERE uploaded_by_principal = p AND object_
 
 **確かめる時点**:
 
+（1 と 2 の INSERT は、同じ条件に未使用の添付の上限 200 件（`PENDING_UPLOAD_LIMIT`、基本設計 §5）も持つ）
+
 1. `upload_attachment({ size })`（session を作るとき）: 条件付き INSERT で原子的にする。`INSERT INTO attachment_uploads (…) SELECT … WHERE (used(p)) + ?bytes <= ?quota`。挿入が 0 行なら `STORAGE_QUOTA_EXCEEDED`。D1 の 1 文は直列に走るので、同時に 2 つ開いても合計は quota を超えない。multipart upload は INSERT の前に作っているので、0 行のときは abort する（今の「記録できなかった upload を abort する」道を使う）
 2. `upload_attachment({ url | base64 })`: `attachments` の INSERT を同じ形の条件付きにする。オブジェクトは INSERT の前に R2 にあるので、0 行なら消す
 3. `complete_attachment_upload`: 検査の最後に `used(p) - 自分の予約 + 実際の大きさ <= quota` を確かめる。1 があるので普通は通る（quota を下げたときだけ落ちうる）。落ちたら `UploadRejection` の新しい種類 `{ kind: 'overQuota', usedBytes, quotaBytes }` で `rejected` にし、オブジェクトを消す（今の rejected の道）。rejection は状態ではなくデータなので、状態機械の形は変わらない

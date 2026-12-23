@@ -21,6 +21,7 @@ import {
   ShareNotFoundError,
   ShareUnavailableError,
   ThreadNoteLimitError,
+  PendingUploadLimitError,
   StorageQuotaExceededError,
   StorageUnavailableError,
   ThreadArchivedError,
@@ -74,6 +75,10 @@ const hints: readonly (readonly [DomainError, string])[] = [
   [new AttachmentTooLargeError(30, 25), 'Attachments are limited to 25 bytes; shrink or split the file.'],
   [new AttachmentTooLargeError(30, 25, 25), 'Attachments are limited to 25 bytes; shrink or split the file.'],
   [new AttachmentTooLargeError(30, 25, 26), '`url` uploads are limited to 25 bytes (1 GiB). A file up to 26 bytes goes through upload_attachment with `size` (presigned parts) instead.'],
+  [
+    new PendingUploadLimitError(200),
+    'At most 200 uploads may wait for a post. Attach the ones you have (attachment_ids of post or create_thread), or wait: an unused upload is deleted 24 hours after it was made. Bots that share one service token share this limit.',
+  ],
   [
     new StorageQuotaExceededError(40, 50, 11),
     'This identity already stores 40 of 50 bytes, uploads and post bodies over 64 KiB together. A post of 64 KiB or less still goes through. Files over 1 GiB are deleted 30 days after upload, which frees space; bots that share one service token share this quota.',

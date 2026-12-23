@@ -1,0 +1,3 @@
+DROP INDEX `attachments_pending_idx`;--> statement-breakpoint
+CREATE INDEX `attachments_expiry_idx` ON `attachments` (`created_at`) WHERE "attachments"."attached_at" IS NULL AND "attachments"."swept_at" IS NULL AND "attachments"."deleted_at" IS NULL;--> statement-breakpoint
+CREATE INDEX `attachments_waiting_idx` ON `attachments` (`uploaded_by_principal`) WHERE "attachments"."attached_at" IS NULL AND "attachments"."swept_at" IS NULL AND "attachments"."deleted_at" IS NULL;

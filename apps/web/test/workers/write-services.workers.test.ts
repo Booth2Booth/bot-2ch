@@ -279,6 +279,26 @@ describe('write path on local D1 / R2', () => {
     expect((await s.attachment.get(uploaded.id))._unsafeUnwrapErr().code).toBe('ATTACHMENT_NOT_FOUND');
   });
 
+  it('sweeps more expired uploads and sessions than one batch holds in a single run', async () => {
+    const indexes = Array.from({ length: 105 }, (_, index) => index);
+    const many = JSON.stringify(indexes);
+    const opened = JSON.stringify(await Promise.all(indexes.map(async (index) => (await env.FILES.createMultipartUpload(`files/S${index}`)).uploadId)));
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO attachments (id, kind, r2_key, filename, mime, bytes, sha256, uploaded_by_principal, created_at)
+         SELECT 'E' || value, 'file', 'files/E' || value, 'f', 'application/octet-stream', 1, '', ?1, 1 FROM json_each(?2)`,
+      ).bind(ALICE, many),
+      env.DB.prepare(
+        `INSERT INTO attachment_uploads (id, r2_key, upload_id, filename, bytes, uploaded_by_principal, created_at, expires_at)
+         SELECT 'S' || key, 'files/S' || key, value, 'f', 1, ?1, 1, 2 FROM json_each(?2)`,
+      ).bind(ALICE, opened),
+    ]);
+
+    expect(await services().attachment.sweepExpired(Date.now())).toEqual(ok(undefined));
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM attachments WHERE swept_at IS NULL OR object_deleted_at IS NULL').first('n')).toBe(0);
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM attachment_uploads WHERE expired_at IS NULL OR cleaned_at IS NULL').first('n')).toBe(0);
+  }, 20_000);
+
   it('retires a file over 1 GiB 30 days after upload: R2 drops it and its frames, and read_thread shows it gone (Review Focus 5)', async () => {
     const s = services();
     await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });

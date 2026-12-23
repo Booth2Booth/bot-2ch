@@ -2,10 +2,15 @@ import { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { errAsync, ok, okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import type { AttachmentRecord, FileStore } from '../repositories/ports';
 import type { RealtimeService } from '../services/types';
 import { A1, fakeAttachments, fakeBodies, fakeFileListing, fakeModeration, largeAttachment, NOW, pendingAttachment, THREAD_ID, threadRecord } from '../services/write.fixture';
-import { createSweeper, FILE_PAGES_PER_RUN, SWEEP_BATCH } from './sweeper';
+import { SWEEP_BATCH, SWEEP_BUDGET_MS } from '../services/sweep/drain';
+import { createSweeper, FILE_PAGES_PER_RUN } from './sweeper';
+
+/** The run starts a little after the time it was scheduled for. */
+const STARTED = NOW + 5000;
 
 const setup = () => {
   const deps = {
@@ -15,7 +20,8 @@ const setup = () => {
     realtime: { notify: vi.fn<RealtimeService['notify']>(() => okAsync(undefined)), connect: vi.fn<RealtimeService['connect']>() },
     bodies: fakeBodies(),
     fileListing: fakeFileListing(),
-    sweepUploads: vi.fn<(now: number) => ResultAsync<number, StorageUnavailableError>>(() => okAsync(0)),
+    sweepUploads: vi.fn<(now: number, deadline: number) => ResultAsync<number, StorageUnavailableError>>(() => okAsync(0)),
+    clock: vi.fn<() => number>(() => STARTED),
   };
   return { deps, sweep: createSweeper(deps) };
 };
@@ -50,6 +56,72 @@ describe('createSweeper', () => {
     expect(deps.moderation.markPurged).toHaveBeenCalledWith(THREAD_ID, NOW);
     expect(deps.bodies.list).toHaveBeenCalledWith(undefined, SWEEP_BATCH);
     expect(deps.fileListing.list).toHaveBeenCalledWith(undefined, SWEEP_BATCH);
+  });
+
+  describe('lists longer than one batch', () => {
+    const idOf = (index: number) => `R${index}` as typeof A1;
+    const full = Array.from({ length: SWEEP_BATCH }, (_, index) => index);
+    const requested = (index: number): AttachmentRecord => ({ ...pendingAttachment(idOf(index)), lifecycle: { kind: 'deleted', deletedAt: 1, object: 'requested' }, attachment: undefined });
+    const lists = [
+      {
+        name: 'expired uploads',
+        list: (deps: ReturnType<typeof setup>['deps']) => deps.attachments.listExpired,
+        rows: full.map((index) => pendingAttachment(idOf(index), undefined, NOW)),
+        args: [NOW, SWEEP_BATCH],
+      },
+      {
+        name: 'retired attachments',
+        list: (deps: ReturnType<typeof setup>['deps']) => deps.attachments.listRetirable,
+        rows: full.map((index) => largeAttachment(idOf(index), NOW)),
+        args: [NOW, SWEEP_BATCH],
+      },
+      { name: 'attachment objects', list: (deps: ReturnType<typeof setup>['deps']) => deps.attachments.listObjectRequested, rows: full.map(requested), args: [SWEEP_BATCH] },
+      {
+        name: 'thread purges',
+        list: (deps: ReturnType<typeof setup>['deps']) => deps.moderation.listUnpurged,
+        rows: full.map(() => threadRecord({ state: { kind: 'deleted', deletedAt: 1 } })),
+        args: [SWEEP_BATCH],
+      },
+    ];
+
+    it.each(lists)('sweeps $name again until a batch comes back short', async ({ list, rows, args }) => {
+      const { deps, sweep } = setup();
+      const listing = list(deps) as unknown as Mock<(...given: readonly number[]) => ResultAsync<readonly unknown[], StorageUnavailableError>>;
+      listing
+        .mockReturnValueOnce(okAsync(rows))
+        .mockReturnValueOnce(okAsync(rows))
+        .mockReturnValueOnce(okAsync(rows.slice(1)));
+
+      expect(await sweep(NOW)).toEqual(ok(undefined));
+      expect(listing.mock.calls).toEqual([args, args, args]);
+    });
+
+    it('stops a list whose whole batch failed, and goes on with the next one', async () => {
+      const { deps, sweep } = setup();
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      deps.attachments.listObjectRequested.mockReturnValue(okAsync(full.map(requested)));
+      deps.files.delete.mockReturnValue(errAsync(outage));
+
+      expect((await sweep(NOW))._unsafeUnwrapErr().cause).toEqual(new Error(`${SWEEP_BATCH} sweep steps failed`));
+      expect(deps.attachments.listObjectRequested).toHaveBeenCalledOnce();
+      expect(deps.moderation.listUnpurged).toHaveBeenCalledOnce();
+      logged.mockRestore();
+    });
+
+    it('shares one time budget: past it every list and walk still gets one turn', async () => {
+      const { deps, sweep } = setup();
+      deps.clock
+        .mockReturnValueOnce(STARTED)
+        .mockReturnValueOnce(STARTED + SWEEP_BUDGET_MS - 1)
+        .mockReturnValue(STARTED + SWEEP_BUDGET_MS);
+      deps.attachments.listExpired.mockReturnValue(okAsync(full.map((index) => pendingAttachment(idOf(index), undefined, NOW))));
+      deps.attachments.listObjectRequested.mockReturnValue(okAsync(full.map(requested)));
+
+      expect(await sweep(NOW)).toEqual(ok(undefined));
+      expect([deps.attachments.listExpired, deps.attachments.listObjectRequested, deps.moderation.listUnpurged, deps.bodies.list, deps.fileListing.list].map((fn) => fn.mock.calls.length)).toEqual([
+        2, 1, 1, 1, 1,
+      ]);
+    });
   });
 
   it('walks files/ for orphaned uploads and deletes them through FILES', async () => {
@@ -190,7 +262,7 @@ describe('createSweeper', () => {
     deps.sweepUploads.mockReturnValue(okAsync(2));
 
     expect((await sweep(NOW))._unsafeUnwrapErr().cause).toEqual(new Error('2 sweep steps failed'));
-    expect(deps.sweepUploads).toHaveBeenCalledWith(NOW);
+    expect(deps.sweepUploads).toHaveBeenCalledExactlyOnceWith(NOW, STARTED + SWEEP_BUDGET_MS);
     expect(deps.sweepUploads.mock.invocationCallOrder[0]).toBeLessThan(deps.attachments.listExpired.mock.invocationCallOrder[0] ?? 0);
   });
 

@@ -199,6 +199,17 @@ export class StorageQuotaExceededError extends Error {
   }
 }
 
+/** One more upload when the principal already keeps the most that may wait for a post (bots on one service token share it). */
+export class PendingUploadLimitError extends Error {
+  override readonly name = 'PendingUploadLimitError';
+  readonly code = 'PENDING_UPLOAD_LIMIT';
+  readonly statusCode = 409;
+  readonly retryable = false;
+  constructor(readonly limit: number) {
+    super(`this identity already has ${limit} uploads that no post uses`);
+  }
+}
+
 /** What `denylisted-content` saw, kept factual; the MCP hint says what to do instead. */
 const EXECUTABLE_FORMAT_FACT: Record<ExecutableFormat, string> = {
   shebang: 'the file starts with a #! shebang',
@@ -373,6 +384,7 @@ export type DomainError =
   | AttachmentGoneError
   | AttachmentTooLargeError
   | StorageQuotaExceededError
+  | PendingUploadLimitError
   | AttachmentDeniedError
   | RateLimitedError
   | StorageUnavailableError

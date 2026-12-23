@@ -18,6 +18,8 @@
  *   direct — upload_attachment({ url | base64 }): the same shape on attachments (at most 1 GiB, never retained).
  *   body   — post / create_thread: the first statement of the numbering batch (the bump, or the thread INSERT) carries the
  *            same condition; an inline body has none, so a full quota still lets a principal write short posts.
+ * issue and direct also ask pending(p) < PENDING_CAP in the same statement: uploads no post uses yet, plus sessions not
+ * verified nor cleaned (PENDING_UPLOAD_LIMIT). complete swaps one for the other, so it never raises the count.
  * 0 rows is STORAGE_QUOTA_EXCEEDED (the driver aborts the multipart upload / deletes the object; not modelled).
  * complete re-checks used(p) against the quota at the end of the inspection, then saves (read, then save; not inside
  * one statement). That is safe because complete cannot raise usage: the actual size equals the declared size (the
@@ -30,6 +32,8 @@
  *   mise exec -- quint typecheck specs/storage-quota.qnt
  *   mise exec -- quint run specs/storage-quota.qnt --main=correct --invariant=safety --max-samples 30000 --max-steps 30                 # holds
  *   mise exec -- quint run specs/storage-quota.qnt --main=bugCheckThenInsert --invariant=quotaHolds --max-samples 10000                # violated (bug instance)
+ *   mise exec -- quint run specs/storage-quota.qnt --main=bugCheckThenInsert --invariant=pendingHolds --max-samples 20000              # violated (bug instance)
+ *   mise exec -- quint run specs/storage-quota.qnt --main=correct --invariant=neverPendingFull --max-samples 10000                    # violated by design (witness)
  *   mise exec -- quint run specs/storage-quota.qnt --main=bugCountVerified --invariant=noDoubleCount --max-samples 10000               # violated (bug instance)
  *   mise exec -- quint run specs/storage-quota.qnt --main=bugBodiesUncounted --invariant=quotaHolds --max-samples 10000                # violated (bug instance)
  *   mise exec -- quint run specs/storage-quota.qnt --main=correct --invariant=neverBodyStored --max-samples 10000                     # violated by design (witness)
@@ -62,6 +66,8 @@ module storageQuota {
   pure val PRINCIPALS = Set("p", "q")
   pure val QUOTA = 4
   pure val LARGE = 2
+  /** MAX_PENDING_UPLOADS_PER_PRINCIPAL. */
+  pure val PENDING_CAP = 3
   pure val PRESIGNED_BYTES = Set(1, 2, 3)
   /** url / base64 uploads stop at min(MAX_ATTACHMENT_BYTES, 1 GiB). */
   pure val DIRECT_BYTES = Set(1, 2)
@@ -91,6 +97,10 @@ module storageQuota {
     + ss.keys().fold(0, (acc, id) => if (ss.get(id).by == p and sessionCounted(ss.get(id))) acc + ss.get(id).bytes else acc)
     + bs.keys().fold(0, (acc, id) => if (COUNT_BODIES and bs.get(id).by == p) acc + bs.get(id).bytes else acc)
   def used(p: str): int = usedOf(sessions, atts, bodies, p)
+  /** Uploads waiting for a post: rows not attached nor removed, and sessions that still hold their multipart upload. */
+  def pending(p: str): int =
+    atts.keys().filter(id => atts.get(id).by == p and atts.get(id).phase == Pending).size()
+    + sessions.keys().filter(id => sessions.get(id).by == p and sessions.get(id).state != Verified and sessionCounted(sessions.get(id))).size()
   def heldBy(p: str): int = held.keys().fold(0, (acc, id) => if (holder.get(id) == p) acc + held.get(id) else acc)
 
   def fresh(id: int): bool = not(sessions.keys().contains(id)) and not(atts.keys().contains(id)) and not(bodies.keys().contains(id)) and admitted.forall(a => a.id != id)
@@ -121,7 +131,8 @@ module storageQuota {
 
   /** upload_attachment: the conditional INSERT, or (bug) the read whose INSERT comes later. */
   action admit(path: Path, bytes: int, id: int, by: str): bool = {
-    val ok = used(by) + bytes <= QUOTA or (path == InPost and not(COUNT_BODIES))
+    val fits = used(by) + bytes <= QUOTA or (path == InPost and not(COUNT_BODIES))
+    val ok = fits and (path == InPost or pending(by) < PENDING_CAP)
     val a = { id: id, by: by, bytes: bytes, path: path }
     all {
       fresh(id),
@@ -266,12 +277,15 @@ module storageQuota {
   ))
   /** used(p) is exactly what the principal holds or reserves. */
   val usedIsHeld = PRINCIPALS.forall(p => used(p) == heldBy(p))
-  val safety = quotaHolds and noDoubleCount and usedIsHeld
+  /** No principal keeps more than PENDING_CAP uploads without a post. */
+  val pendingHolds = PRINCIPALS.forall(p => pending(p) <= PENDING_CAP)
+  val safety = pendingHolds and quotaHolds and noDoubleCount and usedIsHeld
 
   // --- reachability witnesses (violated by design) ---
   val neverRefused = not(refused)
   /** Exactly the quota is admitted. */
   val neverExactlyFull = PRINCIPALS.forall(p => heldBy(p) < QUOTA)
+  val neverPendingFull = PRINCIPALS.forall(p => pending(p) < PENDING_CAP)
   val neverBodyStored = bodies.keys() == Set()
   val neverVerified = sessions.keys().forall(id => sessions.get(id).state != Verified)
   val neverCleaned = sessions.keys().forall(id => not(sessions.get(id).state == Rejected(Done) or sessions.get(id).state == Expired(Done)))

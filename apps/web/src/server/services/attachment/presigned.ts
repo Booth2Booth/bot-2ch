@@ -2,7 +2,7 @@ import { detectKind } from '@bot-2ch/domain/attachment-kind';
 import type { KindLimits } from '@bot-2ch/domain/attachment-kind';
 import { finishDeadlinePassed, fx, partsDeadline, rejectionError, settledAnswer, transition, uploadSessionTTL } from '@bot-2ch/domain/attachment-upload';
 import type { PartsError, SettledError, UploadEffect, UploadEvent, UploadRejection, UploadSession } from '@bot-2ch/domain/attachment-upload';
-import { AttachmentExpiredError, AttachmentNotFoundError, StorageQuotaExceededError, StorageUnavailableError, UploadsUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
+import { AttachmentExpiredError, AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
 import type { AttachmentDeniedError, AttachmentTooLargeError, PrincipalBannedError } from '@bot-2ch/domain/errors';
 import { normalizeFilename } from '@bot-2ch/domain/filename';
 import type { Attachment, AttachmentID, EpochMillis, Principal } from '@bot-2ch/domain/model';
@@ -15,7 +15,10 @@ import type { AttachmentRepository, StorageQuota, UploadedPart, UploadObjects, U
 import { HEAD_BYTES } from '../../repositories/files';
 import type { BanGuard, WriteGuard } from '../moderation/write-guard';
 import type { WriteGuardError } from '../types';
+import { drain, SWEEP_BATCH, sweepRows } from '../sweep/drain';
 import { fileKey, toAttachment } from './index';
+import { refuseUpload } from './refuse-upload';
+import type { UploadRefusal } from './refuse-upload';
 import type { PartSigner } from './presign';
 
 // Presigned multipart uploads (specs/attachment-upload.qnt). The driver: rebuild the session from its row, run one
@@ -56,7 +59,7 @@ export type UploadPartsInput = { readonly attachmentID: AttachmentID; readonly f
 
 export type CompleteUploadInput = { readonly attachmentID: AttachmentID; readonly parts: readonly UploadedPart[] };
 
-type IssueError = UploadsUnavailableError | WriteGuardError | AttachmentDeniedError | AttachmentTooLargeError | StorageQuotaExceededError | AttachmentExpiredError | StorageUnavailableError;
+type IssueError = UploadsUnavailableError | WriteGuardError | AttachmentDeniedError | AttachmentTooLargeError | UploadRefusal | AttachmentExpiredError | StorageUnavailableError;
 type CompleteError = PrincipalBannedError | AttachmentNotFoundError | SettledError | ValidationError | StorageUnavailableError;
 type UploadPartsError = PrincipalBannedError | AttachmentNotFoundError | PartsError | UploadsUnavailableError | StorageUnavailableError;
 
@@ -275,21 +278,10 @@ const dispatchSweep = (deps: PresignedDeps, record: UploadRecord, event: UploadE
   return save(deps, record, to, now).andThen((saved) => (saved ? cleanUp(deps, { ...record, session: to }) : okAsync(undefined)));
 };
 
-const each = (label: string, records: Storage<readonly UploadRecord[]>, step: (record: UploadRecord) => Storage<void>): Storage<number> =>
-  records.andThen((list) =>
-    list.reduce<Storage<number>>(
-      (acc, record) =>
-        acc.andThen((failures) =>
-          step(record)
-            .map(() => failures)
-            .orElse((error) => {
-              console.error(`[sweeper] ${label} failed`, record.id, error);
-              return okAsync(failures + 1);
-            }),
-        ),
-      okAsync(0),
-    ),
-  );
+const logFailure =
+  (label: string) =>
+  (record: UploadRecord, error: StorageUnavailableError): void =>
+    console.error(`[sweeper] ${label} failed`, record.id, error);
 
 const abortUnrecorded = (deps: PresignedDeps, key: string, uploadID: string): void => {
   deps.defer(
@@ -300,13 +292,7 @@ const abortUnrecorded = (deps: PresignedDeps, key: string, uploadID: string): vo
   );
 };
 
-/** No row was written: the multipart upload goes, and the bot hears what it already stores. */
-const overQuota = (deps: PresignedDeps, principal: Principal, bytes: number, key: string, uploadID: string): ResultAsync<never, StorageQuotaExceededError | StorageUnavailableError> => {
-  abortUnrecorded(deps, key, uploadID);
-  return deps.attachments.usage(principal).andThen((usedBytes) => errAsync(new StorageQuotaExceededError(usedBytes, deps.quota.quotaBytes, bytes)));
-};
-
-/** The session row (admitted within the quota), then the URLs; a row that was not written takes its multipart upload with it. */
+/** The session row (admitted within the quota and the pending cap), then the URLs; a row that was not written takes its multipart upload with it. */
 const record = (
   deps: PresignedDeps,
   signer: PartSigner,
@@ -314,7 +300,7 @@ const record = (
   input: IssueUploadInput,
   filename: string,
   plan: PartPlan,
-): ResultAsync<IssuedUpload, StorageQuotaExceededError | AttachmentExpiredError | StorageUnavailableError> => {
+): ResultAsync<IssuedUpload, UploadRefusal | AttachmentExpiredError | StorageUnavailableError> => {
   const id = deps.newID() as AttachmentID;
   const key = fileKey(id);
   const now = deps.now();
@@ -326,7 +312,11 @@ const record = (
         abortUnrecorded(deps, key, uploadID);
         return errAsync(error);
       })
-      .andThen((outcome) => (outcome === 'inserted' ? okAsync(undefined) : overQuota(deps, principal, input.bytes, key, uploadID)))
+      .andThen((outcome) => {
+        if (outcome === 'inserted') return okAsync(undefined);
+        abortUnrecorded(deps, key, uploadID);
+        return refuseUpload(deps, outcome, principal, input.bytes);
+      })
       .andThen(() => signPage({ signer, key, uploadID, bytes: input.bytes, expiresAt, now: deps.now() }, id, plan, pageAt(plan, 1))),
   );
 };
@@ -368,14 +358,13 @@ export const createPresignedUploads = (deps: PresignedDeps) => ({
     requireOwn(deps, principal, input.attachmentID).andThen((found) => claim(deps, found, input.parts)),
   parts: (principal: Principal, input: UploadPartsInput): ResultAsync<IssuedUpload, UploadPartsError> =>
     requireOwn(deps, principal, input.attachmentID).andThen((found) => parts(deps, found, input.fromPart)),
-  /** Cron: expire sessions past their expiry, then retry cleanups still requested. Returns the failures. */
-  sweep: (now: EpochMillis): Storage<number> =>
-    each('expired upload', deps.uploads.listExpired(now, SWEEP_BATCH), (found) => dispatchSweep(deps, found, { kind: 'sweep', now }, now)).andThen((expired) =>
-      each('upload cleanup', deps.uploads.listCleanupRequested(SWEEP_BATCH), (found) => cleanUp(deps, found)).map((cleaned) => expired + cleaned),
-    ),
+  /** Cron: expire sessions past their expiry, then retry cleanups still requested, until `deadline`. Returns the failures. */
+  sweep: (now: EpochMillis, deadline: EpochMillis): Storage<number> => {
+    const budget = { deadline, now: deps.now };
+    const expire = () => sweepRows(deps.uploads.listExpired(now, SWEEP_BATCH), (found) => dispatchSweep(deps, found, { kind: 'sweep', now }, now), logFailure('expired upload'));
+    const clean = () => sweepRows(deps.uploads.listCleanupRequested(SWEEP_BATCH), (found) => cleanUp(deps, found), logFailure('upload cleanup'));
+    return drain(budget, expire).andThen((expired) => drain(budget, clean).map((cleaned) => expired + cleaned));
+  },
 });
-
-/** Rows per list in one Cron run. */
-const SWEEP_BATCH = 100;
 
 export type PresignedUploads = ReturnType<typeof createPresignedUploads>;

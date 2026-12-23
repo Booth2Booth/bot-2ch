@@ -168,12 +168,12 @@ export type NewAttachment = {
 /** STORAGE_QUOTA_BYTES: how many bytes one principal may keep in R2, uploads and long post bodies together (design §7.5). */
 export type StorageQuota = { readonly quotaBytes: number };
 
-/** A conditional INSERT: written, or refused because the principal's used bytes plus this one would pass the quota. */
-export type QuotaOutcome = 'inserted' | 'overQuota';
+/** A conditional INSERT: written, or refused because the used bytes plus this one would pass the quota, or because the principal has the most uploads that may wait for a post. */
+export type UploadOutcome = 'inserted' | 'overQuota' | 'tooManyPending';
 
 export interface AttachmentRepository {
-  /** Inserts only while used(principal) + bytes <= quota, in one statement (no check-then-insert race). */
-  insert(attachment: NewAttachment, quota: StorageQuota): Storage<QuotaOutcome>;
+  /** Inserts only while used(principal) + bytes <= quota and the pending cap has room, in one statement (no check-then-insert race). */
+  insert(attachment: NewAttachment, quota: StorageQuota): Storage<UploadOutcome>;
   /**
    * used(principal): the bytes R2 holds for its posts' long bodies and its attachments, plus its open presigned
    * reservations (not verified, not cleaned); `excludeUpload` leaves that session's own reservation out.
@@ -391,8 +391,8 @@ export type UploadRecord = {
 export type NewUpload = Omit<UploadRecord, 'session'> & { readonly createdAt: EpochMillis; readonly expiresAt: EpochMillis };
 
 export interface UploadRepository {
-  /** Inserts only while used(principal) + the declared bytes <= quota, in one statement (no check-then-insert race). */
-  insert(upload: NewUpload, quota: StorageQuota): Storage<QuotaOutcome>;
+  /** Inserts under the same two conditions as an attachment, with the declared bytes. */
+  insert(upload: NewUpload, quota: StorageQuota): Storage<UploadOutcome>;
   require(attachmentID: AttachmentID): ResultAsync<UploadRecord, AttachmentNotFoundError | StorageUnavailableError>;
   /**
    * Persist `to`, reached from `from` by a transition, only if the row is still in `from` (the claim time included);
