@@ -5,11 +5,12 @@ import type { ResultAsync } from 'neverthrow';
 import { correctedByIn, correctionsStatement } from './corrections';
 import type { DB } from './d1';
 import { fromStorage, prepare } from './d1';
-import type { ChangeRow, SearchPageQuery, SearchRepository, SearchRow, UpdatesFrom, UpdatesRepository } from './ports';
+import type { ChangeRow, FoundRows, SearchPageQuery, SearchRepository, SearchRow, UncheckedPost, UpdatesFrom, UpdatesRepository } from './ports';
 import { toMentionRow } from './mentions';
 import type { MentionDBRow } from './mentions';
-import { fullTextSource, searchSQL, substringSource } from './search-sql';
+import { candidateStartSQL, fullTextSource, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
 import type { Source } from './search-sql';
+import type { Fragment } from './sql';
 
 type HitRow = {
   readonly seq: number;
@@ -41,13 +42,24 @@ const withCorrections = (d1: D1Database, hits: readonly Omit<SearchRow, 'correct
         .map(correctedByIn)
         .map((correctedBy) => hits.map((hit) => ({ ...hit, correctedBy: correctedBy(hit) })));
 
+type UncheckedRow = { readonly seq: number; readonly created_at: number };
+const uncheckedOf = ([row]: readonly UncheckedRow[]): UncheckedPost | null => (row === undefined ? null : { seq: row.seq, createdAt: row.created_at });
+
 export const createSearchRepository = (db: DB): SearchRepository => {
   const d1 = db.$client;
-  const run = (source: Source, page: SearchPageQuery) => {
-    const { sql, binds } = searchSQL(source, page);
-    return fromStorage(prepare(d1, sql, binds).all<HitRow>()).andThen(({ results }) => withCorrections(d1, results.map(toHit)));
+  const statementOf = ({ sql, binds }: Fragment) => prepare(d1, sql, binds);
+  /** With a text check, one batch: a write between the two reads would move the post they part at. */
+  const run = (source: Source, page: SearchPageQuery): ResultAsync<FoundRows, StorageUnavailableError> => {
+    const statements = [searchSQL(source, page), ...(source.textCheck === undefined ? [] : [uncheckedSQL(source, page)])].map(statementOf);
+    return fromStorage(d1.batch<unknown>(statements)).andThen(([hits, unchecked]) =>
+      withCorrections(d1, ((hits?.results ?? []) as readonly HitRow[]).map(toHit)).map((rows) => ({ rows, unchecked: uncheckedOf((unchecked?.results ?? []) as readonly UncheckedRow[]) })),
+    );
   };
+  const startOf = ({ sql, binds }: Fragment) => fromStorage(prepare(d1, sql, binds).first<{ readonly created_at: number }>()).map((row) => row?.created_at ?? null);
   return {
+    scanStart: (range, posts) => startOf(scanStartSQL(range, posts)),
+    fullTextStart: (match, filter, posts) => startOf(candidateStartSQL(fullTextSource(match, filter), posts)),
+    substringStart: (match, filter, posts) => startOf(candidateStartSQL(substringSource(match, filter), posts)),
     fullText: (match, filter, page) => run(fullTextSource(match, filter), page),
     substring: (match, filter, page) => run(substringSource(match, filter), page),
   };

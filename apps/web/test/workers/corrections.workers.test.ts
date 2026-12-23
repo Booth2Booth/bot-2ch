@@ -132,15 +132,15 @@ describe('corrections', () => {
   });
 
   it.each([
-    ['full text', async () => search.fullText({ phrase: '"hello"', needle: 'hello' }, {}, { sort: 'old', limit: 10, window: 1000 })],
-    ['relevance', async () => search.fullText({ phrase: '"hello"', needle: 'hello' }, {}, { sort: 'relevance', limit: 10, window: 1000 })],
-    ['substring', async () => search.substring({ pattern: '%he%', needle: 'he', since: 0 }, {}, { sort: 'old', limit: 10, window: 1000 })],
+    ['full text', async () => search.fullText({ phrase: '"hello"', needle: 'hello' }, {}, { sort: 'old', limit: 10, window: 1000, checked: 2000 })],
+    ['relevance', async () => search.fullText({ phrase: '"hello"', needle: 'hello' }, {}, { sort: 'relevance', limit: 10, window: 1000, checked: 2000 })],
+    ['substring', async () => search.substring({ pattern: '%he%', needle: 'he', since: 0 }, {}, { sort: 'old', limit: 10, window: 1000, checked: 2000 })],
   ])('shows the corrections on search hits: %s', async (_name, run) => {
     await posts.append(THREAD, newPost());
     await posts.append(OTHER_THREAD, newPost());
     await posts.append(THREAD, correction(1));
 
-    const hits = (await run())._unsafeUnwrap().toSorted((a, b) => a.seq - b.seq);
+    const hits = (await run())._unsafeUnwrap().rows.toSorted((a, b) => a.seq - b.seq);
 
     expect(hits.map((hit) => [hit.threadID, hit.no, hit.correctedBy])).toEqual([
       [THREAD, 1, [2]],

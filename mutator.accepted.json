@@ -1303,6 +1303,10 @@
     "reason": "equivalent: without the 'done' label the terminal done state falls to the never-default, which returns the state unchanged, the same as the terminal case",
     "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:118:10 'done' -> ''"
   },
+  "8l7cfn75y3": {
+    "reason": "never-default: URLFilter.kind is built only by toSearchInput from has_url / url_domain, which searchInput / searchQuery (zod) check first; not reachable from public input",
+    "where": "apps/web/src/server/repositories/search-sql.ts:56:14 { const _exhaustive: never = url; return _exhaustive; } -> {}"
+  },
   "8s2wpmhbb4": {
     "reason": "equivalent: a failed parse carries no value, so field() of it yields undefined and the missing-field check returns null all the same",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:61:7 !parsed.ok -> false"
@@ -1330,10 +1334,6 @@
   "a6474hcdtg": {
     "reason": "equivalent: without the check, calling the undefined writePromised throws inside the try and the catch returns the same false",
     "where": "apps/web/src/features/thread/share.ts:73:7 deps.writePromised === undefined -> false"
-  },
-  "ae5bqfn5o2": {
-    "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
-    "where": "apps/web/src/server/repositories/search-sql.ts:83:14 { const _exhaustive: never = page.sort; return _exhaustive;… -> {}"
   },
   "aeumt3gfag": {
     "reason": "equivalent: any sentinel other than webm / matroska is treated the same (not a video)",
@@ -1723,10 +1723,6 @@
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:105:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "p0nem4sb4v": {
-    "reason": "never-default: the TextMatch is built only by textMatchOf in the same module; unreachable",
-    "where": "apps/web/src/server/services/search/index.ts:58:14 { const _exhaustive: never = match; return _exhaustive; } -> {}"
-  },
   "p10uscd8bl": {
     "reason": "equivalent: the never-default of an exhaustive switch over a closed union (ProbeResult, PushEvent, the upsert outcome) is unreachable; the type checker proves every case is handled",
     "where": "apps/web/src/features/push/machine.ts:124:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -1895,6 +1891,10 @@
     "reason": "equivalent: parseLine's caller reads the value only through fieldOf (toEvent, toMeta), which treats undefined and null alike (no fields), so an unparsable line returning undefined instead of null is dropped the same way",
     "where": "plugins/bot-2ch-memory/scripts/spool.ts:99:11 { return null; } -> {}"
   },
+  "w5jedqyoqz": {
+    "reason": "equivalent: ORDER BY with an empty direction keyword is ascending in SQLite, the same as ASC",
+    "where": "apps/web/src/server/repositories/search-sql.ts:121:76 'ASC' -> ''"
+  },
   "w8qjcl4yh9": {
     "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:65:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -1982,10 +1982,6 @@
   "zhob079o0n": {
     "reason": "never-default: errors and denial reasons come from service ResultAsync error channels (typed classes), not from MCP or HTTP input",
     "where": "apps/web/src/server/mcp/tool-result.ts:20:14 { const _exhaustive: never = reason; return _exhaustive; } -> {}"
-  },
-  "zmq43626xq": {
-    "reason": "equivalent: ORDER BY with an empty direction keyword is ascending in SQLite, the same as ASC",
-    "where": "apps/web/src/server/repositories/search-sql.ts:82:35 'ASC' -> ''"
   },
   "zpn7ry07wc": {
     "reason": "never-default: sort comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotSortSchema) in social-params (the /hot and / URL params by hotSortSchema.safeParse) before it reaches here; unreachable",

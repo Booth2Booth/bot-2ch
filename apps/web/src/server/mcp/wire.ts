@@ -7,7 +7,7 @@ import type { Revisit } from '@bot-2ch/domain/revisit';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { ListedBoard, ListedThreadNote, MentionRow, PostSummaryRow } from '../repositories/ports';
 import type { HotInput, HotThread, HotThreads, LatestPosts, Mentions } from '../services/social';
-import type { PostChunk, SearchHit, ThreadPosts, Updates } from '../services/types';
+import type { PostChunk, SearchHit, SearchPage, ThreadPosts, Updates } from '../services/types';
 
 // Domain values → MCP tool results (snake_case on the wire, design spec §8.1). Pure, no I/O.
 
@@ -139,6 +139,12 @@ export const toWireHit = (hit: SearchHit) => ({
   excerpt: hit.excerpt,
   score: hit.score,
   corrected_by: hit.correctedBy,
+});
+
+export const toWireSearchPage = ({ hits, nextCursor, searchedFrom }: SearchPage) => ({
+  hits: hits.map(toWireHit),
+  next_cursor: nextCursor,
+  ...(searchedFrom === undefined ? {} : { searched_from: toWireTime(searchedFrom) }),
 });
 
 export const toWireUpdates = (updates: Updates) => ({

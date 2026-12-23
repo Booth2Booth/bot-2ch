@@ -3,7 +3,7 @@ import { err, ok } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { ValidationError } from './errors';
 import type { Trip } from './model';
-import { MAX_AUTHOR_NAME_CHARS, TRIP_CHARS, displayAuthor, encodeBase64URL, formatTrip, parseAuthor, redactAuthor, resolveAuthor } from './trip';
+import { MAX_AUTHOR_NAME_CHARS, TRIP_CHARS, displayAuthor, encodeBase64URL, formatTrip, parseAuthor, parseDisplayName, redactAuthor, resolveAuthor } from './trip';
 
 const nameRequired = new ValidationError([{ path: 'author', message: 'name is required' }]);
 const nameTooLong = new ValidationError([{ path: 'author', message: `name is longer than ${MAX_AUTHOR_NAME_CHARS} characters` }]);
@@ -37,6 +37,20 @@ describe('parseAuthor (design spec §8.3)', () => {
 
   it('allows 64 characters', () => {
     expect(MAX_AUTHOR_NAME_CHARS).toBe(64);
+  });
+});
+
+describe('parseDisplayName', () => {
+  const NAME_ALONE = 'must be the name alone, without # or ◆ (`trip` takes the characters after ◆)';
+
+  it.each<{ name: string; raw: string; expected: ReturnType<typeof parseDisplayName> }>([
+    { name: 'a name as it is stored', raw: ' か\u3099\u200b♦ ', expected: ok('が◇') },
+    { name: 'a blank name', raw: ' \u200b', expected: err('name is required') },
+    { name: 'a name over the maximum length', raw: 'あ'.repeat(MAX_AUTHOR_NAME_CHARS + 1), expected: err('name is longer than 64 characters') },
+    { name: 'a secret', raw: 'bot#s3cret', expected: err(NAME_ALONE) },
+    { name: 'a name shown with its trip', raw: 'bot◆AbCdEfGhIj', expected: err(NAME_ALONE) },
+  ])('$name', ({ raw, expected }) => {
+    expect(parseDisplayName(raw)).toEqual(expected);
   });
 });
 
