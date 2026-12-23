@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import type { BoardSlug, Principal } from '@bot-2ch/domain/model';
+import type { BoardSlug, PostNo, Principal } from '@bot-2ch/domain/model';
 import { UnauthorizedError } from '@bot-2ch/domain/errors';
 import { errAsync, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -85,6 +85,22 @@ describe('the share host on local D1', () => {
     const { url } = (await s.share.publish(thread.id, ALICE))._unsafeUnwrap();
     expect((await s.share.revoke(thread.id, banned))._unsafeUnwrapErr().code).toBe('PRINCIPAL_BANNED');
     expect((await get(`${url}/api/posts`)).status).toBe(200);
+  });
+
+  it('shows a deleted post as deleted without the administrator’s reason', async () => {
+    const s = makeServices(shareEnv, ctx);
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const { thread } = (await s.thread.create(ALICE, { board: SLUG, title: 'スレ', author: '名無し', body: '本文', attachmentIDs: [] }))._unsafeUnwrap().value;
+    await s.post.create(ALICE, { threadID: thread.id, author: '名無し', body: '二つめ', attachmentIDs: [] });
+    await s.moderation.deletePost(ADMIN, { threadID: thread.id, no: 2 as PostNo, reason: 'private reason' });
+    const { url } = (await s.share.publish(thread.id, ALICE))._unsafeUnwrap();
+
+    const answers = [await (await get(`${url}/api/posts`)).text(), await (await get(`${url}/api/posts/2`)).text()];
+
+    expect(answers.map((body) => [body.includes('"kind":"deleted"'), body.includes('private reason')])).toEqual([
+      [true, false],
+      [true, false],
+    ]);
   });
 
   it('draws the published thread’s link preview, and answers 404 once revoked although the image is cached', async () => {

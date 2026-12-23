@@ -1,4 +1,5 @@
 import { AttachmentGoneError, AttachmentNotFoundError, ShareNotFoundError, ThreadNotFoundError, type DomainError } from '@bot-2ch/domain/errors';
+import type { Post } from '@bot-2ch/domain/model';
 import { attachmentIDSchema, queryPostNoSchema } from '@bot-2ch/domain/schemas';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
@@ -18,6 +19,9 @@ export const SHARE_NOT_FOUND = { error: 'NOT_FOUND' } as const;
 
 /** Attachments and the link preview of a share may be cached briefly: a revoked share stops serving them within five minutes. */
 const SHARE_FILE_CACHE = 'private, max-age=300';
+
+/** The administrator's reason stays inside the board: outside, a deleted post is only a deleted post. */
+const withoutReason = (post: Post): Post => (post.state.kind === 'deleted' ? { ...post, state: { ...post.state, reason: '' } } : post);
 
 type ShareMiss = ShareNotFoundError | ThreadNotFoundError | AttachmentNotFoundError;
 
@@ -40,7 +44,7 @@ export const shareAPIRoutes = new Hono<HonoEnv>()
       .resolve(c.req.param('token'))
       .andThen((threadID) => readThreadPosts(c.var.services.thread, threadID, c.req.valid('query')))
       .match(
-        (posts) => c.json(posts, 200),
+        (read) => c.json({ ...read, posts: read.posts.map(withoutReason) }, 200),
         (error) => shareError(c, error),
       ),
   )
@@ -49,7 +53,7 @@ export const shareAPIRoutes = new Hono<HonoEnv>()
       .resolve(c.req.param('token'))
       .andThen((threadID) => c.var.services.post.get(threadID, c.req.valid('param').no))
       .match(
-        (post) => c.json(post, 200),
+        (post) => c.json(withoutReason(post), 200),
         (error) => shareError(c, error),
       ),
   )

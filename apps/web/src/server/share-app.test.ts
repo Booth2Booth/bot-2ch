@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { requestApp } from './app.fixture';
 import type { DispatchAPI, RenderPage } from './app';
 import { IMAGE_ID, imageAttachment, LARGE_GONE_AT } from './attachment.fixture';
-import { THREAD_ID, thread, visiblePost } from './domain.fixture';
+import { deletedPost, THREAD_ID, thread, visiblePost } from './domain.fixture';
 import { fakeEnv, fakeExecutionContext } from './env.fixture';
 import { createShareApp } from './share-app';
 import { fakeServices, type ServiceOverrides } from './services/fake.fixture';
@@ -113,6 +113,22 @@ describe('createShareApp: only the share routes exist', () => {
     expect([res.status, await res.json()]).toEqual([404, NOT_FOUND]);
     expect(renderPage).not.toHaveBeenCalled();
     expect(untouched(fakes)).toBe(true);
+  });
+});
+
+describe('a deleted post on the share host', () => {
+  const hidden = { ...deletedPost, state: { ...deletedPost.state, reason: '' } };
+
+  it('keeps its place in the list, without the reason', async () => {
+    const { request } = setup({ overrides: { thread: { read: () => okAsync({ ...head, posts: [visiblePost, deletedPost] }) } } });
+
+    expect(await (await request(`/s/${TOKEN}/api/posts`)).json()).toEqual({ ...head, posts: [visiblePost, hidden] });
+  });
+
+  it('is read alone without the reason', async () => {
+    const { request } = setup({ overrides: { post: { get: () => okAsync(deletedPost) } } });
+
+    expect(await (await request(`/s/${TOKEN}/api/posts/1`)).json()).toEqual(hidden);
   });
 });
 
