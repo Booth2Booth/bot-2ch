@@ -2,6 +2,7 @@
 // from forks; for everything pushed from here this gate is the check.
 
 import type { Pushed } from './pre-push';
+import { isSpecRunner } from './spec-selection';
 
 // typecheck comes first: it builds packages/ui/dist and styled-system/, which the type-aware lint reads in a fresh checkout.
 export const GATE_STEPS = ['typecheck', 'lint', 'related-tests', 'deployment-values', 'docs-tools', 'spec', 'plugin-mod', 'workers', 'smoke', 'ui-browser', 'web-browser'] as const;
@@ -23,7 +24,7 @@ const RULES: readonly Rule[] = [
   { steps: ['lint', 'deployment-values'], matches: () => true },
   { steps: ['typecheck', 'related-tests'], matches: isCode },
   { steps: ['docs-tools'], matches: (path) => path === 'README.md' || path.startsWith('apps/web/src/server/mcp/') },
-  { steps: ['spec'], matches: startsWith('specs/') },
+  { steps: ['spec'], matches: (path) => path.startsWith('specs/') || isSpecRunner(path) },
   // The mod runs inside Claude Code, which only `claude plugin test` (hooks/mod.test.tsx) stands in for.
   { steps: ['plugin-mod'], matches: (path) => startsWith('plugins/bot-2ch-memory/')(path) || path === 'scripts/plugin-test.ts' },
   { steps: ['workers'], matches: (path) => SERVER(path) || startsWith('packages/domain/', 'apps/web/src/realtime/')(path) },

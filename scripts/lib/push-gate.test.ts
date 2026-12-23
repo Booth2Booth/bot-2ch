@@ -36,6 +36,8 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
       changed: ['packages/ui/src/dialog/index.tsx'],
       expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'ui-browser', 'web-browser'],
     },
+    { name: 'the script that runs the specs', changed: ['scripts/spec-run.ts'], expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'spec'] },
+    { name: 'the tool versions', changed: ['mise.toml'], expected: ['lint', 'deployment-values', 'spec'] },
     { name: 'a quint spec', changed: ['specs/thread-follow.qnt'], expected: ['lint', 'deployment-values', 'spec'] },
     {
       name: 'an MCP tool definition',
@@ -63,7 +65,7 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
       expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'workers', 'smoke', 'ui-browser', 'web-browser'],
     },
   ])('$name', ({ changed, expected }) => {
-    expect(gateSteps(changed, changed)).toEqual(expected);
+    expect(gateSteps(changed, ['specs/thread-follow.qnt'])).toEqual(expected);
   });
 
   it('leaves the spec step out when no spec is to run, as after deleting one: without a file it would run them all', () => {
