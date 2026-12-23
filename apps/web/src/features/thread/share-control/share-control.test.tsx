@@ -243,6 +243,33 @@ describe('ShareControl', () => {
     expect(methods(fetch)).toEqual(['GET']);
   });
 
+  const refusals = [
+    ['a banned viewer', 'PRINCIPAL_BANNED', 403, '書き込みを止められているため、'],
+    ['too many writes', 'RATE_LIMITED', 429, '1 分ほど待ってから'],
+  ] as const;
+
+  it.each(refusals)('does not ask %s to press 外部に公開 again at once (issue #105)', async (_name, error, status, words) => {
+    setup(fakeAPI({ get: () => json({ share: null }), post: () => json({ error }, status) }));
+
+    await choose('外部に公開');
+
+    const alert = (await screen.findByRole('alert')).textContent;
+    expect(alert).toContain(words);
+    expect(alert).not.toContain('もう一度');
+  });
+
+  it.each(refusals)('does not ask %s to press 公開をやめる again at once (issue #105)', async (_name, error, status, words) => {
+    setup(fakeAPI({ get: () => json({ share: { url: URL_ } }), del: () => json({ error }, status) }));
+
+    await choose('公開をやめる');
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+
+    const alert = (await screen.findByRole('alert')).textContent;
+    expect(alert).toContain(words);
+    expect(alert).not.toContain('もう一度');
+  });
+
   it('says a failed publish inline and publishes on the next press', async () => {
     let fail = true;
     const fetch = fakeAPI({ get: () => json({ share: null }), post: () => (fail ? json({ error: 'STORAGE_UNAVAILABLE' }, 503) : json({ share: { url: URL_ } })) });
@@ -573,6 +600,83 @@ describe('ShareControl after the route loader read the status', () => {
     expect(await offeredOnce(false)).toEqual(PRIVATE);
   });
 
+  it.each<[string, Response, { readonly url: string } | null]>([
+    ['answered', json({ revoked: { threadID: THREAD_ID } }), null],
+    ['lost, but the link had ended', json({ error: 'STORAGE_UNAVAILABLE' }, 503), null],
+    ['refused', json({ error: 'STORAGE_UNAVAILABLE' }, 503), { url: URL_ }],
+  ])('reads the status again when the revoke of an earlier visit is over after its own check: %s (issue #109)', async (_name, answer, now) => {
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
+    const { fetch, next, outstanding } = steppedAPI();
+    await revokeLeaveAndReturn(fetch, queryClient);
+    while (outstanding().includes('GET')) await next('GET', json({ share: { url: URL_ } }));
+    expect(outstanding()).toEqual(['DELETE']);
+
+    await next('DELETE', answer);
+    await next('GET', json({ share: now }));
+
+    expect(await offeredOnce(now !== null)).toEqual(now === null ? PRIVATE : PUBLIC);
+  });
+
+  it.each([
+    ['answered', json({ share: { url: URL_ } })],
+    ['lost', json({ error: 'STORAGE_UNAVAILABLE' }, 503)],
+  ])('reads the status again when the publish of an earlier visit is over after its own check: %s (issue #109)', async (_name, answer) => {
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: null }) }));
+    const { fetch, next, outstanding } = steppedAPI();
+    const first = render(appOf(fetch, queryClient));
+    await choose('外部に公開');
+    first.unmount();
+    setup(fetch, { queryClient });
+    while (outstanding().includes('GET')) await next('GET', json({ share: null }));
+    expect(outstanding()).toEqual(['POST']);
+
+    await next('POST', answer);
+    await next('GET', json({ share: { url: URL_ } }));
+
+    expect(await offeredOnce(true)).toEqual(PUBLIC);
+  });
+
+  it('shows the thread as public when the answer to its publish was lost, and not by a check that left before it (issue #109)', async () => {
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: null }) }));
+    const { fetch, next, outstanding } = steppedAPI();
+    setup(fetch, { queryClient });
+    await choose('外部に公開');
+    await waitFor(() => expect(outstanding()).toEqual(['GET', 'POST']));
+
+    await next('POST', json({ error: 'STORAGE_UNAVAILABLE' }, 503));
+    expect((await screen.findByRole('alert')).textContent).toBe('公開できませんでした。もう一度押してください');
+    // The oldest one left before the POST.
+    await next('GET', json({ share: null }));
+    await next('GET', json({ share: { url: URL_ } }));
+
+    expect(await offeredOnce(true)).toEqual(PUBLIC);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('reads nothing more for its own publish or revoke than before', async () => {
+    let live: { readonly url: string } | null = null;
+    const fetch = fakeAPI({
+      get: () => json({ share: live }),
+      post: () => {
+        live = { url: URL_ };
+        return json({ share: live });
+      },
+      del: () => {
+        live = null;
+        return json({ revoked: { threadID: THREAD_ID } });
+      },
+    });
+    setup(fetch);
+    await choose('外部に公開');
+    await screen.findByText('コピーしました');
+    await choose('公開をやめる');
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+
+    expect(await offeredOnce(false)).toEqual(PRIVATE);
+    expect(methods(fetch)).toEqual(['GET', 'POST', 'DELETE', 'GET']);
+  });
+
   it('stays public when an earlier visit published the thread while this one was checking the old status', async () => {
     const queryClient = await loaded(fakeAPI({ get: () => json({ share: null }) }));
     const { fetch, next, outstanding } = steppedAPI();
@@ -581,7 +685,7 @@ describe('ShareControl after the route loader read the status', () => {
     await choose('外部に公開');
     first.unmount();
     setup(fetch, { queryClient });
-    await waitFor(() => expect(outstanding()).toEqual(['POST', 'GET']));
+    await waitFor(() => expect(outstanding().toSorted()).toEqual(['GET', 'POST']));
 
     await next('POST', json({ share: { url: URL_ } }));
     while (outstanding().includes('GET')) await next('GET', json({ share: { url: URL_ } }));
