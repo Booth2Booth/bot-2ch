@@ -31,7 +31,7 @@ const readable = () => ({
   read: vi.fn<ThreadService['read']>(() => okAsync(head)),
   getThread: vi.fn<ThreadService['get']>(() => okAsync(thread)),
   getPost: vi.fn<PostService['get']>(() => okAsync(visiblePost)),
-  readChunk: vi.fn<PostService['readChunk']>(() => okAsync({ threadID: THREAD_ID, no: visiblePost.no, offset: 0, text: 'x', totalChars: 1, nextOffset: null })),
+  readChunk: vi.fn<PostService['readChunk']>(() => okAsync({ threadID: THREAD_ID, no: visiblePost.no, offset: 0, text: 'x', totalChars: 1, nextOffset: null, correctedBy: [] })),
   open: vi.fn<AttachmentService['open']>(() => okAsync({ kind: 'whole' as const, attachment: imageAttachment, body: stream('png') })),
   render: vi.fn<OGImageService['render']>(() => okAsync(PNG)),
 });

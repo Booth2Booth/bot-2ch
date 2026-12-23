@@ -2,6 +2,8 @@ import { err, ok } from 'neverthrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ValidationError } from './errors';
 import type { BoardSlug, Trip } from './model';
+import { MAX_EXCLUDED_BOARDS } from './read-params';
+import { updatesCursorSchema } from './schemas';
 import { decodeUpdatesToken, encodeUpdatesToken } from './updates-token';
 
 const BOARD = 'dev' as BoardSlug;
@@ -20,6 +22,28 @@ describe('encodeUpdatesToken', () => {
     expect(encodeUpdatesToken({ u: 0, c: 0 })).toBe(token('{"v":1,"u":0,"c":0}'));
   });
 
+  it('writes the excluded boards as x after t, sorted and without repeats', () => {
+    const misc = 'misc' as BoardSlug;
+    const canonical = token('{"v":1,"u":7,"c":3,"t":"AbCdEfGhIj","x":["dev","misc"]}');
+
+    expect(encodeUpdatesToken({ u: 7, c: 3, trip: TRIP, excludeBoards: [BOARD, misc] })).toBe(canonical);
+    expect(encodeUpdatesToken({ u: 7, c: 3, trip: TRIP, excludeBoards: [misc, BOARD, misc] })).toBe(canonical);
+  });
+
+  it('leaves out x when no board is excluded, so tokens from before exclude_board stay the same', () => {
+    expect(encodeUpdatesToken({ u: 0, c: 0, excludeBoards: [] })).toBe(token('{"v":1,"u":0,"c":0}'));
+  });
+
+  it('fits the longest position into what `since` accepts', () => {
+    const boards = Array.from({ length: MAX_EXCLUDED_BOARDS }, (_, i) => `${i}-very-long-board-slug-of-32-chr` as BoardSlug);
+    const longest = { u: Number.MAX_SAFE_INTEGER, c: Number.MAX_SAFE_INTEGER, trip: TRIP, excludeBoards: boards };
+    const written = encodeUpdatesToken(longest);
+
+    expect(boards.map((board) => board.length)).toEqual(boards.map(() => 32));
+    expect(updatesCursorSchema.safeParse(written).success).toBe(true);
+    expect(decodeUpdatesToken(written)).toEqual(ok(longest));
+  });
+
   it('uses - and _ where base64 has + and /', () => {
     // Only characters outside a trip (? and ~) reach the sextets 62 and 63; the type alone does not stop them.
     expect(encodeUpdatesToken({ u: 0, c: 0, trip: '?~?~?~?~?~' as Trip })).toBe('g1_eyJ2IjoxLCJ1IjowLCJjIjowLCJ0IjoiP34_fj9-P34_fiJ9');
@@ -31,6 +55,8 @@ describe('decodeUpdatesToken', () => {
     { u: 0, c: 0 },
     { u: 7, c: 3, board: BOARD },
     { u: 7, c: 3, trip: TRIP },
+    { u: 7, c: 3, excludeBoards: [BOARD] },
+    { u: 7, c: 3, trip: TRIP, excludeBoards: [BOARD, 'misc' as BoardSlug] },
     { u: 123, c: 120, board: BOARD, trip: TRIP },
     { u: Number.MAX_SAFE_INTEGER, c: Number.MAX_SAFE_INTEGER, board: 'a-very-long-board-slug-of-32-chr' as BoardSlug, trip: '-_-_-_-_-_' as Trip },
   ])('reads back %j', (position) => {
@@ -71,6 +97,12 @@ describe('decodeUpdatesToken', () => {
     ['c 2^53', token(`{"v":1,"u":1,"c":${2 ** 53}}`)],
     ['u as text', token('{"v":1,"u":"1","c":1}')],
     ['an extra key', token('{"v":1,"u":1,"c":1,"x":1}')],
+    ['x empty', token('{"v":1,"u":1,"c":1,"x":[]}')],
+    ['x unsorted', token('{"v":1,"u":1,"c":1,"x":["misc","dev"]}')],
+    ['x with a repeat', token('{"v":1,"u":1,"c":1,"x":["dev","dev"]}')],
+    ['x not a slug', token('{"v":1,"u":1,"c":1,"x":["Dev"]}')],
+    ['x of too many boards', token(`{"v":1,"u":1,"c":1,"x":${JSON.stringify(Array.from({ length: MAX_EXCLUDED_BOARDS + 1 }, (_, i) => `b${i}`))}}`)],
+    ['b together with x', token('{"v":1,"u":1,"c":1,"b":"dev","x":["misc"]}')],
     ['b null', token('{"v":1,"u":1,"c":1,"b":null}')],
     ['b not a slug', token('{"v":1,"u":1,"c":1,"b":"Dev"}')],
     ['b a reserved slug', token('{"v":1,"u":1,"c":1,"b":"api"}')],

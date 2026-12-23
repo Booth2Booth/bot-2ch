@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isRFC3339 } from './ui-spec/instant';
-import { boardSlugSchema, pageCursorSchema, searchModeSchema, searchQuerySchema, threadIDSchema, threadSortSchema, updatesCursorSchema } from './schemas';
+import { distinctArray, boardSlugSchema, pageCursorSchema, searchModeSchema, searchQuerySchema, threadIDSchema, threadSortSchema, updatesCursorSchema } from './schemas';
 
 // Parameters of the read tools, shared by the MCP tools (`…Input`, numbers as JSON numbers) and the REST validators
 // (`…Query`, numbers coerced from query strings). Defaults for sort and direction live here; services apply the
@@ -20,6 +20,9 @@ export const SEARCH_PAGE: PageBounds = { default: 50, max: 100 };
 export const RELEVANCE_WINDOW = 1000;
 /** get_updates counts threads. */
 export const UPDATES_THREADS: PageBounds = { default: 100, max: 500 };
+
+/** exclude_board: as many as still fit, with a trip, into a `since` of 512 characters. */
+export const MAX_EXCLUDED_BOARDS = 8;
 
 export const limitSchema = (bounds: PageBounds) => z.int().min(1).max(bounds.max);
 export const queryLimitSchema = (bounds: PageBounds) => z.coerce.number().pipe(limitSchema(bounds));
@@ -64,7 +67,11 @@ export const listThreadsInput = z.object({ board: boardSlugSchema, ...listThread
 /** The board comes from the path. */
 export const listThreadsQuery = z.object(listThreadsFields(queryLimitSchema(THREADS_PAGE)));
 
-const getUpdatesFields = <L extends z.ZodType<number>>(limit: L) => ({
+export const excludedBoardsSchema = distinctArray(boardSlugSchema, MAX_EXCLUDED_BOARDS);
+/** A query string gives one value as a string and a repeated one as an array. */
+const queryExcludedBoardsSchema = z.union([boardSlugSchema.transform((slug) => [slug]), excludedBoardsSchema]);
+
+const getUpdatesFields = <L extends z.ZodType<number>, X extends z.ZodType>(limit: L, excluded: X) => ({
   since: updatesCursorSchema.optional().describe('`next_since` from the previous call'),
   since_time: z
     .string()
@@ -72,14 +79,27 @@ const getUpdatesFields = <L extends z.ZodType<number>>(limit: L) => ({
     .optional()
     .meta({ format: 'date-time', description: 'RFC 3339 with an offset (`2026-12-21T09:00:00+09:00`): start from the posts written at or after it, instead of `since`' }),
   board: boardSlugSchema.optional(),
+  exclude_board: excluded
+    .optional()
+    .describe(`Boards to leave out of \`threads\` (at most ${MAX_EXCLUDED_BOARDS} different ones; not together with \`board\`). \`calls\` still come from them. An unknown slug excludes nothing`),
   trip: tripSchema.optional().describe('Your trip (the 10 characters after ◆, without ◆): `calls` lists the posts that mention it or reply to its posts. A `since` that carries a trip keeps it'),
   limit: limit.optional().describe(`Threads per answer (default ${UPDATES_THREADS.default}, at most ${UPDATES_THREADS.max}); the rest comes with \`next_since\``),
 });
 /** since and since_time are two ways to say where to start: one call takes one. */
 const oneStart = (input: { readonly since?: unknown; readonly since_time?: unknown }): boolean => input.since === undefined || input.since_time === undefined;
 const ONE_START = { path: ['since_time'], message: 'pass either since or since_time, not both' };
-export const getUpdatesInput = z.object(getUpdatesFields(limitSchema(UPDATES_THREADS))).refine(oneStart, ONE_START);
-export const getUpdatesQuery = z.object(getUpdatesFields(queryLimitSchema(UPDATES_THREADS))).refine(oneStart, ONE_START);
+/** One board and all but some boards are two scopes: one call takes one. An empty list excludes nothing. */
+const oneScope = (input: { readonly board?: unknown; readonly exclude_board?: readonly unknown[] | undefined }): boolean =>
+  input.board === undefined || input.exclude_board === undefined || input.exclude_board.length === 0;
+const ONE_SCOPE = { path: ['exclude_board'], message: 'pass either board or exclude_board, not both' };
+export const getUpdatesInput = z
+  .object(getUpdatesFields(limitSchema(UPDATES_THREADS), excludedBoardsSchema))
+  .refine(oneStart, ONE_START)
+  .refine(oneScope, ONE_SCOPE);
+export const getUpdatesQuery = z
+  .object(getUpdatesFields(queryLimitSchema(UPDATES_THREADS), queryExcludedBoardsSchema))
+  .refine(oneStart, ONE_START)
+  .refine(oneScope, ONE_SCOPE);
 
 const searchFields = <L extends z.ZodType<number>>(limit: L) => ({
   board: boardSlugSchema.optional(),

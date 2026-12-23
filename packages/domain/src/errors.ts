@@ -344,6 +344,17 @@ export class ShareUnavailableError extends Error {
   }
 }
 
+/** set_thread_note on one more thread when the trip already keeps the most it may. */
+export class ThreadNoteLimitError extends Error {
+  override readonly name = 'ThreadNoteLimitError';
+  readonly code = 'THREAD_NOTE_LIMIT';
+  readonly statusCode = 409;
+  readonly retryable = false;
+  constructor(readonly limit: number) {
+    super(`this trip already has ${limit} thread notes`);
+  }
+}
+
 export type DomainError =
   | ValidationError
   | IdempotencyKeyInUseError
@@ -373,6 +384,7 @@ export type DomainError =
   | PushSubscriptionLimitError
   | NotificationKeyInUseError
   | ShareNotFoundError
-  | ShareUnavailableError;
+  | ShareUnavailableError
+  | ThreadNoteLimitError;
 
 export type DomainErrorCode = DomainError['code'];

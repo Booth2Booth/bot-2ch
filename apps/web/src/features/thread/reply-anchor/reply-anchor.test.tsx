@@ -133,7 +133,14 @@ describe('ReplyAnchor preview', () => {
     const markdown = `${block}\n\n${block}`;
     renderAnchor({
       ...visiblePost,
-      state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown, chars: markdown.length, textChars: markdown.length }, attachments: [], replyTo: [] },
+      state: {
+        kind: 'visible',
+        author: { name: '名無し', trip: null },
+        body: { kind: 'full', markdown, chars: markdown.length, textChars: markdown.length },
+        attachments: [],
+        replyTo: [],
+        correctedBy: [],
+      },
     });
     fireEvent.click(screen.getByRole('button', { name: '>>5' }));
     const dialog = await screen.findByRole('dialog');

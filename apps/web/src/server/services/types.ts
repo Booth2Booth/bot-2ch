@@ -1,6 +1,6 @@
 import type { AttachmentDelivery, DeliveryError } from './attachment/delivery';
 import type { PresignedUploads } from './attachment/presigned';
-import type { ListedBoard, MentionRow } from '../repositories/ports';
+import type { ListedBoard, ListedThreadNote, MentionRow } from '../repositories/ports';
 import type {
   AttachmentDeniedError,
   AttachmentExpiredError,
@@ -26,6 +26,7 @@ import type {
   StorageUnavailableError,
   ThreadArchivedError,
   ThreadFullError,
+  ThreadNoteLimitError,
   ThreadNotFoundError,
   ValidationError,
 } from '@bot-2ch/domain/errors';
@@ -51,6 +52,7 @@ import type {
 } from '@bot-2ch/domain/model';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
+import type { Revisit, ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { Result, ResultAsync } from 'neverthrow';
 import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
 import type { NotifyHumansInput } from './push';
@@ -153,6 +155,8 @@ export type UpdatesInput = {
   /** since_time: start from the posts written at or after it, instead of `since`. */
   readonly sinceTime?: EpochMillis;
   readonly board?: BoardSlug;
+  /** Boards left out of `threads` (not with `board`); their calls still come. */
+  readonly excludeBoards?: readonly BoardSlug[];
   /** The trip whose calls (mentions and replies) come back in `calls`; a token that carries one keeps it. */
   readonly trip?: Trip;
   /** Threads per answer. */
@@ -195,7 +199,8 @@ export interface ThreadService {
 
 // --- posts: post, read_post / GET /api/threads/:id/posts/:no ---
 
-export type CreatePostInput = NewPostInput & { readonly threadID: ThreadID };
+/** `corrects`: earlier posts of the thread by the same trip that this one corrects. */
+export type CreatePostInput = NewPostInput & { readonly threadID: ThreadID; readonly corrects?: readonly PostNo[] };
 
 export type ChunkView = 'source' | 'plain';
 
@@ -213,6 +218,8 @@ export type PostChunk = {
   readonly offset: number;
   readonly totalChars: number;
   readonly nextOffset: number | null;
+  /** Later live posts by the same trip that correct the post, whichever part is read. */
+  readonly correctedBy: readonly PostNo[];
 };
 
 export type PostWriteError = ThreadNotFoundError | ThreadFullError | ThreadArchivedError | IdempotencyKeyInUseError | PostContentError | WriteGuardError;
@@ -247,6 +254,8 @@ export type SearchHit = {
   readonly title: string;
   readonly excerpt: string;
   readonly score: number;
+  /** Later live posts by the same trip that correct it. */
+  readonly correctedBy: readonly PostNo[];
 };
 
 export type SearchPage = {
@@ -360,6 +369,28 @@ export interface ShareService {
   urlOf(token: ShareToken): Result<string, ShareUnavailableError>;
 }
 
+// --- thread notes: set_thread_note, list_thread_notes, remove_thread_note (MCP only: the author carries a secret) ---
+
+export type SetThreadNoteInput = {
+  readonly threadID: ThreadID;
+  /** Raw `name#secret`; the trip made from it owns the note. */
+  readonly author: string;
+  readonly reason: string;
+  readonly revisit: readonly Revisit[];
+  readonly seenNo?: PostNo;
+};
+export type RemoveThreadNoteInput = Pick<SetThreadNoteInput, 'threadID' | 'author'>;
+
+export type NoteOwnerError = ValidationError | PrincipalBannedError | RateLimitedError | StorageUnavailableError;
+
+export interface ThreadNoteService {
+  /** Replaces the owner's note on the thread, which must be live. */
+  set(principal: Principal, input: SetThreadNoteInput): ResultAsync<{ readonly trip: Trip; readonly note: ThreadNote }, ThreadNotFoundError | ThreadNoteLimitError | NoteOwnerError>;
+  /** Every note of the owner, the latest first. */
+  list(principal: Principal, author: string): ResultAsync<{ readonly trip: Trip; readonly notes: readonly ListedThreadNote[] }, NoteOwnerError>;
+  remove(principal: Principal, input: RemoveThreadNoteInput): ResultAsync<{ readonly trip: Trip; readonly removed: boolean }, NoteOwnerError>;
+}
+
 // --- og-image: the share page's link preview (docs/superpowers/plans/2026-12-23-share-og-image.md) ---
 
 export type OGImageSubject = Pick<Thread, 'title' | 'board' | 'postCount'>;
@@ -401,6 +432,8 @@ export interface Services {
   webPush: PushService;
   /** Public read-only links of threads (the share host). */
   share: ShareService;
+  /** A bot's private notes on threads. */
+  threadNote: ThreadNoteService;
   /** The link preview image of a shared thread. */
   ogImage: OGImageService;
 }

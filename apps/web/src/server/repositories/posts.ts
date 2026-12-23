@@ -1,9 +1,12 @@
+import type { CorrectionTarget } from '@bot-2ch/domain/corrections';
 import { PostNotFoundError, StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { ATTACHMENT_TTL_MS, MAX_POSTS_PER_THREAD } from '@bot-2ch/domain/limits';
 import type { Author, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { errAsync, okAsync, Result, ResultAsync } from 'neverthrow';
 import type { DB } from './d1';
 import { constraintHit, fromStorage } from './d1';
+import type { ConstraintHit } from './d1';
+import { correctedByIn, correctionsStatement } from './corrections';
 import type { AppendOutcome, AttachmentRecord, CreateThreadOutcome, KeyLookup, NewPost, OrderedRange, PostRecord, PostRepository, StoredBody } from './ports';
 import { attachmentColumnsOf, toAttachmentRecord } from './rows';
 
@@ -86,6 +89,27 @@ const mentionStep: Step = (d1, threadID, post, previous) =>
         writes: post.mentions.length,
       };
 
+/**
+ * The same conditions as checkCorrections, inside the batch: a post that fails them inserts a NULL to_no, which fails
+ * NOT NULL and rolls back everything. So it writes exactly one row per corrected post.
+ */
+const correctStep: Step = (d1, threadID, post, previous) =>
+  post.corrects.length === 0
+    ? undefined
+    : {
+        statement: d1
+          .prepare(
+            `INSERT INTO post_corrections (thread_id, to_no, from_no)
+       SELECT t.id,
+         (SELECT target.no FROM posts target WHERE target.thread_id = t.id AND target.no = j.value AND target.no < t.post_count
+            AND target.author_trip = ?3 AND target.deleted_at IS NULL),
+         t.post_count
+       FROM threads t, json_each(?2) j WHERE t.id = ?1 AND changes() = ?4`,
+          )
+          .bind(threadID, JSON.stringify(post.corrects), post.author.trip, previous),
+        writes: post.corrects.length,
+      };
+
 /** Replies keep only earlier posts, so the rows they write depend on the data: nothing may be gated on them. */
 const repliesStep: Step = (d1, threadID, post, previous) =>
   post.replyTo.length === 0
@@ -135,7 +159,7 @@ const stampStep: Step = (d1, threadID, post) =>
         writes: 0,
       };
 
-const FOLLOW_UPS: readonly Step[] = [attachStep, mentionStep, repliesStep, replyMentionStep, stampStep];
+const FOLLOW_UPS: readonly Step[] = [attachStep, mentionStep, correctStep, repliesStep, replyMentionStep, stampStep];
 
 /** Statements after the post (1 row), each run only when the one before it wrote what it should. */
 const followUps = (d1: D1Database, threadID: ThreadID, post: NewPost): readonly Statement[] =>
@@ -148,20 +172,9 @@ const followUps = (d1: D1Database, threadID: ThreadID, post: NewPost): readonly 
   ).statements;
 
 /** A rolled-back batch: tell the driver which conflict it was, or fail as storage. */
-const conflictOutcome = <T extends { readonly kind: string }>(error: unknown, keyTaken: T, attachmentRejected: T): ResultAsync<T, StorageUnavailableError> => {
-  const hit = constraintHit(error);
-  switch (hit) {
-    case 'idempotency-key':
-      return okAsync(keyTaken);
-    case 'attachment':
-      return okAsync(attachmentRejected);
-    case 'other':
-      return errAsync(new StorageUnavailableError({ cause: error }));
-    default: {
-      const _exhaustive: never = hit;
-      return _exhaustive;
-    }
-  }
+const conflictOutcome = <T extends { readonly kind: string }>(error: unknown, outcomes: { readonly [hit in ConstraintHit]?: T }): ResultAsync<T, StorageUnavailableError> => {
+  const outcome = outcomes[constraintHit(error)];
+  return outcome === undefined ? errAsync(new StorageUnavailableError({ cause: error })) : okAsync(outcome);
 };
 
 const runBatch = (d1: D1Database, statements: readonly Statement[]): ResultAsync<readonly D1Result[], unknown> => ResultAsync.fromPromise(d1.batch([...statements]), (error) => error);
@@ -189,8 +202,12 @@ const storedBody = (row: PostRow): StoredBody => (row.body_r2_key === null ? { k
 // least 1 character, so 0 means "not computed": fall back to the length of the markdown.
 const textCharsOf = (row: PostRow): number => (row.text_chars === 0 ? row.body_chars : row.text_chars);
 
-const toPostRecord = (row: PostRow, attachments: readonly AttachmentRecord[], replyTo: readonly PostNo[]): PostRecord => {
-  const common = { threadID: row.thread_id as ThreadID, no: row.no as PostNo, createdAt: row.created_at };
+type PostDetails = { readonly attachments: readonly AttachmentRecord[]; readonly replyTo: readonly PostNo[]; readonly correctedBy: readonly PostNo[] };
+
+const keyOf = (row: PostRow) => ({ threadID: row.thread_id as ThreadID, no: row.no as PostNo });
+
+const toPostRecord = (row: PostRow, { attachments, replyTo, correctedBy }: PostDetails): PostRecord => {
+  const common = { ...keyOf(row), createdAt: row.created_at };
   if (row.deleted_at !== null) return { ...common, state: { kind: 'deleted', deletedAt: row.deleted_at, reason: row.deleted_reason ?? '' } };
   const author: Author = { name: row.author_name, trip: row.author_trip as Trip | null };
   return {
@@ -204,6 +221,7 @@ const toPostRecord = (row: PostRow, attachments: readonly AttachmentRecord[], re
       excerpt: row.excerpt,
       attachments: attachments.flatMap((record) => (record.attachment === undefined ? [] : [record.attachment])),
       replyTo,
+      correctedBy,
     },
   };
 };
@@ -211,7 +229,7 @@ const toPostRecord = (row: PostRow, attachments: readonly AttachmentRecord[], re
 type AttachmentJoin = Record<string, unknown> & { readonly post_no: number };
 type ReplyRow = { readonly from_no: number; readonly to_no: number };
 
-/** Posts with their attachments (in idx order) and replies, read in one batch. */
+/** Posts with their attachments (in idx order), replies and corrections, read in one batch. */
 const withDetails = (d1: D1Database, threadID: ThreadID, posts: readonly PostRow[]): ResultAsync<readonly PostRecord[], StorageUnavailableError> => {
   if (posts.length === 0) return okAsync([]);
   const nos = JSON.stringify(posts.map((row) => row.no));
@@ -224,21 +242,31 @@ const withDetails = (d1: D1Database, threadID: ThreadID, posts: readonly PostRow
         )
         .bind(threadID, nos),
       d1.prepare('SELECT from_no, to_no FROM post_replies WHERE thread_id = ?1 AND from_no IN (SELECT value FROM json_each(?2)) ORDER BY from_no, to_no').bind(threadID, nos),
+      correctionsStatement(d1, posts.map(keyOf)),
     ]),
-  ).andThen(([attachments, replies]) => {
+  ).andThen(([attachments, replies, corrections]) => {
+    const correctedBy = correctedByIn(corrections);
     const attachmentRows = (attachments?.results ?? []) as readonly AttachmentJoin[];
     const replyRows = (replies?.results ?? []) as readonly ReplyRow[];
     return Result.combine(attachmentRows.map((join) => toAttachmentRecord(join).map((record) => ({ no: join.post_no, record })))).map((records) =>
       posts.map((row) =>
-        toPostRecord(
-          row,
-          records.filter((entry) => entry.no === row.no).map((entry) => entry.record),
-          replyRows.filter((reply) => reply.from_no === row.no).map((reply) => reply.to_no as PostNo),
-        ),
+        toPostRecord(row, {
+          attachments: records.filter((entry) => entry.no === row.no).map((entry) => entry.record),
+          replyTo: replyRows.filter((reply) => reply.from_no === row.no).map((reply) => reply.to_no as PostNo),
+          correctedBy: correctedBy(keyOf(row)),
+        }),
       ),
     );
   });
 };
+
+const correctionTargets = (d1: D1Database, threadID: ThreadID, nos: readonly PostNo[]): ResultAsync<readonly CorrectionTarget[], StorageUnavailableError> =>
+  fromStorage(
+    d1
+      .prepare('SELECT no, author_trip, deleted_at IS NULL AS live FROM posts WHERE thread_id = ?1 AND no IN (SELECT value FROM json_each(?2)) ORDER BY no')
+      .bind(threadID, JSON.stringify(nos))
+      .all<{ no: number; author_trip: string | null; live: number }>(),
+  ).map(({ results }) => results.map((row) => ({ no: row.no as PostNo, trip: row.author_trip as Trip | null, live: row.live === 1 })));
 
 export const createPostRepository = (db: DB): PostRepository => {
   const d1 = db.$client;
@@ -260,7 +288,7 @@ export const createPostRepository = (db: DB): PostRepository => {
           const row = bumped?.results[0] as { post_count: number } | undefined;
           return row === undefined ? { kind: 'notBumped' } : { kind: 'appended', no: row.post_count as PostNo };
         })
-        .orElse((error) => conflictOutcome<AppendOutcome>(error, { kind: 'keyTaken' }, { kind: 'attachmentRejected' }));
+        .orElse((error) => conflictOutcome<AppendOutcome>(error, { 'idempotency-key': { kind: 'keyTaken' }, attachment: { kind: 'attachmentRejected' }, correction: { kind: 'correctionRejected' } }));
     },
 
     createThread: (thread) => {
@@ -273,7 +301,7 @@ export const createPostRepository = (db: DB): PostRepository => {
         .bind(thread.id, thread.title, post.principal, post.now, thread.board);
       return runBatch(d1, [create, insertPost(d1, thread.id, post, '1'), ...followUps(d1, thread.id, post)])
         .map(([created]): CreateThreadOutcome => ((created?.results.length ?? 0) === 1 ? { kind: 'created' } : { kind: 'boardMissing' }))
-        .orElse((error) => conflictOutcome<CreateThreadOutcome>(error, { kind: 'keyTaken' }, { kind: 'attachmentRejected' }));
+        .orElse((error) => conflictOutcome<CreateThreadOutcome>(error, { 'idempotency-key': { kind: 'keyTaken' }, attachment: { kind: 'attachmentRejected' } }));
     },
 
     require: (threadID, no) =>
@@ -290,5 +318,7 @@ export const createPostRepository = (db: DB): PostRepository => {
       )
         .map(({ results }) => results.toSorted((a, b) => (range.order === 'asc' ? a.no - b.no : b.no - a.no)))
         .andThen((rows) => withDetails(d1, threadID, rows)),
+
+    correctionTargets: (threadID, nos) => correctionTargets(d1, threadID, nos),
   };
 };

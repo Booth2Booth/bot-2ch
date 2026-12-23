@@ -52,5 +52,6 @@ export const unimplementedServices: Services = {
     requireAttachment: storage('share.requireAttachment'),
     urlOf: () => err(new ShareUnavailableError()),
   },
+  threadNote: { set: storage('threadNote.set'), list: storage('threadNote.list'), remove: storage('threadNote.remove') },
   ogImage: { render: storage('ogImage.render') },
 };

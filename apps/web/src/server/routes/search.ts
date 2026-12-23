@@ -15,8 +15,13 @@ export const searchRoutes = new Hono<HonoEnv>().get('/', searchLimit, validate('
 });
 
 export const updatesRoutes = new Hono<HonoEnv>().get('/', validate('query', getUpdatesQuery), async (c) => {
-  const { since_time: sinceTime, ...rest } = c.req.valid('query');
-  return c.var.services.thread.updates({ ...rest, ...(sinceTime === undefined ? {} : { sinceTime: parseInstant(sinceTime) }) }).match(
+  const { since_time: sinceTime, exclude_board: excludeBoards, ...rest } = c.req.valid('query');
+  const input = {
+    ...rest,
+    ...(sinceTime === undefined ? {} : { sinceTime: parseInstant(sinceTime) }),
+    ...(excludeBoards === undefined ? {} : { excludeBoards }),
+  };
+  return c.var.services.thread.updates(input).match(
     (updates) => c.json(updates, 200),
     (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
   );

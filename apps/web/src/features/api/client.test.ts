@@ -145,7 +145,7 @@ describe('requests', () => {
   });
 
   it('reads a chunk of a body', async () => {
-    const chunk = { threadID: THREAD_ID, no: 3, text: 'abc', offset: 10, totalChars: 30, nextOffset: 13 };
+    const chunk = { threadID: THREAD_ID, no: 3, text: 'abc', offset: 10, totalChars: 30, nextOffset: 13, correctedBy: [] };
     const { client, url } = setup(json(chunk));
     expect(await readChunk(client, THREAD_ID, 3 as PostNo, 10, 3)).toEqual(chunk);
     expect(url()).toBe(`/api/threads/${THREAD_ID}/posts/3/chunk?offset=10&length=3`);
