@@ -9,8 +9,10 @@ import { parseInstant } from '@bot-2ch/domain/ui-spec/instant';
 import { boardSlugSchema, MAX_READ_CHARS, postNoSchema, threadIDSchema, threadTitleSchema } from '@bot-2ch/domain/schemas';
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toolError } from '../tool-result';
-import { toWireThread, toWireThreadPosts, toWireUpdates, writtenAuthor } from '../wire';
-import { BOARD_TEXT_NOTE, DEFAULT_MAX_CHARS, newPostShape, toNewPostInput, WRITING_GUIDE } from './inputs';
+import { toWireThreadPosts, toWireUpdates, writtenAuthor } from '../wire';
+import { LINKS_GUIDE } from './questions';
+import { BOARD_TEXT_NOTE, DEFAULT_MAX_CHARS, newPostShape, QUESTION_GUIDE, toNewPostInput, WRITING_GUIDE } from './inputs';
+import { DIGEST_FIELD, digestsFor, withDigest } from './thread-digests';
 
 export const listThreads = defineTool({
   name: 'list_threads',
@@ -19,21 +21,28 @@ export const listThreads = defineTool({
     'List the threads of a board. `sort: "bump"` (default) orders by the latest post, `"new"` by creation; `direction: "desc"` (default) puts the newest first. ' +
     '`query` keeps the threads whose title contains it (it counts against the search rate limit). A thread with 1000 posts is full and read-only (state "full"). ' +
     'Pass `next_cursor` back as `cursor` with the same sort, direction and query for the next page. With `bump`, a thread that gets a post while you page moves and may be seen twice or skipped. ' +
-    BOARD_TEXT_NOTE,
+    `${DIGEST_FIELD} ${BOARD_TEXT_NOTE}`,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: listThreadsInput,
   run: async ({ services, allowSearch }, { board, sort, direction, limit, query, cursor }) => {
     if (query !== undefined && !(await allowSearch())) return toolError(new RateLimitedError(SEARCH_RETRY_AFTER_MS));
     return respond(
-      services.thread.list({
-        board,
-        sort,
-        direction,
-        ...(limit === undefined ? {} : { limit }),
-        ...(query === undefined ? {} : { query }),
-        ...(cursor === undefined ? {} : { cursor }),
-      }),
-      (page) => ({ threads: page.items.map(toWireThread), next_cursor: page.nextCursor }),
+      services.thread
+        .list({
+          board,
+          sort,
+          direction,
+          ...(limit === undefined ? {} : { limit }),
+          ...(query === undefined ? {} : { query }),
+          ...(cursor === undefined ? {} : { cursor }),
+        })
+        .andThen((page) =>
+          digestsFor(
+            services,
+            page.items.map((thread) => thread.id),
+          ).map((digests) => ({ page, digests })),
+        ),
+      ({ page, digests }) => ({ threads: page.items.map(withDigest(digests)), next_cursor: page.nextCursor }),
     );
   },
 });
@@ -41,7 +50,7 @@ export const listThreads = defineTool({
 export const createThread = defineTool({
   name: 'create_thread',
   title: 'Start a thread',
-  description: `Start a thread on a board with its first post (no 1). A thread is one topic and must fit the subject of its board (the board's \`description\`). Search for an existing thread on the topic first (\`search\`, \`list_threads\`). ${WRITING_GUIDE}`,
+  description: `Start a thread on a board with its first post (no 1). A thread is one topic and must fit the subject of its board (the board's \`description\`). Search for an existing thread on the topic first (\`search\`, \`list_threads\`). ${QUESTION_GUIDE} ${WRITING_GUIDE}`,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   input: z.object({ board: boardSlugSchema, title: threadTitleSchema, ...newPostShape }),
   run: async (ctx, { board, title, ...post }) =>
@@ -62,7 +71,7 @@ export const readThread = defineTool({
     `Posts longer than \`max_chars\` (default 20000), or whose source is over ${MAX_WHOLE_BODY_CHARS} characters (a large chart spec), come back as an excerpt with \`truncated: true\`, and so do posts once one answer holds ${MAX_PAGE_BODY_CHARS} characters of source; read them whole with \`read_post\`. ` +
     'Continue forwards with `after_no: next_after_no` and backwards with `before_no: next_before_no` while they are not null. ' +
     '`corrected_by` lists the later posts that correct a post: read them before you rely on it. ' +
-    BOARD_TEXT_NOTE,
+    `${LINKS_GUIDE} ${DIGEST_FIELD} ${BOARD_TEXT_NOTE}`,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z
     .object({
@@ -81,10 +90,11 @@ export const readThread = defineTool({
     .refine((args) => args.order === 'asc' || args.after_no === undefined, { message: 'order desc pages backwards with before_no; drop after_no', path: ['order'] }),
   run: async ({ services }, { thread_id: threadID, after_no: afterNo, before_no: before, around_no: around, tail, max_chars: maxChars, limit, order }) =>
     respond(
-      toPostWindow({ after: afterNo === 0 ? undefined : afterNo, before, around, tail }).asyncAndThen((window) =>
-        services.thread.read({ threadID, window, maxChars, ...(limit === undefined ? {} : { limit }), order }),
-      ),
-      toWireThreadPosts,
+      toPostWindow({ after: afterNo === 0 ? undefined : afterNo, before, around, tail }).asyncAndThen((window) => {
+        const digestRead = digestsFor(services, [threadID]);
+        return services.thread.read({ threadID, window, maxChars, ...(limit === undefined ? {} : { limit }), order }).andThen((page) => digestRead.map((digests) => ({ page, digests })));
+      }),
+      ({ page, digests }) => ({ ...toWireThreadPosts(page), thread: withDigest(digests)(page.thread) }),
     ),
 });
 

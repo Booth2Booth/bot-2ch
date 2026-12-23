@@ -8,6 +8,7 @@ import { PostBody } from '../../markdown/post-body';
 import type { ReplyAnchorComponent } from '../../markdown/post-markdown';
 import { postElementID } from '../../markdown/reply-anchor';
 import { PostMenu } from '../post-menu';
+import { QuestionNote } from '../question-note';
 import * as styles from './styles.css';
 
 export type PostItemProps = {
@@ -119,6 +120,7 @@ export const PostItem = memo(({ threadID, post, anchor, variant, highlightChars 
       </header>
       {variant === 'list' ? <PostMenu no={post.no} isDeleted={post.state.kind === 'deleted'} /> : null}
     </div>
+    {post.state.kind === 'visible' ? <QuestionNote links={post.state} threadID={threadID} anchor={anchor} /> : null}
     <CorrectionNote state={post.state} anchor={anchor} />
     <Body threadID={threadID} post={post} anchor={anchor} highlightChars={highlightChars} />
   </article>

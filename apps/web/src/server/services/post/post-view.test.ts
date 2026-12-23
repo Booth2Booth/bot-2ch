@@ -1,5 +1,5 @@
 import { MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
-import type { PostBody, PostNo, ThreadID } from '@bot-2ch/domain/model';
+import type { BoardSlug, PostBody, PostNo, PostRef, ThreadID } from '@bot-2ch/domain/model';
 import { ok, okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
@@ -56,6 +56,13 @@ describe('fitBody', () => {
 
 describe('toPost', () => {
   const body = { kind: 'full' as const, markdown: 'abcd', chars: 4, textChars: 4 };
+
+  it('keeps the mark of a question and the questions the post answers', async () => {
+    const ref: PostRef = { threadID: 'U' as ThreadID, no: 7 as PostNo, board: 'news' as BoardSlug, title: 't' };
+    const links = { question: { kind: 'answered' as const, answeredBy: [ref] }, answers: [ref] };
+
+    expect((await toPost(record({ ...visible, ...links }), () => okAsync(body))).map((post) => post.state)).toEqual(ok(expect.objectContaining(links)));
+  });
 
   it('maps a visible record with the body read for it', async () => {
     expect(await toPost(record(visible), (state) => okAsync({ ...body, chars: state.bodyChars }))).toEqual(

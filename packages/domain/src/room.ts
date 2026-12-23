@@ -4,7 +4,7 @@
 // setWebSocketAutoResponse; one that still reaches the DO is ignored. Clients only listen, so any other frame
 // closes its socket with 1008 (specs/room.qnt).
 
-/** `deleted` says post `no` was deleted; it is relayed, never stored (the client re-reads the post). */
+/** `deleted` says post `no` was deleted or its question links changed; it is relayed, never stored (the client re-reads the post). */
 export type RoomSignal = { readonly type: 'posted'; readonly lastNo: number } | { readonly type: 'deleted'; readonly no: number };
 
 /** A client frame as the room reads it: the heartbeat text, or anything else. */

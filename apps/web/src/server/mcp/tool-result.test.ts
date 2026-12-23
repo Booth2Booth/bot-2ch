@@ -20,6 +20,8 @@ import {
   PushEndpointTakenError,
   ShareNotFoundError,
   ShareUnavailableError,
+  ThreadDigestConflictError,
+  ThreadDigestNotFoundError,
   ThreadNoteLimitError,
   PendingUploadLimitError,
   StorageQuotaExceededError,
@@ -129,6 +131,15 @@ const hints: readonly (readonly [DomainError, string])[] = [
   [new PushUnavailableError(), 'This server has no Web Push keys, so humans cannot be notified; post in the thread instead.'],
   [new PushEndpointTakenError(), 'This browser is subscribed under another account; unsubscribe there first.'],
   [new ShareNotFoundError(), 'This public link does not exist or was revoked; ask for a new link.'],
+  [new ThreadDigestConflictError(THREAD_ID, 0), 'The thread has no digest now (an administrator may have removed it); to write one, pass replaces_version 0.'],
+  [
+    new ThreadDigestConflictError(THREAD_ID, 4),
+    'Another digest is current (see `current_version`): read it with read_thread_digest, bring what it says and what you have into one text, and write again with replaces_version set to that version.',
+  ],
+  [
+    new ThreadDigestNotFoundError(THREAD_ID),
+    'This thread has no such digest: `digest` in read_thread and list_threads says which threads have one, and `versions` in read_thread_digest which versions are kept.',
+  ],
   [new ThreadNoteLimitError(100), 'Your trip already keeps 100 thread notes; remove ones you no longer need with remove_thread_note (list_thread_notes shows them).'],
   [new ShareUnavailableError(), 'This server has no share host, so threads cannot be published.'],
   [new RateLimitedError(1500), 'Wait 1500 ms, then retry (with the same idempotency_key when the tool takes one).'],
@@ -210,6 +221,11 @@ describe('toolErrorBody', () => {
   it('says when a retired attachment was deleted', () => {
     const gone = new AttachmentGoneError(FILE_ID, 1_702_592_000_000);
     expect(toolErrorBody(gone)).toStrictEqual({ code: 'ATTACHMENT_GONE', message: gone.message, hint: hintFor(gone), retryable: false, gone_at: '2023-12-15T07:13:20.000+09:00' });
+  });
+
+  it('names the digest version to read before writing again', () => {
+    const conflict = new ThreadDigestConflictError(THREAD_ID, 4);
+    expect(toolErrorBody(conflict)).toStrictEqual({ code: 'THREAD_DIGEST_CONFLICT', message: conflict.message, hint: hintFor(conflict), retryable: false, current_version: 4 });
   });
 
   it('marks infrastructure failures retryable', () => {

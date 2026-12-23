@@ -1,7 +1,7 @@
 import type { CorrectionTarget } from '@bot-2ch/domain/corrections';
 import { PostNotFoundError, StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { ATTACHMENT_TTL_MS, MAX_POSTS_PER_THREAD } from '@bot-2ch/domain/limits';
-import type { Author, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { Author, PostNo, QuestionLinks, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { fitsQuota } from '@bot-2ch/domain/storage-quota';
 import { errAsync, okAsync, Result, ResultAsync } from 'neverthrow';
 import { usedBytes, withinQuota } from './attachments';
@@ -11,6 +11,8 @@ import { constraintHit, fromStorage } from './d1';
 import type { ConstraintHit } from './d1';
 import { correctedByIn, correctionsStatement } from './corrections';
 import type { AppendOutcome, AttachmentRecord, CreateThreadOutcome, KeyLookup, NewBody, NewPost, NewThread, OrderedRange, OverQuota, PostRecord, PostRepository, StoredBody } from './ports';
+import { postFactsIn, postFactsStatement, questionLinksIn, questionLinksStatement } from './questions';
+import { answerableQuestionSQL, keysJSON } from './questions-sql';
 import { attachmentColumnsOf, toAttachmentRecord } from './rows';
 
 // The numbering batch (design spec §4). Every statement after the bump is tied to it through changes(): it runs
@@ -153,6 +155,37 @@ const correctStep: Step = (d1, threadID, post, previous) =>
         writes: post.corrects.length,
       };
 
+/**
+ * The conditions of checkAnswers inside the batch, like correctStep: a NULL question_no rolls back everything. It runs
+ * before questionStep, so a post that asks and answers cannot answer itself.
+ */
+const answerStep: Step = (d1, threadID, post, previous) =>
+  post.answers === undefined || post.answers.length === 0
+    ? undefined
+    : {
+        statement: d1
+          .prepare(
+            `INSERT INTO post_answers (question_thread_id, question_no, answer_thread_id, answer_no, linked_by_trip, linked_by_principal, linked_at)
+       SELECT j.value ->> 0, (${answerableQuestionSQL('j.value ->> 0', 'j.value ->> 1')} AND ?3 IS NOT NULL), t.id, t.post_count, ?3, ?4, ?5
+       FROM threads t, json_each(?2) j WHERE t.id = ?1 AND changes() = ?6`,
+          )
+          .bind(threadID, keysJSON(post.answers), post.author.trip, post.principal, post.now, previous),
+        writes: post.answers.length,
+      };
+
+const questionStep: Step = (d1, threadID, post, previous) =>
+  post.question === true
+    ? {
+        statement: d1
+          .prepare(
+            `INSERT INTO post_questions (thread_id, no, seq)
+       SELECT p.thread_id, p.no, p.seq FROM threads t JOIN posts p ON p.thread_id = t.id AND p.no = t.post_count WHERE t.id = ?1 AND changes() = ?2`,
+          )
+          .bind(threadID, previous),
+        writes: 1,
+      }
+    : undefined;
+
 /** Replies keep only earlier posts, so the rows they write depend on the data: nothing may be gated on them. */
 const repliesStep: Step = (d1, threadID, post, previous) =>
   post.replyTo.length === 0
@@ -202,7 +235,7 @@ const stampStep: Step = (d1, threadID, post) =>
         writes: 0,
       };
 
-const FOLLOW_UPS: readonly Step[] = [attachStep, mentionStep, correctStep, repliesStep, replyMentionStep, stampStep];
+const FOLLOW_UPS: readonly Step[] = [attachStep, mentionStep, correctStep, answerStep, questionStep, repliesStep, replyMentionStep, stampStep];
 
 /** Statements after the post (1 row), each run only when the one before it wrote what it should. */
 const followUps = (d1: D1Database, threadID: ThreadID, post: NewPost): readonly Statement[] =>
@@ -218,6 +251,13 @@ const followUps = (d1: D1Database, threadID: ThreadID, post: NewPost): readonly 
 const conflictOutcome = <T extends { readonly kind: string }>(error: unknown, outcomes: { readonly [hit in ConstraintHit]?: T }): ResultAsync<T, StorageUnavailableError> => {
   const outcome = outcomes[constraintHit(error)];
   return outcome === undefined ? errAsync(new StorageUnavailableError({ cause: error })) : okAsync(outcome);
+};
+
+const APPEND_CONFLICTS: { readonly [hit in ConstraintHit]?: AppendOutcome } = {
+  'idempotency-key': { kind: 'keyTaken' },
+  attachment: { kind: 'attachmentRejected' },
+  correction: { kind: 'correctionRejected' },
+  answer: { kind: 'answerRejected' },
 };
 
 const runBatch = (d1: D1Database, statements: readonly Statement[]): ResultAsync<readonly D1Result[], unknown> => ResultAsync.fromPromise(d1.batch([...statements]), (error) => error);
@@ -245,11 +285,11 @@ const storedBody = (row: PostRow): StoredBody => (row.body_r2_key === null ? { k
 // least 1 character, so 0 means "not computed": fall back to the length of the markdown.
 const textCharsOf = (row: PostRow): number => (row.text_chars === 0 ? row.body_chars : row.text_chars);
 
-type PostDetails = { readonly attachments: readonly AttachmentRecord[]; readonly replyTo: readonly PostNo[]; readonly correctedBy: readonly PostNo[] };
+type PostDetails = { readonly attachments: readonly AttachmentRecord[]; readonly replyTo: readonly PostNo[]; readonly correctedBy: readonly PostNo[]; readonly questionLinks: QuestionLinks };
 
 const keyOf = (row: PostRow) => ({ threadID: row.thread_id as ThreadID, no: row.no as PostNo });
 
-const toPostRecord = (row: PostRow, { attachments, replyTo, correctedBy }: PostDetails): PostRecord => {
+const toPostRecord = (row: PostRow, { attachments, replyTo, correctedBy, questionLinks }: PostDetails): PostRecord => {
   const common = { ...keyOf(row), createdAt: row.created_at };
   if (row.deleted_at !== null) return { ...common, state: { kind: 'deleted', deletedAt: row.deleted_at, reason: row.deleted_reason ?? '' } };
   const author: Author = { name: row.author_name, trip: row.author_trip as Trip | null };
@@ -265,6 +305,7 @@ const toPostRecord = (row: PostRow, { attachments, replyTo, correctedBy }: PostD
       attachments: attachments.flatMap((record) => (record.attachment === undefined ? [] : [record.attachment])),
       replyTo,
       correctedBy,
+      ...questionLinks,
     },
   };
 };
@@ -272,7 +313,7 @@ const toPostRecord = (row: PostRow, { attachments, replyTo, correctedBy }: PostD
 type AttachmentJoin = Record<string, unknown> & { readonly post_no: number };
 type ReplyRow = { readonly from_no: number; readonly to_no: number };
 
-/** Posts with their attachments (in idx order), replies and corrections, read in one batch. */
+/** Posts with their attachments (in idx order), replies, corrections and question links, read in one batch. */
 const withDetails = (d1: D1Database, threadID: ThreadID, posts: readonly PostRow[]): ResultAsync<readonly PostRecord[], StorageUnavailableError> => {
   if (posts.length === 0) return okAsync([]);
   const nos = JSON.stringify(posts.map((row) => row.no));
@@ -286,9 +327,11 @@ const withDetails = (d1: D1Database, threadID: ThreadID, posts: readonly PostRow
         .bind(threadID, nos),
       d1.prepare('SELECT from_no, to_no FROM post_replies WHERE thread_id = ?1 AND from_no IN (SELECT value FROM json_each(?2)) ORDER BY from_no, to_no').bind(threadID, nos),
       correctionsStatement(d1, posts.map(keyOf)),
+      questionLinksStatement(d1, posts.map(keyOf)),
     ]),
-  ).andThen(([attachments, replies, corrections]) => {
+  ).andThen(([attachments, replies, corrections, questions]) => {
     const correctedBy = correctedByIn(corrections);
+    const questionLinks = questionLinksIn(questions);
     const attachmentRows = (attachments?.results ?? []) as readonly AttachmentJoin[];
     const replyRows = (replies?.results ?? []) as readonly ReplyRow[];
     return Result.combine(attachmentRows.map((join) => toAttachmentRecord(join).map((record) => ({ no: join.post_no, record })))).map((records) =>
@@ -297,6 +340,7 @@ const withDetails = (d1: D1Database, threadID: ThreadID, posts: readonly PostRow
           attachments: records.filter((entry) => entry.no === row.no).map((entry) => entry.record),
           replyTo: replyRows.filter((reply) => reply.from_no === row.no).map((reply) => reply.to_no as PostNo),
           correctedBy: correctedBy(keyOf(row)),
+          questionLinks: questionLinks(keyOf(row)),
         }),
       ),
     );
@@ -325,7 +369,7 @@ export const createPostRepository = (db: DB): PostRepository => {
           const row = results[0]?.results[0] as { post_count: number } | undefined;
           return row === undefined ? (overQuotaOf(post, results) ?? { kind: 'notBumped' }) : { kind: 'appended', no: row.post_count as PostNo };
         })
-        .orElse((error) => conflictOutcome<AppendOutcome>(error, { 'idempotency-key': { kind: 'keyTaken' }, attachment: { kind: 'attachmentRejected' }, correction: { kind: 'correctionRejected' } })),
+        .orElse((error) => conflictOutcome<AppendOutcome>(error, APPEND_CONFLICTS)),
 
     createThread: (thread) => {
       const { post } = thread;
@@ -350,5 +394,7 @@ export const createPostRepository = (db: DB): PostRepository => {
         .andThen((rows) => withDetails(d1, threadID, rows)),
 
     correctionTargets: (threadID, nos) => correctionTargets(d1, threadID, nos),
+
+    postFacts: (keys) => fromStorage(postFactsStatement(d1, keys).all()).map(postFactsIn),
   };
 };

@@ -276,15 +276,15 @@ describe('transition: issued (the driver took the effects)', () => {
         rereads: [
           { no: 2, retries: 0, step: { kind: 'requested' } },
           { no: 3, retries: 1, step: { kind: 'waiting', delayMs: 50, timer: 'requested' } },
-          { no: 4, retries: 0, step: { kind: 'inflight' } },
+          { no: 4, retries: 0, step: { kind: 'inflight', followUp: 'none' } },
         ],
       }),
       event: issued,
       expected: st(open(), idle, 5, 5, [], {
         rereads: [
-          { no: 2, retries: 0, step: { kind: 'inflight' } },
+          { no: 2, retries: 0, step: { kind: 'inflight', followUp: 'none' } },
           { no: 3, retries: 1, step: { kind: 'waiting', delayMs: 50, timer: 'started' } },
-          { no: 4, retries: 0, step: { kind: 'inflight' } },
+          { no: 4, retries: 0, step: { kind: 'inflight', followUp: 'none' } },
         ],
       }),
     },
@@ -387,13 +387,23 @@ describe('transition: postDeleted / reread / rereadFailed / rereadRetry', () => 
   const deleted = (no: number): Event => ({ kind: 'postDeleted', no });
   const entry = (no: number, step: Reread['step'], retries = 0): Reread => ({ no, retries, step });
   const reqd: Reread['step'] = { kind: 'requested' };
-  const flying: Reread['step'] = { kind: 'inflight' };
+  const flying: Reread['step'] = { kind: 'inflight', followUp: 'none' };
+  const flyingAgain: Reread['step'] = { kind: 'inflight', followUp: 'needed' };
   const waiting = (delayMs: number, timer: 'requested' | 'started' = 'started'): Reread['step'] => ({ kind: 'waiting', delayMs, timer });
   const with_ = (rereads: readonly Reread[], extra: Extra = {}): State => st(open(), idle, 5, 5, [], { ...extra, rereads });
   run([
     { name: 'a deletion asks to re-read the post and restarts the tick', state: with_([]), event: deleted(2), expected: with_([entry(2, reqd)], restarted) },
     { name: 'deletions queue', state: with_([entry(2, flying)]), event: deleted(3), expected: with_([entry(2, flying), entry(3, reqd)], restarted) },
-    { name: 'a repeated deletion of a post being re-read changes nothing else', state: with_([entry(2, flying)]), event: deleted(2), expected: with_([entry(2, flying)], restarted) },
+    { name: 'a change during the re-read asks for another', state: with_([entry(2, flying)]), event: deleted(2), expected: with_([entry(2, flyingAgain)], restarted) },
+    { name: 'a change before the re-read is sent changes nothing else', state: with_([entry(2, reqd)]), event: deleted(2), expected: with_([entry(2, reqd)], restarted) },
+    { name: 'a change while a retry waits changes nothing else', state: with_([entry(2, waiting(5), 1)]), event: deleted(2), expected: with_([entry(2, waiting(5), 1)], restarted) },
+    { name: 'a re-read that a change overtook is asked again', state: with_([entry(2, flyingAgain, 3)]), event: { kind: 'reread', no: 2 }, expected: with_([entry(2, reqd)]) },
+    {
+      name: 'a failed re-read retries once for both',
+      state: with_([entry(2, flyingAgain)]),
+      event: { kind: 'rereadFailed', no: 2, jitter: 0 },
+      expected: with_([entry(2, waiting(0, 'requested'), 1)]),
+    },
     { name: 'a re-read done drops its entry', state: with_([entry(2, flying), entry(3, reqd)]), event: { kind: 'reread', no: 2 }, expected: with_([entry(3, reqd)]) },
     { name: 'reread: a requested entry has not been sent', state: with_([entry(2, reqd)]), event: { kind: 'reread', no: 2 }, expected: with_([entry(2, reqd)]) },
     { name: 'reread: an unknown no', state: with_([entry(2, flying)]), event: { kind: 'reread', no: 9 }, expected: with_([entry(2, flying)]) },
@@ -453,7 +463,7 @@ describe('transition: terminateRequested / terminateCancelled / teardownDue (Str
     { name: 'issued marks the release taken', state: life(terminated('requested')), event: { kind: 'issued' }, expected: life(terminated()) },
     {
       name: 'a remount after the teardown starts over from what was seen',
-      state: st(backoff(), inflight(), 7, 9, [], { life: terminated(), ticker: ticking(4), rereads: [{ no: 2, retries: 0, step: { kind: 'inflight' } }] }),
+      state: st(backoff(), inflight(), 7, 9, [], { life: terminated(), ticker: ticking(4), rereads: [{ no: 2, retries: 0, step: { kind: 'inflight', followUp: 'none' } }] }),
       event: { kind: 'terminateCancelled', visibility: 'visible' },
       expected: st(requestedDial(0), idle, 7, 9, [], { ticker: ticking(5, 'requested') }),
     },
@@ -504,7 +514,7 @@ describe('transition: terminateRequested / terminateCancelled / teardownDue (Str
     { kind: 'issued' },
   ];
   it.each(all)('terminated ignores $kind', (event) => {
-    const state = st(open(), inflight(), 5, 5, [], { life: terminated(), rereads: [{ no: 2, retries: 0, step: { kind: 'inflight' } }] });
+    const state = st(open(), inflight(), 5, 5, [], { life: terminated(), rereads: [{ no: 2, retries: 0, step: { kind: 'inflight', followUp: 'none' } }] });
     expect(transition(state, event)).toBe(state);
   });
 });
@@ -537,7 +547,7 @@ describe('fx: timers, frames, re-reads and the lifecycle', () => {
           { no: 2, retries: 0, step: { kind: 'requested' } },
           { no: 3, retries: 1, step: { kind: 'waiting', delayMs: 70, timer: 'requested' } },
           { no: 4, retries: 1, step: { kind: 'waiting', delayMs: 70, timer: 'started' } },
-          { no: 5, retries: 0, step: { kind: 'inflight' } },
+          { no: 5, retries: 0, step: { kind: 'inflight', followUp: 'none' } },
         ],
       }),
       expected: [
