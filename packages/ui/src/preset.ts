@@ -109,8 +109,10 @@ export const botUiPreset: Preset = definePreset({
         // Layout dimensions
         sidebarWidth: { value: '64px' },
         bottomBarHeight: { value: '48px' },
-        // Minimum square-button target (segmented / apply controls).
-        targetMin: { value: '28px' },
+        // Smallest target for a dense control under a mouse (WCAG 2.5.8).
+        targetMin: { value: '24px' },
+        // Touch target: 44px at the 16px root, which this preset keeps (upstream sets 15px, where it would be 41px).
+        tap: { value: '2.75rem' },
         // Readable line length of a post body.
         postMeasure: { value: '72ch' },
         // Width of the BBS page column.
@@ -212,6 +214,10 @@ export const botUiPreset: Preset = definePreset({
           hover: {
             value: 'oklch(0.340 0 0)',
           },
+          // Behind a dialog.
+          scrim: {
+            value: 'oklch(0 0 0 / 0.6)',
+          },
         },
         border: {
           subtle: {
@@ -242,10 +248,10 @@ export const botUiPreset: Preset = definePreset({
             value: 'oklch(0.845 0.008 265)',
           },
           tertiary: {
-            value: 'oklch(0.700 0.013 265)',
+            value: 'oklch(0.710 0.013 265)',
           },
           muted: {
-            value: 'oklch(0.700 0.013 265)',
+            value: 'oklch(0.710 0.013 265)',
           },
           onAccent: {
             value: 'oklch(0.180 0 0)',
@@ -288,7 +294,7 @@ export const botUiPreset: Preset = definePreset({
         },
         danger: {
           base: {
-            value: 'oklch(0.650 0.250 25)',
+            value: 'oklch(0.710 0.165 25)',
           },
           solid: {
             value: 'oklch(0.520 0.200 25)',

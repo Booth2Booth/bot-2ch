@@ -1,0 +1,54 @@
+# UI の思想と部品の移植 + json-render の部品追加
+
+`packages/ui` を元の design system（naporin0624/ui）の token と思想に揃え、`ui` フェンスで使える部品を増やす。
+依存は足さず、使うものだけを移す（2026-12-23 に user が選んだ）。
+
+## 決めたこと
+
+### token
+
+- 揃える: `text.muted` / `text.tertiary` 0.710、`danger.base` 0.710 0.165 25、`bg.scrim`（dialog の生の色を置き換え）、`sizes.tap` 2.75rem、`sizes.targetMin` 24px。
+- 残す: `bbs` `chart` `zIndex` `checker` `lineHeights` aa / code フォント、`postMeasure` `pageMax`。
+- 揃えない: 元の `html { font-size: 15px }`。rem がすべて縮み、レス本文が小さくなり、`2.75rem` が 41px になって 44px を割る。
+- 揃えない: `fonts.mono`。こちらは LINE Seed を使う。
+
+### 部品（domain の props）
+
+| kind | props | 子 |
+| --- | --- | --- |
+| Badge | `label`, `tone?`: neutral / accent / ok / danger | なし |
+| Callout | `tone`: info / ok / danger, `title?`, `text`（プレーンテキスト） | なし |
+| Table | `title`, `columns: [{label, align?}]`, `rows: (string \| number)[][]` | なし |
+| Progress | `label`, `value`, `max?`, `unit?`（`max` が無ければ %） | なし |
+| Panel | `title` | 1 以上 |
+| Tabs | `labels`（子と同じ数） | labels と同じ数 |
+| Grid | `columns`: 2 / 3 / 4 | 1 以上 |
+| Pie | `title`, `unit?`, `slices: [{label, value}]`（0 以上、合計は正） | なし |
+| StackedBar | `title`, `unit?`, `series: string[]`, `bars: [{label, values}]`（0 以上） | なし |
+| Scatter | `title`, `x` / `y`: `{label, unit?}`, `series: [{name, points: [{x, y}]}]` | なし |
+| Heatmap | `title`, `unit?`, `columns: string[]`, `rows: [{label, values: (number \| null)[]}]` | なし |
+
+- **積み上げ棒は新しい kind**。`Bar` の schema と描画に触らないので、過去のレスは今のまま描かれる。負の値も `Bar` では許し、積み上げでは断る、と規則が違う。
+- **色だけで伝えない**: Badge は label、Callout はアイコン + 語、Pie は切れ端と凡例の番号 + %、Scatter は系列ごとの形、StackedBar と Heatmap は入る幅なら値を書く。どのチャートも `ChartFrame` の値の表を持つ。
+- **Table** は折り返さず、自分の枠の中だけで横スクロールする。枠は Tab キーで入れる。
+- **Tabs** は自分の表示を切り替えるだけ。書き込みや送信はしない。
+
+### 上限（`UI_LIMITS` に足す。今ある値は変えない）
+
+`columnsPerTable` 10 / `rowsPerTable` 100 / `slicesPerChart` 8 / `columnsPerHeatmap` 31 / `rowsPerHeatmap` 24 / `tabsPerElement` 8 / `layoutDepth` 3
+
+- `layoutDepth` は Panel・Tabs・Grid が入れ子になる深さ。Group と Disclosure は数えない。数えると、すでに書かれた深い spec が表示できなくなる。
+- 深さは木だと確かめたあとに数える（循環で止まらなくなるのを防ぐ）。
+
+## タスク（それぞれ Red → Green → Refactor）
+
+`UI_KIND_BY_TYPE` に足すと renderer が無い kind は typecheck で落ちるので、2〜4 はグループごとに domain・ui・web を 1 つの変更にする。
+web は `@bot-2ch/ui` を `dist` から読む。ui を変えたら、web の typecheck・テストの前に必ず `pnpm -F @bot-2ch/ui build`。
+
+1. **token**（rules: panda-css, ui-ux）: `preset.test.ts` に AA の組（danger / elevated・muted、badge と callout）と size を足して落とす → preset。scrim の生の色を token にする。
+2. **状態と表**: Badge・Callout・Table・Progress。`'Pie'` を未知の type に使っているテスト（domain・web）は `'Nope'` に変える。表は Group・Grid・Tabs・Disclosure の中に入れてもページが横に伸びないことを 375px の browser test で確かめる。
+3. **レイアウト**: Panel・Tabs・Grid。`validate.ts` に子の数の検査（Tabs）と `layoutDepth`。tab は位置で区別し、同じ label があってもよい。見えていない tab は描かない（Disclosure と同じ）。タッチでは tab を 44px にする。
+4. **図**: Pie・StackedBar・Scatter・Heatmap。`scale.ts` は純粋関数として unit test。`ChartFrame` の変更は足すだけ（凡例の印）。既存のチャートのテストは変えない。
+5. **docs**: `get_ui_catalog` の説明、`pnpm docs:tools`、設計書（ui-spec）の表。
+6. **思想の点検**: 対象の画面だけ。スレ表示・公開リンク・本文 Markdown の表・削除 UI は別の作業が触るので編集しない。
+7. **確認**: `pnpm lint && pnpm typecheck && pnpm test`、browser test（ui・web）、`pnpm mutate`（domain は各グループでも）、375px と desktop のスクリーンショット。

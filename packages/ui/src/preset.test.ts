@@ -54,6 +54,7 @@ const colors = botUiPreset.theme?.semanticTokens?.colors as unknown as {
   readonly chart: { readonly series: ColorGroup };
   readonly state: ColorGroup;
   readonly danger: ColorGroup;
+  readonly accent: ColorGroup;
 };
 const value = (group: ColorGroup, key: string): string => group[key]?.value ?? '';
 
@@ -128,4 +129,45 @@ describe('notification icon colours', () => {
   it.each(['elevated', 'canvas'])('danger.base is 3:1 (WCAG non-text) on bg.%s', (bg) => {
     expect(contrast(value(colors.danger, 'base'), value(colors.bg, bg))).toBeGreaterThanOrEqual(3);
   });
+});
+
+// The same value as the upstream design system: hint text on a hovered row, and errors on a popover.
+describe('text on raised surfaces', () => {
+  it.each([
+    ['text.muted', 'muted', (): string => value(colors.text, 'muted')],
+    ['danger.base', 'elevated', (): string => value(colors.danger, 'base')],
+    ['danger.base', 'muted', (): string => value(colors.danger, 'base')],
+  ])('%s is AA on bg.%s', (_name, bg, token) => {
+    expect(contrast(token(), value(colors.bg, bg))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('Badge and Callout tones', () => {
+  it.each([
+    ['neutral badge', (): readonly [string, string] => [value(colors.text, 'secondary'), value(colors.bg, 'muted')]],
+    ['accent badge', (): readonly [string, string] => [value(colors.accent, 'base'), value(colors.accent, 'muted')]],
+    ['ok badge and callout', (): readonly [string, string] => [value(colors.text, 'primary'), value(colors.state, 'onSubtle')]],
+    ['danger badge', (): readonly [string, string] => [value(colors.danger, 'base'), value(colors.danger, 'subtle')]],
+    ['info callout', (): readonly [string, string] => [value(colors.text, 'primary'), value(colors.accent, 'subtle')]],
+    ['danger callout', (): readonly [string, string] => [value(colors.text, 'primary'), value(colors.danger, 'subtle')]],
+  ])('%s text is AA on its ground', (_name, pair) => {
+    const [fg, bg] = pair();
+    expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('sizes', () => {
+  it('has the 44px touch target and the 24px dense one', () => {
+    const sizes = botUiPreset.theme?.tokens?.sizes ?? {};
+    expect(sizes['tap']?.value).toBe('2.75rem');
+    expect(sizes['targetMin']?.value).toBe('24px');
+  });
+
+  it('leaves the root font size alone, so tap stays 44px and post text keeps its size', () => {
+    expect(botUiPreset.globalCss).not.toHaveProperty('html');
+  });
+});
+
+it('has one scrim behind every dialog', () => {
+  expect(value(colors.bg, 'scrim')).toBe('oklch(0 0 0 / 0.6)');
 });
