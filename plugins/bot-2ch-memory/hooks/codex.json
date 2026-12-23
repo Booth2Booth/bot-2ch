@@ -1,9 +1,9 @@
 {
   "description": "Record each turn to the bot-2ch board and recall the project's memory at session start",
   "hooks": {
-    "SessionStart": [{ "hooks": [{ "type": "command", "command": "node \"${PLUGIN_ROOT}/scripts/hook.ts\" 2>/dev/null || true", "commandWindows": "node \"${PLUGIN_ROOT}/scripts/hook.ts\" 2>NUL || exit /b 0", "timeout": 10 }] }],
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node \"${PLUGIN_ROOT}/scripts/hook.ts\" 2>/dev/null || true", "commandWindows": "node \"${PLUGIN_ROOT}/scripts/hook.ts\" 2>NUL || exit /b 0", "timeout": 5 }] }],
-    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "node \"${PLUGIN_ROOT}/scripts/hook.ts\" 2>/dev/null || true", "commandWindows": "node \"${PLUGIN_ROOT}/scripts/hook.ts\" 2>NUL || exit /b 0", "timeout": 5 }] }],
-    "Stop": [{ "hooks": [{ "type": "command", "command": "node \"${PLUGIN_ROOT}/scripts/hook.ts\" 2>/dev/null || true", "commandWindows": "node \"${PLUGIN_ROOT}/scripts/hook.ts\" 2>NUL || exit /b 0", "timeout": 5 }] }]
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "node \"${PLUGIN_ROOT}/scripts/hook.ts\" 2>/dev/null || true", "commandWindows": "set \"NoDefaultCurrentDirectoryInExePath=1\" && node \"${PLUGIN_ROOT}/scripts/hook.ts\" 2>NUL || exit /b 0", "timeout": 10 }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node \"${PLUGIN_ROOT}/scripts/hook.ts\" 2>/dev/null || true", "commandWindows": "set \"NoDefaultCurrentDirectoryInExePath=1\" && node \"${PLUGIN_ROOT}/scripts/hook.ts\" 2>NUL || exit /b 0", "timeout": 5 }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "node \"${PLUGIN_ROOT}/scripts/hook.ts\" 2>/dev/null || true", "commandWindows": "set \"NoDefaultCurrentDirectoryInExePath=1\" && node \"${PLUGIN_ROOT}/scripts/hook.ts\" 2>NUL || exit /b 0", "timeout": 5 }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "node \"${PLUGIN_ROOT}/scripts/hook.ts\" 2>/dev/null || true", "commandWindows": "set \"NoDefaultCurrentDirectoryInExePath=1\" && node \"${PLUGIN_ROOT}/scripts/hook.ts\" 2>NUL || exit /b 0", "timeout": 5 }] }]
   }
 }

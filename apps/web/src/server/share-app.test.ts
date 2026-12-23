@@ -497,6 +497,15 @@ describe('the rate limit by client IP', () => {
     expect(limit.mock.calls).toEqual([[{ key: 'share:unknown' }]]);
   });
 
+  it('spends one bucket for a whole IPv6 /64, so changing the address does not start a new one', async () => {
+    const { limit, request } = setup();
+
+    await request(`/s/${TOKEN}`, { headers: { 'cf-connecting-ip': '2001:db8:1:2::1' } });
+    await request(`/s/${TOKEN}`, { headers: { 'cf-connecting-ip': '2001:db8:1:2:ffff::9' } });
+
+    expect(limit.mock.calls).toEqual([[{ key: 'share:2001:db8:1:2::/64' }], [{ key: 'share:2001:db8:1:2::/64' }]]);
+  });
+
   it('counts unknown paths too, so probing tokens spends the bucket', async () => {
     const { limit, request } = setup();
 

@@ -1,6 +1,6 @@
 type Child = { readonly on: (event: 'error', listener: (error: Error) => void) => unknown; readonly unref: () => void };
 
-type SpawnOptions = { readonly detached: true; readonly stdio: 'ignore'; readonly shell: false };
+type SpawnOptions = { readonly detached: true; readonly stdio: 'ignore'; readonly shell: false; readonly cwd: string };
 
 export type Spawn = (command: string, args: readonly string[], options: SpawnOptions) => Child;
 
@@ -18,11 +18,11 @@ export const openerFor = (platform: NodeJS.Platform, url: URL): Opener => {
   }
 };
 
-/** Best effort: the login prints the URL as well, so a missing opener is not an error. */
-export const openBrowser = (url: URL, spawn: Spawn, platform: NodeJS.Platform): void => {
+/** Best effort: the login prints the URL as well, so a missing opener is not an error. It starts in home: Windows looks for it in the working directory first. */
+export const openBrowser = (url: URL, spawn: Spawn, platform: NodeJS.Platform, home: string): void => {
   const { command, args } = openerFor(platform, url);
   try {
-    const child = spawn(command, args, { detached: true, stdio: 'ignore', shell: false });
+    const child = spawn(command, args, { detached: true, stdio: 'ignore', shell: false, cwd: home });
     child.on('error', () => undefined);
     child.unref();
   } catch {

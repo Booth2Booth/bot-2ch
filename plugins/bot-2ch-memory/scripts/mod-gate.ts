@@ -34,7 +34,7 @@ const projectAnswer = async (platform: ModPlatform, env: Env, config: MemoryConf
   const key = projectKey(repo.remote, repo.root);
   const optedIn = { kind: 'optedIn', key } as const;
   if (isRecorded(key, config.include, false)) return optedIn;
-  const io = { run: platform.process.run, fs: platform.fs, now: platform.clock.now };
+  const io = { run: platform.process.run, fs: platform.fs, now: platform.clock.now, outside: platform.home };
   const marker = await hasOwnMarker(io, makeRunGit(io, io.now() + Math.min(gitTimeoutOf(env, options.gitTimeoutMS), options.gitCapMS ?? Number.POSITIVE_INFINITY)), repo.root, true);
   if (!marker.ok) return { kind: 'unknown', reason: marker.error.message };
   return marker.value ? optedIn : { kind: 'notRecorded', key };

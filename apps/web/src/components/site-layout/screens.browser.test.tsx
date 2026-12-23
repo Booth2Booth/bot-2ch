@@ -100,4 +100,25 @@ describe('the search forms', () => {
     expect(button?.textContent).toBe('');
     expect(button?.querySelector('svg')).not.toBeNull();
   });
+
+  // WebKit's text input is wide by itself: unless it may shrink, it pushes the button off a phone (issue #104).
+  it.each([
+    ['search', 375],
+    ['search', 320],
+    ['hot', 375],
+    ['hot', 320],
+  ] as const)('on %s fit a %i px phone with the button beside the input', async (name, width) => {
+    await page.viewport(width, 800);
+    const root = await show(name);
+    await document.fonts.ready;
+    const form = root.querySelector<HTMLFormElement>('main form');
+    const [area, input, button] = [form, form?.querySelector('input'), form?.querySelector('button[type="submit"]')].map((element) => element?.getBoundingClientRect());
+
+    expect({
+      sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      buttonPastForm: (button?.right ?? Number.NaN) - (area?.right ?? Number.NaN),
+      buttonWidth: button?.width,
+      gap: (button?.left ?? Number.NaN) - (input?.right ?? Number.NaN),
+    }).toEqual({ sideways: 0, buttonPastForm: 0, buttonWidth: 44, gap: 8 });
+  });
 });

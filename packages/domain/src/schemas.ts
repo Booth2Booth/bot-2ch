@@ -39,7 +39,7 @@ export const searchQuerySchema = text(MAX_QUERY_CHARS);
 
 /** Query strings carry numbers as text. */
 export const queryPostNoSchema = z.coerce.number().pipe(postNoSchema);
-export const queryCountSchema = z.coerce.number().int().min(1);
+export const queryReadCharsSchema = z.coerce.number().int().min(1).max(MAX_READ_CHARS);
 export const queryOffsetSchema = z.coerce.number().int().min(0);
 
 export const boardTitleSchema = text(100);

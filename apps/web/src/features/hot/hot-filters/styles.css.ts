@@ -18,6 +18,7 @@ export const field = css({
   flexDirection: 'column',
   gap: '1',
   flex: '1',
+  minWidth: '[0]',
 });
 
 export const label = css({
