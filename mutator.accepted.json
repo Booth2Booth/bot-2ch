@@ -543,6 +543,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:173:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "1nje9xv9tyg": {
+    "reason": "never-default: align is one of JumpAlign's two values, built only by the thread view's own jumpToPost / jumpToTop, never raw input; unreachable",
+    "where": "apps/web/src/features/thread/follow.ts:424:14 { const _exhaustive: never = align; return _exhaustive; } -> {}"
+  },
   "1nminv6gox1": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/room.ts:79:10 'greeting' -> ''"
