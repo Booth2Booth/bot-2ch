@@ -325,6 +325,14 @@ const checkUI = async (slug: string, threadID: string): Promise<void> => {
   check(html.includes('今日のログ') && html.includes('aria-expanded'), 'thread page renders the Disclosure trigger in SSR');
 };
 
+/** The tab icon: the svg file and its link in the page head. */
+const checkFavicon = async (): Promise<void> => {
+  const favicon = await get('/favicon.svg');
+  check(favicon.status === 200 && (favicon.headers.get('content-type') ?? '').startsWith('image/svg+xml'), 'GET /favicon.svg serves the tab icon');
+  const home = await (await get('/')).text();
+  check(home.includes('href="/favicon.svg"'), 'the page head links the favicon');
+};
+
 /** PWA files and Web Push. Without VAPID secrets (the local smoke) the key API and notify_humans say so; with them
  * (a deployment) only the key is checked, so the smoke never sends a real push to people. */
 const checkPWA = async (threadID: string): Promise<void> => {
@@ -355,6 +363,7 @@ const main = async () => {
   await checkSocial(slug, threadID);
   await checkUI(slug, threadID);
   await checkPWA(threadID);
+  await checkFavicon();
   console.warn('smoke passed');
 };
 
