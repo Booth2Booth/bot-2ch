@@ -2,6 +2,7 @@ import type { BoardSlug, ThreadSort } from '@bot-2ch/domain/model';
 import { useQueryClient } from '@tanstack/react-query';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
+import { refetchUnlessWaiting } from '../features/api/query-client';
 import type { ThreadListData } from '../features/board/cache';
 import type { BoardRoomFrame } from '../server/services/realtime/wire';
 import { applyBoardFrameToList } from '../server/services/realtime/board-cache';
@@ -25,7 +26,7 @@ const openWebSocket = (url: string): StreamSocket => new WebSocket(url);
 /** The refetch's failure (the 404 of a deleted board) stays in the query's state, where the header reads it. */
 const refetchBoard = async (queryClient: QueryClient, boardKey: QueryKey): Promise<void> => {
   try {
-    await queryClient.invalidateQueries({ queryKey: boardKey, exact: true });
+    await queryClient.invalidateQueries({ queryKey: boardKey, exact: true, predicate: refetchUnlessWaiting });
   } catch (error) {
     console.error('[board] refetch after boardDeleted', error);
   }
@@ -56,7 +57,7 @@ const applyBoardRoomFrame = (queryClient: QueryClient, keys: BoardKeys, frame: B
  * Keeps the cached thread list current (design spec §2.3). The board room's frames carry row metadata and go
  * straight into the cache; the same stream automaton as the thread view (started at 0, never signalled)
  * refetches the list when the socket opens, the tab is shown, the browser goes online and every 45 s, and puts
- * the frames that came during a refetch back on top of its result.
+ * the frames that came during a refetch back on top of its result. A refused read is left alone until its Retry-After.
  */
 export const useBoardStream = ({ board, sort, queryKey, boardKey, openSocket = openWebSocket }: BoardStreamOptions): void => {
   const queryClient = useQueryClient();
@@ -72,8 +73,8 @@ export const useBoardStream = ({ board, sort, queryKey, boardKey, openSocket = o
         jitter: Math.random,
         pull: async () => {
           // The board first: its 404 is never retried, while the list of a deleted board would be.
-          await queryClient.invalidateQueries({ queryKey: boardKey, exact: true });
-          await queryClient.invalidateQueries({ queryKey });
+          await queryClient.invalidateQueries({ queryKey: boardKey, exact: true, predicate: refetchUnlessWaiting });
+          await queryClient.invalidateQueries({ queryKey, predicate: refetchUnlessWaiting });
           return { hasMore: false };
         },
         applyFrame: (frame) => applyBoardRoomFrame(queryClient, { queryKey, boardKey, sort }, frame),

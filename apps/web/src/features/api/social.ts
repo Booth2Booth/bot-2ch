@@ -3,6 +3,7 @@ import type { BoardSlug } from '@bot-2ch/domain/model';
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import { hotSpendsSearch } from '../../server/middleware/hot-spends-search';
 import { type ApiClient, failure } from './client';
+import { refusalMs } from './query-client';
 
 // The top page, /hot and /trips/$trip: one queryOptions factory per resource (declarative-data-loading).
 
@@ -10,6 +11,9 @@ export type HotParams = { readonly window: HotWindow; readonly sort: HotSort; re
 
 /** Lists across boards have no single board room to follow, so they refresh on a timer. */
 export const HOT_REFRESH_MS = 60_000;
+
+/** A refused list waits for its Retry-After, however long. */
+const refreshEvery = ({ state }: { readonly state: { readonly error: Error | null } }): number => Math.max(HOT_REFRESH_MS, refusalMs(state.error));
 
 const getHot = async (client: ApiClient, params: HotParams) => {
   const response = await client.api.hot.$get({
@@ -30,7 +34,7 @@ export const hotQueryOptions = (client: ApiClient, params: HotParams) =>
   queryOptions({
     queryKey: ['hot', params.window, params.sort, params.query ?? null, params.board ?? null, params.limit ?? null] as const,
     queryFn: async () => getHot(client, params),
-    ...(hotSpendsSearch(params) ? COUNTED_REFRESH : { refetchInterval: HOT_REFRESH_MS }),
+    ...(hotSpendsSearch(params) ? COUNTED_REFRESH : { refetchInterval: refreshEvery }),
   });
 
 const getBoardActivity = async (client: ApiClient) => {
@@ -45,7 +49,7 @@ const getBoardActivity = async (client: ApiClient) => {
 
 export const BOARD_ACTIVITY_KEY = ['activity', 'boards'] as const;
 
-export const boardActivityQueryOptions = (client: ApiClient) => queryOptions({ queryKey: BOARD_ACTIVITY_KEY, queryFn: async () => getBoardActivity(client), refetchInterval: HOT_REFRESH_MS });
+export const boardActivityQueryOptions = (client: ApiClient) => queryOptions({ queryKey: BOARD_ACTIVITY_KEY, queryFn: async () => getBoardActivity(client), refetchInterval: refreshEvery });
 
 const getTripPosts = async (client: ApiClient, trip: string, cursor: string | undefined) => {
   const response = await client.api.latest.$get({ query: { trip, cursor } });

@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { createElement } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../features/api/client';
 import { thread } from '../server/domain.fixture';
+import { refetchUnlessWaiting } from '../features/api/query-client';
 import { FakeSocket, socketFactory } from './fake-socket.fixture';
 import { useBoardRefresh } from './use-board-refresh';
 
@@ -38,7 +40,7 @@ describe('useBoardRefresh', () => {
     expect(sockets()[0]?.url).toBe('ws://localhost:3000/ws/boards/news');
     act(() => sockets()[0]?.fire('message', JSON.stringify({ type: 'threads', upserted: [thread], deleted: [] })));
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: key });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: key, predicate: refetchUnlessWaiting });
     expect(client.getQueryState(key)?.isInvalidated).toBe(true);
   });
 
@@ -55,7 +57,7 @@ describe('useBoardRefresh', () => {
       for (let i = 0; i < 5; i += 1) await Promise.resolve();
     });
 
-    expect(invalidate.mock.calls).toEqual([[{ queryKey: key }]]);
+    expect(invalidate.mock.calls).toEqual([[{ queryKey: key, predicate: refetchUnlessWaiting }]]);
   });
 
   it('keeps one pull in flight: an online event while it runs only marks a follow-up', async () => {
@@ -75,6 +77,23 @@ describe('useBoardRefresh', () => {
     });
 
     expect(invalidate).toHaveBeenCalledOnce();
+  });
+
+  it('leaves a refused read alone until its Retry-After: neither a pull nor a signal repeats it (issue #141)', async () => {
+    const client = new QueryClient();
+    const read = vi.fn<() => Promise<never>>(async () => Promise.reject(new ApiError(429, 'RATE_LIMITED', 60)));
+    const leave = new QueryObserver(client, { queryKey: key, queryFn: read, retry: false }).subscribe(() => undefined);
+    renderHook(() => useBoardRefresh({ board: thread.board, queryKey: key, openSocket }), { wrapper: wrapper(client) });
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+
+    act(() => sockets()[0]?.fire('open'));
+    act(() => sockets()[0]?.fire('message', JSON.stringify({ type: 'threads', upserted: [thread], deleted: [] })));
+    await act(async () => vi.advanceTimersByTimeAsync(59_000));
+    expect(read).toHaveBeenCalledOnce();
+
+    await act(async () => vi.advanceTimersByTimeAsync(46_000));
+    expect(read).toHaveBeenCalledTimes(2);
+    leave();
   });
 
   it('dials with WebSocket by default', () => {

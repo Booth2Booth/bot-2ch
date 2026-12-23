@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import type { Page, PageCursor, Thread, ThreadID } from '@bot-2ch/domain/model';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { createElement } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../features/api/client';
+import { refetchUnlessWaiting } from '../features/api/query-client';
 import type { ThreadListData } from '../features/board/cache';
 import { thread } from '../server/domain.fixture';
 import { FakeSocket, socketFactory } from './fake-socket.fixture';
@@ -73,7 +75,7 @@ describe('useBoardStream', () => {
     renderHook(() => useBoardStream({ board: thread.board, sort: 'bump', queryKey: key, boardKey, openSocket }), { wrapper: wrapper(client) });
     act(() => sockets()[0]?.fire('message', '{"type":"boardDeleted"}'));
 
-    expect(invalidate).toHaveBeenCalledExactlyOnceWith({ queryKey: boardKey, exact: true });
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith({ queryKey: boardKey, exact: true, predicate: refetchUnlessWaiting });
     expect(ids(client)).toEqual([id('A')]);
   });
 
@@ -85,7 +87,7 @@ describe('useBoardStream', () => {
     act(() => sockets()[0]?.fire('open'));
     await flush();
 
-    expect(invalidate.mock.calls).toEqual([[{ queryKey: boardKey, exact: true }], [{ queryKey: key }]]);
+    expect(invalidate.mock.calls).toEqual([[{ queryKey: boardKey, exact: true, predicate: refetchUnlessWaiting }], [{ queryKey: key, predicate: refetchUnlessWaiting }]]);
   });
 
   it('refetches the list only after the board refetch lands, and keeps that pull in flight', async () => {
@@ -120,7 +122,7 @@ describe('useBoardStream', () => {
     act(() => sockets()[0]?.fire('open'));
     await flush();
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: key });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: key, predicate: refetchUnlessWaiting });
   });
 
   it('puts frames that arrived during a refetch back on top of its result', async () => {
@@ -182,6 +184,23 @@ describe('useBoardStream', () => {
     await flush();
 
     expect(listRefetches).toBe(1);
+  });
+
+  it('leaves a refused read alone until its Retry-After: neither a pull nor a signal repeats it (issue #141)', async () => {
+    const client = new QueryClient();
+    const read = vi.fn<() => Promise<never>>(async () => Promise.reject(new ApiError(429, 'RATE_LIMITED', 60)));
+    const leave = new QueryObserver(client, { queryKey: boardKey, queryFn: read, retry: false }).subscribe(() => undefined);
+    renderHook(() => useBoardStream({ board: thread.board, sort: 'bump', queryKey: key, boardKey, openSocket }), { wrapper: wrapper(client) });
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+
+    act(() => sockets()[0]?.fire('open'));
+    act(() => sockets()[0]?.fire('message', '{"type":"boardDeleted"}'));
+    await act(async () => vi.advanceTimersByTimeAsync(59_000));
+    expect(read).toHaveBeenCalledOnce();
+
+    await act(async () => vi.advanceTimersByTimeAsync(46_000));
+    expect(read).toHaveBeenCalledTimes(2);
+    leave();
   });
 
   it('dials with WebSocket by default', () => {

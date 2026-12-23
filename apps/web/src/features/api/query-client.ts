@@ -26,7 +26,8 @@ type FailedQuery = { readonly state: { readonly error: unknown; readonly errorUp
 
 export const isWaitingOut = ({ state }: FailedQuery): boolean => Date.now() < state.errorUpdatedAt + refusalMs(state.error);
 
-const refetchUnlessWaiting = (query: FailedQuery): boolean => !isWaitingOut(query);
+/** Whether a refetch nobody asked for (focus, a timer, a signal) may go out now. */
+export const refetchUnlessWaiting = (query: FailedQuery): boolean => !isWaitingOut(query);
 
 export const createQueryClient = (): QueryClient =>
   new QueryClient({
