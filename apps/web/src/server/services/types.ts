@@ -246,6 +246,12 @@ export type SearchInput = {
   readonly cursor?: SearchCursor;
   readonly threadID?: ThreadID;
   readonly trip?: Trip;
+  /** The whole display name, normalized as stored. */
+  readonly authorName?: string;
+  /** Written at or after `from` and before `to`. */
+  readonly from?: EpochMillis;
+  readonly to?: EpochMillis;
+  readonly hasAttachment?: boolean;
 };
 
 export type SearchHit = {
@@ -262,6 +268,8 @@ export type SearchHit = {
 export type SearchPage = {
   readonly hits: readonly SearchHit[];
   readonly nextCursor: SearchCursor | null;
+  /** Set when a short query's date range held more posts than it reads: nothing written before this time was searched. */
+  readonly searchedFrom?: EpochMillis;
 };
 
 export interface SearchService {

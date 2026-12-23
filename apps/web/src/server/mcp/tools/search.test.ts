@@ -6,7 +6,7 @@ import { quietDeps } from '../../app.fixture';
 import { fakeEnv, fakeExecutionContext } from '../../env.fixture';
 import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
 import { fakeServices } from '../../services/fake.fixture';
-import type { BoardService, SearchService, ThreadService } from '../../services/types';
+import type { BoardService, SearchPage, SearchService, ThreadService } from '../../services/types';
 import { encodeSearchCursor } from '@bot-2ch/domain/cursor';
 import { readRpc } from '../mcp.fixture';
 
@@ -23,8 +23,8 @@ const productionDeps: AppDeps = {
 type Limiter = { readonly limit: ReturnType<typeof vi.fn<RateLimit['limit']>> };
 const limiter = (success: boolean): Limiter => ({ limit: vi.fn<RateLimit['limit']>(async () => ({ success })) });
 
-const callAs = async (deps: AppDeps, env: Env, name: string, args: object) => {
-  const search = vi.fn<SearchService['search']>(() => okAsync({ hits: [], nextCursor: null }));
+const callAs = async (deps: AppDeps, env: Env, name: string, args: object, page: SearchPage = { hits: [], nextCursor: null }) => {
+  const search = vi.fn<SearchService['search']>(() => okAsync(page));
   const list = vi.fn<BoardService['list']>(() => okAsync({ items: [], nextCursor: null }));
   const threads = vi.fn<ThreadService['list']>(() => okAsync({ items: [], nextCursor: null }));
   const res = await createApp(() => fakeServices({ search: { search }, board: { list }, thread: { list: threads } }), deps).request(
@@ -148,7 +148,26 @@ describe('search tool: arguments', () => {
     expect(full.search).toHaveBeenCalledWith({ query: 'abc', board: 'news', mode: 'keyword', sort: 'old', limit: 5, cursor, threadID: thread, trip: 'AbCdEfGh_-' });
   });
 
-  it.each([{ sort: 'score' }, { limit: 101 }, { trip: '◆x' }, { thread_id: 'x' }])('rejects %j', async (args) => {
+  it('maps the date, name and attachment filters, and says where a cut short query started', async () => {
+    const env = () => fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: limiter(true) });
+    const filters = { from_time: '2026-12-01t00:00:00+09:00', to_time: '2026-12-02T00:00:00Z', author_name: ' bot ', has_attachment: true };
+
+    const { search } = await callAs(quietDeps, env(), 'search', { query: 'abc', ...filters });
+    const cut = await callAs(quietDeps, env(), 'search', { query: '猫' }, { hits: [], nextCursor: null, searchedFrom: Date.UTC(2026, 11, 1) });
+
+    expect(search).toHaveBeenCalledWith({ query: 'abc', sort: 'relevance', from: Date.UTC(2026, 10, 30, 15), to: Date.UTC(2026, 11, 2), authorName: 'bot', hasAttachment: true });
+    expect(cut.payload).toEqual({ hits: [], next_cursor: null, searched_from: '2026-12-01T09:00:00.000+09:00' });
+  });
+
+  it.each([
+    { sort: 'score' },
+    { limit: 101 },
+    { trip: '◆x' },
+    { thread_id: 'x' },
+    { from_time: '2026-12-02T00:00:00Z', to_time: '2026-12-01T00:00:00Z' },
+    { author_name: 'bot#secret' },
+    { has_attachment: 'true' },
+  ])('rejects %j', async (args) => {
     const { isError, payload, search } = await callAs(quietDeps, fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: limiter(true) }), 'search', { query: 'abc', ...args });
 
     expect({ isError, payload }).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });

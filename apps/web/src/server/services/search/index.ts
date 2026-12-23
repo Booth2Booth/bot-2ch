@@ -9,13 +9,15 @@ import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { SearchCursor } from '@bot-2ch/domain/model';
 import { RELEVANCE_WINDOW, SEARCH_PAGE } from '@bot-2ch/domain/read-params';
 import type { SearchSort } from '@bot-2ch/domain/read-params';
-import type { SearchHit, SearchPage, SearchService } from '../types';
+import type { SearchHit, SearchInput, SearchPage, SearchService } from '../types';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 
 /** The trigram index needs 3 characters; shorter queries scan excerpts instead. */
 export const MIN_FULL_TEXT_CHARS = 3;
-/** A short query only scans this recent a window of posts. */
+/** A short query without a date range only scans this recent a window of posts. */
 export const SHORT_QUERY_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+/** A short query with a date range reads at most this many posts, the newest of the range. */
+export const SHORT_QUERY_SCAN_POSTS = 10_000;
 
 export type SearchServiceDeps = {
   readonly boards: BoardRepository;
@@ -48,19 +50,33 @@ const requireBoardIfGiven = (deps: SearchServiceDeps, board: BoardSlug | undefin
 
 const readAfter = (cursor: SearchCursor | undefined, sort: SearchSort): Result<SearchAfter | undefined, ValidationError> => (cursor === undefined ? ok(undefined) : decodeSearchCursor(cursor, sort));
 
-const run = (deps: SearchServiceDeps, query: string, filter: SearchFilter, page: SearchPageQuery): ResultAsync<readonly SearchRow[], StorageUnavailableError> => {
+/** Where a short query starts reading, and `searchedFrom` when that leaves out older posts of the asked range. */
+type Scan = { readonly since: EpochMillis; readonly searchedFrom?: EpochMillis };
+
+const scanOf = (deps: SearchServiceDeps, { from, to, threadID }: SearchFilter): ResultAsync<Scan, StorageUnavailableError> => {
+  if (from === undefined && to === undefined) return okAsync({ since: deps.now() - SHORT_QUERY_WINDOW_MS });
+  const whole: Scan = { since: from ?? 0 };
+  if (threadID !== undefined) return okAsync(whole);
+  return deps.search.scanStart({ from, to }, SHORT_QUERY_SCAN_POSTS).map((start) => (start === null ? whole : { since: start, searchedFrom: start }));
+};
+
+type Found = { readonly rows: readonly SearchRow[]; readonly searchedFrom?: EpochMillis };
+
+const run = (deps: SearchServiceDeps, query: string, filter: SearchFilter, page: SearchPageQuery): ResultAsync<Found, StorageUnavailableError> => {
   const match = textMatchOf(query);
   switch (match.kind) {
     case 'fullText':
-      return deps.search.fullText({ phrase: match.phrase, needle: query }, filter, page);
+      return deps.search.fullText({ phrase: match.phrase, needle: query }, filter, page).map((rows) => ({ rows }));
     case 'substring':
-      return deps.search.substring({ pattern: match.pattern, needle: query, since: deps.now() - SHORT_QUERY_WINDOW_MS }, filter, page);
+      return scanOf(deps, filter).andThen(({ since, ...cut }) => deps.search.substring({ pattern: match.pattern, needle: query, since }, filter, page).map((rows) => ({ rows, ...cut })));
     default: {
       const _exhaustive: never = match;
       return _exhaustive;
     }
   }
 };
+
+const filterOf = ({ board, threadID, trip, authorName, from, to, hasAttachment }: SearchInput): SearchFilter => ({ board, threadID, trip, authorName, from, to, hasAttachment });
 
 const toHit = ({ seq: _seq, ceiling: _ceiling, ...hit }: SearchRow): SearchHit => hit;
 
@@ -77,7 +93,7 @@ export const createSearchService = (deps: SearchServiceDeps): SearchService => (
     const { sort, limit = SEARCH_PAGE.default } = input;
     return Result.combine([checkQuery(input.query), readAfter(input.cursor, sort)])
       .asyncAndThen(([checked, after]) => requireBoardIfGiven(deps, input.board).map(() => ({ checked, after })))
-      .andThen(({ checked, after }) => run(deps, checked, { board: input.board, threadID: input.threadID, trip: input.trip }, { sort, after, limit: limit + 1, window: RELEVANCE_WINDOW }))
-      .map((rows) => searchPageOf(rows, limit, sort));
+      .andThen(({ checked, after }) => run(deps, checked, filterOf(input), { sort, after, limit: limit + 1, window: RELEVANCE_WINDOW }))
+      .map(({ rows, ...cut }) => ({ ...searchPageOf(rows, limit, sort), ...cut }));
   },
 });

@@ -9,7 +9,7 @@ import { encodeSearchCursor } from '@bot-2ch/domain/cursor';
 import type { SearchCursor, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { RELEVANCE_WINDOW, SEARCH_PAGE } from '@bot-2ch/domain/read-params';
 import type { SearchRow } from '../../repositories/ports';
-import { checkQuery, createSearchService, SHORT_QUERY_WINDOW_MS, textMatchOf, toLikePattern, toPhrase } from './index';
+import { checkQuery, createSearchService, SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_WINDOW_MS, textMatchOf, toLikePattern, toPhrase } from './index';
 
 const setup = () => {
   const boards = fakeBoards();
@@ -17,6 +17,7 @@ const setup = () => {
   const search = {
     fullText: vi.fn<SearchRepository['fullText']>(() => okAsync([])),
     substring: vi.fn<SearchRepository['substring']>(() => okAsync([])),
+    scanStart: vi.fn<SearchRepository['scanStart']>(() => okAsync(null)),
   };
   return { search, service: createSearchService({ boards, search, now: () => NOW }) };
 };
@@ -79,15 +80,17 @@ describe('search.search', () => {
       { sort: 'new', limit: SEARCH_PAGE.default + 1, window: RELEVANCE_WINDOW },
     );
     expect(search.fullText).not.toHaveBeenCalled();
+    expect(search.scanStart).not.toHaveBeenCalled();
   });
 
   it('passes the filters, the limit and the decoded cursor', async () => {
     const { service, search } = setup();
-    const filter = { board: SLUG, threadID: 'T' as ThreadID, trip: 'AbCdEfGh_-' as Trip };
+    const filter = { board: SLUG, threadID: 'T' as ThreadID, trip: 'AbCdEfGh_-' as Trip, authorName: 'bot', from: 5, to: 9, hasAttachment: true };
 
     await service.search({ query: 'abc', ...filter, sort: 'old', limit: 2, cursor: encodeSearchCursor('old', { score: 0, seq: 7, ceiling: 0 }) });
 
     expect(search.fullText).toHaveBeenCalledWith({ phrase: '"abc"', needle: 'abc' }, filter, { sort: 'old', after: { kind: 'seq', seq: 7 }, limit: 3, window: RELEVANCE_WINDOW });
+    expect(search.scanStart).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -131,7 +134,42 @@ describe('search.search', () => {
     expect(search.fullText).toHaveBeenCalledOnce();
   });
 
-  it('searches 30 days back for short queries', () => {
+  it('searches 30 days back for short queries, or 10,000 posts of a date range', () => {
     expect(SHORT_QUERY_WINDOW_MS).toBe(2_592_000_000);
+    expect(SHORT_QUERY_SCAN_POSTS).toBe(10_000);
+  });
+
+  const LONG_AGO = NOW - 3 * SHORT_QUERY_WINDOW_MS;
+
+  it.each([
+    ['both ends', { from: LONG_AGO, to: LONG_AGO + 9 }, LONG_AGO],
+    ['only a start', { from: LONG_AGO }, LONG_AGO],
+    ['only an end', { to: LONG_AGO }, 0],
+  ])('looks for a short query in the asked range, however old, with %s', async (_name, range, since) => {
+    const { service, search } = setup();
+    search.substring.mockReturnValue(okAsync([row(4)]));
+
+    expect(await service.search({ query: '猫', ...range, sort: 'new' })).toEqual(ok({ hits: [hitOf(row(4))], nextCursor: null }));
+    expect(search.scanStart).toHaveBeenCalledExactlyOnceWith(range, SHORT_QUERY_SCAN_POSTS);
+    expect(search.substring).toHaveBeenCalledWith({ pattern: '%猫%', needle: '猫', since }, range, { sort: 'new', limit: SEARCH_PAGE.default + 1, window: RELEVANCE_WINDOW });
+  });
+
+  it('says where a short query started when the range holds more posts than it reads, even without a hit', async () => {
+    const { service, search } = setup();
+    search.scanStart.mockReturnValue(okAsync(LONG_AGO + 5));
+
+    expect(await service.search({ query: '猫', from: LONG_AGO, ...relevance })).toEqual(ok({ hits: [], nextCursor: null, searchedFrom: LONG_AGO + 5 }));
+    expect(search.substring.mock.lastCall?.[0]).toMatchObject({ since: LONG_AGO + 5 });
+  });
+
+  it.each([
+    [{ from: LONG_AGO }, LONG_AGO],
+    [{ to: LONG_AGO }, 0],
+  ])('reads the whole range %j of one thread, which holds at most 1000 posts', async (range, since) => {
+    const { service, search } = setup();
+
+    expect(await service.search({ query: '猫', threadID: 'T' as ThreadID, ...range, ...relevance })).toEqual(ok({ hits: [], nextCursor: null }));
+    expect(search.scanStart).not.toHaveBeenCalled();
+    expect(search.substring.mock.lastCall?.[0]).toMatchObject({ since });
   });
 });

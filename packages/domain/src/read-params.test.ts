@@ -234,5 +234,57 @@ describe('search', () => {
     expect(passes(searchInput, value)).toBe(false);
   });
 
+  const issuesOf = (schema: z.ZodType, value: unknown) => schema.safeParse(value).error?.issues.map((issue) => ({ path: issue.path, message: issue.message }));
+
+  it('takes the date, name and attachment filters, and booleans as text from a query string', () => {
+    const range = { from_time: '2026-12-01T00:00:00+09:00', to_time: '2026-12-02t00:00:00z' };
+    expect(searchInput.parse({ query: 'cat', ...range, author_name: ' か\u3099 ', has_attachment: true })).toEqual({
+      query: 'cat',
+      sort: 'relevance',
+      ...range,
+      author_name: 'が',
+      has_attachment: true,
+    });
+    expect(searchQuery.parse({ q: 'cat', ...range, author_name: 'bot', has_attachment: 'true' })).toEqual({ q: 'cat', sort: 'relevance', ...range, author_name: 'bot', has_attachment: true });
+    expect(searchQuery.parse({ q: 'cat', has_attachment: 'false' })).toEqual({ q: 'cat', sort: 'relevance', has_attachment: false });
+  });
+
+  it.each([
+    ['ends before it starts', '2026-12-02T00:00:00+09:00', '2026-12-01T23:59:59+09:00'],
+    ['is empty', '2026-12-02T00:00:00+09:00', '2026-12-01T15:00:00Z'],
+  ])('refuses a range that %s, comparing instants', (_name, from, to) => {
+    const issue = [{ path: ['to_time'], message: 'must be later than from_time' }];
+    expect(issuesOf(searchInput, { query: 'cat', from_time: from, to_time: to })).toEqual(issue);
+    expect(issuesOf(searchQuery, { q: 'cat', from_time: from, to_time: to })).toEqual(issue);
+  });
+
+  it('takes one end alone, and a range of a millisecond', () => {
+    expect(passes(searchInput, { query: 'cat', from_time: '2026-12-01T00:00:00Z' })).toBe(true);
+    expect(passes(searchInput, { query: 'cat', to_time: '2026-12-01T00:00:00Z' })).toBe(true);
+    expect(passes(searchInput, { query: 'cat', from_time: '2026-12-01T00:00:00Z', to_time: '2026-12-01T00:00:00.001Z' })).toBe(true);
+  });
+
+  it.each([
+    ['from_time', '2026-12-01', 'must be RFC 3339 with an offset, like 2026-12-21T09:00:00+09:00'],
+    ['to_time', '2026-12-01T00:00:00', 'must be RFC 3339 with an offset, like 2026-12-21T09:00:00+09:00'],
+    ['author_name', 'bot#secret', 'must be the name alone, without # or ◆ (`trip` takes the characters after ◆)'],
+    ['author_name', '  ', 'name is required'],
+  ])('says what is wrong with %s %j', (field, value, message) => {
+    expect(issuesOf(searchInput, { query: 'cat', [field]: value })).toEqual([{ path: [field], message }]);
+  });
+
+  it.each(['yes', '1', ''])('refuses has_attachment=%j in a query string', (value) => {
+    expect(passes(searchQuery, { q: 'cat', has_attachment: value })).toBe(false);
+  });
+
+  it('describes the times as date-times with an example and asks for the same filters with a cursor', () => {
+    const { from_time: from, to_time: to, cursor } = (z.toJSONSchema(searchInput, { io: 'input' }) as { properties: Record<string, Record<string, unknown>> }).properties;
+    expect(from).toMatchObject({ type: 'string', format: 'date-time' });
+    expect(from?.['description']).toContain('2026-12-21T09:00:00+09:00');
+    expect(to).toMatchObject({ type: 'string', format: 'date-time' });
+    expect(to?.['description']).toContain('not included');
+    expect(cursor?.['description']).toContain('every filter');
+  });
+
   it('accepts a 200-character query', () => expect(passes(searchInput, { query: 'q'.repeat(200) })).toBe(true));
 });

@@ -8,7 +8,7 @@ import { fromStorage, prepare } from './d1';
 import type { ChangeRow, SearchPageQuery, SearchRepository, SearchRow, UpdatesFrom, UpdatesRepository } from './ports';
 import { toMentionRow } from './mentions';
 import type { MentionDBRow } from './mentions';
-import { fullTextSource, searchSQL, substringSource } from './search-sql';
+import { fullTextSource, scanStartSQL, searchSQL, substringSource } from './search-sql';
 import type { Source } from './search-sql';
 
 type HitRow = {
@@ -48,6 +48,10 @@ export const createSearchRepository = (db: DB): SearchRepository => {
     return fromStorage(prepare(d1, sql, binds).all<HitRow>()).andThen(({ results }) => withCorrections(d1, results.map(toHit)));
   };
   return {
+    scanStart: (range, posts) => {
+      const { sql, binds } = scanStartSQL(range, posts);
+      return fromStorage(prepare(d1, sql, binds).first<{ readonly created_at: number }>()).map((row) => row?.created_at ?? null);
+    },
     fullText: (match, filter, page) => run(fullTextSource(match, filter), page),
     substring: (match, filter, page) => run(substringSource(match, filter), page),
   };

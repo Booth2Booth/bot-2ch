@@ -35,14 +35,36 @@ describe('GET /api/search', () => {
     expect(search).toHaveBeenCalledWith({ query: 'abc', sort: 'new', limit: 5, cursor: 's1_n_1', threadID: THREAD_ID, trip: 'AbCdEfGh_-' });
   });
 
-  it.each(['', '?q=', '?q=%20%20', `?q=${'x'.repeat(201)}`, '?q=abc&mode=fuzzy', '?q=abc&board=A', '?q=abc&sort=score', '?q=abc&limit=101', '?q=abc&trip=x', '?q=abc&thread_id=x', '?q=abc&cursor='])(
-    'rejects %j',
-    async (query) => {
-      const res = await requestApp(`/api/search${query}`);
+  it('passes the date, name and attachment filters, and the start of a cut short query', async () => {
+    const search = vi.fn<SearchService['search']>(() => okAsync({ hits: [], nextCursor: null, searchedFrom: 7 }));
+    const query = new URLSearchParams({ q: '猫', from_time: '2026-12-01T00:00:00+09:00', to_time: '2026-12-02t00:00:00z', author_name: 'bot', has_attachment: 'true' });
 
-      expect(res.status).toBe(400);
-    },
-  );
+    const res = await requestApp(`/api/search?${query.toString()}`, { search: { search } });
+
+    expect(await res.json()).toEqual({ hits: [], nextCursor: null, searchedFrom: 7 });
+    expect(search).toHaveBeenCalledExactlyOnceWith({ query: '猫', sort: 'relevance', from: Date.UTC(2026, 10, 30, 15), to: Date.UTC(2026, 11, 2), authorName: 'bot', hasAttachment: true });
+  });
+
+  it.each([
+    '',
+    '?q=',
+    '?q=%20%20',
+    `?q=${'x'.repeat(201)}`,
+    '?q=abc&mode=fuzzy',
+    '?q=abc&board=A',
+    '?q=abc&sort=score',
+    '?q=abc&limit=101',
+    '?q=abc&trip=x',
+    '?q=abc&thread_id=x',
+    '?q=abc&cursor=',
+    '?q=abc&has_attachment=1',
+    '?q=abc&author_name=',
+    '?q=abc&from_time=2026-12-01',
+  ])('rejects %j', async (query) => {
+    const res = await requestApp(`/api/search${query}`);
+
+    expect(res.status).toBe(400);
+  });
 
   it('accepts a query of exactly 200 characters', async () => {
     const res = await requestApp(`/api/search?q=${'x'.repeat(200)}`, { search: { search: () => okAsync({ hits: [], nextCursor: null }) } });

@@ -223,7 +223,18 @@ export type SearchRow = {
 };
 
 /** Which posts may match, besides the text. */
-export type SearchFilter = { readonly board?: BoardSlug; readonly threadID?: ThreadID; readonly trip?: Trip };
+export type SearchFilter = TimeRange & {
+  readonly board?: BoardSlug;
+  readonly threadID?: ThreadID;
+  readonly trip?: Trip;
+  /** The whole display name, as stored. */
+  readonly authorName?: string;
+  /** Only posts with an attachment; false filters nothing. */
+  readonly hasAttachment?: boolean;
+};
+
+/** Written at or after `from` and before `to`. */
+export type TimeRange = { readonly from?: EpochMillis; readonly to?: EpochMillis };
 
 /** One page of hits: the order, where the previous page stopped, and how many rows to read. */
 /** `window`: relevance ranks only the newest this many matches (up to the cursor's ceiling). */
@@ -235,7 +246,9 @@ export type SearchPageQuery = { readonly sort: SearchSort; readonly after?: Sear
  */
 export interface SearchRepository {
   fullText(match: { readonly phrase: string; readonly needle: string }, filter: SearchFilter, page: SearchPageQuery): Storage<readonly SearchRow[]>;
-  /** Substring match on excerpts of live posts, newer than `since`. */
+  /** When the first post past the newest `posts` of the range was written, or null when the range holds no more than that. */
+  scanStart(range: TimeRange, posts: number): Storage<EpochMillis | null>;
+  /** Substring match on excerpts of live posts, written at or after `since`. */
   substring(match: { readonly pattern: string; readonly needle: string; readonly since: EpochMillis }, filter: SearchFilter, page: SearchPageQuery): Storage<readonly SearchRow[]>;
 }
 

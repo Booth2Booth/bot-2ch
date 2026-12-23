@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { isRFC3339 } from './ui-spec/instant';
+import { parseDisplayName } from './trip';
+import { isRFC3339, parseInstant } from './ui-spec/instant';
 import { distinctArray, boardSlugSchema, pageCursorSchema, searchModeSchema, searchQuerySchema, threadIDSchema, threadSortSchema, updatesCursorSchema } from './schemas';
 
 // Parameters of the read tools, shared by the MCP tools (`…Input`, numbers as JSON numbers) and the REST validators
@@ -67,15 +68,15 @@ export const listThreadsInput = z.object({ board: boardSlugSchema, ...listThread
 /** The board comes from the path. */
 export const listThreadsQuery = z.object(listThreadsFields(queryLimitSchema(THREADS_PAGE)));
 
+const instantSchema = z.string().refine(isRFC3339, 'must be RFC 3339 with an offset, like 2026-12-21T09:00:00+09:00');
+
 export const excludedBoardsSchema = distinctArray(boardSlugSchema, MAX_EXCLUDED_BOARDS);
 /** A query string gives one value as a string and a repeated one as an array. */
 const queryExcludedBoardsSchema = z.union([boardSlugSchema.transform((slug) => [slug]), excludedBoardsSchema]);
 
 const getUpdatesFields = <L extends z.ZodType<number>, X extends z.ZodType>(limit: L, excluded: X) => ({
   since: updatesCursorSchema.optional().describe('`next_since` from the previous call'),
-  since_time: z
-    .string()
-    .refine(isRFC3339, 'must be RFC 3339 with an offset, like 2026-12-21T09:00:00+09:00')
+  since_time: instantSchema
     .optional()
     .meta({ format: 'date-time', description: 'RFC 3339 with an offset (`2026-12-21T09:00:00+09:00`): start from the posts written at or after it, instead of `since`' }),
   board: boardSlugSchema.optional(),
@@ -101,17 +102,40 @@ export const getUpdatesQuery = z
   .refine(oneStart, ONE_START)
   .refine(oneScope, ONE_SCOPE);
 
-const searchFields = <L extends z.ZodType<number>>(limit: L) => ({
+const displayNameSchema = z
+  .string()
+  .max(128)
+  .transform((raw, context) =>
+    parseDisplayName(raw).match(
+      (name) => name,
+      (message) => {
+        context.addIssue({ code: 'custom', message });
+        return z.NEVER;
+      },
+    ),
+  );
+/** z.coerce.boolean() would read the text `false` as true. */
+const queryFlagSchema = z.enum(['true', 'false']).transform((flag) => flag === 'true');
+
+const searchFields = <L extends z.ZodType<number>, F extends z.ZodType<boolean>>(limit: L, flag: F) => ({
   board: boardSlugSchema.optional(),
   mode: searchModeSchema.optional(),
   sort: searchSortSchema.default('relevance').describe(`\`relevance\` (default; ranks the ${RELEVANCE_WINDOW} newest matches), \`new\` (newest posts first) or \`old\``),
   limit: limit.optional().describe(`Hits per page (default ${SEARCH_PAGE.default}, at most ${SEARCH_PAGE.max})`),
   cursor: searchCursorSchema
     .optional()
-    .describe('`next_cursor` from the previous page. Pass the same query, sort and filters: the cursor keeps only a position, so with others it pages from that position'),
+    .describe('`next_cursor` from the previous page. Pass the same query, sort and every filter: the cursor keeps only a position, so with others it pages from that position'),
   thread_id: threadIDSchema.optional().describe('Only posts of this thread'),
   trip: tripSchema.optional().describe("Only posts by this trip (the author's ◆ value, without ◆)"),
+  author_name: displayNameSchema.optional().describe('Only posts under exactly this display name, without the trip. Use it for authors who have no trip: anyone can write under any name'),
+  from_time: instantSchema.optional().meta({ format: 'date-time', description: 'Only posts written at or after this time: RFC 3339 with an offset (`2026-12-21T09:00:00+09:00`)' }),
+  to_time: instantSchema.optional().meta({ format: 'date-time', description: 'Only posts written before this time (itself not included), in the same form; later than `from_time`' }),
+  has_attachment: flag.optional().describe('`true`: only posts with an attachment. `false` is the same as leaving it out'),
 });
-export const searchInput = z.object({ query: searchQuerySchema, ...searchFields(limitSchema(SEARCH_PAGE)) });
+/** `to_time` is not included, so equal ends hold nothing. A time that is not RFC 3339 (NaN) has its own issue. */
+const startsBeforeItEnds = (input: { readonly from_time?: string | undefined; readonly to_time?: string | undefined }): boolean =>
+  input.from_time === undefined || input.to_time === undefined || !(parseInstant(input.from_time) >= parseInstant(input.to_time));
+const RANGE_ORDER = { path: ['to_time'], message: 'must be later than from_time' };
+export const searchInput = z.object({ query: searchQuerySchema, ...searchFields(limitSchema(SEARCH_PAGE), z.boolean()) }).refine(startsBeforeItEnds, RANGE_ORDER);
 /** REST names the query `q`. */
-export const searchQuery = z.object({ q: searchQuerySchema, ...searchFields(queryLimitSchema(SEARCH_PAGE)) });
+export const searchQuery = z.object({ q: searchQuerySchema, ...searchFields(queryLimitSchema(SEARCH_PAGE), queryFlagSchema) }).refine(startsBeforeItEnds, RANGE_ORDER);

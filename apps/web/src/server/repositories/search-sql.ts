@@ -1,7 +1,7 @@
 import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { EpochMillis } from '@bot-2ch/domain/model';
 import type { SearchSort } from '@bot-2ch/domain/read-params';
-import type { SearchFilter, SearchPageQuery } from './ports';
+import type { SearchFilter, SearchPageQuery, TimeRange } from './ports';
 import { allOf, beyond, fragment } from './sql';
 import type { Fragment } from './sql';
 
@@ -18,10 +18,21 @@ const scoreOf = (text: string, needle: string): Fragment => {
   return fragment(`CAST(1000000.0 * ${occurrences} * 2.2 / (${occurrences} + 1.2 * (0.25 + 0.75 * length(${text}) / 1000.0)) AS INTEGER)`, needle, needle, needle, needle);
 };
 
+const HAS_ATTACHMENT = 'EXISTS (SELECT 1 FROM post_attachments pa WHERE pa.thread_id = p.thread_id AND pa.no = p.no)';
+
+const withinRange = (column: string, { from, to }: TimeRange): readonly (Fragment | undefined)[] => [
+  from === undefined ? undefined : fragment(`${column} >= ?`, from),
+  to === undefined ? undefined : fragment(`${column} < ?`, to),
+];
+
+/** Every filter goes into the scan itself, so relevance cuts its window from posts that already passed. */
 const filterOf = (filter: SearchFilter, boardColumn: string): readonly (Fragment | undefined)[] => [
   filter.board === undefined ? undefined : fragment(`${boardColumn} = ?`, filter.board),
   filter.threadID === undefined ? undefined : fragment('p.thread_id = ?', filter.threadID),
   filter.trip === undefined ? undefined : fragment('p.author_trip = ?', filter.trip),
+  filter.authorName === undefined ? undefined : fragment('p.author_name = ?', filter.authorName),
+  ...withinRange('p.created_at', filter),
+  filter.hasAttachment === true ? fragment(HAS_ATTACHMENT) : undefined,
 ];
 
 /** The keyset of each sort: seq for new / old (the FTS rowid), (score, seq) for relevance. */
@@ -103,10 +114,27 @@ export const fullTextSource = (match: { readonly phrase: string; readonly needle
   seqColumn: fullTextSeqColumn(filter),
 });
 
+/**
+ * The posts of a short query. With a date range, the time index bounds the rows read to the range (walking seq would
+ * read every newer post first); a thread holds at most 1000 posts, so its own index does.
+ */
+const scannedPosts = (filter: SearchFilter): string => (filter.threadID === undefined && (filter.from !== undefined || filter.to !== undefined) ? 'posts p INDEXED BY posts_created_idx' : 'posts p');
+
 export const substringSource = (match: { readonly pattern: string; readonly needle: string; readonly since: EpochMillis }, filter: SearchFilter): Source => ({
-  select: `FROM posts p ${JOINS}`,
+  select: `FROM ${scannedPosts(filter)} ${JOINS}`,
   text: 'p.excerpt',
   needle: match.needle,
-  where: [fragment("p.excerpt LIKE ? ESCAPE '\\'", match.pattern), ...filterOf(filter, 't.board_slug'), fragment('p.created_at >= ?', match.since), fragment(LIVE)],
+  where: [
+    fragment("p.excerpt LIKE ? ESCAPE '\\'", match.pattern),
+    // One lower bound: with two, SQLite may seek the index with the earlier one.
+    ...filterOf({ ...filter, from: Math.max(match.since, filter.from ?? match.since) }, 't.board_slug'),
+    fragment(LIVE),
+  ],
   seqColumn: 'p.seq',
 });
+
+/** The time of the first post past the newest `posts` of the range, from the time index alone; no row when the range holds no more. */
+export const scanStartSQL = (range: TimeRange, posts: number): Fragment => {
+  const where = allOf(withinRange('created_at', { ...range, from: range.from ?? 0 }));
+  return { sql: `SELECT created_at FROM posts INDEXED BY posts_created_idx WHERE ${where.sql} ORDER BY created_at DESC LIMIT 1 OFFSET ?`, binds: [...where.binds, posts] };
+};
