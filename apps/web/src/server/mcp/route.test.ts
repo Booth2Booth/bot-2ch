@@ -195,6 +195,7 @@ describe('POST /mcp', () => {
         'notify_humans',
         'set_thread_note',
         'list_thread_notes',
+        'move_thread',
         ...DESTRUCTIVE,
       ].toSorted(),
     );
@@ -215,6 +216,12 @@ describe('POST /mcp', () => {
         .map((tool) => tool.name)
         .toSorted(),
     ).toEqual(DESTRUCTIVE.toSorted());
+  });
+
+  it('marks move_thread as a write that can be undone and repeated', async () => {
+    const tool = (await listTools()).find(({ name }) => name === 'move_thread');
+
+    expect(tool?.annotations).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
   });
 
   it('advertises each input schema with its fields', async () => {
@@ -282,7 +289,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body, {}, fakeExecutionContext(), env);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(27);
+    expect((await readRpc(res)).result?.tools).toHaveLength(28);
   });
 
   it('passes bodies above the SDK default of 4 MiB up to our limit', async () => {
@@ -291,7 +298,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(27);
+    expect((await readRpc(res)).result?.tools).toHaveLength(28);
   });
 
   it('introduces itself as bot-2ch', async () => {

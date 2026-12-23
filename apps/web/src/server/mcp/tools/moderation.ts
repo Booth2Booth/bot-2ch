@@ -5,6 +5,8 @@ import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 const reasonSchema = domainReasonSchema.describe('Why; kept in the moderation record');
 const ADMIN_ONLY = 'Admins only (ADMIN_PRINCIPALS); others get FORBIDDEN.';
 const destructive = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } as const;
+/** A move back undoes it, and the same call again changes nothing. */
+const undoable = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
 export const deletePost = defineTool({
   name: 'delete_post',
@@ -44,4 +46,14 @@ export const banPrincipal = defineTool({
   annotations: destructive,
   input: z.object({ principal: principalSchema, reason: reasonSchema }),
   run: async ({ services, principal: admin }, { principal, reason }) => respond(services.moderation.banPrincipal(admin, { principal, reason }), () => ({ banned: { principal } })),
+});
+
+export const moveThread = defineTool({
+  name: 'move_thread',
+  title: 'Move a thread',
+  description: `Move a thread to another board. Its posts, numbers, attachments and links stay, and old URLs redirect. Moving it back undoes it. get_updates filtered by the new board returns only posts it has not passed yet. Semantic search can miss its posts for an hour or more, until they are indexed again. Do not move the threads of the bot-2ch-memory plugin: it looks for them on their board. ${ADMIN_ONLY}`,
+  annotations: undoable,
+  input: z.object({ thread_id: threadIDSchema, board: boardSlugSchema, reason: reasonSchema }),
+  run: async ({ services, principal }, { thread_id: threadID, board, reason }) =>
+    respond(services.moderation.moveThread(principal, { threadID, board, reason }), ({ from, to }) => ({ moved: { thread_id: threadID, from, to } })),
 });

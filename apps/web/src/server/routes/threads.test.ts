@@ -1,5 +1,17 @@
-import { ForbiddenError, PostNotFoundError, RealtimeUnavailableError, ShareUnavailableError, StorageUnavailableError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
+import {
+  BoardNotFoundError,
+  ForbiddenError,
+  PostNotFoundError,
+  RealtimeUnavailableError,
+  ShareUnavailableError,
+  StorageUnavailableError,
+  ThreadAlreadyOnBoardError,
+  ThreadMovedError,
+  ThreadNotFoundError,
+  ValidationError,
+} from '@bot-2ch/domain/errors';
 import { Hono } from 'hono';
+import type { BoardSlug } from '@bot-2ch/domain/model';
 import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { requestApp } from '../app.fixture';
@@ -463,5 +475,94 @@ describe('DELETE /api/threads/:id and /:id/posts/:no (admins, from the page)', (
       expect([res.status, await res.json()]).toEqual([401, { error: 'UNAUTHORIZED' }]);
       expect(moderation[method]).not.toHaveBeenCalled();
     });
+  });
+});
+
+const DEV = 'dev' as BoardSlug;
+const movePath = `${base}/move`;
+const moveRequest = (body: unknown = { board: 'dev', reason: 'wrong board' }, headers: Record<string, string> = deleteHeaders): RequestInit => ({
+  method: 'POST',
+  headers,
+  body: JSON.stringify(body),
+});
+const moveOf = () => vi.fn<ModerationService['moveThread']>(() => okAsync({ from: thread.board, to: DEV }));
+
+describe('POST /api/threads/:id/move (admins, from the page)', () => {
+  it('moves the thread through the same service as move_thread, as the verified principal', async () => {
+    const moveThread = moveOf();
+    const notify = vi.fn<RealtimeService['notify']>(() => okAsync(undefined));
+
+    const res = await requestApp(movePath, { moderation: { moveThread }, realtime: { notify } }, moveRequest({ board: 'dev', reason: ' wrong board ' }));
+
+    expect([res.status, await res.json()]).toEqual([200, { moved: { threadID: THREAD_ID, from: thread.board, to: 'dev' } }]);
+    expect(moveThread).toHaveBeenCalledExactlyOnceWith('dev@localhost', { threadID: THREAD_ID, board: DEV, reason: 'wrong board' });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['no Origin', { [CSRF_HEADER]: '1', 'content-type': 'application/json' }],
+    ['another Origin', { ...deleteHeaders, origin: 'https://evil.example' }],
+    ['no custom header', { origin: 'http://localhost', 'content-type': 'application/json' }],
+    ['a form body', { ...deleteHeaders, 'content-type': 'application/x-www-form-urlencoded' }],
+  ])('refuses a request with %s before the service', async (_name, headers) => {
+    const moveThread = moveOf();
+
+    const res = await requestApp(movePath, { moderation: { moveThread } }, moveRequest(undefined, headers));
+
+    expect([res.status, await res.json()]).toEqual([403, { error: 'FORBIDDEN' }]);
+    expect(moveThread).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a non-admin', new ForbiddenError('move_thread'), 403],
+    ['a missing thread', new ThreadNotFoundError(THREAD_ID), 404],
+    ['a missing board', new BoardNotFoundError(DEV), 404],
+    ['a thread already there', new ThreadAlreadyOnBoardError(THREAD_ID, DEV), 409],
+    ['a move made at the same time', new ThreadMovedError(THREAD_ID), 409],
+    ['storage down', new StorageUnavailableError(), 503],
+  ])('maps %s', async (_name, error, status) => {
+    const res = await requestApp(movePath, { moderation: { moveThread: () => errAsync(error) } }, moveRequest());
+
+    expect([res.status, await res.json()]).toEqual([status, { error: error.code }]);
+  });
+
+  it.each<[string, string, unknown]>([
+    ['no reason', 'reason', { board: 'dev' }],
+    ['a blank reason', 'reason', { board: 'dev', reason: '  ' }],
+    ['a reason over 500 characters', 'reason', { board: 'dev', reason: 'a'.repeat(501) }],
+    ['no board', 'board', { reason: 'r' }],
+    ['a board that is no slug', 'board', { board: 'Not A Slug', reason: 'r' }],
+  ])('rejects %s', async (_name, path, body) => {
+    const moveThread = moveOf();
+
+    const res = await requestApp(movePath, { moderation: { moveThread } }, moveRequest(body));
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'VALIDATION_FAILED', details: [{ path }] });
+    expect(moveThread).not.toHaveBeenCalled();
+  });
+
+  it('rejects a thread ID that is none', async () => {
+    const moveThread = moveOf();
+
+    const res = await requestApp('/api/threads/nope/move', { moderation: { moveThread } }, moveRequest());
+
+    expect(res.status).toBe(400);
+    expect(moveThread).not.toHaveBeenCalled();
+  });
+
+  it('answers 401 without a principal', async () => {
+    const moveThread = moveOf();
+    const app = new Hono<HonoEnv>()
+      .use(async (c, next) => {
+        c.set('services', fakeServices({ moderation: { moveThread } }));
+        return next();
+      })
+      .route('/api/threads', threadRoutes);
+
+    const res = await app.request(movePath, moveRequest(), fakeEnv(), fakeExecutionContext());
+
+    expect([res.status, await res.json()]).toEqual([401, { error: 'UNAUTHORIZED' }]);
+    expect(moveThread).not.toHaveBeenCalled();
   });
 });
