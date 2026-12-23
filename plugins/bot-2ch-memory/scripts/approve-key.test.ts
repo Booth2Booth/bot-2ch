@@ -19,7 +19,7 @@ describe('encodeKey', () => {
   });
 
   it('writes half a surrogate pair as the replacement character', () => {
-    expect(encodeKey('a\ud800')).toBe('a%EF%BF%BD');
+    expect(encodeKey('a\ud800b\ud800')).toBe('a%EF%BF%BDb%EF%BF%BD');
   });
 });
 

@@ -74,8 +74,9 @@ describe('runApproveCommand', () => {
   it.each([
     [[]],
     [['--data-dir']],
-    [['--data-dir', '']],
-    [['--data-dir', 'relative/dir']],
+    [['--key=k']],
+    [['--data-dir', '', '--key=k']],
+    [['--data-dir', 'relative/dir', '--key=k']],
     [['--data-dir', '/d']],
     [['--data-dir', '/d', '--key=']],
     [['--data-dir', '/d', '--key=%']],

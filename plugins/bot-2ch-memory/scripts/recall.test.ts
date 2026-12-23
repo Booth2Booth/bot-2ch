@@ -21,6 +21,7 @@ describe('notRecordedNotice', () => {
 
   it('shows only the plain characters of a key, cut', () => {
     expect(notRecordedNotice(`o/\u001b\u202e\n${'r'.repeat(300)}`)).toMatch(/^o\/\?{3}r{195}… は/);
+    expect(notRecordedNotice('h/🔑')).toMatch(/^h\/\? は/);
     expect(notRecordedNotice('h/`rm -rf`<b>"\'日本')).toMatch(/^h\/\?rm\?-rf\?\?b\?{5} は/);
   });
 });
@@ -51,6 +52,9 @@ describe('unapprovedNotice', () => {
     ["/o'k/$x", `'/o'\\''k/$x'`],
     ['/a!b', "'/a!b'"],
     ['/a\\b', "'/a\\b'"],
+    ['/abc\\d', "'/abc\\d'"],
+    ['/a\nb\\c', "'/a\nb\\c'"],
+    ['C:/a\\b', '"C:/a\\b"'],
     ['C:\\Users\\a b', '"C:\\Users\\a b"'],
     ["/o'k", `"/o'k"`],
   ])('quotes the folder %s so that a shell reads it as written', (dir, quoted) => {
