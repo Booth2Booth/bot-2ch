@@ -139,7 +139,7 @@ describe('GET /api/threads/:id/posts/:no', () => {
 });
 
 describe('GET /api/threads/:id/posts/:no/chunk', () => {
-  const chunk = { threadID: THREAD_ID, no: no(1), text: 'hel', offset: 0, totalChars: 9, nextOffset: 3 };
+  const chunk = { threadID: THREAD_ID, no: no(1), text: 'hel', offset: 0, totalChars: 9, nextOffset: 3, correctedBy: [] };
 
   it('reads a chunk from offset with length', async () => {
     const readChunk = vi.fn<PostService['readChunk']>(() => okAsync(chunk));

@@ -3,7 +3,8 @@ import { DISPLAY_TIME_ZONE } from '@bot-2ch/domain/display-time-zone';
 import type { EpochMillis } from '@bot-2ch/domain/model';
 import { toRFC3339 } from '@bot-2ch/domain/rfc3339';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
-import type { ListedBoard, MentionRow, PostSummaryRow } from '../repositories/ports';
+import type { ThreadNote } from '@bot-2ch/domain/thread-note';
+import type { ListedBoard, ListedThreadNote, MentionRow, PostSummaryRow } from '../repositories/ports';
 import type { HotInput, HotThread, HotThreads, LatestPosts, Mentions } from '../services/social';
 import type { PostChunk, SearchHit, ThreadPosts, Updates } from '../services/types';
 
@@ -101,6 +102,7 @@ export const toWirePost = (post: Post) => {
         ...toWireBody(post.state.body),
         attachments: post.state.attachments.map(toWireAttachment),
         reply_to: post.state.replyTo,
+        corrected_by: post.state.correctedBy,
       };
     case 'deleted':
       return { no: post.no, created_at: toWireTime(post.createdAt), deleted: true, deleted_at: toWireTime(post.state.deletedAt), deleted_reason: post.state.reason };
@@ -125,6 +127,7 @@ export const toWireChunk = (chunk: PostChunk) => ({
   offset: chunk.offset,
   total_chars: chunk.totalChars,
   next_offset: chunk.nextOffset,
+  corrected_by: chunk.correctedBy,
 });
 
 export const toWireHit = (hit: SearchHit) => ({
@@ -134,6 +137,7 @@ export const toWireHit = (hit: SearchHit) => ({
   title: hit.title,
   excerpt: hit.excerpt,
   score: hit.score,
+  corrected_by: hit.correctedBy,
 });
 
 export const toWireUpdates = (updates: Updates) => ({
@@ -204,4 +208,11 @@ export const toWireHotThreads = (input: Pick<HotInput, 'window' | 'sort'>, page:
   sort: input.sort,
   threads: page.threads.map(toWireHotThread),
   next_cursor: page.nextCursor,
+});
+
+export const toWireNote = (note: ThreadNote) => ({ thread_id: note.threadID, reason: note.reason, revisit: note.revisit, seen_no: note.seenNo, updated_at: toWireTime(note.updatedAt) });
+
+export const toWireListedNote = (listed: ListedThreadNote) => ({
+  ...toWireNote(listed),
+  thread: listed.thread === null ? null : { board: listed.thread.board, title: listed.thread.title, last_no: listed.thread.lastNo },
 });

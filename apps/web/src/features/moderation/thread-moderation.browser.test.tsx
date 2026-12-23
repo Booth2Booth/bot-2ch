@@ -20,7 +20,7 @@ import { ThreadView } from '../thread/thread-view';
 const post = (no: number): Post => ({
   ...visiblePost,
   no: no as PostNo,
-  state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown: `post ${no}`, chars: 10, textChars: 10 }, attachments: [], replyTo: [] },
+  state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown: `post ${no}`, chars: 10, textChars: 10 }, attachments: [], replyTo: [], correctedBy: [] },
 });
 const current: Thread = { ...thread, postCount: 5 };
 const cached: ThreadPostsData = { pages: [{ thread: current, posts: [1, 2, 3, 4, 5].map(post), nextAfterNo: null, nextBeforeNo: null }], pageParams: [{ kind: 'head' }] };

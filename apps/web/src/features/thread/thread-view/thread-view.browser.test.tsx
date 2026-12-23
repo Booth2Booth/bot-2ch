@@ -23,7 +23,7 @@ const lines = (no: number): string => [...Array.from({ length: 1 + (no % 4) }, (
 const post = (no: number): Post => ({
   ...visiblePost,
   no: no as PostNo,
-  state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown: lines(no), chars: 100, textChars: 100 }, attachments: [], replyTo: [] },
+  state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown: lines(no), chars: 100, textChars: 100 }, attachments: [], replyTo: [], correctedBy: [] },
 });
 const ofThread = (postCount: number): Thread => ({ ...thread, postCount });
 const page = (nos: readonly number[], postCount = Math.max(0, ...nos)): ThreadPosts => ({ thread: ofThread(postCount), posts: nos.map(post), nextAfterNo: null, nextBeforeNo: null });
@@ -187,7 +187,10 @@ const withRef = (loaded: ThreadPosts, no: number, ref: number): ThreadPosts => (
   ...loaded,
   posts: loaded.posts.map((one) =>
     one.no === no
-      ? { ...one, state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown: `see >>${ref}`, chars: 10, textChars: 10 }, attachments: [], replyTo: [] } }
+      ? {
+          ...one,
+          state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown: `see >>${ref}`, chars: 10, textChars: 10 }, attachments: [], replyTo: [], correctedBy: [] },
+        }
       : one,
   ),
 });

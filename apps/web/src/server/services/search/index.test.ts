@@ -43,7 +43,7 @@ describe('toPhrase / toLikePattern', () => {
   });
 });
 
-const row = (seq: number, score = 0): SearchRow => ({ seq, threadID: 'T' as ThreadID, board: SLUG, no: 1 as SearchRow['no'], title: 't', excerpt: `e${seq}`, score, ceiling: 30 });
+const row = (seq: number, score = 0): SearchRow => ({ seq, threadID: 'T' as ThreadID, board: SLUG, no: 1 as SearchRow['no'], title: 't', excerpt: `e${seq}`, score, ceiling: 30, correctedBy: [] });
 const hitOf = ({ seq: _seq, ceiling: _ceiling, ...hit }: SearchRow) => hit;
 const relevance = { sort: 'relevance' } as const;
 

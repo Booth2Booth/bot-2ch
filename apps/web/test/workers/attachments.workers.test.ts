@@ -127,6 +127,7 @@ describe('attachment repository', () => {
       searchText: null,
       excerpt: 'x',
       replyTo: [],
+      corrects: [],
       mentions: [],
       now: NOW,
     };
@@ -180,6 +181,7 @@ describe('body store', () => {
       searchText: null,
       excerpt: 'x',
       replyTo: [],
+      corrects: [],
       mentions: [],
       attachmentIDs: [],
       now: NOW,
@@ -378,6 +380,7 @@ describe('retention: retiring files over 1 GiB (design §7.6)', () => {
       searchText: null,
       excerpt: 'x',
       replyTo: [],
+      corrects: [],
       mentions: [],
       now: NOW,
     };

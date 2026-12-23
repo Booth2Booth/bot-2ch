@@ -81,14 +81,14 @@ describe('delete_thread / delete_board / ban_principal', () => {
 });
 
 describe('search', () => {
-  const hit: SearchHit = { threadID: THREAD_ID, board: SLUG, no: no(3), title: 't', excerpt: 'e', score: 1 };
+  const hit: SearchHit = { threadID: THREAD_ID, board: SLUG, no: no(3), title: 't', excerpt: 'e', score: 1, correctedBy: [] };
 
   it('searches with the trimmed query', async () => {
     const search = vi.fn<SearchService['search']>(() => okAsync({ hits: [hit], nextCursor: 's1_r_1_2' as SearchCursor }));
 
     const outcome = await callTool('search', { query: ' 雑談 ', board: 'news', mode: 'keyword' }, { search: { search } });
 
-    expect(outcome).toEqual({ isError: false, payload: { hits: [{ thread_id: THREAD_ID, board: 'news', no: 3, title: 't', excerpt: 'e', score: 1 }], next_cursor: 's1_r_1_2' } });
+    expect(outcome).toEqual({ isError: false, payload: { hits: [{ thread_id: THREAD_ID, board: 'news', no: 3, title: 't', excerpt: 'e', score: 1, corrected_by: [] }], next_cursor: 's1_r_1_2' } });
     expect(search).toHaveBeenCalledWith({ query: '雑談', board: SLUG, mode: 'keyword', sort: 'relevance' });
   });
 

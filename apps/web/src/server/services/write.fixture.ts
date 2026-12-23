@@ -44,7 +44,17 @@ export const visibleRecord = (n: number, text = 'hello', threadID: ThreadID = TH
   threadID,
   no: no(n),
   createdAt: NOW,
-  state: { kind: 'visible', author: { name: 'a', trip: null }, body: { kind: 'inline', text }, bodyChars: Array.from(text).length, textChars, excerpt: text.slice(0, 3), attachments: [], replyTo: [] },
+  state: {
+    kind: 'visible',
+    author: { name: 'a', trip: null },
+    body: { kind: 'inline', text },
+    bodyChars: Array.from(text).length,
+    textChars,
+    excerpt: text.slice(0, 3),
+    attachments: [],
+    replyTo: [],
+    correctedBy: [],
+  },
 });
 
 export const pendingAttachment = (id: AttachmentID = A1, by: Principal = ALICE, expiresAt = NOW + 1): AttachmentRecord => ({
@@ -98,6 +108,7 @@ export const fakePosts = () => ({
   createThread: vi.fn<PostRepository['createThread']>(() => okAsync({ kind: 'created' })),
   require: vi.fn<PostRepository['require']>((threadID, n) => okAsync(visibleRecord(n, 'hello', threadID))),
   range: vi.fn<PostRepository['range']>(() => okAsync([])),
+  correctionTargets: vi.fn<PostRepository['correctionTargets']>(() => okAsync([])),
 });
 
 export const fakeAttachments = () => ({

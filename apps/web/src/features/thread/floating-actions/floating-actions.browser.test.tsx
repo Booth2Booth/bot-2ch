@@ -23,12 +23,12 @@ import { ThreadView } from '../thread-view';
 const post = (no: number): Post => ({
   ...visiblePost,
   no: no as PostNo,
-  state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown: `post ${no}\n\nline`, chars: 10, textChars: 10 }, attachments: [], replyTo: [] },
+  state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown: `post ${no}\n\nline`, chars: 10, textChars: 10 }, attachments: [], replyTo: [], correctedBy: [] },
 });
 const range = (from: number, to: number): readonly number[] => Array.from({ length: to - from + 1 }, (_, index) => from + index);
 const saying = (one: Post, markdown: string): Post => ({
   ...one,
-  state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown, chars: 10, textChars: 10 }, attachments: [], replyTo: [] },
+  state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown, chars: 10, textChars: 10 }, attachments: [], replyTo: [], correctedBy: [] },
 });
 const pageOf = (nos: readonly number[], postCount: number, title: string = thread.title) => ({
   thread: { ...thread, title, postCount } satisfies Thread,

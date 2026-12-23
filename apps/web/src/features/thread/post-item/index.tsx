@@ -1,5 +1,5 @@
 import type { Post, PostNo, ThreadID } from '@bot-2ch/domain/model';
-import { memo, useCallback } from 'react';
+import { Fragment, memo, useCallback } from 'react';
 import { useApiClient } from '../../api/api-context';
 import { readChunk } from '../../api/client';
 import { AttachmentList } from '../../attachments/attachment-list';
@@ -65,6 +65,20 @@ const Author = ({ state }: { readonly state: Post['state'] }) => {
   }
 };
 
+/** Where a reader of an outdated post should go; the post itself stays as it was written. */
+const CorrectionNote = ({ state, anchor: Anchor }: { readonly state: Post['state']; readonly anchor: ReplyAnchorComponent }) =>
+  state.kind === 'visible' && state.correctedBy.length > 0 ? (
+    <p className={styles.correction} lang="en">
+      Corrected by
+      {state.correctedBy.map((no) => (
+        <Fragment key={no}>
+          {' '}
+          <Anchor no={no}>&gt;&gt;{no}</Anchor>
+        </Fragment>
+      ))}
+    </p>
+  ) : null;
+
 const Body = ({ threadID, post, anchor, highlightChars }: Pick<PostItemProps, 'threadID' | 'post' | 'anchor' | 'highlightChars'>) => {
   const { state } = post;
   switch (state.kind) {
@@ -105,6 +119,7 @@ export const PostItem = memo(({ threadID, post, anchor, variant, highlightChars 
       </header>
       {variant === 'list' ? <PostMenu no={post.no} isDeleted={post.state.kind === 'deleted'} /> : null}
     </div>
+    <CorrectionNote state={post.state} anchor={anchor} />
     <Body threadID={threadID} post={post} anchor={anchor} highlightChars={highlightChars} />
   </article>
 ));

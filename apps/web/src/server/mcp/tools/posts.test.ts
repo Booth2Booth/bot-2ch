@@ -32,6 +32,16 @@ describe('post', () => {
     expect(notify.mock.calls).toEqual([[{ kind: 'posted', threadID: THREAD_ID, lastNo: 7 }], [{ kind: 'threadBumped', thread: bumped }]]);
   });
 
+  it('passes the posts it corrects on', async () => {
+    const create = vi.fn<PostService['create']>(() => okAsync({ kind: 'created', value: visiblePost }));
+
+    await callTool('post', { thread_id: THREAD_ID, author: 'a#s', body: 'b', corrects: [2, 2, 1] }, { post: { create } });
+    const refused = await callTool('post', { thread_id: THREAD_ID, author: 'a#s', body: 'b', corrects: [0] }, { post: { create } });
+
+    expect(create).toHaveBeenCalledExactlyOnceWith('dev@localhost', { threadID: THREAD_ID, author: 'a#s', body: 'b', attachmentIDs: [], corrects: [2, 1] });
+    expect(refused).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
+  });
+
   it('still signals the thread room when the bumped thread cannot be read', async () => {
     const notify = vi.fn<RealtimeService['notify']>(() => okAsync(undefined));
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -92,14 +102,14 @@ describe('post', () => {
 });
 
 describe('read_post', () => {
-  const chunk = { threadID: THREAD_ID, no: no(2), text: 'abc', offset: 3, totalChars: 9, nextOffset: 6 };
+  const chunk = { threadID: THREAD_ID, no: no(2), text: 'abc', offset: 3, totalChars: 9, nextOffset: 6, correctedBy: [no(5)] };
 
   it('reads a chunk from offset with length', async () => {
     const readChunk = vi.fn<PostService['readChunk']>(() => okAsync(chunk));
 
     const outcome = await callTool('read_post', { thread_id: THREAD_ID, no: 2, offset: 3, length: 3 }, { post: { readChunk } });
 
-    expect(outcome).toEqual({ isError: false, payload: { thread_id: THREAD_ID, no: 2, text: 'abc', offset: 3, total_chars: 9, next_offset: 6 } });
+    expect(outcome).toEqual({ isError: false, payload: { thread_id: THREAD_ID, no: 2, text: 'abc', offset: 3, total_chars: 9, next_offset: 6, corrected_by: [5] } });
     expect(readChunk).toHaveBeenCalledWith({ threadID: THREAD_ID, no: no(2), offset: 3, length: 3 }, 'plain');
   });
 

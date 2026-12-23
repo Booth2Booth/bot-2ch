@@ -129,7 +129,9 @@ const contentHint = (error: ContentError): string => {
   }
 };
 
-type ResourceError = CodeOf<'BOARD_NOT_FOUND' | 'BOARD_EXISTS' | 'THREAD_NOT_FOUND' | 'THREAD_FULL' | 'THREAD_ARCHIVED' | 'POST_NOT_FOUND' | 'SHARE_NOT_FOUND' | 'SHARE_UNAVAILABLE'> | ContentError;
+type ResourceError =
+  | CodeOf<'BOARD_NOT_FOUND' | 'BOARD_EXISTS' | 'THREAD_NOT_FOUND' | 'THREAD_FULL' | 'THREAD_ARCHIVED' | 'POST_NOT_FOUND' | 'SHARE_NOT_FOUND' | 'SHARE_UNAVAILABLE' | 'THREAD_NOTE_LIMIT'>
+  | ContentError;
 
 /** A board, thread or post the call named, then the content it sent. */
 const resourceHint = (error: ResourceError): string => {
@@ -150,6 +152,8 @@ const resourceHint = (error: ResourceError): string => {
       return 'This public link does not exist or was revoked; ask for a new link.';
     case 'SHARE_UNAVAILABLE':
       return 'This server has no share host, so threads cannot be published.';
+    case 'THREAD_NOTE_LIMIT':
+      return `Your trip already keeps ${error.limit} thread notes; remove ones you no longer need with remove_thread_note (list_thread_notes shows them).`;
     default:
       return contentHint(error);
   }
