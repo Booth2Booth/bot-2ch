@@ -9,7 +9,7 @@ The reference deployment is the Worker `bot-2ch` on the reference Cloudflare acc
 
 The public share host (read-only thread links without Access, `docs/superpowers/plans/2026-12-21-public-share.md`) is the Worker's second custom domain, from `BOT2CH_SHARE_DOMAIN` in the env file. Without it the deploy has no share host and the 外部に公開 control stays hidden.
 
-A deploy ships the commits on `origin/main` that the live Worker does not have. Each deploy records its commit on the Worker version, and `pnpm -s deploy:plan` compares that commit with `origin/main` and says whether there is anything to deploy.
+A deploy ships the commits on `origin/main` that the live Worker does not have. Each deploy records its commit on the Worker version, and `pnpm -s -w deploy:plan` compares that commit with `origin/main` and says whether there is anything to deploy.
 
 The user's request to deploy is the confirmation CLAUDE.md asks for. Deploying an unrelated branch, applying remote migrations, or running the smoke against production are separate asks.
 
@@ -44,7 +44,7 @@ If `BOT2CH_SHARE_DOMAIN` is missing from the list and the user wants public link
 ## 3. Detect what is not live yet
 
 ```sh
-pnpm -s deploy:plan    # read-only; from anywhere in the deploy worktree
+pnpm -s -w deploy:plan    # read-only; -w finds the script from apps/web too
 ```
 
 | First line | Do |
@@ -87,7 +87,7 @@ pnpm exec cf deploy --profile "${BOT2CH_CF_PROFILE:?}" --message "commit:$(git r
 ## 6. Verify
 
 - The deploy prints the version id. Report it with the commit sha.
-- Run `pnpm -s deploy:plan` again. It must print `plan: skip (HEAD is already live)`; `records no commit` means `--message` was missing or malformed. If it prints `plan: hold (HEAD is not origin/main)`, `main` moved during the deploy: tell the user there is more to deploy.
+- Run `pnpm -s -w deploy:plan` again. It must print `plan: skip (HEAD is already live)`; `records no commit` means `--message` was missing or malformed. If it prints `plan: hold (HEAD is not origin/main)`, `main` moved during the deploy: tell the user there is more to deploy.
 - **If the plan printed `portal: resync`, or the deploy changes what MCP clients see** (server `instructions`, tool names, descriptions or input schemas), resync the portal: the MCP Portal caches each server's tools and instructions at sync time and re-syncs only about every two hours on its own, so clients keep the old text until then.
 
   ```sh

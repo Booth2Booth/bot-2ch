@@ -1,5 +1,5 @@
 // Prints whether HEAD (which must be origin/main) needs a deploy, compared with the commit the live Worker records.
-// Read-only. Run: pnpm -s deploy:plan, with the deploy env file loaded. DEPLOY_PLAN_LIVE=<sha> replaces the Cloudflare lookup.
+// Read-only. Run: pnpm -s -w deploy:plan, with the deploy env file loaded. DEPLOY_PLAN_LIVE=<sha> replaces the Cloudflare lookup.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { baselineOf, commitMessage, liveVersionOf, planDeploy, planLines, type Baseline } from './lib/deploy-plan';
 
