@@ -5,6 +5,7 @@ const scope: MutateScope = { include: ['packages/domain/src/**', 'scripts/lib/**
 
 const facts = (overrides: Partial<PrePushFacts> = {}): PrePushFacts => ({
   skipRequested: false,
+  passed: false,
   base: 'origin/main',
   baseExists: true,
   pushed: 'head',
@@ -53,6 +54,16 @@ describe('decidePrePush', () => {
   it('skips when the pushed commits change no target', () => {
     expect(decidePrePush(scope, facts({ changed: ['README.md', 'packages/domain/src/trip.test.ts'] }))).toEqual({ kind: 'skip', reason: 'no-targets' });
     expect(decidePrePush(scope, facts({ changed: [] }))).toEqual({ kind: 'skip', reason: 'no-targets' });
+  });
+});
+
+describe('decidePrePush: a commit ship already checked', () => {
+  it('is not measured again', () => {
+    expect(decidePrePush(scope, facts({ passed: true }))).toEqual({ kind: 'skip', reason: 'passed' });
+  });
+
+  it('is still named as another commit when HEAD is not what is pushed', () => {
+    expect(decidePrePush(scope, facts({ passed: true, pushed: 'other' }))).toEqual({ kind: 'skip', reason: 'not-head' });
   });
 });
 

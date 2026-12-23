@@ -1,8 +1,8 @@
 # push gate の負荷を抑える Implementation Plan
 
-**Goal:** 複数の worktree から push しても PC が詰まらないようにする。検査の内容（サンプル数・手順・合格の条件）は変えない。
+**Goal:** 1 本の push の検査が使うコアの数を抑える（push が重なれば、その分だけ増える）。検査の内容（サンプル数・手順・合格の条件）は変えない。
 
-**Tech Stack:** sh（husky）、`lockf`（macOS）/ `flock`（Linux）、TypeScript、vitest、quint、mutator
+**Tech Stack:** TypeScript、vitest、quint、mutator
 
 ## 背景
 
@@ -21,10 +21,10 @@
 
 ## 見送ったこと
 
-同じ clone の worktree からの push を、`.husky/pre-push` のロックで 1 本ずつ検査する案。hook の中で待つ作りは、レビューと実測で次の問題が見つかったので入れない。作り直すなら `git push` を始める前に待つ形にする。
+同じ clone の worktree からの push を、`.husky/pre-push` のロックで 1 本ずつ検査する案。hook の中で待つ作りは、レビューと実測で次の問題が見つかったので入れない。`git push` を始める前に待つ形で作り直した（`2026-12-24-ship-command.md`）。
 
 - git は hook より前に GitHub への接続を開く。検査の間に接続が切られた push が実際にあり、待つとその時間がさらに延びる
-- ref が更新されるのは hook が終わった後なので、待った側が `git ls-remote` で古い sha を読み、gate を全部回してから断られる
+- ref が更新されるのは hook が終わった後なので、待った側が `git ls-remote` で古い sha を読むことがあり、gate を全部回してから断られる
 - `core.hooksPath` が main checkout の `.husky/_` を絶対パスで指す worktree では、branch に取り込んでも hook が変わらない
 
 ## Tasks
