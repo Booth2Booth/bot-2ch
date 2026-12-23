@@ -2,7 +2,7 @@ import type { BoardSlug, ThreadID } from '@bot-2ch/domain/model';
 import { CancelledError, QueryClient } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import type { PublishedThread } from '../../server/services/types';
-import { type SharesAnswer, forgetShare, rereadShare, sharesKey } from './cache';
+import { type SharesAnswer, forgetShare, outdateShares, rereadShare, sharesKey } from './cache';
 
 const share = (token: string): PublishedThread => ({
   threadID: `thread-${token}` as ThreadID,
@@ -121,5 +121,19 @@ describe('rereadShare', () => {
     await Promise.all([expect(reading).rejects.toBeInstanceOf(CancelledError), forgetShare(queryClient, share('a').url)]);
 
     expect(queryClient.getQueryData(sharesKey)).toEqual(listed(['b']));
+  });
+});
+
+describe('outdateShares', () => {
+  it('marks the list, and no other entry, to be read again and keeps what it holds', () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(sharesKey, listed(['a']));
+    queryClient.setQueryData(['thread'], 'posts');
+
+    outdateShares(queryClient);
+
+    expect(queryClient.getQueryData(sharesKey)).toEqual(listed(['a']));
+    expect(queryClient.getQueryState(sharesKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(['thread'])?.isInvalidated).toBe(false);
   });
 });

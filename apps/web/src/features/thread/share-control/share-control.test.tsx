@@ -8,6 +8,7 @@ import { THREAD_ID } from '../../../server/domain.fixture';
 import { ApiClientProvider } from '../../api/api-context';
 import { type ApiFetch, createApiClient } from '../../api/client';
 import { threadShareQueryOptions } from '../../api/queries';
+import { sharesKey } from '../../share/cache';
 import { LinkNoticeProvider } from '../link-notice';
 import { ThreadMenu } from '../thread-menu';
 import { PublicActions, PublishBadge, PublishFailure, usePublishedControl, useShareControl } from './index';
@@ -636,6 +637,81 @@ describe('ShareControl after the route loader read the status', () => {
     expect(await offeredOnce(true)).toEqual(PUBLIC);
   });
 
+  /** The reader publishes, leaves before the answer and comes back; every read so far found no link. */
+  const publishLeaveAndReturn = async () => {
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: null }) }));
+    const api = steppedAPI();
+    const first = render(appOf(api.fetch, queryClient));
+    await choose('外部に公開');
+    first.unmount();
+    setup(api.fetch, { queryClient });
+    while (api.outstanding().includes('GET')) await api.next('GET', json({ share: null }));
+    expect(api.outstanding()).toEqual(['POST']);
+    return { ...api, queryClient };
+  };
+
+  it('finds on focus the link of a publish that reached the server after the read behind its failure (issue #120)', async () => {
+    const { next } = await publishLeaveAndReturn();
+    await next('POST', json({ error: 'STORAGE_UNAVAILABLE' }, 503));
+    await next('GET', json({ share: null }));
+    expect(await offeredOnce(false)).toEqual(PRIVATE);
+
+    fireEvent.focus(window);
+    await next('GET', json({ share: { url: URL_ } }));
+
+    expect(await offeredOnce(true)).toEqual(PUBLIC);
+  });
+
+  it('finds on focus the link of a publish it gave up on that landed after a later revoke (issue #120)', async () => {
+    let live: { readonly url: string } | null = { url: URL_ };
+    const fetch = fakeAPI({
+      get: () => json({ share: live }),
+      del: () => {
+        live = null;
+        return json({ revoked: { threadID: THREAD_ID } });
+      },
+    });
+    setup(fetch);
+    await choose('公開をやめる');
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    expect(await offeredOnce(false)).toEqual(PRIVATE);
+
+    live = { url: 'https://share.example/s/late' };
+    fireEvent.focus(window);
+
+    expect(await offeredOnce(true)).toEqual(PUBLIC);
+  });
+
+  it('shows the link an earlier visit published even when the read of it fails (issue #120)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { next, outstanding } = await publishLeaveAndReturn();
+
+    await next('POST', json({ share: { url: URL_ } }));
+    await next('GET', json({ error: 'INTERNAL' }, 500));
+
+    expect(outstanding()).toEqual([]);
+    expect(await offeredOnce(true)).toEqual(PUBLIC);
+    warn.mockRestore();
+  });
+
+  it.each([
+    ['answered', json({ share: { url: URL_ } })],
+    ['lost', json({ error: 'STORAGE_UNAVAILABLE' }, 503)],
+  ])('marks the published list as out of date once a publish is over, though its control has left: %s (issue #120)', async (_name, answer) => {
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: null }) }));
+    queryClient.setQueryData(sharesKey, { kind: 'listed', shares: [], truncated: false });
+    const { fetch, next } = steppedAPI();
+    const page = render(appOf(fetch, queryClient));
+    await choose('外部に公開');
+    page.unmount();
+    expect(queryClient.getQueryState(sharesKey)?.isInvalidated).toBe(false);
+
+    await next('POST', answer);
+
+    await waitFor(() => expect(queryClient.getQueryState(sharesKey)?.isInvalidated).toBe(true));
+  });
+
   describe('after a refused read of the status (issue #141)', () => {
     const REFUSED_AT = 1_700_000_000_000;
     const refused = () => new Response(JSON.stringify({ error: 'RATE_LIMITED' }), { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '60' } });
@@ -674,6 +750,17 @@ describe('ShareControl after the route loader read the status', () => {
       waited();
       fireEvent.focus(window);
       await waitFor(() => expect(methods(fetch)).toEqual(['GET']));
+    });
+
+    it('waits behind a failed publish', async () => {
+      const { next, outstanding } = await publishLeaveAndReturn();
+      fireEvent.focus(window);
+      await next('GET', refused());
+
+      await next('POST', json({ error: 'STORAGE_UNAVAILABLE' }, 503));
+      await settle();
+
+      expect(outstanding()).toEqual([]);
     });
   });
 

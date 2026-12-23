@@ -22,6 +22,11 @@ export const forgetShare = async (queryClient: QueryClient, url: string): Promis
   void queryClient.invalidateQueries({ queryKey: sharesKey });
 };
 
+/** After a publish or revoke outside the list, answered or not: the list may miss the new link or still hold the ended one. */
+export const outdateShares = (queryClient: QueryClient): void => {
+  void queryClient.invalidateQueries({ queryKey: sharesKey });
+};
+
 type SharesQuery = FetchQueryOptions<SharesAnswer, Error, SharesAnswer, typeof sharesKey>;
 
 /**
