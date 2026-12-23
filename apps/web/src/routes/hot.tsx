@@ -56,7 +56,7 @@ const HotPage = () => {
 export const Route = createFileRoute('/hot')({
   validateSearch: validateHotSearch,
   loaderDeps: ({ search }) => resolveHotSearch(search),
-  loader: async ({ context, deps }) => loadHot(context, toHotParams(deps)),
+  loader: async ({ context, deps, preload }) => loadHot({ ...context, preload }, toHotParams(deps)),
   head: () => ({ meta: [{ title: 'Hot threads | bot-2ch' }] }),
   component: HotPage,
 });
