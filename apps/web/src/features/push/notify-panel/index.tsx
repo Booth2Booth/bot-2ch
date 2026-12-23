@@ -1,12 +1,12 @@
 import { MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
-import { createContext, type ReactNode, type RefObject, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Button, Dialog, DialogTrigger, Heading, Popover, ToggleButton, Tooltip, TooltipTrigger } from 'react-aria-components';
+import { AddToHomeIcon, AppIcon, BellBlockedIcon, BellOffIcon, BellOnIcon, ChevronRightIcon, SafariShareIcon, WarningIcon } from '@bot-2ch/ui/icons';
+import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Button, Dialog, Heading, Popover, type PopoverProps, ToggleButton, Tooltip, TooltipTrigger } from 'react-aria-components';
 import { useApiClient } from '../../api/api-context';
 import { fetchPushKey, registerPush, unregisterPush } from '../../api/client';
 import { browserPushDeps } from '../browser';
 import { readPlatform } from '../platform';
 import type { FailedReason, PushState } from '../machine';
-import { AddToHomeIcon, AppIcon, BellIcon, type BellLook, NextIcon, ShareIcon, WarningIcon } from '../notify-icons';
 import { createPushDriver } from '../run';
 import type { PushDeps } from '../run';
 import * as styles from './styles.css';
@@ -30,17 +30,34 @@ const pressedOf = (state: PushState): boolean => state.kind === 'on' || state.ki
 /** While busy the button stays focusable (aria-disabled, not isDisabled); the machine itself ignores presses then. */
 const busy = (state: PushState): boolean => state.kind === 'subscribing' || state.kind === 'unsubscribing';
 
-/** A failure, or the iPhone's install steps, is something the reader has not seen yet: the bell carries a dot. */
-const needsAttention = (state: PushState): boolean => state.kind === 'failed' || state.kind === 'needsInstall';
+/** A failure, or the iPhone's install steps, is something the reader has not seen yet: the menu button carries a dot. */
+export const needsAttention = (state: PushState): boolean => state.kind === 'failed' || state.kind === 'needsInstall';
+
+type BellLook = 'on' | 'off' | 'blocked';
+
+const BELLS = { on: BellOnIcon, off: BellOffIcon, blocked: BellBlockedIcon } as const satisfies Record<BellLook, typeof BellOnIcon>;
 
 const bellLook = (state: PushState): BellLook => {
   if (state.kind === 'denied') return 'blocked';
   return pressedOf(state) ? 'on' : 'off';
 };
 
+/** The bell of a state: on, off, or blocked by the browser. */
+export const NotifyIcon = ({ state, size }: { readonly state: PushState; readonly size?: number }) => {
+  const Bell = BELLS[bellLook(state)];
+  return <Bell size={size} />;
+};
+
 const BELL_STATE: Record<BellLook, string> = { on: 'オン', off: 'オフ', blocked: 'ブロック中' };
 
-const bellLabel = (state: PushState): string => `通知: ${BELL_STATE[bellLook(state)]}${needsAttention(state) ? `（${ATTENTION}）` : ''}`;
+const UNANSWERED: ReadonlySet<PushState['kind']> = new Set(['idle', 'checking']);
+
+/** Whether the browser has yet to say if notifications are on. */
+export const isUnanswered = (state: PushState): boolean => UNANSWERED.has(state.kind);
+
+const statusOf = (state: PushState): string => `通知: ${isUnanswered(state) ? '確認中' : BELL_STATE[bellLook(state)]}`;
+
+export const notifyLabel = (state: PushState): string => `${statusOf(state)}${needsAttention(state) ? `（${ATTENTION}）` : ''}`;
 
 type OpenHint = { readonly label: string | null; readonly choose: (label: string | null) => void };
 
@@ -98,21 +115,21 @@ const IconHint = ({ label, tip = label, isWarning = false, takesLostFocus = fals
 const ToggleView = ({ state, onPress }: { readonly state: PushState; readonly onPress: () => void }) => (
   <div className={styles.root} aria-busy={busy(state)}>
     <ToggleButton className={styles.toggle} isSelected={pressedOf(state)} aria-disabled={busy(state) || undefined} onChange={onPress}>
-      <BellIcon look={pressedOf(state) ? 'on' : 'off'} />
-      <span className={styles.srOnly}>{LABEL}</span>
+      <NotifyIcon state={state} size={16} />
+      {LABEL}
     </ToggleButton>
     {state.kind === 'failed' ? (
       <IconHint label={ATTENTION} tip={FAILURE_TEXT[state.reason]} isWarning>
-        <WarningIcon />
+        <WarningIcon size={16} />
       </IconHint>
     ) : null}
   </div>
 );
 
 const INSTALL_STEPS = [
-  { label: 'Safari の「共有」ボタンを押す', icon: <ShareIcon /> },
-  { label: '「ホーム画面に追加」を選ぶ', icon: <AddToHomeIcon /> },
-  { label: 'ホーム画面に追加した bot-2ch を開き、このボタンを押す', icon: <AppIcon /> },
+  { label: 'Safari の「共有」ボタンを押す', icon: <SafariShareIcon size={16} /> },
+  { label: '「ホーム画面に追加」を選ぶ', icon: <AddToHomeIcon size={16} /> },
+  { label: 'ホーム画面に追加した bot-2ch を開き、メニューの「通知」を押す', icon: <AppIcon size={16} /> },
 ] as const;
 
 const LAST_STEP = INSTALL_STEPS.length - 1;
@@ -123,7 +140,7 @@ const InstallSteps = () => (
     {INSTALL_STEPS.map((step, index) => (
       <li key={step.label} className={styles.step}>
         <IconHint label={step.label}>{step.icon}</IconHint>
-        {index < LAST_STEP ? <NextIcon /> : null}
+        {index < LAST_STEP ? <ChevronRightIcon /> : null}
       </li>
     ))}
   </ol>
@@ -137,105 +154,29 @@ const Panel = ({ state, onPress }: { readonly state: PushState; readonly onPress
     // It replaces the toggle that had focus when the prompt was refused, so it takes the focus over.
     return (
       <IconHint label={DENIED} takesLostFocus>
-        <BellIcon look="blocked" />
+        <NotifyIcon state={state} size={16} />
       </IconHint>
     );
   }
   return <ToggleView state={state} onPress={onPress} />;
 };
 
-type BellMode = 'hidden' | 'toggle' | 'panel';
-
-const HIDDEN: ReadonlySet<PushState['kind']> = new Set(['idle', 'checking', 'unsupported']);
-
-/** Install steps, the browser's block and a failure are things to read: those open in a popover. */
-const TO_READ: ReadonlySet<PushState['kind']> = new Set(['needsInstall', 'denied', 'failed']);
-
-/** Off and on, the bell is the toggle itself; a state with something to read opens it in a popover. */
-const bellMode = (state: PushState): BellMode => {
-  if (HIDDEN.has(state.kind)) return 'hidden';
-  return TO_READ.has(state.kind) ? 'panel' : 'toggle';
-};
-
-/** Only a bell replacing a shown one takes the focus: the first one, after the mount check, must not steal it. */
-const replacesShownBell = (previous: BellMode, mode: BellMode): boolean => previous !== 'hidden' && mode !== 'hidden' && previous !== mode;
-
-/** The bell is a different element in each mode: when the one that had focus goes, the new one takes it. */
-const useFocusAcrossModes = (mode: BellMode): RefObject<HTMLButtonElement | null> => {
-  const bell = useRef<HTMLButtonElement>(null);
-  const previous = useRef(mode);
-  useEffect(() => {
-    // USEEFFECT_JUSTIFICATION: imperative DOM focus, for when the bell that had it was replaced by the other mode's
-    if (replacesShownBell(previous.current, mode) && document.activeElement === document.body) bell.current?.focus();
-    previous.current = mode;
-  }, [mode]);
-  return bell;
-};
-
-type BellProps = { readonly state: PushState; readonly onPress: () => void; readonly bell: RefObject<HTMLButtonElement | null> };
-
-const ToggleBell = ({ state, onPress, bell }: BellProps) => (
-  <span className={styles.root} aria-busy={busy(state)}>
-    <ToggleButton ref={bell} className={styles.bell} data-look={bellLook(state)} isSelected={pressedOf(state)} aria-disabled={busy(state) || undefined} onChange={onPress}>
-      <BellIcon look={bellLook(state)} />
-      <span className={styles.srOnly}>{LABEL}</span>
-    </ToggleButton>
-  </span>
-);
-
-const PanelBell = ({ state, onPress, bell }: BellProps) => (
-  <DialogTrigger>
-    <Button ref={bell} className={styles.bell} aria-label={bellLabel(state)} data-look={bellLook(state)}>
-      <BellIcon look={bellLook(state)} />
-      <span className={styles.dot} data-attention={needsAttention(state) ? '' : undefined} />
-    </Button>
-    <Popover className={styles.popover} placement="bottom end" offset={6}>
-      <Dialog className={styles.dialog}>
-        <Heading className={styles.heading} slot="title">
-          通知
-        </Heading>
-        <OneHintAtATime>
-          <Panel state={state} onPress={onPress} />
-        </OneHintAtATime>
-      </Dialog>
-    </Popover>
-  </DialogTrigger>
-);
-
-/** The bell's place before the browser has answered, and where it has no Web Push: the header's other icons stay put. */
-const BellSlot = ({ state }: { readonly state: PushState }) => (
-  <span className={styles.slot} aria-hidden="true">
-    {state.kind === 'unsupported' ? null : <BellIcon look="off" />}
-  </span>
-);
-
-const View = ({ state, onPress }: { readonly state: PushState; readonly onPress: () => void }) => {
-  const mode = bellMode(state);
-  const bell = useFocusAcrossModes(mode);
-  if (mode === 'hidden') return <BellSlot state={state} />;
-  // The status sits beside the bell, outside the popover: a failure found on mount is said without opening it.
-  return (
-    <>
-      <output className={styles.srOnly}>{state.kind === 'failed' ? FAILURE_TEXT[state.reason] : ''}</output>
-      {mode === 'toggle' ? <ToggleBell state={state} onPress={onPress} bell={bell} /> : <PanelBell state={state} onPress={onPress} bell={bell} />}
-    </>
-  );
-};
+export type Notify = { readonly state: PushState; readonly press: () => void };
 
 /** This browser's Web Push setting (design §9): an exception to the read-only UI, like the admin board delete. */
-export const NotifyToggle = ({ makeDeps }: { readonly makeDeps: () => PushDeps }) => {
+export const useNotify = (makeDeps: () => PushDeps): Notify => {
   const [driver] = useState(() => createPushDriver(makeDeps));
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
   useEffect(() => {
-    // USEEFFECT_JUSTIFICATION: the browser's push state exists only after hydration; the server render draws the bell's place
+    // USEEFFECT_JUSTIFICATION: the browser's push state exists only after hydration; the server render knows nothing of it
     driver.dispatch({ kind: 'mounted' });
   }, [driver]);
   const [press] = useState(() => () => driver.dispatch({ kind: 'pressed' }));
-  return <View state={state} onPress={press} />;
+  return useMemo(() => ({ state, press }), [state, press]);
 };
 
-/** The header's button, wired to this site's API. */
-export const SiteNotifyToggle = () => {
+/** The push requests of this site's API. */
+export const useSitePushDeps = (): (() => PushDeps) => {
   const client = useApiClient();
   const [makeDeps] = useState(
     () => () =>
@@ -245,5 +186,29 @@ export const SiteNotifyToggle = () => {
         unregister: async (endpoint) => unregisterPush(client, endpoint),
       }),
   );
-  return <NotifyToggle makeDeps={makeDeps} />;
+  return makeDeps;
 };
+
+/** Says a failure. One is on the page at a time: an open popover hides the rest of the page from a screen reader. */
+const FailureStatus = ({ state }: { readonly state: PushState }) => <output className={styles.srOnly}>{state.kind === 'failed' ? FAILURE_TEXT[state.reason] : ''}</output>;
+
+type NotifyPanelProps = Notify & Required<Pick<PopoverProps, 'triggerRef' | 'isOpen' | 'onOpenChange'>>;
+
+/** The notification setting in a popover at `triggerRef`: the toggle, the browser's block, or the way to install the app. */
+export const NotifyPanel = ({ state, press, triggerRef, isOpen, onOpenChange }: NotifyPanelProps) => (
+  <>
+    {/* A failure found on mount is said without opening the popover. */}
+    {isOpen ? null : <FailureStatus state={state} />}
+    <Popover className={styles.popover} triggerRef={triggerRef} isOpen={isOpen} onOpenChange={onOpenChange} placement="bottom end" offset={4}>
+      <Dialog className={styles.dialog}>
+        <Heading className={styles.heading} slot="title">
+          {statusOf(state)}
+        </Heading>
+        <OneHintAtATime>
+          <Panel state={state} onPress={press} />
+        </OneHintAtATime>
+        <FailureStatus state={state} />
+      </Dialog>
+    </Popover>
+  </>
+);

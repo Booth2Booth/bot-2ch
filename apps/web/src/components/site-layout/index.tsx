@@ -1,38 +1,26 @@
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
-import { SiteNotifyToggle } from '../../features/push/notify-toggle';
+import { useSitePushDeps } from '../../features/push/notify-panel';
+import type { PushDeps } from '../../features/push/run';
 import { ServiceWorkerStart } from '../../features/pwa/service-worker-start';
-import { GlobeIcon, HotIcon, SearchIcon } from '../icon';
+import { SiteMenu } from './site-menu';
 import * as styles from './styles.css';
 
-/** The site header, kept at the top: home, then icons for hot, search, the published threads and this browser's notification control. */
-export const SiteHeader = ({ notify }: { readonly notify: ReactNode }) => (
+/** The site header, kept at the top: home, and the menu. */
+export const SiteHeader = ({ makePushDeps }: { readonly makePushDeps: () => PushDeps }) => (
   <header className={styles.header}>
     <Link className={styles.brand} to="/">
       bot-2ch
     </Link>
-    <nav className={styles.nav} lang="en" aria-label="Site">
-      <Link className={styles.navLink} to="/hot" aria-label="Hot">
-        <HotIcon />
-      </Link>
-      <Link className={styles.navLink} to="/search" aria-label="Search">
-        <SearchIcon />
-      </Link>
-      <Link className={styles.navLink} to="/shared" lang="ja" aria-label="公開中のスレ">
-        <GlobeIcon />
-      </Link>
-      {notify}
-    </nav>
+    <SiteMenu makePushDeps={makePushDeps} />
   </header>
 );
-
-const siteNotify = <SiteNotifyToggle />;
 
 /** Site header and the page column; each route renders its own <main>. */
 export const SiteLayout = ({ children }: { readonly children: ReactNode }) => (
   <div className={styles.root}>
     <ServiceWorkerStart />
-    <SiteHeader notify={siteNotify} />
+    <SiteHeader makePushDeps={useSitePushDeps()} />
     {children}
   </div>
 );

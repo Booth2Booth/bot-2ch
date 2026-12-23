@@ -9,7 +9,8 @@ import { ApiClientProvider } from '../../api/api-context';
 import { type ApiFetch, createApiClient } from '../../api/client';
 import { threadShareQueryOptions } from '../../api/queries';
 import { LinkNoticeProvider } from '../link-notice';
-import { PublicActions, PublishActions, PublishBadge, usePublishedControl, useShareControl } from './index';
+import { ThreadMenu } from '../thread-menu';
+import { PublicActions, PublishBadge, PublishFailure, usePublishedControl, useShareControl } from './index';
 
 const URL_ = 'https://share.example/s/token';
 const SHARE_PATH = `/api/threads/${THREAD_ID}/share`;
@@ -40,7 +41,8 @@ const Harness = () => {
     <header>
       <h1>雑談スレ</h1>
       <PublishBadge state={control.state} />
-      <PublishActions state={control.state} dispatch={control.dispatch} />
+      <ThreadMenu control={control} />
+      <PublishFailure state={control.state} />
     </header>
   );
 };
@@ -71,10 +73,26 @@ const setup = (fetch: ApiFetch, { strict = false, queryClient = newQueryClient()
 
 const methods = (fetch: ReturnType<typeof fakeAPI>) => fetch.mock.calls.map(([, init]) => init?.method ?? 'GET');
 
-/** What a button draws: its words and its hidden icons. An icon-only one has no words; its name is the aria-label. */
-const drawn = (button: HTMLElement) => ({ text: button.textContent, icons: button.querySelectorAll('svg[aria-hidden="true"]').length });
+const openMenu = async (): Promise<readonly HTMLElement[]> => {
+  fireEvent.click(await screen.findByRole('button', { name: 'スレの操作' }));
+  return screen.findAllByRole('menuitem');
+};
 
-const ICON_ONLY = { text: '', icons: 1 };
+const choose = async (name: string): Promise<void> => {
+  await openMenu();
+  fireEvent.click(await screen.findByRole('menuitem', { name }));
+};
+
+/** What the menu offers now; it is closed again. */
+const offered = async (): Promise<readonly (string | null)[]> => {
+  const names = (await openMenu()).map((item) => item.textContent);
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  return names;
+};
+
+const PRIVATE = ['外部に公開'];
+const PUBLIC = ['公開URLをコピー', '公開をやめる'];
 
 const writeText = vi.fn<(text: string) => Promise<void>>();
 
@@ -95,14 +113,12 @@ describe('ShareControl', () => {
     const fetch = fakeAPI({ get: () => json({ share: null }) });
     setup(fetch);
 
-    fireEvent.click(await screen.findByRole('button', { name: '外部に公開' }));
+    await choose('外部に公開');
 
     expect(await screen.findByText('公開中')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '公開URLをコピー' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '公開をやめる' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '外部に公開' })).toBeNull();
-    expect(methods(fetch)).toEqual(['GET', 'POST']);
     expect(await screen.findByText('コピーしました')).toBeTruthy();
+    expect(await offered()).toEqual(PUBLIC);
+    expect(methods(fetch)).toEqual(['GET', 'POST']);
     expect(writeText).toHaveBeenCalledExactlyOnceWith(URL_);
   });
 
@@ -111,32 +127,30 @@ describe('ShareControl', () => {
     writeText.mockRejectedValueOnce(new Error('denied'));
     setup(fakeAPI({ get: () => json({ share: null }) }));
 
-    fireEvent.click(await screen.findByRole('button', { name: '外部に公開' }));
+    await choose('外部に公開');
 
     expect(await screen.findByText('コピーできませんでした')).toBeTruthy();
     expect(screen.getByText('公開中')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '公開URLをコピー' }));
+    await choose('公開URLをコピー');
     expect(await screen.findByText('コピーしました')).toBeTruthy();
   });
 
   it('says nothing about a copy when the publish fails', async () => {
     setup(fakeAPI({ get: () => json({ share: null }), post: () => json({ error: 'INTERNAL' }, 500) }));
 
-    fireEvent.click(await screen.findByRole('button', { name: '外部に公開' }));
+    await choose('外部に公開');
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).not.toBe(''));
     expect(screen.queryByText(/コピー(しました|できませんでした)/)).toBeNull();
     expect(writeText).not.toHaveBeenCalled();
   });
 
-  it('draws each action as an icon alone, named by its words', async () => {
-    setup(fakeAPI({ get: () => json({ share: null }) }));
+  it('draws each action of the menu as an icon with its words', async () => {
+    setup(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
 
-    expect(drawn(await screen.findByRole('button', { name: '外部に公開' }))).toEqual(ICON_ONLY);
-    fireEvent.click(screen.getByRole('button', { name: '外部に公開' }));
+    const items = await openMenu();
 
-    expect(drawn(await screen.findByRole('button', { name: '公開URLをコピー' }))).toEqual(ICON_ONLY);
-    expect(drawn(screen.getByRole('button', { name: '公開をやめる' }))).toEqual(ICON_ONLY);
+    expect(items.map((item) => [item.textContent, item.querySelectorAll('svg[aria-hidden="true"]').length])).toEqual(PUBLIC.map((name) => [name, 1]));
   });
 
   it('marks a public thread with a globe beside 公開中', async () => {
@@ -152,15 +166,14 @@ describe('ShareControl', () => {
     const fetch = fakeAPI({ get: () => json({ share: null }) });
     setup(fetch, { strict: true });
 
-    await screen.findByRole('button', { name: '外部に公開' });
-
+    expect(await offered()).toEqual(PRIVATE);
     expect(methods(fetch)).toEqual(['GET']);
   });
 
   it('copies the public URL and says so', async () => {
     setup(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
 
-    fireEvent.click(await screen.findByRole('button', { name: '公開URLをコピー' }));
+    await choose('公開URLをコピー');
 
     expect(await screen.findByText('コピーしました')).toBeTruthy();
     expect(writeText).toHaveBeenCalledWith(URL_);
@@ -179,13 +192,13 @@ describe('ShareControl', () => {
     });
     setup(fetch);
 
-    fireEvent.click(await screen.findByRole('button', { name: '公開をやめる' }));
+    await choose('公開をやめる');
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog.textContent).toContain('この URL は二度と開けなくなります');
     fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
 
-    expect(await screen.findByRole('button', { name: '外部に公開' })).toBeTruthy();
-    expect(screen.queryByText('公開中')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('公開中')).toBeNull());
+    expect(await offered()).toEqual(PRIVATE);
     expect(screen.queryByRole('alertdialog')).toBeNull();
     await waitFor(() => expect(methods(fetch)).toEqual(['GET', 'DELETE', 'GET']));
     expect(revoked).toHaveBeenCalledExactlyOnceWith({ url: URL_ });
@@ -204,14 +217,14 @@ describe('ShareControl', () => {
         },
       }),
     );
-    fireEvent.click(await screen.findByRole('button', { name: '公開をやめる' }));
+    await choose('公開をやめる');
     await screen.findByRole('alertdialog');
 
     live = newer;
     fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    fireEvent.click(await screen.findByRole('button', { name: '公開URLをコピー' }));
+    await choose('公開URLをコピー');
     await waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith(newer));
     expect(screen.getByText('公開中')).toBeTruthy();
     expect(revoked).toHaveBeenCalledExactlyOnceWith({ url: URL_ });
@@ -221,7 +234,7 @@ describe('ShareControl', () => {
     const fetch = fakeAPI({ get: () => json({ share: { url: URL_ } }) });
     setup(fetch);
 
-    fireEvent.click(await screen.findByRole('button', { name: '公開をやめる' }));
+    await choose('公開をやめる');
     await screen.findByRole('alertdialog');
     fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
 
@@ -235,11 +248,11 @@ describe('ShareControl', () => {
     const fetch = fakeAPI({ get: () => json({ share: null }), post: () => (fail ? json({ error: 'STORAGE_UNAVAILABLE' }, 503) : json({ share: { url: URL_ } })) });
     setup(fetch);
 
-    fireEvent.click(await screen.findByRole('button', { name: '外部に公開' }));
+    await choose('外部に公開');
     expect((await screen.findByRole('alert')).textContent).toBe('公開できませんでした。もう一度押してください');
 
     fail = false;
-    fireEvent.click(screen.getByRole('button', { name: '外部に公開' }));
+    await choose('外部に公開');
     expect(await screen.findByText('公開中')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -247,7 +260,7 @@ describe('ShareControl', () => {
   it('keeps the dialog open with an alert when the revoke fails', async () => {
     setup(fakeAPI({ get: () => json({ share: { url: URL_ } }), del: () => json({ error: 'STORAGE_UNAVAILABLE' }, 503) }));
 
-    fireEvent.click(await screen.findByRole('button', { name: '公開をやめる' }));
+    await choose('公開をやめる');
     await screen.findByRole('alertdialog');
     fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
 
@@ -280,7 +293,8 @@ describe('ShareControl', () => {
     fail = false;
     fireEvent.focus(window);
 
-    expect(await screen.findByRole('button', { name: '外部に公開' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('公開中')).toBeNull());
+    expect(await offered()).toEqual(PRIVATE);
     expect(methods(fetch)).toEqual(['GET', 'GET']);
   });
 
@@ -299,7 +313,7 @@ describe('ShareControl', () => {
   it('hides when the share became unavailable on publish', async () => {
     setup(fakeAPI({ get: () => json({ share: null }), post: () => json({ error: 'SHARE_UNAVAILABLE' }, 503) }));
 
-    fireEvent.click(await screen.findByRole('button', { name: '外部に公開' }));
+    await choose('外部に公開');
 
     await waitFor(() => expect(screen.queryAllByRole('button')).toEqual([]));
   });
@@ -317,9 +331,9 @@ describe('ShareControl after the route loader read the status', () => {
   const statusOf = (queryClient: QueryClient) => queryClient.getQueryData(['thread', THREAD_ID, 'share']);
 
   it.each([
-    ['private', null, ['外部に公開']],
-    ['public', { url: URL_ }, ['公開URLをコピー', '公開をやめる']],
-  ])('draws the buttons of a %s thread in the server HTML, hydrates them as they are and reads the status once more', async (_name, share, names) => {
+    ['private', null, PRIVATE],
+    ['public', { url: URL_ }, PUBLIC],
+  ])('draws the menu button of a %s thread in the server HTML, hydrates it as it is and reads the status once more', async (_name, share, names) => {
     const fetch = fakeAPI({ get: () => json({ share }) });
     const queryClient = await loaded(fetch);
     const consoleError = vi.spyOn(console, 'error');
@@ -327,7 +341,7 @@ describe('ShareControl after the route loader read the status', () => {
     document.body.appendChild(container);
     container.innerHTML = renderToString(appOf(fetch, queryClient));
     const served = [...container.querySelectorAll('button')];
-    expect(served.map((button) => button.getAttribute('aria-label'))).toEqual(names);
+    expect(served.map((button) => button.getAttribute('aria-label'))).toEqual(['スレの操作']);
     expect(container.textContent?.includes('公開中')).toBe(share !== null);
 
     render(appOf(fetch, queryClient), { container, hydrate: true });
@@ -335,6 +349,7 @@ describe('ShareControl after the route loader read the status', () => {
 
     expect([...container.querySelectorAll('button')]).toEqual(served);
     expect(consoleError).not.toHaveBeenCalled();
+    expect(await offered()).toEqual(names);
     expect(methods(fetch)).toEqual(['GET']);
     consoleError.mockRestore();
   });
@@ -358,13 +373,13 @@ describe('ShareControl after the route loader read the status', () => {
     const queryClient = await loaded(fetch);
     setup(fetch, { queryClient });
 
-    fireEvent.click(screen.getByRole('button', { name: '外部に公開' }));
-    fireEvent.click(await screen.findByRole('button', { name: '公開をやめる' }));
+    await choose('外部に公開');
+    await choose('公開をやめる');
     expect(statusOf(queryClient)).toEqual({ url: URL_ });
     await screen.findByRole('alertdialog');
     fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
 
-    await screen.findByRole('button', { name: '外部に公開' });
+    await waitFor(() => expect(screen.queryByText('公開中')).toBeNull());
     // Null once the read after the revoke has answered.
     await waitFor(() => expect(statusOf(queryClient)).toBeNull());
   });
@@ -374,7 +389,7 @@ describe('ShareControl after the route loader read the status', () => {
     const queryClient = await loaded(fetch);
     render(appOf(fetch, queryClient, <ListedHarness />));
 
-    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await choose('公開をやめる');
     await screen.findByRole('alertdialog');
     fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
 
@@ -393,15 +408,15 @@ describe('ShareControl after the route loader read the status', () => {
   };
 
   it.each([
-    ['published', null, { url: URL_ }, ['公開URLをコピー', '公開をやめる']],
-    ['revoked', { url: URL_ }, null, ['外部に公開']],
+    ['published', null, { url: URL_ }, PUBLIC],
+    ['revoked', { url: URL_ }, null, PRIVATE],
   ])('corrects a cached status when the thread was %s elsewhere since, without taking the focus', async (_name, before, now, names) => {
     const queryClient = await loaded(fakeAPI({ get: () => json({ share: before }) }));
     setup(fakeAPI({ get: () => json({ share: now }) }), { queryClient });
 
-    await waitFor(() => expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(names));
-
+    await waitFor(() => expect(screen.queryByText('公開中') !== null).toBe(now !== null));
     expect(document.activeElement).toBe(document.body);
+    expect(await offered()).toEqual(names);
   });
 
   it('shows the cached status as it is, ready to press, while it is read again', async () => {
@@ -410,12 +425,13 @@ describe('ShareControl after the route loader read the status', () => {
     setup(fetch, { queryClient });
     await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
 
-    const button = screen.getByRole('button', { name: '外部に公開' });
+    const button = screen.getByRole('button', { name: 'スレの操作' });
     expect(button.getAttribute('data-pending')).toBeNull();
     expect(button.getAttribute('aria-disabled')).toBeNull();
     await answer(json({ share: null }));
 
-    expect(screen.getByRole('button', { name: '外部に公開' })).toBe(button);
+    expect(screen.getByRole('button', { name: 'スレの操作' })).toBe(button);
+    expect(await offered()).toEqual(PRIVATE);
   });
 
   it('keeps the cached status when reading it again fails, and tries once more on focus', async () => {
@@ -430,7 +446,8 @@ describe('ShareControl after the route loader read the status', () => {
     fail = false;
     fireEvent.focus(window);
 
-    expect(await screen.findByRole('button', { name: '外部に公開' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('公開中')).toBeNull());
+    expect(await offered()).toEqual(PRIVATE);
     expect(methods(fetch)).toEqual(['GET', 'GET']);
     warn.mockRestore();
   });
@@ -442,7 +459,7 @@ describe('ShareControl after the route loader read the status', () => {
     setup(fetch, { queryClient });
     await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
 
-    fireEvent.click(screen.getByRole('button', { name: '外部に公開' }));
+    await choose('外部に公開');
     await screen.findByText('公開中');
     await answer(json({ share: null }));
 
@@ -452,7 +469,11 @@ describe('ShareControl after the route loader read the status', () => {
     warn.mockRestore();
   });
 
-  const names = () => screen.queryAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent);
+  /** What the menu offers once the page says that the thread is public, or no longer does. */
+  const offeredOnce = async (isPublic: boolean): Promise<readonly (string | null)[]> => {
+    await waitFor(() => expect(screen.queryByText('公開中') !== null).toBe(isPublic));
+    return offered();
+  };
 
   it.each<[string, (answer: (response: Response) => Promise<void>) => Promise<void>]>([
     ['answers while the dialog is open', async (answer) => answer(json({ share: null }))],
@@ -463,14 +484,14 @@ describe('ShareControl after the route loader read the status', () => {
     setup(fetch, { queryClient });
     await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
 
-    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await choose('公開をやめる');
     await screen.findByRole('alertdialog');
     await meanwhile(answer);
     fetch.mockImplementation(async () => json({ share: null }));
     fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
     await answer(json({ share: null }));
 
-    await waitFor(() => expect(names()).toEqual(['外部に公開']));
+    expect(await offeredOnce(false)).toEqual(PRIVATE);
   });
 
   it('reads an old link again when its dialog is cancelled after the first check was lost', async () => {
@@ -481,12 +502,12 @@ describe('ShareControl after the route loader read the status', () => {
     setup(fetch, { queryClient });
     await waitFor(() => expect(warn).toHaveBeenCalledOnce());
 
-    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await choose('公開をやめる');
     await screen.findByRole('alertdialog');
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
 
-    await waitFor(() => expect(names()).toEqual(['外部に公開']));
+    expect(await offeredOnce(false)).toEqual(PRIVATE);
     warn.mockRestore();
   });
 
@@ -511,7 +532,7 @@ describe('ShareControl after the route loader read the status', () => {
   /** The reader confirms a revoke, leaves before it answers and comes back: the page shows the link again and checks it. */
   const revokeLeaveAndReturn = async (fetch: ApiFetch, queryClient: QueryClient) => {
     const first = render(appOf(fetch, queryClient));
-    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await choose('公開をやめる');
     await screen.findByRole('alertdialog');
     fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
     first.unmount();
@@ -522,14 +543,14 @@ describe('ShareControl after the route loader read the status', () => {
     const queryClient = await loaded(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
     const { fetch, next, outstanding } = steppedAPI();
     await revokeLeaveAndReturn(fetch, queryClient);
-    expect(names()).toEqual(['公開URLをコピー', '公開をやめる']);
+    expect(await offeredOnce(true)).toEqual(PUBLIC);
 
     await next('DELETE', json({ revoked: { threadID: THREAD_ID } }));
     fetch.mockImplementation(async () => json({ share: null }));
     // Whatever read is still out by now left after the revoke was answered, or is dropped.
     while (outstanding().includes('GET')) await next('GET', json({ share: null }));
 
-    await waitFor(() => expect(names()).toEqual(['外部に公開']));
+    expect(await offeredOnce(false)).toEqual(PRIVATE);
     expect(statusOf(queryClient)).toBeNull();
   });
 
@@ -537,26 +558,66 @@ describe('ShareControl after the route loader read the status', () => {
     const queryClient = await loaded(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
     const { fetch, next, outstanding } = steppedAPI();
     const first = render(appOf(fetch, queryClient));
-    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await choose('公開をやめる');
     await screen.findByRole('alertdialog');
     fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
     first.unmount();
     while (outstanding().includes('GET')) await next('GET', json({ error: 'INTERNAL' }, 500));
     await queryClient.prefetchQuery({ ...threadShareQueryOptions(createApiClient(fakeAPI({ get: () => json({ error: 'INTERNAL' }, 500) })), THREAD_ID) });
     render(appOf(fetch, queryClient));
-    expect(names()).toEqual([]);
+    expect(screen.queryAllByRole('button')).toEqual([]);
 
     await next('DELETE', json({ revoked: { threadID: THREAD_ID } }));
     while (outstanding().includes('GET')) await next('GET', json({ share: null }));
 
-    await waitFor(() => expect(names()).toEqual(['外部に公開']));
+    expect(await offeredOnce(false)).toEqual(PRIVATE);
+  });
+
+  it('stays public when an earlier visit published the thread while this one was checking the old status', async () => {
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: null }) }));
+    const { fetch, next, outstanding } = steppedAPI();
+    const first = render(appOf(fetch, queryClient));
+    await next('GET', json({ share: null }));
+    await choose('外部に公開');
+    first.unmount();
+    setup(fetch, { queryClient });
+    await waitFor(() => expect(outstanding()).toEqual(['POST', 'GET']));
+
+    await next('POST', json({ share: { url: URL_ } }));
+    while (outstanding().includes('GET')) await next('GET', json({ share: { url: URL_ } }));
+
+    expect(await offeredOnce(true)).toEqual(PUBLIC);
+  });
+
+  it('does not let the check that an earlier visit sent again just before a lost revoke bring the ended link back', async () => {
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
+    const { fetch, next, outstanding } = steppedAPI();
+    const first = render(appOf(fetch, queryClient));
+    await waitFor(() => expect(outstanding()).toEqual(['GET']));
+    first.unmount();
+    setup(fetch, { queryClient });
+    await choose('公開をやめる');
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await waitFor(() => expect(outstanding()).toEqual(['GET', 'GET', 'DELETE']));
+    // The server ended the link, and the answer was lost on the way back.
+    await next('DELETE', json({ error: 'STORAGE_UNAVAILABLE' }, 503));
+    await screen.findByRole('alert');
+
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
+    // Both left before the DELETE.
+    await next('GET', json({ share: { url: URL_ } }));
+    await next('GET', json({ share: { url: URL_ } }));
+    while (outstanding().includes('GET')) await next('GET', json({ share: null }));
+
+    expect(await offeredOnce(false)).toEqual(PRIVATE);
   });
 
   it('does not let a check that left before a lost revoke bring the ended link back', async () => {
     const queryClient = await loaded(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
     const { fetch, next, outstanding } = steppedAPI();
     setup(fetch, { queryClient });
-    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await choose('公開をやめる');
     await screen.findByRole('alertdialog');
     fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
     // The server ended the link, and the answer was lost on the way back.
@@ -567,13 +628,13 @@ describe('ShareControl after the route loader read the status', () => {
     await next('GET', json({ share: { url: URL_ } }));
     while (outstanding().includes('GET')) await next('GET', json({ share: null }));
 
-    await waitFor(() => expect(names()).toEqual(['外部に公開']));
+    expect(await offeredOnce(false)).toEqual(PRIVATE);
   });
 
   it.each([
-    ['ended the link', null, ['外部に公開']],
-    ['never got the request', { url: URL_ }, ['公開URLをコピー', '公開をやめる']],
-  ])('reads a checked link again when its revoke got no answer and the dialog is cancelled: the server %s', async (_name, now, expected) => {
+    ['ended the link', null, false],
+    ['never got the request', { url: URL_ }, true],
+  ])('reads a checked link again when its revoke got no answer and the dialog is cancelled: the server %s', async (_name, now, isPublic) => {
     let live: { readonly url: string } | null = { url: URL_ };
     const fetch = fakeAPI({
       get: () => json({ share: live }),
@@ -583,28 +644,29 @@ describe('ShareControl after the route loader read the status', () => {
       },
     });
     setup(fetch);
-    fireEvent.click(await screen.findByRole('button', { name: '公開をやめる' }));
+    await choose('公開をやめる');
     await screen.findByRole('alertdialog');
     fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
     await screen.findByRole('alert');
 
     fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
 
-    await waitFor(() => expect(names()).toEqual(expected));
     await waitFor(() => expect(methods(fetch)).toEqual(['GET', 'DELETE', 'GET']));
+    expect(await offeredOnce(isPublic)).toEqual(isPublic ? PUBLIC : PRIVATE);
   });
 
   it('keeps a listed link as it is when its dialog is cancelled, and reads no status', async () => {
     const fetch = fakeAPI({ get: () => json({ share: null }) });
     render(appOf(fetch, newQueryClient(), <ListedHarness />));
 
-    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+    await choose('公開をやめる');
     await screen.findByRole('alertdialog');
     fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     await act(async () => Promise.resolve());
-    expect(names()).toEqual(['公開URLをコピー', '公開をやめる']);
+    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['公開URLをコピー', 'スレの操作']);
+    expect(await offered()).toEqual(['公開をやめる']);
     expect(methods(fetch)).toEqual([]);
   });
 });

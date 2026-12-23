@@ -1,18 +1,19 @@
 import type { BoardSlug } from '@bot-2ch/domain/model';
+import { IconButton } from '@bot-2ch/ui/icon-button';
+import { TrashIcon } from '@bot-2ch/ui/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
-import { TrashIcon } from '../../../components/icon';
-import { IconButton } from '../../../components/icon-button';
 import { useApiClient } from '../../api/api-context';
 import { viewerQueryOptions } from '../../api/queries';
 import { DeleteDialog, useDeleteControl } from '../../moderation/delete-control/delete-dialog';
 import { boardWords } from '../../moderation/delete-control/words';
+import * as styles from './styles.css';
 
 type Props = { readonly board: BoardSlug; readonly title: string };
 
 const TRIGGER = (
-  <IconButton label="Delete board">
-    <TrashIcon />
+  <IconButton size="lg" aria-label="Delete board" tooltip="Delete board">
+    <TrashIcon size={14} />
   </IconButton>
 );
 
@@ -21,7 +22,11 @@ const BoardDeleteDialog = ({ board, title }: Props) => {
   const words = useMemo(() => boardWords(title), [title]);
   const opener = useMemo(() => ({ trigger: TRIGGER, target: { kind: 'board', board } as const }), [board]);
   const confirm = useMemo(() => ({ text: board, label: `Type the board ID “${board}” to confirm` }), [board]);
-  return <DeleteDialog control={control} words={words} opener={opener} confirm={confirm} />;
+  return (
+    <div className={styles.root}>
+      <DeleteDialog control={control} words={words} opener={opener} confirm={confirm} />
+    </div>
+  );
 };
 
 /** "Delete board" for admins only (GET /api/viewer); everyone else sees nothing, and the server checks again. */

@@ -13,6 +13,7 @@ import { ApiClientProvider } from '../../api/api-context';
 import { createApiClient } from '../../api/client';
 import { DEFAULT_VIEW_POLICY, type ViewPolicy, ViewPolicyProvider } from '../../share/view-policy';
 import { type ThreadPostsData, appendPosts, threadPostsKey } from '../cache';
+import { noPush } from '../../push/push-deps.fixture';
 import { routerLinks } from '../../route/router-href';
 import { RouterProvider as LinkProvider } from 'react-aria-components';
 import { ThreadView } from '../thread-view';
@@ -66,7 +67,7 @@ const setup = async ({ entries = [threadPath], policy = DEFAULT_VIEW_POLICY, loa
   const root = createRootRoute({
     component: () => (
       <LinkProvider {...routerLinks(router as never)}>
-        <SiteHeader notify={null} />
+        <SiteHeader makePushDeps={noPush} />
         <Outlet />
       </LinkProvider>
     ),

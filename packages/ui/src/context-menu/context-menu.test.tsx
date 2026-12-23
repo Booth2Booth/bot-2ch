@@ -4,6 +4,9 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { ContextMenu, ContextMenuItem } from './index';
 import * as styles from './styles.css';
 
+// jsdom has no CSS.escape; react-aria's overlays use it.
+globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
+
 const findVirtualTrigger = (): HTMLElement | null => {
   const classes: string[] = styles.virtualTrigger.split(' ').filter((c) => c.length > 0);
   const candidates = document.body.getElementsByTagName('div');

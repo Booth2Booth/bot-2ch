@@ -44,19 +44,14 @@ export const brand = css({
   textDecoration: 'none',
 });
 
-/** An icon the size of the bell beside it; the route that is open shows in the link color, the others muted. */
-export const navLink = css({
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: 'tap',
-  height: 'tap',
-  color: 'text.secondary',
-  '&:hover': { bg: 'bg.hover' },
-  '&[data-status="active"]': { color: 'bbs.link' },
-});
-
-export const nav = css({
-  display: 'flex',
-  alignItems: 'center',
+/** Something to see in the menu: a dot on the corner of its button, ringed in the header's background. Drawn as a border, which forced colours keep. */
+export const dot = css({
+  position: 'absolute',
+  insetBlockStart: '[calc(var(--icon-button-pad) + 4px)]',
+  insetInlineEnd: '[calc(var(--icon-button-pad) + 4px)]',
+  borderWidth: '[3px]',
+  borderStyle: 'solid',
+  borderColor: 'danger.base',
+  borderRadius: 'full',
+  boxShadow: '[0 0 0 1px var(--colors-bg-canvas)]',
 });

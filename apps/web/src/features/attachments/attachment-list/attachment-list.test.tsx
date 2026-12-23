@@ -5,6 +5,9 @@ import { FILE_ID, IMAGE_ID, SECOND_IMAGE_ID, VIDEO_ID, fileAttachment, goneFile,
 import { DEFAULT_VIEW_POLICY, ViewPolicyProvider, type ViewPolicy } from '../../share/view-policy';
 import { AttachmentList } from './index';
 
+// jsdom has no CSS.escape; react-aria's overlays use it.
+globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
+
 afterEach(cleanup);
 
 describe('AttachmentList', () => {

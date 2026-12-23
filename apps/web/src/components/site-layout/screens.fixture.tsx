@@ -17,8 +17,7 @@ import * as filterStyles from '../../features/hot/hot-filters/styles.css';
 import { HotList } from '../../features/hot/hot-list';
 import { HotSortSwitch } from '../../features/hot/hot-sort-switch';
 import { PostBody } from '../../features/markdown/post-body';
-import { NotifyToggle } from '../../features/push/notify-toggle';
-import type { PushDeps } from '../../features/push/run';
+import { needsInstall } from '../../features/push/push-deps.fixture';
 import { SearchForm, SearchResults } from '../../features/search/search-view';
 import { SharedList } from '../../features/share/shared-list';
 import { TripPosts } from '../../features/trip/trip-posts';
@@ -38,30 +37,15 @@ const noop = () => undefined;
 const SEARCH = { window: '24h', sort: 'momentum' } as const;
 const HOT = homeHot('momentum');
 
-/** An iPhone tab: the bell has its dot, and opens the install steps. */
-const pushDeps = (): PushDeps => ({
-  offIntent: { read: () => false, write: noop },
-  pendingDelete: { read: () => [], add: noop, remove: noop },
-  support: () => 'needsInstall',
-  permission: () => 'default',
-  requestPermission: async () => 'default',
-  current: async () => null,
-  subscribe: async () => Promise.reject(new Error('no push in this test')),
-  fetchKey: async () => '',
-  register: async () => undefined,
-  unregister: async () => undefined,
-});
-const BELL = <NotifyToggle makeDeps={pushDeps} />;
-
 const api = createApiClient(async () => {
   throw new Error('no fetch in this test');
 });
 
-const seeded = (): QueryClient => {
+const seeded = (isAdmin: boolean): QueryClient => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY, retry: false } } });
   const threads = TITLES.map((title, index) => ({ id: `${THREAD_ID}${index}` as ThreadID, board: SLUG, title, postCount: 90 - index, lastPostedAt: AT, count: 6, ratePerDay: 60 - index }));
   const post = { board: SLUG, threadID: THREAD_ID, no: no(3), title: TITLES[0], excerpt: '本文の抜粋です。' };
-  queryClient.setQueryData(viewerQueryOptions(api).queryKey, { admin: false });
+  queryClient.setQueryData(viewerQueryOptions(api).queryKey, { admin: isAdmin });
   queryClient.setQueryData(boardQueryKey(SLUG), board);
   queryClient.setQueryData(boardActivityQueryOptions(api).queryKey, [{ board: { ...board, lastPostedAt: AT }, threadCount: 3 }]);
   queryClient.setQueryData(hotQueryOptions(api, HOT).queryKey, { window: '24h', sort: 'momentum', threads, nextCursor: null }, { updatedAt: AT });
@@ -161,11 +145,11 @@ const SCREENS = {
 export type ScreenName = keyof typeof SCREENS;
 export const SCREEN_NAMES = Object.keys(SCREENS) as readonly ScreenName[];
 
-export const Screen = ({ name }: { readonly name: ScreenName }) => {
+export const Screen = ({ name, isAdmin = false }: { readonly name: ScreenName; readonly isAdmin?: boolean }) => {
   const Body = SCREENS[name];
   const page = () => (
     <div className={siteStyles.root} data-testid="screen">
-      <SiteHeader notify={BELL} />
+      <SiteHeader makePushDeps={needsInstall} />
       {/* The error screen brings its own <main>. */}
       {name === 'error' ? (
         <Body />
@@ -184,7 +168,7 @@ export const Screen = ({ name }: { readonly name: ScreenName }) => {
     history: createMemoryHistory({ initialEntries: ['/'] }),
   });
   return (
-    <QueryClientProvider client={seeded()}>
+    <QueryClientProvider client={seeded(isAdmin)}>
       <ApiClientProvider client={api}>
         <RouterProvider router={router} />
       </ApiClientProvider>
