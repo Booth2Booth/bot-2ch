@@ -3,15 +3,15 @@ import { covers, type FontSlice, sliceOf } from './slices';
 /** Fonts one title may load. Ordinary titles need under 20; satori keeps the last 8 cards' fonts in a 128 MB isolate. */
 export const MAX_TITLE_SLICES = 32;
 
-const HALF_WIDTH_KANA = /[\uff61-\uff9f]+/g;
+const HALF_WIDTH_KANA = /[\uff61-\uff9f]/g;
 const INVISIBLE_OR_MARK = /[\p{C}\p{M}]/u;
 
-const graphemes = new Intl.Segmenter('ja', { granularity: 'grapheme' });
+const graphemes = new Intl.Segmenter('ja');
 
 /** One code point per kana: `ﾃﾞ` as `デ`, and a voicing mark with nothing to join as its spacing form. */
 const composeKana = (title: string): string =>
   title
-    .replaceAll(HALF_WIDTH_KANA, (run) => run.normalize('NFKC'))
+    .replaceAll(HALF_WIDTH_KANA, (kana) => kana.normalize('NFKC'))
     .normalize('NFC')
     .replaceAll('\u3099', '\u309b')
     .replaceAll('\u309a', '\u309c');
@@ -21,7 +21,7 @@ const baseCharacters = (title: string): readonly string[] => Array.from(grapheme
 
 /** The title as the card can draw it: what the font lacks would be an empty box, so it is left out. */
 export const drawableTitle = (slices: readonly FontSlice[], title: string, fallback: string): string => {
-  const covered = baseCharacters(composeKana(title).replaceAll(/\s+/g, ' '))
+  const covered = baseCharacters(composeKana(title).replaceAll(/\s/g, ' '))
     .filter((char) => covers(slices, char) && !INVISIBLE_OR_MARK.test(char))
     .join('');
   const drawable = covered.replaceAll(/ +/g, ' ').trim();
