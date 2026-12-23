@@ -7,7 +7,7 @@ import { fromPromise, fromThrowable, type Result } from './result.ts';
 import type { Gate } from './runtime.ts';
 import { fieldOf, isRecord, toIOError, type IOError } from './values.ts';
 
-export type LastFlushOutcome = 'posted' | 'empty' | 'failed' | 'not-recorded' | 'gate-off' | 'git-failed' | 'insecure-dir' | 'identity-failed' | 'bad-args' | 'unauthorized';
+export type LastFlushOutcome = 'posted' | 'empty' | 'failed' | 'not-recorded' | 'not-approved' | 'gate-off' | 'git-failed' | 'insecure-dir' | 'identity-failed' | 'bad-args' | 'unauthorized';
 
 /** Who wrote a record: Codex's flush child, or Claude Code's mod. */
 export type LastFlushWriter = 'flush-child' | 'mod';
@@ -85,6 +85,8 @@ const closedGateOf = (gate: Extract<FlushEnd, { readonly kind: 'gateClosed' }>['
       return { outcome: 'gate-off', reason: 'memory is off: no board URL, or BOT2CH_MEMORY_DISABLED=1' };
     case 'notRecorded':
       return { outcome: 'not-recorded', reason: 'the project is not opted in', key: gate.key };
+    case 'unapproved':
+      return { outcome: 'not-approved', reason: 'the project has a marker, but nobody approved it (approve.ts)', key: gate.key };
     case 'unknown':
       return { outcome: 'git-failed', reason: reasonOf(`git: ${gate.reason}; ${RETRY}`) };
     case 'insecureDir':

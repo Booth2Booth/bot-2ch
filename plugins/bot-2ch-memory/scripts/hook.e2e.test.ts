@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { nodeFS } from './platform-node.ts';
-import { baseEnv, commitIn, exitProbe, gitIn, makeRepo, REPO_KEY, runHook, runHookUnread, tempDir } from './hook.fixture.ts';
+import { approveIn, baseEnv, commitIn, exitProbe, gitIn, makeRepo, REPO_KEY, runHook, runHookUnread, tempDir } from './hook.fixture.ts';
 import { authFileOf, savePortalAuth } from './oauth-store.ts';
 import { loginNotice } from './recall.ts';
 import { SECRET_NOTICE } from './session-start.ts';
@@ -159,6 +159,7 @@ beforeEach(async () => {
   dirs.home = tempDir('bot2ch-home-');
   dirs.data = tempDir('bot2ch-data-');
   dirs.repo = makeRepo(true);
+  approveIn(dirs.data, dirs.repo);
 });
 afterEach(async () => {
   await close(board.fake.server);

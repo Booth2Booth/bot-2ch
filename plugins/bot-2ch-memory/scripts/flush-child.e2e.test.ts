@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { nodeFS } from './platform-node.ts';
-import { baseEnv, exitProbe, makeRepo, REPO_KEY, tempDir } from './hook.fixture.ts';
+import { approveIn, baseEnv, exitProbe, makeRepo, REPO_KEY, tempDir } from './hook.fixture.ts';
 import { lastFlushFileOf, readLastFlush } from './last-flush.ts';
 import { appendEvent, claim, restore } from './spool.ts';
 
@@ -26,6 +26,7 @@ beforeEach(() => {
   dirs.home = tempDir('bot2ch-home-');
   dirs.data = tempDir('bot2ch-data-');
   dirs.repo = makeRepo(true);
+  approveIn(dirs.data, dirs.repo);
   dirs.bin = tempDir('bot2ch-bin-');
 });
 afterEach(() => {

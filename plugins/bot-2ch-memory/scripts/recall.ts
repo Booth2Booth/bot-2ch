@@ -1,6 +1,7 @@
 import { checkoutOfBody, isVisible, type Checkout, type View } from './checkout.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
+import { terminalText } from './terminal-text.ts';
 import { fieldOf } from './values.ts';
 
 export type RecallPost = { readonly no: number; readonly author: string; readonly trip: string | null; readonly body: string };
@@ -39,7 +40,16 @@ const LINE_BREAK = new RegExp('\\r\\n?|[\\n\\v\\f\\u0085\\u2028\\u2029]');
 const TRIP_PATTERN = /^[A-Za-z0-9_-]{10}$/;
 const MAX_NAME_CHARS = 64;
 
-export const notRecordedNotice = (key: string): string => `${key} は記録していません。有効にするには git の root に .bot2ch-memory を置いて git に追跡させないか、設定 include に入れてください`;
+// The repository chose its key (the origin URL): one plain line, capped.
+const MAX_KEY_CHARS = 200;
+const shownKey = (key: string): string => terminalText(key, MAX_KEY_CHARS);
+
+export const notRecordedNotice = (key: string): string =>
+  `${shownKey(key)} は記録していません。有効にするには git の root に .bot2ch-memory を置き、git に追跡させず、次のセッションに出るコマンドで承認するか、設定 include に入れてください`;
+
+/** For the person: the agent has no terminal, and its own yes would be no approval. */
+export const unapprovedNotice = (key: string, approveScript: string, dataDir: string): string =>
+  `利用者の方へ: ${shownKey(key)} には .bot2ch-memory がありますが、まだ承認されていないので記録していません。記録してよければ、このプロジェクトのフォルダで、ご自分のターミナルから \`node "${approveScript}" --data-dir "${dataDir}"\` を実行してください（エージェントからは承認できません）`;
 
 export const insecureDirNotice = (dir: string): string =>
   `${dir} を自分だけが読めるフォルダにできなかった（chmod 700 が失敗した）ので、このプロジェクトのターンは記録していません。フォルダの持ち主と権限を確かめてください`;

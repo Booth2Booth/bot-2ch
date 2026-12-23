@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -51,6 +51,34 @@ describe('nodeFS', () => {
     await nodeFS.write(join(dir, 'w'), 'x', { mode: 0o600 });
     await nodeFS.append(join(dir, 'a'), 'x', { mode: 0o600 });
     expect([modeOf(join(dir, 'w')), modeOf(join(dir, 'a'))]).toEqual([0o600, 0o600]);
+  });
+
+  it('creates a whole file only when nothing is there, and leaves no other file behind', async () => {
+    const path = join(dir, 'whole.json');
+    expect(await codeOf(nodeFS.createWith(path, 'first', { mode: 0o600 }))).toBe(undefined);
+    expect(await codeOf(nodeFS.createWith(path, 'second', { mode: 0o600 }))).toBe('EEXIST');
+    expect([readFileSync(path, 'utf8'), readdirSync(dir)]).toEqual(['first', ['whole.json']]);
+  });
+
+  it.runIf(isPOSIX)('creates a whole file with the mode it is given', async () => {
+    await nodeFS.createWith(join(dir, 'whole.json'), 'x', { mode: 0o600 });
+    expect(modeOf(join(dir, 'whole.json'))).toBe(0o600);
+  });
+
+  it('lets one of creates at once win', async () => {
+    const path = join(dir, 'whole.json');
+    const codes = await Promise.all(['a', 'b', 'c'].map(async (text) => codeOf(nodeFS.createWith(path, text))));
+    expect([codes.filter((code) => code === undefined).length, codes.filter((code) => code === 'EEXIST').length, readdirSync(dir)]).toEqual([1, 2, ['whole.json']]);
+  });
+
+  it('rejects ENOENT for a create in a missing folder', async () => {
+    expect(await codeOf(nodeFS.createWith(join(dir, 'no', 'a'), 'x'))).toBe('ENOENT');
+  });
+
+  it.runIf(isPOSIX)('answers the real path behind a symlink, and rejects ENOENT for a missing one', async () => {
+    symlinkSync(dir, join(dir, 'link'));
+    expect(await nodeFS.realPath(join(dir, 'link'))).toBe(realpathSync.native(dir));
+    expect(await codeOf(nodeFS.realPath(join(dir, 'missing')))).toBe('ENOENT');
   });
 
   it('creates a file only when nothing is there: one of concurrent creates wins, the others reject EEXIST', async () => {

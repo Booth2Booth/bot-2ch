@@ -20,12 +20,16 @@ export interface PlatformFS {
    * exactly one resolves; the others reject EEXIST. A missing parent rejects ENOENT. Without it, the spool claim is rename alone.
    */
   readonly createExclusive?: (path: string, options?: FileOptions) => Promise<void>;
+  /** createExclusive with the text in place from the start: whoever reads the file sees all of it. */
+  readonly createWith: (path: string, text: string, options?: FileOptions) => Promise<void>;
   /** Rejects ENOENT when the file is missing. */
   readonly remove: (path: string) => Promise<void>;
   /** A directory and everything in it; a missing one is not an error. */
   readonly removeTree: (path: string) => Promise<void>;
   readonly list: (dir: string) => Promise<readonly string[]>;
   readonly stat: (path: string) => Promise<FileStat>;
+  /** The path with every symlink followed; a missing one rejects ENOENT. */
+  readonly realPath: (path: string) => Promise<string>;
   /** Creates the directory and its parents; an existing one keeps its mode. */
   readonly mkdir: (path: string, options?: FileOptions) => Promise<void>;
   readonly makeTempDir: (prefix: string) => Promise<string>;
