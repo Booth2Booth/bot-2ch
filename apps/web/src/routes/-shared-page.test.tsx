@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SLUG, THREAD_ID } from '../server/domain.fixture';
 import { type ApiFetch, createApiClient } from '../features/api/client';
 import { routeTree } from '../routeTree.gen';
+import { Route } from './shared';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const urlText = (input: RequestInfo | URL): string => (input instanceof Request ? input.url : String(input));
@@ -42,12 +43,11 @@ describe('/shared', () => {
     expect(urls()).toEqual(['/api/shares']);
   });
 
-  it('is never kept by a cache: its HTML holds the public URLs, as the API answer does', async () => {
-    const { router } = setup(() => json({ shares: [share], truncated: false }));
+  // Only the server's loader computes headers, so this reads the option; the smoke test reads the response.
+  it('is never kept by a cache: its HTML holds the public URLs, as the API answer does', () => {
+    const headers: unknown = Reflect.get(Route.options, 'headers');
 
-    await router.load();
-
-    expect(router.state.matches.at(-1)?.headers).toEqual({ 'Cache-Control': 'private, no-store' });
+    expect(typeof headers === 'function' ? headers() : undefined).toEqual({ 'Cache-Control': 'private, no-store' });
   });
 
   it('shows the list under one heading, with no other read', async () => {
