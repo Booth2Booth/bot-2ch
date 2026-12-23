@@ -19,6 +19,7 @@
  *   mise exec -- quint typecheck specs/thread-digest.qnt
  *   mise exec -- quint run specs/thread-digest.qnt --main=correct --invariant=safety --max-samples 40000 --max-steps 25                      # holds
  *   mise exec -- quint run specs/thread-digest.qnt --main=correct --invariant=safety --step=rewriteStep --max-samples 40000 --max-steps 40 # holds
+ *   mise exec -- quint run specs/thread-digest.qnt --main=correct --invariant=safety --step=removeStep --max-samples 40000 --max-steps 40  # holds
  *   mise exec -- quint run specs/thread-digest.qnt --main=bugNoBaseCheck --invariant=noSilentOverwrite --max-samples 40000 --max-steps 25     # violated (bug instance)
  *   mise exec -- quint run specs/thread-digest.qnt --main=bugNoResendCheck --invariant=resendStoredOnce --max-samples 40000 --max-steps 25    # violated (bug instance)
  *   mise exec -- quint run specs/thread-digest.qnt --main=bugConflictFirst --invariant=resendAnswered --max-samples 40000 --max-steps 25      # violated (bug instance)
@@ -217,8 +218,11 @@ module threadDigest {
   val bounded = s.rows.filter(r => not(r.removed)).size() <= CAP
   /** Whatever a writer does later, the record of a removal stays, and stays a removal. */
   val removalsKept = s.everRemoved.forall(v => s.rows.exists(r => r.version == v and r.removed))
-  /** What the current digest replaced is still there to go back to, unless an admin removed it. */
-  val undoKept = s.rows.forall(r => r.version != currentOf(s.rows) or r.req.base == 0 or s.everRemoved.contains(r.req.base) or s.rows.exists(o => o.version == r.req.base))
+  /**
+   * What the newest digest replaced is still there to go back to, unless an admin removed it. Only for the newest one ever
+   * stored: once it is removed, the version that is current again may have replaced one that the cap dropped since.
+   */
+  val undoKept = s.rows.forall(r => r.version != maxOf(s.issued) or r.req.base == 0 or s.everRemoved.contains(r.req.base) or s.rows.exists(o => o.version == r.req.base))
 
   val safety = and { noSilentOverwrite, resendStoredOnce, resendAnswered, versionsNeverReused, linksCovered, sourcesLiveWhenWritten, deletionsFlagged, bounded, removalsKept, undoKept }
 
