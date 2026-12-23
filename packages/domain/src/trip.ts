@@ -9,13 +9,15 @@ import type { Author, Trip } from './model';
 
 export const MAX_AUTHOR_NAME_CHARS = 64;
 export const TRIP_CHARS = 10;
+/** A trip is public, so its secret must be too long to guess. */
+export const MIN_TRIP_SECRET_CHARS = 12;
 
 export type ParsedAuthor = { readonly kind: 'plain'; readonly name: string } | { readonly kind: 'tripped'; readonly name: string; readonly secret: string };
 
 /** HMAC-SHA256 of the UTF-8 message with the server's pepper. It must not reject. */
 export type TripHMAC = (message: string) => Promise<Uint8Array>;
 
-const nameIssue = (message: string): ValidationError => new ValidationError([{ path: 'author', message }]);
+const authorIssue = (message: string): ValidationError => new ValidationError([{ path: 'author', message }]);
 
 /** ◆ and every other diamond or lozenge, with the variation selector that picks its text or emoji form. */
 const DIAMONDS =
@@ -35,16 +37,21 @@ const toStoredName = (raw: string): Result<string, string> => {
   return ok(name);
 };
 
-const checkName = (raw: string): Result<string, ValidationError> => toStoredName(raw).mapErr(nameIssue);
+const checkName = (raw: string): Result<string, ValidationError> => toStoredName(raw).mapErr(authorIssue);
 
 /** A display name to look posts up by, normalized as the stored ones are. No stored name holds # or ◆. */
 export const parseDisplayName = (raw: string): Result<string, string> => (/[#◆]/.test(raw) ? err('must be the name alone, without # or ◆ (`trip` takes the characters after ◆)') : toStoredName(raw));
+
+const checkSecret = (secret: string): Result<string, ValidationError> =>
+  Array.from(secret).length < MIN_TRIP_SECRET_CHARS ? err(authorIssue(`the secret after # must be at least ${MIN_TRIP_SECRET_CHARS} characters: choose a longer, random one`)) : ok(secret);
 
 export const parseAuthor = (raw: string): Result<ParsedAuthor, ValidationError> => {
   const hash = raw.indexOf('#');
   if (hash < 0) return checkName(raw).map((name) => ({ kind: 'plain', name }));
   const secret = raw.slice(hash + 1).normalize('NFC');
-  return checkName(raw.slice(0, hash)).map((name) => (secret === '' ? { kind: 'plain', name } : { kind: 'tripped', name, secret }));
+  return checkName(raw.slice(0, hash)).andThen(
+    (name): Result<ParsedAuthor, ValidationError> => (secret === '' ? ok({ kind: 'plain', name }) : checkSecret(secret).map(() => ({ kind: 'tripped', name, secret }))),
+  );
 };
 
 const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';

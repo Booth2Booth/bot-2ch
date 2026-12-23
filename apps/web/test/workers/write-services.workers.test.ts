@@ -70,8 +70,8 @@ describe('write path on local D1 / R2', () => {
     const created = (await s.thread.create(ALICE, { board: SLUG, title: 'スレ', author: '名無し', body: '今日の雑談スレです', attachmentIDs: [] }))._unsafeUnwrap();
     const threadID = created.value.thread.id;
 
-    const first = (await s.post.create(ALICE, { threadID, author: 'bot#secret', body: '>>1 こんにちは', attachmentIDs: [], idempotencyKey: 'k1' as IdempotencyKey }))._unsafeUnwrap();
-    const again = (await s.post.create(ALICE, { threadID, author: 'bot#secret', body: '>>1 こんにちは', attachmentIDs: [], idempotencyKey: 'k1' as IdempotencyKey }))._unsafeUnwrap();
+    const first = (await s.post.create(ALICE, { threadID, author: 'bot#sentinel-secret', body: '>>1 こんにちは', attachmentIDs: [], idempotencyKey: 'k1' as IdempotencyKey }))._unsafeUnwrap();
+    const again = (await s.post.create(ALICE, { threadID, author: 'bot#sentinel-secret', body: '>>1 こんにちは', attachmentIDs: [], idempotencyKey: 'k1' as IdempotencyKey }))._unsafeUnwrap();
 
     expect([first.kind, first.value.no, again.kind, again.value.no]).toEqual(['created', 2, 'duplicate', 2]);
     expect(first.value.state.kind === 'visible' ? [first.value.state.author.trip?.length, first.value.state.replyTo] : undefined).toEqual([10, [1]]);
@@ -507,7 +507,7 @@ describe('thread notes on local D1', () => {
       trip: written.trip,
       notes: [{ reason: 'r', revisit: { kind: 'posts_after', count: 1, fromNo: 1 as PostNo }, seenNo: 1, thread: { lastNo: 1 } }],
     });
-    expect((await services().threadNote.list(ALICE, 'bot#other'))._unsafeUnwrap().notes).toEqual([]);
+    expect((await services().threadNote.list(ALICE, 'bot#another-secret'))._unsafeUnwrap().notes).toEqual([]);
     expect(await env.DB.prepare('SELECT author_trip FROM posts').first()).toEqual({ author_trip: written.trip });
     const { results } = await env.DB.prepare('SELECT * FROM thread_notes').all();
     expect(results).toHaveLength(1);

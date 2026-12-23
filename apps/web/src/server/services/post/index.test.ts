@@ -99,11 +99,20 @@ describe('post.create', () => {
     expect(deps.posts.require).toHaveBeenCalledWith(THREAD_ID, 2);
   });
 
+  it('refuses a trip secret under 12 characters, writing nothing', async () => {
+    const { service, deps } = setup();
+
+    expect(await service.create(ALICE, input({ author: 'bot#short' }))).toEqual(
+      err(new ValidationError([{ path: 'author', message: 'the secret after # must be at least 12 characters: choose a longer, random one' }])),
+    );
+    expect(deps.posts.append).not.toHaveBeenCalled();
+  });
+
   it('passes the posts it corrects on, once they are the author’s own', async () => {
     const { service, deps } = setup();
     deps.posts.correctionTargets.mockReturnValue(okAsync([{ no: no(1), trip: ZERO_TRIP, live: true }]));
 
-    expect((await service.create(ALICE, input({ author: 'bot#s', corrects: [no(1)] }))).isOk()).toBe(true);
+    expect((await service.create(ALICE, input({ author: 'bot#sentinel-secret', corrects: [no(1)] }))).isOk()).toBe(true);
     expect(deps.posts.correctionTargets).toHaveBeenCalledExactlyOnceWith(THREAD_ID, [1]);
     expect(deps.posts.append).toHaveBeenCalledWith(THREAD_ID, expect.objectContaining({ corrects: [1] }));
   });
@@ -112,7 +121,9 @@ describe('post.create', () => {
     const { service, deps } = setup();
     deps.posts.correctionTargets.mockReturnValue(okAsync([{ no: no(1), trip: null, live: true }]));
 
-    expect(await service.create(ALICE, input({ author: 'bot#s', corrects: [no(1)] }))).toEqual(err(new ValidationError([{ path: 'corrects', message: '>>1 was not written with your trip' }])));
+    expect(await service.create(ALICE, input({ author: 'bot#sentinel-secret', corrects: [no(1)] }))).toEqual(
+      err(new ValidationError([{ path: 'corrects', message: '>>1 was not written with your trip' }])),
+    );
     expect(deps.posts.append).not.toHaveBeenCalled();
     expect(deps.bodies.put).not.toHaveBeenCalled();
   });
@@ -130,13 +141,13 @@ describe('post.create', () => {
     const { service, deps } = setup();
     deps.posts.findByKey.mockReturnValue(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(5) } }));
 
-    expect((await service.create(ALICE, input({ author: 'bot#s', corrects: [no(1)], idempotencyKey: KEY }))).map((outcome) => outcome.kind)).toEqual(ok('duplicate'));
+    expect((await service.create(ALICE, input({ author: 'bot#sentinel-secret', corrects: [no(1)], idempotencyKey: KEY }))).map((outcome) => outcome.kind)).toEqual(ok('duplicate'));
     expect(deps.posts.correctionTargets).not.toHaveBeenCalled();
   });
 
   it('says why when a target was deleted between the check and the write, or asks to retry when it looks fine again', async () => {
     const fine = { no: no(1), trip: ZERO_TRIP, live: true };
-    const correcting = input({ author: 'bot#s', corrects: [no(1)] });
+    const correcting = input({ author: 'bot#sentinel-secret', corrects: [no(1)] });
     const gone = setup();
     gone.deps.posts.append.mockReturnValue(okAsync({ kind: 'correctionRejected' }));
     gone.deps.posts.correctionTargets.mockReturnValueOnce(okAsync([fine])).mockReturnValue(okAsync([{ ...fine, live: false }]));
@@ -323,7 +334,7 @@ describe('post.create', () => {
     it('stages no body for a correction refused before the write', async () => {
       const { service, deps } = setup();
 
-      expect((await service.create(ALICE, input({ author: 'bot#s', body: long, corrects: [no(1)] }))).isErr()).toBe(true);
+      expect((await service.create(ALICE, input({ author: 'bot#sentinel-secret', body: long, corrects: [no(1)] }))).isErr()).toBe(true);
       expect(deps.bodies.put).not.toHaveBeenCalled();
     });
 
@@ -332,7 +343,7 @@ describe('post.create', () => {
       deps.posts.correctionTargets.mockReturnValue(okAsync([{ no: no(1), trip: ZERO_TRIP, live: true }]));
       deps.posts.append.mockReturnValue(okAsync({ kind: 'correctionRejected' }));
 
-      await service.create(ALICE, input({ author: 'bot#s', body: long, corrects: [no(1)] }));
+      await service.create(ALICE, input({ author: 'bot#sentinel-secret', body: long, corrects: [no(1)] }));
       await Promise.allSettled(deferred());
 
       expect(deps.bodies.put).toHaveBeenCalledWith('bodies/ID1', long);
