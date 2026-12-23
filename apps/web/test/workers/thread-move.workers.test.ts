@@ -1,11 +1,14 @@
-import type { BoardSlug, EpochMillis, PostNo } from '@bot-2ch/domain/model';
+import type { BoardSlug, EpochMillis, PostNo, Trip } from '@bot-2ch/domain/model';
 import { env } from 'cloudflare:workers';
 import { ok } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { createDB } from '../../src/server/repositories/d1';
 import { createModerationRepository } from '../../src/server/repositories/moderation';
 import type { ModerationRepository, NewPost, PostRepository, SearchRepository, ThreadMove, ThreadRepository } from '../../src/server/repositories/ports';
 import { createPostRepository } from '../../src/server/repositories/posts';
+import { createQuestionRepository } from '../../src/server/repositories/questions';
 import { createSearchRepository } from '../../src/server/repositories/search';
+import { createThreadDigestRepository } from '../../src/server/repositories/thread-digests';
 import { createThreadRepository } from '../../src/server/repositories/threads';
 import { ALICE, OTHER_THREAD, resetDB, SLUG, seedBoard, seedThread, THREAD } from './seed';
 
@@ -14,6 +17,7 @@ import { ALICE, OTHER_THREAD, resetDB, SLUG, seedBoard, seedThread, THREAD } fro
 const DEV = 'dev' as BoardSlug;
 const MISC = 'misc' as BoardSlug;
 const AT = 90 as EpochMillis;
+const TRIP = 'AbCdEfGhIj' as Trip;
 const MOVE: ThreadMove = { threadID: THREAD, from: SLUG, to: DEV, reason: 'dev talk' };
 const BACK: ThreadMove = { threadID: THREAD, from: DEV, to: SLUG, reason: 'back' };
 
@@ -207,6 +211,43 @@ describe('moveThread', () => {
 
     expect([await hits(SLUG), await hits(DEV)]).toEqual([ok([]), ok([THREAD])]);
     expect([await listed(SLUG), await listed(DEV)]).toEqual([ok([OTHER_THREAD]), ok([THREAD])]);
+  });
+
+  it('keeps the digest of the thread as it was', async () => {
+    const digests = createThreadDigestRepository(createDB(env.DB));
+    const digest = { threadID: THREAD, replaces: 0, coversTo: 3 as PostNo, body: 'text >>1', sources: [1 as PostNo], author: { name: 'bot', trip: TRIP }, principal: ALICE, createdAt: AT };
+    expect(await digests.insert(digest, 20)).toEqual(ok(1));
+    const read = async () => [await digests.read(THREAD, 'current'), await digests.statusOf([THREAD]), await digests.versionsOf(THREAD)];
+    const before = await read();
+
+    await moved();
+
+    expect(await read()).toEqual(before);
+    expect(before[0]).toEqual(ok(expect.objectContaining({ version: 1, body: 'text >>1' })));
+  });
+
+  it('lists an open question of the thread under dev and not under news', async () => {
+    const questions = createQuestionRepository(createDB(env.DB));
+    await posts.append(THREAD, { ...post('which?', 50), question: true });
+    const open = async (board: BoardSlug) => (await questions.listOpen({ board }, undefined, 10)).map((rows) => rows.map((row) => [row.threadID, row.no, row.board]));
+    expect([await open(SLUG), await open(DEV)]).toEqual([ok([[THREAD, 4, SLUG]]), ok([])]);
+
+    await moved();
+
+    expect([await open(SLUG), await open(DEV)]).toEqual([ok([]), ok([[THREAD, 4, DEV]])]);
+  });
+
+  it('names dev as the board of a moved answer in the question it answers', async () => {
+    const questions = createQuestionRepository(createDB(env.DB));
+    await posts.append(OTHER_THREAD, { ...post('which?', 30), question: true });
+    await questions.link({ threadID: OTHER_THREAD, no: 1 as PostNo }, { threadID: THREAD, no: 2 as PostNo }, { trip: TRIP, principal: ALICE, now: AT });
+    const answeredOn = async () =>
+      (await posts.require(OTHER_THREAD, 1 as PostNo)).map(({ state }) => (state.kind === 'visible' && state.question?.kind === 'answered' ? state.question.answeredBy.map((ref) => ref.board) : []));
+    expect(await answeredOn()).toEqual(ok([SLUG]));
+
+    await moved();
+
+    expect(await answeredOn()).toEqual(ok([DEV]));
   });
 
   it('records the move and marks every live post of the thread for indexing again, leaving a deleted one alone', async () => {
