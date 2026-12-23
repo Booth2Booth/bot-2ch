@@ -57,5 +57,5 @@ xyzzy
 .claude/skills/completion-speak/
 skills-lock.json
 
-# Local issue list (unfixed security findings; never commit)
+# Local notes (never commit)
 .issues/
