@@ -20,7 +20,6 @@ export const imageButton = css({
   borderStyle: 'solid',
   borderColor: 'border.subtle',
   '&[data-hovered]': { borderColor: 'border.emphasis' },
-  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
 });
 
 export const image = css({
@@ -57,6 +56,8 @@ export const videoCaption = css({
 
 export const videoDownload = css({
   display: 'inline-flex',
+  alignItems: 'center',
+  minHeight: 'control',
   gap: '1',
   color: 'bbs.link',
   '&:visited': { color: 'bbs.linkVisited' },
@@ -66,6 +67,7 @@ export const videoDownload = css({
 export const chip = css({
   display: 'inline-flex',
   alignItems: 'center',
+  minHeight: 'control',
   gap: '2',
   maxWidth: '[min(100%, 24rem)]',
   paddingBlock: '1',
@@ -119,12 +121,12 @@ export const retainedRoot = css({
 export const chipRow = css({
   display: 'inline-flex',
   alignItems: 'center',
+  minHeight: 'control',
   gap: '2',
   minWidth: '[0]',
   color: '[inherit]',
   textDecoration: 'none',
   '&[data-hovered]': { textDecoration: 'underline' },
-  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
 });
 
 export const note = css({

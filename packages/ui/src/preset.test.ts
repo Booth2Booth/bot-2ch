@@ -190,6 +190,11 @@ describe('sizes', () => {
     expect(sizes['targetMin']?.value).toBe('24px');
   });
 
+  it('gives a dense control the touch target under a finger and 32px under a mouse', () => {
+    expect(botUiPreset.theme?.semanticTokens?.sizes).toEqual({ control: { value: { base: '{sizes.tap}', _finePointer: '2rem' } } });
+    expect(botUiPreset.conditions?.extend).toEqual({ finePointer: '@media (pointer: fine)' });
+  });
+
   it('leaves the root font size alone, so tap stays 44px and post text keeps its size', () => {
     expect(botUiPreset.globalCss).not.toHaveProperty('html');
   });

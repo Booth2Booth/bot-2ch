@@ -52,3 +52,10 @@ web は `@bot-2ch/ui` を `dist` から読む。ui を変えたら、web の typ
 5. **docs**: `get_ui_catalog` の説明、`pnpm docs:tools`、設計書（ui-spec）の表。
 6. **思想の点検**: 対象の画面だけ。スレ表示・公開リンク・本文 Markdown の表・削除 UI は別の作業が触るので編集しない。
 7. **確認**: `pnpm lint && pnpm typecheck && pnpm test`、browser test（ui・web）、`pnpm mutate`（domain は各グループでも）、375px と desktop のスクリーンショット。
+
+## 思想の点検で変えたこと
+
+- 押せるものの高さは `sizes.control`（指は 44px、マウスは 32px）。一覧の行のリンク、並べ替え、期間、板の選択、More、添付、折りたたみの見出しに使う。ヘッダーと入力欄は常に 44px で、ヘッダー全体の高さは変えない。
+- キーボードのフォーカスは marching ants だけにする。重なっていた青い実線の outline を外す。
+- 検索と絞り込みの送信は、青く塗った文字ボタンから枠だけの icon button にする。青い塗りは「選択中」にだけ使う。
+- 編集していないもの（別の作業の担当）: スレ表示の Latest（角丸と実線の outline）、公開リンク、レスのメニュー、本文 Markdown の表。

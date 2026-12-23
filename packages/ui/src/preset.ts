@@ -61,6 +61,8 @@ export const botUiPreset: Preset = definePreset({
     [`${POINTER_MODALITY} *${RING_HOST}:is(input, select, video, canvas, img):not(${TEXT_ENTRY})`]: { outlineStyle: 'none' },
   },
 
+  conditions: { extend: { finePointer: '@media (pointer: fine)' } },
+
   // Theme customization with design system tokens
   // `ringInset` swaps the global outer ring for an inside one (controls in an overflow:hidden box).
   // `twoTone*` is a dark + light pair for thumbnail / swatch fills; `Inside` sits 2px in, clear of the control's
@@ -192,6 +194,10 @@ export const botUiPreset: Preset = definePreset({
       },
     },
     semanticTokens: {
+      sizes: {
+        // Height of a control in a dense list or toolbar: a full touch target under a finger, compact under a mouse.
+        control: { value: { base: '{sizes.tap}', _finePointer: '2rem' } },
+      },
       colors: {
         bg: {
           canvas: {

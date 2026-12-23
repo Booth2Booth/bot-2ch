@@ -25,6 +25,13 @@ export const SearchIcon = () => (
   </Svg>
 );
 
+/** Filter: a funnel, for narrowing the list below. */
+export const FilterIcon = () => (
+  <Svg>
+    <path d="M4 5h16l-6 8v6l-4-2v-4z" />
+  </Svg>
+);
+
 /** Latest: an arrow down to the bottom line, where the newest post is. */
 export const LatestIcon = () => (
   <Svg>

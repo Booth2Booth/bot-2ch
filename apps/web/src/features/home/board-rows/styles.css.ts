@@ -13,13 +13,16 @@ export const row = css({
   flexWrap: 'wrap',
   alignItems: 'baseline',
   columnGap: '2',
-  paddingBlock: '1',
   borderBlockEndWidth: '1px',
   borderBlockEndStyle: 'solid',
   borderBlockEndColor: 'border.subtle',
 });
 
 export const title = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  minHeight: 'control',
+  paddingBlock: '1',
   color: 'bbs.link',
   fontWeight: 'semibold',
   overflowWrap: 'anywhere',

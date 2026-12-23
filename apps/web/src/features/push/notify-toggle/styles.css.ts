@@ -5,19 +5,17 @@ const iconButton = css.raw({
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
-  width: '[1.75rem]',
-  height: '[1.75rem]',
+  width: 'tap',
+  height: 'tap',
   padding: '0',
   borderRadius: 'md',
   bg: 'transparent',
   color: 'text.secondary',
   cursor: 'pointer',
-  outline: 'none',
   '&[data-hovered]': { bg: 'bg.hover' },
-  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[1px]' },
 });
 
-/** The same 28 px as the header's other icons (WCAG 2.5.8 asks for 24). */
+/** The same 44 px as the header's other icons. */
 export const bell = css(iconButton, {
   '&[data-look="on"]': { color: 'bbs.link' },
 });
@@ -26,8 +24,8 @@ export const bell = css(iconButton, {
 export const dot = css({
   display: 'none',
   position: 'absolute',
-  insetBlockStart: '1',
-  insetInlineEnd: '1',
+  insetBlockStart: '3',
+  insetInlineEnd: '3',
   width: '[0.5rem]',
   height: '[0.5rem]',
   borderRadius: 'full',

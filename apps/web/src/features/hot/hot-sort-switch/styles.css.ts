@@ -8,7 +8,7 @@ export const root = css({
 });
 
 export const option = css({
-  paddingBlock: '1',
+  minHeight: 'control',
   paddingInline: '3',
   fontSize: 'sm',
   color: 'bbs.link',

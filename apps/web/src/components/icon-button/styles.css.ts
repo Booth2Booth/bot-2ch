@@ -16,9 +16,7 @@ export const root = css({
   bg: 'bg.canvas',
   color: 'bbs.link',
   cursor: 'pointer',
-  outline: 'none',
   '&[data-hovered]': { bg: 'bg.muted' },
-  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
   '&[data-pending]': { color: 'text.muted', cursor: 'progress' },
 });
 

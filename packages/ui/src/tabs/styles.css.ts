@@ -18,7 +18,7 @@ export const tab = css({
   display: 'flex',
   alignItems: 'center',
   flexShrink: '0',
-  minHeight: 'tap',
+  minHeight: 'control',
   minWidth: 'tap',
   justifyContent: 'center',
   paddingInline: '3',
@@ -31,7 +31,6 @@ export const tab = css({
   borderBottomColor: 'transparent',
   // The list clips what is outside it.
   ringInset: 'accent',
-  '@media (pointer: fine)': { minHeight: '[2rem]' },
   '&[data-hovered]:not([data-selected])': { color: 'text.primary', bg: 'bg.muted' },
   '&[data-selected]': { color: 'text.primary', fontWeight: 'semibold', borderBottomColor: 'accent.base' },
 });
