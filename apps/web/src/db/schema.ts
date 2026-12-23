@@ -345,3 +345,24 @@ export const postCorrections = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.threadID, table.toNo, table.fromNo] })],
 );
+
+/** A thread's moves between boards; `id` orders a thread's moves. For the operator only, never sent to a reader. */
+export const threadMoves = sqliteTable(
+  'thread_moves',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    threadID: text('thread_id')
+      .notNull()
+      .references(() => threads.id),
+    fromBoard: text('from_board')
+      .notNull()
+      .references(() => boards.slug),
+    toBoard: text('to_board')
+      .notNull()
+      .references(() => boards.slug),
+    reason: text('reason').notNull(),
+    movedBy: text('moved_by').notNull(),
+    movedAt: integer('moved_at').notNull(),
+  },
+  (table) => [index('thread_moves_thread_idx').on(table.threadID, table.id)],
+);

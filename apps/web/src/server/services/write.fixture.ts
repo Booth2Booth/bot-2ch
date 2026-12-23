@@ -151,6 +151,7 @@ export const fakeModeration = () => ({
   deleteBoard: vi.fn<ModerationRepository['deleteBoard']>(() => okAsync([])),
   markPurged: vi.fn<ModerationRepository['markPurged']>(() => okAsync(undefined)),
   listUnpurged: vi.fn<ModerationRepository['listUnpurged']>(() => okAsync([])),
+  moveThread: vi.fn<ModerationRepository['moveThread']>(() => okAsync(1)),
 });
 
 export const missingPost = (threadID: ThreadID, n: number) => errAsync(new PostNotFoundError(threadID, no(n)));

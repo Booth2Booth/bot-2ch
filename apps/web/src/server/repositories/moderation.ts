@@ -67,6 +67,23 @@ const deleteBoard: Method<'deleteBoard'> = (d1) => (board, reason, by, now) =>
     ]),
   ).map(([, threads]) => ((threads?.results ?? []) as readonly { id: string }[]).map((row) => row.id as ThreadID));
 
+// The destination is checked inside the UPDATE, so a concurrent delete_board cannot leave a live thread on a deleted board.
+// The boards are recomputed with the formula of migration 0005.
+const moveThread: Method<'moveThread'> = (d1) => (move, by, now) =>
+  fromStorage(
+    d1.batch<{ id: number }>([
+      d1
+        .prepare('UPDATE threads SET board_slug = ?3 WHERE id = ?1 AND board_slug = ?2 AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM boards WHERE slug = ?3 AND deleted_at IS NULL)')
+        .bind(move.threadID, move.from, move.to),
+      d1
+        .prepare('INSERT INTO thread_moves (thread_id, from_board, to_board, reason, moved_by, moved_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() = 1 RETURNING id')
+        .bind(move.threadID, move.from, move.to, move.reason, by, now),
+      d1
+        .prepare('UPDATE boards SET last_posted_at = MAX(created_at, COALESCE((SELECT MAX(last_posted_at) FROM threads WHERE threads.board_slug = boards.slug), 0)) WHERE slug IN (?1, ?2)')
+        .bind(move.from, move.to),
+    ]),
+  ).map(([, recorded]) => recorded?.results[0]?.id ?? null);
+
 const markPurged: Method<'markPurged'> = (d1) => (threadID, now) =>
   fromStorage(d1.prepare('UPDATE threads SET purged_at = ?2 WHERE id = ?1 AND deleted_at IS NOT NULL AND purged_at IS NULL').bind(threadID, now).run()).map(() => undefined);
 
@@ -85,5 +102,6 @@ export const createModerationRepository = (db: DB): ModerationRepository => {
     deleteBoard: deleteBoard(d1),
     markPurged: markPurged(d1),
     listUnpurged: listUnpurged(d1),
+    moveThread: moveThread(d1),
   };
 };
