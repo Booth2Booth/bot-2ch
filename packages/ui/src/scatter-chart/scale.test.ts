@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { markerPath, scatterLegend, scatterModel, scatterTable } from './scale';
+import { drawnAxisTitle, markerPath, scatterLegend, scatterModel, scatterTable } from './scale';
 
 const series = [
   {
@@ -103,5 +103,46 @@ describe('scatterLegend and scatterTable', () => {
         ['t', '25', '100'],
       ],
     });
+  });
+});
+
+describe('scatterModel with large, close values', () => {
+  const at = Date.UTC(2026, 11, 23, 12);
+  const model = scatterModel({ series: [{ name: 'a', points: [0, 150_000, 300_000].map((ms) => ({ x: at + ms, y: 1 })) }] });
+
+  it('labels the ticks by their distance from the first, and says which that is', () => {
+    expect(model.xBase).toBe(at);
+    expect(model.yBase).toBeUndefined();
+    expect(model.xTicks.map(({ label }) => label)).toEqual(['0', '100,000', '200,000', '300,000']);
+  });
+
+  it.each([
+    ['the smallest doubles', 1e-310, 2e-310],
+    ['neighbouring large integers', 1e16, 1e16 + 2],
+  ])('draws %s with ticks that differ', (_name, low, high) => {
+    const { xTicks, series } = scatterModel({ series: [{ name: 'a', points: [low, high].map((x) => ({ x, y: 1 })) }] });
+    expect(new Set(xTicks.map((tick) => tick.at)).size).toBe(xTicks.length);
+    expect(new Set(xTicks.map((tick) => tick.label)).size).toBe(xTicks.length);
+    expect(JSON.stringify([xTicks, series])).not.toContain('null');
+  });
+});
+
+describe('scatterModel around one large value', () => {
+  it('puts the value in the middle, at the tick 0', () => {
+    const { xBase, xTicks, series } = scatterModel({ series: [{ name: 'a', points: [{ x: 1_766_493_000_000, y: 1 }] }] });
+    expect(xBase).toBe(1_766_493_000_000);
+    expect(xTicks.map(({ label }) => label)).toEqual(['−1.0', '−0.5', '0.0', '0.5', '1.0']);
+    expect(series[0]?.dots[0]?.x).toBe(xTicks[2]?.at);
+  });
+});
+
+describe('drawnAxisTitle', () => {
+  it('is the label and unit when the ticks are the values themselves', () => {
+    expect(drawnAxisTitle({ label: '気温', unit: '℃' }, undefined)).toBe('気温 (℃)');
+  });
+
+  it('says what the ticks count from, and cuts the label rather than that', () => {
+    expect(drawnAxisTitle({ label: '時刻', unit: 'ms' }, 1_766_493_000_000)).toBe('時刻 (ms)・1766493000000 からの差');
+    expect(drawnAxisTitle({ label: 'あ'.repeat(40) }, 1_766_493_000_000)).toMatch(/^あ+…・1766493000000 からの差$/);
   });
 });

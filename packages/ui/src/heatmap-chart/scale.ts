@@ -1,4 +1,4 @@
-import { compactNumber } from '../_chart-svg/compact-number';
+import { compactValue } from '../_chart-svg/compact-number';
 import { spanFactor } from '../_chart-svg/span-factor';
 import { cellsOf, truncateLabel } from '../_chart-svg/truncate';
 
@@ -65,8 +65,8 @@ export const heatmapModel = ({ columns, rows, unit = '' }: HeatmapInput): Heatma
   const levelOf = levelScale(low, high);
   const cellWidth = (WIDTH - LABEL_WIDTH) / columns.length;
   const rowHeight = Math.min(MAX_ROW, Math.max(MIN_ROW, cellWidth));
-  const labelOf = (value: number | null): string => (value === null ? NO_DATA : compactNumber(value));
-  const fits = numbers.every((value) => textWidth(compactNumber(value)) <= cellWidth);
+  const labelOf = (value: number | null): string => (value === null ? NO_DATA : compactValue(value));
+  const fits = numbers.every((value) => textWidth(compactValue(value)) <= cellWidth);
   const bodyHeight = rowHeight * rows.length;
   return {
     layout: { width: WIDTH, height: TOP + bodyHeight + SCALE_HEIGHT, labelX: LABEL_WIDTH - 6, headerY: TOP - 8 },
@@ -83,7 +83,7 @@ export const heatmapModel = ({ columns, rows, unit = '' }: HeatmapInput): Heatma
         valueLabel: fits ? labelOf(value) : undefined,
       })),
     ),
-    scale: { y: TOP + bodyHeight + 10, low: truncateLabel(`${compactNumber(low)}${unit}`, SCALE_CELLS), high: truncateLabel(`${compactNumber(high)}${unit}`, SCALE_CELLS) },
+    scale: { y: TOP + bodyHeight + 10, low: truncateLabel(`${compactValue(low)}${unit}`, SCALE_CELLS), high: truncateLabel(`${compactValue(high)}${unit}`, SCALE_CELLS) },
   };
 };
 

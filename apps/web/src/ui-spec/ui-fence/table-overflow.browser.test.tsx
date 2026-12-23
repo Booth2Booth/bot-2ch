@@ -15,7 +15,8 @@ const WIDE_TABLE: UIElement = {
 };
 const STAT: UIElement = { type: 'Stat', props: { label: '件数', value: 3 } };
 
-const inside = (parent: UIElement): UISpec => ({ root: 'parent', elements: { parent, table: WIDE_TABLE, stat: STAT } });
+const around = (table: UIElement, parent: UIElement): UISpec => ({ root: 'parent', elements: { parent, table, stat: STAT } });
+const inside = (parent: UIElement): UISpec => around(WIDE_TABLE, parent);
 const CHILDREN = ['table', 'stat'];
 
 const PARENTS: readonly (readonly [string, UISpec])[] = [
@@ -46,5 +47,41 @@ describe('a wide Table on a phone', () => {
     expect(clientWidth).toBeLessThanOrEqual(375);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(375);
     for (const cell of box.element().querySelectorAll('td, th')) expect(getComputedStyle(cell).whiteSpace).toBe('nowrap');
+  });
+});
+
+const PARENT_ELEMENTS = PARENTS.map(([name, { root, elements }]) => [name, elements[root]] as const);
+const LONG_LABELS = [
+  ['Japanese', '確認待ちの長い札'.repeat(5)],
+  ['one Latin word', 'W'.repeat(40)],
+] as const;
+const LONG_BADGES = LONG_LABELS.flatMap(([script, label]) => PARENT_ELEMENTS.map(([name, parent]) => [script, name, label, parent] as const));
+
+describe('a Badge on a phone', () => {
+  it.each(LONG_BADGES)('shows a whole 40-character label (%s) inside %s and never widens the page', async (_script, _name, label, parent) => {
+    const badge: UIElement = { type: 'Badge', props: { label } };
+    const spec: UISpec = parent === undefined || parent.type === 'Table' ? { root: 'badge', elements: { badge } } : around(badge, parent);
+    await render(<UIFence spec={JSON.stringify(spec)} />);
+
+    const drawn = page.getByText(label, { exact: true });
+    await expect.element(drawn).toBeVisible();
+    const element = drawn.element();
+    expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth);
+    expect(element.getBoundingClientRect().right).toBeLessThanOrEqual(375);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(375);
+  });
+
+  it('keeps a short label on one line beside others', async () => {
+    const badge: UIElement = { type: 'Badge', props: { label: '確認 待ち' } };
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    const spec: UISpec = { root: 'row', elements: { row: { type: 'Group', props: { direction: 'row' }, children: ids }, ...Object.fromEntries(ids.map((id) => [id, badge])) } };
+    await render(<UIFence spec={JSON.stringify(spec)} />);
+
+    const heights = page
+      .getByText('確認 待ち')
+      .elements()
+      .map((element) => element.getBoundingClientRect().height);
+    expect(heights).toHaveLength(8);
+    expect(Math.max(...heights)).toBeLessThan(24);
   });
 });

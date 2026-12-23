@@ -37,22 +37,24 @@ const middle = arc<PieArcDatum<Slice>>().innerRadius(NUMBER_RADIUS).outerRadius(
 
 export const pieModel = ({ slices }: { readonly slices: readonly Slice[] }): PieModel => {
   const total = totalOf(slices);
+  const largest = Math.max(...slices.map(({ value }) => value));
+  // d3 divides the circle by the sum, which overflows for a sum near the smallest double.
   const arcs = pie<Slice>()
-    .value(({ value }) => value)
+    .value(({ value }) => value / largest)
     .sort(null)([...slices]);
   return {
     layout: { width: WIDTH, height: HEIGHT, radius: RADIUS },
     slices: arcs
-      .filter(({ value }) => value > 0)
+      .filter(({ data }) => data.value > 0)
       .map((datum) => {
         const [x, y] = middle.centroid(datum);
         return {
           number: datum.index + 1,
-          name: `${datum.data.label} ${shareText(datum.value, total)}`,
+          name: `${datum.data.label} ${shareText(datum.data.value, total)}`,
           path: outline(datum) ?? '',
           x,
           y,
-          hasRoom: datum.value / total >= NUMBER_SHARE,
+          hasRoom: datum.data.value / total >= NUMBER_SHARE,
         };
       }),
   };

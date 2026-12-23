@@ -49,3 +49,9 @@ describe('stackedBarTable', () => {
     });
   });
 });
+
+it('writes small values and totals apart from 0', () => {
+  const { bars } = stackedBarModel({ bars: [{ label: 'a', values: [0.001, 0.002] }] });
+  expect(bars[0]?.totalLabel).toBe('0.003');
+  expect(bars[0]?.segments.map(({ valueLabel }) => valueLabel)).toEqual(['0.001', '0.002']);
+});

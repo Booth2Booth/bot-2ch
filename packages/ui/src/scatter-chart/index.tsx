@@ -1,7 +1,6 @@
 import { ChartFrame, chartSeriesColor } from '../chart-frame';
 import * as styles from '../_chart-svg/styles.css';
-import { truncateLabel } from '../_chart-svg/truncate';
-import { axisTitle, scatterLegend, scatterModel, scatterTable, type ScatterAxis, type ScatterSeries } from './scale';
+import { drawnAxisTitle, scatterLegend, scatterModel, scatterTable, type ScatterAxis, type ScatterSeries } from './scale';
 
 export type ScatterChartProps = {
   readonly title: string;
@@ -10,10 +9,8 @@ export type ScatterChartProps = {
   readonly series: readonly ScatterSeries[];
 };
 
-const AXIS_TITLE_CELLS = 48;
-
 export const ScatterChart = ({ title, x, y, series }: ScatterChartProps): React.JSX.Element => {
-  const { layout, xTicks, yTicks, series: drawn } = scatterModel({ series });
+  const { layout, xTicks, yTicks, xBase, yBase, series: drawn } = scatterModel({ series });
   const { width, height, left, right, top, bottom } = layout;
   const baseline = height - bottom;
   return (
@@ -21,10 +18,10 @@ export const ScatterChart = ({ title, x, y, series }: ScatterChartProps): React.
       {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an inline <svg> has no native img role */}
       <svg role="img" aria-label={title} viewBox={`0 0 ${width} ${height}`} className={styles.svg}>
         <text x={0} y={12} className={styles.tickText}>
-          {`↑ ${truncateLabel(axisTitle(y), AXIS_TITLE_CELLS)}`}
+          {`↑ ${drawnAxisTitle(y, yBase)}`}
         </text>
         <text x={width} y={height - 6} textAnchor="end" className={styles.tickText}>
-          {`${truncateLabel(axisTitle(x), AXIS_TITLE_CELLS)} →`}
+          {`${drawnAxisTitle(x, xBase)} →`}
         </text>
         {yTicks.map(({ at, label }) => (
           <g key={at}>
@@ -37,7 +34,7 @@ export const ScatterChart = ({ title, x, y, series }: ScatterChartProps): React.
         {xTicks.map(({ at, label }) => (
           <g key={at}>
             <line x1={at} x2={at} y1={top} y2={baseline} className={styles.gridLine} />
-            <text x={at} y={baseline + 16} textAnchor="middle" className={styles.tickText}>
+            <text x={at} y={baseline + 19} textAnchor="middle" className={styles.tickText}>
               {label}
             </text>
           </g>

@@ -97,16 +97,19 @@ describe('keyboard focus', () => {
     // The ring is for the keyboard only: an earlier test's click must not count as the input in use.
     await userEvent.tab();
     const seen: string[] = [];
+    const checked: Element[] = [];
     for (const element of drawn(root).filter((one) => one.tagName !== 'INPUT')) {
       element.focus();
       // react-aria marks data-focus-visible in a render after the focus event.
       await nextFrame();
       if (document.activeElement !== element) continue;
+      checked.push(element);
       // A box that clips (a tab list) takes the preset's inset outline in place of the ants.
       const [own, ants] = [getComputedStyle(element), getComputedStyle(element, '::after')];
       const rings = [ants.content !== 'none' && ants.animationName === 'marchingAnts', own.outlineStyle !== 'none'];
       if (rings.filter(Boolean).length !== 1) seen.push(`${element.getAttribute('aria-label') ?? element.textContent}: ants ${rings[0]}, outline ${rings[1]}`);
     }
+    expect(checked.length).toBeGreaterThan(0);
     expect(seen).toEqual([]);
   });
 });

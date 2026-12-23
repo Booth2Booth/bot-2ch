@@ -8,3 +8,14 @@ export const textsOutside = (svg: Element): readonly string[] => {
     return inside ? [] : [text.textContent ?? ''];
   });
 };
+
+/** Pairs of texts of `svg` that touch each other. */
+export const overlappingTexts = (svg: Element): readonly string[] => {
+  const boxes = [...svg.querySelectorAll('text')].map((text) => ({ text: text.textContent ?? '', box: text.getBBox() }));
+  return boxes.flatMap(({ text, box }, index) =>
+    boxes
+      .slice(index + 1)
+      .filter(({ box: other }) => box.x < other.x + other.width && other.x < box.x + box.width && box.y < other.y + other.height && other.y < box.y + box.height)
+      .map((other) => `${text} | ${other.text}`),
+  );
+};

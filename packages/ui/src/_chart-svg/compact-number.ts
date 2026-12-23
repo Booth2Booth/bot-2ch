@@ -29,10 +29,18 @@ export const compactNumber = (value: number): string => {
   return candidates.find((label) => label.length <= LABEL_BUDGET) ?? candidates.at(-1) ?? '';
 };
 
-/** Tick labels as the scale writes them, or compact ones when some would not fit and the compact ones still differ. */
-export const tickLabels = (values: readonly number[], format: (value: number) => string): readonly string[] => {
+const SMALL = 0.1;
+
+/** compactNumber, but a value close to 0 keeps two significant digits, so that only 0 reads 0. Bar still uses compactNumber: its stored posts keep their look. */
+export const compactValue = (value: number): string => {
+  if (value === 0 || Math.abs(value) >= SMALL) return compactNumber(value);
+  const plain = String(Number(value.toPrecision(2)));
+  return plain.length <= LABEL_BUDGET ? plain : (exponents(value).find((label) => label.length <= LABEL_BUDGET) ?? plain);
+};
+
+/** Tick labels as the scale writes them, or compact ones when some would not fit. Nothing when two of those would read the same. */
+export const tickLabels = (values: readonly number[], format: (value: number) => string): readonly string[] | undefined => {
   const full = values.map(format);
-  if (full.every((label) => label.length <= LABEL_BUDGET)) return full;
-  const compact = values.map(compactNumber);
-  return new Set(compact).size === compact.length ? compact : full;
+  const labels = full.every((label) => label.length <= LABEL_BUDGET) ? full : values.map(compactValue);
+  return new Set(labels).size === labels.length ? labels : undefined;
 };

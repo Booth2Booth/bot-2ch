@@ -54,3 +54,9 @@ describe('heatmapTable', () => {
     expect(heatmapTable({ columns: ['朝'], rows: rowsOf([4]) }).columns).toEqual(['項目', '朝']);
   });
 });
+
+it('writes small values apart from each other and from 0, in the cells and on the scale', () => {
+  const { cells, scale } = heatmapModel({ columns: ['a', 'b', 'c'], rows: [{ label: 'r', values: [0.001, 0.002, 0.004] }] });
+  expect(cells.map(({ valueLabel }) => valueLabel)).toEqual(['0.001', '0.002', '0.004']);
+  expect([scale.low, scale.high]).toEqual(['0.001', '0.004']);
+});

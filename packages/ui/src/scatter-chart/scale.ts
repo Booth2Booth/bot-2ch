@@ -1,13 +1,14 @@
 import { scaleLinear } from 'd3-scale';
 import { symbol, symbolCircle, symbolCross, symbolDiamond, symbolSquare, symbolStar, symbolTriangle, symbolWye, type SymbolType } from 'd3-shape';
-import { tickLabels } from '../_chart-svg/compact-number';
+import { compactValue, tickLabels } from '../_chart-svg/compact-number';
 import { spanFactor } from '../_chart-svg/span-factor';
+import { cellsOf, truncateLabel } from '../_chart-svg/truncate';
 
 export type ScatterPoint = { readonly x: number; readonly y: number };
 export type ScatterSeries = { readonly name: string; readonly points: readonly ScatterPoint[] };
 export type ScatterAxis = { readonly label: string; readonly unit?: string | undefined };
 
-const LAYOUT = { width: 340, height: 250, left: 52, right: 24, top: 26, bottom: 42 } as const;
+const LAYOUT = { width: 340, height: 252, left: 60, right: 26, top: 26, bottom: 44 } as const;
 const TICKS = 4;
 const MARKER_AREA = 48;
 
@@ -32,26 +33,45 @@ type ScatterModel = {
   readonly layout: typeof LAYOUT;
   readonly xTicks: readonly Tick[];
   readonly yTicks: readonly Tick[];
+  /** What to add to the tick labels to read a value, when they are distances. */
+  readonly xBase: number | undefined;
+  readonly yBase: number | undefined;
   readonly series: readonly { readonly marker: string; readonly dots: readonly ScatterPoint[] }[];
 };
 
-type Axis = { readonly at: (value: number) => number; readonly ticks: readonly Tick[] };
+type Axis = { readonly at: (value: number) => number; readonly ticks: readonly Tick[]; readonly base: number | undefined };
+type Span = readonly [low: number, high: number];
 
-const axisOf = (values: readonly number[], range: readonly [number, number]): Axis => {
-  const [least, most] = [Math.min(...values), Math.max(...values)];
-  const [low, high] = least === most ? [least - 1, most + 1] : [least, most];
-  const factor = spanFactor(low, high);
-  const base = scaleLinear()
-    .domain([low * factor, high * factor])
+const TINY_SPAN = 1e-290;
+const ENLARGE = 2 ** 200;
+/** What to multiply a span by so that d3 can divide it into ticks: one near the smallest double has infinitely many steps to it. */
+const axisFactor = ([low, high]: Span): number => (high - low < TINY_SPAN ? ENLARGE : spanFactor(low, high));
+
+/** The axis over `span`, for values measured from `base`. No labels when two ticks would read the same. */
+const axisFrom = (base: number, span: Span, range: Span) => {
+  const factor = axisFactor(span);
+  const exact = scaleLinear()
+    .domain(span.map((end) => end * factor))
     .range(range);
-  // Rounding a range this wide outwards would pass the largest double.
-  const scale = factor === 1 ? base.nice(TICKS) : base;
+  // Rounding a range wider than the largest double outwards would pass it.
+  const scale = factor < 1 ? exact : exact.nice(TICKS);
   const ticks = scale.ticks(TICKS);
   const labels = tickLabels(
     ticks.map((tick) => tick / factor),
-    scale.tickFormat(TICKS),
+    factor === 1 ? scale.tickFormat(TICKS) : compactValue,
   );
-  return { at: (value) => scale(value * factor), ticks: ticks.map((tick, index) => ({ at: scale(tick), label: labels[index] ?? '' })) };
+  return { at: (value: number) => scale((value - base) * factor), positions: ticks.map((tick) => scale(tick)), labels };
+};
+
+const padded = ([least, most]: Span): Span => (least === most ? [least - 1, most + 1] : [least, most]);
+
+/** Large values close to each other (Unix ms over minutes) are labelled by their distance from the least one, the `base`. */
+const axisOf = (values: readonly number[], range: Span): Axis => {
+  const [least, most] = [Math.min(...values), Math.max(...values)];
+  const whole = axisFrom(0, padded([least, most]), range);
+  const base = whole.labels === undefined ? least : undefined;
+  const { at, positions, labels = [] } = base === undefined ? whole : axisFrom(base, padded([0, most - base]), range);
+  return { at, base, ticks: positions.map((position, index) => ({ at: position, label: labels[index] ?? '' })) };
 };
 
 export const scatterModel = ({ series }: { readonly series: readonly ScatterSeries[] }): ScatterModel => {
@@ -68,11 +88,21 @@ export const scatterModel = ({ series }: { readonly series: readonly ScatterSeri
     layout: LAYOUT,
     xTicks: x.ticks,
     yTicks: y.ticks,
+    xBase: x.base,
+    yBase: y.base,
     series: series.map((one, index) => ({ marker: markerPath(index), dots: one.points.map((point) => ({ x: x.at(point.x), y: y.at(point.y) })) })),
   };
 };
 
 export const axisTitle = ({ label, unit }: ScatterAxis): string => (unit === undefined ? label : `${label} (${unit})`);
+
+const AXIS_TITLE_CELLS = 48;
+
+/** The title drawn on the axis, which says where its ticks count from; a long label is cut, the base never is. */
+export const drawnAxisTitle = (axis: ScatterAxis, base: number | undefined): string => {
+  const suffix = base === undefined ? '' : `・${base} からの差`;
+  return `${truncateLabel(axisTitle(axis), AXIS_TITLE_CELLS - cellsOf(suffix))}${suffix}`;
+};
 
 type TableInput = { readonly series: readonly ScatterSeries[]; readonly x: ScatterAxis; readonly y: ScatterAxis };
 

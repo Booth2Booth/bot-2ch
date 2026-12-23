@@ -58,3 +58,15 @@ describe('pieLegend and pieTable', () => {
     expect(pieTable({ slices: slices([1]) }).columns).toEqual(['項目', '値', '割合']);
   });
 });
+
+describe('pieModel with extreme values', () => {
+  it.each([
+    ['the smallest doubles', [1e-310, 1e-310]],
+    ['one tiny and one large', [1e-310, 1e15]],
+    ['the largest amounts', [1e15, 1e15]],
+  ])('draws %s without NaN', (_name, values) => {
+    const { slices } = pieModel({ slices: values.map((value, i) => ({ label: `s${i}`, value })) });
+    expect(slices.length).toBeGreaterThan(0);
+    for (const { path, x, y } of slices) expect(`${path} ${x} ${y}`).not.toMatch(/NaN|Infinity/);
+  });
+});

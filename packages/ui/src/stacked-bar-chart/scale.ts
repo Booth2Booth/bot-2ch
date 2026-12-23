@@ -1,5 +1,5 @@
 import { scaleLinear } from 'd3-scale';
-import { compactNumber } from '../_chart-svg/compact-number';
+import { compactValue } from '../_chart-svg/compact-number';
 import { cellsOf, truncateLabel } from '../_chart-svg/truncate';
 
 /** One value, 0 or more, per series. */
@@ -41,7 +41,7 @@ type StackedBarModel = {
 };
 
 const labelIfItFits = (value: number, width: number): string | undefined => {
-  const label = compactNumber(value);
+  const label = compactValue(value);
   return cellsOf(label) * CELL_WIDTH + 6 <= width ? label : undefined;
 };
 
@@ -69,7 +69,7 @@ export const stackedBarModel = ({ bars }: { readonly bars: readonly StackedBar[]
       return {
         label: truncateLabel(label, LABEL_CELLS),
         fullLabel: label,
-        totalLabel: compactNumber(total),
+        totalLabel: compactValue(total),
         y: TOP + ROW * position,
         endX: LABEL_WIDTH + scale(total),
         segments: segmentsOf(values),

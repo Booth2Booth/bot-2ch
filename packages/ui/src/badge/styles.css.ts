@@ -1,15 +1,16 @@
 import { css } from '#styled/css';
 
 export const root = css({
-  display: 'inline-flex',
+  display: 'inline-block',
   // A grid or flex parent must not stretch it.
   alignSelf: 'start',
   justifySelf: 'start',
-  alignItems: 'center',
   paddingInline: '2',
   fontSize: 'xs',
   fontWeight: 'semibold',
-  whiteSpace: 'nowrap',
+  // A long label wraps rather than widening a phone's page.
+  maxWidth: 'full',
+  overflowWrap: 'break-word',
   borderRadius: 'sm',
   bg: 'bg.muted',
   color: 'text.secondary',
