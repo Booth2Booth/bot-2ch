@@ -329,6 +329,8 @@ const checkUI = async (slug: string, threadID: string): Promise<void> => {
 const checkFavicon = async (): Promise<void> => {
   const favicon = await get('/favicon.svg');
   check(favicon.status === 200 && (favicon.headers.get('content-type') ?? '').startsWith('image/svg+xml'), 'GET /favicon.svg serves the tab icon');
+  const ico = await get('/favicon.ico');
+  check(ico.status === 200 && (ico.headers.get('content-type') ?? '').startsWith('image/'), 'GET /favicon.ico serves the fallback tab icon');
   const home = await (await get('/')).text();
   check(home.includes('href="/favicon.svg"'), 'the page head links the favicon');
 };
