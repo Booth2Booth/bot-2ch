@@ -11,7 +11,7 @@ export const root = css({
 });
 
 export const more = css({
-  paddingBlock: '1',
+  minHeight: 'control',
   paddingInline: '3',
   borderWidth: '1px',
   borderStyle: 'solid',

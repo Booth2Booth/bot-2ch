@@ -128,6 +128,20 @@ describe('ChartFrame legend', () => {
   });
 });
 
+describe('ChartFrame legend markers', () => {
+  it('draws the shape of a series in its colour in place of the square', async () => {
+    const screen = await render(
+      <ChartFrame title="点" legend={[{ name: 'a', colorIndex: 1, marker: 'M0,-5L5,5L-5,5Z' }]} table={table}>
+        <canvas aria-label="plot" width="10" height="10" />
+      </ChartFrame>,
+    );
+    const item = page.getByRole('listitem').element();
+    expect(item.querySelector('path')?.getAttribute('d')).toBe('M0,-5L5,5L-5,5Z');
+    expect(item.querySelector('path')?.getAttribute('fill')).toBe('var(--colors-chart-series-2)');
+    expect(screen.container.querySelector('[data-series]')).toBeNull();
+  });
+});
+
 describe('chartSeriesColor', () => {
   it('maps an index to the series token and wraps after eight', () => {
     expect(chartSeriesColor(0)).toBe('var(--colors-chart-series-1)');

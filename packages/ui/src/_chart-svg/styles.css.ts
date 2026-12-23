@@ -20,6 +20,19 @@ export const barText = css({
   fontVariantNumeric: 'tabular-nums',
 });
 
+/** A value written on a chart.series fill. */
+export const fillText = css({
+  fill: 'text.onAccent',
+  fontSize: '[12px]',
+  fontVariantNumeric: 'tabular-nums',
+});
+
+/** The gap between two touching fills, so that they stay apart without their colours. */
+export const fillEdge = css({
+  stroke: 'bg.surface',
+  strokeWidth: '[1.5px]',
+});
+
 export const gridLine = css({
   stroke: 'border.subtle',
   strokeWidth: '[1px]',

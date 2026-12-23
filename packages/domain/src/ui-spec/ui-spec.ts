@@ -13,6 +13,17 @@ export const UI_LIMITS = {
   textCharsPerSpec: 8000,
   lanesPerChart: 8,
   spansPerLane: 500,
+  columnsPerTable: 10,
+  rowsPerTable: 100,
+  tabsPerElement: 8,
+  // Panel, Tabs and Grid inside one another.
+  layoutDepth: 3,
+  slicesPerChart: 8,
+  // A month of days, or 24 hours.
+  columnsPerHeatmap: 31,
+  rowsPerHeatmap: 24,
+  // Table cells, StackedBar values, Scatter points and Heatmap cells, over every fence of the post.
+  drawnValuesPerPost: 4000,
 } as const;
 
 export type UIElement = {
@@ -39,3 +50,5 @@ export const uiSpecShapeSchema: z.ZodType<UISpec> = z.object({
 
 export const instantSchema = z.string().refine(isRFC3339, { message: 'must be an RFC 3339 date-time with seconds and an offset, e.g. 2026-12-20T09:00:00+09:00' });
 export const finiteNumberSchema = z.number().finite();
+/** A part of a total: not negative, and small enough that a sum of them stays finite. */
+export const amountSchema = finiteNumberSchema.min(0).max(1e15);

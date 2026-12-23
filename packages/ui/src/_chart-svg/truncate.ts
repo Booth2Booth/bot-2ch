@@ -13,10 +13,13 @@ const tenthsOf = (character: string): number => {
   return 12;
 };
 
+/** How many cells `text` takes up. */
+export const cellsOf = (text: string): number => Array.from(text).reduce((sum, character) => sum + tenthsOf(character), 0) / 10;
+
 /** Keeps the start of `text` within `cells` (CJK counts 2, Latin by its letter width) and ends with "…" when it had to cut. */
 export const truncateLabel = (text: string, cells: number): string => {
   const characters = Array.from(text);
-  if (characters.reduce((sum, character) => sum + tenthsOf(character), 0) <= cells * 10) return text;
+  if (cellsOf(text) <= cells) return text;
   // Japanese fonts draw "…" full width, so it takes two cells.
   const budget = (cells - 2) * 10;
   const kept = characters.reduce<{ readonly text: string; readonly used: number }>(

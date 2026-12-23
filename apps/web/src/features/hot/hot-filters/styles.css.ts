@@ -26,7 +26,7 @@ export const label = css({
 });
 
 export const input = css({
-  paddingBlock: '2',
+  minHeight: 'tap',
   paddingInline: '3',
   bg: 'bg.subtle',
   color: 'text.primary',
@@ -34,16 +34,6 @@ export const input = css({
   borderStyle: 'solid',
   borderColor: 'border.default',
   ringInset: 'field',
-});
-
-export const submit = css({
-  paddingBlock: '2',
-  paddingInline: '4',
-  bg: 'accent.base',
-  color: 'text.onAccent',
-  fontWeight: 'semibold',
-  cursor: 'pointer',
-  '&[data-hovered]': { bg: 'accent.solidHover' },
 });
 
 export const row = css({
@@ -66,7 +56,9 @@ export const windows = css({
 });
 
 export const window = css({
-  paddingBlock: '1',
+  display: 'inline-flex',
+  alignItems: 'center',
+  minHeight: 'control',
   paddingInline: '3',
   fontSize: 'sm',
   borderWidth: '1px',
@@ -95,7 +87,7 @@ export const selectTrigger = css({
   justifyContent: 'space-between',
   gap: '2',
   minWidth: '[10rem]',
-  paddingBlock: '1',
+  minHeight: 'control',
   paddingInline: '2',
   bg: 'bg.canvas',
   color: 'text.primary',
@@ -118,7 +110,9 @@ export const popover = css({
 });
 
 export const option = css({
-  paddingBlock: '1',
+  display: 'flex',
+  alignItems: 'center',
+  minHeight: 'control',
   paddingInline: '2',
   fontSize: 'sm',
   color: 'text.secondary',

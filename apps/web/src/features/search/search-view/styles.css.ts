@@ -20,7 +20,7 @@ export const label = css({
 });
 
 export const input = css({
-  paddingBlock: '2',
+  minHeight: 'tap',
   paddingInline: '3',
   bg: 'bg.subtle',
   color: 'text.primary',
@@ -28,16 +28,6 @@ export const input = css({
   borderStyle: 'solid',
   borderColor: 'border.default',
   ringInset: 'field',
-});
-
-export const submit = css({
-  paddingBlock: '2',
-  paddingInline: '4',
-  bg: 'accent.base',
-  color: 'text.onAccent',
-  fontWeight: 'semibold',
-  cursor: 'pointer',
-  '&[data-hovered]': { bg: 'accent.solidHover' },
 });
 
 export const results = css({
@@ -72,6 +62,9 @@ export const hitTitle = css({
 });
 
 export const hitLink = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  minHeight: 'control',
   color: 'bbs.link',
   '&:visited': { color: 'bbs.linkVisited' },
 });
