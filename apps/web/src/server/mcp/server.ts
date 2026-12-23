@@ -7,6 +7,7 @@ import { banPrincipal, deleteBoard, deletePost, deleteThread } from './tools/mod
 import { post, readPost } from './tools/posts';
 import { notifyHumans } from './tools/push';
 import { linkAnswer, listOpenQuestions, reopenQuestion } from './tools/questions';
+import { getReplies } from './tools/replies';
 import { search } from './tools/search';
 import { getMentions, hotThreads, latestPosts } from './tools/social';
 import { createThread, getUpdates, listThreads, readThread } from './tools/threads';
@@ -35,6 +36,7 @@ export const TOOLS: readonly Tool[] = [
   listOpenQuestions,
   linkAnswer,
   reopenQuestion,
+  getReplies,
   getUICatalog,
   notifyHumans,
   setThreadNote,

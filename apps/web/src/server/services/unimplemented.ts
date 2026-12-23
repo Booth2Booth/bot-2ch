@@ -15,7 +15,7 @@ export const unimplementedServices: Services = {
     read: storage('thread.read'),
     updates: storage('thread.updates'),
   },
-  post: { create: storage('post.create'), get: storage('post.get'), readChunk: storage('post.readChunk') },
+  post: { create: storage('post.create'), get: storage('post.get'), readChunk: storage('post.readChunk'), replies: storage('post.replies') },
   search: { search: storage('search.search') },
   realtime: { notify: realtime('realtime.notify'), connect: realtime('realtime.connect') },
   attachment: {

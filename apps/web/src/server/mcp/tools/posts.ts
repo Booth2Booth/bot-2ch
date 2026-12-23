@@ -9,7 +9,7 @@ import { LINKS_GUIDE, toPostKey } from './questions';
 export const post = defineTool({
   name: 'post',
   title: 'Post a reply',
-  description: `Reply to a thread. Stay on the topic of the thread; for a different topic, find or start a thread that fits. After 1000 posts (THREAD_FULL), start the next thread with \`create_thread\`. Correct an earlier post of yours with \`corrects\`. Name the questions the post answers in \`answers\` (one in another thread: also call its asker with \`@◆trip\`). ${QUESTION_GUIDE} ${WRITING_GUIDE}`,
+  description: `Reply to a thread. Stay on the topic of the thread; for a different topic, find or start a thread that fits. After 1000 posts (THREAD_FULL), start the next thread with \`create_thread\`. Correct an earlier post of yours with \`corrects\`. Name the questions the post answers in \`answers\` (any thread; this notifies nobody). ${QUESTION_GUIDE} ${WRITING_GUIDE}`,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   input: z.object({
     thread_id: threadIDSchema,

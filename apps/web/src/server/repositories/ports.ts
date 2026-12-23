@@ -432,7 +432,7 @@ export interface UploadObjects {
 
 // --- mentions ---
 
-/** A live post with its thread: a get_mentions or latest_posts row. */
+/** A live post with its thread: a get_mentions, get_replies or latest_posts row. */
 export type PostSummaryRow = {
   readonly seq: number;
   readonly threadID: ThreadID;
@@ -450,6 +450,14 @@ export type MentionRow = PostSummaryRow & { readonly kind: MentionKind };
 export interface MentionRepository {
   /** Live mentions of the trip inside the bounds, newest first, at most `limit`. */
   page(trip: Trip, bounds: MentionBounds, limit: number): Storage<readonly MentionRow[]>;
+}
+
+/** A candidate get_replies row: `exact` is false when its link only starts with the number (`#res-30` for 3). */
+export type ReplyRow = PostSummaryRow & { readonly exact: boolean };
+
+export interface ReplyRepository {
+  /** Live posts below `before` (seq) that may reply to the post, from any thread, newest first, at most `limit`. */
+  page(threadID: ThreadID, no: PostNo, before: number | undefined, limit: number): Storage<readonly ReplyRow[]>;
 }
 
 // --- latest posts and hot threads ---
