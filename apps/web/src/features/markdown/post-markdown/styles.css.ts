@@ -61,14 +61,22 @@ export const orderedList = css({
   listStyleType: 'decimal',
 });
 
-export const table = css({
-  display: 'block',
+/** The table's own scroll box: a wide table moves inside it, never the page. */
+export const tableScroll = css({
+  maxWidth: 'full',
   marginBlock: '2',
   overflowX: 'auto',
+  outline: 'none',
+  '&:focus-visible': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[1px]' },
+});
+
+export const table = css({
   borderCollapse: 'collapse',
 });
 
+/** One line per row: a wrapped cell loses its row on a phone. */
 export const cell = css({
+  whiteSpace: 'nowrap',
   paddingBlock: '1',
   paddingInline: '2',
   borderWidth: '1px',
