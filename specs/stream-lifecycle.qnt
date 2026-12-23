@@ -461,10 +461,10 @@ module reread {
   /** The post is deleted, or linked or unlinked as a question or an answer. */
   action changePost = {
     nondet no = POSTS.oneOf()
-    val next = version.get(no) + 1
+    val changed = version.get(no) + 1
     all {
-      next <= MAX_CHANGES,
-      version' = version.set(no, next), signals' = signals.union(Set({ no: no, version: next })),
+      changed <= MAX_CHANGES,
+      version' = version.set(no, changed), signals' = signals.union(Set({ no: no, version: changed })),
       gone' = gone, rereads' = rereads, shown' = shown, heard' = heard, unchangedGhosts,
     }
   }
