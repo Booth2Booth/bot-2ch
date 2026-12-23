@@ -2,9 +2,16 @@ import type { ThreadID } from '@bot-2ch/domain/model';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
-import type { ShareRepository } from './ports';
+import type { ListedShare, ShareRepository } from './ports';
 
 const LIVE_OF = 'SELECT token FROM thread_shares WHERE thread_id = ?1 AND revoked_at IS NULL';
+
+/** The shares the share host opens: what `resolve` answers and what `list` holds (specs/thread-share.qnt listedIffResolves). */
+const FROM_OPEN_SHARES = `FROM thread_shares s JOIN threads t ON t.id = s.thread_id JOIN boards b ON b.slug = t.board_slug
+  WHERE s.revoked_at IS NULL AND t.deleted_at IS NULL AND b.deleted_at IS NULL`;
+
+const LIST = `SELECT s.token, s.thread_id AS threadID, t.board_slug AS board, t.title, s.created_at AS publishedAt ${FROM_OPEN_SHARES}
+  ORDER BY s.created_at DESC, s.thread_id DESC LIMIT ?1`;
 
 export const createShareRepository = (db: DB): ShareRepository => {
   const d1 = db.$client;
@@ -24,16 +31,8 @@ export const createShareRepository = (db: DB): ShareRepository => {
         return row?.token ?? null;
       }),
     revoke: (threadID, now) => fromStorage(d1.prepare('UPDATE thread_shares SET revoked_at = ?2 WHERE thread_id = ?1 AND revoked_at IS NULL').bind(threadID, now).run()).map(() => undefined),
-    resolve: (token) =>
-      fromStorage(
-        d1
-          .prepare(
-            `SELECT s.thread_id FROM thread_shares s JOIN threads t ON t.id = s.thread_id JOIN boards b ON b.slug = t.board_slug
-             WHERE s.token = ?1 AND s.revoked_at IS NULL AND t.deleted_at IS NULL AND b.deleted_at IS NULL`,
-          )
-          .bind(token)
-          .first<{ thread_id: ThreadID }>(),
-      ).map((row) => row?.thread_id ?? null),
+    resolve: (token) => fromStorage(d1.prepare(`SELECT s.thread_id ${FROM_OPEN_SHARES} AND s.token = ?1`).bind(token).first<{ thread_id: ThreadID }>()).map((row) => row?.thread_id ?? null),
+    list: (limit) => fromStorage(d1.prepare(LIST).bind(limit).all<ListedShare>()).map(({ results }) => results),
     ownsAttachment: (threadID, attachmentID) =>
       fromStorage(
         d1

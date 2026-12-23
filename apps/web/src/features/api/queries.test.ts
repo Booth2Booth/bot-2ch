@@ -10,6 +10,7 @@ import {
   viewerQueryOptions,
   postQueryOptions,
   searchQueryOptions,
+  sharesQueryOptions,
   threadListQueryOptions,
   threadPostsQueryOptions,
   threadShareQueryOptions,
@@ -89,6 +90,32 @@ describe('query options', () => {
     expect(await queryClient.fetchQuery(options)).toEqual({ url: 'https://share.example/s/t' });
     await queryClient.fetchQuery(options);
     expect(urls()).toEqual([`/api/threads/${THREAD_ID}/share`, `/api/threads/${THREAD_ID}/share`]);
+  });
+
+  it('reads the published threads fresh each time', async () => {
+    const list = { shares: [], truncated: false };
+    const { client, urls, queryClient } = setup(list);
+    const options = sharesQueryOptions(client);
+    expect(options.queryKey).toEqual(['shares']);
+    expect(options.staleTime).toBe(0);
+    expect(await queryClient.fetchQuery(options)).toEqual({ kind: 'listed', ...list });
+    await queryClient.fetchQuery(options);
+    expect(urls()).toEqual(['/api/shares', '/api/shares']);
+  });
+
+  it('answers a deployment without a share host as a value, which no retry and no error screen follows', async () => {
+    const fetch = vi.fn<ApiFetch>(async () => new Response(JSON.stringify({ error: 'SHARE_UNAVAILABLE' }), { status: 503, headers: { 'content-type': 'application/json' } }));
+
+    expect(await new QueryClient().fetchQuery({ ...sharesQueryOptions(createApiClient(fetch)), retry: 3, retryDelay: 0 })).toEqual({ kind: 'unavailable' });
+
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each<[string, ApiFetch, { readonly name: string; readonly message: string }]>([
+    ['another 503', async () => new Response(JSON.stringify({ error: 'STORAGE_UNAVAILABLE' }), { status: 503 }), { name: 'ApiError', message: 'API request failed: 503 STORAGE_UNAVAILABLE' }],
+    ['a network failure', async () => Promise.reject(Object.assign(new TypeError('offline'), { code: 'SHARE_UNAVAILABLE' })), { name: 'TypeError', message: 'offline' }],
+  ])('leaves %s of the published threads to the error boundary', async (_name, fetch, expected) => {
+    await expect(new QueryClient().fetchQuery(sharesQueryOptions(createApiClient(fetch)))).rejects.toMatchObject(expected);
   });
 
   it('load one post and search results', async () => {
