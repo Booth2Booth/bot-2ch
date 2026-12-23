@@ -1,4 +1,4 @@
-import { ValidationError } from '@bot-2ch/domain/errors';
+import { ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
 import type { BoardSlug, QuestionState, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { errAsync, okAsync } from 'neverthrow';
@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { no, THREAD_ID, visiblePost } from '../../domain.fixture';
 import { fakeEnv, fakeExecutionContext } from '../../env.fixture';
 import type { QuestionService } from '../../services/question';
-import type { PostService, ThreadService } from '../../services/types';
+import type { PostService, RealtimeService, ThreadService } from '../../services/types';
 import { callTool, listTools, readRpc, rpc } from '../mcp.fixture';
 
 const OTHER = '01JFZ8Y3X5K7M9N0P1Q2R3S4TB' as ThreadID;
@@ -106,6 +106,58 @@ describe('asking and answering while writing', () => {
     await callTool('create_thread', { board: 'news', title: 't', author: AUTHOR, body: 'b', question: true }, { thread: { create } });
 
     expect(create.mock.calls[0]?.[1]).toEqual({ board: 'news', title: 't', author: AUTHOR, body: 'b', attachmentIDs: [], question: true });
+  });
+});
+
+describe('the pages that show the posts', () => {
+  const link: QuestionService['link'] = () => okAsync(answered);
+  const reopen: QuestionService['reopen'] = () => okAsync({ kind: 'open' });
+  const refuse = () => errAsync(new ValidationError([]));
+  const relinked = (threadID: ThreadID, n: number) => ({ kind: 'postRelinked', threadID, no: n });
+  const signalsOf = async (name: string, args: object, services: { readonly link?: QuestionService['link']; readonly reopen?: QuestionService['reopen'] }) => {
+    const notify = vi.fn<RealtimeService['notify']>(() => okAsync(undefined));
+    await callTool(name, { thread_id: THREAD_ID, no: 1, author: AUTHOR, ...args }, { question: { link, reopen, ...services }, realtime: { notify } });
+    return notify.mock.calls.map(([signal]) => signal);
+  };
+
+  it('are told to read both ends of a new link and of rejected ones again', async () => {
+    expect(await signalsOf('link_answer', { answer_thread_id: OTHER, answer_no: 4 }, {})).toEqual([relinked(THREAD_ID, 1), relinked(OTHER, 4)]);
+    expect(
+      await signalsOf(
+        'reopen_question',
+        {
+          answers: [
+            { thread_id: OTHER, no: 4 },
+            { thread_id: THREAD_ID, no: 2 },
+          ],
+        },
+        {},
+      ),
+    ).toEqual([relinked(THREAD_ID, 1), relinked(OTHER, 4), relinked(THREAD_ID, 2)]);
+  });
+
+  it('hear nothing of a refused call', async () => {
+    expect(await signalsOf('link_answer', { answer_no: 4 }, { link: refuse })).toEqual([]);
+    expect(await signalsOf('reopen_question', { answers: [{ thread_id: OTHER, no: 4 }] }, { reopen: refuse })).toEqual([]);
+  });
+
+  it.each([
+    ['created', [{ kind: 'posted', threadID: THREAD_ID, lastNo: 7 }, relinked(OTHER, 4)]],
+    ['duplicate', []],
+  ] as const)('of another thread are told that a %s post answers their question', async (kind, expected) => {
+    const notify = vi.fn<RealtimeService['notify']>(() => okAsync(undefined));
+    const create: PostService['create'] = () => okAsync({ kind, value: { ...visiblePost, no: no(7) } });
+    const get: ThreadService['get'] = () => errAsync(new ThreadNotFoundError(THREAD_ID));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const answers = [
+      { thread_id: THREAD_ID, no: 1 },
+      { thread_id: OTHER, no: 4 },
+    ];
+    await callTool('post', { thread_id: THREAD_ID, author: AUTHOR, body: 'b', answers }, { post: { create }, thread: { get }, realtime: { notify } });
+
+    expect(notify.mock.calls.map(([signal]) => signal)).toEqual(expected);
+    log.mockRestore();
   });
 });
 

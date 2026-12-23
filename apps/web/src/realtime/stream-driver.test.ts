@@ -343,6 +343,22 @@ describe('createStreamDriver', () => {
     expect(rereads().map((r) => r.no)).toEqual([3]);
   });
 
+  it('re-reads a post again when it changed during the read', async () => {
+    const { driver, sockets, rereads } = setup(10);
+    driver.start();
+    sockets()[0]?.fire('open');
+    sockets()[0]?.fire('message', '{"type":"deleted","no":3}');
+    sockets()[0]?.fire('message', '{"type":"deleted","no":3}');
+    expect(rereads().map((r) => r.no)).toEqual([3]);
+
+    rereads()[0]?.resolve();
+    await flush();
+    expect(rereads().map((r) => r.no)).toEqual([3, 3]);
+    rereads()[1]?.resolve();
+    await flush();
+    expect(driver.getState().rereads).toEqual([]);
+  });
+
   it('aborts a re-read on dispose and ignores its late result', async () => {
     const { driver, sockets, rereads } = setup(10);
     driver.start();
@@ -354,7 +370,7 @@ describe('createStreamDriver', () => {
     rereads()[0]?.resolve();
     await flush();
 
-    expect(driver.getState().rereads).toEqual([{ no: 3, retries: 0, step: { kind: 'inflight' } }]);
+    expect(driver.getState().rereads).toEqual([{ no: 3, retries: 0, step: { kind: 'inflight', followUp: 'none' } }]);
   });
 
   describe('StrictMode (terminate / cancelTerminate)', () => {
@@ -401,7 +417,7 @@ describe('createStreamDriver', () => {
       rereads()[0]?.resolve();
       await flush();
 
-      expect(driver.getState()).toMatchObject({ lastSeenNo: 10, pull: { kind: 'inflight', afterNo: 10 }, rereads: [{ no: 3, retries: 0, step: { kind: 'inflight' } }] });
+      expect(driver.getState()).toMatchObject({ lastSeenNo: 10, pull: { kind: 'inflight', afterNo: 10 }, rereads: [{ no: 3, retries: 0, step: { kind: 'inflight', followUp: 'none' } }] });
     });
 
     it('does not abort a re-read that already finished when disposed', async () => {

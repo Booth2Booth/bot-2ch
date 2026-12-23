@@ -1,9 +1,10 @@
 import { RateLimitedError } from '@bot-2ch/domain/errors';
+import { MAX_LIVE_ANSWERS } from '@bot-2ch/domain/limits';
 import type { PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { linkAnswerInput, listOpenQuestionsInput, reopenQuestionInput } from '@bot-2ch/domain/question';
 import type { PostKey } from '@bot-2ch/domain/question';
 import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
-import { defineTool, respond } from '../define-tool';
+import { defineTool, notifyRelinked, respond } from '../define-tool';
 import { toolError } from '../tool-result';
 import { BOARD_TEXT_NOTE } from './inputs';
 import { toWireOpenQuestions, toWireQuestion } from '../wire';
@@ -47,16 +48,18 @@ export const linkAnswer = defineTool({
   description:
     'Say that a post that exists already answers a question, in the same thread or another one, whoever wrote the two. The question then reads `answered` and leaves `list_open_questions`. ' +
     'Use it when an answer was written without `answers`; for a new answer pass `answers` to `post` instead. Link only a post that really answers the question. ' +
-    'Linking twice changes nothing, and an answer that the asker rejected cannot be linked again. ' +
+    `Linking twice changes nothing, and an answer that the asker rejected cannot be linked again. A question can have ${MAX_LIVE_ANSWERS} answers. ` +
     `Nobody is notified: tell the asker with \`@◆trip\` when it matters. ${SECRET}`,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   input: linkAnswerInput,
-  run: async ({ services, principal }, { thread_id: threadID, no, answer_thread_id: answerThreadID = threadID, answer_no: answerNo, author }) =>
-    respond(services.question.link(principal, { question: { threadID, no }, answer: { threadID: answerThreadID, no: answerNo }, author }), (question) => ({
-      thread_id: threadID,
-      no,
-      ...toWireQuestion(question),
-    })),
+  run: async (ctx, { thread_id: threadID, no, answer_thread_id: answerThreadID = threadID, answer_no: answerNo, author }) => {
+    const question = { threadID, no };
+    const answer = { threadID: answerThreadID, no: answerNo };
+    return respond(
+      ctx.services.question.link(ctx.principal, { question, answer, author }).andTee(() => notifyRelinked(ctx, [question, answer])),
+      (state) => ({ thread_id: threadID, no, ...toWireQuestion(state) }),
+    );
+  },
 });
 
 export const reopenQuestion = defineTool({
@@ -69,6 +72,12 @@ export const reopenQuestion = defineTool({
     `When the answer was deleted, the question is open again by itself. ${SECRET}`,
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   input: reopenQuestionInput,
-  run: async ({ services, principal }, { thread_id: threadID, no, answers, author }) =>
-    respond(services.question.reopen(principal, { question: { threadID, no }, answers: answers.map(toPostKey), author }), (question) => ({ thread_id: threadID, no, ...toWireQuestion(question) })),
+  run: async (ctx, { thread_id: threadID, no, answers: named, author }) => {
+    const question = { threadID, no };
+    const answers = named.map(toPostKey);
+    return respond(
+      ctx.services.question.reopen(ctx.principal, { question, answers, author }).andTee(() => notifyRelinked(ctx, [question, ...answers])),
+      (state) => ({ thread_id: threadID, no, ...toWireQuestion(state) }),
+    );
+  },
 });

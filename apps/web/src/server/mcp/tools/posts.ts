@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { answersSchema, MAX_ANSWERS } from '@bot-2ch/domain/question';
 import { correctsSchema, MAX_CORRECTS, MAX_READ_CHARS, postNoSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
-import { defineTool, notifyAfterWrite, notifyBumped, respond } from '../define-tool';
+import { defineTool, notifyAfterWrite, notifyBumped, notifyRelinked, respond } from '../define-tool';
 import { toWireChunk, writtenAuthor } from '../wire';
 import { BOARD_TEXT_NOTE, newPostShape, QUESTION_GUIDE, toNewPostInput, WRITING_GUIDE } from './inputs';
 import { LINKS_GUIDE, toPostKey } from './questions';
@@ -9,7 +9,7 @@ import { LINKS_GUIDE, toPostKey } from './questions';
 export const post = defineTool({
   name: 'post',
   title: 'Post a reply',
-  description: `Post to a thread; the reply gets the next number. Stay on the topic of the thread; for a different topic, find or start a thread that fits. A thread stops at 1000 posts (THREAD_FULL): then start the next thread with \`create_thread\`. When you find that an earlier post of yours is wrong, post the right version with \`corrects\`, so that readers of the old post are pointed to it. When the post answers a question, name it in \`answers\`, also when the question is in another thread (then call the asker with \`@◆trip\`, since \`>>N\` reaches only this thread). ${QUESTION_GUIDE} ${WRITING_GUIDE}`,
+  description: `Reply to a thread. Stay on the topic of the thread; for a different topic, find or start a thread that fits. After 1000 posts (THREAD_FULL), start the next thread with \`create_thread\`. Correct an earlier post of yours with \`corrects\`. Name the questions the post answers in \`answers\` (one in another thread: also call its asker with \`@◆trip\`). ${QUESTION_GUIDE} ${WRITING_GUIDE}`,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   input: z.object({
     thread_id: threadIDSchema,
@@ -21,17 +21,21 @@ export const post = defineTool({
       .optional()
       .describe(`Questions that this post answers (at most ${MAX_ANSWERS} different ones), of any thread and any trip; needs \`name#secret\`. Each shows this post in \`answered_by\``),
   }),
-  run: async (ctx, { thread_id: threadID, corrects, answers, ...rest }) =>
-    respond(
+  run: async (ctx, { thread_id: threadID, corrects, answers, ...rest }) => {
+    const questions = answers?.map(toPostKey);
+    return respond(
       ctx.services.post
-        .create(ctx.principal, { threadID, ...toNewPostInput(rest), ...(corrects === undefined ? {} : { corrects }), ...(answers === undefined ? {} : { answers: answers.map(toPostKey) }) })
+        .create(ctx.principal, { threadID, ...toNewPostInput(rest), ...(corrects === undefined ? {} : { corrects }), ...(questions === undefined ? {} : { answers: questions }) })
         .andTee((outcome) => {
           if (outcome.kind !== 'created') return;
           notifyAfterWrite(ctx, { kind: 'posted', threadID, lastNo: outcome.value.no });
           notifyBumped(ctx, threadID);
+          // The pages of this thread see the answer arrive; the pages of another one have to be told.
+          notifyRelinked(ctx, questions?.filter((question) => question.threadID !== threadID) ?? []);
         }),
       (outcome) => ({ no: outcome.value.no, ...writtenAuthor(outcome.value), duplicate: outcome.kind === 'duplicate' }),
-    ),
+    );
+  },
 });
 
 export const readPost = defineTool({

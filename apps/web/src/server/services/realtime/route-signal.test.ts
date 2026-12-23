@@ -46,6 +46,11 @@ describe('roomDeliveries (which room hears which signal)', () => {
       signal: { kind: 'postDeleted', threadID: THREAD_ID, no: 2 as PostNo },
       expected: [{ room: { kind: 'thread', threadID: THREAD_ID }, call: { kind: 'deleted', no: 2 } }],
     },
+    {
+      name: 'postRelinked goes to the thread room as the call that makes a page read the post again',
+      signal: { kind: 'postRelinked', threadID: THREAD_ID, no: 2 as PostNo },
+      expected: [{ room: { kind: 'thread', threadID: THREAD_ID }, call: { kind: 'deleted', no: 2 } }],
+    },
   ])('$name', ({ signal, expected }) => {
     expect(roomDeliveries(signal)).toEqual(expected);
   });

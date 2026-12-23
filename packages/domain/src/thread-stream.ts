@@ -43,11 +43,14 @@ export type StreamPull<F> =
 /** The periodic pull's timer: only the tick with the current seq counts; a bumped one re-arms instead of pulling. */
 export type Ticker = { readonly seq: number; readonly timer: Mark; readonly bumped: boolean };
 
-/** Re-reading a post a moderator deleted (the `deleted` signal); a failed read is retried with backoff, an answer (200 or 404) ends it. */
+/**
+ * Re-reading a post that changed (the `deleted` signal: deleted, or its question links); a failed read is retried with
+ * backoff, an answer (200 or 404) ends it. `followUp`: it changed again during the read, which may have missed that.
+ */
 export type Reread = {
   readonly no: number;
   readonly retries: number;
-  readonly step: { readonly kind: 'requested' } | { readonly kind: 'inflight' } | { readonly kind: 'waiting'; readonly delayMs: number; readonly timer: Mark };
+  readonly step: { readonly kind: 'requested' } | { readonly kind: 'inflight'; readonly followUp: 'none' | 'needed' } | { readonly kind: 'waiting'; readonly delayMs: number; readonly timer: Mark };
 };
 
 /** terminating: a teardown is scheduled (a microtask) and a remount cancels it (StrictMode). */
@@ -352,13 +355,19 @@ const updateReread = <S, F>(state: State<S, F>, no: number, update: (reread: Rer
   return { ...state, rereads: updated === 'drop' ? state.rereads.filter((reread) => reread !== entry) : state.rereads.map((reread) => (reread === entry ? updated : reread)) };
 };
 
+const askFor = (no: number): Reread => ({ no, retries: 0, step: { kind: 'requested' } });
+
 const onPostDeleted = <S, F>(state: State<S, F>, no: number): State<S, F> => {
   const restarted = bumpTick(state);
-  return state.rereads.some((reread) => reread.no === no) ? restarted : { ...restarted, rereads: [...state.rereads, { no, retries: 0, step: { kind: 'requested' } }] };
+  if (!state.rereads.some((reread) => reread.no === no)) return { ...restarted, rereads: [...state.rereads, askFor(no)] };
+  return updateReread(restarted, no, (reread) => (reread.step.kind === 'inflight' ? { ...reread, step: { kind: 'inflight', followUp: 'needed' } } : undefined));
 };
 
-/** An answer (done or gone) ends the inflight read. */
-const dropInflight = (reread: Reread): 'drop' | undefined => (reread.step.kind === 'inflight' ? 'drop' : undefined);
+/** An answer (done or gone) ends the inflight read, unless the post changed while it ran. */
+const onRereadDone = (reread: Reread): Reread | 'drop' | undefined => {
+  if (reread.step.kind !== 'inflight') return undefined;
+  return reread.step.followUp === 'needed' ? askFor(reread.no) : 'drop';
+};
 
 /** A failed read waits with backoff (capped at RECONNECT_CAP_MS) and is asked again, however long the outage. */
 const onRereadFailed = (reread: Reread, jitter: number): Reread | undefined => {
@@ -366,13 +375,13 @@ const onRereadFailed = (reread: Reread, jitter: number): Reread | undefined => {
   return { no: reread.no, retries: reread.retries + 1, step: { kind: 'waiting', delayMs: backoffDelay(reread.retries, jitter), timer: 'requested' } };
 };
 
-/** Events about re-reading deleted posts. */
+/** Events about re-reading changed posts. */
 const onRereadEvent = <S, F>(state: State<S, F>, event: Pick<S, F, 'postDeleted' | 'reread' | 'rereadFailed' | 'rereadRetry'>): State<S, F> => {
   switch (event.kind) {
     case 'postDeleted':
       return onPostDeleted(state, event.no);
     case 'reread':
-      return updateReread(state, event.no, dropInflight);
+      return updateReread(state, event.no, onRereadDone);
     case 'rereadFailed':
       return updateReread(state, event.no, (reread) => onRereadFailed(reread, event.jitter));
     case 'rereadRetry':
@@ -436,7 +445,7 @@ const rereadOnIssued = (reread: Reread): Reread => {
   const { step } = reread;
   switch (step.kind) {
     case 'requested':
-      return { ...reread, step: { kind: 'inflight' } };
+      return { ...reread, step: { kind: 'inflight', followUp: 'none' } };
     case 'waiting':
       return { ...reread, step: { ...step, timer: 'started' } };
     case 'inflight':
