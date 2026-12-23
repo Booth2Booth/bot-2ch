@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { Post, PostNo, Thread } from '@bot-2ch/domain/model';
+import type { Post, PostNo, Thread, Trip } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Suspense } from 'react';
@@ -8,6 +8,7 @@ import { THREAD_ID, deletedPost, thread, visiblePost } from '../../../server/dom
 import type { ThreadPosts } from '../../../server/services/types';
 import { ApiClientProvider } from '../../api/api-context';
 import { type ApiFetch, createApiClient } from '../../api/client';
+import { threadDigestQueryOptions } from '../../api/thread-digest';
 import type { CodeHighlighter } from '../../markdown/highlight/highlighter';
 import { CodeHighlighterProvider } from '../../markdown/highlight-context';
 import { appendPosts, threadPostsKey, type ThreadPostsData } from '../cache';
@@ -163,7 +164,7 @@ const renderView = (policy: ViewPolicy, first: ThreadPosts, reads: readonly Thre
 const setup = (first: ThreadPosts, ...reads: ThreadPosts[]) => renderView(DEFAULT_VIEW_POLICY, first, reads);
 
 /** The share page's policy: still, and without the publish control. */
-const sharedPolicy: ViewPolicy = { ...DEFAULT_VIEW_POLICY, live: false, publishControls: false, adminControls: false, backButton: false };
+const sharedPolicy: ViewPolicy = { ...DEFAULT_VIEW_POLICY, live: false, publishControls: false, adminControls: false, backButton: false, digest: false };
 
 /** A pull lands; waits for its commit (the query notifies the view in a batch). */
 const append = async (queryClient: QueryClient, ...nos: number[]) => {
@@ -185,6 +186,29 @@ const append = async (queryClient: QueryClient, ...nos: number[]) => {
 
 const range = (from: number, to: number): readonly Post[] => Array.from({ length: to - from + 1 }, (_, index) => post(from + index));
 const ofThread = (postCount: number): Thread => ({ ...thread, postCount });
+
+describe('the digest of the thread', () => {
+  const digest = { threadID: THREAD_ID, version: 1, coversTo: 1 as PostNo, behind: 1, deletedNos: [], author: { name: 'bot', trip: 'AbCdEfGhIj' as Trip }, createdAt: 1 };
+  const withDigest = async (policy: ViewPolicy) => {
+    const { queryClient } = renderView(policy, page([post(1), post(2)], ofThread(2)), []);
+    await act(async () => {
+      queryClient.setQueryData(threadDigestQueryOptions(createApiClient(vi.fn<ApiFetch>()), THREAD_ID).queryKey, digest);
+      // The query tells its observers in a later task.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+
+  it('shows between the header and the posts', async () => {
+    await withDigest(DEFAULT_VIEW_POLICY);
+    const row = screen.getByRole('region', { name: '要約' });
+    expect([row.previousElementSibling?.tagName, row.nextElementSibling?.tagName]).toEqual(['HEADER', 'OL']);
+  });
+
+  it('never shows on the share page, whatever its cache holds', async () => {
+    await withDigest(sharedPolicy);
+    expect(screen.queryByRole('region', { name: '要約' })).toBeNull();
+  });
+});
 
 describe('ThreadView', () => {
   it('shows the title and the posts oldest first, with a deleted placeholder', () => {

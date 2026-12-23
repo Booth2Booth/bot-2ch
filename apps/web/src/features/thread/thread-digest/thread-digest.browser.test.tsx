@@ -1,0 +1,185 @@
+import type { PostNo, Trip } from '@bot-2ch/domain/model';
+import type { ThreadDigest } from '@bot-2ch/domain/thread-digest';
+import type { QueryClient } from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { page as browser, userEvent } from 'vitest/browser';
+import { ringsOf } from '../../../components/site-layout/controls.fixture';
+import { THREAD_ID, visiblePost } from '../../../server/domain.fixture';
+import { type ThreadPostsData, appendPosts, threadPostsKey } from '../cache';
+import { LAST, leavePhone, openThreadPage } from '../thread-view/controls.fixture';
+
+// The digest's row in the thread page (Panda stylesheet, Chromium and WebKit): its lines, the height it reserves, and
+// where the page stands when it opens. The view holds the posts through a change above them, which must not hide the row.
+
+const paragraphs = (count: number): string => Array.from({ length: count }, (_, i) => `決まったこと ${i} >>1`).join('\n\n');
+
+const DIGEST: ThreadDigest = {
+  threadID: THREAD_ID,
+  version: 3,
+  coversTo: (LAST - 9) as PostNo,
+  behind: 9,
+  deletedNos: [7 as PostNo],
+  author: { name: 'bot', trip: 'AbCdEfGhIj' as Trip },
+  createdAt: Date.UTC(2026, 11, 23, 20, 30),
+  body: paragraphs(30),
+};
+const LONG_NAME = 'とても長い名前のボット'.repeat(8);
+
+const trigger = () => browser.getByRole('button', { name: /^要約/ });
+const rectOf = (element: Element): DOMRect => element.getBoundingClientRect();
+const triggerRect = (): DOMRect => rectOf(trigger().element());
+const firstPost = (): DOMRect => rectOf(document.getElementById('res-1') ?? document.body);
+const textBox = (): DOMRect => rectOf(document.querySelector('[role="group"] > div > div') ?? document.body);
+const spanOf = (text: string): Element => {
+  const found = [...trigger().element().querySelectorAll('span, time')].find((one) => one.childElementCount === 0 && one.textContent.includes(text));
+  if (found === undefined) throw new Error(`${text} is not in the row`);
+  return found;
+};
+
+const twoFrames = async (): Promise<void> =>
+  new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+
+/** Focus + Enter: WebKit under Playwright sometimes drops a pointer click on the test frame. */
+const press = async (): Promise<void> => {
+  trigger().element().focus({ preventScroll: true });
+  await userEvent.keyboard('{Enter}');
+  await twoFrames();
+};
+
+const arrive = (queryClient: QueryClient, no: number): void => {
+  queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) => {
+    const thread = data?.pages[0]?.thread;
+    if (data === undefined || thread === undefined) return data;
+    return appendPosts(data, { thread: { ...thread, postCount: no }, posts: [{ ...visiblePost, no: no as PostNo }], nextAfterNo: null, nextBeforeNo: null });
+  });
+};
+
+const show = async (digest: ThreadDigest, width = 1280, digestHeld?: Promise<void>) => {
+  await browser.viewport(width, 667);
+  const page = await openThreadPage({ digest, digestHeld });
+  await expect.element(trigger()).toBeVisible();
+  await expect.element(browser.getByRole('button', { name: 'スレの操作', exact: true })).toBeVisible();
+  await twoFrames();
+  return page;
+};
+
+beforeEach(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+afterEach(leavePhone);
+
+describe('the folded row', () => {
+  it('is one line on a PC and two on a phone, under the title and above the posts', async () => {
+    await show(DIGEST);
+    expect(Math.abs(rectOf(spanOf('要約')).top - rectOf(spanOf('◆')).top)).toBeLessThan(8);
+    expect(triggerRect().top).toBeGreaterThanOrEqual(rectOf(document.querySelector('h1') ?? document.body).bottom);
+    expect(triggerRect().bottom).toBeLessThanOrEqual(firstPost().top);
+
+    await browser.viewport(375, 667);
+    await expect.poll(() => rectOf(spanOf('◆')).top - rectOf(spanOf('要約')).bottom).toBeGreaterThanOrEqual(-1);
+  });
+
+  it.each([320, 375])('cuts a long name at %i px: the trip and the time stay whole, nothing scrolls sideways', async (width) => {
+    await show({ ...DIGEST, coversTo: 999 as PostNo, behind: 1, author: { ...DIGEST.author, name: LONG_NAME }, createdAt: Date.UTC(2025, 11, 23, 20, 30) }, width);
+
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+    for (const text of ['◆AbCdEfGhIj', '2025/12/24 05:30']) {
+      const part = spanOf(text);
+      expect(part.scrollWidth).toBeLessThanOrEqual(Math.ceil(rectOf(part).width));
+      expect(rectOf(part).right).toBeLessThanOrEqual(triggerRect().right);
+    }
+    expect(rectOf(spanOf(LONG_NAME)).width).toBeGreaterThan(8);
+  });
+
+  it.each([1280, 375])('changes only the number when posts arrive (at %i px)', async (width) => {
+    const { queryClient } = await show(DIGEST, width);
+    const boxes = () => [triggerRect(), rectOf(spanOf('+')), rectOf(spanOf('◆')), firstPost()].map(({ x, y, width: w, height }) => [x, y, w, height]);
+    const before = boxes();
+
+    arrive(queryClient, LAST + 1);
+    await expect.element(trigger()).toHaveTextContent('+10 件');
+    expect(boxes()).toEqual(before);
+
+    arrive(queryClient, 1000);
+    await expect.element(trigger()).toHaveTextContent(`+${1000 - DIGEST.coversTo} 件`);
+    expect(boxes()).toEqual(before);
+  });
+
+  it('shows one ring under the keyboard', async () => {
+    await show(DIGEST);
+    await userEvent.tab();
+    expect(await ringsOf([trigger().element() as HTMLElement])).toEqual({ checked: 1, wrong: [] });
+  });
+});
+
+describe('opening the row', () => {
+  it.each([1280, 375])('leaves it where it was pressed, before and after the text comes, and on closing (at %i px)', async (width) => {
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await show(DIGEST, width, held);
+    const { top } = triggerRect();
+
+    await press();
+    await expect.element(browser.getByText('要約を読み込んでいます…')).toBeVisible();
+    expect([triggerRect().top, window.scrollY]).toEqual([top, 0]);
+    expect(textBox().height).toBeGreaterThanOrEqual(192);
+
+    answer();
+    await expect.element(browser.getByText('決まったこと 0')).toBeVisible();
+    await twoFrames();
+    expect([triggerRect().top, window.scrollY]).toEqual([top, 0]);
+
+    await press();
+    expect([triggerRect().top, window.scrollY]).toEqual([top, 0]);
+  });
+
+  it('keeps the reserved height for a short text', async () => {
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await show({ ...DIGEST, deletedNos: [], body: '決まったこと 0 >>1' }, 375, held);
+    await press();
+    await expect.element(browser.getByText('要約を読み込んでいます…')).toBeVisible();
+    const before = firstPost().top;
+
+    answer();
+    await expect.element(browser.getByText('決まったこと 0')).toBeVisible();
+    await twoFrames();
+
+    expect(firstPost().top).toBe(before);
+  });
+
+  it('holds the posts when the text comes after the reader scrolled past the row', async () => {
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await show(DIGEST, 1280, held);
+    await press();
+    window.scrollTo({ top: 1200, behavior: 'instant' });
+    await twoFrames();
+    const reading = [...document.querySelectorAll('article[id^="res-"]')].find((one) => rectOf(one).top >= 0);
+    const before = rectOf(reading ?? document.body).top;
+
+    answer();
+    await expect.poll(() => document.querySelector('[role="group"]')?.textContent).toContain('決まったこと 0');
+    await twoFrames();
+
+    expect(Math.abs(rectOf(reading ?? document.body).top - before)).toBeLessThanOrEqual(1);
+  });
+
+  it('goes on to the first post after the digest', async () => {
+    await show(DIGEST);
+    await press();
+    const link = browser.getByRole('link', { name: `>>${DIGEST.coversTo + 1} から読む` });
+    await expect.element(link).toBeVisible();
+
+    link.element().focus({ preventScroll: true });
+    await userEvent.keyboard('{Enter}');
+
+    await expect.poll(() => document.activeElement?.id).toBe(`res-${DIGEST.coversTo + 1}`);
+  });
+});

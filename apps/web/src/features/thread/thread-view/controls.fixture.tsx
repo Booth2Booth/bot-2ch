@@ -1,5 +1,6 @@
 import { UI_KIND_BY_TYPE } from '@bot-2ch/domain/ui-spec/ui-kinds';
 import type { Post, PostNo, Thread } from '@bot-2ch/domain/model';
+import type { ThreadDigest } from '@bot-2ch/domain/thread-digest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
 import { Suspense } from 'react';
@@ -13,6 +14,7 @@ import '../../../styles.css';
 import { ApiClientProvider } from '../../api/api-context';
 import { createApiClient } from '../../api/client';
 import { threadShareQueryOptions, viewerQueryOptions } from '../../api/queries';
+import { threadDigestQueryOptions } from '../../api/thread-digest';
 import { routerLinks } from '../../route/router-href';
 import { DEFAULT_VIEW_POLICY, type ViewPolicy, ViewPolicyProvider } from '../../share/view-policy';
 import { type ThreadPostsData, threadPostsKey } from '../cache';
@@ -65,15 +67,22 @@ export type ThreadPageOptions = {
   readonly isLoaded?: boolean;
   /** Holds the browser's own reads of /share and /api/viewer back until it resolves. */
   readonly held?: Promise<void>;
+  /** What the loader read; its text answers once `digestHeld` resolves. */
+  readonly digest?: ThreadDigest;
+  readonly digestHeld?: Promise<void>;
 };
 
 const fetchOf =
-  ({ title = thread.title, isAdmin = true, isPublished = true, hasShareHost = true, held = Promise.resolve() }: ThreadPageOptions) =>
+  ({ title = thread.title, isAdmin = true, isPublished = true, hasShareHost = true, held = Promise.resolve(), digest, digestHeld }: ThreadPageOptions) =>
   async (input: RequestInfo | URL): Promise<Response> => {
     const path = input instanceof Request ? input.url : input.toString();
     const isStatus = path.endsWith('/api/viewer') || path.endsWith('/share');
     if (isStatus) await held;
     if (path.endsWith('/api/viewer')) return json({ admin: isAdmin });
+    if (path.includes('/digest/')) {
+      await digestHeld;
+      return json({ digest });
+    }
     if (path.endsWith('/share')) return hasShareHost ? json({ share: shareOf(isPublished) }) : json({ error: 'SHARE_UNAVAILABLE' }, 503);
     return json({ thread: { ...current, title }, posts: [], nextAfterNo: null, nextBeforeNo: null });
   };
@@ -88,6 +97,7 @@ export const openThreadPage = async (options: ThreadPageOptions = {}) => {
   queryClient.setQueryData(threadPostsKey(THREAD_ID), { ...cached, pages });
   if (isLoaded) queryClient.setQueryData(viewerQueryOptions(client).queryKey, { admin: isAdmin });
   if (isLoaded && hasShareHost) queryClient.setQueryData(threadShareQueryOptions(client, THREAD_ID).queryKey, shareOf(isPublished));
+  if (options.digest !== undefined) queryClient.setQueryData(threadDigestQueryOptions(client, THREAD_ID).queryKey, options.digest);
   const root = createRootRoute({
     component: () => (
       <LinkProvider {...routerLinks(router as never)}>

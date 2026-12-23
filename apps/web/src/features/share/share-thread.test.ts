@@ -34,8 +34,9 @@ describe('sharedThreadCache', () => {
 describe('sharePolicy', () => {
   it('serves files from the share path, shows trips as text and stays still', () => {
     const policy = sharePolicy(TOKEN);
-    expect([policy.fileURL(IMAGE_ID), policy.tripLinks, policy.live, policy.publishControls, policy.adminControls, policy.backButton]).toEqual([
+    expect([policy.fileURL(IMAGE_ID), policy.tripLinks, policy.live, policy.publishControls, policy.adminControls, policy.backButton, policy.digest]).toEqual([
       `/s/${TOKEN}/files/${IMAGE_ID}`,
+      false,
       false,
       false,
       false,

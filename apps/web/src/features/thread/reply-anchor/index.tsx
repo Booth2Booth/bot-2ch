@@ -25,13 +25,13 @@ const PreviewPost = ({ threadID, no }: { readonly threadID: ThreadID; readonly n
 };
 
 /** The browser opens a modifier press in a new tab or window: the current page stays where it is. */
-const opensElsewhere = (event: PressEvent): boolean => event.metaKey || event.ctrlKey || event.shiftKey;
+export const opensElsewhere = (event: PressEvent): boolean => event.metaKey || event.ctrlKey || event.shiftKey;
 
 /**
  * The URL keeps the post's hash (a link to it, and the browser's back), like the plain anchor without JS. Through the
  * router, which counts its entries (戻る asks it for one to go back to); the thread view does the scrolling.
  */
-const usePushPostHash = (): ((no: number) => void) => {
+export const usePushPostHash = (): ((no: number) => void) => {
   // Read only on a press: a preview drawn without a router (a test) has none.
   const router = useRouter({ warn: false });
   return useCallback((no) => void router.navigate({ to: '.', search: true, hash: postElementID(no), resetScroll: false, hashScrollIntoView: false }), [router]);
