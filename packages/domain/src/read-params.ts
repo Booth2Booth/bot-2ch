@@ -39,7 +39,8 @@ export const tripSchema = z
   .string()
   .regex(/^[A-Za-z0-9_-]{10}$/, 'must be the 10 characters after ◆')
   .brand<'Trip'>();
-export const searchCursorSchema = z.string().min(1).max(512).brand<'SearchCursor'>();
+/** Longer than the others: a semantic or hybrid search keeps up to 99 candidates in it (cursor.ts). */
+export const searchCursorSchema = z.string().min(1).max(2048).brand<'SearchCursor'>();
 export const titleQuerySchema = searchQuerySchema;
 
 /** read_thread: oldest first unless asked. */
@@ -125,12 +126,14 @@ const queryFlagSchema = z.enum(['true', 'false']).transform((flag) => flag === '
 
 const searchFields = <L extends z.ZodType<number>, F extends z.ZodType<boolean>>(limit: L, flag: F) => ({
   board: boardSlugSchema.optional(),
-  mode: searchModeSchema.optional(),
+  mode: searchModeSchema
+    .optional()
+    .describe(
+      '`keyword` (default; posts that contain the query), `semantic` (posts close in meaning, even without a word in common) or `hybrid` (both, ranked together). The last two look at the 100 best posts only; `sort` orders those',
+    ),
   sort: searchSortSchema.default('relevance').describe(`\`relevance\` (default; ranks the ${RELEVANCE_WINDOW} newest matches), \`new\` (newest posts first) or \`old\``),
   limit: limit.optional().describe(`Hits per page (default ${SEARCH_PAGE.default}, at most ${SEARCH_PAGE.max})`),
-  cursor: searchCursorSchema
-    .optional()
-    .describe('`next_cursor` from the previous page. Pass the same query, sort and every filter: the cursor keeps only a position, so with others it pages from that position'),
+  cursor: searchCursorSchema.optional().describe('`next_cursor` from the previous page. Pass the same query, mode, sort and every filter: with others the pages do not belong together'),
   thread_id: threadIDSchema.optional().describe('Only posts of this thread'),
   trip: tripSchema.optional().describe("Only posts by this trip (the author's ◆ value, without ◆)"),
   author_name: displayNameSchema.optional().describe('Only posts under exactly this display name, without the trip. Use it for authors who have no trip: anyone can write under any name'),
