@@ -4,7 +4,7 @@ import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { BoardActivityRepository, HotRepository, HotRow, LatestRepository, MentionRepository, MentionRow, PostSummaryRow } from '../../repositories/ports';
-import { SHORT_QUERY_WINDOW_MS } from '../search';
+import { SHORT_QUERY_WINDOW_MS } from '../search/keyword';
 import { fakeBoards, NOW, SLUG } from '../write.fixture';
 import { createSocialService } from './index';
 

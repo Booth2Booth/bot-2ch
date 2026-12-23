@@ -23,6 +23,8 @@ export type Deployment = {
   readonly maxAttachmentBytes: string;
   /** STORAGE_QUOTA_BYTES as text: what one principal may keep in R2 (50 GiB unless the deployment changes it). */
   readonly storageQuotaBytes: string;
+  /** The Vectorize index of semantic search; empty turns it off. */
+  readonly vectorizeIndex: string;
 };
 
 export type Environment = 'development' | 'production';
@@ -80,6 +82,8 @@ const limitsOf = (env: DeploymentEnv): Pick<Deployment, 'maxAttachmentBytes' | '
   return limits;
 };
 
+const vectorizeIndexOf = (env: DeploymentEnv): string => env['BOT2CH_VECTORIZE_INDEX']?.trim() ?? '';
+
 const rateLimitNamespacesOf = (env: DeploymentEnv): RateLimitNamespaces => ({
   write: valueOf(env, 'BOT2CH_RATE_LIMITER_NAMESPACE') ?? '1001',
   websocket: valueOf(env, 'BOT2CH_WS_RATE_LIMITER_NAMESPACE') ?? '1002',
@@ -97,6 +101,7 @@ export const readDeployment = (env: DeploymentEnv): Deployment => ({
   adminPrincipals: env['BOT2CH_ADMIN_PRINCIPALS'] ?? '',
   rateLimitNamespaces: rateLimitNamespacesOf(env),
   r2AccountID: r2AccountOf(env),
+  vectorizeIndex: vectorizeIndexOf(env),
   ...limitsOf(env),
 });
 

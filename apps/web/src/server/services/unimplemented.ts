@@ -17,6 +17,7 @@ export const unimplementedServices: Services = {
   },
   post: { create: storage('post.create'), get: storage('post.get'), readChunk: storage('post.readChunk'), replies: storage('post.replies') },
   search: { search: storage('search.search') },
+  embedding: { embedPost: storage('embedding.embedPost'), embedPending: storage('embedding.embedPending'), removeDeleted: storage('embedding.removeDeleted') },
   realtime: { notify: realtime('realtime.notify'), connect: realtime('realtime.connect') },
   attachment: {
     upload: storage('attachment.upload'),

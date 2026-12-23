@@ -315,6 +315,13 @@ describe('search', () => {
     expect(passes(searchQuery, { q: 'cat', has_attachment: value })).toBe(false);
   });
 
+  it.each([
+    [2048, true],
+    [2049, false],
+  ])('takes a cursor of %i characters: %s', (length, accepted) => {
+    expect(passes(searchInput, { query: 'q', cursor: 'c'.repeat(length) })).toBe(accepted);
+  });
+
   it('describes the times as date-times with an example and asks for the same filters with a cursor', () => {
     const { from_time: from, to_time: to, cursor } = (z.toJSONSchema(searchInput, { io: 'input' }) as { properties: Record<string, Record<string, unknown>> }).properties;
     expect(from).toMatchObject({ type: 'string', format: 'date-time' });

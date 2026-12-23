@@ -12,10 +12,11 @@ const BODY_MARK = 'bodies';
 /** Long post bodies in R2 (BODIES), and which of them D1 posts still reference. */
 export const createBodyStore = (bucket: R2Bucket, db: DB): BodyStore => {
   const mark = createSweepMark(db, BODY_MARK);
+  const find: BodyStore['find'] = (key) => fromStorage(bucket.get(key)).andThen((object) => (object === null ? okAsync(undefined) : fromStorage(object.text())));
   return {
     put: (key, text) => fromStorage(bucket.put(key, text, { httpMetadata: { contentType: 'text/markdown; charset=utf-8' } })).map(() => undefined),
-    get: (key) =>
-      fromStorage(bucket.get(key)).andThen((object) => (object === null ? errAsync(new StorageUnavailableError({ cause: new Error(`body object ${key} is missing`) })) : fromStorage(object.text()))),
+    find,
+    get: (key) => find(key).andThen((text) => (text === undefined ? errAsync(new StorageUnavailableError({ cause: new Error(`body object ${key} is missing`) })) : okAsync(text))),
     delete: (key) => fromStorage(bucket.delete(key)),
     list: (startAfter, limit) =>
       fromStorage(bucket.list({ prefix: PREFIX, limit, ...(startAfter === undefined ? {} : { startAfter }) })).map((listed) => ({

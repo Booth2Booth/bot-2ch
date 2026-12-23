@@ -9,7 +9,8 @@ import { encodeSearchCursor } from '@bot-2ch/domain/cursor';
 import type { SearchCursor, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { RELEVANCE_WINDOW, SEARCH_PAGE } from '@bot-2ch/domain/read-params';
 import type { FoundRows, SearchRow } from '../../repositories/ports';
-import { checkQuery, createSearchService, SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_WINDOW_MS, textMatchOf, toLikePattern, toPhrase, URL_CHECK_LIMIT, URL_CHECK_POSTS } from './index';
+import { createSearchService } from './index';
+import { checkQuery, SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_WINDOW_MS, textMatchOf, toLikePattern, toPhrase, URL_CHECK_LIMIT, URL_CHECK_POSTS } from './keyword';
 
 const found = (rows: readonly SearchRow[], unchecked: FoundRows['unchecked'] = null): FoundRows => ({ rows, unchecked });
 
@@ -22,8 +23,9 @@ const setup = () => {
     scanStart: vi.fn<SearchRepository['scanStart']>(() => okAsync(null)),
     fullTextStart: vi.fn<SearchRepository['fullTextStart']>(() => okAsync(null)),
     substringStart: vi.fn<SearchRepository['substringStart']>(() => okAsync(null)),
+    candidates: vi.fn<SearchRepository['candidates']>(() => okAsync([])),
   };
-  return { search, service: createSearchService({ boards, search, now: () => NOW }) };
+  return { search, service: createSearchService({ boards, search, index: undefined, now: () => NOW }) };
 };
 
 describe('checkQuery', () => {
@@ -138,14 +140,6 @@ describe('search.search', () => {
     );
     expect(await service.search({ query: 'abc', ...relevance, cursor: 'x' as SearchCursor })).toEqual(err(new ValidationError([{ path: 'cursor', message: 'invalid cursor' }])));
     expect(search.fullText).not.toHaveBeenCalled();
-  });
-
-  it('answers semantic and hybrid with keyword results in M1', async () => {
-    const { service, search } = setup();
-
-    await service.search({ query: 'abc', mode: 'semantic', ...relevance });
-
-    expect(search.fullText).toHaveBeenCalledOnce();
   });
 
   it('searches 30 days back for short queries, or 10,000 posts of a date range', () => {

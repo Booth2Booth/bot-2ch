@@ -114,6 +114,17 @@ describe('thread.get', () => {
 describe('thread.create', () => {
   const input = (fields: Record<string, unknown> = {}) => ({ board: SLUG, title: 'スレ', author: 'a', body: 'first', attachmentIDs: [], ...fields });
 
+  it('embeds post 1 of a thread it created, and nothing for one it did not', async () => {
+    const { service, deps } = setup();
+
+    await service.create(ALICE, input());
+    expect(deps.embedLater).toHaveBeenCalledExactlyOnceWith({ threadID: 'ID1', no: 1 });
+
+    deps.posts.createThread.mockReturnValue(okAsync({ kind: 'boardMissing' }));
+    await service.create(ALICE, input());
+    expect(deps.embedLater).toHaveBeenCalledOnce();
+  });
+
   it('creates the thread with post 1 under a fresh id and answers both', async () => {
     const { service, deps } = setup();
     deps.threads.require.mockReturnValue(okAsync(threadRecord({ id: 'ID1' as typeof THREAD_ID })));
