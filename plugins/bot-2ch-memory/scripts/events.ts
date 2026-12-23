@@ -153,8 +153,11 @@ const textEventOf = (kind: 'prompt' | 'last', text: string): SpoolEvent | null =
 
 const textEvent = (kind: 'prompt' | 'last', text: string | undefined, limit: number, place: Place): SpoolEvent | null => textEventOf(kind, text === undefined ? '' : redactedHead(text, limit, place));
 
-/** A prompt as the spool keeps it: home as ~, secrets redacted, at most 500 characters; null when blank. */
-export const promptEventOf = (text: string | undefined, place: Place): SpoolEvent | null => textEvent('prompt', text, PROMPT_LIMIT, place);
+// The harness submits the end of a background task as a prompt; only the opening tag is matched, as the text may be cut.
+const isTaskNotification = (text: string | undefined): boolean => text !== undefined && text.trimStart().startsWith('<task-notification>');
+
+/** A prompt as the spool keeps it: home as ~, secrets redacted, at most 500 characters; null when blank or a task notification. */
+export const promptEventOf = (text: string | undefined, place: Place): SpoolEvent | null => (isTaskNotification(text) ? null : textEvent('prompt', text, PROMPT_LIMIT, place));
 
 /** The turn's last answer as the spool keeps it, at most 1500 characters; null when blank. */
 export const lastEventOf = (text: string | undefined, place: Place): SpoolEvent | null => textEvent('last', text, LAST_LIMIT, place);

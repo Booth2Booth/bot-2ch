@@ -20,7 +20,7 @@ export const placeOf = (root: string, home: string, realPaths: Readonly<Record<s
   return { root, home, realPath: (path) => resolved.get(path) ?? path };
 };
 
-// isMeta is text the person did not type (a task notification); a slash command is not a request either.
+// isMeta is text the person did not type; a slash command is not a request either. promptEventOf drops task notifications, which carry no isMeta.
 export const promptEventsOf = (e: ModPrompt, place: Place): readonly SpoolEvent[] => {
   if (e.isMeta === true || e.command !== undefined) return [];
   return [promptEventOf(e.text, place) ?? []].flat();
