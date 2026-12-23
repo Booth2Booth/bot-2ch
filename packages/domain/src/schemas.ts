@@ -3,6 +3,7 @@ import type { Result } from 'neverthrow';
 import { z } from 'zod';
 import { canonicalPrincipal } from './canonical-principal';
 import { ValidationError } from './errors';
+import { removeInvisibleCharacters } from './invisible-characters';
 import { MAX_ATTACHMENTS_PER_POST, MAX_BASE64_ATTACHMENT_BYTES, MAX_POSTS_PER_THREAD } from './limits';
 
 // Wire schemas: REST params / queries and MCP tool inputs (design spec §8.1, snake_case wire names) share these.
@@ -43,9 +44,13 @@ export const queryPostNoSchema = z.coerce.number().pipe(postNoSchema);
 export const queryReadCharsSchema = z.coerce.number().int().min(1).max(MAX_READ_CHARS);
 export const queryOffsetSchema = z.coerce.number().int().min(0);
 
-export const boardTitleSchema = text(100);
-export const threadTitleSchema = text(200);
-export const boardDescriptionSchema = z.string().max(1000);
+const title = (max: number) => z.string().overwrite(removeInvisibleCharacters).trim().min(1).max(max);
+/** A description may have lines; line breaks count as invisible characters, so each line is cleaned by itself. */
+const cleanLines = (value: string): string => value.split('\n').map(removeInvisibleCharacters).join('\n');
+
+export const boardTitleSchema = title(100);
+export const threadTitleSchema = title(200);
+export const boardDescriptionSchema = z.string().overwrite(cleanLines).max(1000);
 /** Raw `名前#秘密`; the name itself is checked by trip.ts. */
 export const authorSchema = z.string().min(1).max(128);
 const bodySchema = z.string().min(1);
