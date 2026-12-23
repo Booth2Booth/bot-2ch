@@ -65,6 +65,8 @@ export default defineConfig(({ mode }) => {
         SEARCH_RATE_LIMITER: bindings.rateLimit({ namespace: deployment.rateLimitNamespaces.search, simple: { limit: 30, period: 60 } }),
         // Requests per client IP (an IPv6 /64) on the share host, which has no Access principal to key on.
         SHARE_RATE_LIMITER: bindings.rateLimit({ namespace: deployment.rateLimitNamespaces.share, simple: { limit: 120, period: 60 } }),
+        // Reads per Access principal: /api, /files and every read-only MCP tool. A page load spends a handful.
+        READ_RATE_LIMITER: bindings.rateLimit({ namespace: deployment.rateLimitNamespaces.read, simple: { limit: 300, period: 60 } }),
       },
     },
   };

@@ -5,7 +5,7 @@ import { requestLog } from './request-log';
 const setup = () => {
   const print = vi.fn<(line: string) => void>();
   const app = new Hono()
-    .use(requestLog(print))
+    .use(requestLog(print, { summarizeMCP: true }))
     .post('/mcp', async (c) => c.json({ echoed: await c.req.json<unknown>() }, 200))
     .get('/api/boards', (c) => c.json({ items: [] }, 200));
   return { app, print };
@@ -68,7 +68,7 @@ describe('requestLog', () => {
     ['POST', '/api/boards'],
   ])('only summarizes POST /mcp, not %s %s', async (method, path) => {
     const print = vi.fn<(line: string) => void>();
-    const app = new Hono().use(requestLog(print)).all('*', (c) => c.text('ok'));
+    const app = new Hono().use(requestLog(print, { summarizeMCP: true })).all('*', (c) => c.text('ok'));
 
     await app.request(path, { method, body: callPost, headers: { 'content-type': 'application/json', 'content-length': String(new TextEncoder().encode(callPost).length) } });
 
@@ -93,6 +93,37 @@ describe('requestLog', () => {
 
     expect(new TextEncoder().encode(padded).length).toBe(262_144);
     expect(print.mock.calls[0]?.[0]).toContain('author=名無し#***');
+  });
+
+  it('never reads a body unless the summary is turned on', async () => {
+    const print = vi.fn<(line: string) => void>();
+    const clone = vi.spyOn(Request.prototype, 'clone');
+    const app = new Hono().use(requestLog(print)).all('*', (c) => c.text('ok'));
+
+    await app.request('/mcp', { method: 'POST', body: callPost, headers: { 'content-type': 'application/json', 'content-length': String(new TextEncoder().encode(callPost).length) } });
+    const reads = clone.mock.calls.length;
+    vi.restoreAllMocks();
+
+    expect(reads).toBe(0);
+    expect(print.mock.calls[0]?.[0]).toMatch(/^POST \/mcp -> 200 \d+ms$/);
+  });
+
+  it('cuts a long path, after the mask', async () => {
+    const print = vi.fn<(line: string) => void>();
+    const app = new Hono().use(requestLog(print, { maskPath: (pathname) => pathname.replace('secret', '***') })).all('*', (c) => c.text('ok'));
+
+    await app.request(`/secret/${'a'.repeat(5000)}`);
+
+    expect(print.mock.calls[0]?.[0]).toMatch(/^GET \/\*\*\*\/a{195}… -> 200 \d+ms$/);
+  });
+
+  it('cuts a long HTTP method', async () => {
+    const print = vi.fn<(line: string) => void>();
+    const app = new Hono().use(requestLog(print)).all('*', (c) => c.text('ok'));
+
+    await app.request('/x', { method: 'M'.repeat(100) });
+
+    expect(print.mock.calls[0]?.[0]).toMatch(/^M{64}… \/x -> \d+ \d+ms$/);
   });
 
   it('logs the path through the given mask', async () => {

@@ -1,11 +1,19 @@
 import { css } from '#styled/css';
 
-// 12 user units at a 340 wide viewBox: 11.7px at a 332px plot, 16px at the 450px cap.
-export const svg = css({
+const plot = css.raw({
   display: 'block',
   width: 'full',
   height: 'auto',
   maxWidth: '[450px]',
+});
+
+// 12 user units at a 340 wide viewBox: 11.7px at a 332px plot, 16px at the 450px cap.
+export const svg = css(plot);
+
+/** For a plot with a numeric x axis. The app's font can put its last tick label 2px past the viewBox, and the frame around the plot clips there. */
+export const numericAxisSvg = css(plot, {
+  overflow: 'visible',
+  paddingInlineEnd: '[2px]',
 });
 
 export const tickText = css({

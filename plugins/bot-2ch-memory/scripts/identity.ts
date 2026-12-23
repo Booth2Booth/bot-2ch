@@ -18,6 +18,12 @@ const FILE_MODE = 0o600;
 const DIR_MODE = 0o700;
 const AGENTS: readonly Agent[] = ['claude-code', 'codex'];
 
+/** The board refuses an author whose secret is shorter (MIN_TRIP_SECRET_CHARS in packages/domain), and counts `secret:agent`. */
+export const MIN_SECRET_CHARS = 12;
+
+/** Whether the configured secret alone is under the minimum, counted as the board counts. */
+export const isShortSecret = (configSecret: string | null): boolean => configSecret !== null && Array.from(configSecret.normalize('NFC')).length < MIN_SECRET_CHARS;
+
 export const authorFor = (name: string, secret: string, agent: Agent): string => `${name}#${secret}:${agent}`;
 
 /** The board derives the trip from `secret:agent`, so a trip is trusted only for the same pair. */

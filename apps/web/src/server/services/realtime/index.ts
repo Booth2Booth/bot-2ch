@@ -5,6 +5,7 @@ import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import type { RealtimeService, RoomRef } from '../types';
 import { ADMISSION_RETRY_AFTER_MS, withRoomTag } from './admission';
+import { withSessionEnd } from './session-end';
 import { checkOrigin, isWebSocketUpgrade } from './origin';
 import { roomDeliveries, roomName } from './route-signal';
 import type { RoomCall } from './route-signal';
@@ -69,11 +70,11 @@ export const makeRealtimeService = ({ room, waitUntil, environment, allowConnect
       for (const { room: ref, call } of roomDeliveries(signal)) waitUntil(deliver(ref, call));
       return okAsync(undefined);
     },
-    connect: (ref, request, principal) =>
+    connect: (ref, request, principal, sessionEnd) =>
       checkOrigin(request)
         .asyncAndThen((checked) =>
           isWebSocketUpgrade(checked)
-            ? allowed(allowConnection, checked, rateLimitKey('ws', principal, environment)).andThen((admitted) => fetchRoom(ref, admitted))
+            ? allowed(allowConnection, checked, rateLimitKey('ws', principal, environment)).andThen((admitted) => fetchRoom(ref, withSessionEnd(admitted, sessionEnd)))
             : okAsync(new Response('expected a WebSocket upgrade', { status: 426 })),
         )
         .andThen(toConnected),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { baseName, dirName, isAbsolutePath, joinPath, toSlashes, within } from './path.ts';
+import { baseName, dirName, isAbsolutePath, joinPath, toSlashes, within, samePath } from './path.ts';
 
 describe('joinPath', () => {
   it.each([
@@ -68,6 +68,23 @@ describe('isAbsolutePath', () => {
     ['', false],
   ])('%s → %s', (path, absolute) => {
     expect(isAbsolutePath(path)).toBe(absolute);
+  });
+});
+
+describe('samePath', () => {
+  it.each([
+    ['/repo', '/repo', true],
+    ['/repo/', '/repo', true],
+    ['/repo/a/..', '/repo', true],
+    ['C:\\Users\\u\\Repo', 'c:/users/U/repo', true],
+    ['/repo', '/Repo', false],
+    ['/repo', '/repo/src', false],
+    ['/repo/src', '/repo', false],
+    ['/a', '/b', false],
+    ['repo', 'repo', false],
+    ['/repo', 'repo', false],
+  ])('%s and %s: %s', (a, b, same) => {
+    expect(samePath(a, b)).toBe(same);
   });
 });
 

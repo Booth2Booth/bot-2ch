@@ -1,10 +1,10 @@
 import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 
-import { ValidationError } from '../errors';
+import { MAX_LISTED_ISSUES, ValidationError } from '../errors';
 import { findUIFences } from './fences';
 import { UI_KIND_BY_TYPE } from './ui-kinds';
-import { UI_LIMITS, type UIElement, type UISpec } from './ui-spec';
+import { MAX_ROW_VALUES, UI_LIMITS, type UIElement, type UISpec } from './ui-spec';
 import { checkUIFences, parseUISpec, type CheckedUIFence } from './validate';
 
 const json = (value: unknown): string => JSON.stringify(value);
@@ -13,7 +13,7 @@ const fences = (sources: readonly string[]): string => sources.map(fence).join('
 
 const stat = (over: Record<string, unknown> = {}) => ({ type: 'Stat', props: { label: 'a', value: 1 }, ...over });
 const lineProps = { title: 't', series: [{ name: 's', points: [{ t: '2026-12-20T00:00:00+09:00', v: 1 }] }] };
-const TYPES = 'Line, Bar, Timeline, Stat, Group, Disclosure, Text, Badge, Callout, Table, Progress, Panel, Tabs, Grid, Pie, StackedBar, Scatter or Heatmap';
+const TYPES = 'Line, Bar, Timeline, Stat, Group, Disclosure, Text, Badge, Callout, Table, Progress, Panel, Tabs, Grid, Pie, StackedBar, Scatter, Heatmap, Curve, BoxPlot or Interval';
 const single = (element: Record<string, unknown>, root = 'c') => json({ root, elements: { c: element } });
 const group = (children: readonly string[], extra: Record<string, unknown> = {}) =>
   json({
@@ -450,6 +450,18 @@ describe('drawn values per post', () => {
     type: 'Heatmap',
     props: { title: 't', columns: numbers(columns).map(label), rows: numbers(rows).map((i) => ({ label: label(i), values: numbers(columns) })) },
   });
+  const curve = (series: number, points: number): UIElement => ({
+    type: 'Curve',
+    props: { title: 't', x: { label: 'x' }, y: { label: 'y' }, series: numbers(series).map((i) => ({ name: label(i), points: numbers(points).map((n) => ({ x: n, y: n })) })) },
+  });
+  const boxPlot = (boxes: number, outliers: number): UIElement => ({
+    type: 'BoxPlot',
+    props: { title: 't', boxes: numbers(boxes).map((i) => ({ label: label(i), min: 0, q1: 0, median: 0, q3: 0, max: 0, outliers: numbers(outliers).map((n) => n + 1) })) },
+  });
+  const interval = (rows: number): UIElement => ({
+    type: 'Interval',
+    props: { title: 't', rows: numbers(rows).map((i) => ({ label: label(i), value: i, low: i, high: i })) },
+  });
   const bar: UIElement = { type: 'Bar', props: { title: 't', bars: numbers(50).map((i) => ({ label: label(i), value: i })) } };
   const fenceOf = (elements: readonly UIElement[]): string => {
     const ids = elements.map((_, index) => `e${index}`);
@@ -468,12 +480,31 @@ describe('drawn values per post', () => {
     ['StackedBar values', stacked(50, 8), 400],
     ['Scatter points', scatter(2, 500), 1000],
     ['Heatmap cells', heatmap(20, 25), 500],
+    ['Curve points', curve(2, 500), 1000],
+    ['BoxPlot numbers and outliers', boxPlot(50, 5), 500],
   ])('takes %s up to the limit over all fences, and refuses one element more', (_name, element, size) => {
     const full = times(LIMIT / size, element);
     const [first, second] = [full.slice(0, full.length / 2), full.slice(full.length / 2)];
     expect(issuesOf([first, second])).toEqual([]);
     expect(issuesOf([first, [...second, element]])).toEqual([
-      { path: 'body.ui', message: `Table, StackedBar, Scatter and Heatmap draw at most ${LIMIT} values per post together, but this post has ${LIMIT + size}` },
+      { path: 'body.ui', message: `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot and Interval draw at most ${LIMIT} values per post together, but this post has ${LIMIT + size}` },
+    ]);
+  });
+
+  it('takes a BoxPlot without outliers as 5 values per box', () => {
+    const plain: UIElement = { type: 'BoxPlot', props: { title: 't', boxes: [{ label: 'a', min: 0, q1: 0, median: 0, q3: 0, max: 0 }] } };
+    const full = [table(100, 10), table(100, 10), table(100, 10), table(99, 10), table(1, 5)];
+    expect(issuesOf([[...full, plain]])).toEqual([]);
+    expect(issuesOf([[...full, table(1, 1), plain]])).toHaveLength(1);
+  });
+
+  // An Interval row counts 3, which does not divide the limit, so Scatter points fill the rest.
+  it('takes 3 values per Interval row up to the limit, and refuses one row more', () => {
+    const full = times(26, interval(50));
+    const [first, second] = [full.slice(0, 13), [...full.slice(13), scatter(1, 100)]];
+    expect(issuesOf([first, second])).toEqual([]);
+    expect(issuesOf([first, [...second, interval(1)]])).toEqual([
+      { path: 'body.ui', message: `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot and Interval draw at most ${LIMIT} values per post together, but this post has ${LIMIT + 3}` },
     ]);
   });
 
@@ -489,5 +520,76 @@ describe('drawn values per post', () => {
   it('reports a broken fence before the sum', () => {
     const markdown = `${fenceOf(times(19, table(100, 10)))}\n\n\`\`\`ui\n{\n\`\`\``;
     expect(checkUIFences(markdown)._unsafeUnwrapErr().issues).toEqual([{ path: 'body.ui[1]', message: 'not valid JSON' }]);
+  });
+});
+
+describe('a spec of very many wrong values', () => {
+  const HUGE = 300_000;
+  const wrong = (count: number) => Array.from({ length: count }, () => ({}));
+  const tooLong = (path: string) => [{ path: `elements.c.props.${path}`, message: `Too big: expected array to have <=${MAX_ROW_VALUES} items` }];
+
+  it.each([
+    ['Table', { title: 't', columns: [{ label: 'a' }], rows: [wrong(HUGE)] }, 'rows.0'],
+    ['StackedBar', { title: 't', series: ['a'], bars: [{ label: 'a', values: wrong(HUGE) }] }, 'bars.0.values'],
+    ['Heatmap', { title: 't', columns: ['a'], rows: [{ label: 'a', values: wrong(HUGE) }] }, 'rows.0.values'],
+  ])('counts the values of a %s row before it reads them', (type, props, path) => {
+    expect(failure(single({ type, props }))).toEqual(tooLong(path));
+  });
+
+  it('counts the children and the elements before it reads them', () => {
+    expect(failure(single({ type: 'Group', props: { direction: 'row' }, children: wrong(HUGE) }))).toEqual([{ path: 'elements.c.children', message: 'at most 19 children per element' }]);
+    const elements = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`e${i}`, 0]));
+    expect(failure(json({ root: 'e0', elements }))).toEqual([{ path: 'elements', message: 'at most 20 elements per spec' }]);
+  });
+
+  it.each([
+    ['an array', []],
+    ['a long array', Array.from({ length: 30 }, () => 0)],
+    ['null', null],
+    ['a number', 5],
+    ['a long string', 'x'.repeat(30)],
+  ])('leaves elements that are %s to the shape check', (_name, elements) => {
+    expect(failure(json({ root: 'c', elements }))).toEqual([{ path: 'elements', message: expect.stringMatching(/expected record/) }]);
+  });
+
+  it.each([
+    ['an element that is null', { c: null }, 'elements.c'],
+    ['an element that is a number', { c: 5 }, 'elements.c'],
+    ['children that are no array', { c: stat({ children: 'x'.repeat(30) }) }, 'elements.c.children'],
+  ])('leaves %s to the shape check', (_name, elements, path) => {
+    expect(failure(json({ root: 'c', elements })).map((issue) => issue.path)).toEqual([path]);
+  });
+
+  it.each([
+    ['Table', (count: number) => ({ title: 't', columns: [{ label: 'a' }], rows: [Array.from({ length: count }, () => 1)] }), 'cells, but the table has 1 columns'],
+    ['StackedBar', (count: number) => ({ title: 't', series: ['a'], bars: [{ label: 'a', values: Array.from({ length: count }, () => 1) }] }), 'values, but there are 1 series'],
+    ['Heatmap', (count: number) => ({ title: 't', columns: ['a'], rows: [{ label: 'a', values: Array.from({ length: count }, () => 1) }] }), 'values, but there are 1 columns'],
+  ])('still says how a %s row of up to MAX_ROW_VALUES values differs', (type, propsOf, message) => {
+    expect(MAX_ROW_VALUES).toBe(50);
+    expect(failure(single({ type, props: propsOf(MAX_ROW_VALUES) })).map((issue) => issue.message)).toEqual([`has 50 ${message}`]);
+  });
+
+  const badStats = (from: number, count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`s${from + i}`, { type: 'Bar', props: { title: 't', bars: wrong(10) } }]));
+  const statGroup = (count: number) => group(Object.keys(badStats(0, count)), badStats(0, count));
+
+  it('reads no further element once the issues fill an answer', () => {
+    // 20 issues per element: the third one passes 50.
+    const paths = failure(statGroup(5)).map((issue) => issue.path.split('.')[1]);
+    expect([...new Set(paths)]).toEqual(['s0', 's1', 's2']);
+    expect(failure(statGroup(2))).toHaveLength(40);
+  });
+
+  it('reads the elements that follow while the issues are fewer than an answer lists', () => {
+    const one = { type: 'Bar', props: { title: 't', bars: wrong((MAX_LISTED_ISSUES - 2) / 2) } };
+    const elements = { a: one, b: { type: 'Bar', props: { title: '', bars: [{ label: 'a', value: 1 }] } }, c: stat({ props: { label: '', value: 1 } }), d: stat({ props: { label: '', value: 1 } }) };
+    expect(failure(group(['a', 'b', 'c', 'd'], elements)).map((issue) => issue.path.split('.')[1])).toEqual([...Array.from({ length: 48 }, () => 'a'), 'b', 'c']);
+  });
+
+  it('reads no further fence once the issues fill an answer', () => {
+    const result = checkUIFences(fences([statGroup(3), '{']));
+    const issues = result.isErr() ? result.error.issues : [];
+    expect(issues).toHaveLength(MAX_LISTED_ISSUES + 1);
+    expect(issues.at(-1)?.path).toBe('(more)');
+    expect(checkUIFences(fences([statGroup(2), '{']))).toMatchObject({ error: { issues: expect.arrayContaining([{ path: 'body.ui[1]', message: 'not valid JSON' }]) } });
   });
 });

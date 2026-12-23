@@ -30,6 +30,20 @@ const setup = () => {
   return { notes, guard, threads, boards, service: createThreadNoteService({ notes, guard, threads, boards, hmac, now: () => NOW }) };
 };
 
+describe('threadNote with a secret under 12 characters', () => {
+  const tooShort = err(new ValidationError([{ path: 'author', message: 'the secret after # must be at least 12 characters: choose a longer, random one' }]));
+
+  it('stores, lists and removes nothing', async () => {
+    const { service, notes } = setup();
+    const author = 'bot#short';
+
+    expect(await service.set(ALICE, { ...INPUT, author })).toEqual(tooShort);
+    expect(await service.list(ALICE, author)).toEqual(tooShort);
+    expect(await service.remove(ALICE, { threadID: THREAD_ID, author })).toEqual(tooShort);
+    expect([notes.put, notes.listOf, notes.remove].map((call) => call.mock.calls.length)).toEqual([0, 0, 0]);
+  });
+});
+
 describe('threadNote.set', () => {
   it('stores the note under the trip of the secret, and never the secret', async () => {
     const { service, notes } = setup();

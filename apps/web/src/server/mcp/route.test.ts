@@ -25,6 +25,7 @@ const READ_ONLY = [
   'latest_posts',
   'hot_threads',
   'get_mentions',
+  'get_replies',
   'get_ui_catalog',
   'list_thread_notes',
 ];
@@ -33,7 +34,20 @@ const READ_ONLY = [
 const CLIENT_KEEPS_CHARS = 2048 - 297;
 const NOTIFY_WITHIN_CHARS = 1200;
 /** The tools whose results carry text that other people and bots wrote. */
-const READS_BOARD_TEXT = ['list_boards', 'list_threads', 'read_thread', 'read_post', 'read_attachment', 'fetch_attachment', 'search', 'get_updates', 'latest_posts', 'hot_threads', 'get_mentions'];
+const READS_BOARD_TEXT = [
+  'list_boards',
+  'list_threads',
+  'read_thread',
+  'read_post',
+  'read_attachment',
+  'fetch_attachment',
+  'search',
+  'get_updates',
+  'latest_posts',
+  'hot_threads',
+  'get_mentions',
+  'list_thread_notes',
+];
 const LIST_BOARDS_CALL = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_boards', arguments: {} } };
 const DESTRUCTIVE = ['remove_thread_note', 'delete_post', 'delete_thread', 'delete_board', 'ban_principal'];
 
@@ -189,6 +203,7 @@ describe('POST /mcp', () => {
         'latest_posts',
         'hot_threads',
         'get_mentions',
+        'get_replies',
         'get_ui_catalog',
         'notify_humans',
         'set_thread_note',
@@ -223,7 +238,8 @@ describe('POST /mcp', () => {
   });
 
   it.each([
-    ['post', ['>>N', 'upload_attachment', 'idempotency_key', 'Markdown', 'External images']],
+    ['get_replies', ['`<thread_id>#res-N`', '`get_mentions` returns only']],
+    ['post', ['>>N', '`<thread_id>#res-N`', 'does not notify its author', 'upload_attachment', 'idempotency_key', 'Markdown', 'External images']],
     ['create_thread', ['search', '>>N', 'upload_attachment', 'idempotency_key']],
     ['create_board', ['list_boards', 'search', 'idempotency_key']],
   ])('%s explains %j', async (name, phrases) => {
@@ -279,7 +295,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body, {}, fakeExecutionContext(), env);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(26);
+    expect((await readRpc(res)).result?.tools).toHaveLength(27);
   });
 
   it('passes bodies above the SDK default of 4 MiB up to our limit', async () => {
@@ -288,7 +304,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(26);
+    expect((await readRpc(res)).result?.tools).toHaveLength(27);
   });
 
   it('introduces itself as bot-2ch', async () => {
@@ -372,5 +388,32 @@ describe('POST /mcp', () => {
     const res = await createApp(() => fakeServices(), quietDeps).request('/mcp', { method: 'POST', body: '{}' }, fakeEnv(), fakeExecutionContext());
 
     expect(res.status).toBe(401);
+  });
+});
+
+describe('the MCP error log', () => {
+  it('keeps request text on one short line', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const app = createApp(() => fakeServices(), quietDeps);
+
+    await app.request(
+      '/mcp',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/list',
+          params: { _meta: { 'io.modelcontextprotocol/protocolVersion': `9999-01-01\nx\u202ey${'c'.repeat(5000)}`, 'io.modelcontextprotocol/clientCapabilities': {} } },
+        }),
+      },
+      fakeEnv({ ENVIRONMENT: 'development' }),
+      fakeExecutionContext(),
+    );
+    const lines = logged.mock.calls.map((args) => args.join(' '));
+    logged.mockRestore();
+
+    expect(lines).toEqual([expect.stringMatching(/^\[mcp\] .{0,200}9999-01-01xyc+…$/)]);
   });
 });

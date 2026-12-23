@@ -1,6 +1,6 @@
 import { detectKind } from '@bot-2ch/domain/attachment-kind';
 import type { DetectedKind, KindLimits } from '@bot-2ch/domain/attachment-kind';
-import { AttachmentDeniedError, AttachmentGoneError, AttachmentNotFoundError, AttachmentTooLargeError, StorageQuotaExceededError, ValidationError } from '@bot-2ch/domain/errors';
+import { AttachmentDeniedError, AttachmentGoneError, AttachmentNotFoundError, AttachmentTooLargeError, ValidationError } from '@bot-2ch/domain/errors';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { normalizeFilename } from '@bot-2ch/domain/filename';
 import { parseByteRange } from '@bot-2ch/domain/byte-range';
@@ -19,6 +19,8 @@ import type { FetchedBody, FetchPorts } from './fetcher';
 import { imageSize } from './image-size';
 import { measure } from './measure';
 import type { PresignedUploads } from './presigned';
+import { refuseUpload } from './refuse-upload';
+import type { UploadRefusal } from './refuse-upload';
 import { videoSize } from './video-size';
 
 export type AttachmentServiceDeps = {
@@ -39,7 +41,7 @@ export type AttachmentServiceDeps = {
   readonly sweep: (now: EpochMillis) => ResultAsync<void, StorageUnavailableError>;
 };
 
-type UploadError = AttachmentTooLargeError | AttachmentDeniedError | StorageQuotaExceededError | ValidationError | StorageUnavailableError;
+type UploadError = AttachmentTooLargeError | AttachmentDeniedError | UploadRefusal | ValidationError | StorageUnavailableError;
 
 /** Attachment objects live under files/{id} in FILES. */
 export const fileKey = (id: string): string => `files/${id}`;
@@ -155,12 +157,6 @@ const write = (deps: AttachmentServiceDeps, key: string, fetched: FetchedBody): 
     });
 };
 
-/** The quota INSERT wrote no row, so nothing owns the object: it goes, and the bot hears what it already stores. */
-const overQuota = (deps: AttachmentServiceDeps, principal: Principal, key: string, bytes: number): ResultAsync<never, StorageQuotaExceededError | StorageUnavailableError> => {
-  deleteRefused(deps, key);
-  return deps.attachments.usage(principal).andThen((usedBytes) => errAsync(new StorageQuotaExceededError(usedBytes, deps.quota.quotaBytes, bytes)));
-};
-
 const store = (deps: AttachmentServiceDeps, principal: Principal, input: UploadAttachmentInput, filename: string, fetched: FetchedBody): ResultAsync<Attachment, UploadError> => {
   const id = deps.newID() as AttachmentID;
   const key = fileKey(id);
@@ -174,9 +170,12 @@ const store = (deps: AttachmentServiceDeps, principal: Principal, input: UploadA
       .map((detected) => toAttachment(id, detected, stored, { filename, bytes, now, alt: input.alt }))
       // A failed insert may still have committed: the object stays (an orphan costs storage, a lost one breaks the row).
       .asyncAndThen((attachment) =>
-        deps.attachments
-          .insert({ attachment, r2Key: key, uploadedBy: principal }, deps.quota)
-          .andThen((outcome) => (outcome === 'inserted' ? okAsync(attachment) : overQuota(deps, principal, key, bytes))),
+        deps.attachments.insert({ attachment, r2Key: key, uploadedBy: principal }, deps.quota).andThen((outcome) => {
+          if (outcome === 'inserted') return okAsync(attachment);
+          // No row was written, so nothing owns the object.
+          deleteRefused(deps, key);
+          return refuseUpload(deps, outcome, principal, bytes);
+        }),
       ),
   );
 };

@@ -4,16 +4,20 @@ import { DurableObject } from 'cloudflare:workers';
 import { classifyFrame, fx as roomFx, restoreRoom, transition as roomTransition } from '@bot-2ch/domain/room';
 import type { RoomEffect, RoomEvent } from '@bot-2ch/domain/room';
 import { ADMISSION_RETRY_AFTER_MS, admit, ROOM_TAG_HEADER, roomTag } from '../server/services/realtime/admission';
-import { fx as batchFx, restoreBoardBatch, transition as batchTransition } from '../server/services/realtime/board-batch';
+import { batchAlarmMark, fx as batchFx, restoreBoardBatch, transition as batchTransition } from '../server/services/realtime/board-batch';
 import type { BoardBatch, BoardBatchEffect, BoardBatchEvent } from '../server/services/realtime/board-batch';
 import { isWebSocketUpgrade } from '../server/services/realtime/origin';
 import type { RoomCall } from '../server/services/realtime/route-signal';
+import { admitUntil, SESSION_END_HEADER } from '../server/services/realtime/session-end';
+import { deadlineOf, fx as leaseFx, restoreLeases, transition as leaseTransition } from '../server/services/realtime/socket-lease';
+import type { LeaseEffect, LeaseEvent, SocketAttachment } from '../server/services/realtime/socket-lease';
 import { encodeBoardBatch, encodeBoardDeleted, encodeRoomSignal } from '../server/services/realtime/wire';
 
 // Signal room for one thread ("thread:{id}") or board ("board:{slug}") (design spec §2.3). A thin driver over
-// two automata: the thread room (packages/domain/src/room.ts) for sockets and `posted`, and the board batch
-// (services/realtime/board-batch.ts) for board changes. It hibernates, so it keeps no fields: every event
-// rebuilds the state from ctx.storage, runs one transition, and runs fx only when the state changed.
+// three automata: the thread room (packages/domain/src/room.ts) for sockets and `posted`, the board batch
+// (services/realtime/board-batch.ts) for board changes, and the socket leases (services/realtime/socket-lease.ts)
+// for who may still hear a signal and the alarm they share with the batch. It hibernates, so it keeps no fields:
+// every event rebuilds the state from ctx, runs one transition, and runs fx only when the state changed.
 
 const LAST_NO_KEY = 'lastNo';
 const PENDING_KEY = 'pending';
@@ -50,13 +54,15 @@ export class RoomDO extends DurableObject<Env> {
 
   override async fetch(request: Request): Promise<Response> {
     if (!isWebSocketUpgrade(request)) return new Response('expected a WebSocket upgrade', { status: 426 });
+    const admitted = admitUntil(request.headers.get(SESSION_END_HEADER), Date.now());
+    if (admitted.kind === 'refused') return new Response('the session is over', { status: 401 });
     // The service set the tag from the verified principal; the count is rebuilt from the hibernated sockets.
     const tag = roomTag(request.headers.get(ROOM_TAG_HEADER));
     switch (admit({ room: this.ctx.getWebSockets().length, fromClient: this.ctx.getWebSockets(tag).length })) {
       case 'tooMany':
         return new Response('too many connections', { status: 429, headers: { 'retry-after': String(ADMISSION_RETRY_AFTER_MS / 1000) } });
       case 'accept':
-        return this.#accept(tag);
+        return this.#accept(tag, { deadline: admitted.deadline });
     }
   }
 
@@ -80,6 +86,7 @@ export class RoomDO extends DurableObject<Env> {
 
   override async alarm(): Promise<void> {
     await this.#board({ kind: 'alarm' });
+    await this.#settle();
   }
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
@@ -94,10 +101,12 @@ export class RoomDO extends DurableObject<Env> {
     await this.#room({ kind: 'errored', socket: ws });
   }
 
-  async #accept(tag: string): Promise<Response> {
+  async #accept(tag: string, attachment: SocketAttachment): Promise<Response> {
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [tag]);
+    server.serializeAttachment(attachment);
     await this.#room({ kind: 'accept', socket: server });
+    await this.#settle();
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -111,10 +120,10 @@ export class RoomDO extends DurableObject<Env> {
   async #runRoom(effect: RoomEffect<WebSocket>): Promise<void> {
     switch (effect.kind) {
       case 'send':
-        sendQuietly(effect.socket, encodeRoomSignal(effect.signal));
+        await this.#signal([effect.socket], encodeRoomSignal(effect.signal));
         return;
       case 'broadcast':
-        this.#broadcast(encodeRoomSignal(effect.signal));
+        await this.#signal(this.ctx.getWebSockets(), encodeRoomSignal(effect.signal));
         return;
       case 'storeLastNo':
         await this.ctx.storage.put(LAST_NO_KEY, effect.lastNo);
@@ -126,7 +135,7 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   async #board(event: BoardBatchEvent): Promise<void> {
-    const alarm = (await this.ctx.storage.getAlarm()) === null ? 'unset' : 'set';
+    const alarm = batchAlarmMark(await this.ctx.storage.getAlarm(), Date.now());
     const state = restoreBoardBatch(await this.ctx.storage.get<BoardBatch>(PENDING_KEY), alarm, await this.ctx.storage.get<readonly ThreadID[]>(DELETED_KEY));
     const next = batchTransition(state, event);
     if (next === state) return;
@@ -148,15 +157,44 @@ export class RoomDO extends DurableObject<Env> {
         await this.ctx.storage.delete(PENDING_KEY);
         return;
       case 'broadcast':
-        this.#broadcast(encodeBoardBatch(effect.batch));
+        await this.#signal(this.ctx.getWebSockets(), encodeBoardBatch(effect.batch));
         return;
       case 'broadcastBoardDeleted':
-        this.#broadcast(encodeBoardDeleted());
+        await this.#signal(this.ctx.getWebSockets(), encodeBoardDeleted());
         return;
     }
   }
 
-  #broadcast(data: string): void {
-    for (const ws of this.ctx.getWebSockets()) sendQuietly(ws, data);
+  /** Sends to the sockets still within their deadline and closes the others. */
+  async #signal(sockets: readonly WebSocket[], data: string): Promise<void> {
+    await this.#lease(sockets, { kind: 'signal', data, now: Date.now() });
+  }
+
+  /** Closes every expired socket and makes sure the alarm covers the next deadline and a pending batch. */
+  async #settle(): Promise<void> {
+    const alarm = await this.ctx.storage.getAlarm();
+    const batch = (await this.ctx.storage.get<BoardBatch>(PENDING_KEY)) === undefined ? 'empty' : 'pending';
+    await this.#lease(this.ctx.getWebSockets(), { kind: 'settle', now: Date.now(), alarm, batch });
+  }
+
+  /** A closing socket can still be listed; only open ones hold a lease. */
+  async #lease(sockets: readonly WebSocket[], event: LeaseEvent): Promise<void> {
+    const open = sockets.filter((ws) => ws.readyState === WebSocket.OPEN);
+    const state = restoreLeases(open.map((socket) => ({ socket, deadline: deadlineOf(socket.deserializeAttachment()) })));
+    for (const effect of leaseFx(leaseTransition(state, event))) await this.#runLease(effect);
+  }
+
+  async #runLease(effect: LeaseEffect<WebSocket>): Promise<void> {
+    switch (effect.kind) {
+      case 'closeSocket':
+        closeQuietly(effect.socket, effect.code, effect.reason);
+        return;
+      case 'send':
+        sendQuietly(effect.socket, effect.data);
+        return;
+      case 'setAlarm':
+        await this.ctx.storage.setAlarm(effect.at);
+        return;
+    }
   }
 }

@@ -21,8 +21,15 @@ const revoking: ShareControlState = { kind: 'revoking', url, request: 'requested
 const revokeSent: ShareControlState = { kind: 'revoking', url, request: 'sent' };
 const refreshing: ShareControlState = { kind: 'refreshing', request: 'requested' };
 const refreshSent: ShareControlState = { kind: 'refreshing', request: 'sent' };
-const publishFailed: ShareControlState = { kind: 'failed', retry: { kind: 'publish' } };
-const revokeFailed: ShareControlState = { kind: 'failed', retry: { kind: 'revoke', url } };
+const publishFailed: ShareControlState = { kind: 'failed', reason: 'failed', retry: { kind: 'publish', read: 'requested' } };
+const publishFailedSent: ShareControlState = { kind: 'failed', reason: 'failed', retry: { kind: 'publish', read: 'sent' } };
+const publishFailedLost: ShareControlState = { kind: 'failed', reason: 'failed', retry: { kind: 'publish', read: 'lost' } };
+const publishFailedChecked: ShareControlState = { kind: 'failed', reason: 'failed', retry: { kind: 'publish', read: 'checked' } };
+const publishBanned: ShareControlState = { kind: 'failed', reason: 'banned', retry: { kind: 'publish', read: 'requested' } };
+const publishLimited: ShareControlState = { kind: 'failed', reason: 'limited', retry: { kind: 'publish', read: 'requested' } };
+const revokeFailed: ShareControlState = { kind: 'failed', reason: 'failed', retry: { kind: 'revoke', url } };
+const revokeBanned: ShareControlState = { kind: 'failed', reason: 'banned', retry: { kind: 'revoke', url } };
+const revokeLimited: ShareControlState = { kind: 'failed', reason: 'limited', retry: { kind: 'revoke', url } };
 const unknown: ShareControlState = { kind: 'unknown' };
 const checkingPrivate: ShareControlState = { kind: 'checking', url: null, request: 'requested' };
 const checkingPrivateSent: ShareControlState = { kind: 'checking', url: null, request: 'sent' };
@@ -49,7 +56,10 @@ const STATES: readonly (readonly [string, ShareControlState])[] = [
   ['revoking sent', revokeSent],
   ['refreshing requested', refreshing],
   ['refreshing sent', refreshSent],
-  ['failed publish', publishFailed],
+  ['failed publish requested', publishFailed],
+  ['failed publish sent', publishFailedSent],
+  ['failed publish lost', publishFailedLost],
+  ['failed publish checked', publishFailedChecked],
   ['failed revoke', revokeFailed],
   ['unknown', unknown],
   ['checking private requested', checkingPrivate],
@@ -64,6 +74,7 @@ const EVENTS: readonly (readonly [string, ShareControlEvent])[] = [
   ['mounted', { kind: 'mounted' }],
   ['issued', { kind: 'issued' }],
   ['focused', { kind: 'focused' }],
+  ['written', { kind: 'written' }],
   ['loaded private', { kind: 'answered', answer: { kind: 'loaded', url: null } }],
   ['loaded public', { kind: 'answered', answer: { kind: 'loaded', url: other } }],
   ['loadFailed unavailable', { kind: 'answered', answer: { kind: 'loadFailed', failure: 'unavailable' } }],
@@ -78,6 +89,8 @@ const EVENTS: readonly (readonly [string, ShareControlEvent])[] = [
   ['revoked', { kind: 'answered', answer: { kind: 'revoked' } }],
   ['rejected unavailable', { kind: 'answered', answer: { kind: 'rejected', failure: 'unavailable' } }],
   ['rejected failed', { kind: 'answered', answer: { kind: 'rejected', failure: 'failed' } }],
+  ['rejected banned', { kind: 'answered', answer: { kind: 'rejected', failure: 'banned' } }],
+  ['rejected limited', { kind: 'answered', answer: { kind: 'rejected', failure: 'limited' } }],
   ['copied', { kind: 'copied', url, outcome: 'copied' }],
   ['copy failed', { kind: 'copied', url, outcome: 'failed' }],
   ['copied another URL', { kind: 'copied', url: other, outcome: 'copied' }],
@@ -105,15 +118,30 @@ const MOVES: Readonly<Record<string, ShareControlState>> = {
 
   'unknown + focused': loading,
 
+  // Another control's publish or revoke is over: what the page read before may be old. A read still out was cancelled by it.
+  'unknown + written': loading,
+  'private + written': checkingPrivate,
+  'public + written': checkingPublic,
+  'public copying + written': checkingPublic,
+  'public copied + written': checkingPublic,
+  'public copy failed + written': checkingPublic,
+  'confirming + written': confirmingUnchecked,
+  'checking private lost + written': checkingPrivate,
+  'checking public lost + written': checkingPublic,
+
   'private + publishPressed': publishing,
 
   'publishing requested + issued': publishSent,
   'publishing requested + published': { kind: 'public', url: other, copy: 'waiting' },
   'publishing requested + rejected unavailable': unavailable,
   'publishing requested + rejected failed': publishFailed,
+  'publishing requested + rejected banned': publishBanned,
+  'publishing requested + rejected limited': publishLimited,
   'publishing sent + published': { kind: 'public', url: other, copy: 'waiting' },
   'publishing sent + rejected unavailable': unavailable,
   'publishing sent + rejected failed': publishFailed,
+  'publishing sent + rejected banned': publishBanned,
+  'publishing sent + rejected limited': publishLimited,
 
   'public + revokePressed': confirming,
 
@@ -136,9 +164,13 @@ const MOVES: Readonly<Record<string, ShareControlState>> = {
   'revoking requested + revoked': refreshing,
   'revoking requested + rejected unavailable': unavailable,
   'revoking requested + rejected failed': revokeFailed,
+  'revoking requested + rejected banned': revokeBanned,
+  'revoking requested + rejected limited': revokeLimited,
   'revoking sent + revoked': refreshing,
   'revoking sent + rejected unavailable': unavailable,
   'revoking sent + rejected failed': revokeFailed,
+  'revoking sent + rejected banned': revokeBanned,
+  'revoking sent + rejected limited': revokeLimited,
 
   // Another reader may have published the thread again since: the read after a revoke says what it has now.
   'refreshing requested + issued': refreshSent,
@@ -153,7 +185,36 @@ const MOVES: Readonly<Record<string, ShareControlState>> = {
   'refreshing sent + loadFailed failed': unknown,
   'refreshing sent + loadFailed cancelled': refreshing,
 
-  'failed publish + publishPressed': publishing,
+  // A failed publish may have gone through: its words stay while the status is read, and a link found replaces them.
+  'failed publish requested + issued': publishFailedSent,
+  'failed publish requested + publishPressed': publishing,
+  'failed publish requested + checked private': publishFailedChecked,
+  'failed publish requested + checked public': { kind: 'public', url: other, copy: 'settled' },
+  'failed publish requested + checkFailed unavailable': unavailable,
+  'failed publish requested + checkFailed failed': publishFailedLost,
+  'failed publish requested + checkFailed cancelled': publishFailed,
+  'failed publish sent + publishPressed': publishing,
+  'failed publish sent + checked private': publishFailedChecked,
+  'failed publish sent + checked public': { kind: 'public', url: other, copy: 'settled' },
+  'failed publish sent + checkFailed unavailable': unavailable,
+  'failed publish sent + checkFailed failed': publishFailedLost,
+  'failed publish sent + checkFailed cancelled': publishFailed,
+  'failed publish lost + publishPressed': publishing,
+  'failed publish lost + focused': publishFailed,
+  'failed publish lost + written': publishFailed,
+  'failed publish lost + checked private': publishFailedChecked,
+  'failed publish lost + checked public': { kind: 'public', url: other, copy: 'settled' },
+  'failed publish lost + checkFailed unavailable': unavailable,
+  'failed publish lost + checkFailed failed': publishFailedLost,
+  'failed publish lost + checkFailed cancelled': publishFailed,
+  'failed publish checked + publishPressed': publishing,
+  'failed publish checked + focused': publishFailed,
+  'failed publish checked + written': publishFailed,
+  'failed publish checked + checked private': publishFailedChecked,
+  'failed publish checked + checked public': { kind: 'public', url: other, copy: 'settled' },
+  'failed publish checked + checkFailed unavailable': unavailable,
+  'failed publish checked + checkFailed failed': publishFailedLost,
+  'failed publish checked + checkFailed cancelled': publishFailed,
 
   'failed revoke + confirmed': revoking,
   // The server may have ended the link before the answer was lost: closing the dialog reads it.
@@ -250,7 +311,10 @@ describe('fx', () => {
     ['revoking sent', revokeSent, []],
     ['refreshing requested: read the share again', refreshing, [{ kind: 'load' }]],
     ['refreshing sent', refreshSent, []],
-    ['failed publish', publishFailed, []],
+    ['failed publish requested: read what the thread is now', publishFailed, [{ kind: 'check' }]],
+    ['failed publish sent', publishFailedSent, []],
+    ['failed publish lost: waits for the focus', publishFailedLost, []],
+    ['failed publish checked', publishFailedChecked, []],
     ['failed revoke', revokeFailed, []],
     ['confirming unchecked: the check waits for the dialog', confirmingUnchecked, []],
     ['unknown', unknown, []],
@@ -259,6 +323,13 @@ describe('fx', () => {
     ['checking lost: waits for the focus', checkingPublicLost, []],
   ])('%s', (_name, state, expected) => {
     expect(fx(state)).toEqual(expected);
+  });
+});
+
+describe('a failed publish', () => {
+  it.each(['banned', 'limited', 'failed'] as const)('keeps its words (%s) through a read that finds no link', (reason) => {
+    const state: ShareControlState = { kind: 'failed', reason, retry: { kind: 'publish', read: 'sent' } };
+    expect(transition(state, { kind: 'answered', answer: { kind: 'checked', url: null } })).toEqual({ kind: 'failed', reason, retry: { kind: 'publish', read: 'checked' } });
   });
 });
 

@@ -6,9 +6,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SLUG, THREAD_ID, thread } from '../../domain.fixture';
 import { ADMISSION_RETRY_AFTER_MS, ROOM_TAG_HEADER } from './admission';
 import { makeRealtimeService, retryAfterMs, ROOM_RETRY } from './index';
+import { SESSION_END_HEADER } from './session-end';
+import type { SessionEnd } from './session-end';
 import type { RealtimeDeps, RoomNamespace, RoomStub } from './index';
 
 const ALICE = 'alice@example.com' as Principal;
+const SESSION: SessionEnd = { kind: 'at', ms: 1_900_000_000_000 };
 
 type Call = { readonly name: string; readonly options: unknown };
 
@@ -131,7 +134,7 @@ describe('RealtimeService.connect', () => {
     });
     const request = new Request('https://bbs.example/ws/boards/news', { headers: { upgrade: 'websocket', origin: 'https://bbs.example' } });
 
-    expect(await realtime.connect({ kind: 'board', board: SLUG }, request, ALICE)).toEqual(err(new RateLimitedError(ADMISSION_RETRY_AFTER_MS)));
+    expect(await realtime.connect({ kind: 'board', board: SLUG }, request, ALICE, SESSION)).toEqual(err(new RateLimitedError(ADMISSION_RETRY_AFTER_MS)));
     expect(keys).toEqual(['ws:alice@example.com']);
     expect(room.calls()).toEqual([]);
   });
@@ -143,7 +146,7 @@ describe('RealtimeService.connect', () => {
     const allow = vi.fn<RealtimeDeps['allowConnection']>(() => okAsync(true));
     const { room, service: realtime } = service({}, allow, environment);
 
-    await realtime.connect({ kind: 'board', board: SLUG }, upgrade(), principal);
+    await realtime.connect({ kind: 'board', board: SLUG }, upgrade(), principal, SESSION);
 
     expect(allow).toHaveBeenCalledExactlyOnceWith(key);
     expect(room.fetch.mock.calls[0]?.[0].headers.get(ROOM_TAG_HEADER)).toBe(key);
@@ -153,7 +156,7 @@ describe('RealtimeService.connect', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { room, service: realtime } = service({}, () => errAsync(new StorageUnavailableError()));
 
-    expect((await realtime.connect({ kind: 'board', board: SLUG }, upgrade(), ALICE)).map((res) => res.status)).toEqual(ok(200));
+    expect((await realtime.connect({ kind: 'board', board: SLUG }, upgrade(), ALICE, SESSION)).map((res) => res.status)).toEqual(ok(200));
     expect(room.calls()).toHaveLength(1);
     expect(error).toHaveBeenCalledWith('[realtime.connect] rate limit unavailable', expect.any(StorageUnavailableError));
     error.mockRestore();
@@ -163,8 +166,8 @@ describe('RealtimeService.connect', () => {
     const allow = vi.fn<RealtimeDeps['allowConnection']>(() => okAsync(true));
     const { service: realtime } = service({}, allow);
 
-    await realtime.connect({ kind: 'board', board: SLUG }, upgrade('https://evil.example'), ALICE);
-    await realtime.connect({ kind: 'board', board: SLUG }, new Request('https://bbs.example/ws/boards/news', { headers: { origin: 'https://bbs.example' } }), ALICE);
+    await realtime.connect({ kind: 'board', board: SLUG }, upgrade('https://evil.example'), ALICE, SESSION);
+    await realtime.connect({ kind: 'board', board: SLUG }, new Request('https://bbs.example/ws/boards/news', { headers: { origin: 'https://bbs.example' } }), ALICE, SESSION);
 
     expect(allow).not.toHaveBeenCalled();
   });
@@ -173,7 +176,7 @@ describe('RealtimeService.connect', () => {
     const { room, service: realtime } = service();
     const request = upgrade();
 
-    const result = await realtime.connect({ kind: 'board', board: SLUG }, request, ALICE);
+    const result = await realtime.connect({ kind: 'board', board: SLUG }, request, ALICE, SESSION);
 
     expect(result.map((res) => res.status)).toEqual(ok(200));
     expect(room.calls()).toEqual([{ name: `board:${SLUG}`, options: ROOM_RETRY }]);
@@ -187,15 +190,27 @@ describe('RealtimeService.connect', () => {
     const { room, service: realtime } = service();
     const request = new Request('https://bbs.example/ws/boards/news', { headers: { upgrade: 'websocket', origin: 'https://bbs.example', [ROOM_TAG_HEADER]: 'ws:fresh-bucket' } });
 
-    await realtime.connect({ kind: 'board', board: SLUG }, request, ALICE);
+    await realtime.connect({ kind: 'board', board: SLUG }, request, ALICE, SESSION);
 
     expect(room.fetch.mock.calls[0]?.[0].headers.get(ROOM_TAG_HEADER)).toBe('ws:alice@example.com');
+  });
+
+  it.each<{ name: string; end: SessionEnd | undefined; expected: string }>([
+    { name: 'the verified session end', end: SESSION, expected: '1900000000000' },
+    { name: 'no verified session (the room refuses it)', end: undefined, expected: 'unknown' },
+  ])('hands the room $name in place of a session end the client sent', async ({ end, expected }) => {
+    const { room, service: realtime } = service();
+    const request = new Request('https://bbs.example/ws/boards/news', { headers: { upgrade: 'websocket', origin: 'https://bbs.example', [SESSION_END_HEADER]: 'unbounded' } });
+
+    await realtime.connect({ kind: 'board', board: SLUG }, request, ALICE, end);
+
+    expect(room.fetch.mock.calls[0]?.[0].headers.get(SESSION_END_HEADER)).toBe(expected);
   });
 
   it('refuses another origin before touching the room', async () => {
     const { room, service: realtime } = service();
 
-    expect(await realtime.connect({ kind: 'thread', threadID: THREAD_ID }, upgrade('https://evil.example'), ALICE)).toEqual(err(new ForbiddenError('websocket origin')));
+    expect(await realtime.connect({ kind: 'thread', threadID: THREAD_ID }, upgrade('https://evil.example'), ALICE, SESSION)).toEqual(err(new ForbiddenError('websocket origin')));
     expect(room.calls()).toEqual([]);
   });
 
@@ -203,7 +218,7 @@ describe('RealtimeService.connect', () => {
     const { room, service: realtime } = service();
     const request = new Request('https://bbs.example/ws/boards/news', { headers: { origin: 'https://bbs.example' } });
 
-    const result = await realtime.connect({ kind: 'board', board: SLUG }, request, ALICE);
+    const result = await realtime.connect({ kind: 'board', board: SLUG }, request, ALICE, SESSION);
 
     expect(result.map((res) => res.status)).toEqual(ok(426));
     expect(
@@ -218,13 +233,13 @@ describe('RealtimeService.connect', () => {
   it('maps the room refusing a connection to RateLimitedError', async () => {
     const { service: realtime } = service({ fetch: async () => new Response(null, { status: 429, headers: { 'retry-after': '12' } }) });
 
-    expect(await realtime.connect({ kind: 'board', board: SLUG }, upgrade(), ALICE)).toEqual(err(new RateLimitedError(12_000)));
+    expect(await realtime.connect({ kind: 'board', board: SLUG }, upgrade(), ALICE, SESSION)).toEqual(err(new RateLimitedError(12_000)));
   });
 
   it('maps an unreachable room to RealtimeUnavailableError', async () => {
     const { service: realtime } = service({ fetch: async () => Promise.reject(new Error('down')) });
 
-    expect(await realtime.connect({ kind: 'board', board: SLUG }, upgrade(), ALICE)).toEqual(err(expect.any(RealtimeUnavailableError)));
+    expect(await realtime.connect({ kind: 'board', board: SLUG }, upgrade(), ALICE, SESSION)).toEqual(err(expect.any(RealtimeUnavailableError)));
   });
 });
 

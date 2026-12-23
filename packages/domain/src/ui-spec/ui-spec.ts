@@ -22,9 +22,14 @@ export const UI_LIMITS = {
   // A month of days, or 24 hours.
   columnsPerHeatmap: 31,
   rowsPerHeatmap: 24,
-  // Table cells, StackedBar values, Scatter points and Heatmap cells, over every fence of the post.
+  outliersPerBox: 50,
+  // Table cells, StackedBar values, Scatter and Curve points, Heatmap cells, BoxPlot and Interval numbers, over every fence of the post.
   drawnValuesPerPost: 4000,
 } as const;
+
+/** Values of one Table, StackedBar or Heatmap row, counted before they are read. No limit to tell authors: it is above every
+ * column and series limit, so that a row a little too long is still compared with the columns. */
+export const MAX_ROW_VALUES = 50;
 
 export type UIElement = {
   readonly type: string;

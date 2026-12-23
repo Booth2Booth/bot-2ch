@@ -39,14 +39,54 @@ describe('push subscription repository', () => {
     expect(await subscriptions.recipients(10, EVER)).toEqual(ok({ recipients: [sub('a')], total: 1 }));
   });
 
-  it('lists every principal’s recipients oldest first, up to the limit', async () => {
-    await subscriptions.upsert(sub('b', BOB), NOW + 2, CAP);
-    await subscriptions.upsert(sub('a'), NOW + 1, CAP);
-    await subscriptions.upsert(sub('c', BOB), NOW + 3, CAP);
-    await subscriptions.upsert(sub('d'), NOW + 4, CAP);
-    expect((await subscriptions.recipients(3, EVER)).map(({ recipients, total }) => ({ endpoints: recipients.map((row) => row.endpoint), total }))).toEqual(
-      ok({ endpoints: [sub('a').endpoint, sub('b').endpoint, sub('c').endpoint], total: 4 }),
-    );
+  const endpointsOf = async (limit: number, since = EVER) =>
+    (await subscriptions.recipients(limit, since)).map(({ recipients, total }) => ({ names: recipients.map((row) => row.endpoint.replace(sub('').endpoint, '')), total }));
+
+  it('takes the most recently confirmed device of each principal first, then the second ones, up to the limit', async () => {
+    const CAROL = 'carol' as Principal;
+    for (const [name, principal, at] of [
+      ['a1', ALICE, 1],
+      ['a2', ALICE, 2],
+      ['a3', ALICE, 3],
+      ['b1', BOB, 10],
+      ['b2', BOB, 9],
+      ['c1', CAROL, 5],
+    ] as const) {
+      await subscriptions.upsert(sub(name, principal), NOW + at, CAP);
+    }
+    expect(await endpointsOf(10)).toEqual(ok({ names: ['b1', 'c1', 'a3', 'b2', 'a2', 'a1'], total: 6 }));
+    expect(await endpointsOf(3)).toEqual(ok({ names: ['b1', 'c1', 'a3'], total: 6 }));
+  });
+
+  it('reaches a principal with one old device even when others hold more devices than the limit', async () => {
+    await subscriptions.upsert(sub('old', 'zoe' as Principal), NOW, CAP);
+    for (const index of Array.from({ length: CAP }, (_, n) => n)) {
+      await subscriptions.upsert(sub(`a${index}`), NOW + 1 + index, CAP);
+      await subscriptions.upsert(sub(`b${index}`, BOB), NOW + 1 + index, CAP);
+    }
+    expect(await endpointsOf(3)).toEqual(ok({ names: ['a9', 'b9', 'old'], total: 21 }));
+  });
+
+  it('breaks ties by the endpoint, so the choice is the same every time', async () => {
+    for (const [name, principal] of [
+      ['d', BOB],
+      ['b', ALICE],
+      ['a', BOB],
+      ['c', ALICE],
+    ] as const) {
+      await subscriptions.upsert(sub(name, principal), NOW, CAP);
+    }
+    expect(await endpointsOf(10)).toEqual(ok({ names: ['a', 'b', 'c', 'd'], total: 4 }));
+  });
+
+  it('ranks by when a device was confirmed, not by when it was made, and never by a lapsed one', async () => {
+    await subscriptions.upsert(sub('first'), NOW, CAP);
+    await subscriptions.upsert(sub('second'), NOW + 1, CAP);
+    await subscriptions.upsert(sub('first'), NOW + 5, CAP);
+    await subscriptions.upsert(sub('bob', BOB), NOW + 3, CAP);
+    await env.DB.prepare('UPDATE push_subscriptions SET last_confirmed_at = NULL WHERE endpoint = ?').bind(sub('second').endpoint).run();
+    expect(await endpointsOf(10)).toEqual(ok({ names: ['first', 'bob', 'second'], total: 3 }));
+    expect(await endpointsOf(10, NOW + 3)).toEqual(ok({ names: ['first', 'bob'], total: 2 }));
   });
 
   it('removes only the caller’s own subscription', async () => {
@@ -77,9 +117,9 @@ describe('push subscription repository', () => {
     expect(await subscriptions.upsert(sub('a', BOB), NOW + 5, 2)).toEqual(ok('taken'));
     expect((await subscriptions.recipients(10, EVER)).map(({ recipients }) => recipients.map((row) => [row.endpoint, row.p256dh]))).toEqual(
       ok([
-        [sub('a').endpoint, sub('a').p256dh],
-        [sub('b').endpoint, 'p2'],
         [sub('c').endpoint, sub('c').p256dh],
+        [sub('b').endpoint, 'p2'],
+        [sub('a').endpoint, sub('a').p256dh],
       ]),
     );
   });

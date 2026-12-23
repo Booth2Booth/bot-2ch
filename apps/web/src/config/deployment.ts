@@ -5,7 +5,7 @@ type DeploymentEnv = Readonly<Record<string, string | undefined>>;
 type D1Target = { readonly name: string; readonly id: string };
 
 /** Rate-limit namespace ids: numbers chosen per account, so they must not clash with another Worker's. */
-type RateLimitNamespaces = { readonly write: string; readonly websocket: string; readonly search: string; readonly share: string };
+type RateLimitNamespaces = { readonly write: string; readonly websocket: string; readonly search: string; readonly share: string; readonly read: string };
 
 export type Deployment = {
   readonly d1: D1Target;
@@ -84,6 +84,14 @@ const limitsOf = (env: DeploymentEnv): Pick<Deployment, 'maxAttachmentBytes' | '
 
 const vectorizeIndexOf = (env: DeploymentEnv): string => env['BOT2CH_VECTORIZE_INDEX']?.trim() ?? '';
 
+const rateLimitNamespacesOf = (env: DeploymentEnv): RateLimitNamespaces => ({
+  write: valueOf(env, 'BOT2CH_RATE_LIMITER_NAMESPACE') ?? '1001',
+  websocket: valueOf(env, 'BOT2CH_WS_RATE_LIMITER_NAMESPACE') ?? '1002',
+  search: valueOf(env, 'BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE') ?? '1003',
+  share: valueOf(env, 'BOT2CH_SHARE_RATE_LIMITER_NAMESPACE') ?? '1004',
+  read: valueOf(env, 'BOT2CH_READ_RATE_LIMITER_NAMESPACE') ?? '1005',
+});
+
 export const readDeployment = (env: DeploymentEnv): Deployment => ({
   d1: { name: D1_NAME, id: valueOf(env, 'BOT2CH_D1_ID') ?? LOCAL_D1_ID },
   filesBucket: valueOf(env, 'BOT2CH_FILES_BUCKET') ?? 'bot-2ch-files',
@@ -91,12 +99,7 @@ export const readDeployment = (env: DeploymentEnv): Deployment => ({
   domains: withShareDomain(toDomains(env['BOT2CH_DOMAINS'] ?? ''), shareDomainOf(env)),
   shareDomain: shareDomainOf(env),
   adminPrincipals: env['BOT2CH_ADMIN_PRINCIPALS'] ?? '',
-  rateLimitNamespaces: {
-    write: valueOf(env, 'BOT2CH_RATE_LIMITER_NAMESPACE') ?? '1001',
-    websocket: valueOf(env, 'BOT2CH_WS_RATE_LIMITER_NAMESPACE') ?? '1002',
-    search: valueOf(env, 'BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE') ?? '1003',
-    share: valueOf(env, 'BOT2CH_SHARE_RATE_LIMITER_NAMESPACE') ?? '1004',
-  },
+  rateLimitNamespaces: rateLimitNamespacesOf(env),
   r2AccountID: r2AccountOf(env),
   vectorizeIndex: vectorizeIndexOf(env),
   ...limitsOf(env),

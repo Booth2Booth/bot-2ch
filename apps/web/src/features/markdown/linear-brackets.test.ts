@@ -63,8 +63,9 @@ const mix = (seed: number): string => {
 };
 
 describe('remarkLinearBrackets', () => {
-  it('reads the same document as remark-gfm alone', () => {
-    for (let seed = 1; seed <= 3000; seed = seed + 1) {
+  // 3,000 documents in ten tests: a busy machine must not run one test past its time limit.
+  it.each(Array.from({ length: 10 }, (_, part) => part * 300))('reads the same document as remark-gfm alone (300 seeds after %i)', (before) => {
+    for (let seed = before + 1; seed <= before + 300; seed = seed + 1) {
       const markdown = mix(seed);
       expect(parseWith([remarkGfm, remarkLinearBrackets], markdown), `seed ${seed}`).toEqual(parseWith([remarkGfm], markdown));
     }

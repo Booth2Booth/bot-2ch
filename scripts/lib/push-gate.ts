@@ -2,6 +2,7 @@
 // from forks; for everything pushed from here this gate is the check.
 
 import type { Pushed } from './pre-push';
+import { isSpecRunner } from './spec-selection';
 
 // typecheck comes first: it builds packages/ui/dist and styled-system/, which the type-aware lint reads in a fresh checkout.
 export const GATE_STEPS = ['typecheck', 'lint', 'related-tests', 'deployment-values', 'docs-tools', 'spec', 'plugin-mod', 'workers', 'smoke', 'ui-browser', 'web-browser'] as const;
@@ -23,22 +24,22 @@ const RULES: readonly Rule[] = [
   { steps: ['lint', 'deployment-values'], matches: () => true },
   { steps: ['typecheck', 'related-tests'], matches: isCode },
   { steps: ['docs-tools'], matches: (path) => path === 'docs/mcp-tools.md' || path.startsWith('apps/web/src/server/mcp/') },
-  { steps: ['spec'], matches: startsWith('specs/') },
+  { steps: ['spec'], matches: (path) => path.startsWith('specs/') || isSpecRunner(path) },
   // The mod runs inside Claude Code, which only `claude plugin test` (hooks/mod.test.tsx) stands in for.
   { steps: ['plugin-mod'], matches: (path) => startsWith('plugins/bot-2ch-memory/')(path) || path === 'scripts/plugin-test.ts' },
   { steps: ['workers'], matches: (path) => SERVER(path) || startsWith('packages/domain/', 'apps/web/src/realtime/')(path) },
   { steps: ['smoke'], matches: (path) => SERVER(path) || path === 'apps/web/cloudflare.config.ts' },
   { steps: ['ui-browser'], matches: startsWith('packages/ui/') },
-  { steps: ['web-browser'], matches: startsWith('apps/web/src/features/', 'apps/web/src/routes/', 'apps/web/src/components/', 'apps/web/src/realtime/', 'packages/ui/src/') },
+  { steps: ['web-browser'], matches: startsWith('apps/web/src/features/', 'apps/web/src/routes/', 'apps/web/src/components/', 'apps/web/src/realtime/', 'apps/web/src/ui-spec/', 'packages/ui/src/') },
   // A dependency change can break anything, so it runs every runtime-specific step too (the lockfile is YAML, so
   // typecheck and related tests already come from isCode).
   { steps: ['workers', 'smoke', 'ui-browser', 'web-browser'], matches: (path) => path === 'pnpm-lock.yaml' },
 ];
 
-/** The steps to run, once each, in the gate's fixed order (cheap first). */
-export const gateSteps = (changed: readonly string[]): readonly GateStep[] => {
+/** The steps to run, once each, in the gate's fixed order (cheap first). `specs` are the ones to run (specsToRun): with none, the spec step is left out. */
+export const gateSteps = (changed: readonly string[], specs: readonly string[]): readonly GateStep[] => {
   const wanted = new Set(changed.flatMap((path) => RULES.filter((rule) => rule.matches(path)).flatMap((rule) => rule.steps)));
-  return GATE_STEPS.filter((step) => wanted.has(step));
+  return GATE_STEPS.filter((step) => wanted.has(step) && (step !== 'spec' || specs.length > 0));
 };
 
 type FixedStep = Exclude<GateStep, 'related-tests'>;
@@ -66,10 +67,10 @@ export const toolchainOf = (miseOnPath: boolean): Toolchain => (miseOnPath ? 'mi
 
 const throughToolchain = (command: readonly string[], toolchain: Toolchain): readonly string[] => (toolchain === 'mise' ? ['mise', 'exec', '--', ...command] : command);
 
-/** The command a step runs; related tests are measured against the base, and the spec step runs through mise when it is there. */
-export const stepCommand = (step: GateStep, base: string, toolchain: Toolchain): readonly string[] => {
+/** The command a step runs; related tests are measured against the base. The spec step runs through mise when it is there, for the given specs (none: all of them). */
+export const stepCommand = (step: GateStep, base: string, toolchain: Toolchain, specs: readonly string[]): readonly string[] => {
   if (step === 'related-tests') return ['pnpm', 'exec', 'vitest', 'run', '--changed', base];
-  return step === 'spec' ? throughToolchain(fixedCommand(step), toolchain) : fixedCommand(step);
+  return step === 'spec' ? throughToolchain([...fixedCommand(step), ...specs], toolchain) : fixedCommand(step);
 };
 
 /** A hint printed after a failed step: `mise exec` fails on an untrusted mise.toml (a fresh worktree) even when quint is there. */

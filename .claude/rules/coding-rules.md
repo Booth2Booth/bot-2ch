@@ -30,7 +30,7 @@ Root `package.json`:
 - `pnpm spec:typecheck`: run it when you change `specs/*.qnt`.
 - dev / build / deploy for `apps/web` (wrangler + vite) are added to this table once `apps/web` defines them. Until then, don't guess script names.
 
-Git hooks (husky): pre-commit runs gitleaks, `pnpm typecheck` and `pnpm lint-staged`. pre-push runs the push gate (`pnpm gate`, `scripts/push-gate.ts`): only the steps the change since `origin/main` can break (lint, typecheck and related tests always; Workers, smoke, browser, quint and `pnpm test:mod` (plugin-mod) runs when their paths change), then the mutation gate. GitHub Actions run only for pull requests from forks and by hand, so the push gate is the check for everything pushed from here. The exception is the Security workflow (gitleaks and the deployment-value check), which also runs on every push to main.
+Git hooks (husky): pre-commit runs gitleaks, `pnpm typecheck` and `pnpm lint-staged`. pre-push runs the push gate (`pnpm gate`, `scripts/push-gate.ts`): only the steps the change since `origin/main` can break (lint, typecheck and related tests always; Workers, smoke, browser, quint and `pnpm test:mod` (plugin-mod) runs when their paths change; quint runs only the changed specs and the ones that import them), then the mutation gate. GitHub Actions run only for pull requests from forks and by hand, so the push gate is the check for everything pushed from here. The exception is the Security workflow (gitleaks and the deployment-value check), which also runs on every push to main.
 
 ## After Implementation
 
@@ -42,7 +42,7 @@ pnpm lint && pnpm typecheck && pnpm exec vitest run --changed origin/main
 
 - `pnpm lint`: Ensures code style and catches potential issues (type-aware oxlint)
 - `pnpm typecheck`: Uses `tsgo` (`@typescript/native-preview`) for fast type checking
-- `vitest run --changed origin/main`: The tests that import what the change touched, committed or not. It follows imports only, so also run by name a test that reads a changed file itself (`plugins/skills.test.ts`, `tests/workspace.test.ts`, `apps/web/src/pwa/sw.test.ts`)
+- `vitest run --changed origin/main`: The tests that import what the change touched, committed or not. It follows imports only, so also run by name a test that reads a changed file itself (`plugins/skills.test.ts`, `tests/workspace.test.ts`, `apps/web/src/pwa/sw.test.ts`, `tests/re-embed-docs.test.ts`)
 - `pnpm test` (every vitest project): once before a deploy, on the commit that goes live (`deploying-bot-2ch`)
 
 Do NOT use `npx tsc` or `pnpm tsc` directly. Always use `pnpm typecheck`.

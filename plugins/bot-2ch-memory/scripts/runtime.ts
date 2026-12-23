@@ -1,4 +1,5 @@
-import { detectAgent, isRecorded, resolveConfig, type Agent, type MemoryConfig } from './config.ts';
+import { isApproved } from './approvals.ts';
+import { detectAgent, isIncluded, resolveConfig, type Agent, type MemoryConfig } from './config.ts';
 import { joinPath } from './path.ts';
 import type { PlatformFS } from './platform.ts';
 import { readProjectCached } from './project-cache.ts';
@@ -10,6 +11,8 @@ type Env = Readonly<Record<string, string | undefined>>;
 export type Gate =
   | { readonly kind: 'off' }
   | { readonly kind: 'notRecorded'; readonly key: string }
+  /** The project has its own marker, but the person approved no such project: a marker can come with a folder. */
+  | { readonly kind: 'unapproved'; readonly key: string; readonly dataDir: string }
   /** git failed or ran past its deadline: whether the project is recorded is not known. */
   | { readonly kind: 'unknown'; readonly reason: string }
   /** The mod's data dir is not known to be the owner's alone, so nothing is written into it. */
@@ -49,7 +52,8 @@ export const readConfigFile = async (fs: PlatformFS, path: string): Promise<unkn
 };
 
 /**
- * The same three gates for the hook and the flush child: a board URL, a git answer, and the project's opt-in.
+ * The same three gates for the hook and the flush child: a board URL, a git answer, and the person's opt-in
+ * (the include list, or the project's marker with an approval; the approval is read each time, never cached).
  * With projectMaxAgeMS the git answer may come from the cache (0 asks git and caches); without it git always answers.
  * gitTimeoutMS is the deadline when BOT2CH_MEMORY_GIT_TIMEOUT_MS sets none.
  */
@@ -58,9 +62,12 @@ export const loadGate = async (io: ProjectIO, env: Env, home: string, cwd: strin
   const config = resolveConfig(env, await readConfigFile(io.fs, configFileOf(home)), agent);
   if (config === null) return OFF;
   const read = async (dir: string) => readProject(io, dir, gitTimeoutOf(env, options.gitTimeoutMS));
-  const project = projectMaxAgeMS === undefined ? await read(cwd) : await readProjectCached(io.fs, dataDirOf(env, home), cwd, projectMaxAgeMS, io.now, read);
+  const dataDir = dataDirOf(env, home);
+  const project = projectMaxAgeMS === undefined ? await read(cwd) : await readProjectCached(io.fs, dataDir, cwd, projectMaxAgeMS, io.now, read);
   if (!project.ok) return { kind: 'unknown', reason: project.error.message };
   const { key, root, hasMarker } = project.value;
-  if (!isRecorded(key, config.include, hasMarker)) return { kind: 'notRecorded', key };
-  return { kind: 'recorded', config, agent, key, root, dataDir: dataDirOf(env, home) };
+  const recorded: Gate = { kind: 'recorded', config, agent, key, root, dataDir };
+  if (isIncluded(key, config.include)) return recorded;
+  if (!hasMarker) return { kind: 'notRecorded', key };
+  return (await isApproved(io.fs, dataDir, { cwd, root, key })) ? recorded : { kind: 'unapproved', key, dataDir };
 };

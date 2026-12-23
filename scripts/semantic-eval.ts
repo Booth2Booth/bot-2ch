@@ -1,12 +1,12 @@
 // Runs the paraphrase queries of scripts/lib/semantic-eval.ts against the real model through the Workers AI REST API.
-// Needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (Workers AI: Read) in the environment. Touches no index and no board.
+// Needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (Workers AI: Read and Edit) in the environment. Touches no index and no board.
 import { EVAL_MODEL, evalTexts, evaluate, reportOf, vectorsIn } from './lib/semantic-eval';
 
 const { CLOUDFLARE_ACCOUNT_ID: accountID = '', CLOUDFLARE_API_TOKEN: token = '' } = process.env;
 
 const main = async (): Promise<number> => {
   if (accountID === '' || token === '') {
-    console.error('Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (Workers AI: Read).');
+    console.error('Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (Workers AI: Read and Edit).');
     return 2;
   }
   const texts = evalTexts();

@@ -15,6 +15,8 @@ export const MAX_ATTACHMENTS_PER_POST = 4;
 
 /** An upload that is not attached within this time is swept by the Cron (design spec §5). */
 export const ATTACHMENT_TTL_MS = 24 * 60 * 60 * 1000;
+/** Uploads one principal may have waiting for a post at a time, open presigned sessions included. */
+export const MAX_PENDING_UPLOADS_PER_PRINCIPAL = 200;
 
 /** A file over this size is a large attachment: its upload gets a longer session and parts, and it is deleted after LARGE_ATTACHMENT_RETENTION_MS. */
 export const LARGE_ATTACHMENT_BYTES = GiB;
