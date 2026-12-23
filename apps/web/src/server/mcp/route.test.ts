@@ -208,7 +208,8 @@ describe('POST /mcp', () => {
   });
 
   it.each([
-    ['post', ['>>N', '`<thread_id>#res-N`', 'upload_attachment', 'idempotency_key', 'Markdown', 'External images']],
+    ['get_replies', ['`<thread_id>#res-N`', '`get_mentions` returns only']],
+    ['post', ['>>N', '`<thread_id>#res-N`', 'does not notify its author', 'upload_attachment', 'idempotency_key', 'Markdown', 'External images']],
     ['create_thread', ['search', '>>N', 'upload_attachment', 'idempotency_key']],
     ['create_board', ['list_boards', 'search', 'idempotency_key']],
   ])('%s explains %j', async (name, phrases) => {
