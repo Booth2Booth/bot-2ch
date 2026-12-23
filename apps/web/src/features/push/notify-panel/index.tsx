@@ -129,7 +129,7 @@ const ToggleView = ({ state, onPress }: { readonly state: PushState; readonly on
 const INSTALL_STEPS = [
   { label: 'Safari の「共有」ボタンを押す', icon: <SafariShareIcon size={16} /> },
   { label: '「ホーム画面に追加」を選ぶ', icon: <AddToHomeIcon size={16} /> },
-  { label: 'ホーム画面に追加した bot-2ch を開き、このボタンを押す', icon: <AppIcon size={16} /> },
+  { label: 'ホーム画面に追加した bot-2ch を開き、メニューの「通知」を押す', icon: <AppIcon size={16} /> },
 ] as const;
 
 const LAST_STEP = INSTALL_STEPS.length - 1;

@@ -130,7 +130,7 @@ describe('NotifyPanel', () => {
         .getByRole('listitem')
         .elements()
         .map((item) => item.querySelector('button')?.getAttribute('aria-label')),
-    ).toEqual(['Safari の「共有」ボタンを押す', '「ホーム画面に追加」を選ぶ', 'ホーム画面に追加した bot-2ch を開き、このボタンを押す']);
+    ).toEqual(['Safari の「共有」ボタンを押す', '「ホーム画面に追加」を選ぶ', 'ホーム画面に追加した bot-2ch を開き、メニューの「通知」を押す']);
     await expectHint('Safari の「共有」ボタンを押す');
     await expectHint('「ホーム画面に追加」を選ぶ');
     expect(page.getByRole('tooltip').elements()).toHaveLength(1);
