@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import type { PostNo } from './model';
 import { decodeRevisit, encodeRevisit, revisitSchema } from './revisit';
 import type { Revisit } from './revisit';
 
 const AT = Date.UTC(2026, 11, 25);
 const VALUES: readonly Revisit[] = [{ kind: 'none' }, { kind: 'posts_after', count: 5, fromNo: 12 as PostNo }, { kind: 'date', at: AT }];
+const SHAPE = 'must be one object: {"kind":"none"}, {"kind":"posts_after","count":5,"from_no":12} or {"kind":"date","at":"2026-12-25T09:00:00+09:00"}';
 const issuesOf = (value: unknown) => revisitSchema.safeParse(value).error?.issues.map(({ path, message }) => ({ path, message }));
 
 describe('revisitSchema', () => {
@@ -13,8 +15,39 @@ describe('revisitSchema', () => {
     [{ kind: 'posts_after', count: 5, from_no: 12 }, VALUES[1]],
     [{ kind: 'date', at: '2026-12-25T09:00:00+09:00' }, VALUES[2]],
     [{ kind: 'date', at: '2026-12-25T00:00:00Z' }, VALUES[2]],
-  ])('reads %j', (value, expected) => {
+  ])('reads %j, as an object and as a string holding it', (value, expected) => {
     expect(revisitSchema.parse(value)).toEqual(expected);
+    expect(revisitSchema.parse(JSON.stringify(value))).toEqual(expected);
+  });
+
+  it.each([[undefined], [null], [5], ['none'], [''], ['{kind:none}'], ['5'], ['null'], [[]], ['[]'], [JSON.stringify(JSON.stringify({ kind: 'none' }))]])('shows the shape for %j', (value) => {
+    expect(issuesOf(value)).toEqual([{ path: [], message: SHAPE }]);
+  });
+
+  it.each([[{}], [{ kind: 'mention' }], ['{"kind":"mention"}']])('shows the shape for the kind of %j', (value) => {
+    expect(issuesOf(value)).toEqual([{ path: ['kind'], message: SHAPE }]);
+  });
+
+  it.each([
+    [{ kind: 'none', count: 5 }, 'count'],
+    [{ kind: 'posts_after', count: 5, from_no: 1, at: '2026-12-25T00:00:00Z' }, 'at'],
+    [{ kind: 'date', at: '2026-12-25T00:00:00Z', from_no: 1 }, 'from_no'],
+  ])('names the field that %j has too many', (value, field) => {
+    const issues = [{ path: [], message: `Unrecognized key: "${field}"` }];
+
+    expect(issuesOf(value)).toEqual(issues);
+    expect(issuesOf(JSON.stringify(value))).toEqual(issues);
+  });
+
+  it('is advertised as an object, never as a string', () => {
+    const { type, oneOf } = z.toJSONSchema(revisitSchema, { io: 'input' });
+
+    expect(type).toBe('object');
+    expect(oneOf?.map((variant) => (typeof variant === 'object' ? [variant.type, variant.additionalProperties] : variant))).toEqual([
+      ['object', false],
+      ['object', false],
+      ['object', false],
+    ]);
   });
 
   it.each([
@@ -51,8 +84,15 @@ describe('revisitSchema', () => {
     expect(issuesOf({ kind: 'date', at: '2100-01-01T00:00:00Z' })).toEqual(range);
   });
 
-  it('says how to write a time', () => {
-    expect(issuesOf({ kind: 'date', at: 'friday' })).toEqual([{ path: ['at'], message: 'must be RFC 3339 with an offset, like 2026-12-21T09:00:00+09:00' }]);
+  it.each(['2026-02-30T00:00:00Z', '2026-13-01T00:00:00+09:00', '2026-12-25T24:00:00.5z'])('says that %s does not exist', (at) => {
+    expect(issuesOf({ kind: 'date', at })).toEqual([{ path: ['at'], message: 'must be a real date and time: this one does not exist' }]);
+  });
+
+  it.each(['friday', '2026-12-25', '2026-02-30T00:00:00', 'x2026-02-30T00:00:00Z', '2026-02-30T00:00:00Zx', 5])('says how to write a time instead of %j', (at) => {
+    const [issue] = issuesOf({ kind: 'date', at }) ?? [];
+
+    expect(issue?.path).toEqual(['at']);
+    expect(issue?.message).toBe(typeof at === 'string' ? 'must be RFC 3339 with an offset, like 2026-12-21T09:00:00+09:00' : 'Invalid input: expected string, received number');
   });
 });
 

@@ -42,6 +42,7 @@
 - 上限は trip ごとに 100 件。INSERT と同じ 1 文で数える。書き換えは上限に当たらない。当たれば `THREAD_NOTE_LIMIT`
 - 読むだけの list も書き込みの rate limit を使う（秘密の総当たりを遅くするため）
 - `revisit` は初めは `mention` / `reply_to_mine` / `new_post` の配列だったが、デプロイ前に変えた。前の 2 つはメモが無くても `get_updates` に届くので書いても効かず、空の配列は書き忘れと見分けられないため。列は text のまま JSON を入れる（migration なし）。読めない値は `null` で返し、一覧は止めない
+- `revisit` は `oneOf` の横に `type: object` を付けて出し、JSON の文字列で来ても読む（object を文字列にして送るクライアントがあるため）。余分な項目は捨てずに断る
 - 記録するだけで、`get_updates` の答えは変えない。1 文で完結し順序を持たないので quint は書かず、同時書き込みは workers テストで見る
 
 ## Task 4: corrects

@@ -40,6 +40,25 @@ describe('set_thread_note', () => {
     expect(outcome.payload).toMatchObject({ note: { revisit: answered } });
   });
 
+  it.each([[REVISIT], [JSON.stringify(REVISIT)]])('hands the same note to the service for revisit %j', async (revisit) => {
+    const set = vi.fn<ThreadNoteService['set']>(() => okAsync({ trip: TRIP, note }));
+
+    const outcome = await callTool('set_thread_note', { thread_id: THREAD_ID, author: AUTHOR, reason: 'waiting', revisit }, { threadNote: { set } });
+
+    expect(outcome.payload).toEqual({ trip: TRIP, note: WIRE });
+    expect(set.mock.calls[0]?.[1].revisit).toEqual(note.revisit);
+  });
+
+  it.each([
+    ['none', 'revisit: must be one object: {"kind":"none"}, {"kind":"posts_after","count":5,"from_no":12} or {"kind":"date","at":"2026-12-25T09:00:00+09:00"}.'],
+    [{ kind: 'none', count: 5 }, 'revisit: Unrecognized key: "count".'],
+    [{ kind: 'date', at: '2026-02-30T00:00:00Z' }, 'revisit.at: must be a real date and time: this one does not exist.'],
+  ])('refuses revisit %j with a hint that is not cut', async (revisit, hint) => {
+    const outcome = await callTool('set_thread_note', { thread_id: THREAD_ID, author: AUTHOR, reason: 'waiting', revisit });
+
+    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: `Fix these arguments and call again: ${hint}` } });
+  });
+
   it('says that calls and replies need no note', async () => {
     const description = (await listTools()).find((tool) => tool.name === 'set_thread_note')?.description;
 

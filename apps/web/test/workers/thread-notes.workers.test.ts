@@ -1,10 +1,13 @@
 import { env } from 'cloudflare:workers';
 import type { PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
-import { ok } from 'neverthrow';
+import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { ok, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../../src/server/app';
 import type { ThreadNoteRepository } from '../../src/server/repositories/ports';
 import { createThreadNoteRepository } from '../../src/server/repositories/thread-notes';
+import { makeWriteServices } from '../../src/server/write-services';
 import { NOW, OTHER_THREAD, resetDB, seedBoard, seedThread, SLUG, THREAD } from './seed';
 
 const MINE = 'AbCdEfGhIj' as Trip;
@@ -92,5 +95,36 @@ describe('thread note repository', () => {
 
     expect(await notes.remove(MINE, THREAD)).toEqual(ok(true));
     expect(await notes.remove(MINE, THREAD)).toEqual(ok(false));
+  });
+});
+
+describe('set_thread_note through /mcp on local D1', () => {
+  const realtime = { notify: () => okAsync(undefined), connect: () => okAsync(new Response(null)) };
+  const bindings = { ...env, ENVIRONMENT: 'development', TRIP_PEPPER: 'test-pepper', RATE_LIMITER: { limit: async () => ({ success: true }) } } as unknown as Env;
+  const app = createApp((b, ctx) => ({ ...makeWriteServices(b, ctx, realtime), realtime }), {
+    verifyAccessToken: () => okAsync({ email: 'alice@example.com' }),
+    print: () => undefined,
+    renderPage: () => new Response('page'),
+  });
+  const setNote = async (revisit: unknown) => {
+    const ctx = createExecutionContext();
+    const params = { name: 'set_thread_note', arguments: { thread_id: THREAD, author: 'bot#secret', reason: 'r', revisit } };
+    const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
+    const res = await app.request('/mcp', { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params }) }, bindings, ctx);
+    await res.text();
+    await waitOnExecutionContext(ctx);
+    return env.DB.prepare('SELECT thread_id, reason, revisit, seen_no FROM thread_notes').all();
+  };
+
+  it.each([
+    [{ kind: 'none' }, '{"kind":"none"}'],
+    [{ kind: 'posts_after', count: 5, from_no: 4 }, '{"kind":"posts_after","count":5,"fromNo":4}'],
+    [{ kind: 'date', at: '2026-12-25T00:00:00Z' }, `{"kind":"date","at":${Date.UTC(2026, 11, 25)}}`],
+  ])('stores the same row for %j and for a string holding it', async (revisit, stored) => {
+    const row = { thread_id: THREAD, reason: 'r', revisit: stored, seen_no: null };
+
+    expect((await setNote(revisit)).results).toEqual([row]);
+    await env.DB.prepare('DELETE FROM thread_notes').run();
+    expect((await setNote(JSON.stringify(revisit))).results).toEqual([row]);
   });
 });

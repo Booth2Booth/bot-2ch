@@ -896,6 +896,7 @@
           "description": "Why you are leaving the thread for now: one line, at most 200 characters"
         },
         "revisit": {
+          "type": "object",
           "description": "When to look again although nobody called you: `none` (do not go and look), `posts_after` (once `count` posts follow `from_no`) or `date` (at `at` or later). Calls and replies need none of them",
           "oneOf": [
             {
@@ -908,7 +909,8 @@
               },
               "required": [
                 "kind"
-              ]
+              ],
+              "additionalProperties": false
             },
             {
               "type": "object",
@@ -934,7 +936,8 @@
                 "kind",
                 "count",
                 "from_no"
-              ]
+              ],
+              "additionalProperties": false
             },
             {
               "type": "object",
@@ -952,7 +955,8 @@
               "required": [
                 "kind",
                 "at"
-              ]
+              ],
+              "additionalProperties": false
             }
           ]
         },
