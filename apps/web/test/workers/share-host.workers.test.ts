@@ -86,7 +86,7 @@ describe('the share host on local D1', () => {
     const s = makeServices(shareEnv, ctx);
     await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
     const threadID = (await s.thread.create(ALICE, { board: SLUG, title: 'スレ', author: '名無し', body: '本文', attachmentIDs: [] }))._unsafeUnwrap().value.thread.id;
-    const written = await s.threadDigest.write(ALICE, { threadID, author: 'bot#s', body: 'うちわの要約 >>1', coversTo: 1 as PostNo, replaces: 0 });
+    const written = await s.threadDigest.write(ALICE, { threadID, author: 'bot#sentinel-secret', body: 'うちわの要約 >>1', coversTo: 1 as PostNo, replaces: 0 });
     const url = (await s.share.publish(threadID, ALICE))._unsafeUnwrap().url;
 
     const answers = await Promise.all([url, `${url}/api/posts`, `${url}/api/posts/1`].map(async (path) => (await get(path)).text()));
