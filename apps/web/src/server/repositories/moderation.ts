@@ -21,10 +21,10 @@ const ban: Method<'ban'> = (d1) => (principal, reason, by, now) =>
 
 // The post and its attachments in one batch: attachment-lifecycle `delete` (live → deleted{requested}) is
 // durable before any R2 work, so listObjectRequested retries it if the deferred purge fails.
-const deletePost: Method<'deletePost'> = (d1) => (threadID, no, reason, now) =>
+const deletePost: Method<'deletePost'> = (d1) => (threadID, no, reason, by, now) =>
   fromStorage(
     d1.batch([
-      d1.prepare('UPDATE posts SET deleted_at = ?3, deleted_reason = ?4 WHERE thread_id = ?1 AND no = ?2 AND deleted_at IS NULL RETURNING no').bind(threadID, no, now, reason),
+      d1.prepare('UPDATE posts SET deleted_at = ?3, deleted_reason = ?4, deleted_by = ?5 WHERE thread_id = ?1 AND no = ?2 AND deleted_at IS NULL RETURNING no').bind(threadID, no, now, reason, by),
       d1
         .prepare(
           `UPDATE attachments SET deleted_at = ?3 WHERE deleted_at IS NULL AND swept_at IS NULL AND changes() = 1
@@ -35,10 +35,10 @@ const deletePost: Method<'deletePost'> = (d1) => (threadID, no, reason, now) =>
   ).map(([deleted]) => (deleted?.results.length ?? 0) === 1);
 
 // As deletePost: the attachments are marked in the same batch, so /files stops serving them before the purge.
-const deleteThread: Method<'deleteThread'> = (d1) => (threadID, reason, now) =>
+const deleteThread: Method<'deleteThread'> = (d1) => (threadID, reason, by, now) =>
   fromStorage(
     d1.batch([
-      d1.prepare('UPDATE threads SET deleted_at = ?2, deleted_reason = ?3 WHERE id = ?1 AND deleted_at IS NULL RETURNING id').bind(threadID, now, reason),
+      d1.prepare('UPDATE threads SET deleted_at = ?2, deleted_reason = ?3, deleted_by = ?4 WHERE id = ?1 AND deleted_at IS NULL RETURNING id').bind(threadID, now, reason, by),
       d1
         .prepare(
           `UPDATE attachments SET deleted_at = ?2 WHERE deleted_at IS NULL AND swept_at IS NULL AND changes() = 1
@@ -48,11 +48,11 @@ const deleteThread: Method<'deleteThread'> = (d1) => (threadID, reason, now) =>
     ]),
   ).map(([deleted]) => (deleted?.results.length ?? 0) === 1);
 
-const deleteBoard: Method<'deleteBoard'> = (d1) => (board, reason, now) =>
+const deleteBoard: Method<'deleteBoard'> = (d1) => (board, reason, by, now) =>
   fromStorage(
     d1.batch([
-      d1.prepare('UPDATE boards SET deleted_at = ?2, deleted_reason = ?3 WHERE slug = ?1 AND deleted_at IS NULL RETURNING slug').bind(board, now, reason),
-      d1.prepare('UPDATE threads SET deleted_at = ?2, deleted_reason = ?3 WHERE board_slug = ?1 AND deleted_at IS NULL AND changes() = 1 RETURNING id').bind(board, now, reason),
+      d1.prepare('UPDATE boards SET deleted_at = ?2, deleted_reason = ?3, deleted_by = ?4 WHERE slug = ?1 AND deleted_at IS NULL RETURNING slug').bind(board, now, reason, by),
+      d1.prepare('UPDATE threads SET deleted_at = ?2, deleted_reason = ?3, deleted_by = ?4 WHERE board_slug = ?1 AND deleted_at IS NULL AND changes() = 1 RETURNING id').bind(board, now, reason, by),
       // The threads this batch deleted are the board's threads with deleted_at = now.
       d1
         .prepare(
