@@ -166,6 +166,58 @@ describe('lineTable', () => {
     });
   });
 
+  it('lists one point per row, in series order, when the series share too few times', () => {
+    const apart = ['a', 'b', 'c'].map((name, index) => ({ name, points: [{ t: T0 + index * HOUR, v: index }] }));
+    expect(lineTable({ timeZone: 'Asia/Tokyo', unit: '件', series: apart })).toEqual({
+      columns: ['系列', '時刻', '値 (件)'],
+      rows: [
+        ['a', '2026-12-20 09:00', '0'],
+        ['b', '2026-12-20 10:00', '1'],
+        ['c', '2026-12-20 11:00', '2'],
+      ],
+    });
+    expect(lineTable({ timeZone: 'Asia/Tokyo', series: apart }).columns).toEqual(['系列', '時刻', '値']);
+  });
+
+  it('keeps time x series when one point per row would take as many cells', () => {
+    const apart = ['a', 'b'].map((name, index) => ({ name, points: [{ t: T0 + index * HOUR, v: index }] }));
+    expect(lineTable({ timeZone: 'Asia/Tokyo', series: apart }).columns).toEqual(['時刻', 'a', 'b']);
+  });
+
+  it('lists the points of a series in time order, whichever way the table is laid out', () => {
+    const late = ['a', 'b', 'c'].map((name, index) => ({
+      name,
+      points: [
+        { t: T0 + (index + 3) * HOUR, v: 1 },
+        { t: T0 + index * HOUR, v: 0 },
+      ],
+    }));
+    expect(
+      lineTable({ timeZone: 'Asia/Tokyo', series: late.map((one, index) => ({ ...one, points: one.points.map(({ t, v }) => ({ t: t + index * 60_000, v })) })) }).rows.map((row) => row[2]),
+    ).toEqual(['0', '1', '0', '1', '0', '1']);
+  });
+
+  it('lists every value when a series has two points at the same time', () => {
+    const twice = [
+      {
+        name: 'a',
+        points: [
+          { t: T0, v: 1 },
+          { t: T0, v: 2 },
+        ],
+      },
+    ];
+    expect(lineTable({ timeZone: 'Asia/Tokyo', series: twice }).rows).toEqual([
+      ['a', '2026-12-20 09:00', '1'],
+      ['a', '2026-12-20 09:00', '2'],
+    ]);
+  });
+
+  it('draws at most three cells per point, however the times of the series fall', () => {
+    const apart = Array.from({ length: 8 }, (_, index) => ({ name: `s${index}`, points: Array.from({ length: 500 }, (__, at) => ({ t: T0 + (at * 8 + index) * 60_000, v: at })) }));
+    expect(lineTable({ timeZone: 'Asia/Tokyo', series: apart }).rows.flat()).toHaveLength(8 * 500 * 3);
+  });
+
   it('omits the unit when there is none', () => {
     expect(lineTable({ timeZone: 'UTC', series: [{ name: 'a', points: [] }] }).columns).toEqual(['時刻', 'a']);
   });

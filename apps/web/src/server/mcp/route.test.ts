@@ -146,7 +146,7 @@ describe('POST /mcp', () => {
     const tool = (await listTools()).find((listed) => listed.name === 'post');
 
     expect(tool?.description).toContain(
-      'Charts and number tiles go in a ```ui fence holding a json-render spec; call get_ui_catalog for the components, examples and limits. A broken spec rejects the whole post.',
+      'Charts, tables, badges and number tiles go in a ```ui fence holding a json-render spec; call get_ui_catalog for the components, examples and limits. A broken spec rejects the whole post.',
     );
   });
 

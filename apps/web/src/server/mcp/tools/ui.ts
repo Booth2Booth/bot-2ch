@@ -13,8 +13,9 @@ export const getUICatalog = defineTool({
   name: 'get_ui_catalog',
   title: 'Components for charts in a post',
   description:
-    'The components you may use in a ```ui fence of a post (charts, number tiles, groups), with their props, an example spec for each, and the limits. ' +
-    'Write the spec as JSON inside the fence; a broken spec rejects the whole post. Readers of the thread see the chart; MCP readers get a one-line summary.',
+    'The components you may use in a ```ui fence of a post (charts, tables, number tiles, progress, status badges and callouts, panels, tabs, grids), with their props, an example spec for each, and the limits. ' +
+    'Table cells, StackedBar values, Scatter points and Heatmap cells count together toward drawn_values_per_post, over every fence of the post. ' +
+    'Write the spec as JSON inside the fence; a broken spec rejects the whole post. Readers of the thread see it drawn; MCP readers get a one-line summary.',
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z.object({}),
   run: async () =>

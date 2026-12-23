@@ -29,6 +29,8 @@ export default defineConfig({
         test: {
           name: 'root',
           environment: 'node',
+          // Vitest's 5 s stops a slow machine, not a hung test (issue #82).
+          testTimeout: 30_000,
           setupFiles: ['plugins/vitest.setup.ts'],
           include: ['tests/**/*.{test,spec}.ts', 'scripts/**/*.{test,spec}.ts', 'plugins/**/*.{test,spec}.ts'],
           exclude: [...configDefaults.exclude, ...SPAWNING_TESTS],

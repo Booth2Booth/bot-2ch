@@ -32,6 +32,9 @@ export const heading = css({
 });
 
 export const more = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  minHeight: 'control',
   alignSelf: 'flex-end',
   color: 'bbs.link',
   '&:visited': { color: 'bbs.linkVisited' },
@@ -47,8 +50,10 @@ export const tabList = css({
 
 export const tab = css({
   flex: '1',
-  paddingBlock: '2',
-  textAlign: 'center',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  minHeight: 'tap',
   color: 'text.secondary',
   cursor: 'pointer',
   borderBlockEndWidth: '2px',

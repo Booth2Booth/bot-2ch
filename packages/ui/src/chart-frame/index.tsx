@@ -13,13 +13,23 @@ export const chartSeriesColor = (index: number): string => `var(--colors-chart-s
 
 export type ChartFrameProps = {
   readonly title: string;
-  readonly legend: readonly { readonly name: string; readonly colorIndex: number }[];
+  /** `marker` is the outline of the series' point shape around 0,0, drawn in place of the square swatch. */
+  readonly legend: readonly { readonly name: string; readonly colorIndex: number; readonly marker?: string }[];
   readonly table: { readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] };
   readonly children: ReactNode;
 };
 
 type Legend = ChartFrameProps['legend'];
 type ValueTable = ChartFrameProps['table'];
+
+const Swatch = ({ colorIndex, marker }: { readonly colorIndex: number; readonly marker: string | undefined }): React.JSX.Element =>
+  marker === undefined ? (
+    <span aria-hidden="true" data-series={seriesSlot(colorIndex)} className={styles.swatch} />
+  ) : (
+    <svg aria-hidden="true" focusable="false" viewBox="-8 -8 16 16" className={styles.marker}>
+      <path d={marker} fill={chartSeriesColor(colorIndex)} />
+    </svg>
+  );
 
 const LegendList = ({ legend }: { readonly legend: Legend }): React.JSX.Element | null =>
   legend.length === 0 ? null : (
@@ -30,7 +40,7 @@ const LegendList = ({ legend }: { readonly legend: Legend }): React.JSX.Element 
           key={position}
           className={styles.legendItem}
         >
-          <span aria-hidden="true" data-series={seriesSlot(entry.colorIndex)} className={styles.swatch} />
+          <Swatch colorIndex={entry.colorIndex} marker={entry.marker} />
           {entry.name}
         </li>
       ))}
