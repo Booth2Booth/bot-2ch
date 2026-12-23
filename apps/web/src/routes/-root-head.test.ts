@@ -1,6 +1,7 @@
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, notFound } from '@tanstack/react-router';
 import { describe, expect, it } from 'vitest';
 import { PWA_LINKS } from '../features/pwa/head-links';
+import { FAVICON_LINKS } from '../features/route/favicon';
 import { Route } from './__root';
 
 type Head = (match: { matches: readonly { staticData: { bare?: boolean } }[] }) => { meta: readonly unknown[]; links: readonly unknown[] };
@@ -10,13 +11,13 @@ const ROBOTS = { name: 'robots', content: 'noindex,nofollow' };
 describe('root head', () => {
   it('has the install links and no robots meta on a site page', () => {
     const { meta, links } = head({ matches: [{ staticData: {} }, { staticData: {} }] });
-    expect(links).toEqual(expect.arrayContaining([...PWA_LINKS]));
+    expect(links).toEqual(expect.arrayContaining([...FAVICON_LINKS, ...PWA_LINKS]));
     expect(meta).not.toContainEqual(ROBOTS);
   });
 
-  it('leaves the install links off a bare page and adds the robots meta', () => {
+  it('keeps the favicon but leaves the install links off a bare page, and adds the robots meta', () => {
     const { meta, links } = head({ matches: [{ staticData: {} }, { staticData: { bare: true } }] });
-    expect(links).toHaveLength(1);
+    expect(links).toEqual([expect.objectContaining({ rel: 'stylesheet' }), ...FAVICON_LINKS]);
     expect(links).not.toContainEqual(expect.objectContaining({ rel: 'manifest' }));
     expect(meta).toContainEqual(ROBOTS);
   });
