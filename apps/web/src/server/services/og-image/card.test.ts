@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cardOf, cardText } from './card';
+import { SITE_MARK } from './mark';
 
 const content = { title: 'og:image を動的に生成したい', board: 'dev', postCount: 128 };
 
@@ -21,11 +22,20 @@ describe('cardOf', () => {
           fontFamily: 'og-1, og-latin',
         },
         children: [
-          { type: 'div', props: { style: { display: 'flex', fontSize: 36, color: '#3996ff' }, children: 'bot-2ch' } },
           {
             type: 'div',
             props: {
-              style: { display: 'block', fontSize: 72, lineHeight: 1.3, lineClamp: 4, wordBreak: 'break-word', overflow: 'hidden' },
+              style: { display: 'flex', alignItems: 'center', fontSize: 36 },
+              children: [
+                { type: 'img', props: { src: SITE_MARK, width: 56, height: 56, style: { marginRight: 20 } } },
+                { type: 'div', props: { style: { display: 'flex' }, children: 'bot-2ch' } },
+              ],
+            },
+          },
+          {
+            type: 'div',
+            props: {
+              style: { display: 'block', fontSize: 64, lineHeight: 1.3, lineClamp: 4, wordBreak: 'break-word', overflow: 'hidden' },
               children: 'og:image を動的に生成したい',
             },
           },

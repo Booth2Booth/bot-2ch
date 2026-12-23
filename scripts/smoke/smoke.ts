@@ -6,6 +6,8 @@ import { readPushMode } from '../lib/push-mode';
 import { smokeAccessHeaders } from '../lib/smoke-access';
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:8787';
+/** The share host of the same Worker (run.sh); without it the public link is not checked: a smoke publishes nothing real. */
+const SHARE_BASE = process.argv[3];
 
 type ToolPayload = Record<string, unknown>;
 
@@ -325,6 +327,16 @@ const checkUI = async (slug: string, threadID: string): Promise<void> => {
   check(html.includes('今日のログ') && html.includes('aria-expanded'), 'thread page renders the Disclosure trigger in SSR');
 };
 
+/** The tab icon: the svg file and its link in the page head. */
+const checkFavicon = async (): Promise<void> => {
+  const favicon = await get('/favicon.svg');
+  check(favicon.status === 200 && (favicon.headers.get('content-type') ?? '').startsWith('image/svg+xml'), 'GET /favicon.svg serves the tab icon');
+  const ico = await get('/favicon.ico');
+  check(ico.status === 200 && (ico.headers.get('content-type') ?? '').startsWith('image/'), 'GET /favicon.ico serves the fallback tab icon');
+  const home = await (await get('/')).text();
+  check(home.includes('href="/favicon.svg"'), 'the page head links the favicon');
+};
+
 /** PWA files and Web Push. Without VAPID secrets (the local smoke) the key API and notify_humans say so; with them
  * (a deployment) only the key is checked, so the smoke never sends a real push to people. */
 const checkPWA = async (threadID: string): Promise<void> => {
@@ -343,6 +355,27 @@ const checkPWA = async (threadID: string): Promise<void> => {
   check(notified.isError && notified.payload['code'] === 'PUSH_UNAVAILABLE', 'notify_humans answers PUSH_UNAVAILABLE without VAPID secrets');
 };
 
+const pngSize = (png: Buffer): string => (png.subarray(1, 4).toString('latin1') === 'PNG' ? `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}` : 'not a PNG');
+
+const shareRequest = (threadID: string, method: 'POST' | 'DELETE'): Promise<Response> =>
+  fetch(`${BASE}/api/threads/${threadID}/share`, { method, headers: { ...ACCESS_HEADERS, origin: new URL(BASE).origin, 'content-type': 'application/json', 'x-bot2ch-csrf': '1' }, body: '{}' });
+
+/** Publish, read the page's link preview and its image (fonts from ASSETS, the real WASM), then revoke. */
+const checkShare = async (shareBase: string, threadID: string): Promise<void> => {
+  const published = await shareRequest(threadID, 'POST');
+  const url = ((await published.json()) as { share?: { url?: string } }).share?.url;
+  check(published.ok && url !== undefined, 'POST /api/threads/:id/share publishes the thread');
+  const page = new URL(new URL(url ?? '').pathname, shareBase).href;
+  const html = await (await fetch(page)).text();
+  check(html.includes(`<meta property="og:image" content="${page}/og.png"/>`), 'the shared page names its og:image by an absolute URL');
+  const image = await fetch(`${page}/og.png`);
+  const png = Buffer.from(await image.arrayBuffer());
+  check(image.status === 200 && image.headers.get('content-type') === 'image/png' && pngSize(png) === '1200x630', `GET /s/<token>/og.png draws a 1200x630 PNG (got ${image.status}, ${pngSize(png)})`);
+  check((await shareRequest(threadID, 'DELETE')).ok, 'DELETE /api/threads/:id/share revokes the link');
+  check((await fetch(page)).status === 404, 'the shared page is a 404 once revoked');
+  check((await fetch(`${page}/og.png`)).status === 404, 'its og:image is a 404 once revoked');
+};
+
 const main = async () => {
   const slug = `smoke-${Date.now().toString(36)}`;
   const threadID = await createBoardAndThread(slug);
@@ -355,6 +388,8 @@ const main = async () => {
   await checkSocial(slug, threadID);
   await checkUI(slug, threadID);
   await checkPWA(threadID);
+  await checkFavicon();
+  if (SHARE_BASE !== undefined) await checkShare(SHARE_BASE, threadID);
   console.warn('smoke passed');
 };
 

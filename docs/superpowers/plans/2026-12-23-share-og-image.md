@@ -5,7 +5,7 @@ is. The page has no `og:` tags today.
 
 ## Decisions
 
-- **Content (chosen by the user): the title card.** 1200x630 PNG: the site name, the thread title (large, up to 4 lines,
+- **Content (chosen by the user): the title card.** 1200x630 PNG: the site mark and name, the thread title (large, up to 4 lines,
   then an ellipsis), the board (`/dev/`) and the post count (`128 レス`). No post text, neither in the image nor in
   `og:description` / `twitter:description`: the places a link is pasted into keep their copy after the share is revoked.
 - **Method (chosen by the user): drawn in the Worker.** satori (elements to SVG) + resvg (SVG to PNG), both WASM.
@@ -24,9 +24,10 @@ is. The page has no `og:` tags today.
   (30 s by default) is not. A render over the limit fails that image request only; the page does not depend on it.
 - LINE Seed JP Bold ships as about 120 `woff` slices (4.6 MB) split by `unicode-range`; one card needs 3-19 of them
   (116-382 KB). satori reads `woff`, not `woff2`.
-- **Every slice needs its own family name** (`og-0, og-1, ...`, all listed in `fontFamily`). With one shared name satori
+- **Every slice needs its own family name** (`og-<slice id>`, all listed in `fontFamily`). With one shared name satori
   uses only the first slice and draws every other character as an empty box, without an error.
-- The font has no emoji, Hangul or `𠮷`: those are empty boxes unless they are removed first.
+- The font has no emoji, Hangul or `𠮷`: those are empty boxes unless they are removed first. Fontsource's `unicode.json`
+  lists about 8,000 more characters than the files draw, so it cannot say what to remove.
 
 ## Behaviour
 
@@ -50,12 +51,14 @@ Not in scope: og tags for pages behind Access, showing post text, per-share opt-
 
 ### 1. Pure parts: `apps/web/src/server/services/og-image/`
 
-- `slices.ts`: parse Fontsource's `unicode.json` (`{"[0]": "U+25ee8,U+3041-3096"}`) and pick the slices a text needs
+- `slices.ts`: parse `repositories/og-font-coverage.json` (`{"0": "U+25ee8,U+3041-3096"}`, read from the files' own glyph
+  tables by `pnpm -C apps/web og-fonts:coverage`; a test fails when it no longer matches the installed font) and pick the slices a text needs
   (no duplicates, stable order). Covers: single code point, range edges, astral code points, uncovered characters.
 - `title.ts`: the drawable title (drop uncovered, collapse whitespace, trim, fall back to the site name).
 - `card.ts`: the satori element tree from `{ title, board, postCount }` and the family names. Colours are the preset's
   canvas / text / accent values. `boxSizing: 'border-box'`, `lineClamp: 4`, `wordBreak: 'break-word'`.
-- `cache-key.ts`: the SHA-256 key.
+- `mark.ts`: the favicon's art as a data URI (a test keeps it equal to `public/favicon.svg`).
+- `cache-key.ts`: the SHA-256 key. Raise its layout version when the card looks different for the same content.
 
 ### 2. Service: `services/og-image/index.ts`
 
@@ -87,5 +90,6 @@ Load the WASM adapter so the Node tests (`pnpm test`) never evaluate it.
   same card drawn without its fonts.
 - `pnpm lint && pnpm typecheck && pnpm test`, `test:workers`, `pnpm mutate`, `vite build` (the woff files land in the
   client assets, the WASM in the Worker).
-- Run the built Worker locally, open a shared thread's page and image, and look at the PNG.
+- `pnpm smoke` publishes a thread on the built Worker, reads the page's og tags and the PNG through the share host, revokes
+  it and expects 404 for both. Look at the PNG by eye too.
 - README and the deploy skill: mention the image and the Paid CPU need where sharing is described.
