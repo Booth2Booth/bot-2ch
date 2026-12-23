@@ -27,7 +27,7 @@ describe('notRecordedNotice', () => {
 describe('unapprovedNotice', () => {
   it('tells the person, not the agent, what to run in a terminal of their own', () => {
     expect(unapprovedNotice('owner/repo', '/plugin/scripts/approve.ts', '/data dir')).toBe(
-      '利用者の方へ: owner/repo には .bot2ch-memory がありますが、まだ承認されていないので記録していません。記録してよければ、このプロジェクトのフォルダで、ご自分のターミナルから `node "/plugin/scripts/approve.ts" --data-dir "/data dir"` を実行してください（エージェントからは承認できません）',
+      '利用者の方へ: owner/repo には .bot2ch-memory がありますが、まだ承認されていないので記録していません。記録してよければ、このプロジェクトのフォルダで、ご自分のターミナルから `node "/plugin/scripts/approve.ts" --data-dir "/data dir"` を実行してください（エージェントには頼まず、ご自身で実行してください）',
     );
   });
 

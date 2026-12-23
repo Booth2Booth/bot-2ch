@@ -149,7 +149,7 @@ plugins/
 
 **承認。** 目印はプロジェクトの中にあるので、それだけでは利用者の意思とみなさない。承認は data dir の `approvals.json`（`{v:1, projects:[{root, key}]}`）に置き、symlink を解いた root とプロジェクト名の両方が一致し、作業フォルダが実際にその root の中にあるときだけ効く。
 
-- 承認するのは `scripts/approve.ts` だけ。プロジェクトのフォルダで人が端末から実行し、root とキーを見て `y` と答える。端末が無ければ断る。hook とエージェントは承認を書かない
+- 承認するのは `scripts/approve.ts` だけ。プロジェクトのフォルダで人が端末から実行し、root とキーを見て `y` と答える。端末が無ければ断る。hook は承認を書かない。端末の確認は人に気付かせるためのもので、利用者の権限でシェルを動かせるエージェントを止める境界ではない
 - `approvals.json` がまだ無いときだけ、以前の版の `projects.json` から目印のあった root を 1 度引き継ぐ。書くのは「無いときだけ作る」作成（`createWith`）で、同時に始まった hook は先に作られたほうを読む。今の cache は `project-cache.json` で、承認には使わない
 - `approvals.json` が壊れているか読めないときは承認なしとし、引き継ぎ直さない（取り消した承認が戻らないように）。順序と不変条件は `specs/memory-approval.qnt`
 - 目印があって承認が無い状態は `unapproved` として `notRecorded` と分ける。SessionStart で利用者に宛てて承認のコマンドを 1 行で知らせ、`last-flush.json` には `not-approved` と書く

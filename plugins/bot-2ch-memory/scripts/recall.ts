@@ -49,7 +49,7 @@ export const notRecordedNotice = (key: string): string =>
 
 /** For the person: the agent has no terminal, and its own yes would be no approval. */
 export const unapprovedNotice = (key: string, approveScript: string, dataDir: string): string =>
-  `利用者の方へ: ${shownKey(key)} には .bot2ch-memory がありますが、まだ承認されていないので記録していません。記録してよければ、このプロジェクトのフォルダで、ご自分のターミナルから \`node "${approveScript}" --data-dir "${dataDir}"\` を実行してください（エージェントからは承認できません）`;
+  `利用者の方へ: ${shownKey(key)} には .bot2ch-memory がありますが、まだ承認されていないので記録していません。記録してよければ、このプロジェクトのフォルダで、ご自分のターミナルから \`node "${approveScript}" --data-dir "${dataDir}"\` を実行してください（エージェントには頼まず、ご自身で実行してください）`;
 
 export const insecureDirNotice = (dir: string): string =>
   `${dir} を自分だけが読めるフォルダにできなかった（chmod 700 が失敗した）ので、このプロジェクトのターンは記録していません。フォルダの持ち主と権限を確かめてください`;
