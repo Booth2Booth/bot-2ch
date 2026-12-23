@@ -19,12 +19,14 @@ import { createPushNotificationRepository, createPushSubscriptionRepository } fr
 import { createRateLimit } from './repositories/rate-limit';
 import { createSearchRepository, createUpdatesRepository } from './repositories/search';
 import { createShareRepository } from './repositories/shares';
+import { createThreadNoteRepository } from './repositories/thread-notes';
 import { createThreadRepository } from './repositories/threads';
 import { createAttachmentService } from './services/attachment';
 import { FETCH_TIMEOUT_MS } from './services/attachment/fetcher';
 import { createDelivery } from './services/attachment/delivery';
 import { createObjectURLSigner, createPartSigner, r2Credentials } from './services/attachment/presign';
 import { createPresignedUploads } from './services/attachment/presigned';
+import type { PresignedDeps } from './services/attachment/presigned';
 import { createUploadObjects } from './repositories/upload-objects';
 import { createUploadRepository } from './repositories/uploads';
 import { createBoardService } from './services/board';
@@ -41,6 +43,7 @@ import { createSearchService } from './services/search';
 import { createShareService, shareHostOf } from './services/share';
 import type { ShareServiceDeps } from './services/share';
 import { createSocialService } from './services/social';
+import { createThreadNoteService } from './services/thread-note';
 import { createThreadService } from './services/thread';
 import type { RealtimeService, Services } from './services/types';
 
@@ -92,6 +95,18 @@ const makePushService = (env: Env, db: ReturnType<typeof makeRepositories>['db']
 const makeShareService = (env: Env, db: ReturnType<typeof makeRepositories>['db'], deps: Pick<ShareServiceDeps, 'threads' | 'boards' | 'now'>) =>
   createShareService({ ...deps, shareHost: shareHostOf(env), shares: createShareRepository(db), randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)) });
 
+/** Large uploads as presigned R2 parts; the S3 credentials are optional. */
+const makePresignedUploads = (env: Env, db: ReturnType<typeof makeRepositories>['db'], deps: Pick<PresignedDeps, 'attachments' | 'guard' | 'limits' | 'quota' | 'now' | 'defer'>) => {
+  const credentials = r2Credentials(env);
+  return createPresignedUploads({
+    ...deps,
+    uploads: createUploadRepository(db),
+    objects: createUploadObjects(env.FILES),
+    signer: credentials === undefined ? undefined : createPartSigner(credentials, () => new Date()),
+    newID: () => ulid(),
+  });
+};
+
 /**
  * Every service but realtime, built per request from env and ctx (design spec §3.2). The Room DO service comes
  * from the realtime stream and is passed in, so moderation's threadDeleted signals go through the same bundle.
@@ -109,19 +124,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
   const purge = { attachments, files, moderation, realtime };
   const quota = { quotaBytes: limits.storageQuotaBytes };
   const kindLimits = { maxImageBytes: limits.maxImageBytes, maxAttachmentBytes: limits.maxAttachmentBytes, denylist: parseDenylist(env.ATTACHMENT_DENYLIST) };
-  const credentials = r2Credentials(env);
-  const presigned = createPresignedUploads({
-    uploads: createUploadRepository(db),
-    objects: createUploadObjects(env.FILES),
-    attachments,
-    signer: credentials === undefined ? undefined : createPartSigner(credentials, () => new Date()),
-    guard,
-    limits: kindLimits,
-    quota,
-    newID: () => ulid(),
-    now,
-    defer,
-  });
+  const presigned = makePresignedUploads(env, db, { attachments, guard, limits: kindLimits, quota, now, defer });
   return {
     board: createBoardService({ boards, guard, now }),
     thread: createThreadService({ ...write, boards, updates: createUpdatesRepository(db), guard, hmac, maxBodyBytes: limits.maxBodyBytes }),
@@ -145,5 +148,6 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
     social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), activity: createBoardActivityRepository(db), now }),
     webPush: makePushService(env, db, { threads, posts, guard, now, defer }),
     share: makeShareService(env, db, { threads, boards, now }),
+    threadNote: createThreadNoteService({ notes: createThreadNoteRepository(db), threads, boards, guard, hmac, now }),
   };
 };

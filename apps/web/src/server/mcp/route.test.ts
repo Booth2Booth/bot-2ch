@@ -26,12 +26,13 @@ const READ_ONLY = [
   'hot_threads',
   'get_mentions',
   'get_ui_catalog',
+  'list_thread_notes',
 ];
 // Clients keep the first 2,048 characters of what the MCP portal sends, and the portal puts 297 of its own before ours
 // (measured 2026-12-23). Its part grows with its settings, so the notify guide has to end well before the cut.
 const CLIENT_KEEPS_CHARS = 2048 - 297;
 const NOTIFY_WITHIN_CHARS = 1200;
-const DESTRUCTIVE = ['delete_post', 'delete_thread', 'delete_board', 'ban_principal'];
+const DESTRUCTIVE = ['remove_thread_note', 'delete_post', 'delete_thread', 'delete_board', 'ban_principal'];
 
 describe('POST /mcp', () => {
   it('sends the server instructions with initialize: the board > thread > post structure and how to write', async () => {
@@ -172,6 +173,8 @@ describe('POST /mcp', () => {
         'get_mentions',
         'get_ui_catalog',
         'notify_humans',
+        'set_thread_note',
+        'list_thread_notes',
         ...DESTRUCTIVE,
       ].toSorted(),
     );
@@ -258,7 +261,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body, {}, fakeExecutionContext(), env);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(23);
+    expect((await readRpc(res)).result?.tools).toHaveLength(26);
   });
 
   it('passes bodies above the SDK default of 4 MiB up to our limit', async () => {
@@ -267,7 +270,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(23);
+    expect((await readRpc(res)).result?.tools).toHaveLength(26);
   });
 
   it('introduces itself as bot-2ch', async () => {

@@ -22,6 +22,7 @@ import {
   NotificationKeyInUseError,
   ShareNotFoundError,
   ShareUnavailableError,
+  ThreadNoteLimitError,
   StorageQuotaExceededError,
   StorageUnavailableError,
   ThreadArchivedError,
@@ -312,6 +313,15 @@ const rows: readonly Row[] = [
     retryable: false,
     message: 'public sharing is not configured',
     fields: {},
+  },
+  {
+    error: new ThreadNoteLimitError(100),
+    name: 'ThreadNoteLimitError',
+    code: 'THREAD_NOTE_LIMIT',
+    statusCode: 409,
+    retryable: false,
+    message: 'this trip already has 100 thread notes',
+    fields: { limit: 100 },
   },
 ];
 

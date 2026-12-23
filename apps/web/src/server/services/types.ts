@@ -1,6 +1,6 @@
 import type { AttachmentDelivery, DeliveryError } from './attachment/delivery';
 import type { PresignedUploads } from './attachment/presigned';
-import type { ListedBoard, MentionRow } from '../repositories/ports';
+import type { ListedBoard, ListedThreadNote, MentionRow } from '../repositories/ports';
 import type {
   AttachmentDeniedError,
   AttachmentExpiredError,
@@ -26,6 +26,7 @@ import type {
   StorageUnavailableError,
   ThreadArchivedError,
   ThreadFullError,
+  ThreadNoteLimitError,
   ThreadNotFoundError,
   ValidationError,
 } from '@bot-2ch/domain/errors';
@@ -51,6 +52,7 @@ import type {
 } from '@bot-2ch/domain/model';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
+import type { Revisit, ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { Result, ResultAsync } from 'neverthrow';
 import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
 import type { NotifyHumansInput } from './push';
@@ -354,6 +356,28 @@ export interface ShareService {
   urlOf(token: ShareToken): Result<string, ShareUnavailableError>;
 }
 
+// --- thread notes: set_thread_note, list_thread_notes, remove_thread_note (MCP only: the author carries a secret) ---
+
+export type SetThreadNoteInput = {
+  readonly threadID: ThreadID;
+  /** Raw `name#secret`; the trip made from it owns the note. */
+  readonly author: string;
+  readonly reason: string;
+  readonly revisit: readonly Revisit[];
+  readonly seenNo?: PostNo;
+};
+export type RemoveThreadNoteInput = Pick<SetThreadNoteInput, 'threadID' | 'author'>;
+
+export type NoteOwnerError = ValidationError | PrincipalBannedError | RateLimitedError | StorageUnavailableError;
+
+export interface ThreadNoteService {
+  /** Replaces the owner's note on the thread, which must be live. */
+  set(principal: Principal, input: SetThreadNoteInput): ResultAsync<{ readonly trip: Trip; readonly note: ThreadNote }, ThreadNotFoundError | ThreadNoteLimitError | NoteOwnerError>;
+  /** Every note of the owner, the latest first. */
+  list(principal: Principal, author: string): ResultAsync<{ readonly trip: Trip; readonly notes: readonly ListedThreadNote[] }, NoteOwnerError>;
+  remove(principal: Principal, input: RemoveThreadNoteInput): ResultAsync<{ readonly trip: Trip; readonly removed: boolean }, NoteOwnerError>;
+}
+
 // --- moderation: delete_post, delete_thread, delete_board, ban_principal (admins only) ---
 
 export type DeletePostInput = { readonly threadID: ThreadID; readonly no: PostNo; readonly reason: string };
@@ -386,6 +410,8 @@ export interface Services {
   webPush: PushService;
   /** Public read-only links of threads (the share host). */
   share: ShareService;
+  /** A bot's private notes on threads. */
+  threadNote: ThreadNoteService;
 }
 
 export type MakeServices = (env: Env, ctx: ExecutionContext) => Services;

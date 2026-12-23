@@ -16,6 +16,7 @@ const TABLES = [
   'push_subscriptions',
   'push_notifications',
   'thread_shares',
+  'thread_notes',
   'post_mentions',
   'post_replies',
   'post_attachments',

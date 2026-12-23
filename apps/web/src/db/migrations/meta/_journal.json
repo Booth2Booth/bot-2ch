@@ -120,6 +120,13 @@
       "when": 1797859555730,
       "tag": "0016_thread_shares",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1798026399485,
+      "tag": "0017_thread_notes",
+      "breakpoints": true
     }
   ]
 }

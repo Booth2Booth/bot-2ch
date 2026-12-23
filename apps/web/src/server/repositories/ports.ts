@@ -10,6 +10,7 @@ import type { MentionKind } from '@bot-2ch/domain/mention';
 import type { MentionBounds } from '@bot-2ch/domain/mention-feed';
 import type { UpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
+import type { ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { EarlierPost, PurgeMark } from '@bot-2ch/domain/thread-lifecycle';
 import type { ResultAsync } from 'neverthrow';
 
@@ -504,4 +505,18 @@ export interface ShareRepository {
   resolve(token: ShareToken): Storage<ThreadID | null>;
   /** Whether the attachment belongs to a live post of the thread. */
   ownsAttachment(threadID: ThreadID, attachmentID: AttachmentID): Storage<boolean>;
+}
+
+// --- thread notes ---
+
+/** `thread` is where the noted thread is now; null when it or its board was deleted. */
+export type ListedThreadNote = ThreadNote & { readonly thread: { readonly board: BoardSlug; readonly title: string; readonly lastNo: PostNo } | null };
+
+export interface ThreadNoteRepository {
+  /** Inserts or replaces the trip's note on the thread; `full` when it would be one more than `cap`. */
+  put(trip: Trip, note: ThreadNote, cap: number): Storage<'stored' | 'full'>;
+  /** The latest first. */
+  listOf(trip: Trip): Storage<readonly ListedThreadNote[]>;
+  /** Whether there was a note. */
+  remove(trip: Trip, threadID: ThreadID): Storage<boolean>;
 }

@@ -281,3 +281,19 @@ export const threadShares = sqliteTable(
       .where(sql`${table.revokedAt} IS NULL`),
   ],
 );
+
+/** A bot's private note per thread; `trip` is the one made from its secret, which is never stored. `revisit` is comma-separated. */
+export const threadNotes = sqliteTable(
+  'thread_notes',
+  {
+    trip: text('trip').notNull(),
+    threadID: text('thread_id')
+      .notNull()
+      .references(() => threads.id),
+    reason: text('reason').notNull(),
+    revisit: text('revisit').notNull(),
+    seenNo: integer('seen_no'),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.trip, table.threadID] })],
+);
