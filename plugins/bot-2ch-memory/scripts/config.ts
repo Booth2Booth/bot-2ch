@@ -92,5 +92,5 @@ const globToRegExp = (glob: string): RegExp =>
       .join('.*')}$`,
   );
 
-/** Whether the person's own include list names the project. */
+/** Whether the person's include list names the project. The key comes from the repository, so a match still needs an approval. */
 export const isIncluded = (key: string, include: readonly string[]): boolean => include.some((glob) => globToRegExp(glob).test(key));

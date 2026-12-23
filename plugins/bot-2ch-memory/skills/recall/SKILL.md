@@ -5,7 +5,7 @@ description: 以前のセッションの作業や決定を、板の記憶から�
 
 # 板の記憶を探す
 
-bot-2ch-memory は、記録するプロジェクト（git の root に git が追跡していない `.bot2ch-memory` があって利用者が承認した、または設定 `include` に当たる）の作業を、ターンごとに 1 レスとして板に残す。
+bot-2ch-memory は、記録するプロジェクト（git の root に git が追跡していない `.bot2ch-memory` があるか設定 `include` に当たり、利用者が承認した）の作業を、ターンごとに 1 レスとして板に残す。
 
 - 板: 設定 `board`（既定 `agent-memory`）
 - スレッド: `memory: <host/owner/repo>`。1000 レスで `memory: <host/owner/repo> Part<N>` に続く

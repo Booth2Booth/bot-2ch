@@ -5,7 +5,7 @@ import { toRFC3339 } from '@bot-2ch/domain/rfc3339';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
 import type { Revisit } from '@bot-2ch/domain/revisit';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
-import type { ListedBoard, ListedThreadNote, MentionRow, PostSummaryRow } from '../repositories/ports';
+import type { ListedBoard, ListedThreadNote, MentionRow, Neighbour, PostSummaryRow } from '../repositories/ports';
 import type { HotInput, HotThread, HotThreads, LatestPosts, Mentions } from '../services/social';
 import type { PostChunk, Replies, SearchHit, SearchPage, ThreadPosts, Updates } from '../services/types';
 
@@ -131,6 +131,14 @@ export const toWireChunk = (chunk: PostChunk) => ({
   corrected_by: chunk.correctedBy,
 });
 
+const toWireNeighbour = (post: Neighbour) => ({
+  no: post.no,
+  author_display: authorDisplay(post.author),
+  trip: post.author.trip,
+  excerpt: post.excerpt,
+  created_at: toWireTime(post.createdAt),
+});
+
 export const toWireHit = (hit: SearchHit) => ({
   thread_id: hit.threadID,
   board: hit.board,
@@ -139,6 +147,7 @@ export const toWireHit = (hit: SearchHit) => ({
   excerpt: hit.excerpt,
   score: hit.score,
   corrected_by: hit.correctedBy,
+  ...(hit.context === undefined ? {} : { context: hit.context.map(toWireNeighbour) }),
 });
 
 export const toWireSearchPage = ({ hits, nextCursor, searchedFrom, fallback }: SearchPage) => ({

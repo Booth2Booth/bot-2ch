@@ -319,10 +319,34 @@ describe('modGate', () => {
     expect(await modGate(host, platform, URL_OPTIONS)).toEqual({ kind: 'unknown', reason: 'timed out: git --icase-pathspecs ls-files --error-unmatch -- .bot2ch-memory' });
   });
 
-  it('records a project the include globs name, without asking git', async () => {
+  const INCLUDED = { ...URL_OPTIONS, include: 'github.com/owner/*' };
+
+  it('records an approved project the include globs name, without asking git', async () => {
+    approveIn(dirs.data, dirs.root, 'github.com/owner/repo');
     const { host, platform, runs } = setUp();
-    const gate = await modGate(host, platform, { ...URL_OPTIONS, include: 'github.com/owner/*' });
+    const gate = await modGate(host, platform, INCLUDED);
     expect([gate.kind, runs]).toEqual(['recorded', []]);
+  });
+
+  it('does not record on the include globs alone', async () => {
+    const { host, platform, asked } = setUp();
+    expect(await modGate(host, platform, INCLUDED)).toEqual({ kind: 'unapproved', key: 'github.com/owner/repo', dataDir: dirs.data });
+    expect(asked).toEqual([dirs.data]);
+  });
+
+  it('asks again for an included project in another folder, or under another name', async () => {
+    approveIn(dirs.data, dirs.home, 'github.com/owner/repo');
+    const { host, platform } = setUp();
+    expect((await modGate(host, platform, INCLUDED)).kind).toBe('unapproved');
+    approveIn(dirs.data, dirs.root, 'github.com/owner/other');
+    expect((await modGate(host, platform, INCLUDED)).kind).toBe('unapproved');
+  });
+
+  it('records an approved included repository without origin, by its folder name', async () => {
+    const name = dirs.root.replace(/.*[\\/]/, '');
+    approveIn(dirs.data, dirs.root, name);
+    const { host, platform } = setUp({ detected: gitRepo({ root: dirs.root, remote: null }) });
+    expect(await modGate(host, platform, { ...URL_OPTIONS, include: name })).toMatchObject({ kind: 'recorded', key: name });
   });
 
   it('records nothing into a data dir not known to be private', async () => {
