@@ -64,13 +64,13 @@ describe('hook.ts stops on its own', () => {
     expect(probe.stops()).toEqual([1500]);
   });
 
-  // On the real clock: the stop that fired is named by the delay it was armed with, so no upper bound depends on the load.
+  // In real time, on a clock nobody sets back: the stop that fired is named by the delay it was armed with, so no upper bound depends on the load.
   it('exits 0 by its 4 s stop when stdin never closes', async () => {
     const probe = exitProbe(dirs.home);
-    const started = Date.now();
+    const started = performance.now();
     expect(await runHook(null, { ...env(), ...probe.env })).toEqual({ code: 0, stdout: '' });
     expect(probe.stops()).toEqual([4000]);
-    expect(Date.now() - started).toBeGreaterThanOrEqual(3900);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(3900);
   });
 });
 
