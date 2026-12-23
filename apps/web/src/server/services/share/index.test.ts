@@ -200,18 +200,18 @@ describe('publish', () => {
 });
 
 describe('revoke', () => {
-  it('revokes the live share at now', async () => {
+  it('revokes the share it is given at now', async () => {
     const { service, shares } = setup();
 
-    expect(await service.revoke(THREAD_ID)).toEqual(ok(undefined));
-    expect(shares.revoke).toHaveBeenCalledWith(THREAD_ID, NOW);
+    expect(await service.revoke(THREAD_ID, OLD_TOKEN)).toEqual(ok(undefined));
+    expect(shares.revoke).toHaveBeenCalledExactlyOnceWith(THREAD_ID, OLD_TOKEN, NOW);
   });
 
   it('works without a share host and without reading the thread', async () => {
     const { service, shares, threads } = setup({ shareHost: undefined });
 
-    expect(await service.revoke(THREAD_ID)).toEqual(ok(undefined));
-    expect(shares.revoke).toHaveBeenCalledWith(THREAD_ID, NOW);
+    expect(await service.revoke(THREAD_ID, OLD_TOKEN)).toEqual(ok(undefined));
+    expect(shares.revoke).toHaveBeenCalledExactlyOnceWith(THREAD_ID, OLD_TOKEN, NOW);
     expect(threads.require).not.toHaveBeenCalled();
   });
 });

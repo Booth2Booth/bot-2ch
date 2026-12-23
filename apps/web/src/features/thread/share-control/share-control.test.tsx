@@ -17,8 +17,9 @@ const SHARE_PATH = `/api/threads/${THREAD_ID}/share`;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const urlText = (input: RequestInfo | URL): string => (input instanceof Request ? input.url : String(input));
+const bodyOf = (init: RequestInit | undefined): unknown => (typeof init?.body === 'string' ? JSON.parse(init.body) : undefined);
 
-type Answers = { readonly get: () => Response; readonly post?: () => Response; readonly del?: () => Response };
+type Answers = { readonly get: () => Response; readonly post?: () => Response; readonly del?: (body: unknown) => Response };
 
 const fakeAPI = ({ get, post = () => json({ share: { url: URL_ } }), del = () => json({ share: null }) }: Answers) =>
   vi.fn<ApiFetch>(async (input, init) => {
@@ -27,7 +28,7 @@ const fakeAPI = ({ get, post = () => json({ share: { url: URL_ } }), del = () =>
       case 'POST':
         return post();
       case 'DELETE':
-        return del();
+        return del(bodyOf(init));
       default:
         return get();
     }
@@ -164,8 +165,17 @@ describe('ShareControl', () => {
     expect(writeText).toHaveBeenCalledWith(URL_);
   });
 
-  it('revokes after the confirm dialog and goes back to private', async () => {
-    const fetch = fakeAPI({ get: () => json({ share: { url: URL_ } }) });
+  it('revokes the link it shows after the confirm dialog and goes back to private', async () => {
+    let live: string | null = URL_;
+    const revoked = vi.fn<(body: unknown) => void>();
+    const fetch = fakeAPI({
+      get: () => json({ share: live === null ? null : { url: live } }),
+      del: (body) => {
+        revoked(body);
+        live = null;
+        return json({ revoked: { threadID: THREAD_ID } });
+      },
+    });
     setup(fetch);
 
     fireEvent.click(await screen.findByRole('button', { name: '公開をやめる' }));
@@ -176,7 +186,34 @@ describe('ShareControl', () => {
     expect(await screen.findByRole('button', { name: '外部に公開' })).toBeTruthy();
     expect(screen.queryByText('公開中')).toBeNull();
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(methods(fetch)).toEqual(['GET', 'DELETE']);
+    await waitFor(() => expect(methods(fetch)).toEqual(['GET', 'DELETE', 'GET']));
+    expect(revoked).toHaveBeenCalledExactlyOnceWith({ url: URL_ });
+  });
+
+  it('names the link it shows, not the newer one, and then shows the newer one (issue #87)', async () => {
+    const newer = 'https://share.example/s/newer';
+    let live = URL_;
+    const revoked = vi.fn<(body: unknown) => void>();
+    setup(
+      fakeAPI({
+        get: () => json({ share: { url: live } }),
+        del: (body) => {
+          revoked(body);
+          return json({ revoked: { threadID: THREAD_ID } });
+        },
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '公開をやめる' }));
+    await screen.findByRole('alertdialog');
+
+    live = newer;
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: '公開URLをコピー' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith(newer));
+    expect(screen.getByText('公開中')).toBeTruthy();
+    expect(revoked).toHaveBeenCalledExactlyOnceWith({ url: URL_ });
   });
 
   it('keeps the share when the dialog is cancelled', async () => {
@@ -327,10 +364,11 @@ describe('ShareControl after the route loader read the status', () => {
     fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
 
     await screen.findByRole('button', { name: '外部に公開' });
-    expect(statusOf(queryClient)).toBeNull();
+    // Null once the read after the revoke has answered.
+    await waitFor(() => expect(statusOf(queryClient)).toBeNull());
   });
 
-  it('tells the thread of a revoke in the published list, so the thread does not open as public', async () => {
+  it('forgets the status on a revoke in the published list: the thread may be private, or have a newer link, so it is read again', async () => {
     const fetch = fakeAPI({ get: () => json({ share: { url: URL_ } }) });
     const queryClient = await loaded(fetch);
     render(appOf(fetch, queryClient, <ListedHarness />));
@@ -339,7 +377,8 @@ describe('ShareControl after the route loader read the status', () => {
     await screen.findByRole('alertdialog');
     fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
 
-    await waitFor(() => expect(statusOf(queryClient)).toBeNull());
+    await waitFor(() => expect(methods(fetch)).toEqual(['DELETE']));
+    await waitFor(() => expect(statusOf(queryClient)).toBeUndefined());
   });
 
   it('drops a status read that was still out when the publish answered: its answer is older', async () => {

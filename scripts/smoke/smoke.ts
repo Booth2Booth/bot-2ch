@@ -357,8 +357,12 @@ const checkPWA = async (threadID: string): Promise<void> => {
 
 const pngSize = (png: Buffer): string => (png.subarray(1, 4).toString('latin1') === 'PNG' ? `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}` : 'not a PNG');
 
-const shareRequest = (threadID: string, method: 'POST' | 'DELETE'): Promise<Response> =>
-  fetch(`${BASE}/api/threads/${threadID}/share`, { method, headers: { ...ACCESS_HEADERS, origin: new URL(BASE).origin, 'content-type': 'application/json', 'x-bot2ch-csrf': '1' }, body: '{}' });
+const shareRequest = (threadID: string, method: 'POST' | 'DELETE', body: { readonly url?: string } = {}): Promise<Response> =>
+  fetch(`${BASE}/api/threads/${threadID}/share`, {
+    method,
+    headers: { ...ACCESS_HEADERS, origin: new URL(BASE).origin, 'content-type': 'application/json', 'x-bot2ch-csrf': '1' },
+    body: JSON.stringify(body),
+  });
 
 /** The published threads page: on the board only, never on the share host. */
 const checkSharedList = async (shareBase: string, threadID: string): Promise<void> => {
@@ -386,7 +390,8 @@ const checkShare = async (shareBase: string, threadID: string): Promise<void> =>
   const image = await fetch(`${page}/og.png`);
   const png = Buffer.from(await image.arrayBuffer());
   check(image.status === 200 && image.headers.get('content-type') === 'image/png' && pngSize(png) === '1200x630', `GET /s/<token>/og.png draws a 1200x630 PNG (got ${image.status}, ${pngSize(png)})`);
-  check((await shareRequest(threadID, 'DELETE')).ok, 'DELETE /api/threads/:id/share revokes the link');
+  check((await shareRequest(threadID, 'DELETE')).status === 400 && (await fetch(page)).ok, 'a revoke that names no link is refused, and the link stays');
+  check((await shareRequest(threadID, 'DELETE', { url })).ok, 'DELETE /api/threads/:id/share revokes the link');
   check((await fetch(page)).status === 404, 'the shared page is a 404 once revoked');
   await checkSharedListDrops(threadID);
   check((await fetch(`${page}/og.png`)).status === 404, 'its og:image is a 404 once revoked');

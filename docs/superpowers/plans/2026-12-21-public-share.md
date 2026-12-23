@@ -30,7 +30,7 @@ Main host (behind `accessAuth`):
 | --- | --- |
 | `GET /api/threads/:id/share` | 200 `{ share: null \| { url } }`, `Cache-Control: private, no-store`; 404 thread; 503 `SHARE_UNAVAILABLE` |
 | `POST /api/threads/:id/share` (CSRF) | 200 `{ share: { url } }`: the live share if there is one, else a new one |
-| `DELETE /api/threads/:id/share` (CSRF) | 200 `{ share: null }` (idempotent) |
+| `DELETE /api/threads/:id/share` (CSRF), JSON `{ url }`: the link the page shows | 200 `{ revoked: { threadID } }`, also when that link is already gone or was replaced (the newer one stays); 400 without a link, and nothing is revoked |
 
 Share host (no `accessAuth`; every other path is a 404):
 

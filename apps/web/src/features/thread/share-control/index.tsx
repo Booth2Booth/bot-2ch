@@ -9,7 +9,6 @@ import type { ApiClient } from '../../api/client';
 import { publishThreadShare, revokeThreadShare } from '../../api/client';
 import { threadShareQueryOptions } from '../../api/queries';
 import { useReportLink } from '../link-notice';
-import type { ShareLink } from '../../../server/services/types';
 import { browserLinkDeps, copyLink, copyPromised } from '../share';
 import { initialShareControl, shareControlFrom } from './machine';
 import type { ShareControlEvent, ShareControlState } from './machine';
@@ -30,6 +29,7 @@ const modeOf = (state: ShareControlState): Mode => {
       return 'hidden';
     case 'private':
     case 'publishing':
+    case 'refreshing':
       return 'private';
     case 'public':
     case 'confirming':
@@ -59,6 +59,7 @@ const urlOf = (state: ShareControlState): string | undefined => {
     case 'unknown':
     case 'private':
     case 'publishing':
+    case 'refreshing':
       return undefined;
     default: {
       const _exhaustive: never = state;
@@ -73,23 +74,25 @@ export type ShareControl = { readonly state: ShareControlState; readonly dispatc
 
 type Report = ShareControlDeps['report'];
 
-/** The requests of one thread. What a publish or a revoke answered replaces the cached status, and any older read still out. */
+/**
+ * The requests of one thread, which keep its cached status true for the next visit: a publish answers it, and a revoke
+ * leaves it unknown (another reader may have published since). Either way an older read still out is dropped.
+ */
 const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID, report: Report): ShareControlDeps => {
   const options = threadShareQueryOptions(client, threadID);
-  const remember = async (share: ShareLink | null): Promise<void> => {
-    await queryClient.cancelQueries({ queryKey: options.queryKey });
-    queryClient.setQueryData(options.queryKey, share);
-  };
+  const { queryKey } = options;
   return {
     load: async () => queryClient.fetchQuery(options),
     publish: async () => {
       const share = await publishThreadShare(client, threadID);
-      await remember(share);
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, share);
       return share;
     },
-    revoke: async () => {
-      await revokeThreadShare(client, threadID);
-      await remember(null);
+    revoke: async (url) => {
+      await revokeThreadShare(client, threadID, url);
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.removeQueries({ queryKey });
     },
     copy: async (url) => copyPromised(browserLinkDeps(), url),
     report,
@@ -137,11 +140,12 @@ export const usePublishedControl = ({ threadID, url, onRevoked }: PublishedLink)
   const report = useReportLink();
   const [driver] = useState(() => {
     const requests = requestsOf(client, queryClient, threadID, report);
-    const revoke = async (): Promise<void> => {
-      await requests.revoke();
+    const revoke = async (shown: string): Promise<void> => {
+      await requests.revoke(shown);
       await onRevoked();
     };
-    return createShareControl({ ...requests, revoke }, { kind: 'public', url, copy: 'settled' });
+    // The list is what is read again, and it shows a newer link as a row of its own: nothing is left to read here.
+    return createShareControl({ ...requests, revoke, load: async () => null }, { kind: 'public', url, copy: 'settled' });
   });
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
   return useMemo(() => ({ state, dispatch: driver.dispatch }), [state, driver]);
@@ -179,7 +183,7 @@ const PrivateActions = ({ state, dispatch, primary }: ModeProps) => {
   const handlePublish = useCallback(() => dispatch({ kind: 'pressed', button: 'publish' }), [dispatch]);
   return (
     <>
-      <IconButton ref={primary} label="外部に公開" onPress={handlePublish} isPending={state.kind === 'publishing'}>
+      <IconButton ref={primary} label="外部に公開" onPress={handlePublish} isPending={state.kind === 'publishing' || state.kind === 'refreshing'}>
         <GlobeIcon />
       </IconButton>
       {state.kind === 'failed' ? (

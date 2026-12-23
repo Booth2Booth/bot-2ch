@@ -1,6 +1,9 @@
+import { ValidationError } from '@bot-2ch/domain/errors';
 import { maskSharePath } from '@bot-2ch/domain/share-token';
 import { Hono, type Context } from 'hono';
 import { createFactory } from 'hono/factory';
+import { HTTPException } from 'hono/http-exception';
+import { errorBody } from './http-error';
 import { mcpRoutes } from './mcp/route';
 import { accessAuth, cachedRemoteKeySets, createJoseVerifier, type VerifyAccessToken } from './middleware/access-auth';
 import { requestLog } from './middleware/request-log';
@@ -98,6 +101,8 @@ export const createApp = (makeServices: MakeServices, deps: AppDeps) => {
     .route('/', pagesRoutes(deps.renderPage, dispatchAPIOf))
     .notFound(notFound)
     .onError((error, c) => {
+      // Hono's validator throws this for a body that is not JSON: the caller's mistake, not ours to log.
+      if (error instanceof HTTPException && error.status === 400) return c.json(errorBody(new ValidationError([{ path: '(root)', message: error.message }])), 400);
       console.error('[app] unhandled error', error);
       return c.json({ error: 'INTERNAL' }, 500);
     });
