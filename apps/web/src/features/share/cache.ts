@@ -1,5 +1,6 @@
 import type { FetchQueryOptions, QueryClient } from '@tanstack/react-query';
 import type { PublishedThreads } from '../../server/services/types';
+import { tryOnce } from '../api/query-client';
 
 // The cache entry of the published threads page (/shared).
 
@@ -29,6 +30,6 @@ type SharesQuery = FetchQueryOptions<SharesAnswer, Error, SharesAnswer, typeof s
  */
 export const rereadShare = async (queryClient: QueryClient, options: SharesQuery, url: string): Promise<{ readonly url: string } | null> => {
   void queryClient.cancelQueries({ queryKey: sharesKey }, { silent: true });
-  const answer = await queryClient.fetchQuery(options);
+  const answer = await queryClient.fetchQuery(tryOnce(options));
   return answer.kind === 'listed' && answer.shares.some((share) => share.url === url) ? { url } : null;
 };

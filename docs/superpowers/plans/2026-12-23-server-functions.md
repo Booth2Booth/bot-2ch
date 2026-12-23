@@ -282,7 +282,7 @@ In this task the router's client is still the old `hc` one, wrapped to satisfy t
 - [ ] **Step 1: Write the failing tests**, with `./board.functions` mocked:
 
 ```ts
-it('turns a 404 answer into an ApiError that is not retried', ...);        // retryUnlessNotFound(false)(0, error) is false
+it('turns a 404 answer into an ApiError that is not retried', ...);        // retryUnlessFinal(false)(0, error) is false
 it('passes the arguments of listThreads and getHot as data', ...);
 it.each(['UNAUTHORIZED', 'NOT_FOUND'])('turns the rejected string %s into ApiError(500, UNKNOWN)', ...); // Access 401, share host 404
 it('passes an Error through', ...);                                       // CSRF 403, unknown function ID, network

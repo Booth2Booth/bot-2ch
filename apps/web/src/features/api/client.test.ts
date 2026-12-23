@@ -208,6 +208,19 @@ describe('failures', () => {
     await expect(getThread(client, THREAD_ID)).rejects.toEqual(new ApiError(response.status, 'UNKNOWN'));
   });
 
+  it.each<[string, string | null, number | undefined]>([
+    ['whole seconds', '60', 60],
+    ['no header', null, undefined],
+    ['an HTTP date', 'Fri, 25 Dec 2026 00:00:00 GMT', undefined],
+    ['seconds with a unit', '60s', undefined],
+    ['a signed number', '-60', undefined],
+  ])('keep Retry-After as the seconds to wait: %s', async (_name, header, expected) => {
+    const headers = header === null ? undefined : { 'retry-after': header };
+    const { client } = setup(new Response(JSON.stringify({ error: 'RATE_LIMITED' }), { status: 429, headers }));
+
+    await expect(getViewer(client)).rejects.toMatchObject({ status: 429, code: 'RATE_LIMITED', retryAfterSeconds: expected });
+  });
+
   it('name themselves and say what failed', () => {
     const error = new ApiError(404, 'X');
     expect(error.name).toBe('ApiError');

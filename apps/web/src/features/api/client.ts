@@ -17,6 +17,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /** The seconds of `Retry-After`: how long a refused (429) reader should wait. */
+    readonly retryAfterSeconds?: number,
   ) {
     super(`API request failed: ${status} ${code}`);
   }
@@ -39,7 +41,7 @@ export type PostsWindow =
 /** Posts per page of the thread view. */
 export const POSTS_PAGE_SIZE = 50;
 
-type Answer = { readonly status: number; json(): Promise<unknown> };
+type Answer = { readonly status: number; readonly headers: Headers; json(): Promise<unknown> };
 
 const ErrorBodySchema = z.object({ error: z.string() });
 
@@ -56,8 +58,14 @@ const errorCode = async (response: Answer): Promise<string> => {
   return parsed.success ? parsed.data.error : 'UNKNOWN';
 };
 
+/** Our server sends whole seconds; the header's other form, a date, names no wait here. */
+const retryAfterSeconds = (headers: Headers): number | undefined => {
+  const value = headers.get('retry-after');
+  return value !== null && /^\d+$/.test(value) ? Number(value) : undefined;
+};
+
 /** The query boundary: TanStack Query wants a throw, so a failed answer becomes an ApiError. */
-export const failure = async (response: Answer): Promise<ApiError> => new ApiError(response.status, await errorCode(response));
+export const failure = async (response: Answer): Promise<ApiError> => new ApiError(response.status, await errorCode(response), retryAfterSeconds(response.headers));
 
 const windowQuery = (window: PostsWindow, maxChars: number) => {
   const common = { limit: String(POSTS_PAGE_SIZE), max_chars: String(maxChars) };

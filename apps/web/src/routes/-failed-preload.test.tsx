@@ -1,18 +1,23 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetch, createApiClient } from '../features/api/client';
+import { createQueryClient } from '../features/api/query-client';
 import { routeTree } from '../routeTree.gen';
 import { SLUG, THREAD_ID } from '../server/domain.fixture';
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const json = (body: unknown, status = 200, headers: Readonly<Record<string, string>> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 const urlText = (input: RequestInfo | URL): string => (input instanceof Request ? input.url : String(input));
 
 const share = { threadID: THREAD_ID, board: SLUG, title: '雑談スレ', url: 'https://share.example/s/t', publishedAt: 1_700_000_000_000 };
 
+const board = { id: '01K0000000000000000000000B', slug: SLUG, title: '雑談' };
+
 const answer = (url: string): Response => {
+  if (url === `/api/boards/${SLUG}`) return json(board);
   if (url === '/api/shares') return json({ shares: [share], truncated: false });
   if (url.startsWith('/api/hot')) return json({ window: '24h', sort: 'momentum', threads: [], nextCursor: null });
   if (url === '/api/activity/boards') return json({ boards: [] });
@@ -22,12 +27,15 @@ const answer = (url: string): Response => {
 
 /** The site on `/search`, which reads nothing by itself. `isDown` makes every read answer 503. */
 const openSite = async () => {
-  const server = { isDown: false, latency: 0 };
+  const server = { isDown: false, isPartlyDown: false, isRefusing: false, latency: 0 };
   const fetch = vi.fn<ApiFetch>(async (input) => {
     if (server.latency > 0) await new Promise((resolve) => setTimeout(resolve, server.latency));
+    if (server.isRefusing) return json({ error: 'RATE_LIMITED' }, 429, { 'retry-after': '60' });
+    if (server.isPartlyDown && urlText(input) !== `/api/boards/${SLUG}`) return json({ error: 'STORAGE_UNAVAILABLE' }, 503);
     return server.isDown ? json({ error: 'STORAGE_UNAVAILABLE' }, 503) : answer(urlText(input));
   });
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+  const queryClient = createQueryClient();
+  queryClient.setDefaultOptions({ queries: { ...queryClient.getDefaultOptions().queries, retryDelay: 0 } });
   const router = createRouter({
     routeTree,
     context: { queryClient, api: createApiClient(fetch) },
@@ -136,6 +144,18 @@ describe.each(PAGES)('$to after a preload', ({ to, title, paths }) => {
     await settle();
     expect(paths.map(reads)).toEqual(paths.map(() => 5));
   });
+
+  it('stops at the retry button after one read, with the wait, when the server refuses it', async () => {
+    const { router, server, reads } = await openSite();
+    server.isRefusing = true;
+
+    await router.navigate({ to });
+
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(paths.length));
+    expect(screen.getAllByText(/^読み込みが多すぎます。1 分ほど待ってから、もう一度読み込んでください。$/)).toHaveLength(paths.length);
+    await settle();
+    expect(paths.map(reads)).toEqual(paths.map(() => 1));
+  });
 });
 
 describe('/search after a preload', () => {
@@ -158,6 +178,23 @@ describe('/search after a preload', () => {
     expect(reads('/api/search')).toBe(2);
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(screen.queryByText('Could not load this page')).toBeNull();
+  });
+});
+
+describe('a page that cannot be drawn without its read', () => {
+  it.each([
+    ['a board', `/${SLUG}`, [`/api/boards/${SLUG}/threads`, '/api/viewer']],
+    ['a thread', `/${SLUG}/${THREAD_ID}`, [`/api/threads/${THREAD_ID}/posts`, '/api/viewer']],
+    ['a trip', '/trips/AbCdEfGhIj', ['/api/latest']],
+  ])('tries %s once before it says so', async (_name, href, paths) => {
+    const { router, server, reads } = await openSite();
+    server.isPartlyDown = true;
+
+    await router.navigate({ href });
+
+    expect(await screen.findByRole('heading', { name: 'Could not load this page' })).toBeTruthy();
+    await settle();
+    expect(paths.map(reads)).toEqual(paths.map(() => 1));
   });
 });
 

@@ -19,7 +19,7 @@ const urlText = (input: RequestInfo | URL): string => (input instanceof Request 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const setup = (fetch: ApiFetch) => {
-  // A 503 is retried (retryUnlessNotFound); no delay keeps the test fast.
+  // A 503 is retried (retryUnlessFinal); no delay keeps the test fast.
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
   queryClient.setQueryData(boardQueryKey(SLUG), board);
   const rootRoute = createRootRoute({ component: Outlet });

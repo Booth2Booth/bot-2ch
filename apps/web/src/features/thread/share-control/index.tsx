@@ -9,6 +9,7 @@ import { useApiClient } from '../../api/api-context';
 import type { ApiClient } from '../../api/client';
 import { publishThreadShare, revokeThreadShare } from '../../api/client';
 import { threadShareQueryOptions } from '../../api/queries';
+import { isWaitingOut } from '../../api/query-client';
 import { useReportLink } from '../link-notice';
 import { browserLinkDeps, copyLink, copyPromised } from '../share';
 import { initialShareControl, shareControlFrom } from './machine';
@@ -102,9 +103,15 @@ const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: Threa
         throw error;
       }
     });
+  /** Every trigger (mount, focus, a write that is over) reads through here: until Retry-After it fails without a request, and the next focus tries again. */
+  const read = async () => {
+    const last = queryClient.getQueryState(queryKey);
+    if (last?.error && isWaitingOut({ state: last })) throw last.error;
+    return queryClient.fetchQuery(options);
+  };
   return {
-    load: async () => queryClient.fetchQuery(options),
-    check: async () => queryClient.fetchQuery(options),
+    load: read,
+    check: read,
     publish: async () =>
       write(async (signal) => {
         const share = await publishThreadShare(client, threadID, signal);

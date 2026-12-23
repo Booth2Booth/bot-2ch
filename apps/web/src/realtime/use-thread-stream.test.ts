@@ -246,6 +246,28 @@ describe('useThreadStream', () => {
     expect(client.getQueryData(previewKey)).toEqual({ ...deletedPost, no: no(2) });
   });
 
+  it('asks for nothing while the server refuses reads, then catches up', async () => {
+    const client = new QueryClient();
+    client.setQueryData(key, loaded(posts([1])));
+    const refusal = new ApiError(429, 'RATE_LIMITED', 60);
+    const fetchPage = vi.fn<ThreadStreamOptions['fetchPage']>(async () => posts([2]));
+    fetchPage.mockImplementationOnce(async () => Promise.reject(refusal));
+    const fetchPost = vi.fn<ThreadStreamOptions['fetchPost']>(async () => ({ ...deletedPost, no: no(1) }));
+
+    renderHook(() => useThreadStream({ ...deleting, fetchPost, threadID: THREAD_ID, initialLastNo: 1, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
+    act(() => sockets()[0]?.fire('open'));
+    await flush();
+    act(() => sockets()[0]?.fire('message', '{"type":"deleted","no":1}'));
+    await act(async () => vi.advanceTimersByTimeAsync(59_000));
+    expect(fetchPage).toHaveBeenCalledOnce();
+    expect(fetchPost).not.toHaveBeenCalled();
+
+    // The next try is at most one backoff (30 s) or one periodic pull (45 s) after the wait.
+    await act(async () => vi.advanceTimersByTimeAsync(46_000));
+    expect(loadedNos(client, key)).toEqual([1, 2]);
+    expect(fetchPost).toHaveBeenCalledOnce();
+  });
+
   describe('question links of the loaded posts', () => {
     const ref = (n: number) => ({ threadID: THREAD_ID, no: no(n), board: thread.board, title: thread.title });
     const linked = (n: number, links: QuestionLinks): Post => ({ ...visiblePost, no: no(n), state: { ...visiblePost.state, ...links } as Post['state'] });

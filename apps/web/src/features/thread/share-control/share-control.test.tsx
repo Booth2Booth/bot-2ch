@@ -636,6 +636,47 @@ describe('ShareControl after the route loader read the status', () => {
     expect(await offeredOnce(true)).toEqual(PUBLIC);
   });
 
+  describe('after a refused read of the status (issue #141)', () => {
+    const REFUSED_AT = 1_700_000_000_000;
+    const refused = () => new Response(JSON.stringify({ error: 'RATE_LIMITED' }), { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '60' } });
+
+    beforeEach(() => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      vi.spyOn(Date, 'now').mockReturnValue(REFUSED_AT);
+      return () => vi.restoreAllMocks();
+    });
+
+    const waited = () => vi.mocked(Date.now).mockReturnValue(REFUSED_AT + 60_001);
+    const settle = async () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    it('waits for Retry-After on focus, and reads it then', async () => {
+      const fetch = fakeAPI({ get: refused });
+      setup(fetch);
+      await waitFor(() => expect(methods(fetch)).toEqual(['GET']));
+      await settle();
+
+      fireEvent.focus(window);
+      await settle();
+      expect(methods(fetch)).toEqual(['GET']);
+
+      waited();
+      fireEvent.focus(window);
+      await waitFor(() => expect(methods(fetch)).toEqual(['GET', 'GET']));
+    });
+
+    it('waits on mount too, when it was the loader that was refused', async () => {
+      const fetch = fakeAPI({ get: refused });
+      const queryClient = await loaded(fetch);
+      setup(fetch, { queryClient });
+      await settle();
+      expect(methods(fetch)).toEqual([]);
+
+      waited();
+      fireEvent.focus(window);
+      await waitFor(() => expect(methods(fetch)).toEqual(['GET']));
+    });
+  });
+
   it('shows the thread as public when the answer to its publish was lost, and not by a check that left before it (issue #109)', async () => {
     const queryClient = await loaded(fakeAPI({ get: () => json({ share: null }) }));
     const { fetch, next, outstanding } = steppedAPI();
