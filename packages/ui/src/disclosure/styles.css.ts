@@ -15,7 +15,8 @@ export const trigger = css({
   display: 'flex',
   alignItems: 'center',
   gap: '1',
-  padding: '1',
+  minHeight: 'summary',
+  paddingInline: '1',
   flex: '1',
   fontSize: 'xs',
   fontWeight: 'semibold',
@@ -24,7 +25,6 @@ export const trigger = css({
   cursor: 'pointer',
   bg: 'transparent',
   borderWidth: '0',
-  outline: 'none',
   textAlign: 'left',
   _hover: {
     color: 'text.secondary',

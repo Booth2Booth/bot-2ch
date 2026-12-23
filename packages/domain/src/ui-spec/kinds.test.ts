@@ -30,6 +30,17 @@ const EXAMPLE_SUMMARY: Readonly<Record<UIType, string>> = {
   Group: 'Stat 今日のレス: 312件; Stat 今週のレス: 1840件',
   Disclosure: '▸ 今日のログ: 9時に起床。 12時に昼食。; Stat 今日のレス: 312件',
   Text: '9時に起床。 12時に昼食。',
+  Badge: 'Badge 稼働中 (ok)',
+  Callout: 'Callout 注意「メンテナンス」: 22時から30分止まります。',
+  Table: 'Table「当番」3 列 / 2 行: 曜日, 担当, 件数',
+  Progress: 'Progress 移行: 312/400件 (78%)',
+  Panel: 'Panel「サーバー」: Badge 稼働中 (ok); Stat CPU: 41%',
+  Tabs: 'Tabs 今日: Stat レス: 312件; 今週: Stat レス: 1840件',
+  Grid: 'Stat 今日のレス: 312件; Stat 今週のレス: 1840件',
+  Pie: 'Pie「板の割合」3 切れ, 最大 雑談 312 (62%)',
+  StackedBar: 'StackedBar「板別の投稿」2 本 / 2 系列, 最大 雑談 合計 312',
+  Scatter: 'Scatter「気温と売上」1 系列 / 3 点, 気温 × 売上',
+  Heatmap: 'Heatmap「時間帯」2 行 / 3 列, 0〜42',
 };
 
 const time = (minutes: number): string => {
@@ -85,13 +96,40 @@ describe('UI_LIMITS', () => {
       textCharsPerSpec: 8000,
       lanesPerChart: 8,
       spansPerLane: 500,
+      columnsPerTable: 10,
+      rowsPerTable: 100,
+      tabsPerElement: 8,
+      layoutDepth: 3,
+      slicesPerChart: 8,
+      columnsPerHeatmap: 31,
+      rowsPerHeatmap: 24,
+      drawnValuesPerPost: 4000,
     });
   });
 });
 
 describe('UI_KIND_BY_TYPE', () => {
   it('is keyed by the kind types and nothing else', () => {
-    expect(Object.keys(UI_KIND_BY_TYPE)).toEqual(['Line', 'Bar', 'Timeline', 'Stat', 'Group', 'Disclosure', 'Text']);
+    expect(Object.keys(UI_KIND_BY_TYPE)).toEqual([
+      'Line',
+      'Bar',
+      'Timeline',
+      'Stat',
+      'Group',
+      'Disclosure',
+      'Text',
+      'Badge',
+      'Callout',
+      'Table',
+      'Progress',
+      'Panel',
+      'Tabs',
+      'Grid',
+      'Pie',
+      'StackedBar',
+      'Scatter',
+      'Heatmap',
+    ]);
     for (const [key, kind] of Object.entries(UI_KIND_BY_TYPE)) expect(kind.type).toBe(key);
   });
 });
@@ -132,8 +170,12 @@ describe.each(Object.values(UI_KIND_BY_TYPE))('$type', (kind) => {
     expect(kind.description).toMatch(/^[A-Z].+\.$/);
   });
 
-  it('子を持てるのは Group と Disclosure だけ', () => {
-    expect(kind.acceptsChildren).toBe(['Group', 'Disclosure'].includes(kind.type));
+  it('子を持てるのは入れ物の kind だけ', () => {
+    expect(kind.acceptsChildren).toBe(['Group', 'Disclosure', 'Panel', 'Tabs', 'Grid'].includes(kind.type));
+  });
+
+  it('入れ子の深さを数えるのは Panel・Tabs・Grid だけ（前からある kind は数えない）', () => {
+    expect(kind.countsAsLayout ?? false).toBe(['Panel', 'Tabs', 'Grid'].includes(kind.type));
   });
 });
 
@@ -243,7 +285,9 @@ describe('markdownOf', () => {
           .map((element) => kind.markdownOf(element.props)),
       ]),
     );
-    expect(counted).toEqual({ Line: [''], Bar: [''], Timeline: [''], Stat: [''], Group: [''], Disclosure: [''], Text: ['9時に起床。\n12時に昼食。'] });
+    const { Text, ...others } = counted;
+    expect(Text).toEqual(['9時に起床。\n12時に昼食。']);
+    expect(Object.values(others)).toEqual(Object.keys(others).map(() => ['']));
     expect(textKind.markdownOf({ markdown: '😀 >>3' })).toBe('😀 >>3');
   });
 });

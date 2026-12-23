@@ -6,7 +6,7 @@ export const overlay = css({
   left: '0',
   width: 'screenW',
   height: 'screenH',
-  bg: '[rgba(0,0,0,0.4)]',
+  bg: 'bg.scrim',
   zIndex: 'modal',
 });
 

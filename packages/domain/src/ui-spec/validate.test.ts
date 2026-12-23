@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../errors';
 import { findUIFences } from './fences';
 import { UI_KIND_BY_TYPE } from './ui-kinds';
-import { UI_LIMITS, type UISpec } from './ui-spec';
+import { UI_LIMITS, type UIElement, type UISpec } from './ui-spec';
 import { checkUIFences, parseUISpec, type CheckedUIFence } from './validate';
 
 const json = (value: unknown): string => JSON.stringify(value);
@@ -13,6 +13,7 @@ const fences = (sources: readonly string[]): string => sources.map(fence).join('
 
 const stat = (over: Record<string, unknown> = {}) => ({ type: 'Stat', props: { label: 'a', value: 1 }, ...over });
 const lineProps = { title: 't', series: [{ name: 's', points: [{ t: '2026-12-20T00:00:00+09:00', v: 1 }] }] };
+const TYPES = 'Line, Bar, Timeline, Stat, Group, Disclosure, Text, Badge, Callout, Table, Progress, Panel, Tabs, Grid, Pie, StackedBar, Scatter or Heatmap';
 const single = (element: Record<string, unknown>, root = 'c') => json({ root, elements: { c: element } });
 const group = (children: readonly string[], extra: Record<string, unknown> = {}) =>
   json({
@@ -59,7 +60,7 @@ describe('parseUISpec', () => {
     ['root が elements に無い', json({ root: 'x', elements: { c: stat() } }), 'root'],
     ['root が空文字', json({ root: '', elements: { c: stat() } }), 'root'],
     ['elements が空', json({ root: 'x', elements: {} }), 'root'],
-    ['知らない type', single({ type: 'Pie', props: {} }), 'elements.c.type'],
+    ['知らない type', single({ type: 'Nope', props: {} }), 'elements.c.type'],
     ['prototype にある名前の type', single({ type: 'constructor', props: {} }), 'elements.c.type'],
     ['props が schema に合わない', single(stat({ props: { label: '', value: 1 } })), 'elements.c.props.label'],
     ['props が object でない', single(stat({ props: 1 })), 'elements.c.props'],
@@ -192,13 +193,13 @@ describe('parseUISpec', () => {
   });
 
   it('部品が多すぎるなら他の検査は走らない', () => {
-    const elements = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`e${i}`, { type: 'Pie', props: 1, children: ['e0'] }]));
+    const elements = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`e${i}`, { type: 'Nope', props: 1, children: ['e0'] }]));
     expect(failure(json({ root: 'e0', elements }))).toEqual([{ path: 'elements', message: 'at most 20 elements per spec' }]);
   });
 
   it('children が多すぎるなら他の検査は走らない', () => {
     const children = Array.from({ length: 1000 }, () => 'x');
-    const source = json({ root: 'g', elements: { g: { type: 'Group', props: { direction: 'row' }, children }, x: { type: 'Pie', props: 1 } } });
+    const source = json({ root: 'g', elements: { g: { type: 'Group', props: { direction: 'row' }, children }, x: { type: 'Nope', props: 1 } } });
     expect(failure(source)).toEqual([{ path: 'elements.g.children', message: 'at most 19 children per element' }]);
   });
 
@@ -226,7 +227,7 @@ describe('parseUISpec', () => {
   });
 
   it('メッセージ: 知らない type', () => {
-    expect(failure(single({ type: 'Pie', props: {} }))).toEqual([{ path: 'elements.c.type', message: 'unknown type "Pie" (use Line, Bar, Timeline, Stat, Group, Disclosure or Text)' }]);
+    expect(failure(single({ type: 'Nope', props: {} }))).toEqual([{ path: 'elements.c.type', message: `unknown type "Nope" (use ${TYPES})` }]);
   });
 
   it('メッセージ: root が elements に無い', () => {
@@ -243,7 +244,7 @@ describe('parseUISpec', () => {
       elements: {
         g: { type: 'Group', props: { direction: 'row' }, children: ['a', 'b'] },
         a: { type: 'Stat', props: { label: '', value: 1 } },
-        b: { type: 'Pie', props: {} },
+        b: { type: 'Nope', props: {} },
       },
     });
     expect(failure(source).map((issue) => issue.path)).toEqual(['elements.a.props.label', 'elements.b.type']);
@@ -299,8 +300,8 @@ describe('checkUIFences', () => {
   });
 
   it('2 つ目のフェンスの誤りは ui[1]', () => {
-    expect(checkUIFences(fences([valid, single({ type: 'Pie', props: {} })]))).toEqual(
-      err(new ValidationError([{ path: 'body.ui[1].elements.c.type', message: 'unknown type "Pie" (use Line, Bar, Timeline, Stat, Group, Disclosure or Text)' }])),
+    expect(checkUIFences(fences([valid, single({ type: 'Nope', props: {} })]))).toEqual(
+      err(new ValidationError([{ path: 'body.ui[1].elements.c.type', message: `unknown type "Nope" (use ${TYPES})` }])),
     );
   });
 
@@ -361,5 +362,132 @@ describe('Disclosure と Text', () => {
 
   it('checkUIFences も Disclosure のフェンスを通す', () => {
     expect(checkUIFences(fence(disclosure(['t'], { t: { type: 'Text', props: { markdown: 'a' } } }))).isOk()).toBe(true);
+  });
+});
+
+describe('Tabs の子の数', () => {
+  const tabs = (labels: readonly string[], count: number) => {
+    const ids = Array.from({ length: count }, (_, i) => `s${i}`);
+    return json({ root: 't', elements: { t: { type: 'Tabs', props: { labels }, children: ids }, ...Object.fromEntries(ids.map((id) => [id, stat()])) } });
+  };
+
+  it('labels と同じ数なら通る', () => {
+    expect(parseUISpec(tabs(['a', 'b'], 2)).isOk()).toBe(true);
+  });
+
+  it.each([
+    [['a', 'b'], 1],
+    [['a', 'b'], 3],
+  ] as const)('labels %j に子 %d 個は children の誤り', (labels, count) => {
+    expect(failure(tabs(labels, count))).toEqual([{ path: 'elements.t.children', message: `Tabs needs one child per label (2 labels, ${count} children)` }]);
+  });
+
+  it('子が無ければ「1 つ以上」の誤りだけ', () => {
+    expect(failure(tabs(['a', 'b'], 0))).toEqual([{ path: 'elements.t.children', message: 'Tabs needs at least 1 child' }]);
+  });
+
+  it('labels が壊れていれば props の誤りだけで、数は比べない', () => {
+    expect(failure(tabs([], 1)).map(({ path }) => path)).toEqual(['elements.t.props.labels']);
+  });
+});
+
+describe('Panel・Tabs・Grid の入れ子', () => {
+  const nested = (parents: readonly Record<string, unknown>[]) =>
+    json({
+      root: 'e0',
+      elements: { ...Object.fromEntries(parents.map((parent, i) => [`e${i}`, { ...parent, children: [`e${i + 1}`] }])), [`e${parents.length}`]: stat() },
+    });
+  const panel = { type: 'Panel', props: { title: 'p' } };
+  const grid = { type: 'Grid', props: { columns: 2 } };
+  const row = { type: 'Group', props: { direction: 'row' } };
+  const disclosure = { type: 'Disclosure', props: { summary: 's' } };
+  const tooDeep = (path: string) => [{ path, message: 'Panel, Tabs and Grid nest at most 3 deep' }];
+
+  it('3 段は通る', () => {
+    expect(parseUISpec(nested([panel, grid, panel])).isOk()).toBe(true);
+  });
+
+  it('4 段目を指して止める', () => {
+    expect(failure(nested([panel, grid, panel, panel]))).toEqual(tooDeep('elements.e3'));
+  });
+
+  it('5 段でも指摘は 4 段目の 1 件', () => {
+    expect(failure(nested([panel, grid, panel, panel, panel]))).toEqual(tooDeep('elements.e3'));
+  });
+
+  it('Group と Disclosure は間に挟まっても数えない', () => {
+    expect(parseUISpec(nested([panel, row, grid, disclosure, panel, row])).isOk()).toBe(true);
+    expect(failure(nested([panel, row, grid, disclosure, panel, row, grid]))).toEqual(tooDeep('elements.e6'));
+  });
+
+  it('Group と Disclosure だけなら、前から書けた深さのまま通る', () => {
+    expect(parseUISpec(nested(Array.from({ length: 19 }, (_, i) => (i % 2 === 0 ? row : disclosure)))).isOk()).toBe(true);
+  });
+
+  it('循環していれば深さは数えず、木の誤りだけを返す', () => {
+    const source = json({ root: 'a', elements: { a: { ...panel, children: ['b'] }, b: { ...panel, children: ['a'] } } });
+    expect(failure(source)).toEqual([{ path: 'elements', message: 'the root element must not be a child of another element' }]);
+  });
+});
+
+describe('drawn values per post', () => {
+  const LIMIT = UI_LIMITS.drawnValuesPerPost;
+  const label = (index: number): string => `${index}`;
+  const numbers = (count: number): readonly number[] => Array.from({ length: count }, (_, index) => index);
+  const table = (rows: number, columns: number): UIElement => ({
+    type: 'Table',
+    props: { title: 't', columns: numbers(columns).map((i) => ({ label: label(i) })), rows: numbers(rows).map(() => numbers(columns)) },
+  });
+  const stacked = (bars: number, series: number): UIElement => ({
+    type: 'StackedBar',
+    props: { title: 't', series: numbers(series).map(label), bars: numbers(bars).map((i) => ({ label: label(i), values: numbers(series) })) },
+  });
+  const scatter = (series: number, points: number): UIElement => ({
+    type: 'Scatter',
+    props: { title: 't', x: { label: 'x' }, y: { label: 'y' }, series: numbers(series).map((i) => ({ name: label(i), points: numbers(points).map((n) => ({ x: n, y: n })) })) },
+  });
+  const heatmap = (rows: number, columns: number): UIElement => ({
+    type: 'Heatmap',
+    props: { title: 't', columns: numbers(columns).map(label), rows: numbers(rows).map((i) => ({ label: label(i), values: numbers(columns) })) },
+  });
+  const bar: UIElement = { type: 'Bar', props: { title: 't', bars: numbers(50).map((i) => ({ label: label(i), value: i })) } };
+  const fenceOf = (elements: readonly UIElement[]): string => {
+    const ids = elements.map((_, index) => `e${index}`);
+    const spec = { root: 'root', elements: { root: { type: 'Group', props: { direction: 'column' }, children: ids }, ...Object.fromEntries(elements.map((element, index) => [ids[index], element])) } };
+    return `\`\`\`ui\n${JSON.stringify(spec)}\n\`\`\``;
+  };
+  const times = (count: number, element: UIElement): readonly UIElement[] => numbers(count).map(() => element);
+  const issuesOf = (fences: readonly (readonly UIElement[])[]) =>
+    checkUIFences(fences.map(fenceOf).join('\n\n')).match(
+      () => [],
+      (error) => error.issues,
+    );
+
+  it.each([
+    ['Table cells', table(100, 10), 1000],
+    ['StackedBar values', stacked(50, 8), 400],
+    ['Scatter points', scatter(2, 500), 1000],
+    ['Heatmap cells', heatmap(20, 25), 500],
+  ])('takes %s up to the limit over all fences, and refuses one element more', (_name, element, size) => {
+    const full = times(LIMIT / size, element);
+    const [first, second] = [full.slice(0, full.length / 2), full.slice(full.length / 2)];
+    expect(issuesOf([first, second])).toEqual([]);
+    expect(issuesOf([first, [...second, element]])).toEqual([
+      { path: 'body.ui', message: `Table, StackedBar, Scatter and Heatmap draw at most ${LIMIT} values per post together, but this post has ${LIMIT + size}` },
+    ]);
+  });
+
+  it('adds up different kinds', () => {
+    expect(issuesOf([[table(100, 10), table(100, 10), scatter(2, 500), heatmap(20, 25), heatmap(20, 25)]])).toEqual([]);
+    expect(issuesOf([[table(100, 10), table(100, 10), scatter(2, 500), heatmap(20, 25), heatmap(20, 25), table(1, 1)]])).toHaveLength(1);
+  });
+
+  it('counts none of the kinds that came before it, so every stored post stays valid', () => {
+    expect(issuesOf(times(4, bar).map(() => times(19, bar)))).toEqual([]);
+  });
+
+  it('reports a broken fence before the sum', () => {
+    const markdown = `${fenceOf(times(19, table(100, 10)))}\n\n\`\`\`ui\n{\n\`\`\``;
+    expect(checkUIFences(markdown)._unsafeUnwrapErr().issues).toEqual([{ path: 'body.ui[1]', message: 'not valid JSON' }]);
   });
 });

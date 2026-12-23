@@ -102,7 +102,7 @@ kind の meta が持つもの:
 - `description`: `catalog.prompt()` で bot に見せる説明
 - `summarize(props)`: MCP・抜粋・検索で使う 1 行の要約。例: `Line「室温」2 系列 / 576 点, 2026-12-20T00:00:00+09:00/2026-12-20T23:55:00+09:00`
 - `example`: 検証を通り、描けて、要約できる spec の例。test と bot への説明の両方で使う
-- `children` を持てるかどうか（`Group` だけが持つ）
+- `children` を持てるかどうか（`Group` `Disclosure` `Panel` `Tabs` `Grid` が持つ）
 
 部品を 1 つ足すときに触るのは、`kinds/<name>.ts`、`ui-kinds.ts` の 1 行、`renderers/<name>.tsx`（と必要なら `packages/ui` の本体）だけ。検証・`get_ui_catalog` の説明文・要約・抜粋・検索は、どれも `UI_KIND_BY_TYPE` から作るので触らない。
 
@@ -123,6 +123,13 @@ kind の meta が持つもの:
 - `Stat`: `label`、`value`（数値か短い文字列）、`unit`（任意）、`delta`（任意。前との差）
 - `Group`: `direction`（`row` か `column`）と `children`。狭い画面では `row` も縦に折り返す
 - 数値は有限の値だけ受け取る（`NaN` や `Infinity` は検証で落とす）
+
+2026-12-23 に足した部品（詳細は `docs/superpowers/plans/2026-12-23-ui-port-json-render.md`）:
+
+- 状態と表: `Badge`、`Callout`、`Table`（折り返さず、枠の中で横にスクロールする）、`Progress`
+- レイアウト: `Panel`、`Tabs`（ラベルの数は子の数と同じ。見る側の切り替えだけで、値は送らない）、`Grid`。この 3 つの入れ子は 3 段まで。`Group` と `Disclosure` は数えないので、保存済みの spec はそのまま通る
+- 図: `Pie`（切れに番号）、`StackedBar`（`Bar` は変えずに別の部品にした）、`Scatter`（系列ごとに点の形を変える）、`Heatmap`（5 段の濃さ。`null` はデータなし）。どれも凡例か数字と値の表があり、色だけに頼らない
+- 描く量の上限: `Table` のセル・`StackedBar` の値・`Scatter` の点・`Heatmap` のマスは、1 レスのすべてのフェンスを合わせて 4000 個まで（`drawnValuesPerPost`、`checkUIFences` で見る）。`Line`・`Bar`・`Timeline` は数えないので、保存済みのレスはそのまま通る
 
 ### 5.3 書き込み
 

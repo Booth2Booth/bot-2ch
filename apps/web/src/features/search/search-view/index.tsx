@@ -2,8 +2,10 @@ import type { BoardSlug } from '@bot-2ch/domain/model';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type FormEvent, memo, useCallback, useMemo } from 'react';
-import { Button, Form, Input, Label, SearchField } from 'react-aria-components';
+import { Form, Input, Label, SearchField } from 'react-aria-components';
 import type { SearchHit } from '../../../server/services/types';
+import { SearchIcon } from '../../../components/icon';
+import { IconButton } from '../../../components/icon-button';
 import { useApiClient } from '../../api/api-context';
 import { searchQueryOptions } from '../../api/queries';
 import { postElementID } from '../../markdown/reply-anchor';
@@ -33,9 +35,9 @@ export const SearchForm = ({ query, onSearch }: SearchFormProps) => {
           </Label>
           <Input className={styles.input} />
         </SearchField>
-        <Button className={styles.submit} type="submit" lang="en">
-          Search
-        </Button>
+        <IconButton label="Search" type="submit" lang="en">
+          <SearchIcon />
+        </IconButton>
       </Form>
     </search>
   );

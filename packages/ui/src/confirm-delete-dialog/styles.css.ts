@@ -26,7 +26,7 @@ export const overlay = css({
   alignItems: 'center',
   justifyContent: 'center',
   padding: '4',
-  bg: '[oklch(0 0 0 / 0.5)]',
+  bg: 'bg.scrim',
   zIndex: 'modal',
 });
 

@@ -27,6 +27,9 @@ export const item = css({
 });
 
 export const link = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  minHeight: 'control',
   color: 'bbs.link',
   overflowWrap: 'anywhere',
   '&:visited': { color: 'bbs.linkVisited' },
@@ -49,7 +52,7 @@ export const excerpt = css({
 
 export const more = css({
   alignSelf: 'center',
-  paddingBlock: '1',
+  minHeight: 'control',
   paddingInline: '4',
   borderWidth: '1px',
   borderStyle: 'solid',

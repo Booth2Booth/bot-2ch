@@ -57,12 +57,20 @@ export const swatch = css({
   '&[data-series="8"]': { bg: 'chart.series.8' },
 });
 
+export const marker = css({
+  width: '[1rem]',
+  height: '[1rem]',
+  flexShrink: '0',
+});
+
 export const details = css({
   fontSize: 'xs',
   color: 'text.secondary',
 });
 
 export const summary = css({
+  // Keeps the marker, which a flex box would drop.
+  paddingBlock: '[calc((token(sizes.summary) - 1lh) / 2)]',
   cursor: 'pointer',
   color: 'text.muted',
   _hover: { color: 'text.secondary' },
