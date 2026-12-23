@@ -5,8 +5,7 @@ import { TrashIcon } from '../../../components/icon';
 import { IconButton } from '../../../components/icon-button';
 import { useApiClient } from '../../api/api-context';
 import { viewerQueryOptions } from '../../api/queries';
-import { DeleteDialog } from '../../moderation/delete-control/delete-dialog';
-import { useDeleteControl } from '../../moderation/delete-control/use-delete-control';
+import { DeleteDialog, useDeleteControl } from '../../moderation/delete-control/delete-dialog';
 import { boardWords } from '../../moderation/delete-control/words';
 
 type Props = { readonly board: BoardSlug; readonly title: string };

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { postNoOfHash } from '../markdown/reply-anchor';
-import { type LinkDeps, copyLink, copyPromised, linkDepsOf, linkNotice, postURL, threadURL } from './share';
+import { type LinkDeps, copyLink, copyPromised, browserLinkDeps, linkDepsOf, linkNotice, postURL, threadURL } from './share';
 
 const here = { origin: 'https://bbs.example', pathname: '/dev/01ABC' };
 const URL_ = 'https://bbs.example/s/token';
@@ -13,6 +13,7 @@ const deps = (overrides: Partial<LinkDeps> = {}): LinkDeps => ({
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('threadURL', () => {
@@ -130,9 +131,37 @@ class FakeItem {
   constructor(readonly data: Record<string, Promise<Blob>>) {}
 }
 
+describe('browserLinkDeps', () => {
+  const clipboard = { writeText: async () => undefined, write: async () => undefined };
+
+  it("uses the page's clipboard and ClipboardItem", () => {
+    vi.stubGlobal('navigator', { clipboard });
+    vi.stubGlobal('ClipboardItem', FakeItem);
+
+    const found = browserLinkDeps();
+
+    expect([typeof found.writeText, typeof found.writePromised]).toEqual(['function', 'function']);
+  });
+
+  it('has no promised write in a browser without ClipboardItem', () => {
+    vi.stubGlobal('navigator', { clipboard });
+
+    const found = browserLinkDeps();
+
+    expect([typeof found.writeText, found.writePromised]).toEqual(['function', undefined]);
+  });
+});
+
 describe('linkDepsOf', () => {
+  it('fails the promised write when the browser refuses it', async () => {
+    const refused = new Error('refused');
+    const clipboard = { writeText: async () => undefined, write: async () => Promise.reject(refused) };
+
+    await expect(linkDepsOf({ clipboard }, FakeItem).writePromised?.(Promise.resolve(URL_))).rejects.toBe(refused);
+  });
+
   it('has neither where there is no clipboard (off HTTPS)', () => {
-    expect(linkDepsOf({}, FakeItem)).toEqual({ writeText: undefined, writePromised: undefined });
+    expect(linkDepsOf({}, FakeItem)).toStrictEqual({ writeText: undefined, writePromised: undefined });
   });
 
   it('writes text through the clipboard itself, which needs its this', async () => {

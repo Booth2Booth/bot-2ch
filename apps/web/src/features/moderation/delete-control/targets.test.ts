@@ -1,5 +1,5 @@
 import type { BoardSlug, Post, PostNo, ThreadID } from '@bot-2ch/domain/model';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { THREAD_ID, thread, visiblePost } from '../../../server/domain.fixture';
 import { type ApiFetch, createApiClient } from '../../api/client';
@@ -76,6 +76,17 @@ describe('forgetDeleted', () => {
     forgetDeleted(cache, { target: board, reason: 'spam' }, 9);
 
     expect([HOT, ACTIVITY, ['board', slug], ['board', other]].map((key) => isStale(cache, key))).toEqual([true, true, true, false]);
+  });
+
+  it('a board: reads nothing on the page that is going away', () => {
+    const cache = seeded();
+    const queryFn = vi.fn<() => Promise<unknown>>(async () => ({}));
+    const stop = new QueryObserver(cache, { queryKey: ['board', slug], queryFn, staleTime: Number.POSITIVE_INFINITY }).subscribe(() => undefined);
+
+    forgetDeleted(cache, { target: board, reason: 'spam' }, 9);
+
+    expect(queryFn).not.toHaveBeenCalled();
+    stop();
   });
 
   it('a thread: its board lists it no more, and the thread itself shows as deleted', () => {

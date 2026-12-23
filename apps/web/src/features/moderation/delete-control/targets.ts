@@ -3,7 +3,7 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { type ApiClient, deleteBoard, deletePost, deleteThread } from '../../api/client';
 import { boardQueryKey, postQueryKey } from '../../api/queries';
 import { BOARD_ACTIVITY_KEY } from '../../api/social';
-import { type ThreadPostsData, findLoadedPost, markThreadDeleted, replacePost, threadPostsKey } from '../../thread/cache';
+import { type ThreadPostsData, markThreadDeleted, threadPostsKey, updatePost } from '../../thread/cache';
 import type { DeleteTarget, Deletion } from './machine';
 
 // What deleting a board, a thread or a post means outside the dialog: the request, the caches, and the page to go to.
@@ -40,10 +40,7 @@ const forgetThread = (cache: QueryClient, threadID: ThreadID, board: BoardSlug, 
 
 const forgetPost = (cache: QueryClient, { threadID, no, reason }: { readonly threadID: ThreadID; readonly no: PostNo; readonly reason: string }, now: number): void => {
   const gone = (post: Post): Post => ({ ...post, state: { kind: 'deleted', deletedAt: now, reason } });
-  cache.setQueryData<ThreadPostsData>(threadPostsKey(threadID), (data) => {
-    const post = findLoadedPost(data, no);
-    return data === undefined || post === undefined ? data : replacePost(data, gone(post));
-  });
+  cache.setQueryData<ThreadPostsData>(threadPostsKey(threadID), (data) => (data === undefined ? data : updatePost(data, no, gone)));
   cache.setQueryData<Post>(postQueryKey(threadID, no), (post) => (post === undefined ? post : gone(post)));
 };
 

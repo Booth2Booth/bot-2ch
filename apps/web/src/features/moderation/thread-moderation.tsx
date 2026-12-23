@@ -6,9 +6,8 @@ import { IconButton } from '../../components/icon-button';
 import { useApiClient } from '../api/api-context';
 import { viewerQueryOptions } from '../api/queries';
 import { useViewPolicy } from '../share/view-policy';
-import { DeleteDialog } from './delete-control/delete-dialog';
+import { DeleteDialog, useDeleteControl } from './delete-control/delete-dialog';
 import type { DeleteState, DeleteTarget } from './delete-control/machine';
-import { useDeleteControl } from './delete-control/use-delete-control';
 import { type DeleteWords, postWords, threadWords } from './delete-control/words';
 
 type Moderation = { readonly deleteThread: () => void; readonly deletePost: (no: PostNo) => void };
