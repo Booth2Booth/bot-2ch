@@ -4,16 +4,25 @@ import { hashKey, type QueryClient } from '@tanstack/react-query';
 // A publish or revoke may be answered after its control left the page. It goes through the mutation cache, which all
 // controls of the page share, so that the one on the page now hears that it is over and reads the status again.
 
+/** One that is never answered would hold back every later write of the thread, a revoke of a live link included. */
+const WRITE_LIMIT_MS = 15_000;
+
 const writeKeyOf = (threadID: ThreadID) => ['share-write', threadID] as const;
 
 /**
  * Sends a publish or revoke of the thread, once the one before it is over: the server handles them in the order pressed.
- * Offline, it fails at once like any other request here, instead of waiting.
+ * Offline, it fails at once like any other request here, instead of waiting. The signal aborts the request at its time limit.
  */
-export const writeShare = async <T>(queryClient: QueryClient, threadID: ThreadID, send: () => Promise<T>): Promise<T> =>
+export const writeShare = async <T>(queryClient: QueryClient, threadID: ThreadID, send: (signal: AbortSignal) => Promise<T>): Promise<T> =>
   queryClient
     .getMutationCache()
-    .build<T, Error, void, unknown>(queryClient, { mutationKey: writeKeyOf(threadID), mutationFn: send, scope: { id: hashKey(writeKeyOf(threadID)) }, networkMode: 'always', retry: false })
+    .build<T, Error, void, unknown>(queryClient, {
+      mutationKey: writeKeyOf(threadID),
+      mutationFn: async () => send(AbortSignal.timeout(WRITE_LIMIT_MS)),
+      scope: { id: hashKey(writeKeyOf(threadID)) },
+      networkMode: 'always',
+      retry: false,
+    })
     .execute();
 
 /** Calls back when a publish or revoke of the thread is over, answered or not, just before its own control hears of it. */

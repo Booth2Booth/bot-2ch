@@ -91,11 +91,11 @@ const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: Threa
   const options = threadShareQueryOptions(client, threadID);
   const { queryKey } = options;
   const dropReads = async () => queryClient.cancelQueries({ queryKey }, { revert: false });
-  const write = async <T,>(send: () => Promise<T>): Promise<T> =>
-    writeShare(queryClient, threadID, async () => {
+  const write = async <T,>(send: (signal: AbortSignal) => Promise<T>): Promise<T> =>
+    writeShare(queryClient, threadID, async (signal) => {
       await dropReads();
       try {
-        return await send();
+        return await send(signal);
       } catch (error) {
         // A control of an earlier visit sends its dropped read again at once: that one may have left before the request.
         await dropReads();
@@ -106,15 +106,15 @@ const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: Threa
     load: async () => queryClient.fetchQuery(options),
     check: async () => queryClient.fetchQuery(options),
     publish: async () =>
-      write(async () => {
-        const share = await publishThreadShare(client, threadID);
+      write(async (signal) => {
+        const share = await publishThreadShare(client, threadID, signal);
         await dropReads();
         queryClient.setQueryData(queryKey, share);
         return share;
       }),
     revoke: async (url) =>
-      write(async () => {
-        await revokeThreadShare(client, threadID, url);
+      write(async (signal) => {
+        await revokeThreadShare(client, threadID, url, signal);
         // Removing cancels a read still out, which left before the answer.
         queryClient.removeQueries({ queryKey });
       }),

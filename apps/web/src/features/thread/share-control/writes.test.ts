@@ -70,6 +70,33 @@ describe('writeShare, twice', () => {
   });
 });
 
+describe('writeShare, when the request is never answered', () => {
+  const hangs = async (signal: AbortSignal): Promise<string> => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+
+  it('gives it up after 15 seconds, and sends the next write of the thread then', async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(limit.signal);
+    const queryClient = new QueryClient();
+    const listener = vi.fn<() => void>();
+    onShareWritten(queryClient, THREAD_ID, listener);
+    const second = vi.fn<() => Promise<string>>(async () => 'second');
+    const before = writeShare(queryClient, THREAD_ID, hangs);
+    const after = writeShare(queryClient, THREAD_ID, second);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(second).not.toHaveBeenCalled();
+    // The second one's time does not run while it waits.
+    expect(timeout.mock.calls).toEqual([[15_000]]);
+
+    limit.abort(new DOMException('timed out', 'TimeoutError'));
+
+    await expect(before).rejects.toThrow('timed out');
+    await expect(after).resolves.toBe('second');
+    expect(timeout).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenCalledTimes(2);
+    timeout.mockRestore();
+  });
+});
+
 describe('onShareWritten', () => {
   it.each(['resolve', 'reject'] as const)('hears a write of the thread once, when it is over and not before: %s', async (how) => {
     const queryClient = new QueryClient();

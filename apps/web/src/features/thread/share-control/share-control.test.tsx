@@ -653,6 +653,40 @@ describe('ShareControl after the route loader read the status', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('can still stop the link when the publish of an earlier visit is never answered', async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(limit.signal);
+    let live: { readonly url: string } | null = null;
+    const fetch = vi.fn<ApiFetch>(async (_input, init) => {
+      switch (init?.method) {
+        case 'POST':
+          live = { url: URL_ };
+          return new Promise<Response>((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('timed out', 'TimeoutError'))));
+        case 'DELETE':
+          live = null;
+          return json({ revoked: { threadID: THREAD_ID } });
+        default:
+          return json({ share: live });
+      }
+    });
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: null }) }));
+    const first = render(appOf(fetch, queryClient));
+    await choose('外部に公開');
+    await waitFor(() => expect(methods(fetch)).toContain('POST'));
+    first.unmount();
+    setup(fetch, { queryClient });
+    expect(await offeredOnce(true)).toEqual(PUBLIC);
+    await choose('公開をやめる');
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: '公開をやめる' }));
+
+    await act(async () => limit.abort());
+
+    expect(await offeredOnce(false)).toEqual(PRIVATE);
+    expect(methods(fetch)).toContain('DELETE');
+    timeout.mockRestore();
+  });
+
   it('reads nothing more for its own publish or revoke than before', async () => {
     let live: { readonly url: string } | null = null;
     const fetch = fakeAPI({
