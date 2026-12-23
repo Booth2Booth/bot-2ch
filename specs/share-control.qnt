@@ -38,7 +38,7 @@
  *   mise exec -- quint run specs/share-control.qnt --main=bugNoIssued --invariant=reportsOnlyPublished --max-samples 200000 --max-steps 30   # violated (bug instance)
  *   mise exec -- quint run specs/share-control.qnt --main=bugCopyOfAnotherURL --step=republishStep --invariant=reportNamesShownURL --max-samples 500000 --max-steps 25 # violated (bug instance, guided)
  *   mise exec -- quint run specs/share-control.qnt --main=correct --invariant=neverReported --max-samples 100000 --max-steps 30             # violated by design (witness)
- *   mise exec -- quint run specs/share-control.qnt --main=correct --invariant=neverCopyFailed --max-samples 200000 --max-steps 30           # violated by design (witness)
+ *   mise exec -- quint run specs/share-control.qnt --main=correct --invariant=neverCopyFailed --max-samples 2000000 --max-steps 30          # violated by design (witness)
  *   mise exec -- quint run specs/share-control.qnt --main=correct --invariant=neverRecoveredLoad --max-samples 200000 --max-steps 30        # violated by design (witness)
  *   mise exec -- quint run specs/share-control.qnt --main=correct --invariant=neverPublic --max-samples 10000 --max-steps 20                # violated by design (witness)
  *   mise exec -- quint run specs/share-control.qnt --main=correct --invariant=neverRevoked --max-samples 500000 --max-steps 40              # violated by design (witness)
