@@ -8,7 +8,7 @@ import { useApiClient } from '../../api/api-context';
 import { publishThreadShare, revokeThreadShare } from '../../api/client';
 import { threadShareQueryOptions } from '../../api/queries';
 import { useReportLink } from '../link-notice';
-import { copyLink, linkDepsOf } from '../share';
+import { browserLinkDeps, copyLink, copyPromised } from '../share';
 import type { ShareControlEvent, ShareControlState } from './machine';
 import { createShareControl } from './run';
 import * as styles from './styles.css';
@@ -67,15 +67,18 @@ const isDialogOpen = (state: ShareControlState): boolean => state.kind === 'conf
 
 export type ShareControl = { readonly state: ShareControlState; readonly dispatch: (event: ShareControlEvent) => void };
 
-/** The thread's public link automaton, with the three requests bound to the thread. Key the caller by the thread. */
+/** The thread's public link automaton, with the three requests bound to the thread, and the notice its publish reports to. Key the caller by the thread. */
 export const useShareControl = (threadID: ThreadID): ShareControl => {
   const client = useApiClient();
   const queryClient = useQueryClient();
+  const report = useReportLink();
   const [driver] = useState(() =>
     createShareControl({
       load: async () => queryClient.fetchQuery(threadShareQueryOptions(client, threadID)),
       publish: async () => publishThreadShare(client, threadID),
       revoke: async () => revokeThreadShare(client, threadID),
+      copy: async (url) => copyPromised(browserLinkDeps(), url),
+      report,
     }),
   );
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
@@ -141,7 +144,7 @@ const CopyButton = ({ url, primary }: { readonly url: string; readonly primary: 
   const report = useReportLink();
   // Nothing is awaited before writeText: it needs the press's user activation.
   const handlePress = useCallback(async () => {
-    report(await copyLink(linkDepsOf(navigator, window), url));
+    report(await copyLink(browserLinkDeps(), url));
   }, [report, url]);
   return (
     <IconButton ref={primary} label="公開URLをコピー" onPress={handlePress}>
@@ -188,7 +191,7 @@ const RevokeDialog = ({ state, dispatch }: Omit<ModeProps, 'primary'>) => {
   );
 };
 
-/** 外部に公開, or 公開URLをコピー and 公開をやめる (behind a confirm); nothing until the status is read or without a share host. */
+/** 外部に公開 (which also copies the public URL), or 公開URLをコピー and 公開をやめる (behind a confirm); nothing until the status is read or without a share host. */
 export const PublishActions = ({ state, dispatch }: ShareControl) => {
   const mode = modeOf(state);
   const primary = useFocusAcrossModes(mode);

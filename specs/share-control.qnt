@@ -6,15 +6,19 @@
  * transient failure of that read), then offers 外部に公開 (POST, answers the live share
  * when there is one) or 公開URLをコピー / 公開をやめる (DELETE behind a confirm dialog, a no-op when already revoked).
  * One request is out at a time. A request can be lost before the server or its answer lost after it, which the control
- * sees as a failure it may retry; the server's idempotency makes the retry safe. Another tab can publish or revoke, and
+ * sees as a failure it may retry; the server's idempotency makes the retry safe. The publish press also starts a
+ * clipboard write that waits for the URL; its outcome is reported once the thread is public, and only then. Another tab can publish or revoke, and
  * the thread can be deleted, at any time; the share host may be missing for the whole deployment (503).
  *
  * Mirrors apps/web/src/features/thread/share-control/machine.ts (and run.ts's failureOf):
  *   Ctl variants             <-> ShareControlState (idle / loading{request} / unavailable / private / publishing{request}
- *                                / public{url} / confirming{url} / revoking{url, request} / failed{retry} / unknown); bool = request sent
+ *                                / public{url, copy} / confirming{url} / revoking{url, request} / failed{retry} / unknown); bool = request sent
  *   action mount             <-> `mounted` (StrictMode may dispatch it twice)
  *   action focus             <-> `focused` (the window regains focus; index.tsx listens to it)
  *   action press             <-> `pressed{button}` for any button in any state (double presses included)
+ *   Copy                     <-> public.copy (settled / waiting / copied / failed)
+ *   action copySettles       <-> `copied{url, outcome}`: run.ts sends it only after `published`
+ *   action reportCopy        <-> fx(public{copied or failed}) = report{outcome} (the notice), then `issued`
  *   action issue             <-> the driver: fx(state) while `requested`, then `issued`
  *   actions dropRequest / serverHandle / receive <-> the request on the wire, the server's answer, `answered{answer}`
  *   actions otherTabPublish / otherTabRevoke / deleteThread <-> what happens to the share outside this page
@@ -24,12 +28,17 @@
  *   mise exec -- quint typecheck specs/share-control.qnt
  *   mise exec -- quint run specs/share-control.qnt --main=correct --invariant=safety --max-samples 2000000 --max-steps 40                  # holds (the budget neverRetriedPublish needs over step)
  *   mise exec -- quint run specs/share-control.qnt --main=correct --step=requestStep --invariant=safety --max-samples 50000 --max-steps 30 # holds (guided: this page's requests, retries included)
+ *   mise exec -- quint run specs/share-control.qnt --main=correct --step=republishStep --invariant=safety --max-samples 500000 --max-steps 25 # holds (guided: publish, revoke, publish again)
  *   mise exec -- quint run specs/share-control.qnt --main=bugNoIssued --invariant=atMostOneRequest --max-samples 50000 --max-steps 30      # violated (bug instance)
  *   mise exec -- quint run specs/share-control.qnt --main=bugRevokeWithoutConfirm --invariant=revokeOnlyAfterConfirm --max-samples 50000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/share-control.qnt --main=bugRevokedStaysPublic --invariant=notPublicAfterRevoke --max-samples 500000 --max-steps 40 # violated (bug instance)
  *   mise exec -- quint run specs/share-control.qnt --main=bugRevokedStaysPublic --step=requestStep --invariant=notPublicAfterRevoke --max-samples 20000 --max-steps 30 # violated (bug instance, guided)
  *   mise exec -- quint run specs/share-control.qnt --main=bugUnavailableRetries --invariant=unavailableShowsNoButton --max-samples 50000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/share-control.qnt --main=bugTransientHides --invariant=transientLoadRetries --max-samples 50000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/share-control.qnt --main=bugNoIssued --invariant=reportsOnlyPublished --max-samples 200000 --max-steps 30   # violated (bug instance)
+ *   mise exec -- quint run specs/share-control.qnt --main=bugCopyOfAnotherURL --step=republishStep --invariant=reportNamesShownURL --max-samples 500000 --max-steps 25 # violated (bug instance, guided)
+ *   mise exec -- quint run specs/share-control.qnt --main=correct --invariant=neverReported --max-samples 100000 --max-steps 30             # violated by design (witness)
+ *   mise exec -- quint run specs/share-control.qnt --main=correct --invariant=neverCopyFailed --max-samples 200000 --max-steps 30           # violated by design (witness)
  *   mise exec -- quint run specs/share-control.qnt --main=correct --invariant=neverRecoveredLoad --max-samples 200000 --max-steps 30        # violated by design (witness)
  *   mise exec -- quint run specs/share-control.qnt --main=correct --invariant=neverPublic --max-samples 10000 --max-steps 20                # violated by design (witness)
  *   mise exec -- quint run specs/share-control.qnt --main=correct --invariant=neverRevoked --max-samples 500000 --max-steps 40              # violated by design (witness)
@@ -49,8 +58,12 @@ module shareControl {
   const UNAVAILABLE_HIDES: bool
   /** false models a transient load failure (network, 500) taken as unavailable: the control is gone until a reload. */
   const TRANSIENT_RETRIES: bool
+  /** false models a copy outcome taken for whatever URL is shown (a late one from a link revoked since). */
+  const COPY_NAMES_URL: bool
 
   type Retry = RetryPublish | RetryRevoke(int)
+  /** The clipboard write of the publish press: none to tell, not over yet, or its outcome to report once. */
+  type Copy = Settled | Waiting | Copied | CopyFailed
   /** url = the share token the page shows; the bool of a request state = the request was sent (`issued`). */
   type Ctl =
     | Idle
@@ -58,7 +71,7 @@ module shareControl {
     | Unavailable
     | Private
     | Publishing(bool)
-    | Public(int)
+    | Public({ url: int, copy: Copy })
     | Confirming(int)
     | Revoking({ url: int, sent: bool })
     | Failed(Retry)
@@ -74,6 +87,8 @@ module shareControl {
   /** Requests on the wire the server has not handled; answers on the wire the page has not received. */
   var inflight: List[Req]
   var answers: List[Answer]
+  /** Clipboard writes whose publish answered, by the URL they carry. */
+  var copies: List[int]
   /** The server: whether the deployment has a share host, the live token (0 = none), the next token, the thread. */
   var hostConfigured: bool
   var liveToken: int
@@ -89,9 +104,16 @@ module shareControl {
   /** Ghosts: a transient load failure hid the control for good; the page received a transient load failure. */
   var unavailableFromTransient: bool
   var transientLoadFailed: bool
+  /** Ghosts: publishes that made the page public; copy notices shown, any for a URL not on the page, any failure. */
+  var publishesShown: int
+  var reports: int
+  var reportedOtherURL: bool
+  var reportedFailure: bool
 
   pure val BOOLS = Set(false, true)
   pure val BUTTONS = Set(PublishButton, RevokeButton, ConfirmButton, CancelButton)
+
+  pure def shown(url: int): Ctl = Public({ url: url, copy: Settled })
 
   pure def modeOf(c: Ctl): Mode = match c {
     | Idle => Hidden
@@ -109,11 +131,11 @@ module shareControl {
   /** privatePress / publicPress / confirmPress of machine.ts. */
   pure def pressed(c: Ctl, b: Button): Ctl = match c {
     | Private => if (b == PublishButton) Publishing(false) else c
-    | Public(url) => if (b == RevokeButton) (if (CONFIRM_FIRST) Confirming(url) else Revoking({ url: url, sent: false })) else c
-    | Confirming(url) => if (b == ConfirmButton) Revoking({ url: url, sent: false }) else if (b == CancelButton) Public(url) else c
+    | Public(p) => if (b == RevokeButton) (if (CONFIRM_FIRST) Confirming(p.url) else Revoking({ url: p.url, sent: false })) else c
+    | Confirming(url) => if (b == ConfirmButton) Revoking({ url: url, sent: false }) else if (b == CancelButton) shown(url) else c
     | Failed(r) => match r {
         | RetryPublish => if (b == PublishButton) Publishing(false) else c
-        | RetryRevoke(url) => if (b == ConfirmButton) Revoking({ url: url, sent: false }) else if (b == CancelButton) Public(url) else c
+        | RetryRevoke(url) => if (b == ConfirmButton) Revoking({ url: url, sent: false }) else if (b == CancelButton) shown(url) else c
       }
     | _ => c
   }
@@ -125,11 +147,19 @@ module shareControl {
 
   /** loadAnswer / publishAnswer / revokeAnswer of machine.ts; any other state ignores an answer. */
   pure def answered(c: Ctl, a: Answer): Ctl = match c {
-    | Loading(_) => match a { | Loaded(t) => if (t == 0) Private else Public(t) | LoadFailed(f) => loadFailedTo(f) | _ => c }
-    | Publishing(_) => match a { | Published(t) => Public(t) | Rejected(f) => rejectedTo(f, RetryPublish) | _ => c }
+    | Loading(_) => match a { | Loaded(t) => if (t == 0) Private else shown(t) | LoadFailed(f) => loadFailedTo(f) | _ => c }
+    | Publishing(_) => match a { | Published(t) => Public({ url: t, copy: Waiting }) | Rejected(f) => rejectedTo(f, RetryPublish) | _ => c }
     | Revoking(r) => match a { | Revoked => if (REVOKED_ENDS) Private else Failed(RetryRevoke(r.url)) | Rejected(f) => rejectedTo(f, RetryRevoke(r.url)) | _ => c }
     | _ => c
   }
+
+  /** onPublic's `copied`: only the write of the URL on the page moves it, once. */
+  pure def copied(c: Ctl, url: int, ok: bool): Ctl = match c {
+    | Public(p) => if (p.copy == Waiting and (p.url == url or not(COPY_NAMES_URL))) Public({ ...p, copy: if (ok) Copied else CopyFailed }) else c
+    | _ => c
+  }
+
+  pure def hasReport(c: Ctl): bool = match c { | Public(p) => p.copy == Copied or p.copy == CopyFailed | _ => false }
 
   /** The effect fx(state) produces while `requested`. */
   pure def requestOf(c: Ctl): List[Req] = match c {
@@ -154,7 +184,9 @@ module shareControl {
     confirmed' = confirmed, unconfirmedRevoke' = unconfirmedRevoke, revokeAnswered' = revokeAnswered,
     unavailableAnswered' = unavailableAnswered, publishSent' = publishSent,
     unavailableFromTransient' = unavailableFromTransient, transientLoadFailed' = transientLoadFailed,
+    unchangedCopy, publishesShown' = publishesShown,
   }
+  action unchangedCopy = all { copies' = copies, reports' = reports, reportedOtherURL' = reportedOtherURL, reportedFailure' = reportedFailure }
 
   action init = all {
     ctl' = Idle, inflight' = List(), answers' = List(),
@@ -165,6 +197,7 @@ module shareControl {
     nextToken' = 2, threadLive' = true,
     confirmed' = false, unconfirmedRevoke' = false, revokeAnswered' = false, unavailableAnswered' = false, publishSent' = 0,
     unavailableFromTransient' = false, transientLoadFailed' = false,
+    copies' = List(), publishesShown' = 0, reports' = 0, reportedOtherURL' = false, reportedFailure' = false,
   }
 
   /** `mounted`: only idle moves (a second one from StrictMode is ignored). */
@@ -179,8 +212,7 @@ module shareControl {
     inflight' = inflight, answers' = answers, unchangedServer, unchangedGhosts,
   }
 
-  action press = {
-    nondet b = BUTTONS.oneOf()
+  action pressButton(b: Button): bool = {
     val after = pressed(ctl, b)
     all {
       ctl' = after,
@@ -188,8 +220,26 @@ module shareControl {
       inflight' = inflight, answers' = answers, unchangedServer,
       unconfirmedRevoke' = unconfirmedRevoke, revokeAnswered' = revokeAnswered, unavailableAnswered' = unavailableAnswered, publishSent' = publishSent,
       unavailableFromTransient' = unavailableFromTransient, transientLoadFailed' = transientLoadFailed,
+      unchangedCopy, publishesShown' = publishesShown,
     }
   }
+
+  action press = {
+    nondet b = BUTTONS.oneOf()
+    pressButton(b)
+  }
+
+  /** One of `press`'s and `mount`'s steps by itself, for the guided search: the one that moves the state on. */
+  action pressOn = {
+    val b = match ctl {
+      | Public(_) => RevokeButton
+      | Confirming(_) => ConfirmButton
+      | Failed(r) => match r { | RetryPublish => PublishButton | RetryRevoke(_) => ConfirmButton }
+      | _ => PublishButton
+    }
+    all { pressed(ctl, b) != ctl, pressButton(b) }
+  }
+  action firstMount = all { ctl == Idle, mount }
 
   action issue = all {
     requestOf(ctl).length() > 0,
@@ -202,6 +252,7 @@ module shareControl {
       publishSent' = if (req == PublishReq) publishSent + 1 else publishSent,
       answers' = answers, unchangedServer, revokeAnswered' = revokeAnswered, unavailableAnswered' = unavailableAnswered,
       unavailableFromTransient' = unavailableFromTransient, transientLoadFailed' = transientLoadFailed,
+      unchangedCopy, publishesShown' = publishesShown,
     }
   }
 
@@ -251,7 +302,38 @@ module shareControl {
       transientLoadFailed' = (transientLoadFailed or (ctl != after and a == LoadFailed(FailRetryable))),
       inflight' = inflight, unchangedServer,
       confirmed' = confirmed, unconfirmedRevoke' = unconfirmedRevoke, publishSent' = publishSent,
+      copies' = match a { | Published(t) => if (ctl != after) copies.append(t) else copies | _ => copies },
+      publishesShown' = match a { | Published(_) => if (ctl != after) publishesShown + 1 else publishesShown | _ => publishesShown },
+      reports' = reports, reportedOtherURL' = reportedOtherURL, reportedFailure' = reportedFailure,
     }
+  }
+
+  /** The clipboard write of an answered publish ends, whatever the page shows by then. */
+  action copySettles = all {
+    copies.length() > 0,
+    nondet ok = BOOLS.oneOf()
+    val url = copies.head()
+    val after = copied(ctl, url, ok)
+    all {
+      ctl' = after,
+      copies' = copies.tail(),
+      reportedOtherURL' = (reportedOtherURL or match after { | Public(p) => ctl != after and p.url != url | _ => false }),
+      reports' = reports, reportedFailure' = reportedFailure, publishesShown' = publishesShown,
+      inflight' = inflight, answers' = answers, unchangedServer,
+      confirmed' = confirmed, unconfirmedRevoke' = unconfirmedRevoke, revokeAnswered' = revokeAnswered, unavailableAnswered' = unavailableAnswered, publishSent' = publishSent,
+      unavailableFromTransient' = unavailableFromTransient, transientLoadFailed' = transientLoadFailed,
+    }
+  }
+
+  action reportCopy = all {
+    hasReport(ctl),
+    ctl' = if (ACK_REQUEST) match ctl { | Public(p) => shown(p.url) | _ => ctl } else ctl,
+    reports' = reports + 1,
+    reportedFailure' = (reportedFailure or match ctl { | Public(p) => p.copy == CopyFailed | _ => false }),
+    copies' = copies, reportedOtherURL' = reportedOtherURL, publishesShown' = publishesShown,
+    inflight' = inflight, answers' = answers, unchangedServer,
+    confirmed' = confirmed, unconfirmedRevoke' = unconfirmedRevoke, revokeAnswered' = revokeAnswered, unavailableAnswered' = unavailableAnswered, publishSent' = publishSent,
+    unavailableFromTransient' = unavailableFromTransient, transientLoadFailed' = transientLoadFailed,
   }
 
   action otherTabPublish = all {
@@ -273,13 +355,16 @@ module shareControl {
     ctl' = ctl, inflight' = inflight, answers' = answers, unchangedGhosts,
   }
 
-  action step = any { mount, focus, press, issue, dropRequest, serverHandle, receive, otherTabPublish, otherTabRevoke, deleteThread }
+  action step = any { mount, firstMount, focus, press, pressOn, issue, dropRequest, serverHandle, receive, copySettles, reportCopy, otherTabPublish, otherTabRevoke, deleteThread }
   /**
    * A guided search over this page's own request path, added to (never replacing) the runs over step: a revoke or a
    * retried publish needs ten or so specific steps in a row, which the other tab's actions and dropped requests often
    * cut off. A subset of step (the gate checks it), so its traces are traces of the model.
    */
-  action requestStep = any { mount, focus, press, issue, serverHandle, receive }
+  action requestStep = any { mount, focus, press, issue, serverHandle, receive, copySettles, reportCopy }
+
+  /** Publish, revoke and publish again with the first copy still out: fifteen specific steps, over the presses that move on. */
+  action republishStep = any { firstMount, pressOn, issue, serverHandle, receive, copySettles }
 
   // --- invariants ---
   /** One request out at a time (so at most one per kind): sent and not answered, or answered and not received. */
@@ -292,9 +377,16 @@ module shareControl {
   val unavailableShowsNoButton = (ctl == Unavailable implies modeOf(ctl) == Hidden) and (unavailableAnswered implies modeOf(ctl) == Hidden)
   /** A transient failure of the status read never hides the control for good (it reads again on focus). */
   val transientLoadRetries = not(unavailableFromTransient)
-  val safety = atMostOneRequest and revokeOnlyAfterConfirm and notPublicAfterRevoke and unavailableShowsNoButton and transientLoadRetries
+  /** A copy is told only for a publish that made the page public, once each: a failed publish never reports a copy. */
+  val reportsOnlyPublished = reports <= publishesShown
+  /** コピーしました is about the URL on the page, never a link revoked since. */
+  val reportNamesShownURL = not(reportedOtherURL)
+  val safety = atMostOneRequest and revokeOnlyAfterConfirm and notPublicAfterRevoke and unavailableShowsNoButton and transientLoadRetries and reportsOnlyPublished and reportNamesShownURL
 
   // --- reachability witnesses (violated by design) ---
+  val neverReported = reports == 0
+  /** The publish worked and the copy did not: the page is public and says so. */
+  val neverCopyFailed = not(reportedFailure and modeOf(ctl) == ModePublic)
   val neverPublic = modeOf(ctl) != ModePublic
   val neverRevoked = not(revokeAnswered)
   /** A lost publish, a second press, and the share shown: the retry path. */
@@ -306,25 +398,29 @@ module shareControl {
 }
 
 module correct {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true).*
 }
 
 module bugNoIssued {
-  import shareControl(ACK_REQUEST = false, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true).*
+  import shareControl(ACK_REQUEST = false, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true).*
 }
 
 module bugRevokeWithoutConfirm {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = false, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = false, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true).*
 }
 
 module bugRevokedStaysPublic {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = false, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = false, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true).*
 }
 
 module bugUnavailableRetries {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = false, TRANSIENT_RETRIES = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = false, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true).*
 }
 
 module bugTransientHides {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = false).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = false, COPY_NAMES_URL = true).*
+}
+
+module bugCopyOfAnotherURL {
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = false).*
 }

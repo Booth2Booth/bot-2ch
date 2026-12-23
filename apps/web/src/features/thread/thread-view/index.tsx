@@ -467,7 +467,7 @@ const HeaderRow = ({ thread, awaitingLatest, onLatest, control }: HeaderRowProps
       <LatestIcon />
     </Button>
     <div className={styles.headerActions}>
-      <ShareButton title={thread?.title ?? ''} />
+      <ShareButton />
       {control === undefined ? null : <PublishActions state={control.state} dispatch={control.dispatch} />}
     </div>
   </div>

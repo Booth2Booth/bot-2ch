@@ -42,13 +42,16 @@ const navigate = async (href: string): Promise<void> =>
     throw new Error(`unexpected route change to ${to}`);
   });
 
-/** A share endpoint that remembers publish and revoke, starting from `initial`. */
-const setup = async (initial: string | null) => {
+/** A share endpoint that remembers publish and revoke, starting from `initial`; it publishes after `beforePublish`. */
+const setup = async (initial: string | null, beforePublish: Promise<void> = Promise.resolve()) => {
   let share = initial;
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input instanceof Request ? input.url : input);
     if (!url.endsWith('/share')) return json(head);
-    if (init?.method === 'POST') share = URL_;
+    if (init?.method === 'POST') {
+      await beforePublish;
+      share = URL_;
+    }
     if (init?.method === 'DELETE') share = null;
     return json({ share: share === null ? null : { url: share } });
   };
@@ -217,5 +220,29 @@ describe('ShareControl in the thread header', () => {
     await expect.element(browser.getByRole('tooltip')).toHaveTextContent('共有');
     await userEvent.tab();
     await expect.element(browser.getByRole('tooltip')).toHaveTextContent('公開URLをコピー');
+  });
+
+  it('starts the clipboard write inside the press, while the publish is still on its way', async () => {
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    let written: readonly { readonly active: boolean; readonly text: string }[] = [];
+    // Only a real activation lets the write through: the state is read where the browser would judge it.
+    const write = async ([item]: readonly ClipboardItem[]): Promise<void> => {
+      const active = navigator.userActivation.isActive;
+      answer();
+      const blob = await item?.getType('text/plain');
+      written = [...written, { active, text: (await blob?.text()) ?? '' }];
+    };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write, writeText: async () => Promise.reject(new Error('late')) } });
+    try {
+      await setup(null, answered);
+      await press(browser.getByRole('button', { name: '外部に公開' }));
+
+      await expect.element(browser.getByText('公開中')).toBeVisible();
+      await expect.element(browser.getByText('コピーしました')).toBeVisible();
+      expect(written).toEqual([{ active: true, text: URL_ }]);
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
   });
 });

@@ -558,18 +558,7 @@ describe('ThreadView links', () => {
     expect(button.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(1);
   });
 
-  it('opens the share sheet with the title and the thread URL, without the hash or query', async () => {
-    offer({ share, clipboard: true });
-    setup(page([post(1)], ofThread(1)));
-
-    fireEvent.click(screen.getByRole('button', { name: '共有' }));
-
-    await waitFor(() => expect(share).toHaveBeenCalledExactlyOnceWith({ title: '雑談スレ', url: THREAD_URL }));
-    expect(writeText).not.toHaveBeenCalled();
-    expect(status().textContent).toBe('');
-  });
-
-  it('copies the thread URL where there is no share sheet, says so politely, and clears it after a few seconds', async () => {
+  it('copies the thread URL without the hash or query, says so politely, and clears it after a few seconds', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     offer({ clipboard: true });
     setup(page([post(1)], ofThread(1)));
@@ -607,8 +596,8 @@ describe('ThreadView links', () => {
     expect(status().textContent).toBe('');
   });
 
-  it('copies the thread URL on a mouse-driven screen, even where it has a share sheet', async () => {
-    window.matchMedia = (query: string) => ({ matches: query !== '(pointer: coarse)', media: query }) as MediaQueryList;
+  it('copies the thread URL on a phone too, never opening its share sheet', async () => {
+    window.matchMedia = (query: string) => ({ matches: query === '(pointer: coarse)', media: query }) as MediaQueryList;
     offer({ share, clipboard: true });
     setup(page([post(1)], ofThread(1)));
 
@@ -659,18 +648,6 @@ describe('ThreadView links', () => {
     fireEvent.click(screen.getByRole('button', { name: '共有' }));
 
     await waitFor(() => expect(status().textContent).toBe('コピーできませんでした'));
-  });
-
-  it('shows nothing when the reader cancels the share sheet', async () => {
-    share.mockImplementation(async () => Promise.reject(new DOMException('canceled', 'AbortError')));
-    offer({ share, clipboard: true });
-    setup(page([post(1)], ofThread(1)));
-
-    fireEvent.click(screen.getByRole('button', { name: '共有' }));
-
-    await waitFor(() => expect(share).toHaveBeenCalledOnce());
-    expect(writeText).not.toHaveBeenCalled();
-    expect(status().textContent).toBe('');
   });
 
   it('copies a post URL from its menu, even where there is a share sheet', async () => {
