@@ -8,12 +8,6 @@ export const root = css({
   gap: '2',
 });
 
-/** 公開URLをコピー and 公開をやめる: one row that never wraps. */
-export const buttonsRoot = css({
-  display: 'flex',
-  gap: '2',
-});
-
 /** One line box of the title (fontSize xl, lineHeight tight): the chip is centred in it, on the title's first line. */
 export const badgeRoot = css({
   display: 'inline-flex',
@@ -40,6 +34,8 @@ export const badge = css({
 
 export const error = css({
   textAlign: 'end',
+  // The row reaches past the column by the invisible part of its last target; text ends at the column.
+  paddingInlineEnd: '[var(--icon-button-pad)]',
   fontSize: 'sm',
   color: 'text.primary',
 });

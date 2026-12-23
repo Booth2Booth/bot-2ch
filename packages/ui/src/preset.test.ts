@@ -190,6 +190,23 @@ describe('a selected segment (accent.base fill)', () => {
   });
 });
 
+describe('an icon button', () => {
+  const surfaces = ['canvas', 'surface', 'elevated'] as const;
+
+  it.each([
+    ['at rest', 'text', 'secondary'],
+    ['pending', 'text', 'muted'],
+    ['a toggle that is on, and the bar of the open page', 'accent', 'base'],
+    ['a warning', 'danger', 'base'],
+  ] as const)('%s is 3:1 (WCAG 1.4.11) on every surface it lies on', (_what, family, name) => {
+    for (const surface of surfaces) expect(contrast(value(colors[family], name), value(colors.bg, surface))).toBeGreaterThanOrEqual(3);
+  });
+
+  it('is 3:1 on its own hover and pressed fills', () => {
+    for (const fill of ['muted', 'hover']) expect(contrast(value(colors.text, 'primary'), value(colors.bg, fill))).toBeGreaterThanOrEqual(3);
+  });
+});
+
 describe('sizes', () => {
   it('has the 44px touch target and the 24px dense one', () => {
     const sizes = botUiPreset.theme?.tokens?.sizes ?? {};

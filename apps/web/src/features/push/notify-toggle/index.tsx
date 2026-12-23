@@ -1,4 +1,5 @@
 import { MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
+import { AddToHomeIcon, AppIcon, BellBlockedIcon, BellOffIcon, BellOnIcon, ChevronRightIcon, SafariShareIcon, WarningIcon } from '@bot-2ch/ui/icons';
 import { createContext, type ReactNode, type RefObject, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, Dialog, DialogTrigger, Heading, Popover, ToggleButton, Tooltip, TooltipTrigger } from 'react-aria-components';
 import { useApiClient } from '../../api/api-context';
@@ -6,7 +7,6 @@ import { fetchPushKey, registerPush, unregisterPush } from '../../api/client';
 import { browserPushDeps } from '../browser';
 import { readPlatform } from '../platform';
 import type { FailedReason, PushState } from '../machine';
-import { AddToHomeIcon, AppIcon, BellIcon, type BellLook, NextIcon, ShareIcon, WarningIcon } from '../notify-icons';
 import { createPushDriver } from '../run';
 import type { PushDeps } from '../run';
 import * as styles from './styles.css';
@@ -32,6 +32,16 @@ const busy = (state: PushState): boolean => state.kind === 'subscribing' || stat
 
 /** A failure, or the iPhone's install steps, is something the reader has not seen yet: the bell carries a dot. */
 const needsAttention = (state: PushState): boolean => state.kind === 'failed' || state.kind === 'needsInstall';
+
+type BellLook = 'on' | 'off' | 'blocked';
+
+const BELLS = { on: BellOnIcon, off: BellOffIcon, blocked: BellBlockedIcon } as const satisfies Record<BellLook, typeof BellOnIcon>;
+
+/** 14 px in the header, 16 px in the popover. */
+const BellIcon = ({ look, size = 14 }: { readonly look: BellLook; readonly size?: number }) => {
+  const Bell = BELLS[look];
+  return <Bell size={size} />;
+};
 
 const bellLook = (state: PushState): BellLook => {
   if (state.kind === 'denied') return 'blocked';
@@ -98,21 +108,21 @@ const IconHint = ({ label, tip = label, isWarning = false, takesLostFocus = fals
 const ToggleView = ({ state, onPress }: { readonly state: PushState; readonly onPress: () => void }) => (
   <div className={styles.root} aria-busy={busy(state)}>
     <ToggleButton className={styles.toggle} isSelected={pressedOf(state)} aria-disabled={busy(state) || undefined} onChange={onPress}>
-      <BellIcon look={pressedOf(state) ? 'on' : 'off'} />
+      <BellIcon look={pressedOf(state) ? 'on' : 'off'} size={16} />
       <span className={styles.srOnly}>{LABEL}</span>
     </ToggleButton>
     {state.kind === 'failed' ? (
       <IconHint label={ATTENTION} tip={FAILURE_TEXT[state.reason]} isWarning>
-        <WarningIcon />
+        <WarningIcon size={16} />
       </IconHint>
     ) : null}
   </div>
 );
 
 const INSTALL_STEPS = [
-  { label: 'Safari の「共有」ボタンを押す', icon: <ShareIcon /> },
-  { label: '「ホーム画面に追加」を選ぶ', icon: <AddToHomeIcon /> },
-  { label: 'ホーム画面に追加した bot-2ch を開き、このボタンを押す', icon: <AppIcon /> },
+  { label: 'Safari の「共有」ボタンを押す', icon: <SafariShareIcon size={16} /> },
+  { label: '「ホーム画面に追加」を選ぶ', icon: <AddToHomeIcon size={16} /> },
+  { label: 'ホーム画面に追加した bot-2ch を開き、このボタンを押す', icon: <AppIcon size={16} /> },
 ] as const;
 
 const LAST_STEP = INSTALL_STEPS.length - 1;
@@ -123,7 +133,7 @@ const InstallSteps = () => (
     {INSTALL_STEPS.map((step, index) => (
       <li key={step.label} className={styles.step}>
         <IconHint label={step.label}>{step.icon}</IconHint>
-        {index < LAST_STEP ? <NextIcon /> : null}
+        {index < LAST_STEP ? <ChevronRightIcon /> : null}
       </li>
     ))}
   </ol>
@@ -137,7 +147,7 @@ const Panel = ({ state, onPress }: { readonly state: PushState; readonly onPress
     // It replaces the toggle that had focus when the prompt was refused, so it takes the focus over.
     return (
       <IconHint label={DENIED} takesLostFocus>
-        <BellIcon look="blocked" />
+        <BellIcon look="blocked" size={16} />
       </IconHint>
     );
   }

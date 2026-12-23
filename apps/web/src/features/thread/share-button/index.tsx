@@ -1,6 +1,6 @@
+import { IconButton } from '@bot-2ch/ui/icon-button';
+import { ShareIcon } from '@bot-2ch/ui/icons';
 import { useCallback } from 'react';
-import { ShareIcon } from '../../../components/icon';
-import { IconButton } from '../../../components/icon-button';
 import { useReportLink } from '../link-notice';
 import { browserLinkDeps, copyLink, threadURL } from '../share';
 
@@ -12,8 +12,8 @@ export const ShareButton = () => {
     report(await copyLink(browserLinkDeps(), threadURL(window.location)));
   }, [report]);
   return (
-    <IconButton label="共有" onPress={handlePress}>
-      <ShareIcon />
+    <IconButton size="lg" aria-label="共有" tooltip="共有" onPress={handlePress}>
+      <ShareIcon size={14} />
     </IconButton>
   );
 };

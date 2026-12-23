@@ -42,3 +42,60 @@ export const ringsOf = async (elements: readonly HTMLElement[]): Promise<Rings> 
   }
   return rings;
 };
+
+const CONTROLS = 'a, button, input, summary, [role="tab"], [role="radio"]';
+
+/** Every control drawn in the page, once each. */
+export const drawnControls = (root: Document | Element): readonly HTMLElement[] =>
+  [...root.querySelectorAll<HTMLElement>(CONTROLS)].filter((element) => element.checkVisibility({ visibilityProperty: true }));
+
+/** Those that show only an icon: the svg is their own child, and any words beside it are for screen readers. */
+export const iconControls = (root: Document | Element): readonly HTMLElement[] => drawnControls(root).filter((element) => element.querySelector(':scope > svg') !== null);
+
+type IconGeometry = {
+  readonly name: string;
+  /** What a press reaches. */
+  readonly target: readonly [number, number];
+  /** What the fill paints. */
+  readonly box: number;
+  readonly icon: number;
+  /** How far the icon's centre is from the target's, in px. */
+  readonly offCentre: number;
+};
+
+const round = (px: number): number => Math.round(px * 100) / 100;
+
+export const geometryOf = (element: Element): IconGeometry => {
+  const [rect, style, icon] = [element.getBoundingClientRect(), getComputedStyle(element), element.querySelector('svg')?.getBoundingClientRect() ?? new DOMRect()];
+  const padding = style.backgroundClip === 'content-box' ? Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight) : 0;
+  return {
+    name: element.getAttribute('aria-label') ?? element.textContent,
+    target: [round(rect.width), round(rect.height)],
+    box: round(rect.width - padding),
+    icon: round(icon.width),
+    offCentre: round(Math.max(Math.abs(rect.left + rect.right - icon.left - icon.right), Math.abs(rect.top + rect.bottom - icon.top - icon.bottom)) / 2),
+  };
+};
+
+const isFloating = (element: Element): boolean => element.closest('div') !== null && getComputedStyle(element.closest('div') ?? element).position === 'fixed';
+
+const meet = (a: DOMRect, b: DOMRect): boolean => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.1;
+
+/** The icon controls whose target runs into another control's. The floating ones lie over the page, so only each other count. */
+export const overlapping = (root: Document | Element): readonly string[] => {
+  const all = drawnControls(root);
+  return iconControls(root).flatMap((one) =>
+    all
+      .filter((other) => other !== one && !other.contains(one) && !one.contains(other) && isFloating(one) === isFloating(other) && meet(one.getBoundingClientRect(), other.getBoundingClientRect()))
+      .map((other) => `${nameOf(one)} × ${nameOf(other)}`),
+  );
+};
+
+/** The icon controls whose target is partly outside the page's width. */
+export const pastTheEdge = (root: Document | Element): readonly string[] =>
+  iconControls(root)
+    .filter((element) => {
+      const { left, right } = element.getBoundingClientRect();
+      return left < 0 || right > document.documentElement.clientWidth;
+    })
+    .map(nameOf);

@@ -1,99 +1,11 @@
-import { UI_KIND_BY_TYPE } from '@bot-2ch/domain/ui-spec/ui-kinds';
-import type { Post, PostNo, Thread } from '@bot-2ch/domain/model';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
-import { Suspense } from 'react';
-import { RouterProvider as LinkProvider } from 'react-aria-components';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { page as browser, server, userEvent, type Locator } from 'vitest/browser';
-import { render } from 'vitest-browser-react';
 import { lowerThan, ringsOf, touch } from '../../../components/site-layout/controls.fixture';
-import { THREAD_ID, thread, visiblePost } from '../../../server/domain.fixture';
-import '../../../styles.css';
-import { ApiClientProvider } from '../../api/api-context';
-import { createApiClient } from '../../api/client';
-import { routerLinks } from '../../route/router-href';
-import { DEFAULT_VIEW_POLICY, type ViewPolicy, ViewPolicyProvider } from '../../share/view-policy';
-import { type ThreadPostsData, threadPostsKey } from '../cache';
-import { ThreadView } from './index';
+import { LAST, button, installedPhone, leavePhone, setupThreadPage as setup } from './controls.fixture';
 
 // Every control of the thread page at once, on a phone, in the installed app, as an admin of a published thread:
 // what the design system asks of each (touch target, keyboard ring, a name on focus), in Chromium and WebKit.
-
-/** No WebSocket: WebKit holds the next file's connection behind one still connecting. */
-const STILL: ViewPolicy = { ...DEFAULT_VIEW_POLICY, live: false };
-const LAST = 40;
-const CORRECTED = 3;
-const WIDE = `| ${Array.from({ length: 8 }, (_, i) => `長い見出し ${i}`).join(' | ')} |\n|${' --- |'.repeat(8)}\n| ${Array.from({ length: 8 }, () => '折り返さない文章').join(' | ')} |`;
-const TABLES = `${WIDE}\n\n\`\`\`ui\n${JSON.stringify(UI_KIND_BY_TYPE.Table.example)}\n\`\`\``;
-
-const post = (no: number): Post => {
-  const markdown = no === 2 ? TABLES : `post ${no}`;
-  return {
-    ...visiblePost,
-    no: no as PostNo,
-    state: {
-      kind: 'visible',
-      author: { name: '名無し', trip: null },
-      body: { kind: 'full', markdown, chars: markdown.length, textChars: markdown.length },
-      attachments: [],
-      replyTo: [],
-      correctedBy: no === CORRECTED ? [(LAST - 1) as PostNo] : [],
-    },
-  };
-};
-const current: Thread = { ...thread, postCount: LAST };
-const cached: ThreadPostsData = {
-  pages: [{ thread: current, posts: Array.from({ length: LAST }, (_, i) => post(i + 1)), nextAfterNo: null, nextBeforeNo: null }],
-  pageParams: [{ kind: 'head' }],
-};
-
-const json = (body: unknown): Response => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
-const fetch = async (input: RequestInfo | URL): Promise<Response> => {
-  const path = input instanceof Request ? input.url : input.toString();
-  if (path.endsWith('/api/viewer')) return json({ admin: true });
-  if (path.endsWith('/share')) return json({ share: { url: 'https://share.example/s/token' } });
-  return json({ thread: current, posts: [], nextAfterNo: null, nextBeforeNo: null });
-};
-
-const button = (name: string) => browser.getByRole('button', { name, exact: true });
-
-const setup = async () => {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queryClient.setQueryData(threadPostsKey(THREAD_ID), cached);
-  const root = createRootRoute({
-    component: () => (
-      <LinkProvider {...routerLinks(router as never)}>
-        <Outlet />
-      </LinkProvider>
-    ),
-  });
-  const view = createRoute({
-    getParentRoute: () => root,
-    path: '/$board/$threadId',
-    component: () => (
-      <Suspense>
-        <ThreadView threadID={THREAD_ID} />
-      </Suspense>
-    ),
-  });
-  const router = createRouter({ routeTree: root.addChildren([view]), history: createMemoryHistory({ initialEntries: [`/${thread.board}/${THREAD_ID}`] }) });
-  await render(
-    <QueryClientProvider client={queryClient}>
-      <ApiClientProvider client={createApiClient(fetch)}>
-        <ViewPolicyProvider policy={STILL}>
-          <RouterProvider router={router as never} />
-        </ViewPolicyProvider>
-      </ApiClientProvider>
-    </QueryClientProvider>,
-  );
-  await expect.element(button('スレを削除')).toBeVisible();
-  await expect.element(button('公開をやめる')).toBeVisible();
-  await expect.element(button('戻る')).toBeVisible();
-  window.scrollTo({ top: 400, behavior: 'instant' });
-  await expect.element(button('先頭へ')).toBeVisible();
-  return { router };
-};
+// The sizes of the icon buttons are in components/site-layout/icon-buttons.browser.test.tsx.
 
 /** Focus + Enter: WebKit under Playwright sometimes drops a pointer click on the test frame. */
 const press = async (control: Locator): Promise<void> => {
@@ -111,17 +23,8 @@ const DIALOGS: readonly (readonly [string, () => Promise<void>])[] = [
   ['スレを削除', async () => press(button('スレを削除'))],
 ];
 
-beforeEach(async () => {
-  await browser.viewport(375, 667);
-  // The installed app on iOS; Playwright cannot emulate `display-mode`.
-  Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
-});
-
-afterEach(async () => {
-  Reflect.deleteProperty(navigator, 'standalone');
-  window.scrollTo({ top: 0, behavior: 'instant' });
-  await browser.viewport(1280, 800);
-});
+beforeEach(async () => installedPhone());
+afterEach(leavePhone);
 
 describe.runIf(server.browser === 'chromium')('under a finger', () => {
   beforeEach(async () => touch(true));
@@ -148,14 +51,6 @@ describe.runIf(server.browser === 'chromium')('under a finger', () => {
     await press(button('レス 5 の操作'));
     await expect.element(browser.getByRole('menuitem', { name: 'このレスを削除' })).toBeVisible();
     expect(lowerThan(44, browser.getByRole('menuitem').elements())).toEqual([]);
-  });
-});
-
-describe('under a mouse', () => {
-  it('keeps a post’s ⋯ at 32 px', async () => {
-    await setup();
-    const { width, height } = button('レス 5 の操作').element().getBoundingClientRect();
-    expect([width, height]).toEqual([32, 32]);
   });
 });
 

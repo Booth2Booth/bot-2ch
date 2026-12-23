@@ -61,6 +61,8 @@
     "./disclosure": "./dist/disclosure/index.js",
     "./error-fallback": "./dist/error-fallback/index.js",
     "./heatmap-chart": "./dist/heatmap-chart/index.js",
+    "./icon-button": "./dist/icon-button/index.js",
+    "./icons": "./dist/icons/index.js",
     "./image-gallery": "./dist/image-gallery/index.js",
     "./line-chart": "./dist/line-chart/index.js",
     "./number-field": "./dist/number-field/index.js",

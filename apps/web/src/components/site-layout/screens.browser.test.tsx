@@ -119,6 +119,6 @@ describe('the search forms', () => {
       buttonPastForm: (button?.right ?? Number.NaN) - (area?.right ?? Number.NaN),
       buttonWidth: button?.width,
       gap: (button?.left ?? Number.NaN) - (input?.right ?? Number.NaN),
-    }).toEqual({ sideways: 0, buttonPastForm: 0, buttonWidth: 44, gap: 8 });
+    }).toEqual({ sideways: 0, buttonPastForm: 0, buttonWidth: 28, gap: 8 });
   });
 });

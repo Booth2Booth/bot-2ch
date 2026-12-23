@@ -1,9 +1,9 @@
 import type { ThreadID } from '@bot-2ch/domain/model';
+import { IconButton, iconButtonRow } from '@bot-2ch/ui/icon-button';
+import { GlobeIcon, GlobeOffIcon, LinkIcon } from '@bot-2ch/ui/icons';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, Dialog, DialogTrigger, Heading, Modal, ModalOverlay } from 'react-aria-components';
-import { GlobeIcon, GlobeOffIcon, LinkIcon } from '../../../components/icon';
-import { IconButton } from '../../../components/icon-button';
 import { useApiClient } from '../../api/api-context';
 import type { ApiClient } from '../../api/client';
 import { publishThreadShare, revokeThreadShare } from '../../api/client';
@@ -160,7 +160,7 @@ export const PublishBadge = ({ state }: { readonly state: ShareControlState }) =
   modeOf(state) === 'public' ? (
     <span className={styles.badgeRoot}>
       <span className={styles.badge}>
-        <GlobeIcon size="sm" />
+        <GlobeIcon />
         公開中
       </span>
     </span>
@@ -189,8 +189,8 @@ const PrivateActions = ({ state, dispatch, primary }: ModeProps) => {
   const handlePublish = useCallback(() => dispatch({ kind: 'pressed', button: 'publish' }), [dispatch]);
   return (
     <>
-      <IconButton ref={primary} label="外部に公開" onPress={handlePublish} isPending={state.kind === 'publishing' || state.kind === 'refreshing'}>
-        <GlobeIcon />
+      <IconButton ref={primary} size="lg" aria-label="外部に公開" tooltip="外部に公開" onPress={handlePublish} isPending={state.kind === 'publishing' || state.kind === 'refreshing'}>
+        <GlobeIcon size={14} />
       </IconButton>
       {state.kind === 'failed' ? (
         <p role="alert" className={styles.error}>
@@ -201,33 +201,38 @@ const PrivateActions = ({ state, dispatch, primary }: ModeProps) => {
   );
 };
 
+/** The thread header's buttons (lg), or a dense row's (md). */
+type ActionSize = 'md' | 'lg';
+
+const ICON_PX: Record<ActionSize, number> = { md: 12, lg: 14 };
+
 /** Which thread the buttons are for, where a page shows several. */
 type ListedThread = { readonly title: string; readonly titleID: string };
 
-type CopyButtonProps = { readonly url: string; readonly primary?: RefObject<HTMLButtonElement | null>; readonly thread?: ListedThread };
+type CopyButtonProps = { readonly url: string; readonly primary?: RefObject<HTMLButtonElement | null>; readonly thread?: ListedThread; readonly size: ActionSize };
 
-const CopyButton = ({ url, primary, thread }: CopyButtonProps) => {
+const CopyButton = ({ url, primary, thread, size }: CopyButtonProps) => {
   const report = useReportLink();
   // Nothing is awaited before writeText: it needs the press's user activation.
   const handlePress = useCallback(async () => {
     report(await copyLink(browserLinkDeps(), url));
   }, [report, url]);
   return (
-    <IconButton ref={primary} label="公開URLをコピー" aria-describedby={thread?.titleID} onPress={handlePress}>
-      <LinkIcon />
+    <IconButton ref={primary} size={size} aria-label="公開URLをコピー" tooltip="公開URLをコピー" aria-describedby={thread?.titleID} onPress={handlePress}>
+      <LinkIcon size={ICON_PX[size]} />
     </IconButton>
   );
 };
 
-const RevokeDialog = ({ state, dispatch, thread }: ShareControl & { readonly thread?: ListedThread }) => {
+const RevokeDialog = ({ state, dispatch, thread, size }: ShareControl & Pick<CopyButtonProps, 'thread' | 'size'>) => {
   const isPending = state.kind === 'revoking';
   const handleOpenChange = useCallback((isOpen: boolean) => dispatch(isOpen ? { kind: 'pressed', button: 'revoke' } : { kind: 'pressed', button: 'cancel' }), [dispatch]);
   const handleCancel = useCallback(() => dispatch({ kind: 'pressed', button: 'cancel' }), [dispatch]);
   const handleConfirm = useCallback(() => dispatch({ kind: 'pressed', button: 'confirm' }), [dispatch]);
   return (
     <DialogTrigger isOpen={isDialogOpen(state)} onOpenChange={handleOpenChange}>
-      <IconButton label="公開をやめる" aria-describedby={thread?.titleID}>
-        <GlobeOffIcon />
+      <IconButton size={size} aria-label="公開をやめる" tooltip="公開をやめる" aria-describedby={thread?.titleID}>
+        <GlobeOffIcon size={ICON_PX[size]} />
       </IconButton>
       <ModalOverlay className={styles.overlay} isDismissable={!isPending} isKeyboardDismissDisabled={isPending}>
         <Modal className={styles.modal}>
@@ -257,16 +262,16 @@ const RevokeDialog = ({ state, dispatch, thread }: ShareControl & { readonly thr
   );
 };
 
-export type PublicActionsProps = ShareControl & Pick<CopyButtonProps, 'primary' | 'thread'>;
+export type PublicActionsProps = ShareControl & Pick<CopyButtonProps, 'primary' | 'thread'> & { readonly size?: ActionSize };
 
 /** 公開URLをコピー and 公開をやめる (behind a confirm); nothing in a state without a link. */
-export const PublicActions = ({ state, dispatch, primary, thread }: PublicActionsProps) => {
+export const PublicActions = ({ state, dispatch, primary, thread, size = 'lg' }: PublicActionsProps) => {
   const url = urlOf(state);
   if (url === undefined) return null;
   return (
-    <div className={styles.buttonsRoot}>
-      <CopyButton url={url} primary={primary} thread={thread} />
-      <RevokeDialog state={state} dispatch={dispatch} thread={thread} />
+    <div className={iconButtonRow({ size })}>
+      <CopyButton url={url} primary={primary} thread={thread} size={size} />
+      <RevokeDialog state={state} dispatch={dispatch} thread={thread} size={size} />
     </div>
   );
 };

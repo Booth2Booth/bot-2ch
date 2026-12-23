@@ -198,14 +198,13 @@ describe('ShareControl in the thread header', () => {
     expect(Math.abs(centreOf(rectOf(publish)) - centreOf(titleLine()))).toBeLessThanOrEqual(2);
   });
 
-  it('draws the header buttons as squares of at least 44 px', async () => {
+  it('draws the header buttons as 28 px squares under a mouse', async () => {
     await setup(URL_);
 
     await expect.element(browser.getByRole('button', { name: '公開をやめる' })).toBeVisible();
     for (const name of ['共有', '公開URLをコピー', '公開をやめる']) {
       const rect = rectOf(browser.getByRole('button', { name }));
-      expect(rect.width).toBeGreaterThanOrEqual(44);
-      expect(rect.height).toBe(rect.width);
+      expect([rect.width, rect.height]).toEqual([28, 28]);
     }
   });
 

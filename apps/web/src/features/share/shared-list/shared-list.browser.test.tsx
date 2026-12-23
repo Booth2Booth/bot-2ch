@@ -99,7 +99,7 @@ describe('SharedList', () => {
       expect(stop.top).toBe(copy.top);
       expect(stop.left).toBeGreaterThanOrEqual(copy.right);
       expect(stop.right).toBeLessThanOrEqual(width);
-      expect([copy.width, copy.height, stop.width, stop.height]).toEqual([44, 44, 44, 44]);
+      expect([copy.width, copy.height, stop.width, stop.height]).toEqual([24, 24, 24, 24]);
     }
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
   });

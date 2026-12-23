@@ -1,7 +1,8 @@
 import type { PostNo } from '@bot-2ch/domain/model';
+import { IconButton, iconButtonRow } from '@bot-2ch/ui/icon-button';
+import { MoreIcon } from '@bot-2ch/ui/icons';
 import { useCallback } from 'react';
-import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
-import { MoreIcon } from '../../../components/icon';
+import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { useModeration } from '../../moderation/thread-moderation';
 import { useReportLink } from '../link-notice';
 import { browserLinkDeps, copyLink, postURL } from '../share';
@@ -23,9 +24,11 @@ export const PostMenu = ({ no, isDeleted }: Props) => {
   const remove = useCallback(() => moderation?.deletePost(no), [moderation, no]);
   return (
     <MenuTrigger>
-      <Button className={styles.root} aria-label={`レス ${no} の操作`}>
-        <MoreIcon />
-      </Button>
+      <div className={iconButtonRow({ edge: 'end' })}>
+        <IconButton aria-label={`レス ${no} の操作`}>
+          <MoreIcon />
+        </IconButton>
+      </div>
       <Popover className={styles.popover} placement="bottom end" offset={4}>
         <Menu className={styles.menu}>
           <MenuItem className={styles.item} onAction={copy}>

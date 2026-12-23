@@ -1,4 +1,5 @@
-import { css } from '#styled/css';
+import { iconButtonRow } from '@bot-2ch/ui/icon-button';
+import { css, cx } from '#styled/css';
 
 export const list = css({
   listStyleType: 'none',
@@ -9,12 +10,16 @@ export const row = css({
   display: 'grid',
   gridTemplateColumns: 'minmax(0, 1fr) auto',
   alignItems: 'start',
-  columnGap: '2',
+  // Under a finger the invisible part of the first target is gap enough.
+  columnGap: { base: '0', _finePointer: '2' },
   paddingBlock: '2',
   borderBlockEndWidth: '1px',
   borderBlockEndStyle: 'solid',
   borderBlockEndColor: 'border.subtle',
 });
+
+/** Level with the title's first line, which is `control` high. */
+export const actions = cx(iconButtonRow({ edge: 'end' }), css({ marginBlockStart: { base: '0', _finePointer: '[calc((token(sizes.control) - token(sizes.targetMin)) / 2)]' } }));
 
 export const main = css({
   display: 'flex',

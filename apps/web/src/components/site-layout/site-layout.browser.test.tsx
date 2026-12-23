@@ -117,7 +117,7 @@ describe('SiteHeader', () => {
     const element = link.element();
     expect(element.querySelector('svg')).not.toBeNull();
     // The name is there for assistive tech only: the visible box is the icon's size, not a word's.
-    expect(element.getBoundingClientRect().width).toBeLessThanOrEqual(44);
+    expect(element.getBoundingClientRect().width).toBe(28);
   });
 
   it('stays at the top of the viewport while the page scrolls', async () => {
@@ -177,6 +177,6 @@ describe('the place of the bell', () => {
 
     expect(support).toHaveBeenCalled();
     expect(hotLeft()).toBe(before);
-    expect(slot()?.getBoundingClientRect().width).toBe(44);
+    expect(slot()?.getBoundingClientRect().width).toBe(28);
   });
 });

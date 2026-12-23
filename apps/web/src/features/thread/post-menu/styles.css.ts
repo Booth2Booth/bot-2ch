@@ -1,21 +1,5 @@
 import { css } from '#styled/css';
 
-/** Low-key next to the header: 32 px under a mouse, 44 px under a finger. */
-export const root = css({
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  flexShrink: '0',
-  width: 'control',
-  height: 'control',
-  borderRadius: 'md',
-  bg: 'transparent',
-  color: 'text.muted',
-  cursor: 'pointer',
-  '&[data-hovered]': { bg: 'bg.muted', color: 'text.primary' },
-  '&[data-pressed]': { bg: 'bg.muted', color: 'text.primary' },
-});
-
 export const popover = css({
   bg: 'bg.elevated',
   borderWidth: '1px',

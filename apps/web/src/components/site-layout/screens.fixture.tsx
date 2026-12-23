@@ -57,11 +57,11 @@ const api = createApiClient(async () => {
   throw new Error('no fetch in this test');
 });
 
-const seeded = (): QueryClient => {
+const seeded = (isAdmin: boolean): QueryClient => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY, retry: false } } });
   const threads = TITLES.map((title, index) => ({ id: `${THREAD_ID}${index}` as ThreadID, board: SLUG, title, postCount: 90 - index, lastPostedAt: AT, count: 6, ratePerDay: 60 - index }));
   const post = { board: SLUG, threadID: THREAD_ID, no: no(3), title: TITLES[0], excerpt: '本文の抜粋です。' };
-  queryClient.setQueryData(viewerQueryOptions(api).queryKey, { admin: false });
+  queryClient.setQueryData(viewerQueryOptions(api).queryKey, { admin: isAdmin });
   queryClient.setQueryData(boardQueryKey(SLUG), board);
   queryClient.setQueryData(boardActivityQueryOptions(api).queryKey, [{ board: { ...board, lastPostedAt: AT }, threadCount: 3 }]);
   queryClient.setQueryData(hotQueryOptions(api, HOT).queryKey, { window: '24h', sort: 'momentum', threads, nextCursor: null }, { updatedAt: AT });
@@ -161,7 +161,7 @@ const SCREENS = {
 export type ScreenName = keyof typeof SCREENS;
 export const SCREEN_NAMES = Object.keys(SCREENS) as readonly ScreenName[];
 
-export const Screen = ({ name }: { readonly name: ScreenName }) => {
+export const Screen = ({ name, isAdmin = false }: { readonly name: ScreenName; readonly isAdmin?: boolean }) => {
   const Body = SCREENS[name];
   const page = () => (
     <div className={siteStyles.root} data-testid="screen">
@@ -184,7 +184,7 @@ export const Screen = ({ name }: { readonly name: ScreenName }) => {
     history: createMemoryHistory({ initialEntries: ['/'] }),
   });
   return (
-    <QueryClientProvider client={seeded()}>
+    <QueryClientProvider client={seeded(isAdmin)}>
       <ApiClientProvider client={api}>
         <RouterProvider router={router} />
       </ApiClientProvider>

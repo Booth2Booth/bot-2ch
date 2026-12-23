@@ -37,7 +37,9 @@ const SharedRow = memo(({ share, now, onRowFocus }: SharedRowProps) => {
           に公開
         </p>
       </div>
-      <PublicActions state={state} dispatch={dispatch} thread={thread} />
+      <div className={styles.actions}>
+        <PublicActions state={state} dispatch={dispatch} thread={thread} size="md" />
+      </div>
     </li>
   );
 });

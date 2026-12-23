@@ -96,8 +96,8 @@ describe('HotSortSwitch icons', () => {
 
     expect(bar('Hot').content).toBe('none');
     expect([bar('Latest').content, bar('Latest').height]).toEqual(['""', '2px']);
-    // Inside the fill, clear of the group's border, in the icon's own colour.
-    expect(Number.parseFloat(bar('Latest').bottom)).toBeGreaterThanOrEqual(4);
+    // Inside the fill, clear of its edge, in the icon's own colour.
+    expect(Number.parseFloat(bar('Latest').bottom)).toBeGreaterThanOrEqual(2);
     expect(bar('Latest').backgroundColor).toBe(getComputedStyle(option('Latest')).color);
   });
 });

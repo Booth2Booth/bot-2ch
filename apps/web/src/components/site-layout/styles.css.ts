@@ -43,20 +43,3 @@ export const brand = css({
   color: 'text.primary',
   textDecoration: 'none',
 });
-
-/** An icon the size of the bell beside it; the route that is open shows in the link color, the others muted. */
-export const navLink = css({
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: 'tap',
-  height: 'tap',
-  color: 'text.secondary',
-  '&:hover': { bg: 'bg.hover' },
-  '&[data-status="active"]': { color: 'bbs.link' },
-});
-
-export const nav = css({
-  display: 'flex',
-  alignItems: 'center',
-});

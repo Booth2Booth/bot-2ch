@@ -1,36 +1,21 @@
-import { css } from '#styled/css';
+import { iconButton } from '@bot-2ch/ui/icon-button';
+import { css, cx } from '#styled/css';
 
-const iconButton = css.raw({
-  position: 'relative',
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: 'tap',
-  height: 'tap',
-  padding: '0',
-  borderRadius: 'md',
-  bg: 'transparent',
-  color: 'text.secondary',
-  cursor: 'pointer',
-  '&[data-hovered]': { bg: 'bg.hover' },
-});
+const box = iconButton({ size: 'lg' });
 
-/** The same 44 px as the header's other icons. */
-export const bell = css(iconButton, {
-  '&[data-look="on"]': { color: 'bbs.link' },
-});
+/** In the popover the bell that is on is no toggle, so its colour goes by the look. */
+export const bell = cx(box, css({ '&[data-look="on"]': { color: 'accent.base' } }));
 
 /** The bell's box without the bell's behaviour. */
-export const slot = css(iconButton, { cursor: 'default' });
+export const slot = cx(box, css({ pointerEvents: 'none' }));
 
-/** The bell's "something to see" mark: a dot on its corner, ringed in the header's background. */
+/** The bell's "something to see" mark: a dot on the corner of its box, ringed in the header's background. */
 export const dot = css({
   display: 'none',
   position: 'absolute',
-  insetBlockStart: '3',
-  insetInlineEnd: '3',
-  width: '[0.5rem]',
-  height: '[0.5rem]',
+  insetBlockStart: '[calc(var(--icon-button-pad) + 3px)]',
+  insetInlineEnd: '[calc(var(--icon-button-pad) + 3px)]',
+  boxSize: '[0.5rem]',
   borderRadius: 'full',
   bg: 'danger.base',
   borderWidth: '1px',
@@ -70,18 +55,9 @@ export const root = css({
   gap: '1',
 });
 
-export const toggle = css(iconButton, {
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.default',
-  '&[data-selected]': { borderColor: 'bbs.link', color: 'bbs.link' },
-  '&[aria-disabled="true"]': { cursor: 'progress', opacity: '0.7' },
-});
+export const toggle = cx(box, css({ '&[aria-disabled="true"]': { cursor: 'progress', opacity: '0.7' } }));
 
-export const hint = css(iconButton, {
-  cursor: 'help',
-  '&[data-warning]': { color: 'danger.base' },
-});
+export const hint = cx(box, css({ '&&': { cursor: 'help' }, '&[data-warning]': { color: 'danger.base' } }));
 
 export const tooltip = css({
   maxWidth: '[min(16rem, calc(100vw - 2rem))]',

@@ -1,4 +1,5 @@
-import { css } from '#styled/css';
+import { iconButtonRow } from '@bot-2ch/ui/icon-button';
+import { css, cx } from '#styled/css';
 
 /** The bottom padding keeps the last post clear of the buttons stacked in the corner (floating-actions). */
 export const root = css({
@@ -24,8 +25,8 @@ export const headerRow = css({
 });
 
 /**
- * The title and 公開中, which stays on the title's first line. The top padding centres that line on the 44 px header
- * buttons (components/icon-button) beside it.
+ * The title and 公開中, which stays on the title's first line. Under a finger the top padding centres that line on
+ * the 44 px targets beside it; under a mouse the line is the taller of the two, and headerActions is centred on it.
  */
 export const titleRoot = css({
   // Basis 0, at least its content's min (the title's 12.5rem and 公開中): wider than that, the line breaks.
@@ -33,16 +34,14 @@ export const titleRoot = css({
   display: 'flex',
   alignItems: 'flex-start',
   gap: '2',
-  paddingBlockStart: '[calc((token(sizes.tap) - token(fontSizes.xl) * token(lineHeights.tight)) / 2)]',
+  paddingBlockStart: { base: '[calc((token(sizes.tap) - token(fontSizes.xl) * token(lineHeights.tight)) / 2)]', _finePointer: '0' },
 });
 
 /** 共有 and the publish buttons: one row that never wraps, at the end of the line (alone on it on a phone). */
-export const headerActions = css({
-  display: 'flex',
-  alignItems: 'flex-start',
-  gap: '2',
-  marginInlineStart: 'auto',
-});
+export const headerActions = cx(
+  iconButtonRow({ size: 'lg', edge: 'end' }),
+  css({ marginInlineStart: 'auto', paddingBlockStart: { base: '0', _finePointer: '[calc((token(fontSizes.xl) * token(lineHeights.tight) - 28px) / 2)]' } }),
+);
 
 /** Empty until a read fails; an <output> (a polite status region). */
 export const headerStatus = css({
