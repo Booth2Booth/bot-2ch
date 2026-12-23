@@ -13,6 +13,8 @@ export type ToolContext = {
   readonly waitUntil: (promise: Promise<unknown>) => void;
   /** Spends one search from the caller's SEARCH_RATE_LIMITER bucket (the one /api/search spends). */
   readonly allowSearch: () => Promise<boolean>;
+  /** Spends one read from the caller's READ_RATE_LIMITER bucket; buildMcpServer asks it, a tool never has to. */
+  readonly allowRead: () => Promise<boolean>;
 };
 
 export type Tool = {

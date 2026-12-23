@@ -36,6 +36,7 @@ describe('followedBoard', () => {
     { name: 'every board: no room', search: { window: '24h', sort: 'momentum' }, expected: undefined },
     { name: 'one board: its room', search: { window: '24h', sort: 'momentum', board: 'news' as never }, expected: 'news' },
     { name: 'one board with a keyword: none (each refetch spends a search)', search: { window: '24h', sort: 'latest', board: 'news' as never, q: 'a' }, expected: undefined },
+    { name: 'one board over a week: none (each refetch spends a search)', search: { window: '7d', sort: 'latest', board: 'news' as never }, expected: undefined },
   ])('$name', ({ search, expected }) => {
     expect(followedBoard(search)).toBe(expected);
   });

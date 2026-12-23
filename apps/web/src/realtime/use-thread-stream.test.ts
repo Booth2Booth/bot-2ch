@@ -123,10 +123,10 @@ describe('useThreadStream', () => {
     expect(fetchPage).toHaveBeenCalledOnce();
   });
 
-  it('retries a pull that fails with anything but 404', async () => {
+  it.each([new ApiError(503, 'STORAGE_UNAVAILABLE'), new ApiError(429, 'RATE_LIMITED')])('retries a pull that fails with anything but 404: %s', async (error) => {
     const client = new QueryClient();
     client.setQueryData(key, loaded(posts([1, 2])));
-    const fetchPage = vi.fn<ThreadStreamOptions['fetchPage']>(async () => Promise.reject(new ApiError(503, 'STORAGE_UNAVAILABLE')));
+    const fetchPage = vi.fn<ThreadStreamOptions['fetchPage']>(async () => Promise.reject(error));
 
     renderHook(() => useThreadStream({ ...deleting, threadID: THREAD_ID, initialLastNo: 2, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
     act(() => sockets()[0]?.fire('open'));

@@ -100,7 +100,13 @@ describe('thread note repository', () => {
 
 describe('set_thread_note through /mcp on local D1', () => {
   const realtime = { notify: () => okAsync(undefined), connect: () => okAsync(new Response(null)) };
-  const bindings = { ...env, ENVIRONMENT: 'development', TRIP_PEPPER: 'test-pepper', RATE_LIMITER: { limit: async () => ({ success: true }) } } as unknown as Env;
+  const bindings = {
+    ...env,
+    ENVIRONMENT: 'development',
+    TRIP_PEPPER: 'test-pepper',
+    RATE_LIMITER: { limit: async () => ({ success: true }) },
+    READ_RATE_LIMITER: { limit: async () => ({ success: true }) },
+  } as unknown as Env;
   const app = createApp((b, ctx) => ({ ...makeWriteServices(b, ctx, realtime), realtime }), {
     verifyAccessToken: () => okAsync({ email: 'alice@example.com' }),
     print: () => undefined,

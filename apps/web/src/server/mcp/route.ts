@@ -5,6 +5,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { errorBody } from '../http-error';
 import { mcpBodyLimitBytes, readLimits } from '../limits';
 import { logText } from '../middleware/log-text';
+import { allowRead } from '../middleware/read-limit';
 import { allowSearch } from '../middleware/search-limit';
 import type { HonoEnv } from '../services/types';
 import { buildMcpServer } from './server';
@@ -37,6 +38,7 @@ export const mcpRoutes = new Hono<HonoEnv>()
           principal,
           waitUntil: (promise) => c.executionCtx.waitUntil(promise),
           allowSearch: async () => allowSearch(c.env, principal),
+          allowRead: async () => allowRead(c.env, principal),
         }),
       {
         legacy: 'stateless',
