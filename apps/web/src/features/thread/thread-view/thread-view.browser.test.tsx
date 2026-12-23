@@ -13,6 +13,7 @@ import { ApiClientProvider } from '../../api/api-context';
 import { createApiClient } from '../../api/client';
 import { routerHref, routerNavigate } from '../../route/router-href';
 import { appendPosts, threadPostsKey, type ThreadPostsData } from '../cache';
+import { TestRouter } from '../router.fixture';
 import { ThreadView } from './index';
 
 // The real layout (Panda stylesheet, Chromium and WebKit): following at the end, the reader's place while a gap page
@@ -73,15 +74,17 @@ const setup = async (pages: readonly ThreadPosts[], ...reads: readonly (ThreadPo
   const data: ThreadPostsData = { pages: [...pages], pageParams: pages.map(() => ({ kind: 'head' }) as const) };
   queryClient.setQueryData(threadPostsKey(THREAD_ID), data);
   await render(
-    <RouterProvider navigate={navigate} useHref={useHref}>
-      <QueryClientProvider client={queryClient}>
-        <ApiClientProvider client={createApiClient(fetch)}>
-          <Suspense>
-            <ThreadView threadID={THREAD_ID} />
-          </Suspense>
-        </ApiClientProvider>
-      </QueryClientProvider>
-    </RouterProvider>,
+    <TestRouter>
+      <RouterProvider navigate={navigate} useHref={useHref}>
+        <QueryClientProvider client={queryClient}>
+          <ApiClientProvider client={createApiClient(fetch)}>
+            <Suspense>
+              <ThreadView threadID={THREAD_ID} />
+            </Suspense>
+          </ApiClientProvider>
+        </QueryClientProvider>
+      </RouterProvider>
+    </TestRouter>,
   );
   return { queryClient, requests: () => rangeReads };
 };

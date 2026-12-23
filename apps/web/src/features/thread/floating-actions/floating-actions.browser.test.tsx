@@ -1,17 +1,20 @@
 import type { Post, PostNo, Thread } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
+import { Outlet, type RouterHistory, RouterProvider, createBrowserHistory, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
 import { Suspense } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page as browser, userEvent, type Locator } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import { FakeSocket } from '../../../realtime/fake-socket.fixture';
 import { THREAD_ID, thread, visiblePost } from '../../../server/domain.fixture';
+import { SiteHeader } from '../../../components/site-layout';
 import '../../../styles.css';
 import { ApiClientProvider } from '../../api/api-context';
 import { createApiClient } from '../../api/client';
 import { DEFAULT_VIEW_POLICY, type ViewPolicy, ViewPolicyProvider } from '../../share/view-policy';
 import { type ThreadPostsData, appendPosts, threadPostsKey } from '../cache';
+import { routerLinks } from '../../route/router-href';
+import { RouterProvider as LinkProvider } from 'react-aria-components';
 import { ThreadView } from '../thread-view';
 
 // The thread's floating buttons on a phone (375 px), in Chromium and WebKit: 先頭へ over 最新へ at the bottom right,
@@ -23,23 +26,51 @@ const post = (no: number): Post => ({
   state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown: `post ${no}\n\nline`, chars: 10, textChars: 10 }, attachments: [], replyTo: [] },
 });
 const range = (from: number, to: number): readonly number[] => Array.from({ length: to - from + 1 }, (_, index) => from + index);
-const pageOf = (nos: readonly number[], postCount: number) => ({ thread: { ...thread, postCount } satisfies Thread, posts: nos.map(post), nextAfterNo: null, nextBeforeNo: null });
+const saying = (one: Post, markdown: string): Post => ({
+  ...one,
+  state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown, chars: 10, textChars: 10 }, attachments: [], replyTo: [] },
+});
+const pageOf = (nos: readonly number[], postCount: number, title: string = thread.title) => ({
+  thread: { ...thread, title, postCount } satisfies Thread,
+  posts: nos.map(post),
+  nextAfterNo: null,
+  nextBeforeNo: null,
+});
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const threadPath = `/${thread.board}/${THREAD_ID}`;
 
-type Options = { readonly entries?: readonly string[]; readonly policy?: ViewPolicy; readonly loaded?: readonly (readonly number[])[]; readonly count?: number };
+type Options = {
+  readonly entries?: readonly string[];
+  readonly policy?: ViewPolicy;
+  readonly loaded?: readonly (readonly number[])[];
+  readonly count?: number;
+  readonly title?: string;
+  readonly history?: RouterHistory;
+  readonly third?: string;
+};
 
-const setup = async ({ entries = [threadPath], policy = DEFAULT_VIEW_POLICY, loaded = [range(1, 40)], count = 40 }: Options = {}) => {
+/** Under the site header, as in the app. `third`: what post 3 says. */
+const setup = async ({ entries = [threadPath], policy = DEFAULT_VIEW_POLICY, loaded = [range(1, 40)], count = 40, title = thread.title, history, third }: Options = {}) => {
   const fetch = async (input: RequestInfo | URL): Promise<Response> => {
     const path = input instanceof Request ? input.url : input.toString();
     if (path.endsWith('/api/viewer')) return json({ admin: false });
     return path.endsWith('/share') ? json({ error: 'SHARE_UNAVAILABLE' }, 503) : json(pageOf([], count));
   };
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const data: ThreadPostsData = { pages: loaded.map((nos) => pageOf(nos, count)), pageParams: loaded.map(() => ({ kind: 'head' })) };
+  const data: ThreadPostsData = {
+    pages: loaded.map((nos) => pageOf(nos, count, title)).map((one) => (third === undefined ? one : { ...one, posts: one.posts.map((each) => (each.no === 3 ? saying(each, third) : each)) })),
+    pageParams: loaded.map(() => ({ kind: 'head' })),
+  };
   queryClient.setQueryData(threadPostsKey(THREAD_ID), data);
-  const root = createRootRoute({ component: Outlet });
+  const root = createRootRoute({
+    component: () => (
+      <LinkProvider {...routerLinks(router as never)}>
+        <SiteHeader notify={null} />
+        <Outlet />
+      </LinkProvider>
+    ),
+  });
   const view = createRoute({
     getParentRoute: () => root,
     path: '/$board/$threadId',
@@ -51,7 +82,7 @@ const setup = async ({ entries = [threadPath], policy = DEFAULT_VIEW_POLICY, loa
   });
   const board = createRoute({ getParentRoute: () => root, path: '/$board', component: () => <p>板のページ</p> });
   const hot = createRoute({ getParentRoute: () => root, path: '/hot', component: () => <p>勢いのページ</p> });
-  const router = createRouter({ routeTree: root.addChildren([hot, view, board]), history: createMemoryHistory({ initialEntries: [entries[0] ?? threadPath] }) });
+  const router = createRouter({ routeTree: root.addChildren([hot, view, board]), scrollRestoration: true, history: history ?? createMemoryHistory({ initialEntries: [entries[0] ?? threadPath] }) });
   await render(
     <QueryClientProvider client={queryClient}>
       <ApiClientProvider client={createApiClient(fetch)}>
@@ -129,19 +160,25 @@ describe('先頭へ and 最新へ', () => {
     expect([button('先頭へ'), button('最新へ')].map((one) => getComputedStyle(one.element()).borderRadius)).toEqual(['0px', '0px']);
   });
 
-  it('goes to post 1 at once, focuses it, and leaves', async () => {
-    await setup();
+  it.each([
+    ['a short title', thread.title],
+    ['a title of 200 full-width characters, taller than the 200 px', '題'.repeat(200)],
+  ])('goes to the top of the page at once under %s, focuses post 1, and leaves', async (_, title) => {
+    await setup({ title });
     await scrollToY(2000);
 
     await press(button('先頭へ'));
 
     await expect.element(button('先頭へ')).not.toBeInTheDocument();
     await expect.poll(() => document.activeElement?.id).toBe('res-1');
-    const first = boxOf(document.getElementById('res-1') ?? document.body);
-    expect(first.top >= 0 && first.bottom <= window.innerHeight).toBe(true);
+    await nextFrame();
+    await nextFrame();
+    expect(window.scrollY).toBe(0);
+    const site = document.querySelector('header') ?? document.body;
+    expect(boxOf(browser.getByRole('heading', { level: 1 }).element()).top).toBeGreaterThanOrEqual(boxOf(site).bottom);
   });
 
-  it('stays at post 1 when posts arrive after the press: the reader is reading again, not following', async () => {
+  it('stays at the top when posts arrive after the press: the reader is reading again, not following', async () => {
     const { queryClient } = await setup();
     await scrollToY(document.documentElement.scrollHeight);
     await press(button('先頭へ'));
@@ -245,15 +282,73 @@ describe('戻る', () => {
     expect(router.state.location.pathname).toBe('/hot');
   });
 
-  it("goes to the thread's board when the app opened on the thread (a notification or a link)", async () => {
-    installed();
-    const { router } = await setup();
+  describe("over the browser's own history", () => {
+    let history: RouterHistory | undefined;
+    const start = window.location.href;
+    /** A jump keeps the page's query. */
+    const FROM_HOT = `${threadPath}?from=hot`;
 
-    await press(button('戻る'));
+    /** /hot, then the thread, as entries of the tab. */
+    const open = async (third: string) => {
+      window.history.pushState(null, '', '/hot');
+      history = createBrowserHistory();
+      return setup({ entries: ['/hot', FROM_HOT], history, third });
+    };
 
-    await expect.element(browser.getByText('板のページ')).toBeVisible();
-    expect(router.state.location.pathname).toBe(`/${thread.board}`);
-    // In place of the thread: going back from the board does not open it again.
-    expect(router.history.length).toBe(1);
+    afterEach(() => {
+      history?.destroy();
+      window.history.replaceState(null, '', start);
+    });
+
+    it.each([
+      [
+        'a >>N jump',
+        '>>2',
+        async () => {
+          await press(browser.getByRole('button', { name: '>>2' }));
+          await press(browser.getByRole('link', { name: 'Go to post 2' }));
+        },
+      ],
+      ["a post's own link to a fragment", '[二つめ](#res-2)', async () => press(browser.getByRole('link', { name: '二つめ' }))],
+    ] as const)('undoes %s first, then goes back to the page the reader came from', async (_, third, jump) => {
+      installed();
+      const { router } = await open(third);
+      await jump();
+      await expect.poll(() => window.location.href).toBe(new URL(`${FROM_HOT}#res-2`, start).href);
+
+      await press(button('戻る'));
+      await expect.poll(() => window.location.href).toBe(new URL(FROM_HOT, start).href);
+      expect(browser.getByText('板のページ').query()).toBeNull();
+
+      await press(button('戻る'));
+      await expect.element(browser.getByText('勢いのページ')).toBeVisible();
+      expect(router.state.location.pathname).toBe('/hot');
+    });
+
+    it("goes to the thread's board when the app opened on the thread (a notification or a link)", async () => {
+      installed();
+      window.history.replaceState(null, '', threadPath);
+      history = createBrowserHistory();
+      const { router } = await setup({ history });
+      const entries = window.history.length;
+
+      await press(button('戻る'));
+
+      await expect.element(browser.getByText('板のページ')).toBeVisible();
+      expect(router.state.location.pathname).toBe(`/${thread.board}`);
+      // In place of the thread: going back from the board does not open it again.
+      expect([window.history.length, router.history.canGoBack()]).toEqual([entries, false]);
+    });
+
+    it('leaves the reader on the post a >>N jump went to', async () => {
+      await open('>>30');
+      await press(browser.getByRole('button', { name: '>>30' }));
+      await press(browser.getByRole('link', { name: 'Go to post 30' }));
+
+      await expect.poll(() => document.activeElement?.id).toBe('res-30');
+      for (let frame = 0; frame < 10; frame += 1) await nextFrame();
+      const target = document.getElementById('res-30') ?? document.body;
+      expect(Math.abs(boxOf(target).top - Number.parseFloat(getComputedStyle(target).scrollMarginTop))).toBeLessThanOrEqual(1);
+    });
   });
 });

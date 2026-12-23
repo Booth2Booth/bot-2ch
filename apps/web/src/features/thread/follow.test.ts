@@ -6,7 +6,7 @@ const IDLE: ReadingJump = { kind: 'idle' };
 const AWAITING: ReadingJump = { kind: 'awaitingLatest', load: 'requested' };
 const LOADING: ReadingJump = { kind: 'awaitingLatest', load: 'issued' };
 const toPost = (no: number): ReadingJump => ({ kind: 'requested', no });
-const moveTo = (no: number): ReadingJump => ({ kind: 'moveRequested', no });
+const moveTo = (no: number, align: 'post' | 'page' = 'post'): ReadingJump => ({ kind: 'moveRequested', no, align });
 const STARTED: ReadingJump = { kind: 'started' };
 
 type Following = Extract<FollowState, { kind: 'following' }>;
@@ -52,9 +52,12 @@ const gapsShown = (...gaps: [number, number][]): FollowEvent => ({ kind: 'gapsSh
 const GAP_FAILED: FollowEvent = { kind: 'gapFailed' };
 const approached = (fromBelow: boolean): FollowEvent => ({ kind: 'gapApproached', to: 850, fromBelow });
 const AUTO = { autoRead: { kind: 'requested', to: 850 } } as const;
-const AWAIT_POST: ReadingJump = { kind: 'awaitingPost', no: 500, load: 'requested' };
-const LOADING_POST: ReadingJump = { kind: 'awaitingPost', no: 500, load: 'issued' };
-const jumpPost = (no: number, where: 'loaded' | 'gap' | 'absent', lastNo = 9): FollowEvent => ({ kind: 'jumpPost', no, lastNo, where });
+const AWAIT_POST: ReadingJump = { kind: 'awaitingPost', no: 500, align: 'post', load: 'requested' };
+const LOADING_POST: ReadingJump = { kind: 'awaitingPost', no: 500, align: 'post', load: 'issued' };
+const jumpPost = (no: number, where: 'loaded' | 'gap' | 'absent', lastNo = 9): FollowEvent => ({ kind: 'jumpPost', no, align: 'post', lastNo, where });
+/** 先頭へ. */
+const jumpTop = (where: 'loaded' | 'gap'): FollowEvent => ({ kind: 'jumpPost', no: 1, align: 'page', lastNo: 9, where });
+const awaitTop = (load: 'requested' | 'issued'): ReadingJump => ({ kind: 'awaitingPost', no: 1, align: 'page', load });
 const postsShown = (...nos: number[]): FollowEvent => ({ kind: 'postsShown', nos });
 const POST_FAILED: FollowEvent = { kind: 'postFailed' };
 
@@ -214,6 +217,9 @@ describe('transition: a jump to a post (>>N Go to post, #res-N on open)', () => 
     ['a jump replaces Latest waiting for the tail', reading(5, LOADING), jumpPost(500, 'gap'), reading(5, AWAIT_POST)],
     ['a post outside the thread changes nothing (following)', following('idle'), jumpPost(9999, 'absent'), following('idle')],
     ['a post outside the thread changes nothing (reading)', reading(5, LOADING_POST), jumpPost(9999, 'absent'), reading(5, LOADING_POST)],
+    ['to the top of the page with post 1 loaded: move there and focus post 1', reading(5), jumpTop('loaded'), reading(5, moveTo(1, 'page'), focusOn(1))],
+    ['to the top of the page with post 1 in a gap: wait for its read', reading(5), jumpTop('gap'), reading(5, awaitTop('requested'))],
+    ['post 1 shown: to the top of the page, not to the post', reading(5, awaitTop('issued')), postsShown(1, 2), reading(5, moveTo(1, 'page'), focusOn(1))],
     ['issued marks the jump read as issued', reading(5, AWAIT_POST), ISSUED, reading(5, LOADING_POST)],
     ['issued while the jump read runs stays', reading(5, LOADING_POST), ISSUED, reading(5, LOADING_POST)],
     ['the post shown: move to it and focus it', reading(5, LOADING_POST), postsShown(1, 500, 501), reading(5, moveTo(500), focusOn(500))],
@@ -285,6 +291,7 @@ describe('fx', () => {
         { kind: 'focusPost', no: 500 },
       ],
     ],
+    ['a move to the top of the page scrolls the page, then focuses post 1', reading(5, moveTo(1, 'page'), focusOn(1)), [{ kind: 'scrollToTop' }, { kind: 'focusPost', no: 1 }]],
   ])('%s', (_, state, effects) => {
     expect(fx(state)).toEqual(effects);
   });

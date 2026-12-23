@@ -36,7 +36,7 @@
 
 ## 7. 浮きボタン（案 A: 右下に縦積み）
 
-- 先頭へ: 既存の `jumpPost{no: 1}`。即時の移動 + レス 1 へのフォーカスで、待っている Latest / ジャンプは置き換わる。`thread-follow.qnt` の `JumpPost` がそのまま当たるので event は足さない。
+- 先頭へ: ページの一番上（タイトルごと、scrollY 0）へ即時に移り、フォーカスはレス 1 に置く（スクロールはさせない）。レス 1 が無ければ先に読む。既存の `jumpPost{no: 1}` に着地点 `align: 'page'` を足しただけで、待っている Latest / ジャンプは同じように置き換わる。状態の移り方は `thread-follow.qnt` の `JumpPost` のままなので event は足さない。
 - 出るのはページを 200px より多くスクロールしたとき（user の決定。ちょうど 200px では出ない）。フォーカスを持ったまま消えるときは最新へに渡す。
-- 戻る: standalone だけ。アプリ内の履歴があれば戻り、無ければ板へ。
+- 戻る: standalone だけ。アプリ内の履歴があれば戻り、無ければ板へ。`>>N` の移動は router の履歴に積む（生の `pushState` だと router の index が 0 に戻り、板へ行ってしまう）。レス本文の `[x](#res-N)` が作るブラウザの履歴からも戻れるようにする。
 - `viewport-fit=cover` と `env(safe-area-inset-*)`。375px（standalone を含む）で重なりを確かめる。

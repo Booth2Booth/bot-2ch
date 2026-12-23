@@ -33,17 +33,16 @@ const TopButton = ({ onPress, latest }: TopProps) => {
 type Props = {
   readonly awaitingLatest: boolean;
   readonly onLatest: () => void;
-  readonly onJump: (no: number) => void;
+  readonly onTop: () => void;
 };
 
 /** 先頭へ (once the page is scrolled down past 200 px) over 最新へ. Before the posts in the tab order, drawn in the corner. */
-export const FloatingActions = ({ awaitingLatest, onLatest, onJump }: Props) => {
+export const FloatingActions = ({ awaitingLatest, onLatest, onTop }: Props) => {
   const isFarDown = useSyncExternalStore(farDown.subscribe, farDown.getSnapshot, hiddenOnServer);
   const latest = useRef<HTMLButtonElement>(null);
-  const goToTop = useCallback(() => onJump(1), [onJump]);
   return (
     <div className={styles.stack}>
-      {isFarDown ? <TopButton onPress={goToTop} latest={latest} /> : null}
+      {isFarDown ? <TopButton onPress={onTop} latest={latest} /> : null}
       <Button ref={latest} className={styles.button} onPress={onLatest} isPending={awaitingLatest} aria-label="最新へ">
         <LatestIcon />
       </Button>
@@ -54,11 +53,14 @@ export const FloatingActions = ({ awaitingLatest, onLatest, onJump }: Props) => 
 /** The display mode is fixed for the life of a page. */
 const subscribeNever = () => () => undefined;
 
+/** A link to a fragment (`[x](#res-2)` in a post) makes an entry the router knows nothing of: it reads it as the first. */
+const isFragmentEntry = (): boolean => window.history.state === null;
+
 const InstalledBackButton = ({ board }: { readonly board: BoardSlug }) => {
   // Read only on a press: a thread view drawn without a router (its tests) has none.
   const router = useRouter({ warn: false });
   const goBack = useCallback(() => {
-    if (router.history.canGoBack()) router.history.back();
+    if (router.history.canGoBack() || isFragmentEntry()) router.history.back();
     // Opened on the thread (a notification, a link): its board takes the thread's place in the history.
     else void router.navigate({ to: '/$board', params: { board }, replace: true });
   }, [router, board]);

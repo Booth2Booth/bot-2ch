@@ -27,7 +27,7 @@ import {
   threadItems,
   threadPostsKey,
 } from '../cache';
-import { type FollowEffect, type FollowEvent, type FollowGap, type FollowState, fx, initialFollow, readerInputOf, seenNoOf, transition, unreadCount } from '../follow';
+import { type FollowEffect, type FollowEvent, type FollowGap, type FollowState, type JumpAlign, fx, initialFollow, readerInputOf, seenNoOf, transition, unreadCount } from '../follow';
 import * as paging from '../paging';
 import { BackButton, FloatingActions } from '../floating-actions';
 import { LinkNoticeProvider } from '../link-notice';
@@ -142,6 +142,11 @@ const scrollToPost = ({ no, motion }: Extract<FollowEffect, { kind: 'scrollToPos
   if (motion === 'instant') place.remember();
 };
 
+const scrollToTop = (place: Place): void => {
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  place.remember();
+};
+
 const runFollow = (effect: FollowEffect, place: Place, end: RefObject<HTMLElement | null>, drivers: Drivers): void => {
   if (isReadEffect(effect)) {
     drivers.paging.dispatch(readRequestOf(effect));
@@ -153,6 +158,9 @@ const runFollow = (effect: FollowEffect, place: Place, end: RefObject<HTMLElemen
       return;
     case 'scrollToPost':
       scrollToPost(effect, place);
+      return;
+    case 'scrollToTop':
+      scrollToTop(place);
       return;
     case 'holdPosition':
       drivers.follow.dispatch({ kind: 'held', residual: place.hold(effect.residual) });
@@ -289,14 +297,16 @@ const usePresses = (drivers: Drivers, latest: RefObject<Latest>, posts: readonly
     },
     [drivers, latest],
   );
-  const jumpToPost = useCallback(
-    (no: number) => {
+  const jumpTo = useCallback(
+    (no: number, align: JumpAlign) => {
       const now = latest.current;
-      drivers.follow.dispatch({ kind: 'jumpPost', no, lastNo: now.end, where: postPlace(now.posts, now.end, no) });
+      drivers.follow.dispatch({ kind: 'jumpPost', no, align, lastNo: now.end, where: postPlace(now.posts, now.end, no) });
     },
     [drivers, latest],
   );
-  return { jumpUnread, jumpLatest, readGap, approachGap, jumpToPost };
+  const jumpToPost = useCallback((no: number) => jumpTo(no, 'post'), [jumpTo]);
+  const jumpToTop = useCallback(() => jumpTo(1, 'page'), [jumpTo]);
+  return { jumpUnread, jumpLatest, readGap, approachGap, jumpToPost, jumpToTop };
 };
 
 /** A link to a post from outside (`#res-N`) moves there once the view is up, reading the post first if needed. */
@@ -318,10 +328,10 @@ const useThreadDrivers = ({ start, posts, end, gaps, source }: FollowInput) => {
   const pagingState = useSyncExternalStore(drivers.paging.subscribe, drivers.paging.getState, drivers.paging.getState);
   const latest = useCommits(drivers.follow, { posts, end, gaps });
   useFollowMeasure({ driver: drivers.follow, place, end: endRef, latest });
-  const { jumpUnread, jumpLatest, readGap, approachGap, jumpToPost } = usePresses(drivers, latest, posts, seenNoOf(follow));
+  const { jumpUnread, jumpLatest, readGap, approachGap, jumpToPost, jumpToTop } = usePresses(drivers, latest, posts, seenNoOf(follow));
   useHashJump(jumpToPost);
   const awaitingLatest = follow.kind === 'reading' && follow.jump.kind === 'awaitingLatest';
-  return { endRef, list, unread: unreadCount(follow, end), awaitingLatest, paging: pagingState, jumpUnread, jumpLatest, readGap, approachGap, jumpToPost };
+  return { endRef, list, unread: unreadCount(follow, end), awaitingLatest, paging: pagingState, jumpUnread, jumpLatest, readGap, approachGap, jumpToPost, jumpToTop };
 };
 
 const ThreadNotice = ({ thread }: { readonly thread: Thread }) => {
@@ -537,7 +547,7 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
           <article className={styles.root} aria-labelledby="thread-title" data-scroll-anchoring="manual">
             <ReadingProgress list={view.list} total={end} />
             {thread === undefined ? null : <BackButton board={thread.board} />}
-            <FloatingActions awaitingLatest={view.awaitingLatest} onLatest={view.jumpLatest} onJump={view.jumpToPost} />
+            <FloatingActions awaitingLatest={view.awaitingLatest} onLatest={view.jumpLatest} onTop={view.jumpToTop} />
             <ThreadHeader threadID={threadID} thread={thread} paging={view.paging} />
             <ol ref={view.list} className={styles.posts}>
               {items.map((item) =>

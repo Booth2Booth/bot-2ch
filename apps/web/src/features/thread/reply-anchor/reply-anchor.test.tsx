@@ -13,6 +13,7 @@ import { threadPostsKey } from '../cache';
 import { ThreadProvider } from '../thread-context';
 import { MAX_PREVIEW_CHARS } from '../../markdown/highlight/budget';
 import { routerHref, routerNavigate } from '../../route/router-href';
+import { TestRouter } from '../router.fixture';
 import { ReplyAnchor } from './index';
 
 afterEach(cleanup);
@@ -32,20 +33,22 @@ const renderAnchor = (target = visiblePost) => {
   const queryClient = new QueryClient();
   queryClient.setQueryData(threadPostsKey(THREAD_ID), { pages: [{ thread: {}, posts: [{ ...target, no: 5 }], nextAfterNo: null }], pageParams: [] });
   return render(
-    <RouterProvider navigate={navigate} useHref={useHref}>
-      <CodeHighlighterProvider highlighter={colouring}>
-        <QueryClientProvider client={queryClient}>
-          <ApiClientProvider client={createApiClient(async () => Response.json({}))}>
-            <ThreadProvider threadID={THREAD_ID} jumpToPost={jumpToPost}>
-              <article id="res-5" tabIndex={-1}>
-                target
-              </article>
-              <ReplyAnchor no={5 as PostNo}>&gt;&gt;5</ReplyAnchor>
-            </ThreadProvider>
-          </ApiClientProvider>
-        </QueryClientProvider>
-      </CodeHighlighterProvider>
-    </RouterProvider>,
+    <TestRouter>
+      <RouterProvider navigate={navigate} useHref={useHref}>
+        <CodeHighlighterProvider highlighter={colouring}>
+          <QueryClientProvider client={queryClient}>
+            <ApiClientProvider client={createApiClient(async () => Response.json({}))}>
+              <ThreadProvider threadID={THREAD_ID} jumpToPost={jumpToPost}>
+                <article id="res-5" tabIndex={-1}>
+                  target
+                </article>
+                <ReplyAnchor no={5 as PostNo}>&gt;&gt;5</ReplyAnchor>
+              </ThreadProvider>
+            </ApiClientProvider>
+          </QueryClientProvider>
+        </CodeHighlighterProvider>
+      </RouterProvider>
+    </TestRouter>,
   );
 };
 
@@ -77,7 +80,8 @@ describe('ReplyAnchor', () => {
     vi.useFakeTimers();
     jumpToPost.mockClear();
     routeTo.mockClear();
-    const pushState = vi.spyOn(window.history, 'pushState');
+    window.history.replaceState(null, '', '/');
+    const entries = window.history.length;
     renderAnchor();
     fireEvent.click(screen.getByRole('button', { name: '>>5' }));
     const jump = await vi.waitFor(() => screen.getByRole('link', { name: 'Go to post 5' }));
@@ -91,8 +95,10 @@ describe('ReplyAnchor', () => {
 
     expect(routeTo).not.toHaveBeenCalled();
     expect(jumpToPost).toHaveBeenCalledExactlyOnceWith(5);
-    expect(pushState).toHaveBeenCalledOnce();
-    pushState.mockRestore();
+    // One entry of the router's own: its index counts what 戻る can go back to.
+    expect(window.history.length).toBe(entries + 1);
+    expect(window.history.state).toMatchObject({ __TSR_index: 1 });
+    expect(window.location.hash).toBe('#res-5');
     vi.useRealTimers();
   });
 
@@ -100,8 +106,8 @@ describe('ReplyAnchor', () => {
   it.each([{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }])('leaves the current page alone on a modifier click of "Go to post N" (%o)', async (modifier) => {
     vi.useFakeTimers();
     jumpToPost.mockClear();
-    const pushState = vi.spyOn(window.history, 'pushState');
     renderAnchor();
+    const entries = window.history.length;
     fireEvent.click(screen.getByRole('button', { name: '>>5' }));
     const jump = await vi.waitFor(() => screen.getByRole('link', { name: 'Go to post 5' }));
 
@@ -111,8 +117,7 @@ describe('ReplyAnchor', () => {
     });
 
     expect(jumpToPost).not.toHaveBeenCalled();
-    expect(pushState).not.toHaveBeenCalled();
-    pushState.mockRestore();
+    expect(window.history.length).toBe(entries);
     vi.useRealTimers();
   });
 });

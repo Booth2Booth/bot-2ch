@@ -13,6 +13,7 @@ import { CodeHighlighterProvider } from '../../markdown/highlight-context';
 import { appendPosts, threadPostsKey, type ThreadPostsData } from '../cache';
 import { FakeSocket } from '../../../realtime/fake-socket.fixture';
 import { DEFAULT_VIEW_POLICY, type ViewPolicy, ViewPolicyProvider } from '../../share/view-policy';
+import { TestRouter } from '../router.fixture';
 import { ThreadView } from './index';
 
 const post = (no: number, markdown = `post ${no}`): Post => ({
@@ -35,6 +36,7 @@ const scrollTo = (bottom: number) => {
 };
 
 const windowScrollBy = vi.fn<(options?: ScrollToOptions) => void>();
+const windowScrollTo = vi.fn<(options?: ScrollToOptions) => void>();
 const scrolledInto = vi.fn<(id: string, options?: ScrollIntoViewOptions | boolean) => void>();
 
 let resized: readonly (() => void)[] = [];
@@ -75,6 +77,7 @@ const gapInView = (top = 900) =>
 
 beforeEach(() => {
   window.scrollBy = windowScrollBy as typeof window.scrollBy;
+  window.scrollTo = windowScrollTo as typeof window.scrollTo;
   Element.prototype.scrollIntoView = function scrollIntoView(this: Element, options?: ScrollIntoViewOptions | boolean) {
     scrolledInto(this.id === '' ? (this === document.querySelector('ol')?.nextElementSibling ? 'end' : 'other') : this.id, options);
   };
@@ -95,6 +98,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   cleanup();
   windowScrollBy.mockClear();
+  windowScrollTo.mockClear();
   scrolledInto.mockClear();
   vi.restoreAllMocks();
 });
@@ -126,17 +130,19 @@ const renderView = (policy: ViewPolicy, first: ThreadPosts, reads: readonly Thre
   const data: ThreadPostsData = { pages: [first], pageParams: [{ kind: 'head' }] };
   queryClient.setQueryData(threadPostsKey(THREAD_ID), data);
   render(
-    <QueryClientProvider client={queryClient}>
-      <ApiClientProvider client={createApiClient(fetch)}>
-        <CodeHighlighterProvider highlighter={colouring}>
-          <ViewPolicyProvider policy={policy}>
-            <Suspense>
-              <ThreadView threadID={THREAD_ID} />
-            </Suspense>
-          </ViewPolicyProvider>
-        </CodeHighlighterProvider>
-      </ApiClientProvider>
-    </QueryClientProvider>,
+    <TestRouter>
+      <QueryClientProvider client={queryClient}>
+        <ApiClientProvider client={createApiClient(fetch)}>
+          <CodeHighlighterProvider highlighter={colouring}>
+            <ViewPolicyProvider policy={policy}>
+              <Suspense>
+                <ThreadView threadID={THREAD_ID} />
+              </Suspense>
+            </ViewPolicyProvider>
+          </CodeHighlighterProvider>
+        </ApiClientProvider>
+      </QueryClientProvider>
+    </TestRouter>,
   );
   return {
     fetch,
@@ -490,7 +496,7 @@ describe('ThreadView', () => {
     expect(scrolledInto).toHaveBeenLastCalledWith('res-150', { block: 'start', behavior: 'instant' });
   });
 
-  it('先頭へ reads post 1 when it is not loaded, then lands on it', async () => {
+  it('先頭へ reads post 1 when it is not loaded, then goes to the top of the page and focuses it', async () => {
     const { urls } = setup(page(range(51, 60), ofThread(60)), page(range(1, 50), ofThread(60)));
     vi.stubGlobal('scrollY', 201);
     act(() => scrollTo(-300));
@@ -499,7 +505,8 @@ describe('ThreadView', () => {
 
     await waitFor(() => expect(document.activeElement?.id).toBe('res-1'));
     expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000`]);
-    expect(scrolledInto).toHaveBeenLastCalledWith('res-1', { block: 'start', behavior: 'instant' });
+    expect(windowScrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0, behavior: 'instant' });
+    expect(scrolledInto).not.toHaveBeenCalled();
   });
 
   it('先頭へ replaces 最新へ still waiting for the tail: the tail lands without moving the reader', async () => {
@@ -515,7 +522,8 @@ describe('ThreadView', () => {
     await act(async () => answer(json(page(range(151, 200).toReversed(), ofThread(200)))));
 
     await waitFor(() => expect(ids()).toContain('res-200'));
-    expect(scrolledInto).toHaveBeenLastCalledWith('res-1', { block: 'start', behavior: 'instant' });
+    expect(windowScrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0, behavior: 'instant' });
+    expect(scrolledInto).not.toHaveBeenCalled();
     expect(document.activeElement?.id).toBe('res-1');
   });
 
