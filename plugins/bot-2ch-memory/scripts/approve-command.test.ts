@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -103,13 +103,35 @@ describe('runApproveCommand', () => {
     expect(approvals()).toEqual(nowApproved());
   });
 
-  it('refuses a project without its own marker', async () => {
+  const UNMARKED = '  注意: git が追跡していない .bot2ch-memory が、git の root にありません。設定 include に当たるか、あとで .bot2ch-memory を置くと記録します';
+
+  it('says what still opts in a project without its own marker, and approves it on a yes', async () => {
     rmSync(join(dirs.repo, '.bot2ch-memory'));
     expect(await run()).toEqual({
-      code: 1,
-      printed: ['bot-2ch-memory: このフォルダの git の root に、git が追跡していない .bot2ch-memory がありません。置いてから、もう一度実行してください'],
-      asked: [],
+      code: 0,
+      printed: [
+        'bot-2ch-memory: このプロジェクトのターンを板に記録します',
+        `  フォルダ: ${dirs.repo}`,
+        `  キー: ${REPO_KEY}`,
+        UNMARKED,
+        'bot-2ch-memory: 承認しました。設定 include に当たるか、あとで .bot2ch-memory を置くと、次のセッションから記録します',
+      ],
+      asked: ['記録してよいですか？ [y/N] '],
     });
+    expect(approvals()).toEqual(nowApproved());
+    expect(await run()).toEqual({ code: 0, printed: [`bot-2ch-memory: ${REPO_KEY} は承認済みです`, UNMARKED], asked: [] });
+  });
+
+  it('says the same of a marker the repository tracks', async () => {
+    gitIn(dirs.repo, ['add', '-f', '.bot2ch-memory']);
+    expect((await run()).printed).toContain(UNMARKED);
+  });
+
+  it('approves a folder outside git by its real path and its name', async () => {
+    const folder = join(dirs.home, 'notes');
+    mkdirSync(folder);
+    expect((await run({ cwd: folder, argv: argvFor('notes') })).code).toBe(0);
+    expect(approvals()).toEqual([{ root: realpathSync.native(folder), key: 'notes' }]);
   });
 
   it('refuses a repository whose work tree is another folder', async () => {
@@ -235,5 +257,17 @@ describe('approving the project the session named', () => {
     expect(asked).toHaveLength(1);
     expect(await claudeCode(remote)).toMatchObject({ kind: 'recorded', key });
     expect(approvals()).toEqual([{ root: dirs.repo, key }]);
+  });
+
+  it('opens Codex for an included project after the command of its notice, and for its marker added later', async () => {
+    rmSync(join(dirs.repo, '.bot2ch-memory'));
+    const included = async (): Promise<Gate> =>
+      loadGate(io(), { ...URL_ENV, BOT2CH_MEMORY_INCLUDE: 'example.com/o/*', PLUGIN_ROOT: '/p', PLUGIN_DATA: dirs.data }, dirs.home, dirs.repo, undefined, { gitTimeoutMS: 20_000 });
+    expect((await run({ argv: argvOf(await included()) })).code).toBe(0);
+    expect(await included()).toMatchObject({ kind: 'recorded', key: REPO_KEY });
+    // The approval alone opts nothing in.
+    expect(await codex()).toMatchObject({ kind: 'notRecorded' });
+    writeFileSync(join(dirs.repo, '.bot2ch-memory'), '');
+    expect(await codex()).toMatchObject({ kind: 'recorded', key: REPO_KEY });
   });
 });

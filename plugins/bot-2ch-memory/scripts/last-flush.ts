@@ -86,7 +86,7 @@ const closedGateOf = (gate: Extract<FlushEnd, { readonly kind: 'gateClosed' }>['
     case 'notRecorded':
       return { outcome: 'not-recorded', reason: 'the project is not opted in', key: gate.key };
     case 'unapproved':
-      return { outcome: 'not-approved', reason: 'the project has a marker, but nobody approved it (approve.ts)', key: gate.key };
+      return { outcome: 'not-approved', reason: 'the project is opted in, but nobody approved it (approve.ts)', key: gate.key };
     case 'unknown':
       return { outcome: 'git-failed', reason: reasonOf(`git: ${gate.reason}; ${RETRY}`) };
     case 'insecureDir':

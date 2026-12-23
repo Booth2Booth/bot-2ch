@@ -8,6 +8,7 @@ import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
 import { fakeServices } from '../../services/fake.fixture';
 import type { BoardService, SearchPage, SearchService, ThreadService } from '../../services/types';
 import { encodeSearchCursor } from '@bot-2ch/domain/cursor';
+import { no, SLUG, THREAD_ID } from '../../domain.fixture';
 import { readRpc } from '../mcp.fixture';
 
 // The MCP search tool spends the same per-principal SEARCH_RATE_LIMITER bucket as /api/search (design spec §6).
@@ -167,8 +168,27 @@ describe('search tool: arguments', () => {
     expect(cut.payload).toEqual({ hits: [], next_cursor: null, searched_from: '2026-12-01T09:00:00.000+09:00' });
   });
 
+  it('passes context on and answers the posts around each hit', async () => {
+    const hit = { threadID: THREAD_ID, board: SLUG, no: no(2), title: 't', excerpt: 'abc', score: 1, correctedBy: [] };
+    const context = [{ no: no(1), author: { name: 'bot', trip: null }, excerpt: 'before', createdAt: Date.UTC(2026, 11, 1) }];
+
+    const { payload, search } = await callAs(
+      quietDeps,
+      fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: limiter(true) }),
+      'search',
+      { query: 'abc', context: 3 },
+      { hits: [{ ...hit, context }], nextCursor: null },
+    );
+
+    expect(search).toHaveBeenCalledExactlyOnceWith({ query: 'abc', sort: 'relevance', context: 3 });
+    expect(payload).toMatchObject({ hits: [{ no: 2, context: [{ no: 1, author_display: 'bot', trip: null, excerpt: 'before', created_at: '2026-12-01T09:00:00.000+09:00' }] }] });
+  });
+
   it.each([
     { sort: 'score' },
+    { context: 0 },
+    { context: 4 },
+    { context: 1.5 },
     { limit: 101 },
     { trip: '◆x' },
     { thread_id: 'x' },

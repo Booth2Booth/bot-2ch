@@ -220,6 +220,15 @@ describe('wire shapes', () => {
     });
   });
 
+  it('search hit with the posts around it', () => {
+    const hit = { threadID: THREAD_ID, board: SLUG, no: no(4), title: 't', excerpt: 'e', score: 0.25, correctedBy: [] };
+    const context = [{ no: no(3), author: { name: '名無し', trip: 'AbCdEfGhIj' as Trip }, excerpt: 'before', createdAt: 1_700_000_000_000 }];
+
+    expect(toWireHit(hit)).not.toHaveProperty('context');
+    expect(toWireHit({ ...hit, context: [] }).context).toEqual([]);
+    expect(toWireHit({ ...hit, context }).context).toEqual([{ no: 3, author_display: '名無し◆AbCdEfGhIj', trip: 'AbCdEfGhIj', excerpt: 'before', created_at: '2023-11-15T07:13:20.000+09:00' }]);
+  });
+
   it('updates', () => {
     expect(
       toWireUpdates({

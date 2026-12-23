@@ -719,10 +719,6 @@
     "reason": "equivalent: an empty catch block returns undefined, which is what the statement returns",
     "where": "apps/web/src/features/thread/share.ts:85:11 { return undefined; } -> {}"
   },
-  "1sjhcu6gwbl": {
-    "reason": "never-default: the switched value is a union built inside the service, the repository or the domain, and mode / sort are zod-validated before they reach them; unreachable",
-    "where": "apps/web/src/server/services/search/index.ts:15:16 { const _exhaustive: never = mode; return _exhaustive; } -> {}"
-  },
   "1sl39yojtpi": {
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:38:14 { const _exhaustive: never = change; return _exhaustive; } -> {}"
@@ -1707,6 +1703,10 @@
     "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:30:114 trip !== null && next !== null -> (trip !== null || next !== null)"
   },
+  "hhqed677ra": {
+    "reason": "never-default: the switched value is a union built inside the service, the repository or the domain, and mode / sort are zod-validated before they reach them; unreachable",
+    "where": "apps/web/src/server/services/search/index.ts:17:14 { const _exhaustive: never = mode; return _exhaustive; } -> {}"
+  },
   "hmvkxg3xdb": {
     "reason": "unreachable: group 1 of THREAD_READ is ((?:...)?), which always participates in a match (possibly as ''), so the ?? fallback never runs; it exists only for noUncheckedIndexedAccess",
     "where": "apps/web/src/features/api/share-fetch.ts:21:66 '' -> 'Stryker was here!'"
@@ -2198,10 +2198,6 @@
   "ywmj1om3tc": {
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
     "where": "packages/domain/src/attachment-upload.ts:52:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
-  "z8x4x76zya": {
-    "reason": "equivalent: modGate only compares the kind with 'included', 'notRecorded' and 'unknown'",
-    "where": "plugins/bot-2ch-memory/scripts/mod-gate.ts:40:33 'marked' -> ''"
   },
   "zcjltm9jkp": {
     "reason": "equivalent: w is a Uint32Array of length 64, so the extra iteration's write to w[64] is dropped by the typed array and reads only defined indices; nothing reads past index 63",

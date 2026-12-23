@@ -5,6 +5,7 @@ import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SearchRepository, SearchRow, SemanticIndex, VectorMatch } from '../../repositories/ports';
 import { fakeBoards, NOW, OTHER_ID, SLUG, THREAD_ID } from '../write.fixture';
+import type { SearchPage } from '../types';
 import { createSearchService } from './index';
 
 const down = new StorageUnavailableError();
@@ -25,6 +26,7 @@ const setup = (rows: readonly SearchRow[], matches: readonly VectorMatch[], keyw
     candidates: vi.fn<SearchRepository['candidates']>((wanted) =>
       okAsync(rows.filter(({ seq, threadID, no }) => (wanted.kind === 'seqs' ? wanted.seqs.includes(seq) : wanted.posts.some((post) => post.threadID === threadID && post.no === no)))),
     ),
+    neighbours: vi.fn<SearchRepository['neighbours']>(() => okAsync([])),
   };
   const index = {
     embed: vi.fn<SemanticIndex['embed']>(() => okAsync([[1, 2]])),
@@ -275,6 +277,58 @@ describe('fallback', () => {
 
     expect((await service.search({ ...semantic, cursor })).map(({ hits, fallback }) => [hits.length, fallback])).toEqual(ok([1, undefined]));
     expect(decodeCandidateCursor(cursor, 'semantic', 'relevance').isOk()).toBe(true);
+  });
+});
+
+describe('context', () => {
+  /** One post after each hit, numbered 100 past it. */
+  const after: SearchRepository['neighbours'] = (hits) =>
+    okAsync(hits.map(({ no }, hit) => ({ hit, post: { no: (no + 100) as PostNo, author: { name: 'a', trip: null }, excerpt: 'near', createdAt: 1 } })));
+  const contexts = (page: SearchPage) => page.hits.map(({ no, context }) => [no, context?.map((post) => post.no)]);
+
+  it.each(['semantic', 'hybrid'] as const)('comes with every %s page, of that page alone, and changes nothing else', async (mode) => {
+    const { service, search } = setup([row(1), row(2)], [match(1, 0.9), match(2, 0.8)]);
+    search.neighbours.mockImplementation(after);
+    const input = { ...hybrid, mode, limit: 1 };
+
+    const plain = (await service.search(input))._unsafeUnwrap();
+    expect(search.neighbours).not.toHaveBeenCalled();
+    const first = (await service.search({ ...input, context: 2 }))._unsafeUnwrap();
+    const second = (await service.search({ ...input, context: 1, cursor: first.nextCursor ?? undefined }))._unsafeUnwrap();
+
+    expect([contexts(first), contexts(second)]).toEqual([[[1, [101]]], [[2, [102]]]]);
+    expect({ ...first, hits: first.hits.map(({ context: _context, ...hit }) => hit) }).toEqual(plain);
+    expect(search.neighbours.mock.calls.map(([hits, reach]) => [hits.map(({ no }) => no), reach])).toEqual([
+      [[1], 2],
+      [[2], 1],
+    ]);
+  });
+
+  it('comes with the keyword results of a fallback too, read once', async () => {
+    const { service, search, index } = setup([], [], [row(5), row(4)]);
+    search.neighbours.mockImplementation(after);
+    index.embed.mockReturnValue(errAsync(down));
+
+    const failed = (await service.search({ ...hybrid, context: 1 }))._unsafeUnwrap();
+
+    expect([failed.fallback, contexts(failed)]).toEqual([
+      'semantic_failed',
+      [
+        [5, [105]],
+        [4, [104]],
+      ],
+    ]);
+    expect(search.neighbours).toHaveBeenCalledOnce();
+  });
+
+  it('comes with the keyword results without an index', async () => {
+    const { boards, search } = setup([], [], [row(5)]);
+    search.neighbours.mockImplementation(after);
+    const service = createSearchService({ boards, search, index: undefined, now: () => NOW });
+
+    const page = (await service.search({ ...semantic, query: 'abc', context: 1 }))._unsafeUnwrap();
+
+    expect([page.fallback, contexts(page)]).toEqual(['semantic_off', [[5, [105]]]]);
   });
 });
 

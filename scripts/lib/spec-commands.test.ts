@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { judge, parseSpecCommands, type SpecCommand } from './spec-commands';
+import { judge, parseSpecCommands, quintArgs, type SpecCommand } from './spec-commands';
 
 const header = (...lines: readonly string[]): string =>
   ['// -*- mode: Bluespec; -*-', '/**', ' * Something.', ' *', ' * Commands (from the repo root):', ...lines.map((line) => ` *   ${line}`), ' */', 'module m {}'].join('\n');
@@ -216,5 +216,31 @@ describe('judge', () => {
   it('passes a typecheck that exits 0 and reports any other exit as an error', () => {
     expect(judge(check, { exitCode: 0, output: '' })).toEqual({ kind: 'pass' });
     expect(judge(check, { exitCode: 1, output: 'error: type mismatch' })).toEqual({ kind: 'error' });
+  });
+});
+
+describe('quintArgs', () => {
+  const run: SpecCommand = { file: 'specs/m.qnt', mode: 'run', args: ['run', 'specs/m.qnt', '--invariant=safety'], expect: 'holds' };
+
+  it('caps a simulation at 6 threads on a machine with more cores', () => {
+    expect(quintArgs(run, 18)).toEqual(['run', 'specs/m.qnt', '--invariant=safety', '--n-threads', '6']);
+  });
+
+  it('uses every core on a machine with fewer than 6', () => {
+    expect(quintArgs(run, 2)).toEqual(['run', 'specs/m.qnt', '--invariant=safety', '--n-threads', '2']);
+  });
+
+  it('keeps the thread count a spec asks for', () => {
+    const pinned: SpecCommand = { ...run, args: ['run', 'specs/m.qnt', '--n-threads', '1'] };
+    expect(quintArgs(pinned, 18)).toEqual(['run', 'specs/m.qnt', '--n-threads', '1']);
+  });
+
+  it('keeps a thread count written with =', () => {
+    const pinned: SpecCommand = { ...run, args: ['run', 'specs/m.qnt', '--n-threads=1'] };
+    expect(quintArgs(pinned, 18)).toEqual(['run', 'specs/m.qnt', '--n-threads=1']);
+  });
+
+  it('adds nothing to a typecheck, which has no such option', () => {
+    expect(quintArgs({ file: 'specs/m.qnt', mode: 'typecheck', args: ['typecheck', 'specs/m.qnt'], expect: 'holds' }, 18)).toEqual(['typecheck', 'specs/m.qnt']);
   });
 });
