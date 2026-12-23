@@ -50,8 +50,9 @@ const failureOf = (error: unknown): Exclude<PushFailure, 'denied'> => {
   }
 };
 
-/** The server refused the endpoint itself (another account's, or the cap), so it holds no row of ours for it. */
+/** The server refused the endpoint itself (another account's, or the cap) or a banned reader, so it holds no row of ours for it. */
 const refusedByServer = (error: unknown): boolean => {
+  if (error instanceof ApiError && error.code === 'PRINCIPAL_BANNED') return true;
   const failure = failureOf(error);
   return failure === 'taken' || failure === 'limit';
 };

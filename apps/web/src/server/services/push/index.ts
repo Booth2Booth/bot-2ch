@@ -1,5 +1,14 @@
 import { MAX_PUSH_RECIPIENTS, MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
-import { NotificationKeyInUseError, PostNotFoundError, ValidationError, PushEndpointTakenError, PushSubscriptionLimitError, PushUnavailableError, RateLimitedError } from '@bot-2ch/domain/errors';
+import {
+  NotificationKeyInUseError,
+  PostNotFoundError,
+  PrincipalBannedError,
+  ValidationError,
+  PushEndpointTakenError,
+  PushSubscriptionLimitError,
+  PushUnavailableError,
+  RateLimitedError,
+} from '@bot-2ch/domain/errors';
 import type { PostNo, Principal, ThreadID, EpochMillis } from '@bot-2ch/domain/model';
 import { notificationPayload, notificationURL } from '@bot-2ch/domain/push/delivery';
 import { NOTIFY_LIMITS, notifyAllowance } from '@bot-2ch/domain/push/notify';
@@ -27,6 +36,8 @@ export type PushLogEntry =
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 const LOG_RETENTION_MS = 7 * DAY_MS;
+/** Each page load confirms its browser; without one, the subscriber may have lost Access, so pushing stops. */
+const SUBSCRIPTION_LEASE_MS = 30 * DAY_MS;
 
 export type PushServiceDeps = {
   readonly keys: PushKeys | undefined;
@@ -94,7 +105,7 @@ const notify = (deps: PushServiceDeps, principal: Principal, input: NotifyHumans
 
 const send = (deps: PushServiceDeps, keys: PushKeys, principal: Principal, input: NotifyHumansInput): ResultAsync<NotifyOutcome, NotifyError> =>
   requireTarget(deps, input).andThen((thread) =>
-    deps.subscriptions.recipients(MAX_PUSH_RECIPIENTS).andThen(({ recipients, total }) => {
+    deps.subscriptions.recipients(MAX_PUSH_RECIPIENTS, deps.now() - SUBSCRIPTION_LEASE_MS).andThen(({ recipients, total }) => {
       const now = deps.now();
       const record: PushNotificationRecord = {
         id: deps.newID(),
@@ -135,10 +146,12 @@ const onCurve = (deps: PushServiceDeps, p256dh: string): ResultAsync<void, Valid
     valid ? okAsync(undefined) : errAsync(new ValidationError([{ path: 'keys.p256dh', message: 'must be a point on the P-256 curve' }])),
   );
 
-const subscribed = (outcome: 'stored' | 'taken' | 'limited'): ResultAsync<void, PushEndpointTakenError | PushSubscriptionLimitError> => {
+const subscribed = (principal: Principal, outcome: 'stored' | 'banned' | 'taken' | 'limited'): ResultAsync<void, PrincipalBannedError | PushEndpointTakenError | PushSubscriptionLimitError> => {
   switch (outcome) {
     case 'stored':
       return okAsync(undefined);
+    case 'banned':
+      return errAsync(new PrincipalBannedError(principal));
     case 'taken':
       return errAsync(new PushEndpointTakenError());
     case 'limited':
@@ -156,9 +169,9 @@ export const createPushService = (deps: PushServiceDeps): PushService => ({
     onCurve(deps, subscription.keys.p256dh).andThen(() =>
       deps.subscriptions
         .upsert({ endpoint: subscription.endpoint, principal, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth }, deps.now(), MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL)
-        .andThen(subscribed),
+        .andThen((outcome) => subscribed(principal, outcome)),
     ),
   unsubscribe: (principal, endpoint) => deps.subscriptions.remove(principal, endpoint).map(() => undefined),
   notify: (principal, input) => notify(deps, principal, input),
-  purgeLog: (now) => deps.notifications.purgeBefore(now - LOG_RETENTION_MS),
+  purgeLog: (now) => deps.notifications.purgeBefore(now - LOG_RETENTION_MS).andThen(() => deps.subscriptions.purgeBefore(now - SUBSCRIPTION_LEASE_MS)),
 });

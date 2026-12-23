@@ -17,6 +17,8 @@ const states: Record<string, PushState> = {
   subscribingRequested: { kind: 'subscribing', request: 'requested' },
   subscribingStarted: { kind: 'subscribing', request: 'started' },
   on: { kind: 'on', endpoint: 'E' },
+  renewingRequested: { kind: 'renewing', endpoint: 'E', request: 'requested' },
+  renewingStarted: { kind: 'renewing', endpoint: 'E', request: 'started' },
   unsubscribingRequested: { kind: 'unsubscribing', endpoint: 'E', request: 'requested' },
   unsubscribingStarted: { kind: 'unsubscribing', endpoint: 'E', request: 'started' },
   failedOff: { kind: 'failed', from: { kind: 'off' }, reason: 'taken' },
@@ -27,6 +29,7 @@ const states: Record<string, PushState> = {
 
 const events: Record<string, PushEvent> = {
   mounted: MOUNTED,
+  shown: { kind: 'shown' },
   issued: ISSUED,
   pressed: PRESSED,
   probedUnsupported: { kind: 'probed', result: { kind: 'unsupported' } },
@@ -71,7 +74,25 @@ const changes: Record<string, Record<string, PushState>> = {
     subscribeTaken: { kind: 'failed', from: { kind: 'off' }, reason: 'taken' },
   },
   subscribingStarted: { subscribed: { kind: 'on', endpoint: 'E2' }, subscribeDenied: states.denied as PushState, subscribeTaken: { kind: 'failed', from: { kind: 'off' }, reason: 'taken' } },
-  on: { pressed: states.unsubscribingRequested as PushState },
+  on: { pressed: states.unsubscribingRequested as PushState, shown: states.renewingRequested as PushState },
+  // A renewal that got no answer (offline on wake) is no news: the bell stays on, and the next one tries again.
+  renewingRequested: {
+    issued: states.renewingStarted as PushState,
+    probedUnsupported: states.unsupported as PushState,
+    probedNeedsInstall: states.needsInstall as PushState,
+    probedDenied: states.denied as PushState,
+    probedOff: states.off as PushState,
+    probedOn: states.on as PushState,
+    probedUnsynced: states.on as PushState,
+  },
+  renewingStarted: {
+    probedUnsupported: states.unsupported as PushState,
+    probedNeedsInstall: states.needsInstall as PushState,
+    probedDenied: states.denied as PushState,
+    probedOff: states.off as PushState,
+    probedOn: states.on as PushState,
+    probedUnsynced: states.on as PushState,
+  },
   unsubscribingRequested: {
     issued: states.unsubscribingStarted as PushState,
     unsubscribed: states.off as PushState,
@@ -102,6 +123,8 @@ describe('transition', () => {
 describe('fx', () => {
   it.each([
     ['checkingRequested', [{ kind: 'probe' }]],
+    ['renewingRequested', [{ kind: 'probe' }]],
+    ['renewingStarted', []],
     ['subscribingRequested', [{ kind: 'subscribe' }]],
     ['unsubscribingRequested', [{ kind: 'unsubscribe', endpoint: 'E' }]],
     ['idle', []],

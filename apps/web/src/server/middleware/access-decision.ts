@@ -1,3 +1,4 @@
+import { canonicalPrincipal } from '@bot-2ch/domain/canonical-principal';
 import { UnauthorizedError } from '@bot-2ch/domain/errors';
 import type { Principal } from '@bot-2ch/domain/model';
 import type { JWTPayload } from 'jose';
@@ -35,10 +36,13 @@ export const decideAccess = (config: AccessConfig, token: string | undefined): A
   return { kind: 'verify', token, issuer, audience, certsURL: `${issuer}/cdn-cgi/access/certs` };
 };
 
-const nonEmptyString = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
+const identityOf = (value: unknown): string | undefined => {
+  const identity = typeof value === 'string' ? canonicalPrincipal(value) : '';
+  return identity === '' ? undefined : identity;
+};
 
 /** User tokens carry `email`; service tokens carry the client ID in `common_name` and an empty `sub`. */
 export const principalFromClaims = (claims: JWTPayload): Result<Principal, UnauthorizedError> => {
-  const identity = nonEmptyString(claims.email) ?? nonEmptyString(claims.common_name);
+  const identity = identityOf(claims.email) ?? identityOf(claims.common_name);
   return identity === undefined ? err(new UnauthorizedError()) : ok(identity as Principal);
 };

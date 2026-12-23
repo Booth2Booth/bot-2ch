@@ -73,8 +73,10 @@
     "cf": "^1.2.0",
     "drizzle-kit": "^0.31.11",
     "jsdom": "27.4.0",
+    "micromark-util-types": "^2.0.3",
     "playwright": "^1.65.2",
     "typescript": "6.0.3",
+    "unified": "^11.0.5",
     "vite": "8.4.4",
     "vitest": "5.1.2",
     "vitest-browser-react": "2.3.0"

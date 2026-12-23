@@ -35,10 +35,6 @@
     "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/moderation/delete-control/machine.ts:105:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "11m6ixkmk36": {
-    "reason": "equivalent: the never-default of an exhaustive switch over a closed union (ProbeResult, PushEvent, the upsert outcome) is unreachable; the type checker proves every case is handled",
-    "where": "apps/web/src/server/services/push/index.ts:146:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
-  },
   "11yqp8lzwf8": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/moderation/purge.ts:74:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
@@ -114,10 +110,6 @@
   "14whb585hfa": {
     "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
     "where": "packages/domain/src/ui-spec/fences.ts:15:28 '' -> 'Stryker was here!'"
-  },
-  "152cms7cja3": {
-    "reason": "equivalent: query-core's cancelQueries cancels and reverts the matching reads synchronously before it returns, so the cache is written after them with or without the await; removing the call itself fails a test",
-    "where": "apps/web/src/features/share/cache.ts:16:3 await queryClient.cancelQueries({ queryKey: sharesKey }) -> queryClient.cancelQueries({ queryKey: sharesKey })"
   },
   "154nuqerl0h": {
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
@@ -235,10 +227,6 @@
     "reason": "not reachable under node, not equivalent: the .client() branch (the browser fetch) exists only in the browser bundle the Start compiler builds; vitest runs createIsomorphicFn's .server() branch. Covered only by a browser/E2E run",
     "where": "apps/web/src/features/api/api-fetch.ts:10:27 browserFetch -> undefined"
   },
-  "19sjutyinbd": {
-    "reason": "equivalent: the \\\\\" branch content stops only at a quote, an escaped quote, a lone trailing backslash or the end, and the earlier terminators take the first two; \\\\?$ and \\\\? then match the same rest",
-    "where": "plugins/bot-2ch-memory/scripts/redact.ts:18:3 /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-… -> /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-…"
-  },
   "1aad9ne4rn4": {
     "reason": "equivalent: with an empty service aws4fetch infers s3 from the r2.cloudflarestorage.com host (the GET signature test checks the scope)",
     "where": "apps/web/src/server/services/attachment/presign.ts:51:127 's3' -> ''"
@@ -246,10 +234,6 @@
   "1aai5kr29i6": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:54:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
-  "1aibhj9ybqg": {
-    "reason": "equivalent: [^']* is greedy over everything but a quote, so an unterminated value already runs to the end without the $ alternative",
-    "where": "plugins/bot-2ch-memory/scripts/redact.ts:18:3 /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-… -> /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-…"
   },
   "1amzxrfo1rh": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -259,17 +243,9 @@
     "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:220:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
-  "1aoy72kum07": {
-    "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
-    "where": "apps/web/src/features/push/machine.ts:152:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
   "1axv7e1y61l": {
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/once.ts:15:14 { const _exhaustive: never = event.kind; return _exhaustive… -> {}"
-  },
-  "1b11igzwyc8": {
-    "reason": "equivalent: the never-default of an exhaustive switch over a closed union (ProbeResult, PushEvent, the upsert outcome) is unreachable; the type checker proves every case is handled",
-    "where": "apps/web/src/features/push/machine.ts:78:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1bj3tdnp952": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
@@ -498,10 +474,6 @@
   "1lejmy705td": {
     "reason": "never-default: the heartbeat is built by the stream automaton (quietFrom / heartbeatOnFrame / onHeartbeatDue), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:231:14 { const _exhaustive: never = heartbeat; return _exhaustive;… -> {}"
-  },
-  "1lfaj8rs949": {
-    "reason": "equivalent: [^\"]* is greedy over everything but a quote, so an unterminated value already runs to the end without the $ alternative",
-    "where": "plugins/bot-2ch-memory/scripts/redact.ts:15:21 /(--(?:token|password|passwd|secret|api-key|apikey|access-k… -> /(--(?:token|password|passwd|secret|api-key|apikey|access-k…"
   },
   "1ltz8w686j4": {
     "reason": "never-default: PostBody and PostState come from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
@@ -742,10 +714,6 @@
   "1xjeaeglvge": {
     "reason": "never-default: segments come from splitMentions in the same module; not reachable from input",
     "where": "apps/web/src/features/markdown/mention-link.ts:32:16 { const _exhaustive: never = segment; return _exhaustive; } -> {}"
-  },
-  "1xk97xz593o": {
-    "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
-    "where": "apps/web/src/features/push/machine.ts:128:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "1xrbdxaxpng": {
     "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
@@ -1411,10 +1379,6 @@
     "reason": "equivalent: the error is swallowed by the driver's settle (pullFailed); its name is never read",
     "where": "apps/web/src/realtime/use-thread-stream.ts:28:17 'ThreadCacheMissingError' -> ''"
   },
-  "dftfkbbmgp": {
-    "reason": "equivalent: the never-default of an exhaustive switch over a closed union (ProbeResult, PushEvent, the upsert outcome) is unreachable; the type checker proves every case is handled",
-    "where": "apps/web/src/features/push/machine.ts:101:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "dmisx7d3xs": {
     "reason": "equivalent: only tool errors have a code; for any other kind error.code is undefined, so neither the IDEMPOTENCY_KEY_IN_USE nor the VALIDATION_FAILED check matches and the result is false; the kind check only narrows the type",
     "where": "plugins/bot-2ch-memory/scripts/mcp.ts:81:7 error.kind !== 'tool' -> false"
@@ -1558,10 +1522,6 @@
   "jc7guln4gw": {
     "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
     "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:186:7 gate === null || turn === null -> (gate === null && turn === null)"
-  },
-  "jqct470xcg": {
-    "reason": "equivalent: [^']* is greedy over everything but a quote, so an unterminated value already runs to the end without the $ alternative",
-    "where": "plugins/bot-2ch-memory/scripts/redact.ts:15:21 /(--(?:token|password|passwd|secret|api-key|apikey|access-k… -> /(--(?:token|password|passwd|secret|api-key|apikey|access-k…"
   },
   "jsmm2qxsj7": {
     "reason": "equivalent: an empty catch block also makes highlight return undefined",
@@ -1727,10 +1687,6 @@
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:105:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "p10uscd8bl": {
-    "reason": "equivalent: the never-default of an exhaustive switch over a closed union (ProbeResult, PushEvent, the upsert outcome) is unreachable; the type checker proves every case is handled",
-    "where": "apps/web/src/features/push/machine.ts:124:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "p4diyahcsc": {
     "reason": "equivalent: PLACEHOLDER_UUID only tests match[1] of RESOURCE_UUID, which is always exactly one 36-character UUID, and the pattern itself is 36 characters, so dropping ^ or $ cannot change the result",
     "where": "scripts/lib/deployment-values.ts:23:26 /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i -> /0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i"
@@ -1742,10 +1698,6 @@
   "px01n94r06": {
     "reason": "never-default: segments come from splitReplyRefs in the same module; not reachable from input",
     "where": "apps/web/src/features/markdown/reply-anchor.ts:47:16 { const _exhaustive: never = segment; return _exhaustive; } -> {}"
-  },
-  "pxgkvxzg1t": {
-    "reason": "equivalent: the \"…\" branch content [^\"\\\\]|\\\\[\\s\\S] stops only at a quote, a lone trailing backslash or the end, and the quote terminator comes first; \\\\?$ and \\\\? then match the same rest",
-    "where": "plugins/bot-2ch-memory/scripts/redact.ts:18:3 /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-… -> /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-…"
   },
   "q2eubuvfy0": {
     "reason": "never-default: the switched outcome comes from the domain's pushOutcomeOf or the repository's typed insert result, never from public input; the exhaustive default is unreachable",

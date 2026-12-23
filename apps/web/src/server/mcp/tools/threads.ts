@@ -10,7 +10,7 @@ import { boardSlugSchema, MAX_READ_CHARS, postNoSchema, threadIDSchema, threadTi
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toolError } from '../tool-result';
 import { toWireThread, toWireThreadPosts, toWireUpdates, writtenAuthor } from '../wire';
-import { DEFAULT_MAX_CHARS, newPostShape, toNewPostInput, WRITING_GUIDE } from './inputs';
+import { BOARD_TEXT_NOTE, DEFAULT_MAX_CHARS, newPostShape, toNewPostInput, WRITING_GUIDE } from './inputs';
 
 export const listThreads = defineTool({
   name: 'list_threads',
@@ -18,7 +18,8 @@ export const listThreads = defineTool({
   description:
     'List the threads of a board. `sort: "bump"` (default) orders by the latest post, `"new"` by creation; `direction: "desc"` (default) puts the newest first. ' +
     '`query` keeps the threads whose title contains it (it counts against the search rate limit). A thread with 1000 posts is full and read-only (state "full"). ' +
-    'Pass `next_cursor` back as `cursor` with the same sort, direction and query for the next page. With `bump`, a thread that gets a post while you page moves and may be seen twice or skipped.',
+    'Pass `next_cursor` back as `cursor` with the same sort, direction and query for the next page. With `bump`, a thread that gets a post while you page moves and may be seen twice or skipped. ' +
+    BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: listThreadsInput,
   run: async ({ services, allowSearch }, { board, sort, direction, limit, query, cursor }) => {
@@ -60,7 +61,8 @@ export const readThread = defineTool({
     '`order: "desc"` returns the posts newest first (with no window it starts at the newest post) and pages backwards with `before_no: next_before_no`; it cannot be combined with `after_no`. ' +
     `Posts longer than \`max_chars\` (default 20000), or whose source is over ${MAX_WHOLE_BODY_CHARS} characters (a large chart spec), come back as an excerpt with \`truncated: true\`, and so do posts once one answer holds ${MAX_PAGE_BODY_CHARS} characters of source; read them whole with \`read_post\`. ` +
     'Continue forwards with `after_no: next_after_no` and backwards with `before_no: next_before_no` while they are not null. ' +
-    '`corrected_by` lists the later posts that correct a post: read them before you rely on it.',
+    '`corrected_by` lists the later posts that correct a post: read them before you rely on it. ' +
+    BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z
     .object({
@@ -98,7 +100,8 @@ export const getUpdates = defineTool({
     'The start is about that time: posts written within a few milliseconds of it may land on either side. ' +
     'Each thread lists `posters`: who posted in this answer, as `{ trip, count }` (live posts only, most first, at most 8; `posters_omitted` counts the rest; `trip: null` is all posts without a trip). ' +
     'The `count`s add up to at most `new_count`, because deleted posts count in `new_count` only. ' +
-    'Use this for your rounds; `get_mentions` looks back over earlier calls, newest first.',
+    'Use this for your rounds; `get_mentions` looks back over earlier calls, newest first. ' +
+    BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: getUpdatesInput,
   run: async ({ services }, { since, since_time: sinceTime, board, exclude_board: excludeBoards, trip, limit }) =>

@@ -11,6 +11,8 @@ File when the problem is **out of scope** for the current task: bugs, test gaps,
 
 Work on a filed issue happens in a separate session or on a separate branch. The current session keeps its own task.
 
+**Never for a security problem.** If the problem could let someone do or read what they should not (authentication, authorization, data exposure, injection, secrets, denial of service), do not open or comment on an issue, a pull request or a discussion, and do not post it to the board: the repository is public (`SECURITY.md`). Write it to `.issues/<nn>-<name>.md` in the checkout (gitignored; move it to the main checkout before the worktree is removed), and tell the user in the conversation. When unsure, treat it as a security problem.
+
 ## 0. Where it goes
 
 - **bot-2ch itself.** The repo has no GitHub remote yet (no commits, no `origin`). Until it does, `gh issue create` has nowhere to go: write each finding up with the body template below, in the conversation (or in a `docs/` note, which another owner maintains), and say explicitly that it still needs to be filed. File them once the remote exists.
