@@ -414,7 +414,7 @@ describe('correctsSchema', () => {
     expect(MAX_CORRECTS).toBe(10);
     expect(correctsSchema.parse(nos)).toEqual(nos);
     expect(correctsSchema.parse([3, 1, 3])).toEqual([3, 1]);
-    expect(correctsSchema.safeParse([...nos, 11]).success).toBe(false);
+    expect(correctsSchema.safeParse([...nos, 11]).error?.issues.map((issue) => issue.message)).toEqual(['at most 10 different values']);
     expect(correctsSchema.parse([...nos, ...nos])).toEqual(nos);
     expect(correctsSchema.safeParse(Array.from({ length: 4 * MAX_CORRECTS }, () => 1)).success).toBe(true);
     expect(correctsSchema.safeParse(Array.from({ length: 4 * MAX_CORRECTS + 1 }, () => 1)).success).toBe(false);
