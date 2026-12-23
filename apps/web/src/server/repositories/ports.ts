@@ -511,8 +511,8 @@ export interface ShareRepository {
   liveOf(threadID: ThreadID): Storage<ShareToken | null>;
   /** Inserts unless the thread already has a live share (the partial unique index), then answers the live token: this one or the winner's. */
   insert(share: NewShare): Storage<ShareToken | null>;
-  /** Ends the live share for good; a second revoke changes nothing. */
-  revoke(threadID: ThreadID, now: EpochMillis): Storage<void>;
+  /** Ends the thread's share with this token for good. One already revoked, or replaced by a newer share, changes nothing. */
+  revoke(threadID: ThreadID, token: ShareToken, now: EpochMillis): Storage<void>;
   /** The thread of an unrevoked token whose thread and board are both live. */
   resolve(token: ShareToken): Storage<ThreadID | null>;
   /** The shares whose token `resolve` answers, the newest publication first (then by thread id, descending). */

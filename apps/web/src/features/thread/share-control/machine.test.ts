@@ -18,6 +18,8 @@ const copyFailed: ShareControlState = { kind: 'public', url, copy: 'failed' };
 const confirming: ShareControlState = { kind: 'confirming', url };
 const revoking: ShareControlState = { kind: 'revoking', url, request: 'requested' };
 const revokeSent: ShareControlState = { kind: 'revoking', url, request: 'sent' };
+const refreshing: ShareControlState = { kind: 'refreshing', request: 'requested' };
+const refreshSent: ShareControlState = { kind: 'refreshing', request: 'sent' };
 const publishFailed: ShareControlState = { kind: 'failed', retry: { kind: 'publish' } };
 const revokeFailed: ShareControlState = { kind: 'failed', retry: { kind: 'revoke', url } };
 const unknown: ShareControlState = { kind: 'unknown' };
@@ -37,6 +39,8 @@ const STATES: readonly (readonly [string, ShareControlState])[] = [
   ['confirming', confirming],
   ['revoking requested', revoking],
   ['revoking sent', revokeSent],
+  ['refreshing requested', refreshing],
+  ['refreshing sent', refreshSent],
   ['failed publish', publishFailed],
   ['failed revoke', revokeFailed],
   ['unknown', unknown],
@@ -104,12 +108,23 @@ const MOVES: Readonly<Record<string, ShareControlState>> = {
   'confirming + confirmed': revoking,
 
   'revoking requested + issued': revokeSent,
-  'revoking requested + revoked': unshared,
+  'revoking requested + revoked': refreshing,
   'revoking requested + rejected unavailable': unavailable,
   'revoking requested + rejected failed': revokeFailed,
-  'revoking sent + revoked': unshared,
+  'revoking sent + revoked': refreshing,
   'revoking sent + rejected unavailable': unavailable,
   'revoking sent + rejected failed': revokeFailed,
+
+  // Another reader may have published the thread again since: the read after a revoke says what it has now.
+  'refreshing requested + issued': refreshSent,
+  'refreshing requested + loaded private': unshared,
+  'refreshing requested + loaded public': { kind: 'public', url: other, copy: 'settled' },
+  'refreshing requested + loadFailed unavailable': unavailable,
+  'refreshing requested + loadFailed failed': unknown,
+  'refreshing sent + loaded private': unshared,
+  'refreshing sent + loaded public': { kind: 'public', url: other, copy: 'settled' },
+  'refreshing sent + loadFailed unavailable': unavailable,
+  'refreshing sent + loadFailed failed': unknown,
 
   'failed publish + publishPressed': publishing,
 
@@ -160,8 +175,10 @@ describe('fx', () => {
     ['public copied: say so once', copied, [{ kind: 'report', outcome: 'copied' }]],
     ['public copy failed: say so once', copyFailed, [{ kind: 'report', outcome: 'failed' }]],
     ['confirming', confirming, []],
-    ['revoking requested: revoke', revoking, [{ kind: 'revoke' }]],
+    ['revoking requested: revoke the link shown', revoking, [{ kind: 'revoke', url }]],
     ['revoking sent', revokeSent, []],
+    ['refreshing requested: read the share again', refreshing, [{ kind: 'load' }]],
+    ['refreshing sent', refreshSent, []],
     ['failed publish', publishFailed, []],
     ['failed revoke', revokeFailed, []],
     ['unknown', unknown, []],

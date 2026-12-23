@@ -67,7 +67,7 @@ describe('share repository', () => {
   it('revokes for good: the token stops resolving, and publishing again issues another one', async () => {
     await shares.insert(share());
 
-    expect(await shares.revoke(THREAD, NOW + 5)).toEqual(ok(undefined));
+    expect(await shares.revoke(THREAD, FIRST, NOW + 5)).toEqual(ok(undefined));
     expect(await shares.liveOf(THREAD)).toEqual(ok(null));
     expect(await shares.resolve(FIRST)).toEqual(ok(null));
     expect(await shares.insert(share({ token: SECOND }))).toEqual(ok(SECOND));
@@ -78,15 +78,40 @@ describe('share repository', () => {
   it('keeps the first revocation time on a second revoke, and leaves other threads alone', async () => {
     await shares.insert(share());
     await shares.insert(share({ token: SECOND, threadID: OTHER_THREAD }));
-    await shares.revoke(THREAD, NOW + 5);
+    await shares.revoke(THREAD, FIRST, NOW + 5);
 
-    expect(await shares.revoke(THREAD, NOW + 9)).toEqual(ok(undefined));
+    expect(await shares.revoke(THREAD, FIRST, NOW + 9)).toEqual(ok(undefined));
     expect(await env.DB.prepare('SELECT token, revoked_at FROM thread_shares ORDER BY token').all()).toMatchObject({
       results: [
         { token: FIRST, revoked_at: NOW + 5 },
         { token: SECOND, revoked_at: null },
       ],
     });
+  });
+
+  it('leaves the newer link alive when a page revokes the older one it still shows (issue #87)', async () => {
+    await shares.insert(share());
+    await shares.revoke(THREAD, FIRST, NOW + 5);
+    await shares.insert(share({ token: SECOND, createdByPrincipal: BOB, createdAt: NOW + 6 }));
+
+    expect(await shares.revoke(THREAD, FIRST, NOW + 9)).toEqual(ok(undefined));
+    expect(await shares.resolve(SECOND)).toEqual(ok(THREAD));
+    expect(await env.DB.prepare('SELECT token, revoked_at FROM thread_shares ORDER BY token').all()).toMatchObject({
+      results: [
+        { token: FIRST, revoked_at: NOW + 5 },
+        { token: SECOND, revoked_at: null },
+      ],
+    });
+  });
+
+  it('revokes nothing for a link of another thread, or one never issued', async () => {
+    await shares.insert(share());
+    await shares.insert(share({ token: SECOND, threadID: OTHER_THREAD }));
+
+    expect(await shares.revoke(THREAD, SECOND, NOW + 5)).toEqual(ok(undefined));
+    expect(await shares.revoke(THREAD, THIRD, NOW + 5)).toEqual(ok(undefined));
+    expect(await shares.liveOf(THREAD)).toEqual(ok(FIRST));
+    expect(await shares.liveOf(OTHER_THREAD)).toEqual(ok(SECOND));
   });
 
   it('resolves a live token to its thread, and an unknown one to nothing', async () => {
@@ -152,7 +177,7 @@ describe('share repository', () => {
   it('does not list a revoked share, and lists a republished thread once with its new token', async () => {
     await shares.insert(share());
     await shares.insert(share({ token: SECOND, threadID: OTHER_THREAD }));
-    await shares.revoke(THREAD, NOW + 5);
+    await shares.revoke(THREAD, FIRST, NOW + 5);
 
     expect(await listedTokens()).toEqual(ok([SECOND]));
     await shares.insert(share({ token: THIRD, createdAt: NOW + 6 }));

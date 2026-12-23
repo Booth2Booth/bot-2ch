@@ -5,6 +5,7 @@ import { errorBody, errorHeaders } from '../http-error';
 import { toPostWindow } from '../post-window';
 import { POSTS_PAGE, queryLimitSchema, readOrderSchema } from '@bot-2ch/domain/read-params';
 import { queryOffsetSchema, queryPostNoSchema, queryReadCharsSchema, reasonSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
+import { shareURLSchema } from '@bot-2ch/domain/share-token';
 import { requireSameOriginJSON } from '../middleware/csrf';
 import type { HonoEnv, ThreadService } from '../services/types';
 import type { PostNo, ThreadID } from '@bot-2ch/domain/model';
@@ -15,6 +16,8 @@ const postParam = z.object({ id: threadIDSchema, no: queryPostNoSchema });
 const deletionBody = z.object({ reason: reasonSchema });
 /** POST /:id/share takes no fields; the JSON body is what makes it a preflighted, same-origin request. */
 const emptyBody = z.object({}).strict();
+/** DELETE /:id/share names the link its page shows, in the body: the URL opens the thread to anyone, and logs keep request URLs. */
+const revokeBody = z.object({ url: shareURLSchema });
 
 /** The query of a thread read; the share host's `/s/:token/api/posts` takes the same one. */
 export const postsQuery = z.object({
@@ -112,12 +115,13 @@ export const threadRoutes = new Hono<HonoEnv>()
       (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
     );
   })
-  .delete('/:id/share', requireSameOriginJSON, validate('param', idParam), async (c) => {
+  .delete('/:id/share', requireSameOriginJSON, validate('param', idParam), validate('json', revokeBody), async (c) => {
     c.header('Cache-Control', 'private, no-store');
     const { principal } = c.var;
     if (principal == null) return c.json({ error: 'UNAUTHORIZED' } as const, 401);
-    return c.var.services.share.revoke(c.req.valid('param').id, principal).match(
-      () => c.json({ share: null }, 200),
+    const threadID = c.req.valid('param').id;
+    return c.var.services.share.revoke(threadID, c.req.valid('json').url, principal).match(
+      () => c.json({ revoked: { threadID } }, 200),
       (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
     );
   });

@@ -1,6 +1,6 @@
 import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
-import { encodeShareToken, maskSharePath, SHARE_TOKEN_BYTES, shareTokenSchema } from './share-token';
+import { encodeShareToken, maskSharePath, SHARE_TOKEN_BYTES, shareTokenSchema, shareURLSchema } from './share-token';
 
 const bytes = (length: number, fill: (index: number) => number = () => 0) => Uint8Array.from({ length }, (_, index) => fill(index));
 
@@ -37,6 +37,43 @@ describe('shareTokenSchema', () => {
     ['empty', '', false],
   ])('%s → %s', (_name, input, valid) => {
     expect(shareTokenSchema.safeParse(input).success).toBe(valid);
+  });
+});
+
+describe('shareURLSchema', () => {
+  const token = `${'aZ09-_'.repeat(7)}x`;
+
+  it.each<[string, string]>([
+    ['a public link', `https://share.example.test/s/${token}`],
+    ['the same link on another host (the share host moved)', `https://other.example.test/s/${token}`],
+    ['a host with a port', `https://localhost:8443/s/${token}`],
+  ])('reads the token of %s', (_name, input) => {
+    expect(shareURLSchema.parse(input)).toBe(token);
+  });
+
+  it.each<[string, unknown]>([
+    ['a bare token', token],
+    ['a path without a host', `/s/${token}`],
+    ['an empty host', `https:///s/${token}`],
+    ['another scheme', `http://share.example.test/s/${token}`],
+    ['something before the scheme', ` https://share.example.test/s/${token}`],
+    ['another path', `https://share.example.test/t/${token}`],
+    ['a deeper path', `https://share.example.test/x/s/${token}`],
+    ['a path after the token', `https://share.example.test/s/${token}/og.png`],
+    ['a query', `https://share.example.test/s/${token}?x=1`],
+    ['a token at the end of a query', `https://share.example.test/s/x?next=/${token}`],
+    ['a path inside a query', `https://share.example.test?/s/${token}`],
+    ['a path inside a fragment', `https://share.example.test#/s/${token}`],
+    ['a short token', `https://share.example.test/s/${token.slice(1)}`],
+    ['a long token', `https://share.example.test/s/${token}x`],
+    ['a trailing newline', `https://share.example.test/s/${token}\n`],
+    ['nothing', undefined],
+    ['null', null],
+  ])('refuses %s, without repeating it', (_name, input) => {
+    const parsed = shareURLSchema.safeParse(input);
+
+    expect(parsed.success).toBe(false);
+    expect(JSON.stringify(parsed.error?.issues)).not.toContain(token.slice(1));
   });
 });
 

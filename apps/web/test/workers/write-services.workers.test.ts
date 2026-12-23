@@ -3,6 +3,7 @@ import { encodeUpdatesCursor } from '@bot-2ch/domain/cursor';
 import { AttachmentGoneError, AttachmentNotFoundError, ShareNotFoundError, ThreadFullError, ValidationError } from '@bot-2ch/domain/errors';
 import { LARGE_ATTACHMENT_BYTES, LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domain/limits';
 import type { BoardSlug, IdempotencyKey, PostNo, Principal, ThreadID, Trip } from '@bot-2ch/domain/model';
+import { shareURLSchema } from '@bot-2ch/domain/share-token';
 import { decodeUpdatesToken } from '@bot-2ch/domain/updates-token';
 import { ok, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -461,7 +462,7 @@ describe('get_updates with a trip on local D1', () => {
 
 describe('public share on local D1', () => {
   const HOST = 'share.example.test';
-  const tokenOf = (url: string) => url.slice(`https://${HOST}/s/`.length);
+  const tokenOf = (url: string) => shareURLSchema.parse(url);
 
   it('publishes a fresh random token, keeps it while live, never revives it after revoking, and stops at a board delete', async () => {
     await seedBoard();
@@ -474,12 +475,17 @@ describe('public share on local D1', () => {
     expect(await s.share.publish(THREAD, ROOT)).toEqual(ok({ url: first }));
     expect(await s.share.status(THREAD)).toEqual(ok({ url: first }));
 
-    expect(await s.share.revoke(THREAD, ALICE)).toEqual(ok(undefined));
+    expect(await s.share.revoke(THREAD, tokenOf(first), ALICE)).toEqual(ok(undefined));
     expect(await s.share.status(THREAD)).toEqual(ok(null));
     expect((await s.share.resolve(tokenOf(first)))._unsafeUnwrapErr()).toBeInstanceOf(ShareNotFoundError);
 
     const second = (await s.share.publish(THREAD, ALICE))._unsafeUnwrap().url;
     expect(second).not.toBe(first);
+    expect(await s.share.resolve(tokenOf(second))).toEqual(ok(THREAD));
+
+    // A page that still shows the first link stops that one again: the second is not its to end (issue #87).
+    expect(await s.share.revoke(THREAD, tokenOf(first), ALICE)).toEqual(ok(undefined));
+    expect(await s.share.status(THREAD)).toEqual(ok({ url: second }));
     expect(await s.share.resolve(tokenOf(second))).toEqual(ok(THREAD));
 
     await s.moderation.deleteBoard(ROOT, { board: SLUG, reason: 'x' });

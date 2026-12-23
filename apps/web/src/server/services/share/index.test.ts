@@ -202,18 +202,18 @@ describe('publish', () => {
 });
 
 describe('revoke', () => {
-  it('revokes the live share at now', async () => {
+  it('revokes the share it is given at now', async () => {
     const { service, shares } = setup();
 
-    expect(await service.revoke(THREAD_ID, ALICE)).toEqual(ok(undefined));
-    expect(shares.revoke).toHaveBeenCalledWith(THREAD_ID, NOW);
+    expect(await service.revoke(THREAD_ID, OLD_TOKEN, ALICE)).toEqual(ok(undefined));
+    expect(shares.revoke).toHaveBeenCalledExactlyOnceWith(THREAD_ID, OLD_TOKEN, NOW);
   });
 
   it('works without a share host and without reading the thread', async () => {
     const { service, shares, threads } = setup({ shareHost: undefined });
 
-    expect(await service.revoke(THREAD_ID, ALICE)).toEqual(ok(undefined));
-    expect(shares.revoke).toHaveBeenCalledWith(THREAD_ID, NOW);
+    expect(await service.revoke(THREAD_ID, OLD_TOKEN, ALICE)).toEqual(ok(undefined));
+    expect(shares.revoke).toHaveBeenCalledExactlyOnceWith(THREAD_ID, OLD_TOKEN, NOW);
     expect(threads.require).not.toHaveBeenCalled();
   });
 });
@@ -223,7 +223,7 @@ describe('the write guard', () => {
     const { service, shares, threads } = setup({ guard: () => errAsync(refusal) });
 
     expect(await service.publish(THREAD_ID, ALICE)).toEqual(err(refusal));
-    expect(await service.revoke(THREAD_ID, ALICE)).toEqual(err(refusal));
+    expect(await service.revoke(THREAD_ID, OLD_TOKEN, ALICE)).toEqual(err(refusal));
     expect(threads.require).not.toHaveBeenCalled();
     expect(shares.liveOf).not.toHaveBeenCalled();
     expect(shares.insert).not.toHaveBeenCalled();
@@ -238,7 +238,7 @@ describe('the write guard', () => {
     expect(guard).not.toHaveBeenCalled();
 
     await service.publish(THREAD_ID, ALICE);
-    await service.revoke(THREAD_ID, ALICE);
+    await service.revoke(THREAD_ID, OLD_TOKEN, ALICE);
     expect(guard.mock.calls).toEqual([[ALICE], [ALICE]]);
   });
 });

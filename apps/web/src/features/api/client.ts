@@ -196,9 +196,9 @@ export const publishThreadShare = async (client: ApiClient, threadID: ThreadID):
   }
 };
 
-/** Idempotent. The route takes no body, but the same-origin check still wants the JSON content type. */
-export const revokeThreadShare = async (client: ApiClient, threadID: ThreadID): Promise<void> => {
-  const response = await client.api.threads[':id'].share.$delete({ param: { id: threadID } }, { headers: { [CSRF_HEADER]: '1', 'content-type': 'application/json' } });
+/** Ends the link the page shows, and only that one: idempotent, and a newer link of the thread stays. */
+export const revokeThreadShare = async (client: ApiClient, threadID: ThreadID, url: string): Promise<void> => {
+  const response = await client.api.threads[':id'].share.$delete({ param: { id: threadID }, json: { url } }, { headers: { [CSRF_HEADER]: '1' } });
   switch (response.status) {
     case 200:
       return;

@@ -185,8 +185,11 @@ describe('GET /api/threads/:id/posts/:no/chunk', () => {
 describe('/api/threads/:id/share (the public link, from the page)', () => {
   const ORIGIN = 'http://localhost';
   const headers = { origin: ORIGIN, [CSRF_HEADER]: '1', 'content-type': 'application/json' };
-  const URL = 'https://share.example.test/s/AAAA';
-  const send = (method: 'POST' | 'DELETE', requestHeaders: Record<string, string> = headers): RequestInit => ({ method, headers: requestHeaders, body: '{}' });
+  const TOKEN = 'A'.repeat(43);
+  const URL = `https://share.example.test/s/${TOKEN}`;
+  /** A revoke names the link its page shows. */
+  const BODIES = { POST: '{}', DELETE: JSON.stringify({ url: URL }) };
+  const send = (method: 'POST' | 'DELETE', requestHeaders: Record<string, string> = headers): RequestInit => ({ method, headers: requestHeaders, body: BODIES[method] });
   const csrfRefusals: readonly [string, Record<string, string>][] = [
     ['no Origin', { [CSRF_HEADER]: '1', 'content-type': 'application/json' }],
     ['another Origin', { ...headers, origin: 'https://evil.example' }],
@@ -290,15 +293,33 @@ describe('/api/threads/:id/share (the public link, from the page)', () => {
   });
 
   describe('DELETE', () => {
-    it('revokes and answers no share', async () => {
+    it('revokes the link the request names', async () => {
       const revoke = vi.fn<ShareService['revoke']>(() => okAsync(undefined));
 
       const res = await requestApp(`${base}/share`, { share: { revoke } }, send('DELETE'));
 
       expect(res.status).toBe(200);
       expect(res.headers.get('cache-control')).toBe('private, no-store');
-      expect(await res.json()).toEqual({ share: null });
-      expect(revoke).toHaveBeenCalledWith(THREAD_ID, 'dev@localhost');
+      expect(await res.json()).toEqual({ revoked: { threadID: THREAD_ID } });
+      expect(revoke).toHaveBeenCalledExactlyOnceWith(THREAD_ID, TOKEN, 'dev@localhost');
+    });
+
+    it.each<[string, string | undefined]>([
+      ['no body (a tab still running the page from before links were named)', undefined],
+      ['no link', '{}'],
+      ['something that is not a public link', JSON.stringify({ url: `${URL}/og.png` })],
+      ['a bare token', JSON.stringify({ url: TOKEN })],
+    ])('refuses %s: nothing is revoked, and neither the answer nor the log repeats it', async (_name, body) => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const revoke = vi.fn<ShareService['revoke']>(() => okAsync(undefined));
+
+      const res = await requestApp(`${base}/share`, { share: { revoke } }, { method: 'DELETE', headers, body });
+      const answer = await res.text();
+
+      expect([res.status, JSON.parse(answer)]).toEqual([400, expect.objectContaining({ error: 'VALIDATION_FAILED' })]);
+      expect(answer).not.toContain(TOKEN);
+      expect(revoke).not.toHaveBeenCalled();
+      expect(logged).not.toHaveBeenCalled();
     });
 
     it.each(csrfRefusals)('refuses a request with %s before the service', async (_name, requestHeaders) => {

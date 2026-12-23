@@ -30,7 +30,8 @@ export const createShareRepository = (db: DB): ShareRepository => {
         const [row] = (live?.results ?? []) as readonly { token: ShareToken }[];
         return row?.token ?? null;
       }),
-    revoke: (threadID, now) => fromStorage(d1.prepare('UPDATE thread_shares SET revoked_at = ?2 WHERE thread_id = ?1 AND revoked_at IS NULL').bind(threadID, now).run()).map(() => undefined),
+    revoke: (threadID, token, now) =>
+      fromStorage(d1.prepare('UPDATE thread_shares SET revoked_at = ?3 WHERE thread_id = ?1 AND token = ?2 AND revoked_at IS NULL').bind(threadID, token, now).run()).map(() => undefined),
     resolve: (token) => fromStorage(d1.prepare(`SELECT s.thread_id ${FROM_OPEN_SHARES} AND s.token = ?1`).bind(token).first<{ thread_id: ThreadID }>()).map((row) => row?.thread_id ?? null),
     list: (limit) => fromStorage(d1.prepare(LIST).bind(limit).all<ListedShare>()).map(({ results }) => results),
     ownsAttachment: (threadID, attachmentID) =>
