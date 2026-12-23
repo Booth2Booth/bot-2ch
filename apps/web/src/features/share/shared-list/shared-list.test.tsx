@@ -25,6 +25,7 @@ const SECOND = share('t2', 'ビルドの相談', { board: 'news' as BoardSlug })
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const urlText = (input: RequestInfo | URL): string => (input instanceof Request ? input.url : String(input));
+const bodyOf = (init: RequestInit | undefined): unknown => (typeof init?.body === 'string' ? JSON.parse(init.body) : undefined);
 
 type Answers = { readonly list: () => Response | Promise<Response>; readonly del?: () => Response | Promise<Response> };
 
@@ -180,6 +181,23 @@ describe('SharedList', () => {
     expect(requests(fetch)).toEqual(['GET /api/shares', 'DELETE /api/threads/t1/share', 'GET /api/shares']);
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
     expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('names the link of the row, and lists the newer one another reader published (issue #87)', async () => {
+    const NEWER = { ...FIRST, url: 'https://share.example/s/newer' };
+    let shares = [FIRST, SECOND];
+    const fetch = fakeAPI({ list: () => json({ shares, truncated: false }) });
+    setup(fetch);
+    const dialog = await openDialog('雑談スレ');
+
+    shares = [NEWER, SECOND];
+    confirm(dialog);
+
+    await waitFor(() => expect(requests(fetch)).toEqual(['GET /api/shares', 'DELETE /api/threads/t1/share', 'GET /api/shares']));
+    await settle();
+    expect(bodyOf(fetch.mock.calls[1]?.[1])).toEqual({ url: FIRST.url });
+    fireEvent.click(within(await rowOf('雑談スレ')).getByRole('button', { name: '公開URLをコピー' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith(NEWER.url));
   });
 
   it('drops the row even when the read after the revoke fails', async () => {

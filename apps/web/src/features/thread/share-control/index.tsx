@@ -28,6 +28,7 @@ const modeOf = (state: ShareControlState): Mode => {
       return 'hidden';
     case 'private':
     case 'publishing':
+    case 'refreshing':
       return 'private';
     case 'public':
     case 'confirming':
@@ -57,6 +58,7 @@ const urlOf = (state: ShareControlState): string | undefined => {
     case 'unknown':
     case 'private':
     case 'publishing':
+    case 'refreshing':
       return undefined;
     default: {
       const _exhaustive: never = state;
@@ -74,7 +76,7 @@ type Report = ShareControlDeps['report'];
 const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID, report: Report): ShareControlDeps => ({
   load: async () => queryClient.fetchQuery(threadShareQueryOptions(client, threadID)),
   publish: async () => publishThreadShare(client, threadID),
-  revoke: async () => revokeThreadShare(client, threadID),
+  revoke: async (url) => revokeThreadShare(client, threadID, url),
   copy: async (url) => copyPromised(browserLinkDeps(), url),
   report,
 });
@@ -114,11 +116,12 @@ export const usePublishedControl = ({ threadID, url, onRevoked }: PublishedLink)
   const report = useReportLink();
   const [driver] = useState(() => {
     const requests = requestsOf(client, queryClient, threadID, report);
-    const revoke = async (): Promise<void> => {
-      await requests.revoke();
+    const revoke = async (shown: string): Promise<void> => {
+      await requests.revoke(shown);
       await onRevoked();
     };
-    return createShareControl({ ...requests, revoke }, { kind: 'public', url, copy: 'settled' });
+    // The list is what is read again, and it shows a newer link as a row of its own: nothing is left to read here.
+    return createShareControl({ ...requests, revoke, load: async () => null }, { kind: 'public', url, copy: 'settled' });
   });
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
   return useMemo(() => ({ state, dispatch: driver.dispatch }), [state, driver]);
@@ -156,7 +159,7 @@ const PrivateActions = ({ state, dispatch, primary }: ModeProps) => {
   const handlePublish = useCallback(() => dispatch({ kind: 'pressed', button: 'publish' }), [dispatch]);
   return (
     <>
-      <IconButton ref={primary} label="外部に公開" onPress={handlePublish} isPending={state.kind === 'publishing'}>
+      <IconButton ref={primary} label="外部に公開" onPress={handlePublish} isPending={state.kind === 'publishing' || state.kind === 'refreshing'}>
         <GlobeIcon />
       </IconButton>
       {state.kind === 'failed' ? (

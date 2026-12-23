@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import type { BoardSlug, Post, PostNo, Principal, ThreadID } from '@bot-2ch/domain/model';
 import { UnauthorizedError } from '@bot-2ch/domain/errors';
+import { shareURLSchema } from '@bot-2ch/domain/share-token';
 import { errAsync, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app';
@@ -73,7 +74,7 @@ describe('the share host on local D1', () => {
     expect(await erase(`https://bbs.example.test/api/threads/${threadID}`)).toBe(401);
     expect((await s.thread.get(threadID)).isOk()).toBe(true);
 
-    await s.share.revoke(threadID);
+    await s.share.revoke(threadID, shareURLSchema.parse(url));
     const revoked = await get(`${url}/api/posts`);
     const unknown = await get(`https://${SHARE_HOST}/s/${'A'.repeat(43)}/api/posts`);
 
@@ -124,7 +125,8 @@ describe('the share host on local D1', () => {
     const s = makeServices(shareEnv, ctx);
     await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
     const { thread } = (await s.thread.create(ALICE, { board: SLUG, title: '公開するスレ', author: '名無し', body: '本文', attachmentIDs: [] }))._unsafeUnwrap().value;
-    const image = `${(await s.share.publish(thread.id, ALICE))._unsafeUnwrap().url}/og.png`;
+    const { url } = (await s.share.publish(thread.id, ALICE))._unsafeUnwrap();
+    const image = `${url}/og.png`;
 
     const res = await fetch(new Request(image), shareEnv, caching);
     const png = new Uint8Array(await res.arrayBuffer());
@@ -134,7 +136,7 @@ describe('the share host on local D1', () => {
     const key = await cacheKeyOf({ title: thread.title, board: SLUG, postCount: 1 });
     expect((await createOGImageCache(async () => caches.open('og-image')).get(key))._unsafeUnwrap()).toEqual(png);
 
-    await s.share.revoke(thread.id);
+    await s.share.revoke(thread.id, shareURLSchema.parse(url));
     expect((await get(image)).status).toBe(404);
   });
 });

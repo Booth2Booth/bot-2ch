@@ -1,8 +1,11 @@
 import type { Board, BoardSlug } from '@bot-2ch/domain/model';
+import { HTTPException } from 'hono/http-exception';
 import { okAsync } from 'neverthrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, defaultAppDeps, type AppDeps, type RenderPage } from './app';
 import { quietDeps, requestApp } from './app.fixture';
+import { CSRF_HEADER } from './csrf-header';
+import { THREAD_ID } from './domain.fixture';
 import { fakeEnv, fakeExecutionContext } from './env.fixture';
 import { fakeServices } from './services/fake.fixture';
 import { type VerifyAccessToken } from './middleware/access-auth';
@@ -60,6 +63,32 @@ describe('createApp', () => {
 
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'NOT_FOUND' });
+  });
+
+  it('answers a body that is not JSON with a 400, and logs nothing', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const headers = { origin: 'http://localhost', [CSRF_HEADER]: '1', 'content-type': 'application/json' };
+
+    const res = await requestApp('/api/boards/news', {}, { method: 'DELETE', headers, body: 'a secret' });
+
+    expect([res.status, await res.json()]).toEqual([400, { error: 'VALIDATION_FAILED', details: [{ path: '(root)', message: 'Malformed JSON in request body' }] }]);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('keeps any other HTTPException a logged 500', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const thrown = new HTTPException(500, { message: 'body already consumed' });
+
+    const res = await requestApp('/api/boards/news', {
+      board: {
+        get: () => {
+          throw thrown;
+        },
+      },
+    });
+
+    expect([res.status, await res.json()]).toEqual([500, { error: 'INTERNAL' }]);
+    expect(error).toHaveBeenCalledWith('[app] unhandled error', thrown);
   });
 
   it('turns an unexpected throw into a logged 500', async () => {
@@ -218,6 +247,20 @@ describe('createApp routing', () => {
     expect(await res.text()).toBe('page');
     expect(verifyAccessToken).toHaveBeenCalledOnce();
     expect(print).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^GET \/news -> 200 \d+ms$/));
+  });
+
+  it.each([
+    ['the link', `https://share.example.test/s/${'A'.repeat(43)}`, 200],
+    ['something else that holds its token', `https://share.example.test/s/${'A'.repeat(43)}/og.png`, 400],
+  ])('never prints the link a revoke names: %s', async (_name, url, status) => {
+    const print = vi.fn<(line: string) => void>();
+    const app = createApp(() => fakeServices({ share: { revoke: () => okAsync(undefined) } }), { ...quietDeps, print });
+    const headers = { origin: 'http://localhost', [CSRF_HEADER]: '1', 'content-type': 'application/json' };
+    const path = `/api/threads/${THREAD_ID}/share`;
+
+    await app.request(path, { method: 'DELETE', headers, body: JSON.stringify({ url }) }, fakeEnv({ ENVIRONMENT: 'development' }), fakeExecutionContext());
+
+    expect(print.mock.calls).toEqual([[expect.stringMatching(new RegExp(`^DELETE ${path} -> ${status} \\d+ms$`))]]);
   });
 
   it.each(['/s/AAAA', '/s/AAAA/api/thread', '/s/AAAA/files/f1'])('never prints the share token of %s', async (path) => {
