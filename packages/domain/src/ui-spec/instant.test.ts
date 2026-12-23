@@ -1,6 +1,32 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatInstant, formatRange, isRFC3339, parseInstant } from './instant';
+import { formatInstant, formatRange, isRFC3339, looksLikeRFC3339, parseInstant } from './instant';
+
+describe('looksLikeRFC3339', () => {
+  it.each(['2026-02-30T00:00:00Z', '2026-12-20T24:00:00.123+09:00', '2026-13-01t00:00:00.5z', '2026-12-20T00:00:00-24:00'])('accepts %s', (text) => {
+    expect(looksLikeRFC3339(text)).toBe(true);
+  });
+
+  it.each([
+    '202-12-20T00:00:00Z',
+    '2026-1-20T00:00:00Z',
+    '2026-12-2T00:00:00Z',
+    '2026-12-20 00:00:00Z',
+    '2026-12-20T0:00:00Z',
+    '2026-12-20T00:0:00Z',
+    '2026-12-20T00:00:0Z',
+    '2026-12-20T00:00:00',
+    '2026-12-20T00:00:00.Z',
+    '2026-12-20T00:00:00x5Z',
+    '2026-12-20T00:00:00+0900',
+    '2026-12-20T00:00:00+9:00',
+    '2026-12-20T00:00:00+09:0',
+    'x2026-12-20T00:00:00Z',
+    '2026-12-20T00:00:00Zx',
+  ])('rejects %s', (text) => {
+    expect(looksLikeRFC3339(text)).toBe(false);
+  });
+});
 
 describe('isRFC3339', () => {
   it.each([

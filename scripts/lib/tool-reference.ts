@@ -45,12 +45,21 @@ const escapeCell = (text: string): string => text.replaceAll('|', '\\|');
 
 const literal = (value: unknown): string => `\`${JSON.stringify(value)}\``;
 
+const variantsOf = (schema: Schema): readonly Schema[] => [...schemasAt(schema, 'anyOf'), ...schemasAt(schema, 'oneOf')];
+
+const fieldsOf = (schema: Schema): readonly (readonly [string, Schema])[] => {
+  const properties = schema['properties'];
+  return isSchema(properties) ? Object.entries(properties).filter((entry): entry is [string, Schema] => isSchema(entry[1])) : [];
+};
+
 const typeOf = (schema: Schema): string => {
-  const variants = schemasAt(schema, 'anyOf');
+  const variants = variantsOf(schema);
   if (variants.length > 0) return variants.map(typeOf).join(' | ');
   if ('const' in schema) return literal(schema['const']);
   const options = schema['enum'];
   if (Array.isArray(options)) return options.map(literal).join(' | ');
+  const fields = fieldsOf(schema);
+  if (fields.length > 0) return `{ ${fields.map(([name, field]) => `${name}: ${typeOf(field)}`).join(', ')} }`;
   const type = stringAt(schema, 'type');
   if (type !== 'array') return type ?? 'any';
   const items = schema['items'];
@@ -91,15 +100,18 @@ const constraintsOf = (schema: Schema): readonly string[] => {
     ...(pattern === undefined ? [] : [`pattern \`${pattern}\``]),
     ...(format === undefined ? [] : [`format \`${format}\``]),
     ...(isSchema(items) ? constraintsOf(items).map((constraint) => `each ${constraint}`) : []),
-    ...schemasAt(schema, 'anyOf').flatMap(constraintsOf),
+    ...variantsOf(schema).flatMap(constraintsOf),
+    ...fieldsOf(schema).flatMap(([name, field]) => notesOf(field).map((note) => `\`${name}\`: ${note}`)),
   ];
 };
 
-const argumentRow = (name: string, schema: Schema, required: ReadonlySet<string>): string => {
+const notesOf = (schema: Schema): readonly string[] => {
   const description = stringAt(schema, 'description');
-  const notes = [...(description === undefined ? [] : [description]), ...constraintsOf(schema)].join('; ');
-  return `| \`${name}\` | ${escapeCell(typeOf(schema))} | ${required.has(name) ? 'yes' : 'no'} | ${escapeCell(notes)} |`;
+  return [...(description === undefined ? [] : [description]), ...constraintsOf(schema)];
 };
+
+const argumentRow = (name: string, schema: Schema, required: ReadonlySet<string>): string =>
+  `| \`${name}\` | ${escapeCell(typeOf(schema))} | ${required.has(name) ? 'yes' : 'no'} | ${escapeCell(notesOf(schema).join('; '))} |`;
 
 const argumentsOf = (tool: ListedTool): readonly string[] => {
   const properties = Object.entries(tool.inputSchema.properties ?? {}).filter((entry): entry is [string, Schema] => isSchema(entry[1]));
