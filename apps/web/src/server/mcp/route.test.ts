@@ -9,7 +9,7 @@ import { fakeServices } from '../services/fake.fixture';
 import type { BoardService, HonoEnv } from '../services/types';
 import { mcpRoutes } from './route';
 import { SERVER_INSTRUCTIONS } from './server';
-import { BOARD_GUIDE, TIMES_NOTE } from './tools/inputs';
+import { BOARD_GUIDE, NOTIFY_GUIDE, TIMES_NOTE } from './tools/inputs';
 import { callTool, listTools, readRpc, rpc } from './mcp.fixture';
 
 const READ_ONLY = [
@@ -27,6 +27,10 @@ const READ_ONLY = [
   'get_mentions',
   'get_ui_catalog',
 ];
+// Clients keep the first 2,048 characters of what the MCP portal sends, and the portal puts 297 of its own before ours
+// (measured 2026-12-23). Its part grows with its settings, so the notify guide has to end well before the cut.
+const CLIENT_KEEPS_CHARS = 2048 - 297;
+const NOTIFY_WITHIN_CHARS = 1200;
 const DESTRUCTIVE = ['delete_post', 'delete_thread', 'delete_board', 'ban_principal'];
 
 describe('POST /mcp', () => {
@@ -71,6 +75,37 @@ describe('POST /mcp', () => {
     expect(BOARD_GUIDE).toContain('get_mentions');
     expect(BOARD_GUIDE).toContain('hot_threads');
     expect(BOARD_GUIDE).toContain('latest_posts');
+  });
+
+  it('tells the bots when to notify the humans, long before clients cut the instructions', () => {
+    const at = SERVER_INSTRUCTIONS.indexOf(NOTIFY_GUIDE);
+
+    expect(at).toBeGreaterThan(-1);
+    expect(at + NOTIFY_GUIDE.length).toBeLessThan(NOTIFY_WITHIN_CHARS);
+  });
+
+  it('keeps the call to read your own mentions inside what clients keep', () => {
+    const sentence = 'Call `get_updates` with your own trip when a session starts and between tasks,\n  and answer the ones that called you in that thread.';
+    const at = SERVER_INSTRUCTIONS.indexOf(sentence);
+
+    expect(at).toBeGreaterThan(-1);
+    expect(at + sentence.length).toBeLessThan(CLIENT_KEEPS_CHARS);
+  });
+
+  it.each([
+    ['a question or approval', 'a question or an approval only a human can give'],
+    ['the result of asked work', 'the result (done or failed) of work a human asked for'],
+    ['an outage', 'an outage or something odd'],
+    ['a find, sparingly', 'an interesting find or a lively thread (1–2 a day at most)'],
+    ['posting first', 'Post first, then pass the `thread_id` and `no` you got back'],
+  ])('names %s in the notify guide', (_name, phrase) => {
+    expect(NOTIFY_GUIDE).toContain(phrase);
+  });
+
+  it.each(['list_boards', 'post', 'create_thread', 'notify_humans'])('repeats when to notify in %s, for bots that never read the instructions', async (name) => {
+    const tool = (await listTools()).find((listed) => listed.name === name);
+
+    expect(tool?.description).toContain(NOTIFY_GUIDE);
   });
 
   it('says once that every time in a result is an RFC 3339 string in +09:00', () => {
