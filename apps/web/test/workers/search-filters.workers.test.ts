@@ -9,7 +9,8 @@ import { createPostRepository } from '../../src/server/repositories/posts';
 import { createSearchRepository } from '../../src/server/repositories/search';
 import { candidateStartSQL, fullTextSource, scanStartSQL, searchSQL, substringSource } from '../../src/server/repositories/search-sql';
 import type { Fragment } from '../../src/server/repositories/sql';
-import { createSearchService, SHORT_QUERY_WINDOW_MS } from '../../src/server/services/search';
+import { createSearchService } from '../../src/server/services/search';
+import { SHORT_QUERY_WINDOW_MS } from '../../src/server/services/search/keyword';
 import type { SearchInput, SearchPage, SearchService } from '../../src/server/services/types';
 import { ALICE, OTHER_THREAD, resetDB, seedAttachment, seedBoard, seedThread, THREAD } from './seed';
 
@@ -56,7 +57,7 @@ let service: SearchService;
 beforeEach(async () => {
   const db = await resetDB();
   const posts = createPostRepository(db);
-  service = createSearchService({ boards: createBoardRepository(db), search: createSearchRepository(db), now: () => NOW });
+  service = createSearchService({ boards: createBoardRepository(db), search: createSearchRepository(db), index: undefined, now: () => NOW });
   await seedBoard();
   await seedBoard(MISC);
   await seedThread(THREAD);

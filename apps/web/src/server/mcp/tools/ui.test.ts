@@ -35,6 +35,7 @@ describe('get_ui_catalog', () => {
       slices_per_chart: 8,
       columns_per_heatmap: 31,
       rows_per_heatmap: 24,
+      outliers_per_box: 50,
       drawn_values_per_post: 4000,
     });
     expect(payload.limits).toEqual(Object.fromEntries(Object.entries(UI_LIMITS).map(([name, value]) => [name.replace(/[A-Z]/g, (upper) => `_${upper.toLowerCase()}`), value])));
