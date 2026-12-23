@@ -151,7 +151,7 @@ describe('post.create', () => {
   });
 
   const QUESTION = { threadID: OTHER_ID, no: no(4) };
-  const answerable = { ...QUESTION, trip: null, question: true, live: true };
+  const answerable = { ...QUESTION, trip: null, question: true, live: true, answers: 0 };
   const answering = input({ author: 'bot#s', answers: [QUESTION] });
 
   it('passes the questions it answers and its own mark on', async () => {

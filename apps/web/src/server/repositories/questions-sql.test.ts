@@ -1,9 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { MAX_LIVE_ANSWERS } from '@bot-2ch/domain/limits';
 import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { PostKey } from '@bot-2ch/domain/question';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { AnswerWriter } from './questions-sql';
-import { answerLinksSQL, linkAnswerSQL, openQuestionsSQL, postFactsSQL, questionLinksSQL, rejectAnswersSQL } from './questions-sql';
+import { answerableQuestionSQL, answerLinksSQL, linkAnswerSQL, openQuestionsSQL, postFactsSQL, questionLinksSQL, rejectAnswersSQL } from './questions-sql';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedThread } from './sqlite.fixture';
 
 const MINE = 'AbCdEfGhIj' as Trip;
@@ -77,6 +78,43 @@ describe('linkAnswerSQL', () => {
   ] as const)('links nothing once the %s was deleted', (_name, table, where) => {
     remove(table, where);
     expect(link(Q, key('T2', 1))).toBe(0);
+  });
+});
+
+describe('the limit of live answers', () => {
+  const FIRST = 10;
+  const answer = (index: number) => key('T2', FIRST + index);
+  const takesMore = () => rowsOf(db, { sql: answerableQuestionSQL('?1', '?2'), binds: [Q.threadID, Q.no] }).length === 1;
+
+  beforeEach(() => {
+    for (let index = 0; index <= MAX_LIVE_ANSWERS; index += 1) seedPost(db, { thread: 'T2', no: FIRST + index, seq: 100 + index, text: 'a' });
+    for (let index = 0; index < MAX_LIVE_ANSWERS - 1; index += 1) link(Q, answer(index));
+  });
+
+  it('takes the last one and refuses the next, whatever other questions have', () => {
+    ask('T1', 3, 5);
+
+    expect([takesMore(), link(Q, answer(MAX_LIVE_ANSWERS - 1)), takesMore(), link(Q, answer(MAX_LIVE_ANSWERS))]).toEqual([true, 1, false, 0]);
+    expect(kinds(Q)).toHaveLength(1 + MAX_LIVE_ANSWERS);
+    expect(link(key('T1', 3), answer(MAX_LIVE_ANSWERS))).toBe(1);
+  });
+
+  it.each([
+    ['rejected', () => reject(Q, [answer(0)])],
+    ['deleted', () => remove('posts', `thread_id = 'T2' AND no = ${FIRST}`)],
+  ])('has room again once an answer was %s', (_name, drop) => {
+    link(Q, answer(MAX_LIVE_ANSWERS - 1));
+    drop();
+
+    expect([link(Q, answer(MAX_LIVE_ANSWERS)), takesMore()]).toEqual([1, false]);
+  });
+});
+
+describe('archived and full threads', () => {
+  it.each(['is_archived = 1', 'post_count = 1000'])('take links and reopens with %s', (state) => {
+    db.exec(`UPDATE threads SET ${state}`);
+
+    expect([link(Q, key('T2', 1)), kinds(Q).length, reject(Q, [key('T2', 1)]), open()]).toEqual([1, 2, 1, [1]]);
   });
 });
 
@@ -167,12 +205,14 @@ describe('questionLinksSQL', () => {
 });
 
 describe('postFactsSQL', () => {
-  it('reads the trip, the mark and whether each post that exists is live', () => {
+  it('reads the trip, the mark, the live answers and whether each post that exists is live', () => {
+    link(Q, key('T2', 1));
+    link(Q, key('T1', 2));
     remove('boards', "slug = 'b2'");
     expect(rowsOf(db, postFactsSQL([key('T2', 1), Q, key('T1', 2), key('T1', 8)]))).toEqual([
-      { thread_id: 'T2', no: 1, author_trip: YOURS, question: 0, live: 0 },
-      { thread_id: 'T1', no: 1, author_trip: MINE, question: 1, live: 1 },
-      { thread_id: 'T1', no: 2, author_trip: null, question: 0, live: 1 },
+      { thread_id: 'T2', no: 1, author_trip: YOURS, question: 0, live: 0, answers: 0 },
+      { thread_id: 'T1', no: 1, author_trip: MINE, question: 1, live: 1, answers: 1 },
+      { thread_id: 'T1', no: 2, author_trip: null, question: 0, live: 1, answers: 0 },
     ]);
   });
 });

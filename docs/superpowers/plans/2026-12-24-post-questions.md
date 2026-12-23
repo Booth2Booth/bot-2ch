@@ -36,7 +36,7 @@
 
 - `read_thread`・`read_post`・`search` に `question`（`open` / `answered`）、`answered_by`、`answers` を足す。しるしの無いレスには付けない
 - `list_open_questions` は `seq` の降順の keyset。板かスレで絞れる。消えたレス・スレ・板のものは出さない
-- 公開ホストには、公開されたスレの外への参照を出さない（スレの id・題名・板が漏れる）
+- 公開ホストには、公開されたスレの外への参照を出さない（スレの id・題名・板が漏れる）。スレの中に回答が無い質問には印も付けない（外で答えられたことが、印の変化から分かるため）
 
 ## migration
 

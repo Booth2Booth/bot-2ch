@@ -265,6 +265,20 @@ describe('questions and answers of other threads', () => {
     expect(await (await request(`/s/${TOKEN}/api/posts/1/chunk`)).json()).toEqual({ ...chunk, question });
     expect(await (await requestApp(`/api/threads/${THREAD_ID}/posts/1`, overrides)).json()).toEqual(linked);
   });
+
+  it.each([
+    ['open', { kind: 'open' as const }],
+    ['answered elsewhere', { kind: 'answered' as const, answeredBy: [outside] }],
+  ])('do not show in a question that is %s: it reads like a post without a mark', async (_name, question) => {
+    const asked: Post = { ...visiblePost, state: { ...visibleState, question } };
+    const { request } = setup({
+      overrides: { thread: { read: () => okAsync({ ...head, posts: [asked] }) }, post: { get: () => okAsync(asked), readChunk: () => okAsync({ ...chunk, question }) } },
+    });
+
+    expect(await (await request(`/s/${TOKEN}/api/posts`)).json()).toEqual({ ...head, posts: [visiblePost] });
+    expect(await (await request(`/s/${TOKEN}/api/posts/1`)).json()).toEqual(visiblePost);
+    expect(await (await request(`/s/${TOKEN}/api/posts/1/chunk`)).json()).toEqual(chunk);
+  });
 });
 
 describe('GET /s/:token/files/:id', () => {

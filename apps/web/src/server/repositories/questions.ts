@@ -12,7 +12,7 @@ type LinkRow = { readonly thread_id: string; readonly no: number } & (
   | { readonly kind: 'question' }
   | { readonly kind: 'answered_by' | 'answers'; readonly ref_thread_id: string; readonly ref_no: number; readonly ref_board: string; readonly ref_title: string }
 );
-type FactRow = { readonly thread_id: string; readonly no: number; readonly author_trip: string | null; readonly question: number; readonly live: number };
+type FactRow = { readonly thread_id: string; readonly no: number; readonly author_trip: string | null; readonly question: number; readonly live: number; readonly answers: number };
 type AnswerRow = { readonly answer_thread_id: string; readonly answer_no: number; readonly rejected: number };
 
 const statementOf = (d1: D1Database, { sql, binds }: Fragment): D1PreparedStatement => prepare(d1, sql, binds);
@@ -43,6 +43,7 @@ export const postFactsIn = (result: D1Result | undefined): readonly PostFact[] =
     trip: row.author_trip as Trip | null,
     question: row.question === 1,
     live: row.live === 1,
+    answers: row.answers,
   }));
 
 const answerLinksIn = (result: D1Result | undefined): readonly AnswerLink[] =>

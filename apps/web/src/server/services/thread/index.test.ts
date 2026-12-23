@@ -144,6 +144,17 @@ describe('thread.create', () => {
     expect(deps.posts.require).toHaveBeenCalledWith('ID1', 1);
   });
 
+  it('marks the first post as a question, under a trip only', async () => {
+    const { service, deps } = setup();
+    deps.threads.require.mockReturnValue(okAsync(threadRecord({ id: 'ID1' as typeof THREAD_ID })));
+    deps.posts.require.mockImplementation((threadID, n) => okAsync(visibleRecord(n, 'hello', threadID)));
+
+    expect((await service.create(ALICE, input({ question: true })))._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
+    expect(deps.posts.createThread).not.toHaveBeenCalled();
+    expect((await service.create(ALICE, input({ author: 'a#s', question: true }))).isOk()).toBe(true);
+    expect(deps.posts.createThread).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ post: expect.objectContaining({ question: true }) }));
+  });
+
   it('refuses a broken ui fence in the first post and writes nothing', async () => {
     const { service, deps } = setup();
 

@@ -10,6 +10,9 @@ const GiB = 1024 * MiB;
 /** Posts a thread can hold; the 1000th post makes it `full` (dat落ち, design spec Q4). */
 export const MAX_POSTS_PER_THREAD = 1000;
 
+/** Live answers a question can have; every read of the question carries them all. */
+export const MAX_LIVE_ANSWERS = 20;
+
 /** Attachments one post can carry (design spec R4). */
 export const MAX_ATTACHMENTS_PER_POST = 4;
 

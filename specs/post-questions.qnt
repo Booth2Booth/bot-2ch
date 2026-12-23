@@ -13,6 +13,7 @@
  *   LinkAnswer                   <-> question.link: one INSERT that checks both posts itself, ON CONFLICT DO NOTHING
  *   Reopen                       <-> question.reopen: one UPDATE of the links it names, by the trip of the question only
  *   answeredBy                   <-> `answered_by` of a read; listed <-> list_open_questions
+ *   hasRoom                      <-> fewer than MAX_LIVE_ANSWERS live answers (domain limits.ts), counted inside the write
  *   Gone                         <-> the post, its thread or its board was deleted (never undone)
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
@@ -24,11 +25,13 @@
  *   mise exec -- quint run specs/post-questions.qnt --main=bugShowsDeleted --invariant=answersAreLive --max-samples 100000 --max-steps 20              # violated (bug instance)
  *   mise exec -- quint run specs/post-questions.qnt --main=bugListForgetsDeleted --invariant=listedIffOpen --max-samples 100000 --max-steps 20         # violated (bug instance)
  *   mise exec -- quint run specs/post-questions.qnt --main=bugLinkTrustsRead --invariant=linkedOnlyLive --max-samples 100000 --max-steps 20            # violated (bug instance)
+ *   mise exec -- quint run specs/post-questions.qnt --main=bugLinkTrustsRead --invariant=withinLimit --max-samples 100000 --max-steps 20               # violated (bug instance)
  *   mise exec -- quint run specs/post-questions.qnt --main=correct --invariant=neverReopened --max-samples 100000 --max-steps 20               # violated by design (witness)
  *   mise exec -- quint run specs/post-questions.qnt --main=correct --invariant=neverAnsweredAgain --max-samples 100000 --max-steps 20          # violated by design (witness)
  *   mise exec -- quint run specs/post-questions.qnt --main=correct --invariant=neverOpenedByDelete --max-samples 100000 --max-steps 20         # violated by design (witness)
  *   mise exec -- quint run specs/post-questions.qnt --main=correct --invariant=neverStaleLink --max-samples 100000 --max-steps 20              # violated by design (witness)
  *   mise exec -- quint run specs/post-questions.qnt --main=correct --invariant=neverStaleReopen --max-samples 100000 --max-steps 20            # violated by design (witness)
+ *   mise exec -- quint run specs/post-questions.qnt --main=correct --invariant=neverFull --max-samples 100000 --max-steps 20                   # violated by design (witness)
  */
 module postQuestions {
   /** false models a reopen that deletes the link: a resent link_answer brings the rejected answer back. */
@@ -42,15 +45,17 @@ module postQuestions {
   /** false models a list with its own condition, which forgets the same. */
   const LIST_CHECKS_LIVE: bool
   /** false models a link that trusts what it read before, instead of checking inside its write. */
-  const LINK_CHECKS_LIVE: bool
+  const LINK_CHECKS_INSIDE: bool
 
   pure val ANSWERS = Set("a", "b", "c")
+  /** The most live answers of the question: one less than there are posts that could answer it. */
+  pure val MAX_LIVE = 2
 
   type Post = Unwritten | Live | Gone
   type Link = None | Standing | Rejected
   type Write =
     | AnswerPost(str)
-    | LinkAnswer({ answer: str, sawLive: bool })
+    | LinkAnswer({ answer: str, sawRoom: bool })
     | Reopen({ byAsker: bool, names: Set[str] })
 
   var question: Post
@@ -68,6 +73,8 @@ module postQuestions {
   def standing(checksLive: bool): Set[str] = ANSWERS.filter(a => links.get(a) == Standing and (not(checksLive) or answers.get(a) == Live))
 
   def answeredBy: Set[str] = standing(READ_CHECKS_LIVE)
+
+  def hasRoom: bool = standing(true).size() < MAX_LIVE
 
   /** list_open_questions holds the question. */
   def listed: bool = question == Live and standing(LIST_CHECKS_LIVE).size() == 0
@@ -100,7 +107,7 @@ module postQuestions {
   action sendLink = nondet a = ANSWERS.oneOf()
     all {
       answers.get(a) != Unwritten,
-      send(LinkAnswer({ answer: a, sawLive: answers.get(a) == Live and question == Live })),
+      send(LinkAnswer({ answer: a, sawRoom: answers.get(a) == Live and question == Live and hasRoom })),
     }
 
   /** A reopen names answers that `answered_by` shows at that time. */
@@ -123,7 +130,7 @@ module postQuestions {
     }
 
   action arriveAnswerPost(a: str): bool =
-    val writes = answers.get(a) == Unwritten and question == Live
+    val writes = answers.get(a) == Unwritten and question == Live and hasRoom
     all {
       answers' = if (writes) answers.set(a, Live) else answers,
       links' = if (writes) links.set(a, Standing) else links,
@@ -132,9 +139,9 @@ module postQuestions {
       unchangedGhosts,
     }
 
-  action arriveLink(a: str, sawLive: bool): bool =
+  action arriveLink(a: str, sawRoom: bool): bool =
     val bothLive = answers.get(a) == Live and question == Live
-    val writes = (if (LINK_CHECKS_LIVE) bothLive else sawLive) and links.get(a) == None
+    val writes = (if (LINK_CHECKS_INSIDE) bothLive and hasRoom else sawRoom) and links.get(a) == None
     all {
       links' = if (writes) links.set(a, Standing) else links,
       linkedGone' = (linkedGone or (writes and not(bothLive))),
@@ -164,7 +171,7 @@ module postQuestions {
   action arrive = nondet write = sent.oneOf()
     match write {
       | AnswerPost(a) => arriveAnswerPost(a)
-      | LinkAnswer(link) => arriveLink(link.answer, link.sawLive)
+      | LinkAnswer(link) => arriveLink(link.answer, link.sawRoom)
       | Reopen(reopen) => arriveReopen(reopen.byAsker, reopen.names)
     }
 
@@ -204,7 +211,10 @@ module postQuestions {
   /** No link is made to or from a post that is already gone. */
   val linkedOnlyLive = not(linkedGone)
 
-  val safety = rejectedNeverAnswers and onlyNamedRejected and answersAreLive and listedIffOpen and linkedOnlyLive
+  /** Links that arrive together never pass the limit. */
+  val withinLimit = standing(true).size() <= MAX_LIVE
+
+  val safety = rejectedNeverAnswers and onlyNamedRejected and answersAreLive and listedIffOpen and linkedOnlyLive and withinLimit
 
   /** Witness: a question is open again because its answer was rejected. */
   val neverReopened = not(question == Live and answeredBy.size() == 0 and ANSWERS.exists(a => links.get(a) == Rejected))
@@ -220,32 +230,35 @@ module postQuestions {
 
   /** Witness: a reopen arrives while an answer stands that it does not name. */
   val neverStaleReopen = not(staleReopen)
+
+  /** Witness: the question has all the answers it can have. */
+  val neverFull = hasRoom
 }
 
 module correct {
-  import postQuestions(REJECTION_STAYS = true, REOPEN_NAMES = true, ONLY_ASKER = true, READ_CHECKS_LIVE = true, LIST_CHECKS_LIVE = true, LINK_CHECKS_LIVE = true).*
+  import postQuestions(REJECTION_STAYS = true, REOPEN_NAMES = true, ONLY_ASKER = true, READ_CHECKS_LIVE = true, LIST_CHECKS_LIVE = true, LINK_CHECKS_INSIDE = true).*
 }
 
 module bugReopenDeletesLink {
-  import postQuestions(REJECTION_STAYS = false, REOPEN_NAMES = true, ONLY_ASKER = true, READ_CHECKS_LIVE = true, LIST_CHECKS_LIVE = true, LINK_CHECKS_LIVE = true).*
+  import postQuestions(REJECTION_STAYS = false, REOPEN_NAMES = true, ONLY_ASKER = true, READ_CHECKS_LIVE = true, LIST_CHECKS_LIVE = true, LINK_CHECKS_INSIDE = true).*
 }
 
 module bugReopenNamesNothing {
-  import postQuestions(REJECTION_STAYS = true, REOPEN_NAMES = false, ONLY_ASKER = true, READ_CHECKS_LIVE = true, LIST_CHECKS_LIVE = true, LINK_CHECKS_LIVE = true).*
+  import postQuestions(REJECTION_STAYS = true, REOPEN_NAMES = false, ONLY_ASKER = true, READ_CHECKS_LIVE = true, LIST_CHECKS_LIVE = true, LINK_CHECKS_INSIDE = true).*
 }
 
 module bugAnyoneReopens {
-  import postQuestions(REJECTION_STAYS = true, REOPEN_NAMES = true, ONLY_ASKER = false, READ_CHECKS_LIVE = true, LIST_CHECKS_LIVE = true, LINK_CHECKS_LIVE = true).*
+  import postQuestions(REJECTION_STAYS = true, REOPEN_NAMES = true, ONLY_ASKER = false, READ_CHECKS_LIVE = true, LIST_CHECKS_LIVE = true, LINK_CHECKS_INSIDE = true).*
 }
 
 module bugShowsDeleted {
-  import postQuestions(REJECTION_STAYS = true, REOPEN_NAMES = true, ONLY_ASKER = true, READ_CHECKS_LIVE = false, LIST_CHECKS_LIVE = true, LINK_CHECKS_LIVE = true).*
+  import postQuestions(REJECTION_STAYS = true, REOPEN_NAMES = true, ONLY_ASKER = true, READ_CHECKS_LIVE = false, LIST_CHECKS_LIVE = true, LINK_CHECKS_INSIDE = true).*
 }
 
 module bugListForgetsDeleted {
-  import postQuestions(REJECTION_STAYS = true, REOPEN_NAMES = true, ONLY_ASKER = true, READ_CHECKS_LIVE = true, LIST_CHECKS_LIVE = false, LINK_CHECKS_LIVE = true).*
+  import postQuestions(REJECTION_STAYS = true, REOPEN_NAMES = true, ONLY_ASKER = true, READ_CHECKS_LIVE = true, LIST_CHECKS_LIVE = false, LINK_CHECKS_INSIDE = true).*
 }
 
 module bugLinkTrustsRead {
-  import postQuestions(REJECTION_STAYS = true, REOPEN_NAMES = true, ONLY_ASKER = true, READ_CHECKS_LIVE = true, LIST_CHECKS_LIVE = true, LINK_CHECKS_LIVE = false).*
+  import postQuestions(REJECTION_STAYS = true, REOPEN_NAMES = true, ONLY_ASKER = true, READ_CHECKS_LIVE = true, LIST_CHECKS_LIVE = true, LINK_CHECKS_INSIDE = false).*
 }

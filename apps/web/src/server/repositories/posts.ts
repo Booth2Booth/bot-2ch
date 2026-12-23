@@ -9,7 +9,7 @@ import type { ConstraintHit } from './d1';
 import { correctedByIn, correctionsStatement } from './corrections';
 import type { AppendOutcome, AttachmentRecord, CreateThreadOutcome, KeyLookup, NewPost, OrderedRange, PostRecord, PostRepository, StoredBody } from './ports';
 import { postFactsIn, postFactsStatement, questionLinksIn, questionLinksStatement } from './questions';
-import { keysJSON, liveQuestionSQL } from './questions-sql';
+import { answerableQuestionSQL, keysJSON } from './questions-sql';
 import { attachmentColumnsOf, toAttachmentRecord } from './rows';
 
 // The numbering batch (design spec §4). Every statement after the bump is tied to it through changes(): it runs
@@ -123,7 +123,7 @@ const answerStep: Step = (d1, threadID, post, previous) =>
         statement: d1
           .prepare(
             `INSERT INTO post_answers (question_thread_id, question_no, answer_thread_id, answer_no, linked_by_trip, linked_by_principal, linked_at)
-       SELECT j.value ->> 0, (${liveQuestionSQL('j.value ->> 0', 'j.value ->> 1')} AND ?3 IS NOT NULL), t.id, t.post_count, ?3, ?4, ?5
+       SELECT j.value ->> 0, (${answerableQuestionSQL('j.value ->> 0', 'j.value ->> 1')} AND ?3 IS NOT NULL), t.id, t.post_count, ?3, ?4, ?5
        FROM threads t, json_each(?2) j WHERE t.id = ?1 AND changes() = ?6`,
           )
           .bind(threadID, keysJSON(post.answers), post.author.trip, post.principal, post.now, previous),

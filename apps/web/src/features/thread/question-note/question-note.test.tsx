@@ -35,12 +35,6 @@ describe('QuestionNote', () => {
     expect(line.getAllByRole('link')).toHaveLength(1);
   });
 
-  it('says answered without a link when the answers are kept from the reader (the share page)', () => {
-    render(<PostWith links={{ question: { kind: 'answered', answeredBy: [] } }} />);
-
-    expect(lineOf('回答済み').textContent).toBe('回答済み');
-  });
-
   it('leads from an answer back to its questions', () => {
     render(<PostWith links={{ answers: [here(20), elsewhere(3)] }} />);
 

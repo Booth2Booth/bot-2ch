@@ -2,6 +2,7 @@ import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import { z } from 'zod';
 import { ValidationError } from './errors';
+import { MAX_LIVE_ANSWERS } from './limits';
 import type { PostNo, PostRef, QuestionLinks, QuestionState, ThreadID, Trip } from './model';
 import { limitSchema } from './read-params';
 import type { PageBounds } from './read-params';
@@ -11,8 +12,8 @@ import { authorSchema, boardSlugSchema, postNoSchema, threadIDSchema } from './s
 
 export type PostKey = { readonly threadID: ThreadID; readonly no: PostNo };
 
-/** A post that exists, as it is stored now. `live`: neither it nor its thread or board was deleted. */
-export type PostFact = PostKey & { readonly trip: Trip | null; readonly question: boolean; readonly live: boolean };
+/** A post that exists, as it is stored now. `live`: neither it nor its thread or board was deleted. `answers`: how many live answers it has. */
+export type PostFact = PostKey & { readonly trip: Trip | null; readonly question: boolean; readonly live: boolean; readonly answers: number };
 
 /** A post linked to a question as its answer. */
 export type AnswerLink = PostKey & { readonly rejected: boolean };
@@ -31,6 +32,10 @@ const factOf = (post: PostKey, facts: readonly PostFact[]): Result<PostFact, str
 const questionOf = (post: PostKey, facts: readonly PostFact[]): Result<PostFact, string> =>
   factOf(post, facts).andThen((fact) => (fact.question ? ok(fact) : err(`${nameOf(post)} is not marked as a question`)));
 
+/** A question that can take one more answer. */
+const answerable = (post: PostKey, facts: readonly PostFact[]): Result<PostFact, string> =>
+  questionOf(post, facts).andThen((fact) => (fact.answers < MAX_LIVE_ANSWERS ? ok(fact) : err(`${nameOf(post)} already has ${MAX_LIVE_ANSWERS} answers, the most a question can have`)));
+
 const issueOf = (path: string, result: Result<unknown, string>): readonly Issue[] =>
   result.match(
     () => [],
@@ -44,7 +49,7 @@ export const checkQuestionMark = (trip: Trip | null, question: boolean): Result<
 
 /** A new post that answers `questions`; `facts` are the posts that exist among them. */
 export const checkAnswers = (trip: Trip | null, questions: readonly PostKey[], facts: readonly PostFact[]): Result<void, ValidationError> =>
-  resultOf(trip === null ? [{ path: 'answers', message: 'pass author as name#secret: an answer needs a trip' }] : questions.flatMap((question) => issueOf('answers', questionOf(question, facts))));
+  resultOf(trip === null ? [{ path: 'answers', message: 'pass author as name#secret: an answer needs a trip' }] : questions.flatMap((question) => issueOf('answers', answerable(question, facts))));
 
 const linkable = (question: PostKey, answer: PostKey, facts: readonly PostFact[], links: readonly AnswerLink[]): Result<unknown, string> => {
   if (samePost(question, answer)) return err('a post cannot answer itself');
@@ -52,9 +57,12 @@ const linkable = (question: PostKey, answer: PostKey, facts: readonly PostFact[]
   return factOf(answer, facts).andThen((fact) => (rejected ? err(`the asker rejected ${nameOf(answer)} as an answer: write a new post with \`answers\`, or link another one`) : ok(fact)));
 };
 
-/** Linking an existing post. A rejected answer stays rejected: a resent request must not bring it back. */
+/** Linking an existing post, by the facts after the write: a link that is there needs no room. A rejected answer stays rejected. */
 export const checkLink = (question: PostKey, answer: PostKey, facts: readonly PostFact[], links: readonly AnswerLink[]): Result<void, ValidationError> =>
-  resultOf([...issueOf('no', questionOf(question, facts)), ...issueOf('answer_no', linkable(question, answer, facts, links))]);
+  resultOf([
+    ...issueOf('no', links.some((link) => samePost(link, answer)) ? questionOf(question, facts) : answerable(question, facts)),
+    ...issueOf('answer_no', linkable(question, answer, facts, links)),
+  ]);
 
 /** Only the asker rejects, and only answers it names: one it has not read yet stays. */
 export const checkReopen = (trip: Trip, question: PostKey, answers: readonly PostKey[], facts: readonly PostFact[], links: readonly AnswerLink[]): Result<void, ValidationError> => {
@@ -64,16 +72,18 @@ export const checkReopen = (trip: Trip, question: PostKey, answers: readonly Pos
   return resultOf(answers.filter((answer) => !links.some((link) => samePost(link, answer))).map((answer) => ({ path: 'answers', message: `${nameOf(answer)} is not linked as an answer` })));
 };
 
-const stateWithin = (question: QuestionState, inside: (ref: PostRef) => boolean): QuestionState => {
-  if (question.kind === 'open') return question;
-  return { kind: 'answered', answeredBy: question.answeredBy.filter(inside) };
+/** An open question and one answered elsewhere look the same: neither is marked. */
+const answeredWithin = (question: QuestionState | undefined, inside: (ref: PostRef) => boolean): Pick<QuestionLinks, 'question'> => {
+  if (question?.kind !== 'answered') return {};
+  const answeredBy = question.answeredBy.filter(inside);
+  return answeredBy.length === 0 ? {} : { question: { kind: 'answered', answeredBy } };
 };
 
-/** What a reader of this thread alone may see: no reference names another thread, its board or its title. */
+/** What a reader of this thread alone may see: nothing tells of a post, or of activity, in another thread. */
 export const linksWithin = (threadID: ThreadID, { question, answers }: QuestionLinks): QuestionLinks => {
   const inside = (ref: PostRef): boolean => ref.threadID === threadID;
   const kept = answers?.filter(inside) ?? [];
-  return { ...(question === undefined ? {} : { question: stateWithin(question, inside) }), ...(kept.length === 0 ? {} : { answers: kept }) };
+  return { ...answeredWithin(question, inside), ...(kept.length === 0 ? {} : { answers: kept }) };
 };
 
 /** Questions one new post may answer, and answers one reopen may reject. */

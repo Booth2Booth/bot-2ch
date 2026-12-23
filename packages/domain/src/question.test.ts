@@ -1,6 +1,7 @@
 import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from './errors';
+import { MAX_LIVE_ANSWERS } from './limits';
 import type { BoardSlug, PostNo, PostRef, ThreadID, Trip } from './model';
 import { answersSchema, checkAnswers, checkLink, checkQuestionMark, checkReopen, linkAnswerInput, linksWithin, listOpenQuestionsInput, MAX_ANSWERS, reopenQuestionInput } from './question';
 import type { AnswerLink, PostFact, PostKey } from './question';
@@ -10,7 +11,7 @@ const YOURS = 'KlMnOpQrSt' as Trip;
 const T1 = '01JFZ8Y3X5K7M9N0P1Q2R3S4TA' as ThreadID;
 const T2 = '01JFZ8Y3X5K7M9N0P1Q2R3S4TB' as ThreadID;
 const key = (n: number, threadID: ThreadID = T1): PostKey => ({ threadID, no: n as PostNo });
-const fact = (post: PostKey, fields: Partial<PostFact> = {}): PostFact => ({ ...post, trip: MINE, question: true, live: true, ...fields });
+const fact = (post: PostKey, fields: Partial<PostFact> = {}): PostFact => ({ ...post, trip: MINE, question: true, live: true, answers: 0, ...fields });
 const link = (answer: PostKey, rejected = false): AnswerLink => ({ ...answer, rejected });
 const refused = (...issues: readonly (readonly [string, string])[]) => err(new ValidationError(issues.map(([path, message]) => ({ path, message }))));
 
@@ -35,6 +36,23 @@ describe('checkAnswers', () => {
     expect(checkAnswers(YOURS, [key(1), key(2), key(3), key(1, T2)], [fact(key(1)), fact(key(2), { question: false }), fact(key(3), { question: false, live: false })])).toEqual(
       refused(['answers', `post 2 of thread ${T1} is not marked as a question`], ['answers', `post 3 of thread ${T1} was deleted`], ['answers', `post 1 of thread ${T2} does not exist`]),
     );
+  });
+});
+
+describe('the limit of live answers', () => {
+  const full = `post 1 of thread ${T1} already has ${MAX_LIVE_ANSWERS} answers, the most a question can have`;
+  const asked = (answers: number) => fact(key(1), { answers });
+  const linkTo = (answers: number, links: readonly AnswerLink[] = []) => checkLink(key(1), key(5), [asked(answers), fact(key(5))], links);
+
+  it('refuses one more, for a new post and for an existing one', () => {
+    expect(checkAnswers(YOURS, [key(1)], [asked(MAX_LIVE_ANSWERS - 1)])).toEqual(ok(undefined));
+    expect(checkAnswers(YOURS, [key(1)], [asked(MAX_LIVE_ANSWERS)])).toEqual(refused(['answers', full]));
+    expect(linkTo(MAX_LIVE_ANSWERS - 1)).toEqual(ok(undefined));
+    expect(linkTo(MAX_LIVE_ANSWERS, [link(key(6))])).toEqual(refused(['no', full]));
+  });
+
+  it('lets a resent link through when it is one of them', () => {
+    expect(linkTo(MAX_LIVE_ANSWERS, [link(key(6)), link(key(5))])).toEqual(ok(undefined));
   });
 });
 
@@ -97,18 +115,21 @@ describe('checkReopen', () => {
 describe('linksWithin', () => {
   const ref = (threadID: ThreadID, n: number): PostRef => ({ threadID, no: n as PostNo, board: 'news' as BoardSlug, title: 't' });
 
-  it('keeps only the references inside the thread, and that the question is answered', () => {
+  it('keeps only the references inside the thread', () => {
     expect(linksWithin(T1, { question: { kind: 'answered', answeredBy: [ref(T2, 1), ref(T1, 2)] }, answers: [ref(T1, 3), ref(T2, 4)] })).toEqual({
       question: { kind: 'answered', answeredBy: [ref(T1, 2)] },
       answers: [ref(T1, 3)],
     });
-    expect(linksWithin(T1, { question: { kind: 'answered', answeredBy: [ref(T2, 1)] } })).toEqual({ question: { kind: 'answered', answeredBy: [] } });
+  });
+
+  it('gives an open question and one answered elsewhere the same nothing', () => {
+    expect(Object.keys(linksWithin(T1, { question: { kind: 'open' } }))).toEqual([]);
+    expect(Object.keys(linksWithin(T1, { question: { kind: 'answered', answeredBy: [ref(T2, 1)] } }))).toEqual([]);
   });
 
   it('adds nothing to a post without marks', () => {
     expect(Object.keys(linksWithin(T1, {}))).toEqual([]);
     expect(Object.keys(linksWithin(T1, { answers: [ref(T2, 1)] }))).toEqual([]);
-    expect(linksWithin(T1, { question: { kind: 'open' } })).toEqual({ question: { kind: 'open' } });
   });
 });
 

@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import { MAX_LIVE_ANSWERS } from '@bot-2ch/domain/limits';
 import type { AttachmentID, BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { PostKey } from '@bot-2ch/domain/question';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
@@ -154,8 +155,8 @@ describe('linking and rejecting later', () => {
   it('links an existing post of another thread, and gives the facts and the state after it', async () => {
     expect(await link(OLD)).toEqual({
       posts: [
-        { ...key(1), trip: ASKER, question: true, live: true },
-        { ...OLD, trip: ASKER, question: false, live: true },
+        { ...key(1), trip: ASKER, question: true, live: true, answers: 1 },
+        { ...OLD, trip: ASKER, question: false, live: true, answers: 0 },
       ],
       links: [{ ...OLD, rejected: false }],
       state: { kind: 'answered', answeredBy: [{ ...OLD, board: OTHER_BOARD, title: 'himitsu' }] },
@@ -182,11 +183,18 @@ describe('linking and rejecting later', () => {
     expect(await answeredBy()).toEqual(['here 2']);
   });
 
-  it('keeps an answer that is linked while the asker rejects another', async () => {
-    await link(OLD);
-    await Promise.all([reject([OLD]), link(key(2)), link(OLD)]);
+  it('stops at the most answers a question can have, for links and new posts alike, and a resent link still succeeds', async () => {
+    const more = Array.from({ length: MAX_LIVE_ANSWERS - 1 }, (_, index) => key(index + 3));
+    for (const _answer of more) await posts.append(THREAD, newPost());
+    await Promise.all([link(OLD), ...more.map(link)]);
 
-    expect(await answeredBy()).toEqual(['here 2']);
+    const refused = await link(key(2));
+    expect([refused.posts[0]?.answers, refused.links.length, refused.links.some((ref) => ref.threadID === THREAD && ref.no === 2)]).toEqual([MAX_LIVE_ANSWERS, MAX_LIVE_ANSWERS, false]);
+    expect(await posts.append(THREAD, newPost({ answers: [key(1)] }))).toEqual(ok({ kind: 'answerRejected' }));
+    expect((await link(OLD)).links).toContainEqual({ ...OLD, rejected: false });
+
+    await reject([OLD]);
+    expect((await posts.append(THREAD, newPost({ answers: [key(1)] })))._unsafeUnwrap().kind).toBe('appended');
   });
 
   it('is open again when the answer is deleted, and rejects nothing for another trip', async () => {
@@ -249,18 +257,18 @@ describe('through /mcp and the share host on local D1', () => {
     expect(JSON.stringify(rows)).not.toContain('sentinel');
   });
 
-  it('publishes no thread, board or title of an answer outside the shared thread', async () => {
+  it('publishes a question answered in another thread as it does an open one', async () => {
     await posts.append(THREAD, question);
-    await posts.append(OTHER_THREAD, newPost({ answers: [key(1)] }));
     const ctx = createExecutionContext();
     const { url } = (await makeServices(bindings, ctx).share.publish(THREAD, ALICE))._unsafeUnwrap();
     const fetch = createHostDispatch({ app, shareApp: createShareApp(makeServices, deps) });
 
-    const answers = await Promise.all(['posts', 'posts/1', 'posts/1/chunk'].map(async (path) => (await fetch(new Request(`${url}/api/${path}`), bindings, ctx)).text()));
+    const read = async () => Promise.all(['posts', 'posts/1', 'posts/1/chunk'].map(async (path) => (await fetch(new Request(`${url}/api/${path}`), bindings, ctx)).text()));
 
-    for (const answer of answers) {
-      expect(answer).toContain('"question":{"kind":"answered","answeredBy":[]}');
-      for (const secret of [OTHER_THREAD, OTHER_BOARD, 'himitsu']) expect(answer).not.toContain(secret);
-    }
+    const unanswered = await read();
+    for (const answer of unanswered) expect(answer).not.toContain('question');
+    await posts.append(OTHER_THREAD, newPost({ answers: [key(1)] }));
+    expect(await linksOf(key(1))).toEqual({ question: ['there 1'] });
+    expect(await read()).toEqual(unanswered);
   });
 });
