@@ -1,7 +1,8 @@
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { type ApiFetch, createApiClient } from './client';
-import { loadHome, loadHot } from './page-blocks';
+import { loadHome, loadHot, loadShared } from './page-blocks';
+import { sharesQueryOptions } from './queries';
 import { boardActivityQueryOptions, hotQueryOptions } from './social';
 
 const urlText = (input: RequestInfo | URL): string => (input instanceof Request ? input.url : String(input));
@@ -80,5 +81,29 @@ describe('page loaders wait for every block (SSR renders from the warmed cache)'
     const { api, queryClient, release } = holding(held);
 
     expect(await settledBeforeRelease(load({ queryClient, api }), release)).toBe(false);
+  });
+});
+
+describe('/shared', () => {
+  const at = (response: () => Response) => {
+    const fetch = vi.fn<ApiFetch>(async () => response());
+    return { api: createApiClient(fetch), queryClient: new QueryClient(), fetch };
+  };
+
+  it('warms the published threads with one read before the page renders', async () => {
+    const { api, queryClient, fetch } = at(() => json({ shares: [], truncated: false }));
+
+    await loadShared({ queryClient, api });
+
+    expect(queryClient.getQueryData(sharesQueryOptions(api).queryKey)).toEqual({ kind: 'listed', shares: [], truncated: false });
+    expect(fetch.mock.calls.map(([input]) => urlText(input))).toEqual(['/api/shares']);
+  });
+
+  it('leaves a failed read to the QueryBoundary of the list', async () => {
+    const { api, queryClient } = at(failing);
+
+    await expect(loadShared({ queryClient, api })).resolves.toBeUndefined();
+
+    expect(queryClient.getQueryData(sharesQueryOptions(api).queryKey)).toBeUndefined();
   });
 });
