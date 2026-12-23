@@ -12,7 +12,8 @@ import type { ShareControlEffect, ShareControlEvent, ShareControlState, ShareFai
 export type ShareControlDeps = {
   readonly load: () => Promise<ShareLink | null>;
   readonly publish: () => Promise<ShareLink>;
-  readonly revoke: () => Promise<void>;
+  /** Ends this link, never a newer one of the thread. */
+  readonly revoke: (url: string) => Promise<void>;
   /** Starts writing a URL that is still to come; answers failed instead of rejecting. */
   readonly copy: (url: Promise<string>) => Promise<LinkOutcome>;
   readonly report: (outcome: LinkOutcome) => void;
@@ -55,9 +56,9 @@ const publish = async (deps: ShareControlDeps, dispatch: Dispatch): Promise<void
   }
 };
 
-const revoke = async (deps: ShareControlDeps, dispatch: Dispatch): Promise<void> => {
+const revoke = async (deps: ShareControlDeps, url: string, dispatch: Dispatch): Promise<void> => {
   try {
-    await deps.revoke();
+    await deps.revoke(url);
     dispatch({ kind: 'answered', answer: { kind: 'revoked' } });
   } catch (error) {
     dispatch({ kind: 'answered', answer: { kind: 'rejected', failure: failureOf(error) } });
@@ -73,7 +74,7 @@ const run = (deps: ShareControlDeps, effect: ShareControlEffect, dispatch: Dispa
       void publish(deps, dispatch);
       return;
     case 'revoke':
-      void revoke(deps, dispatch);
+      void revoke(deps, effect.url, dispatch);
       return;
     case 'report':
       deps.report(effect.outcome);
