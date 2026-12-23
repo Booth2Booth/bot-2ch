@@ -29,7 +29,7 @@ const RULES: readonly Rule[] = [
   { steps: ['workers'], matches: (path) => SERVER(path) || startsWith('packages/domain/', 'apps/web/src/realtime/')(path) },
   { steps: ['smoke'], matches: (path) => SERVER(path) || path === 'apps/web/cloudflare.config.ts' },
   { steps: ['ui-browser'], matches: startsWith('packages/ui/') },
-  { steps: ['web-browser'], matches: startsWith('apps/web/src/features/', 'apps/web/src/routes/', 'apps/web/src/components/', 'apps/web/src/realtime/', 'packages/ui/src/') },
+  { steps: ['web-browser'], matches: startsWith('apps/web/src/features/', 'apps/web/src/routes/', 'apps/web/src/components/', 'apps/web/src/realtime/', 'apps/web/src/ui-spec/', 'packages/ui/src/') },
   // A dependency change can break anything, so it runs every runtime-specific step too (the lockfile is YAML, so
   // typecheck and related tests already come from isCode).
   { steps: ['workers', 'smoke', 'ui-browser', 'web-browser'], matches: (path) => path === 'pnpm-lock.yaml' },
