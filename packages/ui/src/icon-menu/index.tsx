@@ -9,13 +9,14 @@ export type IconMenuProps = Pick<IconButtonProps, 'aria-label' | 'aria-described
   readonly icon?: ReactNode;
   /** The button, which stays when the menu closes: what an item opens is placed at it. */
   readonly buttonRef?: Ref<HTMLButtonElement>;
+  readonly onOpenChange?: (isOpen: boolean) => void;
   /** IconMenuItem, IconMenuLink and IconMenuSeparator. */
   readonly children: ReactNode;
 };
 
 /** An icon button that opens a menu. A dialog that an item opens belongs beside the menu, not in it: the item is gone by then. */
-export const IconMenu = ({ icon, buttonRef, size, children, ...button }: IconMenuProps): React.JSX.Element => (
-  <MenuTrigger>
+export const IconMenu = ({ icon, buttonRef, size, onOpenChange, children, ...button }: IconMenuProps): React.JSX.Element => (
+  <MenuTrigger onOpenChange={onOpenChange}>
     <IconButton {...button} ref={buttonRef} size={size}>
       {icon ?? <MoreIcon size={size === 'lg' ? 14 : 12} />}
     </IconButton>

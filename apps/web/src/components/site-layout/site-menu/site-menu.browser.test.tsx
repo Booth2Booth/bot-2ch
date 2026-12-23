@@ -110,6 +110,20 @@ describe('the site menu', () => {
     expect(menuButton().element()).toBe(button);
   });
 
+  it('loads its pages ahead when it opens, and not before', async () => {
+    const router = await renderHeader();
+    const preload = vi.spyOn(router, 'preloadRoute');
+    expect(preload).not.toHaveBeenCalled();
+
+    await press(menuButton());
+
+    await expect.element(item('人気')).toBeVisible();
+    await expect.poll(() => preload.mock.calls.map(([{ to }]) => to)).toEqual(['/hot', '/search', '/shared']);
+    await userEvent.keyboard('{Escape}');
+    await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+    expect(preload).toHaveBeenCalledTimes(3);
+  });
+
   it('marks the open page alone', async () => {
     await renderHeader(noPush, '/shared');
     await press(menuButton());

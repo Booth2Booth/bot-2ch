@@ -1,7 +1,7 @@
 import { iconButtonRow } from '@bot-2ch/ui/icon-button';
 import { IconMenu, IconMenuItem, IconMenuLink, IconMenuSeparator } from '@bot-2ch/ui/icon-menu';
 import { GlobeIcon, HotIcon, MenuIcon, SearchIcon } from '@bot-2ch/ui/icons';
-import { useLocation } from '@tanstack/react-router';
+import { useLocation, useRouter } from '@tanstack/react-router';
 import { useCallback, useRef, useState } from 'react';
 import { NotifyIcon, NotifyPanel, isUnanswered, needsAttention, notifyLabel, useNotify } from '../../../features/push/notify-panel';
 import type { PushDeps } from '../../../features/push/run';
@@ -15,12 +15,21 @@ const PAGES = [
 
 /** The site's menu: the pages, and this browser's notification setting, which opens in a popover at the same button. */
 export const SiteMenu = ({ makePushDeps }: { readonly makePushDeps: () => PushDeps }) => {
+  const router = useRouter();
   const pathname = useLocation({ select: (location) => location.pathname });
   const notify = useNotify(makePushDeps);
   const { state } = notify;
   const button = useRef<HTMLButtonElement>(null);
   const [isNotifyOpen, setNotifyOpen] = useState(false);
   const openNotify = useCallback(() => setNotifyOpen(true), []);
+  // A menu item is no router Link: the router's preload on intent starts here instead.
+  const preload = useCallback(
+    async (isOpen: boolean) => {
+      if (!isOpen) return;
+      for (const { href } of PAGES) await router.preloadRoute({ to: href });
+    },
+    [router],
+  );
   const attention = needsAttention(state);
   return (
     <nav className={iconButtonRow({ size: 'lg', edge: 'end' })} lang="en" aria-label="Site">
@@ -29,6 +38,7 @@ export const SiteMenu = ({ makePushDeps }: { readonly makePushDeps: () => PushDe
         lang="ja"
         size="lg"
         buttonRef={button}
+        onOpenChange={preload}
         icon={
           <>
             <MenuIcon size={14} />
