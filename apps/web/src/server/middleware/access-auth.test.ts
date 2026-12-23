@@ -20,9 +20,13 @@ const sign = async (claims: JWTPayload, options: { key?: KeyPair; issuer?: strin
     .setExpirationTime(options.expiresAt ?? '5m')
     .sign((options.key ?? signing).privateKey);
 
-const app = () => new Hono<HonoEnv>().use(accessAuth(createJoseVerifier(getKeySet))).get('/whoami', (c) => c.json({ principal: c.var.principal }));
+const app = () =>
+  new Hono<HonoEnv>()
+    .use(accessAuth(createJoseVerifier(getKeySet)))
+    .get('/whoami', (c) => c.json({ principal: c.var.principal }))
+    .get('/session', (c) => c.json(c.var.sessionEnd));
 
-const call = async (headers: Record<string, string>, env = fakeEnv()) => app().request('/whoami', { headers }, env, fakeExecutionContext());
+const call = async (headers: Record<string, string>, env = fakeEnv(), path = '/whoami') => app().request(path, { headers }, env, fakeExecutionContext());
 
 beforeAll(async () => {
   signing = await generateKeyPair('RS256');
@@ -46,6 +50,18 @@ describe('accessAuth', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ principal: 'bot@example.com' });
     expect(requestedCerts).toHaveBeenCalledWith(`${TEST_TEAM_DOMAIN}/cdn-cgi/access/certs`);
+  });
+
+  it('passes on when the verified token expires', async () => {
+    const res = await call({ 'cf-access-jwt-assertion': await sign({ email: 'bot@example.com' }, { expiresAt: 4_000_000_000 }) }, fakeEnv(), '/session');
+
+    expect(await res.json()).toEqual({ kind: 'at', ms: 4_000_000_000_000 });
+  });
+
+  it('passes on no session end in development', async () => {
+    const res = await call({}, fakeEnv({ ENVIRONMENT: 'development' }), '/session');
+
+    expect(await res.json()).toEqual({ kind: 'unbounded' });
   });
 
   it('sets the client ID of a verified service token as the principal', async () => {

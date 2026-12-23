@@ -1,5 +1,4 @@
 import type { DomainError } from '@bot-2ch/domain/errors';
-import type { Principal } from '@bot-2ch/domain/model';
 import { Hono } from 'hono';
 import type { ResultAsync } from 'neverthrow';
 import { z } from 'zod';
@@ -15,14 +14,14 @@ import { validate } from './validate';
 export const realtimeRoutes = new Hono<HonoEnv>()
   .get('/threads/:id', validate('param', z.object({ id: threadIDSchema })), async (c) => {
     const { id } = c.req.valid('param');
-    return connect(c.var.services, c.var.services.thread.get(id), { kind: 'thread', threadID: id }, c.req.raw, c.var.principal ?? undefined);
+    return connect(c.var.services, c.var.services.thread.get(id), { kind: 'thread', threadID: id }, c.req.raw, c.var);
   })
   .get('/boards/:slug', validate('param', z.object({ slug: boardSlugSchema })), async (c) => {
     const { slug } = c.req.valid('param');
-    return connect(c.var.services, c.var.services.board.get(slug), { kind: 'board', board: slug }, c.req.raw, c.var.principal ?? undefined);
+    return connect(c.var.services, c.var.services.board.get(slug), { kind: 'board', board: slug }, c.req.raw, c.var);
   });
 
 const toResponse = (error: DomainError): Response => Response.json(errorBody(error), { status: error.statusCode, headers: errorHeaders(error) });
 
-const connect = async (services: Services, exists: ResultAsync<unknown, DomainError>, room: RoomRef, request: Request, principal: Principal | undefined): Promise<Response> =>
-  exists.andThen(() => services.realtime.connect(room, request, principal)).match((response) => response, toResponse);
+const connect = async (services: Services, exists: ResultAsync<unknown, DomainError>, room: RoomRef, request: Request, { principal, sessionEnd }: Partial<HonoEnv['Variables']>): Promise<Response> =>
+  exists.andThen(() => services.realtime.connect(room, request, principal ?? undefined, sessionEnd)).match((response) => response, toResponse);

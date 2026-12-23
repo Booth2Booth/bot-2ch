@@ -267,6 +267,10 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/thread/index.ts:106:20 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
   },
+  "1csrtktalem": {
+    "reason": "equivalent: unreachable exhaustiveness check (the switch covers every variant of the union)",
+    "where": "apps/web/src/server/services/realtime/socket-lease.ts:95:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "1cyipfezl2l": {
     "reason": "equivalent: a number that fails to parse stays undefined, and isPageOf compares it (undefined <= now / >= until - window are false), so decodeHotCursor rejects the cursor either way; the === undefined checks only narrow the type",
     "where": "packages/domain/src/hot-cursor.ts:82:10 until === undefined -> false"
@@ -282,6 +286,10 @@
   "1dtyeajw669": {
     "reason": "equivalent: < and <= differ only for the same thread ID listed twice, where either pick is the same thread",
     "where": "plugins/bot-2ch-memory/scripts/thread.ts:54:108 part.threadID < best.threadID -> part.threadID <= best.threadID"
+  },
+  "1e4m8th6hsm": {
+    "reason": "equivalent: unreachable exhaustiveness check (the switch covers every variant of the union)",
+    "where": "apps/web/src/server/services/realtime/socket-lease.ts:78:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "1ebyu9781xp": {
     "reason": "equivalent: hc joins '' and '/' with the route path to the same '/api/...' URL",
@@ -579,6 +587,10 @@
     "reason": "equivalent: a non-array fallback of one junk element is dropped by toPost/toMention, same as []",
     "where": "plugins/bot-2ch-memory/scripts/recall.ts:80:39 [] -> [\"Stryker was here!\"]"
   },
+  "1ow7hdo3esw": {
+    "reason": "equivalent: unreachable exhaustiveness check (the switch covers every variant of the union)",
+    "where": "apps/web/src/server/services/realtime/session-end.ts:23:14 { const _exhaustive: never = end; return _exhaustive; } -> {}"
+  },
   "1p6poprcmil": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:70:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -667,6 +679,10 @@
     "reason": "never-default: decision is built only by decideAccess (pure, internal); not reachable from public input",
     "where": "apps/web/src/server/middleware/access-auth.ts:45:14 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
   },
+  "1u0fejgd8fx": {
+    "reason": "equivalent: RegExp.test(null) tests the text null, which is not digits, so the same branch refuses; the guard only narrows the type",
+    "where": "apps/web/src/server/services/realtime/session-end.ts:41:7 header === null -> false"
+  },
   "1u3ug3kv16r": {
     "reason": "equivalent: the fallback only has to be a non-absolute string; within returns null for any base that is not absolute, so '' and 'Stryker was here!' both leave inHome null",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:84:50 '' -> 'Stryker was here!'"
@@ -730,6 +746,10 @@
   "1ycy3zdmxcv": {
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of ACCESS_TEAM / ROUTE_HOST / EMAIL is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/deployment-values.ts:49:62 '' -> 'Stryker was here!'"
+  },
+  "1yz4puzupet": {
+    "reason": "equivalent: unreachable exhaustiveness check (the switch covers every variant of the union)",
+    "where": "apps/web/src/server/services/realtime/socket-lease.ts:63:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1z3gkgpo6z0": {
     "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
@@ -983,6 +1003,10 @@
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:33:14 { const _exhaustive: never = attachment.state; return _exha… -> {}"
   },
+  "28tdaqa075w": {
+    "reason": "equivalent: without its label this variant reaches the default, which returns the same state object",
+    "where": "apps/web/src/server/services/realtime/socket-lease.ts:75:10 'sending' -> ''"
+  },
   "28tp9yz0u89": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:56:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -1058,6 +1082,10 @@
   "2bugkblct1n": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:393:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"
+  },
+  "2buio6kf0te": {
+    "reason": "equivalent: without its label this variant reaches the default, which returns the same state object",
+    "where": "apps/web/src/server/services/realtime/socket-lease.ts:76:10 'settling' -> ''"
   },
   "2c3hs1dr1dy": {
     "reason": "equivalent: no-op case label in pullOnIssued (idle returns its input); with the label removed the never-default returns the same pull",

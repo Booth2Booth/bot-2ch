@@ -32,6 +32,18 @@
  * row and forgets it, so the room keeps a stored tombstone per deleted thread (never cleared by a flush) and
  * ignores any later upsert of it; without that a retried upsert brings the row back.
  *
+ * module socketLease is how long a socket lives and how one alarm serves two deadlines
+ * (apps/web/src/server/services/realtime/socket-lease.ts, driven by room.ts):
+ *   LState variants LIdle / LSending / LSettling   <-> LeaseState kinds idle / sending / settling
+ *   lTransition() / lFx()                          <-> transition() / fx()
+ *   admitUntil()                                   <-> admitUntil(): min(session end, accept time + MAX_AGE), or refused
+ *   actions accept / signal / boardChange / fireAlarm  <-> fetch (upgrade) / a broadcast / notify RPC with a board change / alarm()
+ * The deadline is stored with the socket (serializeAttachment), so hibernation keeps it; the rest is rebuilt on
+ * every event. A socket accepted before deadlines existed has none and reads as 0: expired at the next event.
+ * The alarm is only ever moved earlier, except inside alarm(), which has consumed it and re-arms to the earliest
+ * need left. Any alarm flushes a pending batch, however early, so the batch needs no stored due time. Time moves
+ * freely, so alarms may run late; alarm() may also throw (before or after the flush) and is retried.
+ *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
  *   mise exec -- quint typecheck specs/room.qnt
  *   mise exec -- quint run specs/room.qnt --main=threadCorrect --invariant=safety --max-samples 10000 --max-steps 30          # holds
@@ -52,6 +64,16 @@
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverMergedBatch --max-samples 10000                # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverIgnoredStale --max-samples 10000 --max-steps 30  # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverAnnouncedGone --max-samples 10000                # violated by design (witness)
+ *   mise exec -- quint run specs/room.qnt --main=leaseCorrect --invariant=safety --max-samples 10000 --max-steps 30             # holds
+ *   mise exec -- quint run specs/room.qnt --main=leaseBugNoSweep --invariant=nothingAfterDeadline --max-samples 10000           # violated (bug instance)
+ *   mise exec -- quint run specs/room.qnt --main=leaseBugAnyAlarm --invariant=batchAlarmInTime --max-samples 10000              # violated (bug instance)
+ *   mise exec -- quint run specs/room.qnt --main=leaseBugOverwrite --invariant=batchAlarmInTime --max-samples 10000             # violated (bug instance)
+ *   mise exec -- quint run specs/room.qnt --main=leaseBugNoRearm --invariant=socketAlarmInTime --max-samples 10000              # violated (bug instance)
+ *   mise exec -- quint run specs/room.qnt --main=leaseBugNoCap --invariant=lifetimeCapped --max-samples 10000                   # violated (bug instance)
+ *   mise exec -- quint run specs/room.qnt --main=leaseCorrect --invariant=neverClosedByAlarm --max-samples 10000                # violated by design (witness)
+ *   mise exec -- quint run specs/room.qnt --main=leaseCorrect --invariant=neverClosedBySignal --max-samples 10000               # violated by design (witness)
+ *   mise exec -- quint run specs/room.qnt --main=leaseCorrect --invariant=neverEarlyAlarm --max-samples 10000                   # violated by design (witness)
+ *   mise exec -- quint run specs/room.qnt --main=leaseCorrect --invariant=neverFlushedAfterFailure --max-samples 10000 --max-steps 30   # violated by design (witness)
  */
 module threadRoom {
   /** false models notify storing the event's lastNo instead of the max (a late retry rolls the room back). */
@@ -568,6 +590,230 @@ module boardBatch {
   val neverAnnouncedGone = heardGone.size() == 0
 }
 
+module socketLease {
+  /** false models a broadcast that goes to every open socket without looking at its deadline. */
+  const SWEEP: bool
+  /** true models the batch taking any alarm already set for its own, however late that alarm is. */
+  const ANY_ALARM: bool
+  /** true models accept setting the alarm to its own deadline over an earlier one. */
+  const OVERWRITE: bool
+  /** false models alarm() leaving no alarm behind for the sockets still open. */
+  const REARM: bool
+  /** false models a deadline that is the session end alone. */
+  const CAP: bool
+
+  pure val MAX_TIME = 30
+  pure val MAX_AGE = 8
+  /** BOARD_BATCH_MS: a pending change waits at most this long. */
+  pure val BATCH = 2
+  pure val MAX_SOCKETS = 4
+
+  type Alarm = NoAlarm | At(int)
+  type Lease = { deadline: int, acceptedAt: int }
+  type Leases = int -> Lease
+  type LState =
+    | LIdle(Leases)
+    | LSending({ expired: Set[int], live: Set[int] })
+    | LSettling({ expired: Set[int], wake: Alarm })
+  type LEvent = Signal(int) | Settle({ now: int, alarm: Alarm, pending: bool })
+  type LEffect = Close(Set[int]) | SendTo(Set[int]) | SetAlarmAt(int)
+  /** The session end the service passes on: a time, none in development, or a missing / malformed value. */
+  type SessionEnd = EndsAt(int) | Unbounded | Unreadable
+  type Admitted = Refused | Until(int)
+
+  pure def min(a: int, b: int): int = if (a < b) a else b
+
+  pure def admitUntil(session: SessionEnd, t: int): Admitted = match session {
+    | EndsAt(e) => if (e <= t) Refused else Until(if (CAP) min(e, t + MAX_AGE) else e)
+    | Unbounded => Until(t + MAX_AGE)
+    | Unreadable => Refused
+  }
+
+  pure def expiredAt(ls: Leases, t: int): Set[int] = ls.keys().filter(s => ls.get(s).deadline <= t)
+
+  /** The earliest time the room must wake by: the first live deadline, or a pending batch. */
+  pure def earliest(times: Set[int]): Alarm =
+    times.fold(NoAlarm, (acc, t) => match acc { | NoAlarm => At(t) | At(a) => At(min(a, t)) })
+
+  /** An alarm already set for that time or earlier is kept (NoAlarm = nothing to set). */
+  pure def moveEarlier(current: Alarm, wanted: Alarm): Alarm = match wanted {
+    | NoAlarm => NoAlarm
+    | At(w) => match current {
+      | NoAlarm => At(w)
+      | At(a) => if (OVERWRITE or w < a) At(w) else NoAlarm
+    }
+  }
+
+  // --- transition() ---
+  pure def lTransition(st: LState, e: LEvent): LState = match st {
+    | LIdle(ls) => match e {
+      | Signal(t) =>
+        val gone = if (SWEEP) expiredAt(ls, t) else Set()
+        LSending({ expired: gone, live: ls.keys().exclude(gone) })
+      | Settle(x) =>
+        val gone = expiredAt(ls, x.now)
+        val deadlines = ls.keys().exclude(gone).map(s => ls.get(s).deadline)
+        val times = if (x.pending) deadlines.union(Set(x.now + BATCH)) else deadlines
+        LSettling({ expired: gone, wake: moveEarlier(x.alarm, earliest(times)) })
+    }
+    | _ => st
+  }
+
+  // --- fx() ---
+  pure def lFx(st: LState): List[LEffect] = match st {
+    | LIdle(_) => []
+    | LSending(x) => [Close(x.expired), SendTo(x.live)]
+    | LSettling(x) => [Close(x.expired)].concat(match x.wake { | NoAlarm => [] | At(t) => [SetAlarmAt(t)] })
+  }
+
+  var now: int
+  var leases: Leases
+  var nextSock: int
+  var alarm: Alarm
+  /** alarm() threw and waits for its retry: getAlarm() may then answer null or the old time. */
+  var retrying: bool
+  /** A stored batch, with the time it is due by (a ghost: the room stores no due time). */
+  var pending: Alarm
+  var sentLate: bool
+  var sawAlarmClose: bool
+  var sawSignalClose: bool
+  var sawEarly: bool
+  var sawFailure: bool
+  var sawFlushAfterFailure: bool
+
+  pure def closedBy(effects: List[LEffect]): Set[int] = effects.foldl(Set(), (acc, eff) => match eff { | Close(x) => acc.union(x) | _ => acc })
+  pure def sentBy(effects: List[LEffect]): Set[int] = effects.foldl(Set(), (acc, eff) => match eff { | SendTo(x) => acc.union(x) | _ => acc })
+  pure def alarmBy(effects: List[LEffect], before: Alarm): Alarm = effects.foldl(before, (acc, eff) => match eff { | SetAlarmAt(t) => At(t) | _ => acc })
+  pure def without(ls: Leases, gone: Set[int]): Leases = ls.keys().exclude(gone).mapBy(s => ls.get(s))
+  pure def late(ls: Leases, receivers: Set[int], t: int): bool = receivers.exists(s => ls.get(s).deadline <= t)
+
+  /** Sockets 1..n were accepted before deadlines existed: no attachment, read as 0. */
+  action init = {
+    nondet legacy = 0.to(2).oneOf()
+    all {
+      now' = 1,
+      leases' = 1.to(legacy).mapBy(_ => { deadline: 0, acceptedAt: 0 }),
+      nextSock' = legacy + 1,
+      alarm' = NoAlarm, retrying' = false, pending' = NoAlarm,
+      sentLate' = false, sawAlarmClose' = false, sawSignalClose' = false, sawEarly' = false, sawFailure' = false, sawFlushAfterFailure' = false,
+    }
+  }
+
+  action keepSeen = all {
+    sawAlarmClose' = sawAlarmClose, sawEarly' = sawEarly, sawFailure' = sawFailure, sawFlushAfterFailure' = sawFlushAfterFailure,
+  }
+
+  action tick = all {
+    now < MAX_TIME,
+    now' = now + 1,
+    leases' = leases, nextSock' = nextSock, alarm' = alarm, retrying' = retrying, pending' = pending, sentLate' = sentLate,
+    sawSignalClose' = sawSignalClose, keepSeen,
+  }
+
+  /** fetch: a refused upgrade never becomes a socket; an accepted one is stored with its deadline, then settles. */
+  action accept = {
+    nondet end = (now - 2).to(now + 2 * MAX_AGE).oneOf()
+    nondet session = Set(EndsAt(end), Unbounded, Unreadable).oneOf()
+    nondet hidden = Set(true, false).oneOf()
+    val visible = if (retrying and hidden) NoAlarm else alarm
+    val joined = match admitUntil(session, now) {
+      | Refused => leases
+      | Until(d) => leases.put(nextSock, { deadline: d, acceptedAt: now })
+    }
+    val effects = if (joined == leases) [] else lFx(lTransition(LIdle(joined), Settle({ now: now, alarm: visible, pending: pending != NoAlarm })))
+    all {
+      nextSock <= MAX_SOCKETS,
+      leases' = without(joined, closedBy(effects)),
+      nextSock' = if (joined == leases) nextSock else nextSock + 1,
+      alarm' = alarmBy(effects, alarm),
+      retrying' = (retrying and alarmBy(effects, NoAlarm) == NoAlarm),
+      now' = now, pending' = pending, sentLate' = sentLate, sawSignalClose' = sawSignalClose, keepSeen,
+    }
+  }
+
+  /** posted / deleted / boardDeleted: broadcast at once, with no alarm involved. */
+  action signal = {
+    val effects = lFx(lTransition(LIdle(leases), Signal(now)))
+    all {
+      leases' = without(leases, closedBy(effects)),
+      sentLate' = (sentLate or late(leases, sentBy(effects), now)),
+      sawSignalClose' = (sawSignalClose or closedBy(effects).size() > 0),
+      now' = now, nextSock' = nextSock, alarm' = alarm, retrying' = retrying, pending' = pending, keepSeen,
+    }
+  }
+
+  /** A board change is stored; the alarm moves to now + BATCH unless one that soon is set (batchAlarmMark). */
+  action boardChange = {
+    nondet hidden = Set(true, false).oneOf()
+    val visible = if (retrying and hidden) NoAlarm else alarm
+    val soonEnough = match visible { | NoAlarm => false | At(a) => ANY_ALARM or a <= now + BATCH }
+    all {
+      pending' = if (pending == NoAlarm) At(now + BATCH) else pending,
+      alarm' = if (soonEnough) alarm else At(now + BATCH),
+      retrying' = (retrying and soonEnough),
+      now' = now, leases' = leases, nextSock' = nextSock, sentLate' = sentLate, sawSignalClose' = sawSignalClose, keepSeen,
+    }
+  }
+
+  /** The browser leaves; the alarm set for it stays and fires early for everybody else. */
+  action leave = {
+    nondet s = leases.keys().oneOf()
+    all {
+      leases' = without(leases, Set(s)),
+      now' = now, nextSock' = nextSock, alarm' = alarm, retrying' = retrying, pending' = pending, sentLate' = sentLate,
+      sawSignalClose' = sawSignalClose, keepSeen,
+    }
+  }
+
+  type Outcome = Done | FailsFirst | FailsAfterFlush
+
+  /** alarm(): flush what is pending (a broadcast), then settle. A run that throws is retried by the runtime. */
+  action fireAlarm = {
+    nondet outcome = Set(Done, FailsFirst, FailsAfterFlush).oneOf()
+    val flushes = outcome != FailsFirst and pending != NoAlarm
+    val sent = if (flushes) lFx(lTransition(LIdle(leases), Signal(now))) else []
+    val stillOpen = without(leases, closedBy(sent))
+    val settled = if (outcome == Done) lFx(lTransition(LIdle(stillOpen), Settle({ now: now, alarm: NoAlarm, pending: false }))) else []
+    all {
+      match alarm { | NoAlarm => false | At(a) => a <= now },
+      leases' = without(stillOpen, closedBy(settled)),
+      sentLate' = (sentLate or late(leases, sentBy(sent), now)),
+      pending' = if (flushes) NoAlarm else pending,
+      alarm' = if (outcome == Done) { if (REARM) alarmBy(settled, NoAlarm) else NoAlarm } else alarm,
+      retrying' = (outcome != Done),
+      sawAlarmClose' = (sawAlarmClose or closedBy(settled).size() > 0),
+      sawEarly' = (sawEarly or (outcome == Done and pending == NoAlarm and leases.keys().size() > 0 and closedBy(settled).size() == 0)),
+      sawFailure' = (sawFailure or outcome != Done),
+      sawFlushAfterFailure' = (sawFlushAfterFailure or (retrying and flushes)),
+      now' = now, nextSock' = nextSock, sawSignalClose' = sawSignalClose,
+    }
+  }
+
+  action step = any { tick, accept, signal, boardChange, all { leases.keys().size() > 0, leave }, fireAlarm }
+
+  // --- invariants ---
+  /** No signal goes to a socket at or after its deadline, however late the alarm runs. */
+  val nothingAfterDeadline = not(sentLate)
+  pure def coveredBy(al: Alarm, t: int): bool = match al { | NoAlarm => false | At(a) => a <= t }
+  /** A pending batch has an alarm no later than its due time; after a failed run, no later than one batch away. */
+  val batchAlarmInTime = match pending {
+    | NoAlarm => true
+    | At(due) => coveredBy(alarm, if (sawFailure and due < now + BATCH) now + BATCH else due)
+  }
+  /** Every open socket has an alarm no later than its deadline (one from before deadlines existed goes at the next event). */
+  val socketAlarmInTime = leases.keys().forall(s =>
+    val d = leases.get(s).deadline
+    d == 0 or coveredBy(alarm, if (sawFailure and d < now + BATCH) now + BATCH else d))
+  val lifetimeCapped = leases.keys().forall(s => leases.get(s).deadline <= leases.get(s).acceptedAt + MAX_AGE)
+  val safety = nothingAfterDeadline and batchAlarmInTime and socketAlarmInTime and lifetimeCapped
+
+  // --- reachability witnesses (violated by design) ---
+  val neverClosedByAlarm = not(sawAlarmClose)
+  val neverClosedBySignal = not(sawSignalClose)
+  val neverEarlyAlarm = not(sawEarly)
+  val neverFlushedAfterFailure = not(sawFlushAfterFailure)
+}
+
 module threadCorrect {
   import threadRoom(STORE_MAX = true, RELAY = false, HELLO = true, STORE_DELETED = false).*
 }
@@ -602,4 +848,28 @@ module boardBugClientReplaces {
 
 module boardBugNoTombstone {
   import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = false).*
+}
+
+module leaseCorrect {
+  import socketLease(SWEEP = true, ANY_ALARM = false, OVERWRITE = false, REARM = true, CAP = true).*
+}
+
+module leaseBugNoSweep {
+  import socketLease(SWEEP = false, ANY_ALARM = false, OVERWRITE = false, REARM = true, CAP = true).*
+}
+
+module leaseBugAnyAlarm {
+  import socketLease(SWEEP = true, ANY_ALARM = true, OVERWRITE = false, REARM = true, CAP = true).*
+}
+
+module leaseBugOverwrite {
+  import socketLease(SWEEP = true, ANY_ALARM = false, OVERWRITE = true, REARM = true, CAP = true).*
+}
+
+module leaseBugNoRearm {
+  import socketLease(SWEEP = true, ANY_ALARM = false, OVERWRITE = false, REARM = false, CAP = true).*
+}
+
+module leaseBugNoCap {
+  import socketLease(SWEEP = true, ANY_ALARM = false, OVERWRITE = false, REARM = true, CAP = false).*
 }
