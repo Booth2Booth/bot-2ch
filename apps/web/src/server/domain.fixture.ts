@@ -28,6 +28,7 @@ export const visiblePost: Post = {
     body: { kind: 'full', markdown: 'hello >>2', chars: 9, textChars: 9 },
     attachments: [imageAttachment],
     replyTo: [no(2)],
+    correctedBy: [],
   },
 };
 

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { UIFence } from './index';
 
 // Node, no DOM: the Worker renders posts without window or document.
-const CHARTS: ReadonlySet<string> = new Set(['Line', 'Bar', 'Timeline']);
+const DRAWN_AS_SVG: ReadonlySet<string> = new Set(['Line', 'Bar', 'Timeline', 'Callout', 'Pie', 'StackedBar', 'Scatter', 'Heatmap']);
 
 describe('UIFence on the server', () => {
   it('runs without a DOM', () => {
@@ -15,7 +15,7 @@ describe('UIFence on the server', () => {
     const html = renderToString(<UIFence spec={JSON.stringify(kind.example)} />);
 
     expect(html).not.toContain('<pre');
-    expect(html.includes('<svg')).toBe(CHARTS.has(type));
+    expect(html.includes('<svg')).toBe(DRAWN_AS_SVG.has(type));
   });
 });
 

@@ -58,7 +58,7 @@ const structureIssues = (spec: UISpec): readonly ValidationIssue[] =>
 
 const childIDs = (element: UIElement): readonly string[] => element.children ?? [];
 const ELEMENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const { elementsPerSpec, childrenPerElement } = UI_LIMITS;
+const { elementsPerSpec, childrenPerElement, layoutDepth } = UI_LIMITS;
 
 // Runs before anything else, so a huge spec costs no more than counting its keys and its children arrays.
 const sizeIssues = (spec: UISpec): readonly ValidationIssue[] => {
@@ -99,7 +99,7 @@ const knownTypes = (): string =>
     .join(', ')
     .replace(/, (\w+)$/, ' or $1');
 
-type ParsedElement = { readonly key: string; readonly element: UIElement; readonly textChars: number };
+type ParsedElement = { readonly key: string; readonly element: UIElement; readonly isLayout: boolean; readonly textChars: number };
 
 // Returns the element with its props as the kind's schema parsed them, and the Text markdown it adds.
 const parseElement = (key: string, element: UIElement): Result<ParsedElement, readonly ValidationIssue[]> => {
@@ -108,7 +108,11 @@ const parseElement = (key: string, element: UIElement): Result<ParsedElement, re
   const parsed = kind.props.safeParse(element.props);
   const children = childrenIssues(key, element, kind);
   if (!parsed.success) return err([...zodIssues(key, parsed.error), ...children]);
-  return children.length > 0 ? err(children) : ok({ key, element: { ...element, props: parsed.data }, textChars: Array.from(kind.markdownOf(parsed.data)).length });
+  if (children.length > 0) return err(children);
+  const mismatch = kind.childrenIssue?.(parsed.data, childIDs(element).length);
+  return mismatch !== undefined
+    ? err([issue(`${atElement(key)}.children`, mismatch)])
+    : ok({ key, element: { ...element, props: parsed.data }, isLayout: kind.countsAsLayout === true, textChars: Array.from(kind.markdownOf(parsed.data)).length });
 };
 
 const textIssues = (elements: readonly ParsedElement[]): readonly ValidationIssue[] => {
@@ -116,16 +120,30 @@ const textIssues = (elements: readonly ParsedElement[]): readonly ValidationIssu
   return total > UI_LIMITS.textCharsPerSpec ? [issue('elements', `at most ${UI_LIMITS.textCharsPerSpec} characters of Text markdown per spec`)] : [];
 };
 
+// Only for a spec whose structure and tree checks passed: a cycle would never end.
+const depthIssues = (root: string, elements: readonly ParsedElement[]): readonly ValidationIssue[] => {
+  const walk = (ids: readonly string[], depth: number): readonly ValidationIssue[] =>
+    elements
+      .filter(({ key }) => ids.includes(key))
+      .flatMap(({ key, element, isLayout }) => {
+        const own = isLayout ? depth + 1 : depth;
+        return own > layoutDepth ? [issue(atElement(key), `Panel, Tabs and Grid nest at most ${layoutDepth} deep`)] : walk(childIDs(element), own);
+      });
+  return walk([root], 0);
+};
+
+const orIssues = (issues: readonly ValidationIssue[], spec: UISpec): Result<UISpec, readonly ValidationIssue[]> => (issues.length > 0 ? err(issues) : ok(spec));
+
 const checkSpec = (spec: UISpec): Result<UISpec, readonly ValidationIssue[]> => {
   const oversized = sizeIssues(spec);
   if (oversized.length > 0) return err(oversized);
   const elements = Result.combineWithAllErrors(Object.entries(spec.elements).map(([key, element]) => parseElement(key, element)));
   const issues = [...structureIssues(spec), ...treeIssues(spec), ...(elements.isErr() ? elements.error.flat() : [])];
   return elements.match(
-    (parsed) => {
-      const all = [...issues, ...textIssues(parsed)];
-      return all.length > 0 ? err(all) : ok({ root: spec.root, elements: Object.fromEntries(parsed.map(({ key, element }) => [key, element])) });
-    },
+    (parsed) =>
+      orIssues([...issues, ...textIssues(parsed)], { root: spec.root, elements: Object.fromEntries(parsed.map(({ key, element }) => [key, element])) }).andThen((tree) =>
+        orIssues(depthIssues(tree.root, parsed), tree),
+      ),
     () => err(issues),
   );
 };
@@ -146,6 +164,15 @@ const prefixIssues = (index: number, issues: readonly ValidationIssue[]): readon
 /** A top-level ui fence and the spec it holds, as parseUISpec read it. */
 export type CheckedUIFence = { readonly block: UIFenceBlock; readonly spec: UISpec };
 
+const DRAWN_VALUES = new Map(Object.values(KINDS).map(({ type, drawnValues }) => [type, drawnValues]));
+const drawnValuesOf = ({ elements }: UISpec): number => Object.values(elements).reduce((sum, { type, props }) => sum + (DRAWN_VALUES.get(type)?.(props) ?? 0), 0);
+
+const checkDrawnValues = (fences: readonly CheckedUIFence[]): Result<readonly CheckedUIFence[], ValidationError> => {
+  const total = fences.reduce((sum, { spec }) => sum + drawnValuesOf(spec), 0);
+  if (total <= UI_LIMITS.drawnValuesPerPost) return ok(fences);
+  return err(new ValidationError([issue('body.ui', `Table, StackedBar, Scatter and Heatmap draw at most ${UI_LIMITS.drawnValuesPerPost} values per post together, but this post has ${total}`)]));
+};
+
 export const checkUIFences = (markdown: string): Result<readonly CheckedUIFence[], ValidationError> => {
   // One fence past the cap is enough to reject, so a body of many fences is not scanned to the end.
   const blocks = findUIFences(markdown, { limit: UI_LIMITS.fencesPerPost + 1 });
@@ -157,5 +184,7 @@ export const checkUIFences = (markdown: string): Result<readonly CheckedUIFence[
       .map((spec): CheckedUIFence => ({ block, spec }))
       .mapErr((issues) => prefixIssues(index, issues)),
   );
-  return Result.combineWithAllErrors(results).mapErr((failed) => new ValidationError(failed.flat()));
+  return Result.combineWithAllErrors(results)
+    .mapErr((failed) => new ValidationError(failed.flat()))
+    .andThen(checkDrawnValues);
 };

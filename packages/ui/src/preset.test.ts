@@ -51,9 +51,10 @@ const colors = botUiPreset.theme?.semanticTokens?.colors as unknown as {
   readonly bg: ColorGroup;
   readonly bbs: ColorGroup;
   readonly text: ColorGroup;
-  readonly chart: { readonly series: ColorGroup };
+  readonly chart: { readonly series: ColorGroup; readonly heat: ColorGroup };
   readonly state: ColorGroup;
   readonly danger: ColorGroup;
+  readonly accent: ColorGroup;
 };
 const value = (group: ColorGroup, key: string): string => group[key]?.value ?? '';
 
@@ -128,4 +129,87 @@ describe('notification icon colours', () => {
   it.each(['elevated', 'canvas'])('danger.base is 3:1 (WCAG non-text) on bg.%s', (bg) => {
     expect(contrast(value(colors.danger, 'base'), value(colors.bg, bg))).toBeGreaterThanOrEqual(3);
   });
+});
+
+// The same value as the upstream design system: hint text on a hovered row, and errors on a popover.
+describe('text on raised surfaces', () => {
+  it.each([
+    ['text.muted', 'muted', (): string => value(colors.text, 'muted')],
+    ['danger.base', 'elevated', (): string => value(colors.danger, 'base')],
+    ['danger.base', 'muted', (): string => value(colors.danger, 'base')],
+  ])('%s is AA on bg.%s', (_name, bg, token) => {
+    expect(contrast(token(), value(colors.bg, bg))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('Badge and Callout tones', () => {
+  it.each([
+    ['neutral badge', (): readonly [string, string] => [value(colors.text, 'secondary'), value(colors.bg, 'muted')]],
+    ['accent badge', (): readonly [string, string] => [value(colors.accent, 'base'), value(colors.accent, 'muted')]],
+    ['ok badge and callout', (): readonly [string, string] => [value(colors.text, 'primary'), value(colors.state, 'onSubtle')]],
+    ['danger badge', (): readonly [string, string] => [value(colors.danger, 'base'), value(colors.danger, 'subtle')]],
+    ['info callout', (): readonly [string, string] => [value(colors.text, 'primary'), value(colors.accent, 'subtle')]],
+    ['danger callout', (): readonly [string, string] => [value(colors.text, 'primary'), value(colors.danger, 'subtle')]],
+  ])('%s text is AA on its ground', (_name, pair) => {
+    const [fg, bg] = pair();
+    expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+// Values written on the chart fills (Pie, StackedBar, Heatmap) are 12px text.
+describe('text on chart fills', () => {
+  it.each(['1', '2', '3', '4', '5', '6', '7', '8'])('text.onAccent is AA on chart.series.%s', (key) => {
+    expect(contrast(value(colors.text, 'onAccent'), value(colors.chart.series, key))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each([
+    ['1', 'primary'],
+    ['2', 'primary'],
+    ['3', 'primary'],
+    ['4', 'onAccent'],
+    ['5', 'onAccent'],
+  ])('chart.heat.%s carries text.%s', (key, text) => {
+    expect(contrast(value(colors.text, text), value(colors.chart.heat, key))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('gets lighter with every heat level, by at least 0.08 ΔEok, starting above the surface', () => {
+    const levels = [value(colors.bg, 'surface'), ...['1', '2', '3', '4', '5'].map((key) => value(colors.chart.heat, key))];
+    for (const [index, level] of levels.entries()) {
+      const next = levels[index + 1];
+      if (next === undefined) continue;
+      expect(luminance(next)).toBeGreaterThan(luminance(level));
+      expect(distance(level, next)).toBeGreaterThanOrEqual(0.08);
+    }
+  });
+});
+
+describe('a selected segment (accent.base fill)', () => {
+  it('is 3:1 against the canvas an unselected one shows, and its icon and underline 4.5:1 against the fill', () => {
+    expect(contrast(value(colors.accent, 'base'), value(colors.bg, 'canvas'))).toBeGreaterThanOrEqual(3);
+    expect(contrast(value(colors.text, 'onAccent'), value(colors.accent, 'base'))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('sizes', () => {
+  it('has the 44px touch target and the 24px dense one', () => {
+    const sizes = botUiPreset.theme?.tokens?.sizes ?? {};
+    expect(sizes['tap']?.value).toBe('2.75rem');
+    expect(sizes['targetMin']?.value).toBe('24px');
+  });
+
+  it('gives a dense control the touch target under a finger, and 32px (a summary 24px) under a mouse', () => {
+    expect(botUiPreset.theme?.semanticTokens?.sizes).toEqual({
+      control: { value: { base: '{sizes.tap}', _finePointer: '2rem' } },
+      summary: { value: { base: '{sizes.tap}', _finePointer: '{sizes.targetMin}' } },
+    });
+    expect(botUiPreset.conditions?.extend).toEqual({ finePointer: '@media (pointer: fine)' });
+  });
+
+  it('leaves the root font size alone, so tap stays 44px and post text keeps its size', () => {
+    expect(botUiPreset.globalCss).not.toHaveProperty('html');
+  });
+});
+
+it('has one scrim behind every dialog', () => {
+  expect(value(colors.bg, 'scrim')).toBe('oklch(0 0 0 / 0.6)');
 });

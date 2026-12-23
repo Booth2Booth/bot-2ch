@@ -18,7 +18,14 @@ import { ThreadView } from './index';
 const post = (no: number, markdown = `post ${no}`): Post => ({
   ...visiblePost,
   no: no as PostNo,
-  state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown, chars: markdown.length, textChars: markdown.length }, attachments: [], replyTo: [] },
+  state: {
+    kind: 'visible',
+    author: { name: '名無し', trip: null },
+    body: { kind: 'full', markdown, chars: markdown.length, textChars: markdown.length },
+    attachments: [],
+    replyTo: [],
+    correctedBy: [],
+  },
 });
 const page = (posts: readonly Post[], current: Thread = thread): ThreadPosts => ({ thread: current, posts, nextAfterNo: null, nextBeforeNo: null });
 

@@ -39,7 +39,7 @@ const wholePost = (n: number, text: string, chars = 5, threadID = THREAD_ID, tex
   threadID,
   no: n,
   createdAt: NOW,
-  state: { kind: 'visible', author: { name: 'a', trip: null }, body: { kind: 'full', markdown: text, chars, textChars }, attachments: [], replyTo: [] },
+  state: { kind: 'visible', author: { name: 'a', trip: null }, body: { kind: 'full', markdown: text, chars, textChars }, attachments: [], replyTo: [], correctedBy: [] },
 });
 
 describe('thread.list', () => {
@@ -133,6 +133,7 @@ describe('thread.create', () => {
         searchText: null,
         excerpt: 'first',
         replyTo: [],
+        corrects: [],
         mentions: [],
         attachmentIDs: [],
         now: NOW,
@@ -350,6 +351,31 @@ describe('thread.read', () => {
     deps.threads.require.mockReturnValue(okAsync(threadRecord({ state: { kind: 'deleted', deletedAt: 1 } })));
 
     expect(await service.read({ threadID: THREAD_ID, window: { kind: 'tail' } })).toEqual(err(new ThreadNotFoundError(THREAD_ID)));
+  });
+});
+
+describe('thread.updates without some boards', () => {
+  const EXCLUDED = ['agent-memory' as BoardSlug, 'dev' as BoardSlug] as const;
+
+  it('reads without them, does not look them up, and binds them into the next token', async () => {
+    const { service, updates, boards } = setup();
+    updates.whatsNew.mockReturnValue(okAsync({ rows: [], calls: [], maxSeq: 7 }));
+
+    const since = encodeUpdatesToken({ u: 3, c: 3, excludeBoards: EXCLUDED });
+    const result = await service.updates({ since, excludeBoards: EXCLUDED });
+
+    expect(result).toEqual(ok({ threads: [], calls: [], nextSince: encodeUpdatesToken({ u: 7, c: 7, excludeBoards: EXCLUDED }), hasMore: false }));
+    expect(updates.whatsNew).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ from: { kind: 'at', u: 3, c: 3 }, excludeBoards: EXCLUDED }));
+    expect(boards.require).not.toHaveBeenCalled();
+  });
+
+  it('refuses to drop them while paging, before it reads anything', async () => {
+    const { service, updates } = setup();
+
+    const result = await service.updates({ since: encodeUpdatesToken({ u: 3, c: 3, excludeBoards: EXCLUDED }) });
+
+    expect(result.isErr()).toBe(true);
+    expect(updates.whatsNew).not.toHaveBeenCalled();
   });
 });
 

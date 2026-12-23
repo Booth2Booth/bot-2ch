@@ -61,6 +61,8 @@ export const botUiPreset: Preset = definePreset({
     [`${POINTER_MODALITY} *${RING_HOST}:is(input, select, video, canvas, img):not(${TEXT_ENTRY})`]: { outlineStyle: 'none' },
   },
 
+  conditions: { extend: { finePointer: '@media (pointer: fine)' } },
+
   // Theme customization with design system tokens
   // `ringInset` swaps the global outer ring for an inside one (controls in an overflow:hidden box).
   // `twoTone*` is a dark + light pair for thumbnail / swatch fills; `Inside` sits 2px in, clear of the control's
@@ -109,8 +111,10 @@ export const botUiPreset: Preset = definePreset({
         // Layout dimensions
         sidebarWidth: { value: '64px' },
         bottomBarHeight: { value: '48px' },
-        // Minimum square-button target (segmented / apply controls).
-        targetMin: { value: '28px' },
+        // Smallest target for a dense control under a mouse (WCAG 2.5.8).
+        targetMin: { value: '24px' },
+        // Touch target: 44px at the 16px root, which this preset keeps (upstream sets 15px, where it would be 41px).
+        tap: { value: '2.75rem' },
         // Readable line length of a post body.
         postMeasure: { value: '72ch' },
         // Width of the BBS page column.
@@ -190,6 +194,12 @@ export const botUiPreset: Preset = definePreset({
       },
     },
     semanticTokens: {
+      sizes: {
+        // Height of a control in a dense list or toolbar: a full touch target under a finger, compact under a mouse.
+        control: { value: { base: '{sizes.tap}', _finePointer: '2rem' } },
+        // The same for a one-line summary inside a post.
+        summary: { value: { base: '{sizes.tap}', _finePointer: '{sizes.targetMin}' } },
+      },
       colors: {
         bg: {
           canvas: {
@@ -211,6 +221,10 @@ export const botUiPreset: Preset = definePreset({
           // One step above `muted`, for a hover on a control that already sits on `muted`.
           hover: {
             value: 'oklch(0.340 0 0)',
+          },
+          // Behind a dialog.
+          scrim: {
+            value: 'oklch(0 0 0 / 0.6)',
           },
         },
         border: {
@@ -242,10 +256,10 @@ export const botUiPreset: Preset = definePreset({
             value: 'oklch(0.845 0.008 265)',
           },
           tertiary: {
-            value: 'oklch(0.700 0.013 265)',
+            value: 'oklch(0.710 0.013 265)',
           },
           muted: {
-            value: 'oklch(0.700 0.013 265)',
+            value: 'oklch(0.710 0.013 265)',
           },
           onAccent: {
             value: 'oklch(0.180 0 0)',
@@ -288,7 +302,7 @@ export const botUiPreset: Preset = definePreset({
         },
         danger: {
           base: {
-            value: 'oklch(0.650 0.250 25)',
+            value: 'oklch(0.710 0.165 25)',
           },
           solid: {
             value: 'oklch(0.520 0.200 25)',
@@ -309,6 +323,14 @@ export const botUiPreset: Preset = definePreset({
             6: { value: 'oklch(0.80 0.11 200)' },
             7: { value: 'oklch(0.70 0.17 20)' },
             8: { value: 'oklch(0.68 0.04 265)' },
+          },
+          // Heatmap shades, lowest to highest: text.primary is AA on 1-3 and text.onAccent on 4-5.
+          heat: {
+            1: { value: 'oklch(0.31 0.05 255)' },
+            2: { value: 'oklch(0.40 0.09 255)' },
+            3: { value: 'oklch(0.50 0.12 255)' },
+            4: { value: 'oklch(0.70 0.12 250)' },
+            5: { value: 'oklch(0.86 0.08 240)' },
           },
         },
         // BBS colours. Each one is AA (4.5:1) as text on bg.canvas, bg.surface and bg.elevated (preset.test.ts).

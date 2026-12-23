@@ -14,7 +14,7 @@ export const row = css({
   gridTemplateColumns: '[2.5ch minmax(0, 1fr) auto]',
   alignItems: 'baseline',
   columnGap: '2',
-  paddingBlock: '1',
+  paddingBlockEnd: '1',
   borderBlockEndWidth: '1px',
   borderBlockEndStyle: 'solid',
   borderBlockEndColor: 'border.subtle',
@@ -35,6 +35,10 @@ export const main = css({
 });
 
 export const title = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  minHeight: 'control',
+  paddingBlock: '1',
   color: 'bbs.link',
   wordBreak: '[auto-phrase]',
   overflowWrap: 'anywhere',

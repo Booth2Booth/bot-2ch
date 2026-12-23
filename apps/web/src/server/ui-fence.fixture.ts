@@ -16,5 +16,6 @@ export const chartPost: Post = {
     body: { kind: 'full', markdown: CHART_BODY, chars: Array.from(CHART_BODY).length, textChars: textCharsOf(CHART_BODY) },
     attachments: [],
     replyTo: [],
+    correctedBy: [],
   },
 };

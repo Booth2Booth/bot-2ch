@@ -15,7 +15,7 @@ import type { ChunkView, PostChunk, PostService, PostWriteError, ReadPostChunkIn
 import { loadText, prepareContent, stageBody, toNewPost } from './content';
 import { fitBody, toPost } from './post-view';
 import type { PreparedContent } from './content';
-import { checkAttachments, created, duplicate, lookupKey, mayBeOwnResend, notAgain, readWholePost, rejectAttachments, settleBody } from './writer';
+import { checkAttachments, checkCorrects, created, duplicate, lookupKey, mayBeOwnResend, notAgain, readWholePost, rejectAttachments, rejectCorrects, settleBody } from './writer';
 import type { WriteDeps } from './writer';
 
 export type PostServiceDeps = WriteDeps & {
@@ -45,6 +45,8 @@ const afterAppend = (deps: WriteDeps, principal: Principal, threadID: ThreadID, 
       return redecide(deps, principal, threadID, content);
     case 'attachmentRejected':
       return rejectAttachments(deps, content.attachmentIDs, now, principal);
+    case 'correctionRejected':
+      return rejectCorrects(deps, threadID, content.author.trip, content.corrects);
     default: {
       const _exhaustive: never = outcome;
       return _exhaustive;
@@ -74,7 +76,9 @@ const append = (deps: WriteDeps, principal: Principal, threadID: ThreadID, conte
 
 const commit = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent): Outcome => {
   const now = deps.now();
-  return attachOrResend(deps, principal, threadID, content, now).andThen((resent) => (resent === undefined ? append(deps, principal, threadID, content, now) : okAsync(resent)));
+  return attachOrResend(deps, principal, threadID, content, now).andThen((resent) =>
+    resent === undefined ? checkCorrects(deps, threadID, content.author.trip, content.corrects).andThen(() => append(deps, principal, threadID, content, now)) : okAsync(resent),
+  );
 };
 
 export const appendPost = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent): Outcome =>
@@ -108,7 +112,7 @@ const requireVisibleState = (record: PostRecord): Result<VisibleRecord, PostNotF
   record.state.kind === 'visible' ? ok({ ...record, state: record.state }) : err(new PostNotFoundError(record.threadID, record.no));
 
 /** Code-point slice [offset, offset + length) of the body; the end moves out of a ui fence (a no-op on plain text, which has none). */
-export const chunkOf = (input: ReadPostChunkInput, markdown: string, view: ChunkView): Result<PostChunk, ValidationError> => {
+export const chunkOf = (input: ReadPostChunkInput, markdown: string, view: ChunkView): Result<Omit<PostChunk, 'correctedBy'>, ValidationError> => {
   const text = view === 'plain' ? toPlainText(markdown) : markdown;
   const chars = Array.from(text);
   const offset = input.offset ?? 0;
@@ -127,6 +131,9 @@ export const createPostService = (deps: PostServiceDeps): PostService => ({
   readChunk: (input, view = 'source') =>
     requireVisible(deps, input.threadID, input.no)
       .andThen(requireVisibleState)
-      .andThen((record) => loadText(record.state.body, deps.bodies))
-      .andThen((text) => chunkOf(input, text, view)),
+      .andThen(({ state }) =>
+        loadText(state.body, deps.bodies)
+          .andThen((text) => chunkOf(input, text, view))
+          .map((chunk) => ({ ...chunk, correctedBy: state.correctedBy })),
+      ),
 });

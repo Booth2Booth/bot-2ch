@@ -4,14 +4,16 @@
  * docs/superpowers/specs/2026-12-21-bot-feature-requests-design.md §4, §5). Built on specs/updates-paging.qnt.
  *
  * Writers append posts to boards; a post may call (mention or reply to) trips. Moderation deletes posts. A reader
- * calls get_updates again and again with the token it got back (`g1_{u, c, b?, t?}`), or starts from no token (the
+ * calls get_updates again and again with the token it got back (`g1_{u, c, b?, t?, x?}`), or starts from no token (the
  * recent posts, or `since_time`) or from an old `u1_X` token. The server is stateless:
  *   - resolveUpdatesStart (§5.3): the start position, or VALIDATION_FAILED when the board / trip arguments disagree
- *     with the token (a board token called without that board, a global g1_ token called with a board, another trip)
+ *     with the token (a board token called without that board, a global g1_ token called with a board, another trip,
+ *     another set of excluded boards; leaving exclude_board out counts as another set)
  *   - since_time t: the seq of the first post by created_at with created_at >= t, minus 1 (maxSeq when none). Clocks
  *     skew, so created_at is any value here, not ordered by seq
  *   - updates: the in-scope posts after u, at most UPDATES_PAGE; u' = the last row on a full page, else maxSeq (the
  *     thread-limit cut is updates-paging.qnt's)
+ *   - exclude_board: the updates skip those boards; calls still come from them (a bot is never deaf to its trip)
  *   - calls: the trip's live in-scope calls in (c, maxSeq], oldest first, CALLS_PAGE + 1 read; c' = the last one
  *     returned when cut, else maxSeq
  * The environment is stricter than D1 (§5.4 reads one batch): the answer's maxSeq and updates rows may come from an
@@ -43,6 +45,10 @@
  *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverLegacyCall --max-samples 5000 --max-steps 16           # violated by design (witness)
  *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverSkewedStart --max-samples 5000 --max-steps 16          # violated by design (witness)
  *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverStaleSnapshot --max-samples 5000 --max-steps 16        # violated by design (witness)
+ *   mise exec -- quint run specs/updates-token.qnt --main=bugLooseExclusion --invariant=updatesExactlyOnce --max-samples 5000 --max-steps 16 # violated (bug instance: posts skipped silently)
+ *   mise exec -- quint run specs/updates-token.qnt --main=bugDeafToExcluded --invariant=callsExactlyOnce --max-samples 5000 --max-steps 16 # violated (bug instance)
+ *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverCallFromExcluded --max-samples 5000 --max-steps 16     # violated by design (witness)
+ *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverRefusedOtherExclusion --max-samples 5000 --max-steps 16 # violated by design (witness)
  */
 module updatesToken {
   /** true models c' = maxSeq even when the calls were cut. */
@@ -55,14 +61,19 @@ module updatesToken {
   const LOOSE_SCOPE: bool
   /** true models a legacy u1_X token resolving to c = maxSeq instead of c = X. */
   const LEGACY_C_TO_MAX: bool
+  /** true models taking the exclude_board argument over the token's. */
+  const LOOSE_EXCLUSION: bool
+  /** true models exclude_board filtering the calls as well. */
+  const DEAF_TO_EXCLUDED: bool
 
-  type Scope = AllBoards | OnBoard(str)
+  /** `board` and `exclude_board` cannot be given together, so a scope is one of three. */
+  type Scope = AllBoards | OnBoard(str) | Except(Set[str])
   type TripArg = NoTrip | ForTrip(str)
   type TimeArg = NoTime | At(int)
   type Position = { u: int, c: int, b: Scope, t: TripArg }
   /** Fresh: no since (with or without since_time); Legacy: u1_X; G1: the new token. */
   type Token = Fresh(TimeArg) | Legacy(int) | G1(Position)
-  type Reason = BoardOnGlobal | OtherBoard | OtherTrip
+  type Reason = BoardOnGlobal | OtherBoard | OtherExclusion | OtherTrip
   type Resolved = Rejected(Reason) | Start(Position)
   type Answer = { threads: List[int], calls: List[int], next: Token }
   type Reader = Idle | Waiting(Token) | Answered(Answer)
@@ -77,7 +88,7 @@ module updatesToken {
   pure val BOARDS = Set("a", "b")
   pure val TRIPS = Set("T", "S")
   pure val TIMES = 1.to(3)
-  pure val SCOPES = Set(AllBoards, OnBoard("a"), OnBoard("b"))
+  pure val SCOPES = Set(AllBoards, OnBoard("a"), OnBoard("b"), Except(Set("a")), Except(Set("b")))
   pure val TRIP_ARGS = Set(NoTrip, ForTrip("T"), ForTrip("S"))
 
   /** posts[i] is the post with seq i + 1. */
@@ -117,9 +128,13 @@ module updatesToken {
   pure def take(l: List[int], n: int): List[int] = if (l.length() > n) l.slice(0, n) else l
   pure def toSet(l: List[int]): Set[int] = l.foldl(Set(), (s, x) => s.union(Set(x)))
   pure def ascending(l: List[int]): bool = l.foldl({ ok: true, prev: 0 }, (acc, x) => { ok: acc.ok and x > acc.prev, prev: x }).ok
-  pure def inScope(ps: List[Post], b: Scope, s: int): bool = match b { | AllBoards => true | OnBoard(x) => ps[s - 1].board == x }
+  pure def inScope(ps: List[Post], b: Scope, s: int): bool =
+    match b { | AllBoards => true | OnBoard(x) => ps[s - 1].board == x | Except(xs) => not(xs.contains(ps[s - 1].board)) }
+  /** Where calls may come from: only `board` narrows them. */
+  pure def callsInScope(ps: List[Post], b: Scope, s: int): bool =
+    match b { | AllBoards => true | OnBoard(x) => ps[s - 1].board == x | Except(_) => true }
   pure def callsTrip(ps: List[Post], t: TripArg, b: Scope, s: int): bool =
-    match t { | NoTrip => false | ForTrip(x) => ps[s - 1].calls.contains(x) and inScope(ps, b, s) }
+    match t { | NoTrip => false | ForTrip(x) => ps[s - 1].calls.contains(x) and callsInScope(ps, b, s) }
   pure def max(a: int, b: int): int = if (a > b) a else b
 
   /** since_time: the first post by created_at (ties: the lower seq) with created_at >= t, minus 1; maxSeq if none. */
@@ -129,6 +144,11 @@ module updatesToken {
     )
     if (first == 0) ps.length() else first - 1
 
+  pure def isOnBoard(b: Scope): bool = match b { | AllBoards => false | OnBoard(_) => true | Except(_) => false }
+  /** Which argument disagrees with the token's scope. */
+  pure def mismatch(bound: Scope, arg: Scope): Reason =
+    if (isOnBoard(bound)) OtherBoard else if (isOnBoard(arg)) BoardOnGlobal else OtherExclusion
+
   /** resolveUpdatesStart (§5.3). */
   pure def resolve(ps: List[Post], tok: Token, board: Scope, trip: TripArg): Resolved = match tok {
     | Fresh(time) =>
@@ -137,10 +157,10 @@ module updatesToken {
     | Legacy(x) => Start({ u: x, c: if (LEGACY_C_TO_MAX) ps.length() else x, b: board, t: trip })
     | G1(p) =>
       if (LOOSE_SCOPE) Start({ ...p, b: board, t: if (trip == NoTrip) p.t else trip })
-      else if (board != p.b) Rejected(if (p.b == AllBoards) BoardOnGlobal else OtherBoard)
+      else if (board != p.b and not(LOOSE_EXCLUSION and not(isOnBoard(p.b)) and not(isOnBoard(board)))) Rejected(mismatch(p.b, board))
       else match p.t {
-        | NoTrip => Start({ ...p, t: trip })
-        | ForTrip(_) => if (trip == NoTrip or trip == p.t) Start(p) else Rejected(OtherTrip)
+        | NoTrip => Start({ ...p, b: board, t: trip })
+        | ForTrip(_) => if (trip == NoTrip or trip == p.t) Start({ ...p, b: board }) else Rejected(OtherTrip)
       }
   }
 
@@ -149,7 +169,8 @@ module updatesToken {
     val rows = seqs(p.u, snapshot).select(s => inScope(ps, p.b, s))
     val threads = take(rows, UPDATES_PAGE)
     val uNext = if (rows.length() >= UPDATES_PAGE) threads[UPDATES_PAGE - 1] else snapshot
-    val window = seqs(p.c, if (CALLS_ABOVE_MAX) ps.length() else snapshot).select(s => ps[s - 1].live and callsTrip(ps, p.t, p.b, s))
+    val window = seqs(p.c, if (CALLS_ABOVE_MAX) ps.length() else snapshot).select(s =>
+      ps[s - 1].live and callsTrip(ps, p.t, p.b, s) and (not(DEAF_TO_EXCLUDED) or inScope(ps, p.b, s)))
     val calls = take(window, CALLS_PAGE)
     val cNext = if (window.length() > CALLS_PAGE and not(CALLS_TO_MAX)) calls[CALLS_PAGE - 1] else snapshot
     { threads: threads, calls: calls, next: G1({ u: uNext, c: if (SHARED_POSITION) uNext else cNext, b: p.b, t: p.t }) }
@@ -168,7 +189,8 @@ module updatesToken {
   pure val NO_ANSWER: Answer = { threads: List(), calls: List(), next: Fresh(NoTime) }
   pure def fetchedToken(es: Set[Effect]): Token = es.fold(Fresh(NoTime), (t, e) => match e { | Fetch(x) => x | Deliver(_) => t })
   pure def deliveredAnswer(es: Set[Effect]): Answer = es.fold(NO_ANSWER, (a, e) => match e { | Deliver(x) => x | Fetch(_) => a })
-  pure def outside(ps: List[Post], b: Scope, l: List[int]): bool = l.select(s => not(inScope(ps, b, s))).length() > 0
+  pure def outside(ps: List[Post], b: Scope, a: Answer): bool =
+    a.threads.select(s => not(inScope(ps, b, s))).length() > 0 or a.calls.select(s => not(callsInScope(ps, b, s))).length() > 0
 
   action init = all {
     posts' = List(),
@@ -255,7 +277,7 @@ module updatesToken {
             legacyBound' = (legacyBound or (isLegacy(tok) and p.t != NoTrip)),
             threadsSeen' = threadsSeen,
             callsSeen' = callsSeen,
-            leaked' = (leaked or (not(first) and outside(posts, tokenScope(tok), a.threads.concat(a.calls)))),
+            leaked' = (leaked or (not(first) and outside(posts, tokenScope(tok), a))),
             callsCut' = (callsCut or (p.t != NoTrip and q.c < snapshot)),
             updatesCutAlone' = (updatesCutAlone or (q.u < snapshot and q.c == snapshot and a.calls.length() > 0)),
             refusals' = refusals,
@@ -306,7 +328,7 @@ module updatesToken {
     else ascending(callsSeen) and toSet(callsSeen).subseteq(sentCalls(boundTrip, callsFrom, p.c))
       and liveCalls(boundTrip, callsFrom, p.c).subseteq(toSet(callsSeen))
   )
-  /** An answer to a board token has no row of another board. */
+  /** An answer to a scoped token has no thread row outside it, and no call from another board than its `board`. */
   val scopeKept = not(leaked)
   /** Starting from u1_X with a trip, no live call above X is lost. */
   val legacyNoGap = held(p => not(legacyBound) or liveCalls(boundTrip, startU, p.c).subseteq(toSet(callsSeen)))
@@ -318,6 +340,9 @@ module updatesToken {
   /** Review focus 1, both ways. */
   val neverRefusedBoardOnGlobal = not(refusals.contains(BoardOnGlobal))
   val neverRefusedOtherBoard = not(refusals.contains(OtherBoard))
+  val neverRefusedOtherExclusion = not(refusals.contains(OtherExclusion))
+  /** A call reached the reader from a board it excludes. */
+  val neverCallFromExcluded = callsSeen.select(s => not(inScope(posts, scope, s))).length() == 0
   val neverRefusedOtherTrip = not(refusals.contains(OtherTrip))
   val neverLegacyCall = not(legacyBound and callsSeen.length() > 0)
   /** since_time started after a post whose created_at is at or after t (clock skew: "about" that time). */
@@ -326,25 +351,33 @@ module updatesToken {
 }
 
 module correct {
-  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false).*
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false).*
 }
 
 module bugCallsToMax {
-  import updatesToken(CALLS_TO_MAX = true, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false).*
+  import updatesToken(CALLS_TO_MAX = true, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false).*
 }
 
 module bugSharedPosition {
-  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = true, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false).*
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = true, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false).*
 }
 
 module bugCallsAboveMax {
-  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = true, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false).*
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = true, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false).*
 }
 
 module bugLooseScope {
-  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = true, LEGACY_C_TO_MAX = false).*
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = true, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false).*
 }
 
 module bugLegacyCToMax {
-  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = true).*
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = true, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false).*
+}
+
+module bugLooseExclusion {
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = true, DEAF_TO_EXCLUDED = false).*
+}
+
+module bugDeafToExcluded {
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = true).*
 }

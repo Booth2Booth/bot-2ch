@@ -22,7 +22,7 @@ describe('summarizeUISource', () => {
 
   it('names a source that does not pass the checks', () => {
     expect(summarizeUISource('{not json')).toBe('表示できない spec');
-    expect(summarizeUISource('{"root":"a","elements":{"a":{"type":"Pie","props":{}}}}')).toBe('表示できない spec');
+    expect(summarizeUISource('{"root":"a","elements":{"a":{"type":"Nope","props":{}}}}')).toBe('表示できない spec');
   });
 });
 
@@ -184,7 +184,7 @@ describe('uiMarkdownOf', () => {
   });
 
   it('skips an element of a type it does not know', () => {
-    expect(uiMarkdownOf([{ root: 'p', elements: { p: { type: 'Pie', props: {} }, t: text('a') } }])).toBe('a');
+    expect(uiMarkdownOf([{ root: 'p', elements: { p: { type: 'Nope', props: {} }, t: text('a') } }])).toBe('a');
   });
 
   it('is empty without a Text', () => {
