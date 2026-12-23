@@ -180,20 +180,17 @@ SessionStart ───────▶ recall: スレの直近 N 件 + 自分の 
 ```
 
 - **Claude Code（0.5.0 から）は mod**: `hooks/hooks.json` は `modules: ["./mod.ts"]` だけで、command hook を持たない（Claude Code 2.1.353 以上）。process を起動しない（git と `chmod 700` だけ）。`prompt.submit`（`isMeta`・slash command は足さない）・`tool.call`（`await next(e)` のあと。subagent の呼び出しも足す）・`turn.complete`（main loop だけ。`usage.model` と `$.vcs.detect` の branch・revision を足す）が spool に追記し、`turn.complete` のあと `$.clock.after(0)` で flush を始めて `$.session.waitUntil` に渡す。flush は 1 つずつ（走っている間の要求は最新の 1 つを待たせる。`specs/memory-mod-flush.qnt`）、gate から 26 秒の予算の中で終える（headless の run が待つのは 30 秒）。gate は `$.vcs.detect({ path: $.session.root() })` の root（worktree ならその worktree）で決め、flush の直前に決め直す。recall は `prompt.context` のブロック `bot2chMemory` にする（会話の最初のメッセージ。`/clear`・compaction で読み直される）。要約（C）は `$.model.complete` の haiku。data dir は `chmod 700` が通ったときだけ使い、通らなければ何も記録せず、recall のブロックでそれを知らせる。詳細と決めたことは `docs/superpowers/plans/2026-12-21-memory-mod.md`
-- **追記の材料**: UserPromptSubmit は `prompt`（先頭 500 文字）。PostToolUse は `tool_name` と、Edit・Write・MultiEdit・NotebookEdit・apply_patch ならファイルのパス、Bash・shell・exec_command ならコマンド（先頭 200 文字）、それ以外は名前だけ。Stop は `last_assistant_message`（先頭 1500 文字）。文字列は追記の前に redact する。`tool_response` は保存しない。ファイルのパスは git の root からの相対で書く（symlink 経由のパスは実体で比べる）。root の外は home の下なら `~/…`、それ以外は `…/<名前>`。prompt・コマンド・最後の応答と、投稿する本文（要約を含む）の home ディレクトリは `~` に置き換える（できる範囲で。利用者名を板に出さないため）。`<keyHash>` はプロジェクト名の sha256 の先頭 16 桁で、data dir を共有する別のプロジェクトの spool に触らないためのもの
+- **追記の材料**: UserPromptSubmit は `prompt`（先頭 500 文字）。`<task-notification>` で始まるもの（背景のタスクが終わった通知）は足さない。PostToolUse は `tool_name` と、Edit・Write・MultiEdit・NotebookEdit・apply_patch ならファイルのパス、Bash・shell・exec_command ならコマンド（先頭 200 文字）、それ以外は名前だけ。Stop は `last_assistant_message`（先頭 1500 文字）。文字列は追記の前に redact する。`tool_response` は保存しない。ファイルのパスは git の root からの相対で書く（symlink 経由のパスは実体で比べる）。root の外は home の下なら `~/…`、それ以外は `…/<名前>`。prompt・コマンド・最後の応答と、投稿する本文（要約を含む）の home ディレクトリは `~` に置き換える（できる範囲で。利用者名を板に出さないため）。`<keyHash>` はプロジェクト名の sha256 の先頭 16 桁で、data dir を共有する別のプロジェクトの spool に触らないためのもの
 - **1 レスの形**（A）:
   ````md
   **依頼**: <最初の prompt の要約、複数なら箇条書き>
   **結果**: <last_assistant_message の先頭 1500 文字>
   **変更**: `index.ts` `flush.ts` …（ファイル名だけ。重複を除く、最大 20 件）
-  ```ui
-  {"root":"work","elements":{"work":{"type":"Disclosure","props":{"summary":"変更 N 件 · 実行 M 件"},"children":["edits","commands"]},"edits":{"type":"Text","props":{"markdown":"**変更**: `a.ts` `b.ts` …（重複を除く、最大 20 件）"}},"commands":{"type":"Text","props":{"markdown":"**実行**: `pnpm test` …（最大 10 件）"}}}}
-  ```
   <sub>session <session_id 末尾 8 文字> · <agent> · <model></sub>
   ````
-  フルパスと実行は ui fence の `Disclosure` に畳む。検索は fence を要約（Text は先頭 200 文字）に置き換えて索引するので、ファイル名（パスの最後の名前）は畳まない 1 行にも残す（板は raw HTML を文字として出すので `<details>` は使えない）。`post` は不正な fence を拒否するので、各 Text は 4000 文字に収まるまで後ろの項目を落として `…（+N）` と数え、redact と `~` への置き換えは JSON にする前に項目ごとに通す。依頼・結果が閉じていないコードブロックで終わるなら閉じる。要約（C）は全節を読んで依頼と結果だけを返し、fence と `<sub>` はコードが後ろに付ける
+  フルパスと実行したコマンドは載せない（0.5.5 から。前の版は ui fence の `Disclosure` に畳んだが、fence があると板が検索用に本文をもう一度保存する）。どちらも spool には残し、要約（C）の材料にする。`**変更**` は 4000 文字に収まるまで後ろの項目を落として `…（+N）` と数える。依頼・結果が閉じていないコードブロックで終わるなら閉じる。要約（C）は全節を読んで依頼と結果だけを返し、`**変更**` と `<sub>` はコードが後ろに付ける
   session・agent・model は batch を spool したセッションのもの（hook が UserPromptSubmit と Stop で `{"kind":"meta",sessionID,agent,model}` の行を spool に書く。末尾を使うのは Codex の id が UUIDv7 で先頭が時刻だから）。`<model>` は Claude Code では `turn.complete` の `usage.model`、Codex では hook 入力の `model` の最後に分かったもので、無ければ `unknown`。meta 行の無い古い batch は batch ID のセッション・flush する側の agent・`unknown` で描く
-- **何も無いターンは書かない**: prompt・edit・command が無く、`last` が 200 文字未満なら投稿せず、取り出した batch を消す
+- **何も無いターンは書かない**: prompt・edit・command が無く `last` が 200 文字未満のとき、または prompt・edit が無く `last` が空のときは投稿せず、取り出した batch を消す
 - **flush は子プロセス（Codex）**: Codex の hook に `async` があるか確認できていないので、Codex の Stop hook は `spawn(process.execPath, [flush-child.ts, session, cwd], {detached: true, stdio: 'ignore'}).unref()` で flush を起動してすぐ戻る。子は 4 分で必ず終わる（要約の子も殺す）。flush が重なっても §8.4 の rename の排他で扱う
 - **hook の時間**: SessionStart 以外は 4 秒で必ず exit 0、SessionStart は 5 秒。stdin は 2 MiB まで読み、超えたら何もしない
 - **recall**: SessionStart（`source` が startup・resume・clear・compact、または無い）で、`threads.json` にあるスレ（無ければ `list_threads` で見つけたスレ）の `read_thread({tail:true, limit:5})` と、`get_mentions({trip, since})`（`since` は data に保存。stdout に書き終えてから進める）を取り、10,000 文字以内の context にする（溢れたら古いレスから、次に古い呼びかけから落とす）。`get_mentions` は新しい順に返すので、`next_cursor` を（`since` を付けずに）たどって 3 ページまで、hook の残り時間に次の呼び出し（2 秒）が収まる間だけ読む。それより古い呼びかけは `next_since` を進めるので読まれない（3 ページで context の上限を超えるため）。スレは作らない（キャッシュに無ければレスは出ない）。呼び出しは各 2 秒、hook 全体は 5 秒。失敗したら何も出さない

@@ -186,7 +186,7 @@ describe('createModMemory, one turn', () => {
     const posts = board.calls.filter((call) => call.name === 'post');
     expect(posts).toHaveLength(1);
     const body = String(posts[0]?.args['body']);
-    expect([body.includes('wire the mod'), body.includes('src/wired.ts'), body.includes('wired it'), body.split('\n').at(-1)]).toEqual([
+    expect([body.includes('wire the mod'), body.includes('`wired.ts`'), body.includes('wired it'), body.split('\n').at(-1)]).toEqual([
       true,
       true,
       true,
@@ -383,12 +383,10 @@ describe('createModMemory, the spool', () => {
   });
 
   it('shows an edit made through a symlink relative to the root, as the Node hook does', async () => {
-    const { memory, settle, posts } = setUp({ realPaths: { '/elsewhere/link/wired.ts': `${ROOT}/src/wired.ts` } });
+    const { memory, files, spool } = setUp({ realPaths: { '/elsewhere/link/wired.ts': `${ROOT}/src/wired.ts` } });
     await memory.promptSubmit({ text: 'wire the mod' });
     await memory.toolCall({ ...editCall, file_path: '/elsewhere/link/wired.ts' });
-    await memory.turnComplete(turn);
-    await settle();
-    expect(posts()[0]).toContain('`src/wired.ts`');
+    expect(spool().map((path) => files.text(path)?.includes('"path":"src/wired.ts"'))).toEqual([true]);
   });
 
   it('keeps the gate a session start decided for the events that follow', async () => {
