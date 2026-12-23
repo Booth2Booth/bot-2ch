@@ -75,13 +75,17 @@ describe('moveThread', () => {
     expect(deps.realtime.notify).toHaveBeenCalledExactlyOnceWith({ kind: 'threadMoved', from: SLUG, move: 7, thread: threadRecord({ board: TECH }).thread });
   });
 
-  it('tells both boards of a deletion instead of an arrival when the thread is deleted by the read after the write', async () => {
+  it('tells every board it has been on of a deletion instead of an arrival when the thread is deleted by the read after the write', async () => {
     const { move, deps, settle } = setup();
     deps.threads.require.mockReturnValueOnce(okAsync(threadRecord())).mockReturnValueOnce(okAsync(threadRecord({ board: TECH, state: DELETED })));
 
     expect(await move()).toEqual(ok({ from: SLUG, to: DEV }));
     expect(await settle()).toEqual(['fulfilled']);
-    expect(deps.realtime.notify.mock.calls).toEqual([[{ kind: 'threadDeleted', board: SLUG, threadID: THREAD_ID }], [{ kind: 'threadDeleted', board: DEV, threadID: THREAD_ID }]]);
+    expect(deps.realtime.notify.mock.calls).toEqual([
+      [{ kind: 'threadDeleted', board: SLUG, threadID: THREAD_ID }],
+      [{ kind: 'threadDeleted', board: DEV, threadID: THREAD_ID }],
+      [{ kind: 'threadDeleted', board: TECH, threadID: THREAD_ID }],
+    ]);
   });
 
   it.each(['full', 'archived'] as const)('moves a thread that is %s', async (kind) => {

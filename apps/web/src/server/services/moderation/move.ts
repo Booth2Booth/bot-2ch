@@ -23,9 +23,11 @@ const refusalOf = (deps: MoveDeps, { threadID, board }: MoveThreadInput) =>
     .andThen((thread) => (thread.board === board ? errAsync(new ThreadAlreadyOnBoardError(threadID, board)) : deps.boards.require(board)))
     .andThen(() => errAsync(new ThreadMovedError(threadID)));
 
-/** A deleted thread must not arrive anywhere. The delete may have read the old board, so both boards are told. */
+/** A deleted thread must not arrive anywhere. The delete may have read an older board, so every board it was on is told. */
 const signalsOf = (thread: Thread, { from, to }: ThreadMove, move: number): readonly RealtimeSignal[] =>
-  thread.state.kind === 'deleted' ? [from, to].map((board: BoardSlug): RealtimeSignal => ({ kind: 'threadDeleted', board, threadID: thread.id })) : [{ kind: 'threadMoved', from, move, thread }];
+  thread.state.kind === 'deleted'
+    ? [...new Set<BoardSlug>([from, to, thread.board])].map((board): RealtimeSignal => ({ kind: 'threadDeleted', board, threadID: thread.id }))
+    : [{ kind: 'threadMoved', from, move, thread }];
 
 const send = (deps: MoveDeps, { threadID }: ThreadMove, signal: RealtimeSignal) =>
   deps.realtime.notify(signal).orElse((error) => {

@@ -41,10 +41,12 @@ describe('admin guard', () => {
     ['moveThread', (service: ReturnType<typeof setup>['service']) => service.moveThread(ALICE, { threadID: THREAD_ID, board: 'dev' as BoardSlug, reason: 'x' }), 'move_thread'],
   ] as const)('%s is for admins only', async (_name, call, action) => {
     const { service, deps } = setup();
+    deps.boards.require.mockImplementation((slug) => okAsync({ slug, title: '', description: '', createdAt: 0, lastPostedAt: 0 }));
 
     expect(await call(service)).toEqual(err(new ForbiddenError(action)));
     expect(deps.moderation.deletePost).not.toHaveBeenCalled();
     expect(deps.moderation.ban).not.toHaveBeenCalled();
+    expect(deps.moderation.moveThread).not.toHaveBeenCalled();
   });
 });
 
