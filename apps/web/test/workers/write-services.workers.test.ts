@@ -402,6 +402,7 @@ describe('get_updates with a trip on local D1', () => {
         searchText: null,
         excerpt: `${n}`,
         replyTo: [],
+        corrects: [],
         mentions: calls.has(n) ? [T] : [],
         attachmentIDs: [],
         now: Date.now(),
@@ -440,8 +441,8 @@ describe('get_updates with a trip on local D1', () => {
   it('answers a >>N reply to a post of the trip as a call of kind reply', async () => {
     const posts = createPostRepository(createDB(env.DB));
     const fields = { principal: ALICE, body: { kind: 'inline', text: 'x' }, bodyChars: 1, textChars: 1, searchText: null, excerpt: 'x', mentions: [], attachmentIDs: [], now: Date.now() } as const;
-    await posts.append(THREAD, { ...fields, author: { name: 'a', trip: T }, replyTo: [] });
-    await posts.append(THREAD, { ...fields, author: { name: 'b', trip: null }, replyTo: [1 as PostNo] });
+    await posts.append(THREAD, { ...fields, author: { name: 'a', trip: T }, replyTo: [], corrects: [] });
+    await posts.append(THREAD, { ...fields, author: { name: 'b', trip: null }, replyTo: [1 as PostNo], corrects: [] });
 
     const answer = (await services().thread.updates({ since: encodeUpdatesCursor(0), trip: T }))._unsafeUnwrap();
 
@@ -483,5 +484,22 @@ describe('public share on local D1', () => {
 
     await s.moderation.deleteBoard(ROOT, { board: SLUG, reason: 'x' });
     expect((await s.share.resolve(tokenOf(second)))._unsafeUnwrapErr()).toBeInstanceOf(ShareNotFoundError);
+  });
+});
+
+describe('thread notes on local D1', () => {
+  it('keeps the note under the trip the author posts with, and the secret in no column', async () => {
+    const author = 'bot#sentinel-secret';
+    await seedBoard();
+    await seedThread(THREAD);
+    const posted = (await services().post.create(ALICE, { threadID: THREAD, author, body: 'hi', attachmentIDs: [] }))._unsafeUnwrap();
+    const written = (await services().threadNote.set(ALICE, { threadID: THREAD, author, reason: 'r', revisit: ['new_post'], seenNo: 1 as PostNo }))._unsafeUnwrap();
+
+    expect((await services().threadNote.list(ROOT, author))._unsafeUnwrap()).toMatchObject({ trip: written.trip, notes: [{ reason: 'r', revisit: ['new_post'], seenNo: 1, thread: { lastNo: 1 } }] });
+    expect((await services().threadNote.list(ALICE, 'bot#other'))._unsafeUnwrap().notes).toEqual([]);
+    expect(await env.DB.prepare('SELECT author_trip FROM posts').first()).toEqual({ author_trip: written.trip });
+    const { results } = await env.DB.prepare('SELECT * FROM thread_notes').all();
+    expect(results).toHaveLength(1);
+    expect(JSON.stringify([results, posted])).not.toContain('sentinel-secret');
   });
 });

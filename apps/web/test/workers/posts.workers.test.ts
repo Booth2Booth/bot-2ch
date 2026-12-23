@@ -24,6 +24,7 @@ const newPost = (fields: Partial<NewPost> = {}): NewPost => ({
   searchText: null,
   excerpt: 'hello',
   replyTo: [],
+  corrects: [],
   mentions: [],
   attachmentIDs: [],
   now: NOW,
@@ -269,7 +270,17 @@ describe('reading posts', () => {
 
   it('reads a visible post with its inline body', async () => {
     expect((await posts.require(THREAD, no(3))).map((record) => record.state)).toEqual(
-      ok({ kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'inline', text: 'three' }, bodyChars: 5, textChars: 5, excerpt: 'hello', attachments: [], replyTo: [] }),
+      ok({
+        kind: 'visible',
+        author: { name: '名無し', trip: null },
+        body: { kind: 'inline', text: 'three' },
+        bodyChars: 5,
+        textChars: 5,
+        excerpt: 'hello',
+        attachments: [],
+        replyTo: [],
+        correctedBy: [],
+      }),
     );
   });
 

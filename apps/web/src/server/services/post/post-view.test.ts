@@ -16,6 +16,7 @@ const visible = {
   excerpt: 'ab',
   attachments: [],
   replyTo: [1 as PostNo],
+  correctedBy: [],
 };
 
 const record = (state: PostRecord['state']): PostRecord => ({ threadID: 'T' as ThreadID, no: 2 as PostNo, createdAt: 9, state });
@@ -62,7 +63,7 @@ describe('toPost', () => {
         threadID: 'T',
         no: 2,
         createdAt: 9,
-        state: { kind: 'visible', author: { name: 'a', trip: null }, body, attachments: [], replyTo: [1] },
+        state: { kind: 'visible', author: { name: 'a', trip: null }, body, attachments: [], replyTo: [1], correctedBy: [] },
       }),
     );
   });

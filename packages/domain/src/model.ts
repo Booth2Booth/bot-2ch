@@ -72,6 +72,8 @@ export type PostState =
       readonly body: PostBody;
       readonly attachments: readonly Attachment[];
       readonly replyTo: readonly PostNo[];
+      /** Later live posts by the same trip that correct this one, oldest first. */
+      readonly correctedBy: readonly PostNo[];
     }
   | { readonly kind: 'deleted'; readonly deletedAt: EpochMillis; readonly reason: string };
 

@@ -18,7 +18,9 @@ export const toPost = <E>(record: PostRecord, bodyOf: (state: VisibleState) => R
   const head = { threadID: record.threadID, no: record.no, createdAt: record.createdAt };
   switch (state.kind) {
     case 'visible':
-      return bodyOf(state).map((body): Post => ({ ...head, state: { kind: 'visible', author: state.author, body, attachments: state.attachments, replyTo: state.replyTo } }));
+      return bodyOf(state).map(
+        (body): Post => ({ ...head, state: { kind: 'visible', author: state.author, body, attachments: state.attachments, replyTo: state.replyTo, correctedBy: state.correctedBy } }),
+      );
     case 'deleted':
       return okAsync({ ...head, state });
     default: {

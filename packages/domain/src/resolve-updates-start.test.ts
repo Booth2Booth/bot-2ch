@@ -105,6 +105,55 @@ describe('resolveUpdatesStart: the trip of a g1_ token', () => {
   });
 });
 
+describe('resolveUpdatesStart: the excluded boards of a g1_ token', () => {
+  const BOTH_SCOPES = { path: 'exclude_board', message: 'pass either board or exclude_board, not both' };
+  const EXCLUDES_NONE = { path: 'exclude_board', message: 'this since excludes no board; omit exclude_board, or start again without since (since_time picks where)' };
+  const EXCLUDES_B = { path: 'exclude_board', message: 'this since excludes dev; pass exclude_board ["dev"], or start again without since (since_time picks where)' };
+  const EXCLUDES_TWO = { path: 'exclude_board', message: 'this since excludes dev, misc; pass exclude_board ["dev","misc"], or start again without since (since_time picks where)' };
+  const at = { kind: 'at', u: 9, c: 4 } as const;
+
+  it('takes the excluded boards of the arguments without a g1_ token, sorted and without repeats', () => {
+    expect(resolveUpdatesStart({ excludeBoards: [OTHER_BOARD, B, OTHER_BOARD], trip: T })).toEqual(ok({ start: { kind: 'recent' }, excludeBoards: [B, OTHER_BOARD], trip: T }));
+    expect(resolveUpdatesStart({ sinceTime: AT, excludeBoards: [B] })).toEqual(ok({ start: { kind: 'time', at: AT }, excludeBoards: [B] }));
+    expect(resolveUpdatesStart({ since: encodeUpdatesCursor(42), excludeBoards: [B] })).toEqual(ok({ start: { kind: 'at', u: 42, c: 42 }, excludeBoards: [B] }));
+  });
+
+  it('reads an empty list as no exclusion', () => {
+    expect(resolveUpdatesStart({ excludeBoards: [] })).toEqual(ok({ start: { kind: 'recent' } }));
+    expect(resolveUpdatesStart({ since: encodeUpdatesToken({ u: 9, c: 4 }), excludeBoards: [] })).toEqual(ok({ start: at }));
+    expect(resolveUpdatesStart({ since: encodeUpdatesToken({ u: 9, c: 4, board: B }), board: B, excludeBoards: [] })).toEqual(ok({ start: at, board: B }));
+  });
+
+  it('follows the token given the same boards in any order', () => {
+    const since = encodeUpdatesToken({ u: 9, c: 4, trip: T, excludeBoards: [B, OTHER_BOARD] });
+
+    expect(resolveUpdatesStart({ since, excludeBoards: [OTHER_BOARD, B] })).toEqual(ok({ start: at, trip: T, excludeBoards: [B, OTHER_BOARD] }));
+  });
+
+  it.each([
+    ['none on a token that excludes', { since: encodeUpdatesToken({ u: 9, c: 4, excludeBoards: [B] }) }, EXCLUDES_B],
+    ['some on a token that excludes none', { since: encodeUpdatesToken({ u: 9, c: 4 }), excludeBoards: [B] }, EXCLUDES_NONE],
+    ['others', { since: encodeUpdatesToken({ u: 9, c: 4, excludeBoards: [B] }), excludeBoards: [OTHER_BOARD] }, EXCLUDES_B],
+    ['one more', { since: encodeUpdatesToken({ u: 9, c: 4, excludeBoards: [B] }), excludeBoards: [B, OTHER_BOARD] }, EXCLUDES_B],
+    ['one less', { since: encodeUpdatesToken({ u: 9, c: 4, excludeBoards: [B, OTHER_BOARD] }), excludeBoards: [B] }, EXCLUDES_TWO],
+  ])('refuses to change the excluded boards while paging: %s', (_name, input, issue) => {
+    expect(refusal(input)).toEqual(refused(issue));
+  });
+
+  it('refuses a board with a token that excludes boards, on board', () => {
+    expect(refusal({ since: encodeUpdatesToken({ u: 9, c: 4, excludeBoards: [B] }), board: OTHER_BOARD })).toEqual(refused(BOARD_ON_GLOBAL));
+  });
+
+  it('refuses board together with exclude_board, with or without a token', () => {
+    expect(refusal({ board: B, excludeBoards: [OTHER_BOARD] })).toEqual(refused(BOTH_SCOPES));
+    expect(refusal({ since: encodeUpdatesToken({ u: 9, c: 4, board: B }), board: B, excludeBoards: [OTHER_BOARD] })).toEqual(refused(BOTH_SCOPES));
+  });
+
+  it('checks the excluded boards before the trip', () => {
+    expect(refusal({ since: encodeUpdatesToken({ u: 9, c: 4, trip: T, excludeBoards: [B] }), trip: OTHER_TRIP })).toEqual(refused(EXCLUDES_B));
+  });
+});
+
 describe('resolveUpdatesStart: broken input', () => {
   it.each(['x1_0', 'g1_', 'g1_e30', 'u1_-1'])('refuses the broken cursor %j on since', (since) => {
     expect(refusal({ since: since as UpdatesCursor })).toEqual(refused(INVALID));
