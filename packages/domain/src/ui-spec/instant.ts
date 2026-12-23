@@ -9,6 +9,9 @@ const upperCaseDateTimeSchema = z.iso.datetime({ offset: true });
 /** `YYYY-MM-DDTHH:MM:SS(.fraction)?(Z|±HH:MM)`: seconds and an offset are required. */
 export const isRFC3339 = (text: string): boolean => upperCaseDateTimeSchema.safeParse(text.toUpperCase()).success;
 
+/** Written like one, whether or not the day and the time exist. */
+export const looksLikeRFC3339 = (text: string): boolean => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i.test(text);
+
 /** The instant of an RFC 3339 date-time, in either case (engines other than V8 may not read a lowercase `t`). */
 export const parseInstant = (iso: string): EpochMillis => Date.parse(iso.toUpperCase());
 

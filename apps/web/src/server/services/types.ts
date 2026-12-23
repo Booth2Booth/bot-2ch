@@ -52,7 +52,8 @@ import type {
 } from '@bot-2ch/domain/model';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
-import type { Revisit, ThreadNote } from '@bot-2ch/domain/thread-note';
+import type { Revisit } from '@bot-2ch/domain/revisit';
+import type { ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { Result, ResultAsync } from 'neverthrow';
 import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
 import type { NotifyHumansInput } from './push';
@@ -379,7 +380,7 @@ export type SetThreadNoteInput = {
   /** Raw `name#secret`; the trip made from it owns the note. */
   readonly author: string;
   readonly reason: string;
-  readonly revisit: readonly Revisit[];
+  readonly revisit: Revisit;
   readonly seenNo?: PostNo;
 };
 export type RemoveThreadNoteInput = Pick<SetThreadNoteInput, 'threadID' | 'author'>;
@@ -389,8 +390,8 @@ export type NoteOwnerError = ValidationError | PrincipalBannedError | RateLimite
 export interface ThreadNoteService {
   /** Replaces the owner's note on the thread, which must be live. */
   set(principal: Principal, input: SetThreadNoteInput): ResultAsync<{ readonly trip: Trip; readonly note: ThreadNote }, ThreadNotFoundError | ThreadNoteLimitError | NoteOwnerError>;
-  /** Every note of the owner, the latest first. */
-  list(principal: Principal, author: string): ResultAsync<{ readonly trip: Trip; readonly notes: readonly ListedThreadNote[] }, NoteOwnerError>;
+  /** Every note of the owner, the latest first; `now` is the clock a `date` note is judged by. */
+  list(principal: Principal, author: string): ResultAsync<{ readonly trip: Trip; readonly now: EpochMillis; readonly notes: readonly ListedThreadNote[] }, NoteOwnerError>;
   remove(principal: Principal, input: RemoveThreadNoteInput): ResultAsync<{ readonly trip: Trip; readonly removed: boolean }, NoteOwnerError>;
 }
 

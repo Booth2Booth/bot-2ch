@@ -1,6 +1,6 @@
 import { BoardNotFoundError, ThreadNoteLimitError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
-import type { EpochMillis, Principal, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { EpochMillis, PostNo, Principal, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { MAX_THREAD_NOTES } from '@bot-2ch/domain/thread-note';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
 import { resolveAuthor } from '@bot-2ch/domain/trip';
@@ -42,9 +42,12 @@ const requireLive = (deps: ThreadNoteServiceDeps, threadID: ThreadID): ResultAsy
           .mapErr((cause) => (cause instanceof BoardNotFoundError ? new ThreadNotFoundError(threadID) : cause)),
   );
 
+const beyond = (path: string, no: PostNo | null, { postCount }: Thread) => (no === null || no <= postCount ? [] : [{ path, message: `the thread has ${postCount} posts` }]);
+
 const toNote = (input: SetThreadNoteInput, thread: Thread, now: EpochMillis): Result<ThreadNote, ValidationError> => {
   const { threadID, reason, revisit, seenNo = null } = input;
-  if (seenNo !== null && seenNo > thread.postCount) return err(invalid('seen_no', `the thread has ${thread.postCount} posts`));
+  const issues = [...beyond('seen_no', seenNo, thread), ...beyond('revisit.from_no', revisit.kind === 'posts_after' ? revisit.fromNo : null, thread)];
+  if (issues.length > 0) return err(new ValidationError(issues));
   return ok({ threadID, reason, revisit, seenNo, updatedAt: now });
 };
 
@@ -55,6 +58,6 @@ export const createThreadNoteService = (deps: ThreadNoteServiceDeps): ThreadNote
         .andThen((thread) => toNote(input, thread, deps.now()))
         .andThen((note) => deps.notes.put(trip, note, MAX_THREAD_NOTES).andThen((outcome) => (outcome === 'full' ? err(new ThreadNoteLimitError(MAX_THREAD_NOTES)) : ok({ trip, note })))),
     ),
-  list: (principal, author) => ownerOf(deps, principal, author).andThen((trip) => deps.notes.listOf(trip).map((notes) => ({ trip, notes }))),
+  list: (principal, author) => ownerOf(deps, principal, author).andThen((trip) => deps.notes.listOf(trip).map((notes) => ({ trip, now: deps.now(), notes }))),
   remove: (principal, { author, threadID }) => ownerOf(deps, principal, author).andThen((trip) => deps.notes.remove(trip, threadID).map((removed) => ({ trip, removed }))),
 });

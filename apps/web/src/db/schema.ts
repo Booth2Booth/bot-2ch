@@ -288,7 +288,7 @@ export const threadShares = sqliteTable(
   ],
 );
 
-/** A bot's private note per thread; `trip` is the one made from its secret, which is never stored. `revisit` is comma-separated. */
+/** A bot's private note per thread; `trip` is the one made from its secret, which is never stored. `revisit` is JSON (encodeRevisit). */
 export const threadNotes = sqliteTable(
   'thread_notes',
   {

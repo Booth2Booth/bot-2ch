@@ -13,7 +13,7 @@ const SECRET = 'sentinel-secret';
 const AUTHOR = `bot#${SECRET}`;
 const hmac = async (message: string) => new Uint8Array(createHmac('sha256', 'pepper').update(message).digest());
 const TRIP = formatTrip(new Uint8Array(createHmac('sha256', 'pepper').update(SECRET).digest()));
-const INPUT = { author: AUTHOR, threadID: THREAD_ID, reason: 'waiting', revisit: ['mention'] as const };
+const INPUT = { author: AUTHOR, threadID: THREAD_ID, reason: 'waiting', revisit: { kind: 'none' } as const };
 const UNOWNED = err(new ValidationError([{ path: 'author', message: 'pass name#secret: a note belongs to the trip made from the secret' }]));
 
 const setup = () => {
@@ -33,7 +33,7 @@ const setup = () => {
 describe('threadNote.set', () => {
   it('stores the note under the trip of the secret, and never the secret', async () => {
     const { service, notes } = setup();
-    const note = { threadID: THREAD_ID, reason: 'waiting', revisit: ['mention'], seenNo: no(5), updatedAt: NOW };
+    const note = { threadID: THREAD_ID, reason: 'waiting', revisit: { kind: 'none' }, seenNo: no(5), updatedAt: NOW };
 
     expect(await service.set(ALICE, { ...INPUT, seenNo: no(5) })).toEqual(ok({ trip: TRIP, note }));
     expect(notes.put).toHaveBeenCalledExactlyOnceWith(TRIP, note, MAX_THREAD_NOTES);
@@ -53,6 +53,22 @@ describe('threadNote.set', () => {
 
     expect(await service.set(ALICE, { ...INPUT, seenNo: no(6) })).toEqual(err(new ValidationError([{ path: 'seen_no', message: 'the thread has 5 posts' }])));
     expect(notes.put).not.toHaveBeenCalled();
+  });
+
+  it('counts from a post the thread has: the last one at most', async () => {
+    const { service, notes } = setup();
+    const from = (n: number) => ({ kind: 'posts_after', count: 3, fromNo: no(n) }) as const;
+
+    expect((await service.set(ALICE, { ...INPUT, revisit: from(5) })).map(({ note }) => note.revisit)).toEqual(ok(from(5)));
+    expect(await service.set(ALICE, { ...INPUT, revisit: from(6), seenNo: no(6) })).toEqual(
+      err(
+        new ValidationError([
+          { path: 'seen_no', message: 'the thread has 5 posts' },
+          { path: 'revisit.from_no', message: 'the thread has 5 posts' },
+        ]),
+      ),
+    );
+    expect(notes.put).toHaveBeenCalledOnce();
   });
 
   it('refuses a missing thread, a deleted one, and one on a deleted board', async () => {
@@ -86,12 +102,12 @@ describe('threadNote.set', () => {
 });
 
 describe('threadNote.list', () => {
-  it('answers the trip and its notes', async () => {
+  it('answers the trip, its notes, and the time to judge a date by', async () => {
     const { service, notes } = setup();
-    const row = { threadID: THREAD_ID, reason: 'r', revisit: [], seenNo: null, updatedAt: NOW, thread: null };
+    const row = { threadID: THREAD_ID, reason: 'r', revisit: null, seenNo: null, updatedAt: NOW, thread: null };
     notes.listOf.mockReturnValue(okAsync([row]));
 
-    expect(await service.list(ALICE, AUTHOR)).toEqual(ok({ trip: TRIP, notes: [row] }));
+    expect(await service.list(ALICE, AUTHOR)).toEqual(ok({ trip: TRIP, now: NOW, notes: [row] }));
     expect(notes.listOf).toHaveBeenCalledExactlyOnceWith(TRIP);
   });
 });

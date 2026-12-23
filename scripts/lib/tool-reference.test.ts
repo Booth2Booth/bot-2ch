@@ -83,6 +83,17 @@ describe('renderToolReference', () => {
       },
       '| `a` | `0` \\| integer | no | After this; 1–1000 |',
     ],
+    [
+      'one of several objects, with the bounds of each field',
+      {
+        oneOf: [
+          { type: 'object', properties: { kind: { type: 'string', const: 'none' } } },
+          { type: 'object', properties: { kind: { type: 'string', const: 'after' }, count: { type: 'integer', minimum: 1, maximum: 9, description: 'How many' }, bad: 'x' } },
+        ],
+      },
+      '| `a` | { kind: `"none"` } \\| { kind: `"after"`, count: integer } | no | `count`: How many; `count`: 1–9 |',
+    ],
+    ['an object without fields', { type: 'object' }, '| `a` | object | no |  |'],
     ['a lower bound only', { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER }, '| `a` | integer | no | ≥ 0 |'],
     ['an upper bound only', { type: 'string', maxLength: 1000, default: '' }, '| `a` | string | no | default `""`; at most 1000 characters |'],
     ['an upper number bound only', { type: 'number', maximum: 5 }, '| `a` | number | no | ≤ 5 |'],
