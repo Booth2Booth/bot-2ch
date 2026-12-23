@@ -15,6 +15,7 @@ import { useCodeHighlighter } from '../highlight-context';
 import { remarkFootnotesAsText } from '../footnotes';
 import { prepareMarkdown } from '../pre-parse';
 import { remarkRawHTMLAsText } from '../raw-html';
+import { remarkTableFillCap } from '../table-fill';
 import { remarkMentions, tripPagePath } from '../mention-link';
 import { useViewPolicy } from '../../share/view-policy';
 import { remarkReplyAnchors } from '../reply-anchor';
@@ -40,10 +41,11 @@ export type PostMarkdownProps = {
 
 type PluggableList = NonNullable<ComponentProps<typeof Markdown>['remarkPlugins']>;
 
-const REMARK_PLUGINS: PluggableList = [remarkGfm, remarkFootnotesAsText, remarkRawHTMLAsText, remarkDepthCap, remarkReplyAnchors, remarkMentions];
+const REMARK_PLUGINS: PluggableList = [remarkGfm, remarkTableFillCap, remarkFootnotesAsText, remarkRawHTMLAsText, remarkDepthCap, remarkReplyAnchors, remarkMentions];
 /** The remark plugins of a post body that draws its ui fences, for the body as written (exported for the fence differential test). */
 export const remarkPluginsWithUI = (markdown: string): PluggableList => [
   remarkGfm,
+  remarkTableFillCap,
   [remarkUIFence, { writtenLines: uiFenceLines(markdown) }],
   remarkFootnotesAsText,
   remarkRawHTMLAsText,
