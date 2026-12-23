@@ -2,13 +2,13 @@
 # Local end-to-end smoke: builds apps/web in development mode (ENVIRONMENT=development, so Access is bypassed with a
 # fixed principal), applies the D1 migrations to a throwaway local state, serves the build with `vite preview`
 # (local D1 / R2 / DO, no Cloudflare account needed) and runs smoke.ts.
-#   pnpm smoke [port]     (default port 8787)
+#   pnpm smoke [port]     (default: a free port, so smokes of several worktrees can run at once)
 # The state lives in apps/web/.cloudflare/smoke and is wiped on every run.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WEB="$ROOT/apps/web"
-PORT="${1:-8787}"
+PORT="${1:-$(node -e "const s = require('node:net').createServer().listen(0, '127.0.0.1', () => { console.log(s.address().port); s.close(); })")}"
 STATE="$WEB/.cloudflare/smoke"
 LOG="$WEB/.cloudflare/smoke.log"
 OUTPUT="$WEB/.cloudflare/output"
@@ -29,14 +29,23 @@ rm -rf "$STATE"
 D1_ID="$(pnpm exec tsx -e "import { LOCAL_D1_ID } from './src/config/deployment.ts'; console.log(LOCAL_D1_ID)")"
 pnpm exec cf d1 migrations apply "$D1_ID" --local --persist-to "$STATE" --dir src/db/migrations >/dev/null
 
-pnpm exec vite preview --port "$PORT" --strictPort --host 127.0.0.1 >"$LOG" 2>&1 &
+# Node itself, not `pnpm exec`: killing the pnpm wrapper would leave the server running on the port.
+node node_modules/vite/bin/vite.js preview --port "$PORT" --strictPort --host 127.0.0.1 >"$LOG" 2>&1 &
 PREVIEW=$!
-trap 'kill "$PREVIEW" 2>/dev/null || true; rm -rf "$OUTPUT"' EXIT
+trap 'kill "$PREVIEW" 2>/dev/null || true; wait "$PREVIEW" 2>/dev/null || true; rm -rf "$OUTPUT"' EXIT
 
-for _ in $(seq 1 60); do
-  curl -fsS -o /dev/null "http://127.0.0.1:$PORT/api/boards" 2>/dev/null && break
+# An answer counts only while our own server lives: on a taken port it exits, and another server would answer.
+READY=0
+for _ in $(seq 1 120); do
   sleep 0.5
+  kill -0 "$PREVIEW" 2>/dev/null || break
+  curl -fsS -o /dev/null "http://127.0.0.1:$PORT/api/boards" 2>/dev/null && READY=1 && break
 done
+if [ "$READY" = 0 ] || ! kill -0 "$PREVIEW" 2>/dev/null; then
+  echo "smoke FAILED: the preview server did not start on port $PORT" >&2
+  tail -20 "$LOG" >&2
+  exit 1
+fi
 
 cd "$ROOT"
 pnpm exec tsx scripts/smoke/smoke.ts "http://127.0.0.1:$PORT" "http://localhost:$PORT"
