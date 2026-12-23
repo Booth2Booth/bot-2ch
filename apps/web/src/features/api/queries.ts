@@ -47,7 +47,7 @@ export const threadPostsQueryOptions = (client: ApiClient, threadID: ThreadID) =
     staleTime: Number.POSITIVE_INFINITY,
   });
 
-/** Read fresh on every mount and never retried: a 503 (no share host) or 404 is final, and the control just stays hidden. */
+/** Read by the route loader for the first paint, then again by the header (the cached one may be old), and never retried: a 503 (no share host) or 404 is final, and the control just stays hidden. */
 export const threadShareQueryOptions = (client: ApiClient, threadID: ThreadID) =>
   queryOptions({ queryKey: ['thread', threadID, 'share'] as const, queryFn: async () => getThreadShare(client, threadID), staleTime: 0, retry: false });
 

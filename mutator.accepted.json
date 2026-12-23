@@ -583,6 +583,10 @@
     "reason": "equivalent: a match always sets both named groups (host and path), and no match leaves groups undefined so both are undefined; the checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/config.ts:63:10 host === undefined || path === undefined -> (host === undefined && path === undefined)"
   },
+  "1okhe2sm5f3": {
+    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:335:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "1olf30uchh4": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
     "where": "apps/web/src/server/repositories/threads-sql.ts:13:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
@@ -794,6 +798,10 @@
   "20mqqckhu41": {
     "reason": "equivalent: isSHA(null) is false (RegExp.test reads null as the text 'null'), so a null revision adds no checkout either way",
     "where": "plugins/bot-2ch-memory/scripts/mod-events.ts:42:34 detected.revision === null -> false"
+  },
+  "20pnhir7208": {
+    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
+    "where": "apps/web/src/features/thread/share-control/run.ts:97:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
   "20zgk7d1jnb": {
     "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
@@ -1135,6 +1143,10 @@
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
     "where": "packages/domain/src/attachment-upload.ts:75:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "2fzzefxkzx0": {
+    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:188:14 { const _exhaustive: never = answer; return _exhaustive; } -> {}"
+  },
   "2g10lq1uhhd": {
     "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:83:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -1142,6 +1154,10 @@
   "2g3ev1bxyqd": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/room.ts:91:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "2g90fg43tts": {
+    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:146:14 { const _exhaustive: never = answer; return _exhaustive; } -> {}"
   },
   "2gglpx7rupi": {
     "reason": "equivalent: with no edit path the stat of null rejects inside fromPromise and realPathsOf answers {}, as the early return does",
@@ -1519,10 +1535,6 @@
     "reason": "equivalent: match.slice(1) holds exactly one capture group, so the join separator is never placed",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:91:110 '' -> 'Stryker was here!'"
   },
-  "inf3awp84m": {
-    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
-    "where": "apps/web/src/features/thread/share-control/machine.ts:141:14 { const _exhaustive: never = answer; return _exhaustive; } -> {}"
-  },
   "irluv2p6dt": {
     "reason": "equivalent: with no storage, storage.getItem/setItem/removeItem throws a TypeError inside the same try, whose catch gives the same answer (not off / nothing written)",
     "where": "apps/web/src/features/push/browser.ts:61:19 ?. -> ."
@@ -1574,6 +1586,10 @@
   "kcdeybwrwo": {
     "reason": "equivalent: a failed read carries no value, TextDecoder.decode(undefined) is '' and the parser reads '' as the empty value it returns for a missing file (portal auth: null)",
     "where": "plugins/bot-2ch-memory/scripts/oauth-store.ts:72:10 read.ok -> true"
+  },
+  "kcfrmuust8": {
+    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:414:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "khyrw575qc": {
     "reason": "equivalent: errorCodeOf only reads the error code of a refusal; when the body is not JSON it returns null whatever error readJSON was given, so onBadJSON's value is never observed",
@@ -1763,6 +1779,10 @@
     "reason": "equivalent: Hono's route() joins the base path with mergePath, which treats '' and '/' as the same root mount",
     "where": "apps/web/src/server/app.ts:78:12 '/' -> ''"
   },
+  "rcikv2g5lu": {
+    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:369:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "rcntmz5eph": {
     "reason": "equivalent: without the 'done' label the terminal done state falls to the never-default, which returns the state unchanged, the same as the terminal case",
     "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:128:10 'done' -> ''"
@@ -1795,6 +1815,10 @@
     "reason": "equivalent: the never-default of an exhaustive switch over a closed union (ProbeResult, PushEvent, the upsert outcome) is unreachable; the type checker proves every case is handled",
     "where": "apps/web/src/features/push/machine.ts:57:14 { const _exhaustive: never = result; return _exhaustive; } -> {}"
   },
+  "tajm2jjle1": {
+    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:315:14 { const _exhaustive: never = answer; return _exhaustive; } -> {}"
+  },
   "tj5wf009hq": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:409:14 { const _exhaustive: never = step; return _exhaustive; } -> {}"
@@ -1815,6 +1839,10 @@
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:121:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "u8x6e1zb73": {
+    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:207:14 { const _exhaustive: never = answer; return _exhaustive; } -> {}"
+  },
   "ugrtllvwa9": {
     "reason": "equivalent: inside pendingDeleteOf's / pendingList's try/catch, the mutant throws where the original does not, and the catch returns the same [] / no-op",
     "where": "apps/web/src/features/push/browser.ts:75:12 Array.isArray(value) -> true"
@@ -1834,10 +1862,6 @@
   "vdyqeuoy7a": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
     "where": "apps/web/src/server/repositories/search-sql.ts:35:14 { const _exhaustive: never = after; return _exhaustive; } -> {}"
-  },
-  "vf22pqvwxv": {
-    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
-    "where": "apps/web/src/features/thread/share-control/machine.ts:124:14 { const _exhaustive: never = answer; return _exhaustive; } -> {}"
   },
   "vf7cch7cwm": {
     "reason": "never-default: PostBody comes from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
@@ -1958,10 +1982,6 @@
   "zhob079o0n": {
     "reason": "never-default: errors and denial reasons come from service ResultAsync error channels (typed classes), not from MCP or HTTP input",
     "where": "apps/web/src/server/mcp/tool-result.ts:20:14 { const _exhaustive: never = reason; return _exhaustive; } -> {}"
-  },
-  "zjf3t4yq6b": {
-    "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
-    "where": "apps/web/src/features/thread/share-control/machine.ts:105:14 { const _exhaustive: never = answer; return _exhaustive; } -> {}"
   },
   "zmq43626xq": {
     "reason": "equivalent: ORDER BY with an empty direction keyword is ascending in SQLite, the same as ASC",

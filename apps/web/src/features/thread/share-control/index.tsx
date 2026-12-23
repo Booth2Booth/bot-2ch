@@ -10,6 +10,7 @@ import { publishThreadShare, revokeThreadShare } from '../../api/client';
 import { threadShareQueryOptions } from '../../api/queries';
 import { useReportLink } from '../link-notice';
 import { browserLinkDeps, copyLink, copyPromised } from '../share';
+import { initialShareControl, shareControlFrom } from './machine';
 import type { ShareControlEvent, ShareControlState } from './machine';
 import { createShareControl } from './run';
 import type { ShareControlDeps } from './run';
@@ -34,6 +35,8 @@ const modeOf = (state: ShareControlState): Mode => {
     case 'confirming':
     case 'revoking':
       return 'public';
+    case 'checking':
+      return state.url === null ? 'private' : 'public';
     case 'failed':
       return state.retry.kind === 'publish' ? 'private' : 'public';
     default: {
@@ -50,6 +53,8 @@ const urlOf = (state: ShareControlState): string | undefined => {
     case 'confirming':
     case 'revoking':
       return state.url;
+    case 'checking':
+      return state.url ?? undefined;
     case 'failed':
       return state.retry.kind === 'revoke' ? state.retry.url : undefined;
     case 'idle':
@@ -73,24 +78,47 @@ export type ShareControl = { readonly state: ShareControlState; readonly dispatc
 
 type Report = ShareControlDeps['report'];
 
-const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID, report: Report): ShareControlDeps => ({
-  load: async () => queryClient.fetchQuery(threadShareQueryOptions(client, threadID)),
-  publish: async () => publishThreadShare(client, threadID),
-  revoke: async (url) => revokeThreadShare(client, threadID, url),
-  copy: async (url) => copyPromised(browserLinkDeps(), url),
-  report,
-});
+/**
+ * The requests of one thread, which keep its cached status true for the next visit: a publish answers it, and a revoke
+ * leaves it unknown (another reader may have published since). Either way an older read still out is dropped.
+ */
+const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID, report: Report): ShareControlDeps => {
+  const options = threadShareQueryOptions(client, threadID);
+  const { queryKey } = options;
+  return {
+    load: async () => queryClient.fetchQuery(options),
+    publish: async () => {
+      const share = await publishThreadShare(client, threadID);
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, share);
+      return share;
+    },
+    revoke: async (url) => {
+      await revokeThreadShare(client, threadID, url);
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.removeQueries({ queryKey });
+    },
+    copy: async (url) => copyPromised(browserLinkDeps(), url),
+    report,
+  };
+};
+
+/** The cached status (the route loader's read), so the server HTML has the buttons; idle when that read failed or never ran. */
+const startOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID): ShareControlState => {
+  const read = queryClient.getQueryState(threadShareQueryOptions(client, threadID).queryKey);
+  return read?.status === 'success' ? shareControlFrom(read.data?.url ?? null) : initialShareControl;
+};
 
 /** The thread's public link automaton, with the three requests bound to the thread, and the notice its publish reports to. Key the caller by the thread. */
 export const useShareControl = (threadID: ThreadID): ShareControl => {
   const client = useApiClient();
   const queryClient = useQueryClient();
   const report = useReportLink();
-  const [driver] = useState(() => createShareControl(requestsOf(client, queryClient, threadID, report)));
+  const [driver] = useState(() => createShareControl(requestsOf(client, queryClient, threadID, report), startOf(client, queryClient, threadID)));
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
   useEffect(() => {
-    // USEEFFECT_JUSTIFICATION: the share status is read only after hydration (the server render shows no control);
-    // a second `mounted` (StrictMode) is ignored by the automaton.
+    // USEEFFECT_JUSTIFICATION: reads the status in the browser, or checks the cached one, which an earlier visit or a
+    // preload may have left; a second `mounted` (StrictMode) sends nothing.
     driver.dispatch({ kind: 'mounted' });
   }, [driver]);
   useEffect(() => {
@@ -138,15 +166,17 @@ export const PublishBadge = ({ state }: { readonly state: ShareControlState }) =
     </span>
   ) : null;
 
-/** The control that had focus is replaced by the other mode's: hand the focus to the new one. */
-const useFocusAcrossModes = (mode: Mode): RefObject<HTMLButtonElement | null> => {
+/** The control that had focus is replaced by the other mode's: hand the focus to the new one, but not for a check nobody pressed. */
+const useFocusAcrossModes = (mode: Mode, isChecking: boolean): RefObject<HTMLButtonElement | null> => {
   const primary = useRef<HTMLButtonElement>(null);
-  const previous = useRef(mode);
+  const previous = useRef({ mode, isChecking });
   useEffect(() => {
     // USEEFFECT_JUSTIFICATION: imperative DOM focus, for when the button that had it (外部に公開 or the dialog's) is gone
-    if (previous.current !== 'hidden' && previous.current !== mode && document.activeElement === document.body) primary.current?.focus();
-    previous.current = mode;
-  }, [mode]);
+    const from = previous.current;
+    previous.current = { mode, isChecking };
+    if (from.isChecking || from.mode === 'hidden' || from.mode === mode) return;
+    if (document.activeElement === document.body) primary.current?.focus();
+  }, [mode, isChecking]);
   return primary;
 };
 
@@ -244,7 +274,7 @@ export const PublicActions = ({ state, dispatch, primary, thread }: PublicAction
 /** 外部に公開 (which also copies the public URL), or 公開URLをコピー and 公開をやめる (behind a confirm); nothing until the status is read or without a share host. */
 export const PublishActions = ({ state, dispatch }: ShareControl) => {
   const mode = modeOf(state);
-  const primary = useFocusAcrossModes(mode);
+  const primary = useFocusAcrossModes(mode, state.kind === 'checking');
   if (mode === 'hidden') return null;
   return (
     <div className={styles.root}>
