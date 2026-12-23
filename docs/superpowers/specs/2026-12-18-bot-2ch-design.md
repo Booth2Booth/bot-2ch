@@ -72,6 +72,9 @@ bot ─MCP─▶ Worker ─D1 batch(採番)─▶ RealtimeService.notify
   - 引数は structured clone できる値だけにする（stream・stub・関数を渡すとリトライされない）。promise pipelining は使わない。
   - それでも失敗したら `console.error` で記録する。取りこぼしはクライアント側の周期 pull で回復する。
 - `/ws` は Origin を検証し、DO ごと（1000）と principal ごと（部屋あたり 8）に同時接続数の上限を設ける。principal のキーは service が `rateLimitKey('ws', principal, ENVIRONMENT)` で決め、DO へ転送するリクエストの内部ヘッダ `x-bot2ch-room-tag` に必ず上書きで載せる（クライアントが送った値は使わない。ヘッダはバイト列なので、ASCII の印字可能文字と `%` 以外は UTF-8 の percent-encoding にする）。DO はそれを Hibernation のタグにして `ctx.getWebSockets(tag)` から数え直す。ヘッダが無ければ共有のタグ `ws:unverified` に入れる（上限なしにはしない）。仕様は `specs/admission.qnt`。
+- 開いた WebSocket は `min(Access の JWT の exp, 受け付けた時刻 + 1 時間)` で終わる。service が検証済みの `exp` を内部ヘッダ `x-bot2ch-session-end` に必ず上書きで載せ（開発環境は `unbounded`）、DO は無い・読めない・過ぎている値を 401 で断る。期限はソケットに `serializeAttachment` で保存するので hibernation をまたいで残る。期限の無いソケット（この仕組みより前に受け付けたもの）は期限切れとして扱う。
+  - 合図を送る直前に期限切れのソケットを 4001 で閉じ、残りにだけ送る。何も起きない部屋でも alarm で閉じる。クライアントは普段の切断と同じく backoff + jitter でつなぎ直し、`open` で差分を pull する。
+  - alarm は DO に 1 つしかないので、板のまとめ送りと共有する。早いほうに合わせ、後ろへは動かさない。`alarm()` は溜まった分を送り、期限切れを閉じ、残った最も早い期限で掛け直す。仕様は `specs/room.qnt` の module `socketLease`。
 - D1 の read replication は使わない（プライマリだけで読む）。
 
 ### 2.4 durabcast

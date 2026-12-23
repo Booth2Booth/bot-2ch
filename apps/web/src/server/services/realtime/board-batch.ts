@@ -17,6 +17,9 @@ export type BoardBatch = readonly BoardChange[];
 
 export type AlarmMark = 'unset' | 'set';
 
+/** An alarm for a socket's later deadline does not count: the batch must not wait for it. */
+export const batchAlarmMark = (alarm: number | null, now: number): AlarmMark => (alarm !== null && alarm <= now + BOARD_BATCH_MS ? 'set' : 'unset');
+
 export type BoardBatchState =
   | { readonly kind: 'idle'; readonly pending: BoardBatch; readonly alarm: AlarmMark; readonly deleted: readonly ThreadID[] }
   | { readonly kind: 'queued'; readonly pending: BoardBatch; readonly alarm: AlarmMark; readonly deleted: readonly ThreadID[] }

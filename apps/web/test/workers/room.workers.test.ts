@@ -1,13 +1,15 @@
 import type { Thread, ThreadID } from '@bot-2ch/domain/model';
-import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { RoomDO } from '../../src/realtime/room';
 import { MAX_CLIENT_CONNECTIONS, ROOM_TAG_HEADER, withRoomTag } from '../../src/server/services/realtime/admission';
 import type { BoardBatch } from '../../src/server/services/realtime/board-batch';
+import { MAX_SOCKET_AGE_MS, SESSION_END_HEADER } from '../../src/server/services/realtime/session-end';
+import { deadlineOf } from '../../src/server/services/realtime/socket-lease';
 
-// The Room DO in workerd (design spec §2.3). Hibernation cannot be forced from a test; the DO keeps no fields, so
-// "rebuilt after hibernation" is shown by seeding ctx.storage / the alarm and then sending the event.
+// The Room DO in workerd (design spec §2.3). The DO keeps no fields: "rebuilt after hibernation" is shown by
+// seeding ctx.storage / the alarm and then sending the event, or by evicting the object.
 
 const THREAD_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4TA' as ThreadID;
 const OTHER_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4TB' as ThreadID;
@@ -28,11 +30,15 @@ const room = (kind: 'thread' | 'board') => {
   return env.ROOM.getByName(`${kind}:${rooms}`);
 };
 
-type Client = { readonly ws: WebSocket; readonly frames: () => readonly string[] };
+type Client = { readonly ws: WebSocket; readonly frames: () => readonly string[]; readonly closed: () => readonly [number, string] | undefined };
 
 const settle = async (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const upgradeAs = (tag?: string): HeadersInit => (tag === undefined ? { upgrade: 'websocket' } : { upgrade: 'websocket', [ROOM_TAG_HEADER]: tag });
+const upgradeAs = (tag?: string, sessionEnd = 'unbounded'): Record<string, string> => ({
+  upgrade: 'websocket',
+  [SESSION_END_HEADER]: sessionEnd,
+  ...(tag === undefined ? {} : { [ROOM_TAG_HEADER]: tag }),
+});
 
 const open = async (stub: DurableObjectStub<RoomDO>, headers: HeadersInit = upgradeAs('ws:alice@example.com')): Promise<Client> => {
   const res = await stub.fetch('https://room.internal/', { headers });
@@ -43,8 +49,12 @@ const open = async (stub: DurableObjectStub<RoomDO>, headers: HeadersInit = upgr
   ws.addEventListener('message', (event) => {
     frames = [...frames, String(event.data)];
   });
+  let closed: readonly [number, string] | undefined;
+  ws.addEventListener('close', (event) => {
+    closed = [event.code, event.reason];
+  });
   ws.accept();
-  return { ws, frames: () => frames };
+  return { ws, frames: () => frames, closed: () => closed };
 };
 
 const storedLastNo = async (stub: DurableObjectStub<RoomDO>) => runInDurableObject(stub, async (_instance: RoomDO, state) => state.storage.get<number>('lastNo'));
@@ -284,6 +294,177 @@ describe('RoomDO: the board room', () => {
 
     expect([first.frames(), second.frames()]).toEqual([['{"type":"boardDeleted"}'], ['{"type":"boardDeleted"}']]);
     const stored = await runInDurableObject(stub, async (_instance: RoomDO, state) => ({ pending: await state.storage.get('pending'), alarm: await state.storage.getAlarm() }));
-    expect(stored).toEqual({ pending: undefined, alarm: null });
+    // The alarm left is the sockets' deadline, not a batch.
+    expect(stored).toEqual({ pending: undefined, alarm: expect.any(Number) });
+    expect(stored.alarm).toBeGreaterThan(Date.now() + MAX_SOCKET_AGE_MS / 2);
+  });
+});
+
+describe('RoomDO: how long a socket lives', () => {
+  const EXPIRED = [4001, 'session expired'];
+  const change = { kind: 'board', change: { kind: 'upsert', thread: thread(THREAD_ID, 2) } } as const;
+  const alarmOf = async (stub: DurableObjectStub<RoomDO>) => runInDurableObject(stub, async (_instance: RoomDO, state) => state.storage.getAlarm());
+  const openSockets = async (stub: DurableObjectStub<RoomDO>) =>
+    runInDurableObject(stub, async (_instance: RoomDO, state) => state.getWebSockets().filter((ws) => ws.readyState === WebSocket.OPEN).length);
+  /** Rewrites what the room stored with every socket of `tag`. */
+  const store = async (stub: DurableObjectStub<RoomDO>, tag: string, attachment: unknown) =>
+    runInDurableObject(stub, async (_instance: RoomDO, state) => {
+      for (const ws of state.getWebSockets(tag)) ws.serializeAttachment(attachment);
+    });
+
+  it.each([
+    { name: 'no session end', headers: { upgrade: 'websocket' } },
+    { name: 'an unreadable session end', headers: upgradeAs('ws:a', 'soon') },
+    { name: 'a session that is over', headers: upgradeAs('ws:a', '1000') },
+  ])('refuses an upgrade with $name', async ({ headers }) => {
+    const stub = room('thread');
+
+    expect((await stub.fetch('https://room.internal/', { headers })).status).toBe(401);
+    expect(await openSockets(stub)).toBe(0);
+  });
+
+  it('stores the earlier of the session end and one hour with the socket, and wakes for the first of them', async () => {
+    const stub = room('thread');
+    const end = Date.now() + 60_000;
+    const before = Date.now();
+    await open(stub, upgradeAs('ws:long', String(before + 10 * MAX_SOCKET_AGE_MS)));
+    const after = Date.now();
+    const longAlarm = await alarmOf(stub);
+    await open(stub, upgradeAs('ws:short', String(end)));
+
+    const stored = await runInDurableObject(stub, async (_instance: RoomDO, state) => ['ws:long', 'ws:short'].map((tag) => deadlineOf(state.getWebSockets(tag)[0]?.deserializeAttachment())));
+    expect(stored[0]).toBeGreaterThanOrEqual(before + MAX_SOCKET_AGE_MS);
+    expect(stored[0]).toBeLessThanOrEqual(after + MAX_SOCKET_AGE_MS);
+    expect(stored[1]).toBe(end);
+    expect([longAlarm, await alarmOf(stub)]).toEqual([stored[0], end]);
+  });
+
+  it.each([
+    { kind: 'thread', call: { kind: 'posted', lastNo: 3 }, frame: '{"type":"posted","lastNo":3}' },
+    { kind: 'thread', call: { kind: 'deleted', no: 2 }, frame: '{"type":"deleted","no":2}' },
+    { kind: 'board', call: { kind: 'boardDeleted' }, frame: '{"type":"boardDeleted"}' },
+  ] as const)('$call.kind: an expired socket is closed and hears nothing, a live one gets the signal', async ({ kind, call, frame }) => {
+    const stub = room(kind);
+    const expired = await open(stub, upgradeAs('ws:expired'));
+    const live = await open(stub, upgradeAs('ws:live'));
+    await store(stub, 'ws:expired', { deadline: Date.now() - 1 });
+
+    await stub.notify(call);
+    await settle();
+
+    expect([expired.frames(), expired.closed()]).toEqual([[], EXPIRED]);
+    expect([live.frames(), live.closed()]).toEqual([[frame], undefined]);
+  });
+
+  it('a board batch is not sent to a socket that expired while it waited', async () => {
+    const stub = room('board');
+    const expired = await open(stub, upgradeAs('ws:expired'));
+    const live = await open(stub, upgradeAs('ws:live'));
+    await stub.notify(change);
+    await store(stub, 'ws:expired', { deadline: Date.now() - 1 });
+
+    await runDurableObjectAlarm(stub);
+    await settle();
+
+    expect([expired.frames(), expired.closed()]).toEqual([[], EXPIRED]);
+    expect(live.frames()).toHaveLength(1);
+  });
+
+  it('closes a socket accepted before deadlines were stored at the next signal', async () => {
+    const stub = room('thread');
+    const client = await open(stub);
+    await store(stub, 'ws:alice@example.com', null);
+
+    await stub.notify({ kind: 'posted', lastNo: 3 });
+    await settle();
+
+    expect([client.frames(), client.closed()]).toEqual([[], EXPIRED]);
+  });
+
+  it('closes an idle socket at its deadline by the alarm, and keeps the alarm for the next one', async () => {
+    const stub = room('thread');
+    const end = Date.now() + 60_000;
+    const short = await open(stub, upgradeAs('ws:short'));
+    const long = await open(stub, upgradeAs('ws:long', String(end)));
+    await store(stub, 'ws:short', { deadline: Date.now() - 1 });
+
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await settle();
+
+    expect([short.closed(), long.closed()]).toEqual([EXPIRED, undefined]);
+    expect(await alarmOf(stub)).toBe(end);
+  });
+
+  it('an early alarm closes nothing and is set again', async () => {
+    const stub = room('thread');
+    const end = Date.now() + 60_000;
+    const client = await open(stub, upgradeAs('ws:a', String(end)));
+
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await settle();
+
+    expect(client.closed()).toBeUndefined();
+    expect(await alarmOf(stub)).toBe(end);
+  });
+
+  it('leaves no alarm behind once every socket is gone', async () => {
+    const stub = room('thread');
+    await open(stub, upgradeAs('ws:a'));
+    await store(stub, 'ws:a', { deadline: Date.now() - 1 });
+
+    await runDurableObjectAlarm(stub);
+    await settle();
+
+    expect([await openSockets(stub), await alarmOf(stub)]).toEqual([0, null]);
+  });
+
+  it("a board change does not wait for the sockets' alarm, and the deadline is kept after the flush", async () => {
+    const stub = room('board');
+    const end = Date.now() + 60_000;
+    const client = await open(stub, upgradeAs('ws:a', String(end)));
+
+    await stub.notify(change);
+    expect(await alarmOf(stub)).toBeLessThanOrEqual(Date.now() + 1000);
+    await runDurableObjectAlarm(stub);
+    await settle();
+
+    expect(client.frames()).toHaveLength(1);
+    expect(await alarmOf(stub)).toBe(end);
+  });
+
+  it('a socket that joins does not delay a pending batch', async () => {
+    const stub = room('board');
+    await stub.notify(change);
+    // Earlier than any time the joining socket could ask for.
+    const soon = Date.now() + 700;
+    await runInDurableObject(stub, async (_instance: RoomDO, state) => state.storage.setAlarm(soon));
+
+    await open(stub);
+
+    expect(await alarmOf(stub)).toBe(soon);
+  });
+
+  it('a joining socket gives a pending batch its alarm back when the alarm was lost', async () => {
+    const stub = room('board');
+    await stub.notify(change);
+    await runInDurableObject(stub, async (_instance: RoomDO, state) => state.storage.deleteAlarm());
+
+    await open(stub);
+
+    expect(await alarmOf(stub)).toBeLessThanOrEqual(Date.now() + 1000);
+  });
+
+  it('keeps the deadlines when the object is evicted with its sockets hibernating', async () => {
+    const stub = room('thread');
+    const expired = await open(stub, upgradeAs('ws:expired'));
+    const live = await open(stub, upgradeAs('ws:live'));
+    await store(stub, 'ws:expired', { deadline: Date.now() - 1 });
+    await evictDurableObject(stub);
+
+    await stub.notify({ kind: 'posted', lastNo: 3 });
+    await settle();
+
+    expect([expired.frames(), expired.closed()]).toEqual([[], EXPIRED]);
+    expect([live.frames(), live.closed()]).toEqual([['{"type":"posted","lastNo":3}'], undefined]);
   });
 });

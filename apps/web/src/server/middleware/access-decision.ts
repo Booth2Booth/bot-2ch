@@ -3,6 +3,7 @@ import { UnauthorizedError } from '@bot-2ch/domain/errors';
 import type { Principal } from '@bot-2ch/domain/model';
 import type { JWTPayload } from 'jose';
 import { err, ok, type Result } from 'neverthrow';
+import type { SessionEnd } from '../services/realtime/session-end';
 
 // Per-request Cloudflare Access decision (design spec §3.2, §8.4). Stateless: no automaton, a pure decision.
 
@@ -46,3 +47,6 @@ export const principalFromClaims = (claims: JWTPayload): Result<Principal, Unaut
   const identity = identityOf(claims.email) ?? identityOf(claims.common_name);
   return identity === undefined ? err(new UnauthorizedError()) : ok(identity as Principal);
 };
+
+/** `exp` is in seconds. A token without one counts as already over: it opens no long-lived connection. */
+export const sessionEndFromClaims = (claims: JWTPayload): SessionEnd => ({ kind: 'at', ms: Math.floor((claims.exp ?? 0) * 1000) });

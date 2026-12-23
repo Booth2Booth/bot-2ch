@@ -58,6 +58,7 @@ import type { Result, ResultAsync } from 'neverthrow';
 import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
 import type { URLFilter } from '../repositories/ports';
 import type { NotifyHumansInput } from './push';
+import type { SessionEnd } from './realtime/session-end';
 import type { SocialService } from './social';
 
 // Frozen contract (Phase 1). Every REST route and MCP tool (design spec §3.1, §8.1) calls one of these.
@@ -294,7 +295,7 @@ export type RealtimeSignal =
 export interface RealtimeService {
   notify(signal: RealtimeSignal): ResultAsync<void, RealtimeUnavailableError>;
   /** WebSocket upgrade into the room's DO (Origin and the principal's connection limits checked here). */
-  connect(room: RoomRef, request: Request, principal: Principal | undefined): ResultAsync<Response, ForbiddenError | RateLimitedError | RealtimeUnavailableError>;
+  connect(room: RoomRef, request: Request, principal: Principal | undefined, sessionEnd: SessionEnd | undefined): ResultAsync<Response, ForbiddenError | RateLimitedError | RealtimeUnavailableError>;
 }
 
 // --- attachments: upload_attachment, complete_attachment_upload, read_attachment / GET /files/:id, scheduled sweep ---
@@ -463,5 +464,7 @@ export type HonoEnv = {
   Variables: {
     services: Services;
     principal: Principal | null;
+    /** When the verified Access session ends; unset when accessAuth did not run. */
+    sessionEnd?: SessionEnd;
   };
 };

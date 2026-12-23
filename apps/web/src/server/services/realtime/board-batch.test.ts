@@ -1,7 +1,7 @@
 import type { Thread, ThreadID } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
 import { THREAD_ID, thread } from '../../domain.fixture';
-import { BOARD_BATCH_MS, MAX_TOMBSTONES, changedThreadID, compareThreadVersion, fx, mergeChange, restoreBoardBatch, transition } from './board-batch';
+import { BOARD_BATCH_MS, MAX_TOMBSTONES, changedThreadID, compareThreadVersion, fx, mergeChange, restoreBoardBatch, transition, batchAlarmMark } from './board-batch';
 import type { BoardBatch, BoardBatchEvent, BoardBatchState, BoardChange } from './board-batch';
 
 const OTHER_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4TB' as ThreadID;
@@ -179,5 +179,19 @@ describe('fx', () => {
 
   it('batches about once a second (design spec 2.3)', () => {
     expect(BOARD_BATCH_MS).toBe(1000);
+  });
+});
+
+describe('batchAlarmMark: whether the alarm already set is soon enough for the batch', () => {
+  const now = 1_800_000_000_000;
+
+  it.each<{ name: string; alarm: number | null; expected: ReturnType<typeof batchAlarmMark> }>([
+    { name: 'no alarm', alarm: null, expected: 'unset' },
+    { name: 'an alarm within the batch interval', alarm: now + 1, expected: 'set' },
+    { name: 'an alarm exactly one interval away', alarm: now + BOARD_BATCH_MS, expected: 'set' },
+    { name: "an alarm for a socket's later deadline", alarm: now + BOARD_BATCH_MS + 1, expected: 'unset' },
+    { name: 'an overdue alarm (the runtime still runs it)', alarm: now - 1, expected: 'set' },
+  ])('$name → $expected', ({ alarm, expected }) => {
+    expect(batchAlarmMark(alarm, now)).toBe(expected);
   });
 });
