@@ -17,11 +17,15 @@ export type TripHMAC = (message: string) => Promise<Uint8Array>;
 
 const nameIssue = (message: string): ValidationError => new ValidationError([{ path: 'author', message }]);
 
-/** ◆ and its look-alikes: a name containing them could pass for a trip. */
-const TRIP_MARK_LOOKALIKES = /[◆♦◈⬥◊❖]/g;
+/** ◆ and every other diamond or lozenge, with the variation selector that picks its text or emoji form. */
+const DIAMONDS =
+  /(?:[\u{22c4}\u{2311}\u{233a}\u{235a}\u{25c6}-\u{25c8}\u{25ca}\u{2662}\u{2666}\u{26cb}\u{2756}\u{27d0}\u{27e0}-\u{27e3}\u{291d}-\u{2920}\u{29ea}\u{29eb}\u{29f0}\u{29f1}\u{2b16}-\u{2b19}\u{2b25}-\u{2b2b}\u{2bc1}\u{2bde}\u{1cc8d}\u{1f4a0}\u{1f536}-\u{1f539}\u{1f797}-\u{1f7a0}\u{1fbae}\u{1fbbf}]|\u{20df})[\ufe0e\ufe0f]?/gu;
 
-/** NFC, without invisible characters, trimmed, and ◆ look-alikes replaced with ◇ so a name cannot fake a trip. */
-const normalizeName = (name: string): string => removeInvisibleCharacters(name.normalize('NFC')).replace(TRIP_MARK_LOOKALIKES, '◇').trim();
+/** A symbol that is neither ASCII nor an emoji, then exactly TRIP_CHARS trip characters at the end; characters that do not show may stand between. */
+const TRIP_LIKE_END = /(?![\p{ASCII}\p{Emoji_Presentation}]|\p{Emoji}\ufe0f)\p{S}[\p{M}\p{Default_Ignorable_Code_Point}]*((?:[\w-]\p{Default_Ignorable_Code_Point}*){10})$/u;
+
+/** NFC, without invisible characters, trimmed, and with ◇ for whatever could pass for the ◆ of a trip. */
+const normalizeName = (name: string): string => removeInvisibleCharacters(name.normalize('NFC')).replace(DIAMONDS, '◇').trim().replace(TRIP_LIKE_END, '◇$1');
 
 /** The name as it is stored, or what is wrong with it. */
 const toStoredName = (raw: string): Result<string, string> => {

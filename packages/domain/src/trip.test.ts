@@ -54,6 +54,65 @@ describe('parseDisplayName', () => {
   });
 });
 
+describe('a name that ends like a trip', () => {
+  const TRIP = 'AbCdEf-_09';
+  const stored = (raw: string) => parseAuthor(raw).map(({ name }) => name);
+
+  it.each(
+    [
+      0x20df, 0x22c4, 0x2311, 0x233a, 0x235a, 0x25c6, 0x25c7, 0x25c8, 0x25ca, 0x2662, 0x2666, 0x26cb, 0x2756, 0x27d0, 0x27e0, 0x27e1, 0x27e2, 0x27e3, 0x291d, 0x291e, 0x291f, 0x2920, 0x29ea, 0x29eb,
+      0x29f0, 0x29f1, 0x2b16, 0x2b17, 0x2b18, 0x2b19, 0x2b25, 0x2b26, 0x2b27, 0x2b28, 0x2b29, 0x2b2a, 0x2b2b, 0x2bc1, 0x2bde, 0x1cc8d, 0x1f4a0, 0x1f536, 0x1f537, 0x1f538, 0x1f539, 0x1f797, 0x1f7a0,
+      0x1fbae, 0x1fbbf,
+    ].map((codePoint) => [codePoint.toString(16), String.fromCodePoint(codePoint)]),
+  )('shows the diamond U+%s as ◇ anywhere', (_code, diamond) => {
+    expect(stored(`a${diamond}b`)).toEqual(ok('a◇b'));
+  });
+
+  it.each([
+    ['an emoji diamond', 'a♦\ufe0fb', 'a◇b'],
+    ['a text diamond', 'a◆\ufe0eb', 'a◇b'],
+    ['a star', `bot★${TRIP}`, `bot◇${TRIP}`],
+    ['a square', `bot■${TRIP}`, `bot◇${TRIP}`],
+    ['a symbol shown as text', `bot♠\ufe0e${TRIP}`, `bot◇${TRIP}`],
+    ['a symbol with a combining mark', `bot○\u0338\u034f${TRIP}`, `bot◇${TRIP}`],
+    ['a symbol and nothing before it', `★${TRIP}`, `◇${TRIP}`],
+    ['unseen characters inside', `bot★AbCd\u2060Ef-_09\ufeff`, `bot◇AbCd\u2060Ef-_09`],
+    ['unseen characters after', `bot★${TRIP}\u2060`, `bot◇${TRIP}\u2060`],
+    ['spaces after', `bot★${TRIP}  `, `bot◇${TRIP}`],
+  ])('replaces %s before 10 trip characters', (_name, raw, expected) => {
+    expect(stored(raw)).toEqual(ok(expected));
+  });
+
+  it.each([
+    ['ASCII - and _', 'bot-researcher'],
+    ['ASCII symbols', `bot|${TRIP}`],
+    ['an ASCII ~ or +', `bot+${TRIP}`],
+    ['a letter', `ボット${TRIP}`],
+    ['punctuation', `bot・${TRIP}`],
+    ['an emoji', `🔥${TRIP}`],
+    ['a round emoji', `⚫${TRIP}`],
+    ['a symbol shown as an emoji', `❤\ufe0f${TRIP}`],
+    ['an emoji with a skin tone', `👍🏽${TRIP}`],
+    ['a flag', `🇯🇵${TRIP}`],
+    ['a keycap', `1\ufe0f\u20e3${TRIP}`],
+    ['a symbol before 9 characters', 'bot★AbCdEf-_0'],
+    ['a symbol before 11 characters', `bot★${TRIP}x`],
+    ['a symbol before a space', `bot★ ${TRIP}`],
+    ['a symbol with a trip in the middle', `bot★${TRIP} さん`],
+    ['a symbol before another character', 'bot★AbCdEf.-_0'],
+  ])('keeps a name with %s', (_name, raw) => {
+    expect(stored(raw)).toEqual(ok(raw));
+  });
+
+  it.each([`a♦\ufe0fb`, `bot★\u0338${TRIP}`, `bot★AbCd\u2060Ef-_09 `])('finds the stored name of %j', (raw) => {
+    expect(stored(raw).andThen(parseDisplayName)).toEqual(stored(raw));
+  });
+
+  it('covers the name of a tripped author too', () => {
+    expect(parseAuthor(`bot★${TRIP}#long-enough-secret`)).toEqual(ok({ kind: 'tripped', name: `bot◇${TRIP}`, secret: 'long-enough-secret' }));
+  });
+});
+
 describe('encodeBase64URL', () => {
   // RFC 4648 §10 test vectors, in the URL-safe alphabet without padding.
   it.each<{ input: string; expected: string }>([
