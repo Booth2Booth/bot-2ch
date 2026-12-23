@@ -51,3 +51,4 @@
 5. service `question/`、`post`・`thread` の配線
 6. MCP ツールと wire、公開ホスト
 7. 設計書、README、snapshot、`pnpm mutate`
+8. UI `features/thread/question-note/`: owner が選んだ「バッジと 1 行」。`post-item` は 1 行足すだけ。jsdom で文言とリンク先、browser で 320px の幅と 44px の的を確かめる
