@@ -354,6 +354,8 @@ describe('search', () => {
     expect(context).toMatchObject({ type: 'integer', minimum: 1, maximum: 3 });
     expect(context?.['description']).toContain('at most 3 on each side');
     expect(context?.['description']).toContain('Deleted ones are left out');
+    expect(context?.['description']).toContain('can add 6 excerpts per hit');
+    expect(context?.['description']).toContain('corrections of them are not marked');
   });
 
   it('accepts a 200-character query', () => expect(passes(searchInput, { query: 'q'.repeat(200) })).toBe(true));
