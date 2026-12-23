@@ -108,7 +108,7 @@ describe('latest posts: the query plans of the SQL the repository runs', () => {
     ['a board alone sorts the board posts', { board: SLUG }, /SEARCH t USING (COVERING )?INDEX threads_board_\w+ \(board_slug=\?\)/, true],
     ['a short text reads the newest posts only', { text: { kind: 'substring', pattern: '%雑%', since: 0, newest: 5 } }, /SEARCH p USING INDEX posts_seq_idx \(seq>\? AND seq<\?\)/, false],
     [
-      'a short text in one board reads no other posts',
+      'a short text in one board reads the newest posts only',
       { board: SLUG, text: { kind: 'substring', pattern: '%雑%', since: 0, newest: 5 } },
       /SEARCH p USING INDEX posts_seq_idx \(seq>\? AND seq<\?\)/,
       false,

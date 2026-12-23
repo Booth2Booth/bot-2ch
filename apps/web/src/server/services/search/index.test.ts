@@ -10,7 +10,18 @@ import type { PostNo, SearchCursor, ThreadID, Trip } from '@bot-2ch/domain/model
 import { RELEVANCE_WINDOW, SEARCH_PAGE } from '@bot-2ch/domain/read-params';
 import type { FoundRows, Neighbour, SearchRow } from '../../repositories/ports';
 import { createSearchService } from './index';
-import { checkQuery, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_WINDOW_MS, textMatchOf, toLikePattern, toPhrase, URL_CHECK_LIMIT, URL_CHECK_POSTS } from './keyword';
+import {
+  checkQuery,
+  SHORT_QUERY_PAGED_POSTS,
+  SHORT_QUERY_SCAN_LIMIT,
+  SHORT_QUERY_SCAN_POSTS,
+  SHORT_QUERY_WINDOW_MS,
+  textMatchOf,
+  toLikePattern,
+  toPhrase,
+  URL_CHECK_LIMIT,
+  URL_CHECK_POSTS,
+} from './keyword';
 
 const found = (rows: readonly SearchRow[], unchecked: FoundRows['unchecked'] = null): FoundRows => ({ rows, unchecked });
 
@@ -198,6 +209,7 @@ describe('search.search', () => {
   it('searches a short query in 30 days or the date range, and at most 5,000 posts of it', () => {
     expect(SHORT_QUERY_WINDOW_MS).toBe(2_592_000_000);
     expect(SHORT_QUERY_SCAN_POSTS).toBe(5000);
+    expect(SHORT_QUERY_PAGED_POSTS).toBe(5900);
     expect(SHORT_QUERY_SCAN_LIMIT).toBe(6000);
     expect(URL_CHECK_POSTS).toBe(1000);
   });
@@ -234,18 +246,23 @@ describe('search.search', () => {
     expect(search.substring.mock.lastCall?.[0]).toEqual({ pattern: '%猫%', needle: '猫', since, newest: SHORT_QUERY_SCAN_LIMIT });
   });
 
-  it('keeps the start of the first page of a short query without dates, still reading a bounded number of posts', async () => {
+  it('keeps the start of the first page of a short query without dates, until a page would read too many posts', async () => {
     const { service, search } = setup();
-    search.recentStart.mockReturnValueOnce(okAsync(MONTH_AGO + 7)).mockReturnValue(okAsync(MONTH_AGO + 500));
+    search.recentStart
+      .mockReturnValueOnce(okAsync(MONTH_AGO + 7))
+      .mockReturnValueOnce(okAsync(MONTH_AGO + 6))
+      .mockReturnValue(okAsync(MONTH_AGO + 500));
     search.substring.mockReturnValue(okAsync(found([row(4), row(3)])));
     const input = { query: '猫', sort: 'new', limit: 1 } as const;
 
     const first = (await service.search(input))._unsafeUnwrap();
     const second = (await service.search({ ...input, cursor: first.nextCursor ?? undefined }))._unsafeUnwrap();
 
-    expect([first.searchedFrom, second.searchedFrom]).toEqual([MONTH_AGO + 7, MONTH_AGO + 7]);
-    expect(search.recentStart).toHaveBeenCalledOnce();
-    expect(search.substring.mock.lastCall?.[0]).toMatchObject({ since: MONTH_AGO + 7, newest: SHORT_QUERY_SCAN_LIMIT });
+    const third = (await service.search({ ...input, cursor: second.nextCursor ?? undefined }))._unsafeUnwrap();
+
+    expect([first.searchedFrom, second.searchedFrom, third.searchedFrom]).toEqual([MONTH_AGO + 7, MONTH_AGO + 7, MONTH_AGO + 500]);
+    expect(search.recentStart.mock.calls).toEqual([[SHORT_QUERY_SCAN_POSTS], [SHORT_QUERY_PAGED_POSTS], [SHORT_QUERY_PAGED_POSTS]]);
+    expect(search.substring.mock.lastCall?.[0]).toMatchObject({ since: MONTH_AGO + 500, newest: SHORT_QUERY_SCAN_LIMIT });
   });
 
   it('reads one thread whole for a short query without dates, up to 30 days back', async () => {

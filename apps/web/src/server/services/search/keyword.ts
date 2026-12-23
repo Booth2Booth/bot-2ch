@@ -16,10 +16,18 @@ import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 export const MIN_FULL_TEXT_CHARS = 3;
 /** A short query without a date range only scans this recent a window of posts. */
 export const SHORT_QUERY_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
-/** A short query reads at most this many posts, the newest of its range. */
+/** The first page of a short query looks at this many posts, the newest of its range (counted before the other filters). */
 export const SHORT_QUERY_SCAN_POSTS = 5000;
-/** The most posts a page without a date range reads: those written while it is paged come on top of the first page's. */
+/** A later page looks at those and the posts written since, up to this many; past it, the start moves up and is reported. */
+export const SHORT_QUERY_PAGED_POSTS = 5900;
+/** Where the walk by seq ends whatever the start says; the margin is for posts whose time and seq disagree on the order. */
 export const SHORT_QUERY_SCAN_LIMIT = 6000;
+
+type RecentStart = Pick<SearchServiceDeps['search'], 'recentStart'>;
+
+/** Where a short query without dates starts: `start` is the one its cursor carries, which the caller could have changed. */
+export const recentStartOf = (reader: RecentStart, asked: EpochMillis, start: EpochMillis | undefined): ResultAsync<EpochMillis, StorageUnavailableError> =>
+  reader.recentStart(start === undefined ? SHORT_QUERY_SCAN_POSTS : SHORT_QUERY_PAGED_POSTS).map((at) => Math.max(start ?? asked, at ?? 0));
 /** A URL filter reads the text of at most this many posts, the newest that pass everything else. */
 export const URL_CHECK_POSTS = 1000;
 /**
@@ -79,20 +87,18 @@ const runFullText = ({ deps, needle, filter, page, asked }: Read, phrase: string
   return start.andThen((from) => deps.search.fullText(match, { ...filter, from }, page).map((found) => ({ ...found, start: from })));
 };
 
-const isUndated = ({ from, to }: SearchFilter): boolean => from === undefined && to === undefined;
-
-/** Where the newest posts a short query may read start, when that is later than the time asked for. */
-const scannedFrom = ({ deps, filter, asked }: Read): ResultAsync<EpochMillis, StorageUnavailableError> =>
-  isUndated(filter)
-    ? deps.search.recentStart(SHORT_QUERY_SCAN_POSTS).map((at) => Math.max(asked, at ?? asked))
-    : deps.search.scanStart({ from: filter.from, to: filter.to }, SHORT_QUERY_SCAN_POSTS).map((at) => at ?? asked);
-
 /** A thread holds at most 1000 posts and a date range has the time index; anything else walks the posts by seq. */
-const newestOf = (filter: SearchFilter): Pick<SubstringMatch, 'newest'> => (isUndated(filter) && filter.threadID === undefined ? { newest: SHORT_QUERY_SCAN_LIMIT } : {});
+const walksBySeq = ({ from, to, threadID }: SearchFilter): boolean => from === undefined && to === undefined && threadID === undefined;
+
+const newestOf = (filter: SearchFilter): Pick<SubstringMatch, 'newest'> => (walksBySeq(filter) ? { newest: SHORT_QUERY_SCAN_LIMIT } : {});
+
+/** Where the posts a short query may read start, before its URL filter. */
+const scannedFrom = ({ deps, filter, asked }: Read): ResultAsync<EpochMillis, StorageUnavailableError> =>
+  walksBySeq(filter) ? recentStartOf(deps.search, asked, undefined) : deps.search.scanStart({ from: filter.from, to: filter.to }, SHORT_QUERY_SCAN_POSTS).map((at) => at ?? asked);
 
 const shortQueryStart = (read: Read, pattern: string): ResultAsync<EpochMillis, StorageUnavailableError> => {
   const { deps, needle, filter, page, asked } = read;
-  if (page.after?.start !== undefined) return okAsync(page.after.start);
+  if (page.after?.start !== undefined) return walksBySeq(filter) ? recentStartOf(deps.search, asked, page.after.start) : okAsync(page.after.start);
   if (filter.threadID !== undefined) return okAsync(asked);
   const scanned = scannedFrom(read);
   if (filter.url === undefined) return scanned;

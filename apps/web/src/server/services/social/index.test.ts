@@ -4,7 +4,7 @@ import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { BoardActivityRepository, HotRepository, HotRow, LatestRepository, MentionRepository, MentionRow, PostSummaryRow } from '../../repositories/ports';
-import { SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_WINDOW_MS } from '../search/keyword';
+import { SHORT_QUERY_PAGED_POSTS, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_WINDOW_MS } from '../search/keyword';
 import { fakeBoards, NOW, SLUG } from '../write.fixture';
 import { createSocialService } from './index';
 
@@ -112,6 +112,22 @@ describe('social.latest', () => {
     expect(await service.latest({ query: '雑談' })).toEqual(ok({ posts: [], nextCursor: null, ...said }));
     expect(latest.recentStart).toHaveBeenCalledExactlyOnceWith(SHORT_QUERY_SCAN_POSTS);
     expect(latest.latest.mock.lastCall?.[0].text).toMatchObject({ since: NOW - SHORT_QUERY_WINDOW_MS + since });
+  });
+
+  it.each([
+    ['keeps the start of the first page', null, 7],
+    ['moves it up when more was written than a page may read', 9, 9],
+    ['keeps it when that is later', 5, 7],
+  ])('%s', async (_name, limit, since) => {
+    const { service, latest } = setup();
+    const start = NOW - SHORT_QUERY_WINDOW_MS;
+    latest.recentStart.mockReturnValue(okAsync(limit === null ? null : start + limit));
+
+    const page = (await service.latest({ query: '雑談', cursor: `l1_5~${(start + 7).toString(36)}` }))._unsafeUnwrap();
+
+    expect(latest.recentStart).toHaveBeenCalledExactlyOnceWith(SHORT_QUERY_PAGED_POSTS);
+    expect(latest.latest).toHaveBeenCalledWith({ text: expect.objectContaining({ since: start + since }) }, 5, expect.any(Number));
+    expect(page.searchedFrom).toBe(start + since);
   });
 
   it.each([undefined, 'abc'])('does not look for a start for the query %j', async (query) => {

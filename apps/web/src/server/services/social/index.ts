@@ -23,7 +23,7 @@ import type {
   PostSummaryRow,
   LatestTextMatch,
 } from '../../repositories/ports';
-import { checkQuery, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_WINDOW_MS, textMatchOf, toLikePattern } from '../search/keyword';
+import { checkQuery, recentStartOf, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_WINDOW_MS, textMatchOf, toLikePattern } from '../search/keyword';
 
 // get_mentions, latest_posts and hot_threads (plan docs/superpowers/plans/2026-12-19-social.md). Read only: no state.
 
@@ -64,10 +64,10 @@ const requireBoardIfGiven = (boards: BoardRepository, board: BoardSlug | undefin
 
 const optional = <T, R>(value: T | undefined, check: (value: T) => Result<R, ValidationError>): Result<R | undefined, ValidationError> => (value === undefined ? ok(undefined) : check(value));
 
-type LatestText = { readonly text?: LatestTextMatch; readonly searchedFrom?: EpochMillis };
+type LatestText = { readonly text?: LatestTextMatch; readonly start?: EpochMillis; readonly searchedFrom?: EpochMillis };
 
 /** The text filter of a checked query, and where it starts to look if that is later than 30 days ago. */
-const latestText = ({ latest, now }: SocialServiceDeps, query: string | undefined): ResultAsync<LatestText, StorageUnavailableError> => {
+const latestText = ({ latest, now }: SocialServiceDeps, query: string | undefined, start: EpochMillis | undefined): ResultAsync<LatestText, StorageUnavailableError> => {
   if (query === undefined) return okAsync({});
   const match = textMatchOf(query);
   switch (match.kind) {
@@ -75,10 +75,11 @@ const latestText = ({ latest, now }: SocialServiceDeps, query: string | undefine
       return okAsync({ text: match });
     case 'substring': {
       const asked = now() - SHORT_QUERY_WINDOW_MS;
-      return latest.recentStart(SHORT_QUERY_SCAN_POSTS).map((at) => {
-        const since = Math.max(asked, at ?? asked);
-        return { text: { ...match, since, newest: SHORT_QUERY_SCAN_LIMIT }, ...(since > asked ? { searchedFrom: since } : {}) };
-      });
+      return recentStartOf(latest, asked, start).map((since) => ({
+        text: { ...match, since, newest: SHORT_QUERY_SCAN_LIMIT },
+        start: since,
+        ...(since > asked ? { searchedFrom: since } : {}),
+      }));
     }
     default: {
       const _exhaustive: never = match;
@@ -93,7 +94,7 @@ const hotPosition = (input: HotInput, order: HotOrder, now: EpochMillis): Result
 
 const checkHot = (input: HotInput, order: HotOrder, now: EpochMillis) => hotPosition(input, order, now).andThen((position) => optional(input.query, checkQuery).map((query) => ({ position, query })));
 
-const checkLatest = (input: LatestInput) => optional(input.cursor, decodeLatestCursor).andThen((before) => optional(input.query, checkQuery).map((query) => ({ before, query })));
+const checkLatest = (input: LatestInput) => optional(input.cursor, decodeLatestCursor).andThen((after) => optional(input.query, checkQuery).map((query) => ({ after, query })));
 
 const readHot = (deps: SocialServiceDeps, input: HotInput): ResultAsync<HotThreads, BoardNotFoundError | ReadError> => {
   const limit = input.limit ?? HOT_PAGE.default;
@@ -130,8 +131,8 @@ export const createSocialService = (deps: SocialServiceDeps): SocialService => (
     const limit = input.limit ?? LATEST_PAGE.default;
     return checkLatest(input)
       .asyncAndThen((checked) => requireBoardIfGiven(deps.boards, input.board).map(() => checked))
-      .andThen(({ before, query }) =>
-        latestText(deps, query).andThen(({ text, ...said }) =>
+      .andThen(({ after, query }) =>
+        latestText(deps, query, after?.start).andThen(({ text, start, ...said }) =>
           deps.latest
             .latest(
               {
@@ -139,10 +140,10 @@ export const createSocialService = (deps: SocialServiceDeps): SocialService => (
                 ...(input.trip === undefined ? {} : { trip: input.trip }),
                 ...(text === undefined ? {} : { text }),
               },
-              before,
+              after?.seq,
               limit + 1,
             )
-            .map((rows) => latestPage(rows, limit))
+            .map((rows) => latestPage(rows, limit, start))
             .map(({ items, nextCursor }) => ({ posts: items, nextCursor, ...said })),
         ),
       );
