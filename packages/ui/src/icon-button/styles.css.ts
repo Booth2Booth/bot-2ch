@@ -6,6 +6,10 @@ const PRESSED = '&[data-pressed]:not([data-disabled], [data-pending])';
 const HOVERED_UNSELECTED = '&[data-hovered]:not([data-disabled], [data-pending], [data-pressed], [data-selected])';
 const PRESSED_UNSELECTED = '&[data-pressed]:not([data-disabled], [data-pending], [data-selected])';
 
+// The boxes are those of naporin0624/ui. Its icons (14 px, 12 px in a dense row) were too small here: they are 2 px larger, and 2 px more under a finger.
+const DENSE_ICON = { base: '16px', _finePointer: '14px' };
+const TOOLBAR_ICON = { base: '18px', _finePointer: '16px' };
+
 /**
  * The box of a control that shows only an icon. Under a finger the element is the 44 px target, and everything drawn
  * (fill, ring, bar) stays in the box in its middle: `--icon-button-pad` is the invisible part on each side.
@@ -34,9 +38,19 @@ export const iconButton = cva({
   },
   variants: {
     size: {
-      sm: { '--icon-button-pad': { base: 'calc((var(--sizes-tap) - 24px) / 2)', _finePointer: '0px' }, boxSize: { base: 'tap', _finePointer: 'targetMin' } },
-      md: { '--icon-button-pad': { base: 'calc((var(--sizes-tap) - 24px) / 2)', _finePointer: '0px' }, boxSize: { base: 'tap', _finePointer: 'targetMin' } },
-      lg: { '--icon-button-pad': { base: 'calc((var(--sizes-tap) - var(--sizes-grid-button)) / 2)', _finePointer: '0px' }, boxSize: { base: 'tap', _finePointer: 'gridButton' } },
+      sm: { '--icon-size': DENSE_ICON, '--icon-button-pad': { base: 'calc((var(--sizes-tap) - 24px) / 2)', _finePointer: '0px' }, boxSize: { base: 'tap', _finePointer: 'targetMin' } },
+      md: { '--icon-size': DENSE_ICON, '--icon-button-pad': { base: 'calc((var(--sizes-tap) - 24px) / 2)', _finePointer: '0px' }, boxSize: { base: 'tap', _finePointer: 'targetMin' } },
+      lg: {
+        '--icon-size': TOOLBAR_ICON,
+        '--icon-button-pad': { base: 'calc((var(--sizes-tap) - var(--sizes-grid-button)) / 2)', _finePointer: '0px' },
+        boxSize: { base: 'tap', _finePointer: 'gridButton' },
+      },
+      /** Over the page: the caller draws a frame, `--icon-button-pad` inside the target. */
+      floating: {
+        '--icon-size': TOOLBAR_ICON,
+        '--icon-button-pad': { base: 'calc((var(--sizes-tap) - var(--sizes-floating-button)) / 2)', _finePointer: '0px' },
+        boxSize: { base: 'tap', _finePointer: 'floatingButton' },
+      },
     },
     /** How a toggle shows that it is on: in colour (its icon changes shape too), or as the filled segment of a switch. */
     selected: {
@@ -52,7 +66,7 @@ export const iconButton = cva({
         '&[data-selected]::before': {
           content: '""',
           position: 'absolute',
-          insetInline: '[calc(var(--icon-button-pad) + 7px)]',
+          insetInline: '[calc((100% - var(--icon-size)) / 2)]',
           insetBlockEnd: '[calc(var(--icon-button-pad) + 2px)]',
           // A border, which forced colours keep where they drop the fill.
           borderBlockEndWidth: '2px',

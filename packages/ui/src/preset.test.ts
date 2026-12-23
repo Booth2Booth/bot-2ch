@@ -219,6 +219,7 @@ describe('sizes', () => {
     expect(botUiPreset.theme?.semanticTokens?.sizes).toEqual({
       control: { value: { base: '{sizes.tap}', _finePointer: '2rem' } },
       summary: { value: { base: '{sizes.tap}', _finePointer: '{sizes.targetMin}' } },
+      floatingButton: { value: { base: '2.25rem', _finePointer: '{sizes.gridButton}' } },
     });
     expect(botUiPreset.conditions?.extend).toEqual({ finePointer: '@media (pointer: fine)' });
   });

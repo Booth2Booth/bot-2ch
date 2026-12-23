@@ -10,7 +10,7 @@ export type IconButtonProps = Omit<AriaButtonProps, 'className' | 'style' | 'ari
   readonly 'aria-label': string;
   readonly tooltip?: string;
   readonly tooltipPlacement?: TooltipProps['placement'];
-  /** The drawn box: 24 px (sm, md: dense rows) or 28 px (lg, toolbars and headers). Under a finger each is the middle of a 44 px target. */
+  /** The drawn box: 24 px (sm, md: dense rows) or 28 px (lg, toolbars and headers). Under a finger each is the middle of a 44 px target. It also sizes an icon that has no size of its own. */
   readonly size?: 'sm' | 'md' | 'lg';
   readonly ref?: Ref<HTMLButtonElement>;
 };
