@@ -2,10 +2,11 @@ import { AttachmentGoneError, AttachmentNotFoundError, ShareNotFoundError, Threa
 import { attachmentIDSchema, queryPostNoSchema } from '@bot-2ch/domain/schemas';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import type { Post, PostState } from '@bot-2ch/domain/model';
+import { linksWithin } from '@bot-2ch/domain/question';
+import type { Post, PostState, ThreadID } from '@bot-2ch/domain/model';
 import { goneHeaders } from '../files/headers';
 import { errorBody, errorHeaders } from '../http-error';
-import type { HonoEnv } from '../services/types';
+import type { HonoEnv, PostChunk } from '../services/types';
 import { rangeRequest, toResponse } from './files';
 import { chunkQuery, postsQuery, readThreadPosts } from './threads';
 import { validate } from './validate';
@@ -28,10 +29,18 @@ const shareError = <E extends DomainError>(c: Context<HonoEnv>, error: E) => (is
 
 type SharedState = Exclude<PostState, { kind: 'deleted' }> | Omit<Extract<PostState, { kind: 'deleted' }>, 'reason'>;
 
-/** Why an admin deleted a post stays inside Access. */
-const sharedState = (state: PostState): SharedState => (state.kind === 'deleted' ? { kind: 'deleted', deletedAt: state.deletedAt } : state);
+type VisibleState = Extract<PostState, { kind: 'visible' }>;
 
-const sharedPost = (post: Post) => ({ ...post, state: sharedState(post.state) });
+/** A link to another thread would publish that thread's id, board and title. */
+const sharedLinks = <T extends VisibleState | PostChunk>(threadID: ThreadID, { question, answers, ...rest }: T) => ({
+  ...rest,
+  ...linksWithin(threadID, { ...(question === undefined ? {} : { question }), ...(answers === undefined ? {} : { answers }) }),
+});
+
+/** Why an admin deleted a post stays inside Access. */
+const sharedState = (threadID: ThreadID, state: PostState): SharedState => (state.kind === 'deleted' ? { kind: 'deleted', deletedAt: state.deletedAt } : sharedLinks(threadID, state));
+
+const sharedPost = (post: Post) => ({ ...post, state: sharedState(post.threadID, post.state) });
 
 const noParam = z.object({ no: queryPostNoSchema });
 
@@ -66,7 +75,7 @@ export const shareAPIRoutes = new Hono<HonoEnv>()
       .resolve(c.req.param('token'))
       .andThen((threadID) => c.var.services.post.readChunk({ threadID, no: c.req.valid('param').no, ...c.req.valid('query') }))
       .match(
-        (chunk) => c.json(chunk, 200),
+        (chunk) => c.json(sharedLinks(chunk.threadID, chunk), 200),
         (error) => shareError(c, error),
       ),
   );

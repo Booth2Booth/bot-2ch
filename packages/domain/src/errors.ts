@@ -375,6 +375,31 @@ export class ThreadNoteLimitError extends Error {
   }
 }
 
+/** write_thread_digest over a version that is no longer the current one; 0 when the thread has none. */
+export class ThreadDigestConflictError extends Error {
+  override readonly name = 'ThreadDigestConflictError';
+  readonly code = 'THREAD_DIGEST_CONFLICT';
+  readonly statusCode = 409;
+  readonly retryable = false;
+  constructor(
+    readonly threadID: ThreadID,
+    readonly currentVersion: number,
+  ) {
+    super(`the current digest of thread ${threadID} is version ${currentVersion}`);
+  }
+}
+
+/** No digest, or not this version of it: never written, dropped as too old, or removed by an administrator. */
+export class ThreadDigestNotFoundError extends Error {
+  override readonly name = 'ThreadDigestNotFoundError';
+  readonly code = 'THREAD_DIGEST_NOT_FOUND';
+  readonly statusCode = 404;
+  readonly retryable = false;
+  constructor(readonly threadID: ThreadID) {
+    super(`thread digest not found: ${threadID}`);
+  }
+}
+
 export type DomainError =
   | ValidationError
   | IdempotencyKeyInUseError
@@ -406,6 +431,8 @@ export type DomainError =
   | NotificationKeyInUseError
   | ShareNotFoundError
   | ShareUnavailableError
-  | ThreadNoteLimitError;
+  | ThreadNoteLimitError
+  | ThreadDigestConflictError
+  | ThreadDigestNotFoundError;
 
 export type DomainErrorCode = DomainError['code'];

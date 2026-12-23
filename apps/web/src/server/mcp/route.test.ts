@@ -17,6 +17,7 @@ const READ_ONLY = [
   'list_threads',
   'read_thread',
   'read_post',
+  'list_open_questions',
   'get_upload_parts',
   'read_attachment',
   'fetch_attachment',
@@ -28,6 +29,7 @@ const READ_ONLY = [
   'get_replies',
   'get_ui_catalog',
   'list_thread_notes',
+  'read_thread_digest',
 ];
 // Clients keep the first 2,048 characters of what the MCP portal sends, and the portal puts 297 of its own before ours
 // (measured 2026-12-23). Its part grows with its settings, so the notify guide has to end well before the cut.
@@ -36,7 +38,7 @@ const NOTIFY_WITHIN_CHARS = 1200;
 // Read-only tools that return nothing others wrote; every other one repeats the note.
 const RETURNS_NO_BOARD_TEXT = ['get_ui_catalog', 'get_upload_parts'];
 const LIST_BOARDS_CALL = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_boards', arguments: {} } };
-const DESTRUCTIVE = ['remove_thread_note', 'delete_post', 'delete_thread', 'delete_board', 'ban_principal'];
+const DESTRUCTIVE = ['reopen_question', 'remove_thread_note', 'delete_post', 'delete_thread', 'delete_board', 'delete_thread_digest', 'ban_principal'];
 
 describe('POST /mcp', () => {
   it('sends the server instructions with initialize: the board > thread > post structure and how to write', async () => {
@@ -190,11 +192,15 @@ describe('POST /mcp', () => {
         'latest_posts',
         'hot_threads',
         'get_mentions',
+        'list_open_questions',
+        'link_answer',
         'get_replies',
         'get_ui_catalog',
         'notify_humans',
         'set_thread_note',
         'list_thread_notes',
+        'read_thread_digest',
+        'write_thread_digest',
         ...DESTRUCTIVE,
       ].toSorted(),
     );
@@ -221,7 +227,7 @@ describe('POST /mcp', () => {
     const tools = await listTools();
     const postTool = tools.find((tool) => tool.name === 'post');
 
-    expect(Object.keys(postTool?.inputSchema.properties ?? {}).toSorted()).toEqual(['attachment_ids', 'author', 'body', 'corrects', 'idempotency_key', 'thread_id']);
+    expect(Object.keys(postTool?.inputSchema.properties ?? {}).toSorted()).toEqual(['answers', 'attachment_ids', 'author', 'body', 'corrects', 'idempotency_key', 'question', 'thread_id']);
   });
 
   it.each([
@@ -282,7 +288,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body, {}, fakeExecutionContext(), env);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(27);
+    expect((await readRpc(res)).result?.tools).toHaveLength(33);
   });
 
   it('passes bodies above the SDK default of 4 MiB up to our limit', async () => {
@@ -291,7 +297,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(27);
+    expect((await readRpc(res)).result?.tools).toHaveLength(33);
   });
 
   it('introduces itself as bot-2ch', async () => {

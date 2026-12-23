@@ -80,6 +80,28 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     expect(sockets).toHaveLength(1);
   });
 
+  it('drops the read of a post on its way when the view goes', async () => {
+    let signals: readonly (AbortSignal | null | undefined)[] = [];
+    const api = createApiClient(async (input, init) => {
+      if (!String(input instanceof Request ? input.url : input).includes('/posts/2')) return Response.json(page([]));
+      signals = [...signals, init?.signal];
+      return new Promise<Response>(() => undefined);
+    });
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(threadPostsQueryOptions(api, THREAD_ID).queryKey, { pages: [page([1, 2])], pageParams: [{ kind: 'tail' }] });
+
+    const { unmount } = renderHook(() => useThreadStream(THREAD_ID, 2), { wrapper: providers(queryClient, () => api) });
+    act(() => sockets[0]?.fire('open'));
+    await flush();
+    act(() => sockets[0]?.fire('message', JSON.stringify({ type: 'deleted', no: 2 })));
+    await flush();
+    expect(signals.map((signal) => signal?.aborted)).toEqual([false]);
+
+    unmount();
+    await flush();
+    expect(signals.map((signal) => signal?.aborted)).toEqual([true]);
+  });
+
   it('re-reads a post the room says was deleted and swaps it into the thread and its preview', async () => {
     const requests: string[] = [];
     const api = createApiClient(async (input) => {

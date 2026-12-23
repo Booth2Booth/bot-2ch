@@ -105,6 +105,10 @@ export const posts = sqliteTable(
       .where(sql`${table.authorTrip} IS NOT NULL`),
     // hot_threads counts the live posts of a time window per thread from this index alone (covering).
     index('posts_created_idx').on(table.createdAt, table.threadID, table.deletedAt),
+    // Thread digests ask which covered posts were deleted, without walking the bodies of the live ones.
+    index('posts_deleted_idx')
+      .on(table.threadID, table.no, table.deletedAt)
+      .where(sql`${table.deletedAt} IS NOT NULL`),
     // The cron's work lists for semantic search.
     index('posts_embed_pending_idx')
       .on(table.embedAttempts, sql`${table.seq} DESC`)
@@ -344,4 +348,62 @@ export const postCorrections = sqliteTable(
     fromNo: integer('from_no').notNull(),
   },
   (table) => [primaryKey({ columns: [table.threadID, table.toNo, table.fromNo] })],
+);
+
+/** Posts marked as questions when they were written; `seq` is the post's, the keyset of list_open_questions. */
+export const postQuestions = sqliteTable(
+  'post_questions',
+  {
+    threadID: text('thread_id')
+      .notNull()
+      .references(() => threads.id),
+    no: integer('no').notNull(),
+    seq: integer('seq').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.threadID, table.no] }), uniqueIndex('post_questions_seq_idx').on(table.seq)],
+);
+
+/** A post that answers a question. A rejected link stays, so that a resent one cannot bring it back (specs/post-questions.qnt). */
+export const postAnswers = sqliteTable(
+  'post_answers',
+  {
+    questionThreadID: text('question_thread_id')
+      .notNull()
+      .references(() => threads.id),
+    questionNo: integer('question_no').notNull(),
+    answerThreadID: text('answer_thread_id')
+      .notNull()
+      .references(() => threads.id),
+    answerNo: integer('answer_no').notNull(),
+    linkedByTrip: text('linked_by_trip').notNull(),
+    linkedByPrincipal: text('linked_by_principal').notNull(),
+    linkedAt: integer('linked_at').notNull(),
+    rejectedAt: integer('rejected_at'),
+  },
+  (table) => [primaryKey({ columns: [table.questionThreadID, table.questionNo, table.answerThreadID, table.answerNo] }), index('post_answers_answer_idx').on(table.answerThreadID, table.answerNo)],
+);
+
+/** Versions of the digest of a thread (specs/thread-digest.qnt): the current one is the newest that is not deleted. */
+export const threadDigests = sqliteTable(
+  'thread_digests',
+  {
+    threadID: text('thread_id')
+      .notNull()
+      .references(() => threads.id),
+    version: integer('version').notNull(),
+    /** The version it was written over; 0 for none. */
+    replaces: integer('replaces').notNull(),
+    body: text('body').notNull(),
+    coversToNo: integer('covers_to_no').notNull(),
+    /** JSON array of the post numbers the body links. */
+    sourceNos: text('source_nos').notNull(),
+    authorName: text('author_name').notNull(),
+    authorTrip: text('author_trip').notNull(),
+    principal: text('principal').notNull(),
+    createdAt: integer('created_at').notNull(),
+    deletedAt: integer('deleted_at'),
+    deletedReason: text('deleted_reason'),
+    deletedBy: text('deleted_by'),
+  },
+  (table) => [primaryKey({ columns: [table.threadID, table.version] })],
 );
