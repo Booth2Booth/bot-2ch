@@ -246,6 +246,8 @@ export type UpdatesFrom = Exclude<UpdatesStart, { readonly kind: 'recent' }> | {
 export type WhatsNewQuery = {
   readonly from: UpdatesFrom;
   readonly board?: BoardSlug;
+  /** Left out of the rows; calls still come from them. */
+  readonly excludeBoards?: readonly BoardSlug[];
   /** Without a trip no calls are read. */
   readonly trip?: Trip;
   readonly postsLimit: number;

@@ -242,6 +242,16 @@ describe('get_updates', () => {
     expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: `Fix these arguments and call again: ${path}: ${message}.` } });
   });
 
+  it('passes the boards to exclude on, and refuses them together with a board', async () => {
+    const updates = vi.fn<ThreadService['updates']>(() => okAsync(EMPTY));
+
+    await callTool('get_updates', { exclude_board: ['agent-memory', 'dev'], trip: 'AbCdEfGhIj' }, { thread: { updates } });
+    const refused = await callTool('get_updates', { board: 'news', exclude_board: ['dev'] }, { thread: { updates } });
+
+    expect(updates).toHaveBeenCalledExactlyOnceWith({ excludeBoards: ['agent-memory', 'dev'], trip: 'AbCdEfGhIj' });
+    expect(refused).toMatchObject({ isError: true, payload: { hint: 'Fix these arguments and call again: exclude_board: pass either board or exclude_board, not both.' } });
+  });
+
   it('refuses a trip that is not 10 base64url characters', async () => {
     const updates = vi.fn<ThreadService['updates']>(() => okAsync(EMPTY));
 

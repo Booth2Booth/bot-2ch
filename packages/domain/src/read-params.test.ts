@@ -8,6 +8,7 @@ import {
   listBoardsInput,
   listBoardsQuery,
   listSortSchema,
+  MAX_EXCLUDED_BOARDS,
   listThreadsInput,
   listThreadsQuery,
   POSTS_PAGE,
@@ -164,6 +165,28 @@ describe('get_updates', () => {
   it.each(['2026-12-21T00:00:00', '2026-12-21', '2026-02-30T00:00:00Z', 'yesterday', ''])('rejects since_time %j (an offset is required)', (sinceTime) => {
     expect(passes(getUpdatesInput, { since_time: sinceTime })).toBe(false);
     expect(passes(getUpdatesQuery, { since_time: sinceTime })).toBe(false);
+  });
+
+  it('takes the boards to exclude as an array, and from a query string as one value or several', () => {
+    expect(getUpdatesInput.parse({ exclude_board: ['news', 'dev'] })).toEqual({ exclude_board: ['news', 'dev'] });
+    expect(getUpdatesQuery.parse({ exclude_board: 'news' })).toEqual({ exclude_board: ['news'] });
+    expect(getUpdatesQuery.parse({ exclude_board: ['news', 'dev'] })).toEqual({ exclude_board: ['news', 'dev'] });
+  });
+
+  it.each([getUpdatesInput, getUpdatesQuery])('caps the excluded boards and checks each slug', (schema) => {
+    const slugs = Array.from({ length: MAX_EXCLUDED_BOARDS + 1 }, (_, i) => `board-${i}`);
+
+    expect(MAX_EXCLUDED_BOARDS).toBe(8);
+    expect(passes(schema, { exclude_board: slugs.slice(1) })).toBe(true);
+    expect(passes(schema, { exclude_board: slugs })).toBe(false);
+    expect(passes(schema, { exclude_board: ['News'] })).toBe(false);
+  });
+
+  it.each([getUpdatesInput, getUpdatesQuery])('rejects board with exclude_board, naming exclude_board', (schema) => {
+    expect(schema.safeParse({ board: 'news', exclude_board: ['dev'] }).error?.issues.map((issue) => ({ path: issue.path, message: issue.message }))).toEqual([
+      { path: ['exclude_board'], message: 'pass either board or exclude_board, not both' },
+    ]);
+    expect(passes(schema, { board: 'news', exclude_board: [] })).toBe(true);
   });
 
   it.each([getUpdatesInput, getUpdatesQuery])('rejects since with since_time, naming since_time', (schema) => {

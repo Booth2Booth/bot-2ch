@@ -153,6 +153,8 @@ export type UpdatesInput = {
   /** since_time: start from the posts written at or after it, instead of `since`. */
   readonly sinceTime?: EpochMillis;
   readonly board?: BoardSlug;
+  /** Boards left out of `threads` (not with `board`); their calls still come. */
+  readonly excludeBoards?: readonly BoardSlug[];
   /** The trip whose calls (mentions and replies) come back in `calls`; a token that carries one keeps it. */
   readonly trip?: Trip;
   /** Threads per answer. */

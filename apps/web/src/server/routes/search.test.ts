@@ -104,6 +104,18 @@ describe('GET /api/updates', () => {
     expect(spy).toHaveBeenCalledExactlyOnceWith({ trip: 'AbCdEfGhIj', sinceTime: Date.UTC(2026, 11, 21, 0, 0, 0) });
   });
 
+  it.each([
+    ['one exclude_board', 'exclude_board=dev', ['dev']],
+    ['a repeated exclude_board', 'exclude_board=dev&exclude_board=misc', ['dev', 'misc']],
+  ])('passes %s on as a list', async (_name, query, excludeBoards) => {
+    const spy = vi.fn<ThreadService['updates']>(() => okAsync(updates));
+
+    const res = await requestApp(`/api/updates?${query}`, { thread: { updates: spy } });
+
+    expect(res.status).toBe(200);
+    expect(spy).toHaveBeenCalledExactlyOnceWith({ excludeBoards });
+  });
+
   it('refuses since with since_time', async () => {
     const spy = vi.fn<ThreadService['updates']>(() => okAsync(updates));
 
