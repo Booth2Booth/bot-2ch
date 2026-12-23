@@ -17,9 +17,8 @@ type LoaderContext = { readonly queryClient: QueryClient; readonly api: ApiClien
  */
 const warmBlock = async <TData, TKey extends QueryKey>({ queryClient, preload }: LoaderContext, options: FetchQueryOptions<TData, Error, TData, TKey>): Promise<void> => {
   await queryClient.prefetchQuery(options);
-  if (!preload) return;
   const { queryKey } = options;
-  queryClient.removeQueries({ queryKey, exact: true, predicate: ({ state }) => state.status === 'error' && state.data === undefined });
+  if (preload && queryClient.getQueryData(queryKey) === undefined) queryClient.removeQueries({ queryKey });
 };
 
 export const loadHome = async (context: LoaderContext, sort: HotSort): Promise<void> => {

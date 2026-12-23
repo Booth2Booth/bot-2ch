@@ -132,6 +132,18 @@ describe('a failed block of a preload', () => {
     expect(stateOf()?.status).toBe('error');
   });
 
+  it.each<[string, () => Response, () => Response, boolean, boolean]>([
+    ['the ranking failed', failing, boards, false, true],
+    ['the board list failed', ok, failing, true, false],
+  ])('is forgotten alone, beside the other block of /hot, when %s', async (_name, hot, activity, hotKept, activityKept) => {
+    const { api, queryClient } = setup(hot, activity);
+
+    await loadHot({ queryClient, api, preload: true }, { window: '24h', sort: 'momentum' });
+
+    expect(queryClient.getQueryState(hotQueryOptions(api, { window: '24h', sort: 'momentum' }).queryKey) !== undefined).toBe(hotKept);
+    expect(queryClient.getQueryState(boardActivityQueryOptions(api).queryKey) !== undefined).toBe(activityKept);
+  });
+
   it('keeps what an earlier read answered', async () => {
     const { api, queryClient, stateOf } = answering(() => json({ shares: [], truncated: false }), failing);
     await loadShared({ queryClient, api, preload: true });
