@@ -197,6 +197,22 @@ describe('lineTable', () => {
     ).toEqual(['0', '1', '0', '1', '0', '1']);
   });
 
+  it('lists every value when a series has two points at the same time', () => {
+    const twice = [
+      {
+        name: 'a',
+        points: [
+          { t: T0, v: 1 },
+          { t: T0, v: 2 },
+        ],
+      },
+    ];
+    expect(lineTable({ timeZone: 'Asia/Tokyo', series: twice }).rows).toEqual([
+      ['a', '2026-12-20 09:00', '1'],
+      ['a', '2026-12-20 09:00', '2'],
+    ]);
+  });
+
   it('draws at most three cells per point, however the times of the series fall', () => {
     const apart = Array.from({ length: 8 }, (_, index) => ({ name: `s${index}`, points: Array.from({ length: 500 }, (__, at) => ({ t: T0 + (at * 8 + index) * 60_000, v: at })) }));
     expect(lineTable({ timeZone: 'Asia/Tokyo', series: apart }).rows.flat()).toHaveLength(8 * 500 * 3);
