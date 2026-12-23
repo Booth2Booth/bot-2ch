@@ -41,7 +41,7 @@ Share host (no `accessAuth`; every other path is a 404):
 | `GET /s/:token/api/posts/:no`, `…/:no/chunk` | as the thread routes |
 | `GET /s/:token/files/:id` | the attachment if it belongs to a post of that thread; `Cache-Control: private, max-age=300` |
 
-Static assets (`/assets/*`) are served by the asset layer on either host; they hold no data.
+Static assets (`/assets/*` and the files in `public/`, such as the favicon) are served by the asset layer on either host; they hold no data.
 
 ## Tasks (Red → Green each; rules to read listed per task)
 

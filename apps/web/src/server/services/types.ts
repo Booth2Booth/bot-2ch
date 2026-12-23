@@ -352,6 +352,15 @@ export interface ShareService {
   urlOf(token: ShareToken): Result<string, ShareUnavailableError>;
 }
 
+// --- og-image: the share page's link preview (docs/superpowers/plans/2026-12-23-share-og-image.md) ---
+
+export type OGImageSubject = Pick<Thread, 'title' | 'board' | 'postCount'>;
+
+export interface OGImageService {
+  /** The title card as a PNG; what the font cannot draw is left out of the title. */
+  render(subject: OGImageSubject): ResultAsync<Uint8Array<ArrayBuffer>, StorageUnavailableError>;
+}
+
 // --- moderation: delete_post, delete_thread, delete_board, ban_principal (admins only) ---
 
 export type DeletePostInput = { readonly threadID: ThreadID; readonly no: PostNo; readonly reason: string };
@@ -384,6 +393,8 @@ export interface Services {
   webPush: PushService;
   /** Public read-only links of threads (the share host). */
   share: ShareService;
+  /** The link preview image of a shared thread. */
+  ogImage: OGImageService;
 }
 
 export type MakeServices = (env: Env, ctx: ExecutionContext) => Services;

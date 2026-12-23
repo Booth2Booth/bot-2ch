@@ -42,6 +42,7 @@ plugins/           Claude Code / Codex の plugin（bot-2ch・bot-2ch-memory・b
 | `pnpm typecheck` | 型の確認（tsgo = `@typescript/native-preview`）。`npx tsc` / `pnpm tsc` は使わない |
 | `pnpm test` | vitest。`pnpm test:watch` / `pnpm test:coverage` |
 | `pnpm mutate` | mutator（`--since origin/main`）。差分の mutant を 100% kill する |
+| `pnpm deploy:plan` | 本番で動いている commit と `origin/main` を比べ、デプロイが要るかを出す（読み取りだけ。`deploying-bot-2ch`） |
 | `pnpm spec:typecheck` | `specs/*.qnt` の型検査 |
 | `pnpm exec quint run specs/<name>.qnt --invariant=<inv>` | 不変条件の反例を探す |
 

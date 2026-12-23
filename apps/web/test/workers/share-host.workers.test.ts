@@ -5,6 +5,9 @@ import { errAsync, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app';
 import { createHostDispatch } from '../../src/server/dispatch-host';
+import { fakeExecutionContext } from '../../src/server/env.fixture';
+import { createOGImageCache } from '../../src/server/repositories/og-cache';
+import { cacheKeyOf } from '../../src/server/services/og-image/cache-key';
 import type { MakeServices, RealtimeService } from '../../src/server/services/types';
 import { createShareApp } from '../../src/server/share-app';
 import { makeWriteServices } from '../../src/server/write-services';
@@ -75,5 +78,24 @@ describe('the share host on local D1', () => {
     const unknown = await get(`https://${SHARE_HOST}/s/${'A'.repeat(43)}/api/posts`);
 
     expect([revoked.status, await revoked.text()]).toEqual([404, await unknown.text()]);
+  });
+
+  it('draws the published thread’s link preview, and answers 404 once revoked although the image is cached', async () => {
+    const caching = fakeExecutionContext();
+    const s = makeServices(shareEnv, ctx);
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const { thread } = (await s.thread.create(ALICE, { board: SLUG, title: '公開するスレ', author: '名無し', body: '本文', attachmentIDs: [] }))._unsafeUnwrap().value;
+    const image = `${(await s.share.publish(thread.id, ALICE))._unsafeUnwrap().url}/og.png`;
+
+    const res = await fetch(new Request(image), shareEnv, caching);
+    const png = new Uint8Array(await res.arrayBuffer());
+    for (const promise of caching.waited()) await promise;
+
+    expect([res.status, res.headers.get('content-type'), res.headers.get('cache-control')]).toEqual([200, 'image/png', 'private, max-age=300']);
+    const key = await cacheKeyOf({ title: thread.title, board: SLUG, postCount: 1 });
+    expect((await createOGImageCache(async () => caches.open('og-image')).get(key))._unsafeUnwrap()).toEqual(png);
+
+    await s.share.revoke(thread.id);
+    expect((await get(image)).status).toBe(404);
   });
 });

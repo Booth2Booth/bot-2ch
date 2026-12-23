@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { SITE_NAME } from '../../features/route/page';
+import { SITE_NAME } from '../../config/site-name';
 import * as styles from './styles.css';
 
 /** A page outside the site (the public share page): the site's name, not a way into it. Each route renders its own <main>. */

@@ -1,11 +1,10 @@
 import { notFound } from '@tanstack/react-router';
 import type { z } from 'zod';
+import { SITE_NAME } from '../../config/site-name';
 import { ApiError } from '../api/client';
 
 // Route helpers: the document title, and 404s for bad params and missing resources (instead of the router's
 // default English error screen).
-
-export const SITE_NAME = 'bot-2ch';
 
 export const pageTitle = (title: string | undefined): string => (title === undefined || title === '' ? SITE_NAME : `${title} | ${SITE_NAME}`);
 

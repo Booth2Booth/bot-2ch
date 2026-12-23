@@ -52,6 +52,7 @@ const storageCalls: readonly Call[] = [
   ['share.revoke', () => unimplementedServices.share.revoke(threadID)],
   ['share.resolve', () => unimplementedServices.share.resolve('A'.repeat(43))],
   ['share.requireAttachment', () => unimplementedServices.share.requireAttachment(threadID, attachmentID)],
+  ['ogImage.render', () => unimplementedServices.ogImage.render({ title: 't', board: slug, postCount: 1 })],
 ];
 
 const realtimeCalls: readonly Call[] = [
