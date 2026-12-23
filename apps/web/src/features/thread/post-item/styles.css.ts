@@ -58,3 +58,8 @@ export const deleted = css({
   color: 'bbs.deleted',
   fontStyle: 'italic',
 });
+
+export const correction = css({
+  color: 'text.muted',
+  fontSize: 'sm',
+});

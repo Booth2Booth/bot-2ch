@@ -2,6 +2,7 @@ import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import { decodeUpdatesCursor } from './cursor';
 import { ValidationError } from './errors';
+import { canonicalBoards } from './excluded-boards';
 import type { BoardSlug, EpochMillis, Trip, UpdatesCursor } from './model';
 import { decodeUpdatesToken } from './updates-token';
 import type { UpdatesPosition } from './updates-token';
@@ -12,10 +13,12 @@ import type { UpdatesPosition } from './updates-token';
  */
 export type UpdatesStart = { readonly kind: 'at'; readonly u: number; readonly c: number } | { readonly kind: 'recent' } | { readonly kind: 'time'; readonly at: EpochMillis };
 
-/** The start, and the board and trip the answer and its next token follow. */
-export type ResolvedUpdates = { readonly start: UpdatesStart; readonly board?: BoardSlug; readonly trip?: Trip };
+/** What an answer and its next token follow: one board, or all but `excludeBoards` (canonical), and the calls of `trip`. */
+type UpdatesScope = { readonly board?: BoardSlug; readonly excludeBoards?: readonly BoardSlug[]; readonly trip?: Trip };
 
-export type UpdatesStartInput = { readonly since?: UpdatesCursor; readonly sinceTime?: EpochMillis; readonly board?: BoardSlug; readonly trip?: Trip };
+export type ResolvedUpdates = UpdatesScope & { readonly start: UpdatesStart };
+
+export type UpdatesStartInput = UpdatesScope & { readonly since?: UpdatesCursor; readonly sinceTime?: EpochMillis };
 
 const TOKEN_PREFIX = 'g1_';
 
@@ -24,22 +27,33 @@ const refuse = (path: string, message: string): ValidationError => new Validatio
 const boardMismatch = (bound: BoardSlug | undefined): string =>
   bound === undefined ? 'this since follows all boards; omit board, or start again without since' : `this since follows board ${bound}; pass board ${bound}, or start again without since`;
 
-/** A g1_ token keeps its board; its trip once it has one. */
-const followToken = (token: UpdatesPosition, board: BoardSlug | undefined, trip: Trip | undefined): Result<ResolvedUpdates, ValidationError> => {
+const exclusionMismatch = (bound: readonly BoardSlug[] | undefined): string =>
+  bound === undefined
+    ? 'this since excludes no board; omit exclude_board, or start again without since (since_time picks where)'
+    : `this since excludes ${bound.join(', ')}; pass exclude_board ${JSON.stringify(bound)}, or start again without since (since_time picks where)`;
+
+/** Both lists are canonical, so equal sets spell the same. */
+const sameBoards = (a: readonly BoardSlug[] | undefined, b: readonly BoardSlug[] | undefined): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** A g1_ token keeps its boards; its trip once it has one. */
+const followToken = (token: UpdatesPosition, { board, excludeBoards, trip }: UpdatesScope): Result<ResolvedUpdates, ValidationError> => {
   if (token.board !== board) return err(refuse('board', boardMismatch(token.board)));
+  if (!sameBoards(token.excludeBoards, excludeBoards)) return err(refuse('exclude_board', exclusionMismatch(token.excludeBoards)));
   if (token.trip !== undefined && trip !== undefined && token.trip !== trip) return err(refuse('trip', `this since follows trip ${token.trip}; omit trip, or start again without since`));
-  return ok({ start: { kind: 'at', u: token.u, c: token.c }, board: token.board, trip: token.trip ?? trip });
+  return ok({ start: { kind: 'at', u: token.u, c: token.c }, board, excludeBoards, trip: token.trip ?? trip });
 };
 
-/** A u1_X cursor read both streams up to X and binds neither the board nor the trip. */
-const followSince = (since: UpdatesCursor, board: BoardSlug | undefined, trip: Trip | undefined): Result<ResolvedUpdates, ValidationError> =>
+/** A u1_X cursor read both streams up to X and binds neither the boards nor the trip. */
+const followSince = (since: UpdatesCursor, scope: UpdatesScope): Result<ResolvedUpdates, ValidationError> =>
   since.startsWith(TOKEN_PREFIX)
-    ? decodeUpdatesToken(since).andThen((token) => followToken(token, board, trip))
-    : decodeUpdatesCursor(since).map((seq) => ({ start: { kind: 'at', u: seq, c: seq }, board, trip }));
+    ? decodeUpdatesToken(since).andThen((token) => followToken(token, scope))
+    : decodeUpdatesCursor(since).map((seq) => ({ start: { kind: 'at', u: seq, c: seq }, ...scope }));
 
 /** design spec §5.3: the start, or why the arguments disagree with the token. */
-export const resolveUpdatesStart = ({ since, sinceTime, board, trip }: UpdatesStartInput): Result<ResolvedUpdates, ValidationError> => {
+export const resolveUpdatesStart = ({ since, sinceTime, board, excludeBoards, trip }: UpdatesStartInput): Result<ResolvedUpdates, ValidationError> => {
+  const scope = { board, excludeBoards: canonicalBoards(excludeBoards), trip };
   if (since !== undefined && sinceTime !== undefined) return err(refuse('since_time', 'pass either since or since_time, not both'));
-  if (since !== undefined) return followSince(since, board, trip);
-  return ok({ start: sinceTime === undefined ? { kind: 'recent' } : { kind: 'time', at: sinceTime }, board, trip });
+  if (scope.board !== undefined && scope.excludeBoards !== undefined) return err(refuse('exclude_board', 'pass either board or exclude_board, not both'));
+  if (since !== undefined) return followSince(since, scope);
+  return ok({ start: sinceTime === undefined ? { kind: 'recent' } : { kind: 'time', at: sinceTime }, ...scope });
 };

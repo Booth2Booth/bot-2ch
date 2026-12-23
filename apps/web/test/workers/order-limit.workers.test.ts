@@ -45,6 +45,7 @@ const newPost = (text: string, fields: Partial<NewPost> = {}): NewPost => ({
   searchText: null,
   excerpt: text,
   replyTo: [],
+  corrects: [],
   mentions: [],
   attachmentIDs: [],
   now: NOW,
@@ -396,11 +397,12 @@ describe('get_updates since_time', () => {
   });
 
   it('reads the start through posts_created_idx and the rows through posts_seq_idx, without a scan', async () => {
-    const detail = await plan(fragment(UPDATES_SQL, null, SLUG, 10, T, null));
+    const detail = await plan(fragment(UPDATES_SQL, null, SLUG, 10, T, null, null));
 
     expect(detail).toContain('SEARCH p USING INDEX posts_seq_idx (seq>?)');
     expect(detail).toContain('posts_created_idx (created_at>?)');
-    expect(detail).not.toMatch(/\bSCAN\b/);
+    // The bound list of excluded boards is the one thing read whole.
+    expect(detail).not.toMatch(/\bSCAN (?!json_each)/);
   });
 
   it('finds the start reading only the posts that share the first time, not every later post', async () => {

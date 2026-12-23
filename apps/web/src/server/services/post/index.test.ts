@@ -14,7 +14,7 @@ import {
 } from '@bot-2ch/domain/errors';
 import { DEFAULT_READ_MAX_CHARS, MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
-import type { IdempotencyKey, PostNo } from '@bot-2ch/domain/model';
+import type { IdempotencyKey, PostNo, Trip } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import type { PostRecord } from '../../repositories/ports';
@@ -24,6 +24,8 @@ import { chunkOf, createPostService } from './index';
 
 const hmac = async () => new Uint8Array(32);
 const KEY = 'k' as IdempotencyKey;
+/** The trip of any secret under the hmac above. */
+const ZERO_TRIP = 'AAAAAAAAAA' as Trip;
 
 const setup = (guard: WriteGuard = () => okAsync(undefined), maxBodyBytes = 1_048_576) => {
   const world = fakeWriteDeps();
@@ -39,7 +41,7 @@ const visibleRecordAsPost = (n: number, text: string, chars = Array.from(text).l
   threadID: THREAD_ID,
   no: n,
   createdAt: NOW,
-  state: { kind: 'visible', author: { name: 'a', trip: null }, body: { kind: 'full', markdown: text, chars, textChars }, attachments: [], replyTo: [] },
+  state: { kind: 'visible', author: { name: 'a', trip: null }, body: { kind: 'full', markdown: text, chars, textChars }, attachments: [], replyTo: [], correctedBy: [] },
 });
 
 const FENCE = '```ui\n{"root":"t","elements":{"t":{"type":"Stat","props":{"label":"A","value":1}}}}\n```';
@@ -88,12 +90,64 @@ describe('post.create', () => {
       searchText: null,
       excerpt: 'hi >>1',
       replyTo: [1],
+      corrects: [],
       mentions: [],
       attachmentIDs: [],
       now: NOW,
       idempotencyKey: KEY,
     });
     expect(deps.posts.require).toHaveBeenCalledWith(THREAD_ID, 2);
+  });
+
+  it('passes the posts it corrects on, once they are the author’s own', async () => {
+    const { service, deps } = setup();
+    deps.posts.correctionTargets.mockReturnValue(okAsync([{ no: no(1), trip: ZERO_TRIP, live: true }]));
+
+    expect((await service.create(ALICE, input({ author: 'bot#s', corrects: [no(1)] }))).isOk()).toBe(true);
+    expect(deps.posts.correctionTargets).toHaveBeenCalledExactlyOnceWith(THREAD_ID, [1]);
+    expect(deps.posts.append).toHaveBeenCalledWith(THREAD_ID, expect.objectContaining({ corrects: [1] }));
+  });
+
+  it('refuses to correct a post of someone else, writing nothing', async () => {
+    const { service, deps } = setup();
+    deps.posts.correctionTargets.mockReturnValue(okAsync([{ no: no(1), trip: null, live: true }]));
+
+    expect(await service.create(ALICE, input({ author: 'bot#s', corrects: [no(1)] }))).toEqual(err(new ValidationError([{ path: 'corrects', message: '>>1 was not written with your trip' }])));
+    expect(deps.posts.append).not.toHaveBeenCalled();
+    expect(deps.bodies.put).not.toHaveBeenCalled();
+  });
+
+  it('reads no targets for a post that corrects nothing', async () => {
+    const { service, deps } = setup();
+
+    await service.create(ALICE, input());
+
+    expect(deps.posts.correctionTargets).not.toHaveBeenCalled();
+    expect(deps.posts.append).toHaveBeenCalledWith(THREAD_ID, expect.objectContaining({ corrects: [] }));
+  });
+
+  it('answers a resend of a correction as the duplicate even when its target is gone since', async () => {
+    const { service, deps } = setup();
+    deps.posts.findByKey.mockReturnValue(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(5) } }));
+
+    expect((await service.create(ALICE, input({ author: 'bot#s', corrects: [no(1)], idempotencyKey: KEY }))).map((outcome) => outcome.kind)).toEqual(ok('duplicate'));
+    expect(deps.posts.correctionTargets).not.toHaveBeenCalled();
+  });
+
+  it('says why when a target was deleted between the check and the write, or asks to retry when it looks fine again', async () => {
+    const fine = { no: no(1), trip: ZERO_TRIP, live: true };
+    const correcting = input({ author: 'bot#s', corrects: [no(1)] });
+    const gone = setup();
+    gone.deps.posts.append.mockReturnValue(okAsync({ kind: 'correctionRejected' }));
+    gone.deps.posts.correctionTargets.mockReturnValueOnce(okAsync([fine])).mockReturnValue(okAsync([{ ...fine, live: false }]));
+    expect(await gone.service.create(ALICE, correcting)).toEqual(err(new ValidationError([{ path: 'corrects', message: '>>1 was deleted' }])));
+
+    const back = setup();
+    back.deps.posts.append.mockReturnValue(okAsync({ kind: 'correctionRejected' }));
+    back.deps.posts.correctionTargets.mockReturnValue(okAsync([fine]));
+    const error = (await back.service.create(ALICE, correcting))._unsafeUnwrapErr();
+    expect(error).toBeInstanceOf(StorageUnavailableError);
+    expect((error.cause as Error).message).toBe('corrected posts changed during the write');
   });
 
   it('skips the key lookup when no key is given', async () => {
@@ -266,6 +320,25 @@ describe('post.create', () => {
       expect(deps.bodies.delete).toHaveBeenCalledWith('bodies/ID1');
     });
 
+    it('stages no body for a correction refused before the write', async () => {
+      const { service, deps } = setup();
+
+      expect((await service.create(ALICE, input({ author: 'bot#s', body: long, corrects: [no(1)] }))).isErr()).toBe(true);
+      expect(deps.bodies.put).not.toHaveBeenCalled();
+    });
+
+    it('deletes the staged body when the batch rolls back over a correction', async () => {
+      const { service, deps, deferred } = setup();
+      deps.posts.correctionTargets.mockReturnValue(okAsync([{ no: no(1), trip: ZERO_TRIP, live: true }]));
+      deps.posts.append.mockReturnValue(okAsync({ kind: 'correctionRejected' }));
+
+      await service.create(ALICE, input({ author: 'bot#s', body: long, corrects: [no(1)] }));
+      await Promise.allSettled(deferred());
+
+      expect(deps.bodies.put).toHaveBeenCalledWith('bodies/ID1', long);
+      expect(deps.bodies.delete).toHaveBeenCalledWith('bodies/ID1');
+    });
+
     it('leaves the body to the Cron when the batch itself fails (it may have committed)', async () => {
       const { service, deps, deferred } = setup();
       const outage = new StorageUnavailableError();
@@ -398,7 +471,18 @@ describe('post.readChunk', () => {
     const { service, deps } = setup();
     deps.posts.require.mockReturnValue(okAsync(visibleRecord(1, 'abcdef')));
 
-    expect(await service.readChunk({ threadID: THREAD_ID, no: no(1), offset: 2, length: 3 })).toEqual(ok({ threadID: THREAD_ID, no: 1, text: 'cde', offset: 2, totalChars: 6, nextOffset: 5 }));
+    expect(await service.readChunk({ threadID: THREAD_ID, no: no(1), offset: 2, length: 3 })).toEqual(
+      ok({ threadID: THREAD_ID, no: 1, text: 'cde', offset: 2, totalChars: 6, nextOffset: 5, correctedBy: [] }),
+    );
+  });
+
+  it('says on every chunk which posts correct the one it reads', async () => {
+    const { service, deps } = setup();
+    const { state, ...head } = visibleRecord(1, 'abcdef');
+    if (state.kind !== 'visible') throw new Error('fixture');
+    deps.posts.require.mockReturnValue(okAsync({ ...head, state: { ...state, correctedBy: [no(3), no(4)] } }));
+
+    expect((await service.readChunk({ threadID: THREAD_ID, no: no(1), offset: 4 })).map((chunk) => chunk.correctedBy)).toEqual(ok([3, 4]));
   });
 
   it('refuses a deleted post', async () => {
