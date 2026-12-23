@@ -4,9 +4,9 @@ import { ATTACHMENT_TTL_MS, LARGE_ATTACHMENT_BYTES, LARGE_ATTACHMENT_RETENTION_M
 import type { AttachmentID, PostNo } from '@bot-2ch/domain/model';
 import { err, ok } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createAttachmentRepository, OBJECT_REQUESTED_SQL, RETIRABLE_SQL } from '../../src/server/repositories/attachments';
+import { createAttachmentRepository, OBJECT_REQUESTED_SQL, RETIRABLE_SQL, usedBytes } from '../../src/server/repositories/attachments';
 import { createBodyStore } from '../../src/server/repositories/bodies';
-import type { AttachmentRepository, BodyStore } from '../../src/server/repositories/ports';
+import type { AttachmentRepository, BodyStore, NewPost } from '../../src/server/repositories/ports';
 import { createModerationRepository } from '../../src/server/repositories/moderation';
 import { createPostRepository } from '../../src/server/repositories/posts';
 import { ALICE, BOB, NOW, resetDB, seedAttachment, seedBoard, seedThread, SLUG, THREAD } from './seed';
@@ -175,7 +175,7 @@ describe('body store', () => {
     await posts.append(THREAD, {
       principal: ALICE,
       author: { name: 'a', trip: null },
-      body: { kind: 'r2', key: 'bodies/used' },
+      body: { kind: 'r2', key: 'bodies/used', bytes: 1, quota: { quotaBytes: 1 } },
       bodyChars: 1,
       textChars: 1,
       searchText: null,
@@ -230,6 +230,21 @@ const file = (id: AttachmentID, bytes: number) => ({
   state: { kind: 'pending' as const, expiresAt: NOW + ATTACHMENT_TTL_MS },
 });
 
+const bodyPost = (body: NewPost['body'], principal = ALICE): NewPost => ({
+  principal,
+  author: { name: 'a', trip: null },
+  body,
+  bodyChars: 1,
+  textChars: 1,
+  searchText: null,
+  excerpt: 'x',
+  replyTo: [],
+  corrects: [],
+  mentions: [],
+  attachmentIDs: [],
+  now: NOW,
+});
+
 const ID = (n: number) => `01JFZ8Y3X5K7M9N0P1Q2R3S${String(n).padStart(3, '0')}` as AttachmentID;
 
 describe('storage quota: used bytes per principal (design §7.5)', () => {
@@ -264,6 +279,38 @@ describe('storage quota: used bytes per principal (design §7.5)', () => {
     // another principal's quota is its own
     expect(await attachments.insert({ attachment: file(ID(4), 50), r2Key: 'files/4', uploadedBy: BOB }, { quotaBytes: 50 })).toEqual(ok('inserted'));
     expect(await attachments.usage(ALICE)).toEqual(ok(50));
+  });
+
+  it('counts the long bodies of a principal’s posts, deleted ones too, and not the ones stored without a size', async () => {
+    await seedBoard();
+    await seedThread(THREAD);
+    const posts = createPostRepository(db);
+    const long = (key: string, bytes: number, principal = ALICE) => posts.append(THREAD, bodyPost({ kind: 'r2', key, bytes, quota: { quotaBytes: 1000 } }, principal));
+    await long('bodies/1', 30);
+    await long('bodies/2', 12);
+    await long('bodies/3', 500, BOB);
+    await long('bodies/4', 700);
+    await posts.append(THREAD, bodyPost({ kind: 'inline', text: 'short' }));
+    await env.DB.prepare('UPDATE posts SET deleted_at = 1 WHERE no = 2').run();
+    await env.DB.prepare('UPDATE posts SET body_r2_bytes = NULL WHERE no = 4').run();
+    await seedAttachment(ID(1), { bytes: 5 });
+    await seedUpload(ID(10), 2);
+
+    expect(await attachments.usage(ALICE)).toEqual(ok(30 + 12 + 5 + 2));
+    expect(await attachments.usage(ALICE, ID(10))).toEqual(ok(30 + 12 + 5));
+    // An upload has only the room the bodies leave.
+    expect(await attachments.insert({ attachment: file(ID(2), 2), r2Key: 'files/2', uploadedBy: ALICE }, { quotaBytes: 50 })).toEqual(ok('overQuota'));
+    expect(await attachments.insert({ attachment: file(ID(3), 1), r2Key: 'files/3', uploadedBy: ALICE }, { quotaBytes: 50 })).toEqual(ok('inserted'));
+  });
+
+  it('sums the used bytes from three covering indexes, never from the tables', async () => {
+    const used = usedBytes(ALICE);
+    const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN SELECT ${used.sql}`)
+      .bind(...used.params)
+      .all<{ detail: string }>();
+    const steps = plan.results.map((row) => row.detail).filter((detail) => /^(SEARCH|SCAN) (posts|attach)/.test(detail));
+    expect(steps.map((detail) => /COVERING INDEX (\w+)/.exec(detail)?.[1])).toEqual(expect.arrayContaining(['posts_body_bytes_idx', 'attachments_principal_idx', 'attachment_uploads_principal_idx']));
+    expect(steps).toHaveLength(3);
   });
 
   it('writes retain_until only for a file over 1 GiB (created_at + 30 days)', async () => {

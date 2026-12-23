@@ -148,9 +148,9 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
   const hmac = createTripHMAC(env.TRIP_PEPPER);
   const now = () => Date.now();
   const defer = (promise: Promise<unknown>) => ctx.waitUntil(promise);
-  const write = { threads, posts, attachments, bodies, newID: () => ulid(), now, defer };
-  const purge = { attachments, files, moderation, realtime };
   const quota = { quotaBytes: limits.storageQuotaBytes };
+  const write = { threads, posts, attachments, bodies, quota, newID: () => ulid(), now, defer };
+  const purge = { attachments, files, moderation, realtime };
   const kindLimits = { maxImageBytes: limits.maxImageBytes, maxAttachmentBytes: limits.maxAttachmentBytes, denylist: parseDenylist(env.ATTACHMENT_DENYLIST) };
   const presigned = makePresignedUploads(env, db, { attachments, guard, banGuard: createBanGuard(guardDeps), limits: kindLimits, quota, now, defer });
   return {

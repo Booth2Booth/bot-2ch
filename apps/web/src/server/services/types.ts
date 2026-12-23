@@ -189,7 +189,8 @@ export type Updates = {
 };
 
 /** Failures shared by create_thread and post once the target is known. */
-export type PostContentError = BodyTooLargeError | AttachmentNotFoundError | AttachmentExpiredError | AttachmentDeniedError;
+/** STORAGE_QUOTA_EXCEEDED: only for a body over 64 KiB, which is kept in R2. */
+export type PostContentError = BodyTooLargeError | StorageQuotaExceededError | AttachmentNotFoundError | AttachmentExpiredError | AttachmentDeniedError;
 
 export interface ThreadService {
   list(input: ListThreadsInput): ResultAsync<Page<Thread>, BoardNotFoundError | ValidationError | StorageUnavailableError>;

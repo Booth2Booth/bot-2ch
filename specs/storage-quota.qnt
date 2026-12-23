@@ -5,13 +5,19 @@
  * used(p) is read from the rows every time, with no counter table:
  *   SUM(attachments.bytes        WHERE uploaded_by_principal = p AND object_deleted_at IS NULL)
  * + SUM(attachment_uploads.bytes WHERE uploaded_by_principal = p AND verified_at IS NULL AND cleaned_at IS NULL)
+ * + SUM(posts.body_r2_bytes      WHERE principal = p AND body_r2_bytes IS NOT NULL)
  * An attachment counts while R2 still holds its object (pending, attached, or swept / deleted / retired until
  * objectDeleted lands); an open presigned session counts its declared size as a reservation until it is verified
  * (its attachments row takes over, same id and size) or cleaned (abort + delete both succeeded).
  *
- * Admission is one conditional INSERT per path, each a single D1 statement (D1 runs statements one at a time):
+ * A post body over 64 KiB counts from the numbering batch that commits its post, for good: a deleted post keeps its body in
+ * R2, and so its bytes. The bodies stored before the column have no recorded size and count as 0 (left out here).
+ *
+ * Admission is one conditional statement per path, each a single D1 statement (D1 runs statements one at a time):
  *   issue  — upload_attachment({ size }): `INSERT INTO attachment_uploads … SELECT … WHERE used(p) + ?bytes <= ?quota`;
  *   direct — upload_attachment({ url | base64 }): the same shape on attachments (at most 1 GiB, never retained).
+ *   body   — post / create_thread: the first statement of the numbering batch (the bump, or the thread INSERT) carries the
+ *            same condition; an inline body has none, so a full quota still lets a principal write short posts.
  * 0 rows is STORAGE_QUOTA_EXCEEDED (the driver aborts the multipart upload / deletes the object; not modelled).
  * complete re-checks used(p) against the quota at the end of the inspection, then saves (read, then save; not inside
  * one statement). That is safe because complete cannot raise usage: the actual size equals the declared size (the
@@ -25,6 +31,8 @@
  *   mise exec -- quint run specs/storage-quota.qnt --main=correct --invariant=safety --max-samples 30000 --max-steps 30                 # holds
  *   mise exec -- quint run specs/storage-quota.qnt --main=bugCheckThenInsert --invariant=quotaHolds --max-samples 10000                # violated (bug instance)
  *   mise exec -- quint run specs/storage-quota.qnt --main=bugCountVerified --invariant=noDoubleCount --max-samples 10000               # violated (bug instance)
+ *   mise exec -- quint run specs/storage-quota.qnt --main=bugBodiesUncounted --invariant=quotaHolds --max-samples 10000                # violated (bug instance)
+ *   mise exec -- quint run specs/storage-quota.qnt --main=correct --invariant=neverBodyStored --max-samples 10000                     # violated by design (witness)
  *   mise exec -- quint run specs/storage-quota.qnt --main=correct --invariant=neverRefused --max-samples 10000                         # violated by design (witness)
  *   mise exec -- quint run specs/storage-quota.qnt --main=correct --invariant=neverExactlyFull --max-samples 10000                     # violated by design (witness)
  *   mise exec -- quint run specs/storage-quota.qnt --main=correct --invariant=neverVerified --max-samples 10000                        # violated by design (witness)
@@ -36,6 +44,8 @@ module storageQuota {
   const ATOMIC_ADMISSION: bool
   /** false models the session term without `verified_at IS NULL`, so a verified session counts next to its row. */
   const SKIP_VERIFIED: bool
+  /** false models long post bodies that go to R2 without a check and outside used(p). */
+  const COUNT_BODIES: bool
 
   type Mark = Requested | Done
   type SessionState = Issued | Verified | Rejected(Mark) | Expired(Mark)
@@ -43,7 +53,8 @@ module storageQuota {
   type Cause = Sweep | Delete | Retire
   type Phase = Pending | Attached | Removing(Cause) | ObjectGone
   type Attachment = { by: str, bytes: int, phase: Phase }
-  type Path = Presigned | Direct
+  type Body = { by: str, bytes: int }
+  type Path = Presigned | Direct | InPost
   /** A request that read used(p) and passed, waiting for its separate INSERT (only when not ATOMIC_ADMISSION). */
   type Admitted = { id: int, by: str, bytes: int, path: Path }
 
@@ -54,9 +65,11 @@ module storageQuota {
   pure val PRESIGNED_BYTES = Set(1, 2, 3)
   /** url / base64 uploads stop at min(MAX_ATTACHMENT_BYTES, 1 GiB). */
   pure val DIRECT_BYTES = Set(1, 2)
+  pure val BODY_BYTES = Set(1)
 
   var sessions: int -> Session
   var atts: int -> Attachment
+  var bodies: int -> Body
   var admitted: Set[Admitted]
   /** Ghost: bytes R2 holds or a session reserves for each admitted id, and whose they are. */
   var held: int -> int
@@ -73,19 +86,21 @@ module storageQuota {
     | Rejected(m) => m == Requested
     | Expired(m) => m == Requested
   }
-  pure def usedOf(ss: int -> Session, ats: int -> Attachment, p: str): int =
+  pure def usedOf(ss: int -> Session, ats: int -> Attachment, bs: int -> Body, p: str): int =
     ats.keys().fold(0, (acc, id) => if (ats.get(id).by == p and attachmentCounted(ats.get(id))) acc + ats.get(id).bytes else acc)
     + ss.keys().fold(0, (acc, id) => if (ss.get(id).by == p and sessionCounted(ss.get(id))) acc + ss.get(id).bytes else acc)
-  def used(p: str): int = usedOf(sessions, atts, p)
+    + bs.keys().fold(0, (acc, id) => if (COUNT_BODIES and bs.get(id).by == p) acc + bs.get(id).bytes else acc)
+  def used(p: str): int = usedOf(sessions, atts, bodies, p)
   def heldBy(p: str): int = held.keys().fold(0, (acc, id) => if (holder.get(id) == p) acc + held.get(id) else acc)
 
-  def fresh(id: int): bool = not(sessions.keys().contains(id)) and not(atts.keys().contains(id)) and admitted.forall(a => a.id != id)
+  def fresh(id: int): bool = not(sessions.keys().contains(id)) and not(atts.keys().contains(id)) and not(bodies.keys().contains(id)) and admitted.forall(a => a.id != id)
 
   action unchangedWitnesses = all { refused' = refused, retiredFreed' = retiredFreed }
 
   action init = all {
     sessions' = Map(),
     atts' = Map(),
+    bodies' = Map(),
     admitted' = Set(),
     held' = Map(),
     holder' = Map(),
@@ -95,24 +110,27 @@ module storageQuota {
 
   /** The row that one admitted request writes. */
   action insertRow(a: Admitted): bool = all {
-    if (a.path == Presigned) all { sessions' = sessions.put(a.id, { by: a.by, bytes: a.bytes, state: Issued }), atts' = atts }
-    else all { atts' = atts.put(a.id, { by: a.by, bytes: a.bytes, phase: Pending }), sessions' = sessions },
+    match a.path {
+      | Presigned => all { sessions' = sessions.put(a.id, { by: a.by, bytes: a.bytes, state: Issued }), atts' = atts, bodies' = bodies }
+      | Direct => all { atts' = atts.put(a.id, { by: a.by, bytes: a.bytes, phase: Pending }), sessions' = sessions, bodies' = bodies }
+      | InPost => all { bodies' = bodies.put(a.id, { by: a.by, bytes: a.bytes }), sessions' = sessions, atts' = atts }
+    },
     held' = held.put(a.id, a.bytes),
     holder' = holder.put(a.id, a.by),
   }
 
   /** upload_attachment: the conditional INSERT, or (bug) the read whose INSERT comes later. */
   action admit(path: Path, bytes: int, id: int, by: str): bool = {
-    val ok = used(by) + bytes <= QUOTA
+    val ok = used(by) + bytes <= QUOTA or (path == InPost and not(COUNT_BODIES))
     val a = { id: id, by: by, bytes: bytes, path: path }
     all {
       fresh(id),
       if (ATOMIC_ADMISSION) all {
-        if (ok) insertRow(a) else all { sessions' = sessions, atts' = atts, held' = held, holder' = holder },
+        if (ok) insertRow(a) else all { sessions' = sessions, atts' = atts, bodies' = bodies, held' = held, holder' = holder },
         admitted' = admitted,
       } else all {
         admitted' = if (ok) admitted.union(Set(a)) else admitted,
-        sessions' = sessions, atts' = atts, held' = held, holder' = holder,
+        sessions' = sessions, atts' = atts, bodies' = bodies, held' = held, holder' = holder,
       },
       refused' = (refused or not(ok)),
       retiredFreed' = retiredFreed,
@@ -133,6 +151,14 @@ module storageQuota {
     admit(Direct, bytes, id, by)
   }
 
+  /** post / create_thread with a body over 64 KiB. */
+  action writeBody = {
+    nondet id = IDS.oneOf()
+    nondet by = PRINCIPALS.oneOf()
+    nondet bytes = BODY_BYTES.oneOf()
+    admit(InPost, bytes, id, by)
+  }
+
   /** The separate INSERT of a check-then-insert request: no condition left. */
   action insertAdmitted = all {
     admitted != Set(),
@@ -150,7 +176,7 @@ module storageQuota {
     all {
       sessions' = sessions.set(id, { ...s, state: if (ok) Verified else Rejected(Requested) }),
       atts' = if (ok) atts.put(id, { by: s.by, bytes: s.bytes, phase: Pending }) else atts,
-      held' = held, holder' = holder, admitted' = admitted, unchangedWitnesses,
+      held' = held, holder' = holder, admitted' = admitted, bodies' = bodies, unchangedWitnesses,
     }
   }
 
@@ -159,7 +185,7 @@ module storageQuota {
     nondet id = sessions.keys().filter(i => sessions.get(i).state == Issued).oneOf()
     all {
       sessions' = sessions.set(id, { ...sessions.get(id), state: Expired(Requested) }),
-      atts' = atts, held' = held, holder' = holder, admitted' = admitted, unchangedWitnesses,
+      atts' = atts, held' = held, holder' = holder, admitted' = admitted, bodies' = bodies, unchangedWitnesses,
     }
   }
 
@@ -182,7 +208,7 @@ module storageQuota {
     all {
       sessions' = if (ok) sessions.set(id, { ...sessions.get(id), state: cleaned(sessions.get(id).state) }) else sessions,
       held' = if (ok) held.set(id, 0) else held,
-      atts' = atts, holder' = holder, admitted' = admitted, unchangedWitnesses,
+      atts' = atts, holder' = holder, admitted' = admitted, bodies' = bodies, unchangedWitnesses,
     }
   }
 
@@ -199,7 +225,7 @@ module storageQuota {
     nondet id = atts.keys().filter(i => atts.get(i).phase == Pending).oneOf()
     all {
       atts' = atts.set(id, { ...atts.get(id), phase: Attached }),
-      sessions' = sessions, held' = held, holder' = holder, admitted' = admitted, unchangedWitnesses,
+      sessions' = sessions, held' = held, holder' = holder, admitted' = admitted, bodies' = bodies, unchangedWitnesses,
     }
   }
 
@@ -210,7 +236,7 @@ module storageQuota {
     nondet event = Set(Sweep, Delete, Retire).oneOf()
     all {
       atts' = atts.set(id, { ...atts.get(id), phase: nextPhase(atts.get(id), event) }),
-      sessions' = sessions, held' = held, holder' = holder, admitted' = admitted, unchangedWitnesses,
+      sessions' = sessions, held' = held, holder' = holder, admitted' = admitted, bodies' = bodies, unchangedWitnesses,
     }
   }
 
@@ -225,11 +251,11 @@ module storageQuota {
       atts' = if (ok) atts.set(id, { ...atts.get(id), phase: ObjectGone }) else atts,
       held' = if (ok) held.set(id, 0) else held,
       retiredFreed' = (retiredFreed or (ok and atts.get(id).phase == Removing(Retire))),
-      sessions' = sessions, holder' = holder, admitted' = admitted, refused' = refused,
+      sessions' = sessions, bodies' = bodies, holder' = holder, admitted' = admitted, refused' = refused,
     }
   }
 
-  action step = any { issue, issue, direct, insertAdmitted, complete, expire, cleanup, attach, remove, objectDeleted }
+  action step = any { issue, issue, direct, writeBody, insertAdmitted, complete, expire, cleanup, attach, remove, objectDeleted }
 
   // --- invariants ---
   /** A principal never holds or reserves more than its quota. */
@@ -246,6 +272,7 @@ module storageQuota {
   val neverRefused = not(refused)
   /** Exactly the quota is admitted. */
   val neverExactlyFull = PRINCIPALS.forall(p => heldBy(p) < QUOTA)
+  val neverBodyStored = bodies.keys() == Set()
   val neverVerified = sessions.keys().forall(id => sessions.get(id).state != Verified)
   val neverCleaned = sessions.keys().forall(id => not(sessions.get(id).state == Rejected(Done) or sessions.get(id).state == Expired(Done)))
   /** A retired large file's object is deleted and its bytes stop counting. */
@@ -253,13 +280,17 @@ module storageQuota {
 }
 
 module correct {
-  import storageQuota(ATOMIC_ADMISSION = true, SKIP_VERIFIED = true).*
+  import storageQuota(ATOMIC_ADMISSION = true, SKIP_VERIFIED = true, COUNT_BODIES = true).*
 }
 
 module bugCheckThenInsert {
-  import storageQuota(ATOMIC_ADMISSION = false, SKIP_VERIFIED = true).*
+  import storageQuota(ATOMIC_ADMISSION = false, SKIP_VERIFIED = true, COUNT_BODIES = true).*
 }
 
 module bugCountVerified {
-  import storageQuota(ATOMIC_ADMISSION = true, SKIP_VERIFIED = false).*
+  import storageQuota(ATOMIC_ADMISSION = true, SKIP_VERIFIED = false, COUNT_BODIES = true).*
+}
+
+module bugBodiesUncounted {
+  import storageQuota(ATOMIC_ADMISSION = true, SKIP_VERIFIED = true, COUNT_BODIES = false).*
 }

@@ -67,12 +67,12 @@ const attachmentValues = ({ attachment, r2Key, uploadedBy }: NewAttachment): rea
   ];
 };
 
-type Condition = { readonly sql: string; readonly params: readonly (string | number)[] };
+export type Condition = { readonly sql: string; readonly params: readonly (string | number)[] };
 
-/** used(principal) of design §7.5 as a SQL expression; both sums read only the principal indexes. */
+/** used(principal) of design §7.5 as a SQL expression; each sum reads only its own principal index. */
 export const usedBytes = (principal: Principal, excludeUpload?: AttachmentID): Condition => ({
-  sql: `(SELECT COALESCE(SUM(bytes), 0) FROM attachments WHERE uploaded_by_principal = ? AND object_deleted_at IS NULL) + (SELECT COALESCE(SUM(bytes), 0) FROM attachment_uploads WHERE uploaded_by_principal = ? AND verified_at IS NULL AND cleaned_at IS NULL${excludeUpload === undefined ? '' : ' AND id <> ?'})`,
-  params: excludeUpload === undefined ? [principal, principal] : [principal, principal, excludeUpload],
+  sql: `(SELECT COALESCE(SUM(body_r2_bytes), 0) FROM posts INDEXED BY posts_body_bytes_idx WHERE principal = ? AND body_r2_bytes IS NOT NULL) + (SELECT COALESCE(SUM(bytes), 0) FROM attachments WHERE uploaded_by_principal = ? AND object_deleted_at IS NULL) + (SELECT COALESCE(SUM(bytes), 0) FROM attachment_uploads WHERE uploaded_by_principal = ? AND verified_at IS NULL AND cleaned_at IS NULL${excludeUpload === undefined ? '' : ' AND id <> ?'})`,
+  params: excludeUpload === undefined ? [principal, principal, principal] : [principal, principal, principal, excludeUpload],
 });
 
 /** The WHERE of a conditional INSERT that admits `bytes` more only while the principal stays within the quota. */

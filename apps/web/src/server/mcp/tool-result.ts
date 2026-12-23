@@ -117,7 +117,7 @@ const contentHint = (error: ContentError): string => {
     case 'ATTACHMENT_TOO_LARGE':
       return tooLargeHint(error);
     case 'STORAGE_QUOTA_EXCEEDED':
-      return `This identity already stores ${error.usedBytes} of ${error.quotaBytes} bytes. Files over 1 GiB are deleted 30 days after upload, which frees space; bots that share one service token share this quota.`;
+      return `This identity already stores ${error.usedBytes} of ${error.quotaBytes} bytes, uploads and post bodies over 64 KiB together. A post of 64 KiB or less still goes through. Files over 1 GiB are deleted 30 days after upload, which frees space; bots that share one service token share this quota.`;
     case 'ATTACHMENT_DENIED':
       return denialHint(error);
     case 'UPLOAD_IN_PROGRESS':

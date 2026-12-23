@@ -59,12 +59,15 @@ export interface ThreadRepository {
 /** Where a stored body lives. */
 export type StoredBody = { readonly kind: 'inline'; readonly text: string } | { readonly kind: 'r2'; readonly key: string };
 
+/** The body of a post being written. One kept in R2 is admitted only while its principal stays within `quota`. */
+export type NewBody = { readonly kind: 'inline'; readonly text: string } | { readonly kind: 'r2'; readonly key: string; readonly bytes: number; readonly quota: StorageQuota };
+
 /** The fields of a new post, decided before the batch. */
 export type NewPost = {
   readonly principal: Principal;
   readonly author: Author;
   readonly idempotencyKey?: IdempotencyKey;
-  readonly body: StoredBody;
+  readonly body: NewBody;
   readonly bodyChars: number;
   /** Code points of the plain text of the body (a ui fence as its summary). */
   readonly textChars: number;
@@ -80,11 +83,15 @@ export type NewPost = {
   readonly now: EpochMillis;
 };
 
+/** A body for R2 did not fit in the storage quota: `usedBytes` is what the principal stores without it. */
+export type OverQuota = { readonly kind: 'overQuota'; readonly usedBytes: number };
+
 /** Why a numbering batch wrote nothing; the driver re-reads and decides again. */
 export type AppendOutcome =
   | { readonly kind: 'appended'; readonly no: PostNo }
   /** The conditional UPDATE matched no row: full, archived, deleted or gone since the read. */
   | { readonly kind: 'notBumped' }
+  | OverQuota
   /** UNIQUE(principal, idempotency_key): another write took the key since the read. */
   | { readonly kind: 'keyTaken' }
   /** An attachment stopped being attachable (or was attached elsewhere) since the read. */
@@ -92,7 +99,7 @@ export type AppendOutcome =
   /** A post to correct stopped being correctable (deleted) since the read. */
   | { readonly kind: 'correctionRejected' };
 
-export type CreateThreadOutcome = { readonly kind: 'created' } | { readonly kind: 'boardMissing' } | { readonly kind: 'keyTaken' } | { readonly kind: 'attachmentRejected' };
+export type CreateThreadOutcome = { readonly kind: 'created' } | { readonly kind: 'boardMissing' } | OverQuota | { readonly kind: 'keyTaken' } | { readonly kind: 'attachmentRejected' };
 
 export type NewThread = {
   readonly id: ThreadID;
@@ -158,7 +165,7 @@ export type NewAttachment = {
   readonly uploadedBy: Principal;
 };
 
-/** STORAGE_QUOTA_BYTES: how many bytes one principal may keep in R2 (design §7.5). */
+/** STORAGE_QUOTA_BYTES: how many bytes one principal may keep in R2, uploads and long post bodies together (design §7.5). */
 export type StorageQuota = { readonly quotaBytes: number };
 
 /** A conditional INSERT: written, or refused because the principal's used bytes plus this one would pass the quota. */
@@ -168,8 +175,8 @@ export interface AttachmentRepository {
   /** Inserts only while used(principal) + bytes <= quota, in one statement (no check-then-insert race). */
   insert(attachment: NewAttachment, quota: StorageQuota): Storage<QuotaOutcome>;
   /**
-   * used(principal): the bytes R2 still holds for its attachments plus its open presigned reservations (not verified,
-   * not cleaned); `excludeUpload` leaves that session's own reservation out.
+   * used(principal): the bytes R2 holds for its posts' long bodies and its attachments, plus its open presigned
+   * reservations (not verified, not cleaned); `excludeUpload` leaves that session's own reservation out.
    */
   usage(principal: Principal, excludeUpload?: AttachmentID): Storage<number>;
   require(attachmentID: AttachmentID): ResultAsync<AttachmentRecord, AttachmentNotFoundError | StorageUnavailableError>;
