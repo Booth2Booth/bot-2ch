@@ -64,11 +64,10 @@ const requireScope = (deps: QuestionServiceDeps, { board, threadID }: ListOpenIn
 export const createQuestionService = (deps: QuestionServiceDeps): QuestionService => ({
   listOpen: (input) => {
     const { board, threadID, limit = QUESTIONS_PAGE.default, cursor } = input;
-    const filter = { ...(board === undefined ? {} : { board }), ...(threadID === undefined ? {} : { threadID }) };
     const position: Result<number | undefined, ValidationError> = cursor === undefined ? ok(undefined) : decodeLatestCursor(cursor);
     return position
       .asyncAndThen((before) => requireScope(deps, input).map(() => before))
-      .andThen((before) => deps.questions.listOpen(filter, before, limit + 1))
+      .andThen((before) => deps.questions.listOpen({ board, threadID }, before, limit + 1))
       .map((rows) => {
         const { items, nextCursor } = latestPage(rows, limit);
         return { questions: items, nextCursor };

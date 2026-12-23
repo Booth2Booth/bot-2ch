@@ -14,7 +14,7 @@ import {
 } from '@bot-2ch/domain/errors';
 import { DEFAULT_READ_MAX_CHARS, MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
-import type { IdempotencyKey, PostNo, Trip } from '@bot-2ch/domain/model';
+import type { BoardSlug, IdempotencyKey, PostNo, Trip } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import type { PostRecord } from '../../repositories/ports';
@@ -521,6 +521,16 @@ describe('post.readChunk', () => {
     expect(await service.readChunk({ threadID: THREAD_ID, no: no(1), offset: 2, length: 3 })).toEqual(
       ok({ threadID: THREAD_ID, no: 1, text: 'cde', offset: 2, totalChars: 6, nextOffset: 5, correctedBy: [] }),
     );
+  });
+
+  it('says on every chunk that the post is a question, and what it answers', async () => {
+    const { service, deps } = setup();
+    const { state, ...head } = visibleRecord(1, 'abcdef');
+    if (state.kind !== 'visible') throw new Error('fixture');
+    const links = { question: { kind: 'open' as const }, answers: [{ threadID: OTHER_ID, no: no(4), board: 'news' as BoardSlug, title: 't' }] };
+    deps.posts.require.mockReturnValue(okAsync({ ...head, state: { ...state, ...links } }));
+
+    expect(await service.readChunk({ threadID: THREAD_ID, no: no(1), offset: 4 })).toEqual(ok(expect.objectContaining(links)));
   });
 
   it('says on every chunk which posts correct the one it reads', async () => {

@@ -45,11 +45,6 @@ export const charCount = (text: string): number => Array.from(text).length;
 /** Long bodies live under bodies/{ulid}; the key is independent of the post number (design spec §5). */
 export const bodyKey = (id: string): string => `bodies/${id}`;
 
-const marksOf = ({ question, answers }: Pick<PreparedContent, 'question' | 'answers'>): Pick<PreparedContent, 'question' | 'answers'> => ({
-  ...(question === undefined ? {} : { question }),
-  ...(answers === undefined ? {} : { answers }),
-});
-
 export const prepareContent = (
   input: NewPostInput & Pick<CreatePostInput, 'corrects' | 'answers'>,
   maxBodyBytes: number,
@@ -73,7 +68,8 @@ export const prepareContent = (
           replyTo: parseReplyRefs(linked),
           mentions: parseMentions(linked, author.trip),
           corrects: input.corrects ?? [],
-          ...marksOf(input),
+          question: input.question,
+          answers: input.answers,
           attachmentIDs: input.attachmentIDs,
           ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
         }),
@@ -98,7 +94,8 @@ export const toNewPost = (content: PreparedContent, body: StoredBody, principal:
   replyTo: content.replyTo,
   mentions: content.mentions,
   corrects: content.corrects,
-  ...marksOf(content),
+  question: content.question,
+  answers: content.answers,
   attachmentIDs: content.attachmentIDs,
   now,
   ...(content.idempotencyKey === undefined ? {} : { idempotencyKey: content.idempotencyKey }),

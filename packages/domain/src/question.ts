@@ -22,19 +22,20 @@ type Issue = { readonly path: string; readonly message: string };
 const samePost = (a: PostKey, b: PostKey): boolean => a.threadID === b.threadID && a.no === b.no;
 const nameOf = ({ threadID, no }: PostKey): string => `post ${no} of thread ${threadID}`;
 
-const unreadable = (post: PostKey, fact: PostFact | undefined): string | undefined => {
-  if (fact === undefined) return `${nameOf(post)} does not exist`;
-  return fact.live ? undefined : `${nameOf(post)} was deleted`;
+const factOf = (post: PostKey, facts: readonly PostFact[]): Result<PostFact, string> => {
+  const fact = facts.find((candidate) => samePost(candidate, post));
+  if (fact === undefined) return err(`${nameOf(post)} does not exist`);
+  return fact.live ? ok(fact) : err(`${nameOf(post)} was deleted`);
 };
 
-const factOf = (post: PostKey, facts: readonly PostFact[]): PostFact | undefined => facts.find((fact) => samePost(fact, post));
+const questionOf = (post: PostKey, facts: readonly PostFact[]): Result<PostFact, string> =>
+  factOf(post, facts).andThen((fact) => (fact.question ? ok(fact) : err(`${nameOf(post)} is not marked as a question`)));
 
-const notAnswerable = (post: PostKey, facts: readonly PostFact[]): string | undefined => {
-  const fact = factOf(post, facts);
-  return unreadable(post, fact) ?? (fact?.question === true ? undefined : `${nameOf(post)} is not marked as a question`);
-};
-
-const issueOf = (path: string, message: string | undefined): readonly Issue[] => (message === undefined ? [] : [{ path, message }]);
+const issueOf = (path: string, result: Result<unknown, string>): readonly Issue[] =>
+  result.match(
+    () => [],
+    (message) => [{ path, message }],
+  );
 const resultOf = (issues: readonly Issue[]): Result<void, ValidationError> => (issues.length === 0 ? ok(undefined) : err(new ValidationError(issues)));
 
 /** Without a trip nobody could ever reopen the question. */
@@ -43,43 +44,35 @@ export const checkQuestionMark = (trip: Trip | null, question: boolean): Result<
 
 /** A new post that answers `questions`; `facts` are the posts that exist among them. */
 export const checkAnswers = (trip: Trip | null, questions: readonly PostKey[], facts: readonly PostFact[]): Result<void, ValidationError> =>
-  resultOf(trip === null ? [{ path: 'answers', message: 'pass author as name#secret: an answer needs a trip' }] : questions.flatMap((question) => issueOf('answers', notAnswerable(question, facts))));
+  resultOf(trip === null ? [{ path: 'answers', message: 'pass author as name#secret: an answer needs a trip' }] : questions.flatMap((question) => issueOf('answers', questionOf(question, facts))));
 
-const notLinkable = (question: PostKey, answer: PostKey, facts: readonly PostFact[], links: readonly AnswerLink[]): string | undefined => {
-  if (samePost(question, answer)) return 'a post cannot answer itself';
+const linkable = (question: PostKey, answer: PostKey, facts: readonly PostFact[], links: readonly AnswerLink[]): Result<unknown, string> => {
+  if (samePost(question, answer)) return err('a post cannot answer itself');
   const rejected = links.some((link) => samePost(link, answer) && link.rejected);
-  return unreadable(answer, factOf(answer, facts)) ?? (rejected ? `the asker rejected ${nameOf(answer)} as an answer: write a new post with \`answers\`, or link another one` : undefined);
+  return factOf(answer, facts).andThen((fact) => (rejected ? err(`the asker rejected ${nameOf(answer)} as an answer: write a new post with \`answers\`, or link another one`) : ok(fact)));
 };
 
 /** Linking an existing post. A rejected answer stays rejected: a resent request must not bring it back. */
 export const checkLink = (question: PostKey, answer: PostKey, facts: readonly PostFact[], links: readonly AnswerLink[]): Result<void, ValidationError> =>
-  resultOf([...issueOf('no', notAnswerable(question, facts)), ...issueOf('answer_no', notLinkable(question, answer, facts, links))]);
+  resultOf([...issueOf('no', questionOf(question, facts)), ...issueOf('answer_no', linkable(question, answer, facts, links))]);
 
 /** Only the asker rejects, and only answers it names: one it has not read yet stays. */
 export const checkReopen = (trip: Trip, question: PostKey, answers: readonly PostKey[], facts: readonly PostFact[], links: readonly AnswerLink[]): Result<void, ValidationError> => {
-  const refusal = notAnswerable(question, facts);
-  if (refusal !== undefined) return resultOf(issueOf('no', refusal));
-  if (factOf(question, facts)?.trip !== trip) return resultOf([{ path: 'author', message: 'only the trip that asked can reopen the question' }]);
+  const asked = questionOf(question, facts);
+  if (asked.isErr()) return resultOf(issueOf('no', asked));
+  if (asked.value.trip !== trip) return resultOf([{ path: 'author', message: 'only the trip that asked can reopen the question' }]);
   return resultOf(answers.filter((answer) => !links.some((link) => samePost(link, answer))).map((answer) => ({ path: 'answers', message: `${nameOf(answer)} is not linked as an answer` })));
 };
 
 const stateWithin = (question: QuestionState, inside: (ref: PostRef) => boolean): QuestionState => {
-  switch (question.kind) {
-    case 'open':
-      return question;
-    case 'answered':
-      return { kind: 'answered', answeredBy: question.answeredBy.filter(inside) };
-    default: {
-      const _exhaustive: never = question;
-      return _exhaustive;
-    }
-  }
+  if (question.kind === 'open') return question;
+  return { kind: 'answered', answeredBy: question.answeredBy.filter(inside) };
 };
 
 /** What a reader of this thread alone may see: no reference names another thread, its board or its title. */
-export const linksWithin = (threadID: ThreadID, { question, answers = [] }: QuestionLinks): QuestionLinks => {
+export const linksWithin = (threadID: ThreadID, { question, answers }: QuestionLinks): QuestionLinks => {
   const inside = (ref: PostRef): boolean => ref.threadID === threadID;
-  const kept = answers.filter(inside);
+  const kept = answers?.filter(inside) ?? [];
   return { ...(question === undefined ? {} : { question: stateWithin(question, inside) }), ...(kept.length === 0 ? {} : { answers: kept }) };
 };
 

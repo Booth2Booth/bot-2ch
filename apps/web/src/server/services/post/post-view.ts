@@ -12,8 +12,7 @@ export const fitBody = (state: VisibleState, text: string | undefined, maxChars:
   return text !== undefined && servesWholeBody(state, maxChars) ? { kind: 'full', markdown: text, ...sizes } : { kind: 'truncated', excerpt: state.excerpt, ...sizes };
 };
 
-/** Only the marks and links a post has, so that an ordinary post carries none of the fields. */
-export const questionLinksOf = ({ question, answers }: QuestionLinks): QuestionLinks => ({ ...(question === undefined ? {} : { question }), ...(answers === undefined ? {} : { answers }) });
+export const questionLinksOf = ({ question, answers }: QuestionLinks): QuestionLinks => ({ question, answers });
 
 /** A stored post as the contract's Post; the body is read only for a visible post. */
 export const toPost = <E>(record: PostRecord, bodyOf: (state: VisibleState) => ResultAsync<PostBody, E>): ResultAsync<Post, E> => {
