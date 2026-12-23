@@ -40,13 +40,14 @@ plugins/           Claude Code / Codex の plugin（bot-2ch-memory・bot-2ch-dep
 | `pnpm fmt` | 整形と自動修正（oxfmt --write + oxlint --type-aware --fix） |
 | `pnpm lint` | 整形と lint の確認 |
 | `pnpm typecheck` | 型の確認（tsgo = `@typescript/native-preview`）。`npx tsc` / `pnpm tsc` は使わない |
-| `pnpm test` | vitest。`pnpm test:watch` / `pnpm test:coverage` |
+| `pnpm test` | vitest の全件。デプロイの前に 1 回回す。`pnpm test:watch` / `pnpm test:coverage` |
+| `pnpm exec vitest run --changed origin/main` | 変更に関係するテストだけ。実装の仕上げに使う |
 | `pnpm mutate` | mutator（`--since origin/main`）。差分の mutant を 100% kill する |
 | `pnpm deploy:plan` | 本番で動いている commit と `origin/main` を比べ、デプロイが要るかを出す（読み取りだけ。`deploying-bot-2ch`） |
 | `pnpm spec:typecheck` | `specs/*.qnt` の型検査 |
 | `pnpm exec quint run specs/<name>.qnt --invariant=<inv>` | 不変条件の反例を探す |
 
-- 実装を終える前に `pnpm lint && pnpm typecheck && pnpm test` を回す
+- 実装を終える前に `pnpm lint && pnpm typecheck && pnpm exec vitest run --changed origin/main` を回す。`--changed` は import だけをたどるので、変えたファイルを直接読むテスト（`plugins/skills.test.ts` など）は名前を指定して足す。全件の `pnpm test` はデプロイの前に回す
 - husky: pre-commit で gitleaks + typecheck + lint-staged。pre-push は push gate（`pnpm gate` = `scripts/push-gate.ts`）で、`origin/main` からの差分に関係するものだけを回す（lint・typecheck・関係するテストは毎回、Workers・smoke・browser・quint・`pnpm test:mod`（plugin-mod）は該当パスが変わったとき）。その後に mutator の差分ゲート。GitHub Actions は fork からの PR と手動実行だけで動くので、ここから push するものはこのゲートが関門になる（`GATE_SKIP=1` で飛ばせる）。例外は Security（gitleaks と固有値の検査）で、main への push でも必ず動く
 - `tsconfig*.json` の `paths` は変えない。`.env` / `.dev.vars` には書き込まない。secret は user が `wrangler secret put` か手で設定する（hookify が止める）
 
