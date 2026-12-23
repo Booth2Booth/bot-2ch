@@ -2,7 +2,7 @@ import type { Thread, ThreadID } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
 import { THREAD_ID, thread } from '../../domain.fixture';
 import { BOARD_BATCH_MS, MAX_TOMBSTONES, changedThreadID, compareThreadVersion, fx, mergeChange, restoreBoardBatch, transition, batchAlarmMark } from './board-batch';
-import type { BoardBatch, BoardBatchEvent, BoardBatchState, BoardChange, BoardNotice } from './board-batch';
+import type { BoardBatch, BoardBatchEffect, BoardBatchEvent, BoardBatchState, BoardChange, BoardNotice } from './board-batch';
 import type { Placement } from './placement';
 
 const OTHER_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4TB' as ThreadID;
@@ -179,6 +179,10 @@ describe('moves between boards (specs/room.qnt awayStaysAway, placedWhenQuiet)',
     expect(deliver(empty, ...notices)).toEqual(expected);
   });
 
+  it('shows the older arrived row when the upsert was delivered before a late departure', () => {
+    expect(deliver(empty, upsert(4), departed(1), arrived(2, 3))).toEqual(idle([upsert(3)], 'set', [], [here(2)]));
+  });
+
   it.each<{ name: string; state: BoardBatchState; notice: BoardNotice }>([
     { name: 'an upsert of a thread that is away', state: idle([], 'set', [], [away(1)]), notice: upsert(2) },
     { name: 'an upsert of a thread that is away, with no alarm', state: idle([], 'unset', [], [away(1)]), notice: upsert(2) },
@@ -194,6 +198,44 @@ describe('moves between boards (specs/room.qnt awayStaysAway, placedWhenQuiet)',
 
   it('stores a newer move even when the batch and its alarm stay as they are', () => {
     expect(transition(idle([upsert(3)], 'set'), notify(arrived(2, 3)))).toEqual(queued([upsert(3)], 'set', [], [here(2)]));
+  });
+});
+
+describe('a notify retried after the room stopped part way through its effects', () => {
+  type Storage = { readonly pending: BoardBatch; readonly alarm: 'unset' | 'set'; readonly deleted: readonly ThreadID[]; readonly placements: readonly Placement[] };
+
+  const write = (storage: Storage, effect: BoardBatchEffect): Storage => {
+    switch (effect.kind) {
+      case 'storePending':
+        return { ...storage, pending: effect.pending };
+      case 'setAlarm':
+        return { ...storage, alarm: 'set' };
+      case 'storeDeleted':
+        return { ...storage, deleted: effect.deleted };
+      case 'storePlacements':
+        return { ...storage, placements: effect.placements };
+      case 'clearPending':
+      case 'broadcast':
+      case 'broadcastBoardDeleted':
+        return storage;
+    }
+  };
+  const effectsOf = (storage: Storage, notice: BoardNotice): readonly BoardBatchEffect[] =>
+    fx(transition(restoreBoardBatch(storage.pending, storage.alarm, storage.deleted, storage.placements), notify(notice)));
+
+  const fresh: Storage = { pending: [], alarm: 'unset', deleted: [], placements: [] };
+  const notices: readonly { kind: string; before: Storage; notice: BoardNotice; after: Storage }[] = [
+    { kind: 'deleted', before: fresh, notice: deleted(), after: { pending: [deleted()], alarm: 'set', deleted: [THREAD_ID], placements: [] } },
+    { kind: 'departed', before: fresh, notice: departed(1), after: { pending: [departure()], alarm: 'set', deleted: [], placements: [away(1)] } },
+    { kind: 'arrived', before: { ...fresh, placements: [away(1)] }, notice: arrived(2, 3), after: { pending: [upsert(3)], alarm: 'set', deleted: [], placements: [here(2)] } },
+  ];
+  const stops = ['storePending', 'setAlarm', 'storeDeleted', 'storePlacements'] as const;
+
+  it.each(notices.flatMap((entry) => stops.map((stop) => ({ ...entry, stop }))))('$kind stopped after $stop ends with everything stored and the alarm set', ({ before, notice, after, stop }) => {
+    const effects = effectsOf(before, notice);
+    const stopped = effects.slice(0, effects.findIndex((effect) => effect.kind === stop) + 1).reduce(write, before);
+
+    expect(effectsOf(stopped, notice).reduce(write, stopped)).toEqual(after);
   });
 });
 
@@ -228,9 +270,9 @@ describe('fx', () => {
       state: queued([upsert(2)], 'unset', [OTHER_ID], [away(1)]),
       expected: [
         { kind: 'storePending', pending: [upsert(2)] },
+        { kind: 'setAlarm', delayMs: BOARD_BATCH_MS },
         { kind: 'storeDeleted', deleted: [OTHER_ID] },
         { kind: 'storePlacements', placements: [away(1)] },
-        { kind: 'setAlarm', delayMs: BOARD_BATCH_MS },
       ],
     },
     {

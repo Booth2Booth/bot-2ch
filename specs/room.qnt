@@ -33,7 +33,8 @@
  * ignores any later upsert of it; without that a retried upsert brings the row back.
  * A thread moved to another board is a departure here and an arrival there, numbered by the move. The room keeps the
  * newest move per thread (never cleared by a flush), ignores an older one and any upsert of a thread that is away.
- * A post's upsert dropped that way (it overtook the arrival) leaves an older row until the periodic pull.
+ * Accepted until the periodic pull: an older row, when a post's upsert overtakes `arrived` (ignored as away) or is
+ * delivered before a late `departed` (which replaces or removes it).
  * The default step hardly reaches a move's races, so boardMoves narrows it (MOVES_ONLY).
  *
  * module socketLease is how long a socket lives and how one alarm serves two deadlines
@@ -417,7 +418,7 @@ module boardBatch {
           val merged = merge(i.pending, c.thread, c.version)
           val deleted = if (TOMBSTONES and c.version == DELETED) i.deleted.union(Set(c.thread)) else i.deleted
           val placements = if (MOVE_ORDER and c.move > 0) i.placements.put(c.thread, c.move) else i.placements
-          if (merged == i.pending and i.alarm == AlarmSet and placements == i.placements) st
+          if (merged == i.pending and i.alarm == AlarmSet and placements == i.placements and deleted == i.deleted) st
           else BQueued({ pending: merged, alarm: i.alarm, deleted: deleted, placements: placements })
       | BAlarm => if (i.pending.keys().size() > 0) BFlushing(i.pending) else st
       | BBoardDeleted => BAnnouncing
@@ -428,7 +429,7 @@ module boardBatch {
   // --- fx() ---
   pure def bFx(st: BState): List[BEffect] = match st {
     | BIdle(_) => []
-    | BQueued(q) => [StorePending(q.pending), StoreDeleted(q.deleted), StorePlacements(q.placements)].concat(if (q.alarm == AlarmUnset) [SetAlarm] else [])
+    | BQueued(q) => [StorePending(q.pending)].concat(if (q.alarm == AlarmUnset) [SetAlarm] else []).concat([StoreDeleted(q.deleted), StorePlacements(q.placements)])
     | BFlushing(b) => [ClearPending, BroadcastBatch(b)]
     | BAnnouncing => [BroadcastBoardDeleted]
   }
@@ -680,11 +681,11 @@ module boardBatch {
   val quiet = inflight.size() == 0 and pending.keys().size() == 0 and alarm == AlarmUnset
   pure def hasRow(v: int): bool = v != DELETED and v != 0
   /** Once every notify is delivered and flushed, every open board shows the latest version of a thread that never
-      moved, and no row of a deleted thread of its own. */
+      moved, and no row of a deleted one, wherever it was deleted. */
   val caughtUpWhenQuiet = quiet implies sockets.forall(s => THREADS.forall(t =>
-    (moves.get(t) == 0 or (latest.get(t) == DELETED and not(isAway(moves.get(t))))) implies views.get(s).get(t) == shown.get(t)))
-  /** Once quiet, a moved live thread has a row only while it is here, and always then. The row may be older: an
-      upsert that overtakes `arrived` is ignored, which the 45 s pull repairs (accepted in the design). */
+    (moves.get(t) == 0 or latest.get(t) == DELETED) implies views.get(s).get(t) == shown.get(t)))
+  /** Once quiet, a moved live thread has a row only while it is here, and always then. The row may be older, which
+      the 45 s pull repairs: an upsert overtook `arrived`, or came before a late `departed` (accepted in the design). */
   val placedWhenQuiet = quiet implies sockets.forall(s => THREADS.forall(t =>
     (moves.get(t) > 0 and latest.get(t) != DELETED) implies all {
       hasRow(views.get(s).get(t)) iff not(isAway(moves.get(t))),

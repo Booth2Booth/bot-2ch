@@ -68,7 +68,7 @@ export class RoomDO extends DurableObject<Env> {
     }
   }
 
-  /** Idempotent (lastNo is kept as the max; a deletion is only relayed; a board change merges by postCount), so marked retryable. */
+  /** Idempotent (lastNo is kept as the max; a deletion is only relayed; a board change merges by postCount and a move is ordered by its number), so marked retryable. */
   async notify(call: RoomCall): Promise<void> {
     switch (call.kind) {
       case 'posted':

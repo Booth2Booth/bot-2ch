@@ -158,6 +158,9 @@ const toChange = (notice: BoardNotice): BoardChange => {
 
 type Idle = Extract<BoardBatchState, { kind: 'idle' }>;
 
+/** All three are compared, or a retry of a half-stored notify would drop the mark it had not written yet. */
+const changesNothing = (state: Idle, next: Stored): boolean => next.pending === state.pending && next.deleted === state.deleted && next.placements === state.placements && state.alarm === 'set';
+
 const onNotice = (state: Idle, notice: BoardNotice): BoardBatchState => {
   const threadID = changedThreadID(notice);
   // A deleted thread stays deleted, even after the batch that carried the deletion was flushed.
@@ -169,8 +172,9 @@ const onNotice = (state: Idle, notice: BoardNotice): BoardBatchState => {
   if (notice.kind === 'upsert' && isAway(placements, threadID)) return state;
   const change = toChange(notice);
   const pending = mergeChange(state.pending, change);
-  if (pending === state.pending && placements === state.placements && state.alarm === 'set') return state;
-  return { kind: 'queued', pending, alarm: state.alarm, deleted: tombstone(state.deleted, change), placements };
+  const deleted = tombstone(state.deleted, change);
+  const next: Stored = { pending, alarm: state.alarm, deleted, placements };
+  return changesNothing(state, next) ? state : { kind: 'queued', ...next };
 };
 
 const onIdle = (state: Idle, event: BoardBatchEvent): BoardBatchState => {
@@ -222,12 +226,9 @@ export const fx = (state: BoardBatchState): readonly BoardBatchEffect[] => {
     case 'idle':
       return [];
     case 'queued': {
-      const store: readonly BoardBatchEffect[] = [
-        { kind: 'storePending', pending: state.pending },
-        { kind: 'storeDeleted', deleted: state.deleted },
-        { kind: 'storePlacements', placements: state.placements },
-      ];
-      return state.alarm === 'unset' ? [...store, { kind: 'setAlarm', delayMs: BOARD_BATCH_MS }] : store;
+      // The alarm comes before the marks: a retry that finds its marks stored changes nothing and would not arm it.
+      const arm: readonly BoardBatchEffect[] = state.alarm === 'unset' ? [{ kind: 'setAlarm', delayMs: BOARD_BATCH_MS }] : [];
+      return [{ kind: 'storePending', pending: state.pending }, ...arm, { kind: 'storeDeleted', deleted: state.deleted }, { kind: 'storePlacements', placements: state.placements }];
     }
     case 'flushing':
       return [{ kind: 'clearPending' }, { kind: 'broadcast', batch: state.batch }];
