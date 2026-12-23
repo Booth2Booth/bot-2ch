@@ -318,3 +318,36 @@ export const postCorrections = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.threadID, table.toNo, table.fromNo] })],
 );
+
+/** Posts marked as questions when they were written; `seq` is the post's, the keyset of list_open_questions. */
+export const postQuestions = sqliteTable(
+  'post_questions',
+  {
+    threadID: text('thread_id')
+      .notNull()
+      .references(() => threads.id),
+    no: integer('no').notNull(),
+    seq: integer('seq').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.threadID, table.no] }), uniqueIndex('post_questions_seq_idx').on(table.seq)],
+);
+
+/** A post that answers a question. A rejected link stays, so that a resent one cannot bring it back (specs/post-questions.qnt). */
+export const postAnswers = sqliteTable(
+  'post_answers',
+  {
+    questionThreadID: text('question_thread_id')
+      .notNull()
+      .references(() => threads.id),
+    questionNo: integer('question_no').notNull(),
+    answerThreadID: text('answer_thread_id')
+      .notNull()
+      .references(() => threads.id),
+    answerNo: integer('answer_no').notNull(),
+    linkedByTrip: text('linked_by_trip').notNull(),
+    linkedByPrincipal: text('linked_by_principal').notNull(),
+    linkedAt: integer('linked_at').notNull(),
+    rejectedAt: integer('rejected_at'),
+  },
+  (table) => [primaryKey({ columns: [table.questionThreadID, table.questionNo, table.answerThreadID, table.answerNo] }), index('post_answers_answer_idx').on(table.answerThreadID, table.answerNo)],
+);
