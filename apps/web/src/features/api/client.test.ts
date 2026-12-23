@@ -13,6 +13,7 @@ import {
   getViewer,
   getPost,
   getThread,
+  getShares,
   getThreadShare,
   listBoards,
   listThreads,
@@ -73,6 +74,13 @@ describe('requests', () => {
   it('reads an unshared thread as null', async () => {
     const { client } = setup(json({ share: null }));
     expect(await getThreadShare(client, THREAD_ID)).toBeNull();
+  });
+
+  it('reads the list of published threads', async () => {
+    const list = { shares: [{ threadID: THREAD_ID, board: SLUG, title: '雑談スレ', url: 'https://share.example/s/t', publishedAt: 1_700_000_000_000 }], truncated: true };
+    const { client, url } = setup(json(list));
+    expect(await getShares(client)).toEqual(list);
+    expect(url()).toBe('/api/shares');
   });
 
   it('publishes a thread with an empty JSON body and the CSRF header', async () => {
@@ -171,6 +179,7 @@ describe('failures', () => {
     ['deleteThread', async (client) => deleteThread(client, THREAD_ID, 'spam')],
     ['deletePost', async (client) => deletePost(client, THREAD_ID, 3 as PostNo, 'spam')],
     ['getThreadShare', async (client) => getThreadShare(client, THREAD_ID)],
+    ['getShares', async (client) => getShares(client)],
     ['publishThreadShare', async (client) => publishThreadShare(client, THREAD_ID)],
     ['revokeThreadShare', async (client) => revokeThreadShare(client, THREAD_ID)],
   ])('%s throws an ApiError on a non-200 answer', async (_name, request) => {

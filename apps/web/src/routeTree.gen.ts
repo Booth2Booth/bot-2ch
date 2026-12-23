@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as HotRouteImport } from './routes/hot'
 import { Route as SearchRouteImport } from './routes/search'
+import { Route as SharedRouteImport } from './routes/shared'
 import { Route as BoardIndexRouteImport } from './routes/$board/index'
 import { Route as BoardThreadIdRouteImport } from './routes/$board/$threadId'
 import { Route as STokenRouteImport } from './routes/s/$token'
@@ -30,6 +31,11 @@ const HotRoute = HotRouteImport.update({
 const SearchRoute = SearchRouteImport.update({
   id: '/search',
   path: '/search',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SharedRoute = SharedRouteImport.update({
+  id: '/shared',
+  path: '/shared',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BoardIndexRoute = BoardIndexRouteImport.update({
@@ -57,6 +63,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/hot': typeof HotRoute
   '/search': typeof SearchRoute
+  '/shared': typeof SharedRoute
   '/$board/$threadId': typeof BoardThreadIdRoute
   '/s/$token': typeof STokenRoute
   '/trips/$trip': typeof TripsTripRoute
@@ -66,6 +73,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/hot': typeof HotRoute
   '/search': typeof SearchRoute
+  '/shared': typeof SharedRoute
   '/$board/$threadId': typeof BoardThreadIdRoute
   '/s/$token': typeof STokenRoute
   '/trips/$trip': typeof TripsTripRoute
@@ -76,6 +84,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/hot': typeof HotRoute
   '/search': typeof SearchRoute
+  '/shared': typeof SharedRoute
   '/$board/$threadId': typeof BoardThreadIdRoute
   '/s/$token': typeof STokenRoute
   '/trips/$trip': typeof TripsTripRoute
@@ -87,6 +96,7 @@ export interface FileRouteTypes {
     | '/'
     | '/hot'
     | '/search'
+    | '/shared'
     | '/$board/$threadId'
     | '/s/$token'
     | '/trips/$trip'
@@ -96,6 +106,7 @@ export interface FileRouteTypes {
     | '/'
     | '/hot'
     | '/search'
+    | '/shared'
     | '/$board/$threadId'
     | '/s/$token'
     | '/trips/$trip'
@@ -105,6 +116,7 @@ export interface FileRouteTypes {
     | '/'
     | '/hot'
     | '/search'
+    | '/shared'
     | '/$board/$threadId'
     | '/s/$token'
     | '/trips/$trip'
@@ -115,6 +127,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   HotRoute: typeof HotRoute
   SearchRoute: typeof SearchRoute
+  SharedRoute: typeof SharedRoute
   BoardThreadIdRoute: typeof BoardThreadIdRoute
   STokenRoute: typeof STokenRoute
   TripsTripRoute: typeof TripsTripRoute
@@ -142,6 +155,13 @@ declare module '@tanstack/react-router' {
       path: '/search'
       fullPath: '/search'
       preLoaderRoute: typeof SearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/shared': {
+      id: '/shared'
+      path: '/shared'
+      fullPath: '/shared'
+      preLoaderRoute: typeof SharedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/$board/': {
@@ -179,6 +199,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   HotRoute: HotRoute,
   SearchRoute: SearchRoute,
+  SharedRoute: SharedRoute,
   BoardThreadIdRoute: BoardThreadIdRoute,
   STokenRoute: STokenRoute,
   TripsTripRoute: TripsTripRoute,

@@ -34,6 +34,15 @@ afterEach(() => {
 });
 
 describe('SiteLayout', () => {
+  it('links to the published threads with a Japanese name in the English navigation', async () => {
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false }) as MediaQueryList });
+    renderLayout();
+
+    const link = await screen.findByRole('link', { name: '公開中のスレ' });
+
+    expect([link.getAttribute('href'), link.getAttribute('lang'), link.querySelectorAll('svg[aria-hidden="true"]').length]).toEqual(['/shared', 'ja', 1]);
+  });
+
   it('registers the service worker once at start, without the notification button (no Push API here)', async () => {
     const register = vi.fn<(url: string) => Promise<unknown>>(async () => ({}));
     Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { register, ready: new Promise(() => undefined) } });

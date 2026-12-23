@@ -85,8 +85,9 @@ const run = (deps: ShareControlDeps, effect: ShareControlEffect, dispatch: Dispa
   }
 };
 
-export const createShareControl = (deps: ShareControlDeps): Driver<ShareControlState, ShareControlEvent> =>
-  createDriver<ShareControlState, ShareControlEvent, ShareControlEffect>(initialShareControl, {
+/** `initial` is `public` for a link already read elsewhere (the published list): that state ignores mount and focus. */
+export const createShareControl = (deps: ShareControlDeps, initial: ShareControlState = initialShareControl): Driver<ShareControlState, ShareControlEvent> =>
+  createDriver<ShareControlState, ShareControlEvent, ShareControlEffect>(initial, {
     transition,
     fx,
     issued: ISSUED,

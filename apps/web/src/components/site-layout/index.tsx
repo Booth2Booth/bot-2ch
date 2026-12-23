@@ -2,10 +2,10 @@ import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { SiteNotifyToggle } from '../../features/push/notify-toggle';
 import { ServiceWorkerStart } from '../../features/pwa/service-worker-start';
-import { HotIcon, SearchIcon } from '../icon';
+import { GlobeIcon, HotIcon, SearchIcon } from '../icon';
 import * as styles from './styles.css';
 
-/** The site header, kept at the top: home, then icons for hot, search and this browser's notification control. */
+/** The site header, kept at the top: home, then icons for hot, search, the published threads and this browser's notification control. */
 export const SiteHeader = ({ notify }: { readonly notify: ReactNode }) => (
   <header className={styles.header}>
     <Link className={styles.brand} to="/">
@@ -17,6 +17,9 @@ export const SiteHeader = ({ notify }: { readonly notify: ReactNode }) => (
       </Link>
       <Link className={styles.navLink} to="/search" aria-label="Search">
         <SearchIcon />
+      </Link>
+      <Link className={styles.navLink} to="/shared" lang="ja" aria-label="公開中のスレ">
+        <GlobeIcon />
       </Link>
       {notify}
     </nav>

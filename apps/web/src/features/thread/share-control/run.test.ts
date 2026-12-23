@@ -205,4 +205,36 @@ describe('createShareControl', () => {
     expect(driver.getState()).toEqual({ kind: 'failed', retry: { kind: 'publish' } });
     expect(deps.report).not.toHaveBeenCalled();
   });
+
+  it('starts at a public link it is given: mount and focus read nothing, and a revoke is its only request', async () => {
+    const log = vi.fn<(request: string) => void>();
+    const deps: ShareControlDeps = {
+      load: async () => {
+        log('load');
+        return null;
+      },
+      publish: async () => {
+        log('publish');
+        return { url };
+      },
+      revoke: async () => log('revoke'),
+      copy: async () => {
+        log('copy');
+        return 'copied';
+      },
+      report: () => log('report'),
+    };
+    const driver = createShareControl(deps, { kind: 'public', url, copy: 'settled' });
+    expect(driver.getState()).toEqual({ kind: 'public', url, copy: 'settled' });
+
+    driver.dispatch({ kind: 'mounted' });
+    driver.dispatch({ kind: 'focused' });
+    await flush();
+    expect([driver.getState(), log.mock.calls]).toEqual([{ kind: 'public', url, copy: 'settled' }, []]);
+
+    driver.dispatch({ kind: 'pressed', button: 'revoke' });
+    driver.dispatch({ kind: 'pressed', button: 'confirm' });
+    await flush();
+    expect([driver.getState(), log.mock.calls]).toEqual([{ kind: 'private' }, [['revoke']]]);
+  });
 });
