@@ -13,6 +13,7 @@ import { CodeHighlighterProvider } from '../../markdown/highlight-context';
 import { appendPosts, threadPostsKey, type ThreadPostsData } from '../cache';
 import { FakeSocket } from '../../../realtime/fake-socket.fixture';
 import { DEFAULT_VIEW_POLICY, type ViewPolicy, ViewPolicyProvider } from '../../share/view-policy';
+import { TestRouter } from '../router.fixture';
 import { ThreadView } from './index';
 
 const post = (no: number, markdown = `post ${no}`): Post => ({
@@ -42,6 +43,7 @@ const scrollTo = (bottom: number) => {
 };
 
 const windowScrollBy = vi.fn<(options?: ScrollToOptions) => void>();
+const windowScrollTo = vi.fn<(options?: ScrollToOptions) => void>();
 const scrolledInto = vi.fn<(id: string, options?: ScrollIntoViewOptions | boolean) => void>();
 
 let resized: readonly (() => void)[] = [];
@@ -82,12 +84,13 @@ const gapInView = (top = 900) =>
 
 beforeEach(() => {
   window.scrollBy = windowScrollBy as typeof window.scrollBy;
+  window.scrollTo = windowScrollTo as typeof window.scrollTo;
   Element.prototype.scrollIntoView = function scrollIntoView(this: Element, options?: ScrollIntoViewOptions | boolean) {
     scrolledInto(this.id === '' ? (this === document.querySelector('ol')?.nextElementSibling ? 'end' : 'other') : this.id, options);
   };
   // jsdom has no CSS.escape; react-aria's overlays use it.
   globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
-  window.matchMedia = (query: string) => ({ matches: true, media: query }) as MediaQueryList;
+  window.matchMedia = (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)', media: query }) as MediaQueryList;
   endBottom = 5000;
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => ({ top: endBottom - 1, bottom: endBottom }) as DOMRect);
   resized = [];
@@ -102,6 +105,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   cleanup();
   windowScrollBy.mockClear();
+  windowScrollTo.mockClear();
   scrolledInto.mockClear();
   vi.restoreAllMocks();
 });
@@ -113,15 +117,17 @@ const colouring: CodeHighlighter = { highlight: (source) => source.split('\n').m
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 
+const isViewerRead = (input: RequestInfo | URL | undefined): boolean => urlText(input).endsWith('/api/viewer');
 const isShareRead = (input: RequestInfo | URL | undefined): boolean => urlText(input).endsWith('/share');
 
 /** No share host: the publish control stays hidden unless a test answers its read. */
 const noShareHost = () => new Response(JSON.stringify({ error: 'SHARE_UNAVAILABLE' }), { status: 503, headers: { 'content-type': 'application/json' } });
 
-/** Answers range reads with `reads` in order, under the view policy (the main host's by default); the share read apart. */
+/** Answers range reads with `reads` in order, under the view policy (the main host's by default); the share and viewer reads apart. */
 const renderView = (policy: ViewPolicy, first: ThreadPosts, reads: readonly ThreadPosts[], share: () => Response = noShareHost) => {
   let left = reads;
   const fetch = vi.fn<ApiFetch>(async (input) => {
+    if (isViewerRead(input)) return json({ admin: false });
     if (isShareRead(input)) return share();
     const [next, ...rest] = left;
     left = rest;
@@ -131,22 +137,25 @@ const renderView = (policy: ViewPolicy, first: ThreadPosts, reads: readonly Thre
   const data: ThreadPostsData = { pages: [first], pageParams: [{ kind: 'head' }] };
   queryClient.setQueryData(threadPostsKey(THREAD_ID), data);
   render(
-    <QueryClientProvider client={queryClient}>
-      <ApiClientProvider client={createApiClient(fetch)}>
-        <CodeHighlighterProvider highlighter={colouring}>
-          <ViewPolicyProvider policy={policy}>
-            <Suspense>
-              <ThreadView threadID={THREAD_ID} />
-            </Suspense>
-          </ViewPolicyProvider>
-        </CodeHighlighterProvider>
-      </ApiClientProvider>
-    </QueryClientProvider>,
+    <TestRouter>
+      <QueryClientProvider client={queryClient}>
+        <ApiClientProvider client={createApiClient(fetch)}>
+          <CodeHighlighterProvider highlighter={colouring}>
+            <ViewPolicyProvider policy={policy}>
+              <Suspense>
+                <ThreadView threadID={THREAD_ID} />
+              </Suspense>
+            </ViewPolicyProvider>
+          </CodeHighlighterProvider>
+        </ApiClientProvider>
+      </QueryClientProvider>
+    </TestRouter>,
   );
   return {
     fetch,
     queryClient,
-    urls: () => fetch.mock.calls.filter(([input]) => !isShareRead(input)).map(([input]) => urlText(input)),
+    urls: () => fetch.mock.calls.filter(([input]) => !isShareRead(input) && !isViewerRead(input)).map(([input]) => urlText(input)),
+    viewerReads: () => fetch.mock.calls.filter(([input]) => isViewerRead(input)).length,
     shareReads: () => fetch.mock.calls.filter(([input]) => isShareRead(input)).length,
   };
 };
@@ -154,7 +163,7 @@ const renderView = (policy: ViewPolicy, first: ThreadPosts, reads: readonly Thre
 const setup = (first: ThreadPosts, ...reads: ThreadPosts[]) => renderView(DEFAULT_VIEW_POLICY, first, reads);
 
 /** The share page's policy: still, and without the publish control. */
-const sharedPolicy: ViewPolicy = { ...DEFAULT_VIEW_POLICY, live: false, publishControls: false };
+const sharedPolicy: ViewPolicy = { ...DEFAULT_VIEW_POLICY, live: false, publishControls: false, adminControls: false, backButton: false };
 
 /** A pull lands; waits for its commit (the query notifies the view in a batch). */
 const append = async (queryClient: QueryClient, ...nos: number[]) => {
@@ -292,7 +301,7 @@ describe('ThreadView', () => {
 
   it('does not read on by itself while Latest reads the tail and scrolls past the marker', async () => {
     const { urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(151, 200), ofThread(200)));
-    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
     await gapInView();
     await waitFor(() => expect(document.activeElement?.id).toBe('res-200'));
     await gapInView();
@@ -302,14 +311,14 @@ describe('ThreadView', () => {
 
   it('Latest with the newest post loaded scrolls to the end and focuses it', () => {
     setup(page([post(1), post(2)], ofThread(2)));
-    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
     expect(scrolledInto).toHaveBeenLastCalledWith('end', { block: 'end', behavior: 'auto' });
     expect(document.activeElement?.id).toBe('res-2');
   });
 
   it('Latest reads the tail first, then scrolls to the end and focuses the newest post', async () => {
     const { urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(151, 200), ofThread(200)));
-    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
     expect(scrolledInto).not.toHaveBeenCalled();
     await waitFor(() => expect(document.activeElement?.id).toBe('res-200'));
     expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&tail=1&order=desc`]);
@@ -321,7 +330,7 @@ describe('ThreadView', () => {
     const { fetch } = setup(page([post(1), post(2)], ofThread(200)));
     fetch.mockRejectedValueOnce(new Error('down'));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
     expect(await screen.findByText('Could not load the latest posts. Press again.')).toBeTruthy();
     expect(scrolledInto).not.toHaveBeenCalled();
   });
@@ -494,6 +503,37 @@ describe('ThreadView', () => {
     expect(scrolledInto).toHaveBeenLastCalledWith('res-150', { block: 'start', behavior: 'instant' });
   });
 
+  it('先頭へ reads post 1 when it is not loaded, then goes to the top of the page and focuses it', async () => {
+    const { urls } = setup(page(range(51, 60), ofThread(60)), page(range(1, 50), ofThread(60)));
+    vi.stubGlobal('scrollY', 201);
+    act(() => scrollTo(-300));
+
+    fireEvent.click(screen.getByRole('button', { name: '先頭へ' }));
+
+    await waitFor(() => expect(document.activeElement?.id).toBe('res-1'));
+    expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000`]);
+    expect(windowScrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0, behavior: 'instant' });
+    expect(scrolledInto).not.toHaveBeenCalled();
+  });
+
+  it('先頭へ replaces 最新へ still waiting for the tail: the tail lands without moving the reader', async () => {
+    const { fetch } = setup(page(range(1, 3), ofThread(200)));
+    let answer: (response: Response) => void = () => undefined;
+    fetch.mockImplementationOnce(async () => new Promise<Response>((resolve) => (answer = resolve)));
+    vi.stubGlobal('scrollY', 201);
+    act(() => scrollTo(-300));
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '先頭へ' }));
+    await waitFor(() => expect(document.activeElement?.id).toBe('res-1'));
+    await act(async () => answer(json(page(range(151, 200).toReversed(), ofThread(200)))));
+
+    await waitFor(() => expect(ids()).toContain('res-200'));
+    expect(windowScrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0, behavior: 'instant' });
+    expect(scrolledInto).not.toHaveBeenCalled();
+    expect(document.activeElement?.id).toBe('res-1');
+  });
+
   it('numbers each post by its no in the list, so a gap marker does not shift the positions', () => {
     setup(page([post(1), post(2), post(9)], ofThread(10)));
     const items = [...document.querySelectorAll('ol > li')];
@@ -565,18 +605,7 @@ describe('ThreadView links', () => {
     expect(button.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(1);
   });
 
-  it('opens the share sheet with the title and the thread URL, without the hash or query', async () => {
-    offer({ share, clipboard: true });
-    setup(page([post(1)], ofThread(1)));
-
-    fireEvent.click(screen.getByRole('button', { name: '共有' }));
-
-    await waitFor(() => expect(share).toHaveBeenCalledExactlyOnceWith({ title: '雑談スレ', url: THREAD_URL }));
-    expect(writeText).not.toHaveBeenCalled();
-    expect(status().textContent).toBe('');
-  });
-
-  it('copies the thread URL where there is no share sheet, says so politely, and clears it after a few seconds', async () => {
+  it('copies the thread URL without the hash or query, says so politely, and clears it after a few seconds', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     offer({ clipboard: true });
     setup(page([post(1)], ofThread(1)));
@@ -614,8 +643,8 @@ describe('ThreadView links', () => {
     expect(status().textContent).toBe('');
   });
 
-  it('copies the thread URL on a mouse-driven screen, even where it has a share sheet', async () => {
-    window.matchMedia = (query: string) => ({ matches: query !== '(pointer: coarse)', media: query }) as MediaQueryList;
+  it('copies the thread URL on a phone too, never opening its share sheet', async () => {
+    window.matchMedia = (query: string) => ({ matches: query === '(pointer: coarse)', media: query }) as MediaQueryList;
     offer({ share, clipboard: true });
     setup(page([post(1)], ofThread(1)));
 
@@ -666,18 +695,6 @@ describe('ThreadView links', () => {
     fireEvent.click(screen.getByRole('button', { name: '共有' }));
 
     await waitFor(() => expect(status().textContent).toBe('コピーできませんでした'));
-  });
-
-  it('shows nothing when the reader cancels the share sheet', async () => {
-    share.mockImplementation(async () => Promise.reject(new DOMException('canceled', 'AbortError')));
-    offer({ share, clipboard: true });
-    setup(page([post(1)], ofThread(1)));
-
-    fireEvent.click(screen.getByRole('button', { name: '共有' }));
-
-    await waitFor(() => expect(share).toHaveBeenCalledOnce());
-    expect(writeText).not.toHaveBeenCalled();
-    expect(status().textContent).toBe('');
   });
 
   it('copies a post URL from its menu, even where there is a share sheet', async () => {
@@ -735,7 +752,7 @@ describe('ThreadView without live updates (the share page)', () => {
 
   it('still reads the tail on Latest', async () => {
     const { urls } = renderView(still, page([post(1), post(2)], ofThread(200)), [page(range(151, 200).toReversed(), ofThread(200))]);
-    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
     await waitFor(() => expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&tail=1&order=desc`]));
     expect(sockets).toHaveLength(0);
   });

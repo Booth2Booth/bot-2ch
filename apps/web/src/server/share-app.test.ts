@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { requestApp } from './app.fixture';
 import type { DispatchAPI, RenderPage } from './app';
 import { IMAGE_ID, imageAttachment, LARGE_GONE_AT } from './attachment.fixture';
-import { THREAD_ID, thread, visiblePost } from './domain.fixture';
+import { THREAD_ID, deletedPost, thread, visiblePost } from './domain.fixture';
 import { fakeEnv, fakeExecutionContext } from './env.fixture';
 import { createShareApp } from './share-app';
 import { fakeServices, type ServiceOverrides } from './services/fake.fixture';
@@ -216,6 +216,30 @@ describe('GET /s/:token/api/posts/:no and /chunk', () => {
     expect([res.status, await res.json()]).toEqual([404, NOT_FOUND]);
     expect(fakes.getPost).not.toHaveBeenCalled();
     expect(fakes.readChunk).not.toHaveBeenCalled();
+  });
+});
+
+describe('why a post was deleted', () => {
+  const gone = { threadID: THREAD_ID, no: deletedPost.no, createdAt: deletedPost.createdAt, state: { kind: 'deleted', deletedAt: 1_700_000_200_000 } };
+  const overrides: ServiceOverrides = {
+    thread: { read: () => okAsync({ ...head, posts: [visiblePost, deletedPost] }) },
+    post: { get: () => okAsync(deletedPost), readChunk: () => errAsync(new PostNotFoundError(THREAD_ID, deletedPost.no)) },
+  };
+
+  it('stays inside Access: the list, the post and its chunk leave the reason out, the thread routes keep it', async () => {
+    const { request } = setup({ overrides });
+
+    expect(await (await request(`/s/${TOKEN}/api/posts`)).json()).toEqual({ ...head, posts: [visiblePost, gone] });
+    expect(await (await request(`/s/${TOKEN}/api/posts/2`)).json()).toEqual(gone);
+    expect(await (await request(`/s/${TOKEN}/api/posts/2/chunk`)).json()).toEqual({ error: 'POST_NOT_FOUND' });
+    expect(await (await requestApp(`/api/threads/${THREAD_ID}/posts/2`, overrides)).json()).toEqual(deletedPost);
+  });
+
+  it('is not in what the page reads in process for its loader data', async () => {
+    const renderPage: RenderPage = async (_request, dispatchAPI: DispatchAPI) => dispatchAPI(new Request(`${HOST}/s/${TOKEN}/api/posts?limit=50&max_chars=20000`));
+    const { request } = setup({ overrides, renderPage });
+
+    expect(await (await request(`/s/${TOKEN}`)).json()).toEqual({ ...head, posts: [visiblePost, gone] });
   });
 });
 

@@ -9,8 +9,8 @@ import type { ApiClient } from '../../api/client';
 import { publishThreadShare, revokeThreadShare } from '../../api/client';
 import { threadShareQueryOptions } from '../../api/queries';
 import { useReportLink } from '../link-notice';
-import { copyLink, linkDepsOf } from '../share';
 import type { ShareLink } from '../../../server/services/types';
+import { browserLinkDeps, copyLink, copyPromised } from '../share';
 import { initialShareControl, shareControlFrom } from './machine';
 import type { ShareControlEvent, ShareControlState } from './machine';
 import { createShareControl } from './run';
@@ -71,8 +71,10 @@ const isDialogOpen = (state: ShareControlState): boolean => state.kind === 'conf
 
 export type ShareControl = { readonly state: ShareControlState; readonly dispatch: (event: ShareControlEvent) => void };
 
+type Report = ShareControlDeps['report'];
+
 /** The requests of one thread. What a publish or a revoke answered replaces the cached status, and any older read still out. */
-const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID): ShareControlDeps => {
+const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID, report: Report): ShareControlDeps => {
   const options = threadShareQueryOptions(client, threadID);
   const remember = async (share: ShareLink | null): Promise<void> => {
     await queryClient.cancelQueries({ queryKey: options.queryKey });
@@ -89,6 +91,8 @@ const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: Threa
       await revokeThreadShare(client, threadID);
       await remember(null);
     },
+    copy: async (url) => copyPromised(browserLinkDeps(), url),
+    report,
   };
 };
 
@@ -98,11 +102,12 @@ const startOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID
   return read?.status === 'success' ? shareControlFrom(read.data?.url ?? null) : initialShareControl;
 };
 
-/** The thread's public link automaton, with the three requests bound to the thread. Key the caller by the thread. */
+/** The thread's public link automaton, with the three requests bound to the thread, and the notice its publish reports to. Key the caller by the thread. */
 export const useShareControl = (threadID: ThreadID): ShareControl => {
   const client = useApiClient();
   const queryClient = useQueryClient();
-  const [driver] = useState(() => createShareControl(requestsOf(client, queryClient, threadID), startOf(client, queryClient, threadID)));
+  const report = useReportLink();
+  const [driver] = useState(() => createShareControl(requestsOf(client, queryClient, threadID, report), startOf(client, queryClient, threadID)));
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
   useEffect(() => {
     // USEEFFECT_JUSTIFICATION: reads the status the route loader could not; an automaton that started from it, and a
@@ -129,13 +134,14 @@ export type PublishedLink = {
 export const usePublishedControl = ({ threadID, url, onRevoked }: PublishedLink): ShareControl => {
   const client = useApiClient();
   const queryClient = useQueryClient();
+  const report = useReportLink();
   const [driver] = useState(() => {
-    const requests = requestsOf(client, queryClient, threadID);
+    const requests = requestsOf(client, queryClient, threadID, report);
     const revoke = async (): Promise<void> => {
       await requests.revoke();
       await onRevoked();
     };
-    return createShareControl({ ...requests, revoke }, { kind: 'public', url });
+    return createShareControl({ ...requests, revoke }, { kind: 'public', url, copy: 'settled' });
   });
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
   return useMemo(() => ({ state, dispatch: driver.dispatch }), [state, driver]);
@@ -194,7 +200,7 @@ const CopyButton = ({ url, primary, thread }: CopyButtonProps) => {
   const report = useReportLink();
   // Nothing is awaited before writeText: it needs the press's user activation.
   const handlePress = useCallback(async () => {
-    report(await copyLink(linkDepsOf(navigator, window), url));
+    report(await copyLink(browserLinkDeps(), url));
   }, [report, url]);
   return (
     <IconButton ref={primary} label="公開URLをコピー" aria-describedby={thread?.titleID} onPress={handlePress}>
@@ -255,7 +261,7 @@ export const PublicActions = ({ state, dispatch, primary, thread }: PublicAction
   );
 };
 
-/** 外部に公開, or 公開URLをコピー and 公開をやめる (behind a confirm); nothing until the status is read or without a share host. */
+/** 外部に公開 (which also copies the public URL), or 公開URLをコピー and 公開をやめる (behind a confirm); nothing until the status is read or without a share host. */
 export const PublishActions = ({ state, dispatch }: ShareControl) => {
   const mode = modeOf(state);
   const primary = useFocusAcrossModes(mode);

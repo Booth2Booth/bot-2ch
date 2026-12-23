@@ -2,15 +2,15 @@ import { useCallback } from 'react';
 import { ShareIcon } from '../../../components/icon';
 import { IconButton } from '../../../components/icon-button';
 import { useReportLink } from '../link-notice';
-import { linkDepsOf, shareLink, threadURL } from '../share';
+import { browserLinkDeps, copyLink, threadURL } from '../share';
 
-/** The thread's link for a reader without a URL bar: the share sheet on a touch screen, the clipboard otherwise. */
-export const ShareButton = ({ title }: { readonly title: string }) => {
+/** The thread's link for a reader without a URL bar, always to the clipboard. */
+export const ShareButton = () => {
   const report = useReportLink();
-  // Nothing is awaited before share / writeText: both need the press's user activation.
+  // Nothing is awaited before writeText: it needs the press's user activation.
   const handlePress = useCallback(async () => {
-    report(await shareLink(linkDepsOf(navigator, window), { title, url: threadURL(window.location) }));
-  }, [report, title]);
+    report(await copyLink(browserLinkDeps(), threadURL(window.location)));
+  }, [report]);
   return (
     <IconButton label="共有" onPress={handlePress}>
       <ShareIcon />

@@ -1,10 +1,15 @@
-import type { BoardSlug } from '@bot-2ch/domain/model';
+import type { BoardSlug, PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
-import { createBoardDelete, failureOf } from './run';
-import type { BoardDeleteDeps } from './run';
+import { createDeleteControl, failureOf } from './run';
+import type { DeleteTarget } from './machine';
+import type { DeleteDeps } from './run';
 
 const board = 'news' as BoardSlug;
+const target: DeleteTarget = { kind: 'board', board };
+const post: DeleteTarget = { kind: 'post', threadID: '01J8Z3K4M5N6P7Q8R9S0T1V2W3' as ThreadID, no: 3 as PostNo };
+
+const nameOf = (one: DeleteTarget): string => (one.kind === 'board' ? one.board : one.kind);
 
 const flush = async () => {
   for (let i = 0; i < 5; i += 1) await Promise.resolve();
@@ -15,17 +20,17 @@ const setup = (answer: () => Promise<void>) => {
   const log = (entry: string) => {
     calls = [...calls, entry];
   };
-  const deps: BoardDeleteDeps = {
-    deleteBoard: vi.fn<BoardDeleteDeps['deleteBoard']>(async (slug, reason) => {
-      log(`delete ${slug} ${reason}`);
+  const deps: DeleteDeps = {
+    remove: vi.fn<DeleteDeps['remove']>(async ({ target: one, reason }) => {
+      log(`delete ${nameOf(one)} ${reason}`);
       return answer();
     }),
-    forgetBoard: (slug) => log(`forget ${slug}`),
-    navigateHome: () => log('home'),
+    forget: ({ target: one }) => log(`forget ${nameOf(one)}`),
+    leave: (one) => log(`leave ${nameOf(one)}`),
   };
-  const driver = createBoardDelete(board, deps);
+  const driver = createDeleteControl(deps);
   const fill = () => {
-    driver.dispatch({ kind: 'open' });
+    driver.dispatch({ kind: 'open', target });
     driver.dispatch({ kind: 'reasonChanged', value: ' spam ' });
     driver.dispatch({ kind: 'typedChanged', value: 'news' });
   };
@@ -45,8 +50,8 @@ describe('failureOf', () => {
   });
 });
 
-describe('createBoardDelete', () => {
-  it('sends one request, then forgets the board and goes home, in that order', async () => {
+describe('createDeleteControl', () => {
+  it('sends one request, then forgets the board and leaves its page, in that order', async () => {
     const { driver, deps, fill, calls } = setup(async () => undefined);
     fill();
 
@@ -55,9 +60,9 @@ describe('createBoardDelete', () => {
     expect(driver.getState()).toMatchObject({ kind: 'submitting', request: 'sent' });
     await flush();
 
-    expect(deps.deleteBoard).toHaveBeenCalledOnce();
-    expect(calls()).toEqual(['delete news spam', 'forget news', 'home']);
-    expect(driver.getState()).toEqual({ kind: 'done', board, nav: 'issued' });
+    expect(deps.remove).toHaveBeenCalledOnce();
+    expect(calls()).toEqual(['delete news spam', 'forget news', 'leave news']);
+    expect(driver.getState()).toEqual({ kind: 'done', deletion: { target, reason: 'spam' }, follow: 'issued' });
   });
 
   it('keeps the dialog open with the failure when the request fails, and retries on submit', async () => {
@@ -73,7 +78,7 @@ describe('createBoardDelete', () => {
     fail = false;
     driver.dispatch({ kind: 'submit' });
     await flush();
-    expect(calls()).toEqual(['delete news spam', 'delete news spam', 'forget news', 'home']);
+    expect(calls()).toEqual(['delete news spam', 'delete news spam', 'forget news', 'leave news']);
   });
 
   it('treats a 404 as done: the board is already gone', async () => {
@@ -83,7 +88,7 @@ describe('createBoardDelete', () => {
     driver.dispatch({ kind: 'submit' });
     await flush();
 
-    expect(calls()).toEqual(['delete news spam', 'forget news', 'home']);
+    expect(calls()).toEqual(['delete news spam', 'forget news', 'leave news']);
   });
 
   it('forgets the board but does not navigate when the answer comes after the control is gone', async () => {
@@ -97,6 +102,20 @@ describe('createBoardDelete', () => {
     await flush();
 
     expect(calls()).toEqual(['delete news spam', 'forget news']);
-    expect(driver.getState()).toEqual({ kind: 'detached', board, answer: 'settled' });
+    expect(driver.getState()).toEqual({ kind: 'detached', answer: { kind: 'settled' } });
+  });
+
+  it('forgets a post, stays on the page and opens on the next one', async () => {
+    const { driver, calls } = setup(async () => undefined);
+
+    driver.dispatch({ kind: 'open', target: post });
+    driver.dispatch({ kind: 'reasonChanged', value: 'spam' });
+    driver.dispatch({ kind: 'submit' });
+    await flush();
+
+    expect(calls()).toEqual(['delete post spam', 'forget post']);
+    expect(driver.getState()).toEqual({ kind: 'idle' });
+    driver.dispatch({ kind: 'open', target: post });
+    expect(driver.getState()).toMatchObject({ kind: 'confirming', input: { reason: '' } });
   });
 });

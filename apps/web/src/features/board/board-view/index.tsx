@@ -26,15 +26,16 @@ export const BoardHeader = ({ board, sort }: { readonly board: BoardSlug; readon
   const gone = isGone(error);
   return (
     <header className={styles.header}>
-      <h1 className={styles.title}>{data.title}</h1>
+      <div className={styles.titleRow}>
+        <h1 className={styles.title}>{data.title}</h1>
+        {gone ? null : <BoardDeleteAction board={board} title={data.title} />}
+      </div>
       <p className={styles.description}>{data.description}</p>
       {gone ? (
         <output className={styles.notice} lang="en">
           This board was deleted. <Link to="/">Back to the boards</Link>
         </output>
-      ) : (
-        <BoardDeleteAction board={board} title={data.title} />
-      )}
+      ) : null}
       <nav aria-label="Sort order" lang="en" className={styles.sorts}>
         <Link className={styles.sort} to="/$board" params={params} search={BY_BUMP} aria-current={sort === 'bump' ? 'page' : undefined}>
           Most active

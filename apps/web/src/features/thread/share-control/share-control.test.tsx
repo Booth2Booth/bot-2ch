@@ -89,7 +89,7 @@ afterEach(() => {
 });
 
 describe('ShareControl', () => {
-  it('publishes a private thread and shows it as public at once', async () => {
+  it('publishes a private thread, shows it as public at once and copies its URL', async () => {
     const fetch = fakeAPI({ get: () => json({ share: null }) });
     setup(fetch);
 
@@ -100,6 +100,30 @@ describe('ShareControl', () => {
     expect(screen.getByRole('button', { name: '公開をやめる' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '外部に公開' })).toBeNull();
     expect(methods(fetch)).toEqual(['GET', 'POST']);
+    expect(await screen.findByText('コピーしました')).toBeTruthy();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(URL_);
+  });
+
+  it('stays public when only the copy fails, says so, and 公開URLをコピー still works', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    setup(fakeAPI({ get: () => json({ share: null }) }));
+
+    fireEvent.click(await screen.findByRole('button', { name: '外部に公開' }));
+
+    expect(await screen.findByText('コピーできませんでした')).toBeTruthy();
+    expect(screen.getByText('公開中')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '公開URLをコピー' }));
+    expect(await screen.findByText('コピーしました')).toBeTruthy();
+  });
+
+  it('says nothing about a copy when the publish fails', async () => {
+    setup(fakeAPI({ get: () => json({ share: null }), post: () => json({ error: 'INTERNAL' }, 500) }));
+
+    fireEvent.click(await screen.findByRole('button', { name: '外部に公開' }));
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).not.toBe(''));
+    expect(screen.queryByText(/コピー(しました|できませんでした)/)).toBeNull();
     expect(writeText).not.toHaveBeenCalled();
   });
 

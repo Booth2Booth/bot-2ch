@@ -2,18 +2,21 @@ import type { AttachmentID } from '@bot-2ch/domain/model';
 import { type ReactNode, createContext, use } from 'react';
 
 /**
- * What a thread page may reach: where files are, whether `@◆trip` links to /trips, whether it follows new posts, and
- * whether it offers to publish the thread (only the main host, where the reader is inside Access).
+ * What a thread page may reach: where files are, whether `@◆trip` links to /trips, whether it follows new posts,
+ * whether it offers to publish the thread or (to an admin) to delete it and its posts, and whether an installed app
+ * shows 戻る. The last three are for the main host alone, where the reader is inside Access and has a board to go to.
  */
 export type ViewPolicy = {
   readonly fileURL: (id: AttachmentID) => string;
   readonly tripLinks: boolean;
   readonly live: boolean;
   readonly publishControls: boolean;
+  readonly adminControls: boolean;
+  readonly backButton: boolean;
 };
 
 /** The main host's page. */
-export const DEFAULT_VIEW_POLICY: ViewPolicy = { fileURL: (id) => `/files/${id}`, tripLinks: true, live: true, publishControls: true };
+export const DEFAULT_VIEW_POLICY: ViewPolicy = { fileURL: (id) => `/files/${id}`, tripLinks: true, live: true, publishControls: true, adminControls: true, backButton: true };
 
 const ViewPolicyContext = createContext<ViewPolicy>(DEFAULT_VIEW_POLICY);
 

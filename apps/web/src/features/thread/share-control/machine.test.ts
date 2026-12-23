@@ -11,7 +11,10 @@ const unavailable: ShareControlState = { kind: 'unavailable' };
 const unshared: ShareControlState = { kind: 'private' };
 const publishing: ShareControlState = { kind: 'publishing', request: 'requested' };
 const publishSent: ShareControlState = { kind: 'publishing', request: 'sent' };
-const shared: ShareControlState = { kind: 'public', url };
+const shared: ShareControlState = { kind: 'public', url, copy: 'settled' };
+const copying: ShareControlState = { kind: 'public', url, copy: 'waiting' };
+const copied: ShareControlState = { kind: 'public', url, copy: 'copied' };
+const copyFailed: ShareControlState = { kind: 'public', url, copy: 'failed' };
 const confirming: ShareControlState = { kind: 'confirming', url };
 const revoking: ShareControlState = { kind: 'revoking', url, request: 'requested' };
 const revokeSent: ShareControlState = { kind: 'revoking', url, request: 'sent' };
@@ -28,6 +31,9 @@ const STATES: readonly (readonly [string, ShareControlState])[] = [
   ['publishing requested', publishing],
   ['publishing sent', publishSent],
   ['public', shared],
+  ['public copying', copying],
+  ['public copied', copied],
+  ['public copy failed', copyFailed],
   ['confirming', confirming],
   ['revoking requested', revoking],
   ['revoking sent', revokeSent],
@@ -48,6 +54,9 @@ const EVENTS: readonly (readonly [string, ShareControlEvent])[] = [
   ['revoked', { kind: 'answered', answer: { kind: 'revoked' } }],
   ['rejected unavailable', { kind: 'answered', answer: { kind: 'rejected', failure: 'unavailable' } }],
   ['rejected failed', { kind: 'answered', answer: { kind: 'rejected', failure: 'failed' } }],
+  ['copied', { kind: 'copied', url, outcome: 'copied' }],
+  ['copy failed', { kind: 'copied', url, outcome: 'failed' }],
+  ['copied another URL', { kind: 'copied', url: other, outcome: 'copied' }],
   ['publishPressed', { kind: 'pressed', button: 'publish' }],
   ['revokePressed', { kind: 'pressed', button: 'revoke' }],
   ['confirmed', { kind: 'pressed', button: 'confirm' }],
@@ -60,11 +69,11 @@ const MOVES: Readonly<Record<string, ShareControlState>> = {
 
   'loading requested + issued': loadSent,
   'loading requested + loaded private': unshared,
-  'loading requested + loaded public': { kind: 'public', url: other },
+  'loading requested + loaded public': { kind: 'public', url: other, copy: 'settled' },
   'loading requested + loadFailed unavailable': unavailable,
   'loading requested + loadFailed failed': unknown,
   'loading sent + loaded private': unshared,
-  'loading sent + loaded public': { kind: 'public', url: other },
+  'loading sent + loaded public': { kind: 'public', url: other, copy: 'settled' },
   'loading sent + loadFailed unavailable': unavailable,
   'loading sent + loadFailed failed': unknown,
 
@@ -73,14 +82,23 @@ const MOVES: Readonly<Record<string, ShareControlState>> = {
   'private + publishPressed': publishing,
 
   'publishing requested + issued': publishSent,
-  'publishing requested + published': { kind: 'public', url: other },
+  'publishing requested + published': { kind: 'public', url: other, copy: 'waiting' },
   'publishing requested + rejected unavailable': unavailable,
   'publishing requested + rejected failed': publishFailed,
-  'publishing sent + published': { kind: 'public', url: other },
+  'publishing sent + published': { kind: 'public', url: other, copy: 'waiting' },
   'publishing sent + rejected unavailable': unavailable,
   'publishing sent + rejected failed': publishFailed,
 
   'public + revokePressed': confirming,
+
+  // Only the write of the URL on the page moves it; the dialog opened before that drops the notice.
+  'public copying + copied': copied,
+  'public copying + copy failed': copyFailed,
+  'public copying + revokePressed': confirming,
+  'public copied + issued': shared,
+  'public copied + revokePressed': confirming,
+  'public copy failed + issued': shared,
+  'public copy failed + revokePressed': confirming,
 
   'confirming + cancelled': shared,
   'confirming + confirmed': revoking,
@@ -138,6 +156,9 @@ describe('fx', () => {
     ['publishing requested: publish', publishing, [{ kind: 'publish' }]],
     ['publishing sent', publishSent, []],
     ['public', shared, []],
+    ['public copying: nothing to say yet', copying, []],
+    ['public copied: say so once', copied, [{ kind: 'report', outcome: 'copied' }]],
+    ['public copy failed: say so once', copyFailed, [{ kind: 'report', outcome: 'failed' }]],
     ['confirming', confirming, []],
     ['revoking requested: revoke', revoking, [{ kind: 'revoke' }]],
     ['revoking sent', revokeSent, []],

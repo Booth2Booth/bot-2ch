@@ -42,8 +42,9 @@ const getBoardActivity = async (client: ApiClient) => {
   }
 };
 
-export const boardActivityQueryOptions = (client: ApiClient) =>
-  queryOptions({ queryKey: ['activity', 'boards'] as const, queryFn: async () => getBoardActivity(client), refetchInterval: HOT_REFRESH_MS });
+export const BOARD_ACTIVITY_KEY = ['activity', 'boards'] as const;
+
+export const boardActivityQueryOptions = (client: ApiClient) => queryOptions({ queryKey: BOARD_ACTIVITY_KEY, queryFn: async () => getBoardActivity(client), refetchInterval: HOT_REFRESH_MS });
 
 const getTripPosts = async (client: ApiClient, trip: string, cursor: string | undefined) => {
   const response = await client.api.latest.$get({ query: { trip, cursor } });

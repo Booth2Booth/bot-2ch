@@ -10,7 +10,7 @@ host. Nothing else of the board is reachable from that host. Spec: `specs/thread
 - Host: a separate Custom Domain on the same Worker, with no Access application. The Worker routes on the exact
   hostname (`SHARE_HOST`, from `BOT2CH_SHARE_DOMAIN`). Unset → no share host, and publishing answers 503
   `SHARE_UNAVAILABLE` (the control hides itself).
-- Live: the share page shows the thread as it is now (later posts, deleted posts as deleted). No WebSocket: it is
+- Live: the share page shows the thread as it is now (later posts, deleted posts as deleted, without the reason of the deletion). No WebSocket: it is
   updated by reloading. Attachments and trips are shown; `@◆trip` mentions are plain text (no `/trips` link).
 - Who: any Access principal, from the browser UI only (REST + CSRF). No MCP tool, no MCP text change.
 - UI: beside 共有 in the thread header. Private: `[外部に公開]`. Public: `■公開中` badge, `[公開URLをコピー]`,
