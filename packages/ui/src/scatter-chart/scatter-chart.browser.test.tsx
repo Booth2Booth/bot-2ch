@@ -68,4 +68,48 @@ describe('ScatterChart', () => {
     expect(overlappingTexts(svg)).toEqual([]);
     expect(svg.querySelectorAll('line').length).toBeGreaterThan(4);
   });
+
+  it.each([
+    [-50_000, 50_000],
+    [-45_000, 45_000],
+    [40_000, 160_000],
+    [0, 120_000],
+    [-9900, 2000],
+    [-4.5e300, 4.5e300],
+  ])('keeps the x tick labels of %d to %d apart and inside the viewBox', async (low, high) => {
+    const points = [
+      { x: low, y: 0 },
+      { x: high, y: 1 },
+    ];
+    await render(<ScatterChart title="点" x={{ label: 'x' }} y={{ label: 'y' }} series={[{ name: 'a', points }]} />);
+    const svg = page.getByRole('img', { name: '点' }).element();
+    expect(textsOutside(svg)).toEqual([]);
+    expect(overlappingTexts(svg)).toEqual([]);
+  });
+
+  it('starts the grid lines after the wider margin of long y labels', async () => {
+    const points = [
+      { x: 0, y: -10_100_000 },
+      { x: 100, y: -10_000_000 },
+    ];
+    await render(<ScatterChart title="点" x={{ label: 'x' }} y={{ label: 'y' }} series={[{ name: 'a', points }]} />);
+    const svg = page.getByRole('img', { name: '点' }).element();
+    const across = [...svg.querySelectorAll('line')].filter((line) => line.getAttribute('y1') === line.getAttribute('y2'));
+    expect(Number(across[0]?.getAttribute('x1'))).toBeCloseTo(65.97, 1);
+    expect(textsOutside(svg)).toEqual([]);
+    expect(overlappingTexts(svg)).toEqual([]);
+  });
+
+  it('ends the grid lines before the wider margin of a long last x label', async () => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 400_000, y: 1 },
+    ];
+    await render(<ScatterChart title="点" x={{ label: 'x' }} y={{ label: 'y' }} series={[{ name: 'a', points }]} />);
+    const svg = page.getByRole('img', { name: '点' }).element();
+    const across = [...svg.querySelectorAll('line')].filter((line) => line.getAttribute('y1') === line.getAttribute('y2'));
+    expect(Number(across[0]?.getAttribute('x2'))).toBeCloseTo(340 - 28.835, 3);
+    expect(textsOutside(svg)).toEqual([]);
+    expect(overlappingTexts(svg)).toEqual([]);
+  });
 });
