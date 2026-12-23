@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { cpuTime, LINEAR_MS } from './cpu-time.fixture.ts';
 import { redact } from './redact.ts';
 
 const ghp = 'ghp_' + 'a'.repeat(36);
@@ -87,12 +88,6 @@ describe('redact: secret-named flags', () => {
 });
 
 describe('redact: linear time and case', () => {
-  const elapsed = (f: () => unknown): number => {
-    const start = performance.now();
-    f();
-    return performance.now() - start;
-  };
-
   it.each([
     ['one long word', 'a'.repeat(100_000)],
     ['dotted words', 'a.'.repeat(50_000)],
@@ -101,7 +96,7 @@ describe('redact: linear time and case', () => {
     ['repeated JWT head', 'eyJ'.repeat(30_000)],
     ['repeated BEGIN', 'BEGIN PRIVATE KEY '.repeat(5_000)],
   ])('finishes quickly on %s', (_name, text) => {
-    expect(elapsed(() => redact(text))).toBeLessThan(200);
+    expect(cpuTime(() => redact(text))).toBeLessThan(LINEAR_MS);
   });
 
   it('redacts a lowercase bearer token', () => {
@@ -134,11 +129,12 @@ describe('redact: shell-escaped quotes', () => {
   });
 
   it('stays fast on long escaped values and repeated escaped openings', () => {
-    const start = performance.now();
-    redact('password=\\"' + 'a\\\\b '.repeat(25_000));
-    redact('password="' + 'a\\"'.repeat(25_000));
-    redact('\\"password\\":'.repeat(10_000));
-    expect(performance.now() - start).toBeLessThan(200);
+    const spent = cpuTime(() => {
+      redact('password=\\"' + 'a\\\\b '.repeat(25_000));
+      redact('password="' + 'a\\"'.repeat(25_000));
+      redact('\\"password\\":'.repeat(10_000));
+    });
+    expect(spent).toBeLessThan(LINEAR_MS);
   });
 });
 
@@ -149,10 +145,11 @@ describe('redact: unterminated quotes', () => {
   });
 
   it('stays fast on a long unterminated value and on repeated openings', () => {
-    const start = performance.now();
-    redact('password="' + 'a b '.repeat(25_000));
-    redact('password="'.repeat(10_000));
-    expect(performance.now() - start).toBeLessThan(200);
+    const spent = cpuTime(() => {
+      redact('password="' + 'a b '.repeat(25_000));
+      redact('password="'.repeat(10_000));
+    });
+    expect(spent).toBeLessThan(LINEAR_MS);
   });
 });
 
