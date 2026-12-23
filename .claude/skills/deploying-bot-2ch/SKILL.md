@@ -67,7 +67,7 @@ Run this whatever the plan says, even when it lists no `migration:` line: the pl
 pnpm exec cf d1 migrations list "$BOT2CH_D1_ID" --dir src/db/migrations --profile "${BOT2CH_CF_PROFILE:?}"
 ```
 
-`[]` means nothing is pending. Otherwise ask the user, also when the plan was `skip` (the live code may already be waiting for the migration). When they agree, take a Time Travel bookmark and apply them, and only then deploy. When they decline, don't deploy:
+`[]` means nothing is pending. Otherwise ask the user, also when the plan was `skip` (the live code may already be waiting for the migration). When they agree, take a Time Travel bookmark and apply them, and only then deploy. When they decline, don't deploy. A pending migration whose first line says to apply it after the deploy (`0021`) is held back: copy `src/db/migrations` to a scratch directory without it, pass that as `--dir`, deploy, then apply it (end of step 5):
 
 ```sh
 pnpm exec cf d1 time-travel get-bookmark "$BOT2CH_D1_ID" --profile "${BOT2CH_CF_PROFILE:?}"
@@ -85,6 +85,12 @@ pnpm exec cf deploy --profile "${BOT2CH_CF_PROFILE:?}" --message "commit:$(git r
 ```
 
 `--message` is required, in exactly this form: the next plan reads the live commit from it.
+
+If step 4 held a migration back, apply it now, right after the deploy (for `0021`, a ban stored in mixed case has no effect until then):
+
+```sh
+pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profile "${BOT2CH_CF_PROFILE:?}"
+```
 
 ## 6. Verify
 

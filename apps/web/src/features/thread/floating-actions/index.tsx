@@ -45,7 +45,7 @@ const TopButton = ({ onPress, latest }: TopProps) => {
   }, [latest]);
   return (
     <FloatingButton ref={own} label="先頭へ" tooltipSide="left" onPress={onPress}>
-      <TopIcon size={16} />
+      <TopIcon />
     </FloatingButton>
   );
 };
@@ -64,7 +64,7 @@ export const FloatingActions = ({ awaitingLatest, onLatest, onTop }: Props) => {
     <div className={styles.stack}>
       {isFarDown ? <TopButton onPress={onTop} latest={latest} /> : null}
       <FloatingButton ref={latest} label="最新へ" tooltipSide="left" onPress={onLatest} isPending={awaitingLatest}>
-        <LatestIcon size={16} />
+        <LatestIcon />
       </FloatingButton>
     </div>
   );
@@ -87,7 +87,7 @@ const InstalledBackButton = ({ board }: { readonly board: BoardSlug }) => {
   return (
     <div className={styles.back}>
       <FloatingButton label="戻る" tooltipSide="right" onPress={goBack}>
-        <BackIcon size={16} />
+        <BackIcon />
       </FloatingButton>
     </div>
   );

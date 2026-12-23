@@ -145,15 +145,29 @@
     {
       "idx": 20,
       "version": "6",
-      "when": 1798054641533,
-      "tag": "0020_post_embedding",
+      "when": 1798045111891,
+      "tag": "0020_push_last_confirmed",
       "breakpoints": true
     },
     {
       "idx": 21,
       "version": "6",
-      "when": 1798054643570,
-      "tag": "0021_post_embedding_triggers",
+      "when": 1798045112467,
+      "tag": "0021_canonical_principals",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1798058122650,
+      "tag": "0022_post_embedding",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1798058131054,
+      "tag": "0023_post_embedding_triggers",
       "breakpoints": true
     }
   ]

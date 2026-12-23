@@ -34,7 +34,7 @@ export const HotQueryForm = ({ query, onQuery }: { readonly query: string; reado
         </SearchField>
         <div className={styles.submitRoot}>
           <IconButton size="lg" aria-label="Filter" tooltip="Filter" type="submit" lang="en">
-            <FilterIcon size={14} />
+            <FilterIcon />
           </IconButton>
         </div>
       </Form>

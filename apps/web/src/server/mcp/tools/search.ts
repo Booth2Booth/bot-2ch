@@ -7,6 +7,7 @@ import { toolError } from '../tool-result';
 import { SHORT_QUERY_SCAN_POSTS, URL_CHECK_POSTS } from '../../services/search/keyword';
 import { toSearchInput } from '../../services/search/input';
 import { toWireSearchPage } from '../wire';
+import { BOARD_TEXT_NOTE } from './inputs';
 
 export const search = defineTool({
   name: 'search',
@@ -21,7 +22,8 @@ export const search = defineTool({
     'When the answer has `fallback`, it holds keyword results instead: `semantic_off` (this board has no semantic index) or `semantic_failed` (try again later). A new post can take up to an hour to be found by meaning. ' +
     '`sort`: `relevance` (default; a score from how often and how densely the post contains the query, or from its closeness in meaning), `new` or `old`. ' +
     'Pass `next_cursor` back as `cursor` with the same query, mode, sort and every filter for the next page; posts written meanwhile never repeat or push others out. ' +
-    'A hit with `corrected_by` was corrected by those later posts of the same thread: read them before you rely on it.',
+    'A hit with `corrected_by` was corrected by those later posts of the same thread: read them before you rely on it. ' +
+    BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: searchInput,
   run: async ({ services, allowSearch }, args) => {

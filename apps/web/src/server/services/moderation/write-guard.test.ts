@@ -51,6 +51,7 @@ describe('parseAdminPrincipals', () => {
     ['  ', []],
     ['a@example.com', ['a@example.com']],
     [' a@example.com , b ,, ', ['a@example.com', 'b']],
+    ['A@Example.com, Client-ID.access', ['a@example.com', 'Client-ID.access']],
   ])('%j → %j', (raw, expected) => {
     expect([...parseAdminPrincipals(raw)]).toEqual(expected);
   });

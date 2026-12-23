@@ -69,6 +69,31 @@ const press = async (): Promise<void> => {
 };
 
 describe('NotifyPanel', () => {
+  it('registers again when the page is shown after an hour, with notifications shown as on throughout', async () => {
+    const register = vi.fn<PushDeps['register']>(async () => undefined);
+    await render(<Harness makeDeps={() => deps({ current: async () => subscription, register })} />);
+    await openPanel('通知: オン');
+    await expect.element(toggle()).toHaveAttribute('aria-pressed', 'true');
+    expect(register).toHaveBeenCalledTimes(1);
+
+    let answer = (): void => undefined;
+    register.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000);
+    document.dispatchEvent(new Event('visibilitychange'));
+    clock.mockRestore();
+
+    await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(2));
+    await expect.element(toggle()).toHaveAttribute('aria-disabled', 'true');
+    await expect.element(toggle()).toHaveAttribute('aria-pressed', 'true');
+    answer();
+    await expect.element(toggle()).not.toHaveAttribute('aria-disabled');
+    await expect.element(toggle()).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('turns notifications on and off, and says which in words', async () => {
     let subscribed = false;
     const stateful = deps({

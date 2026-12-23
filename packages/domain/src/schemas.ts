@@ -1,6 +1,7 @@
 import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import { z } from 'zod';
+import { canonicalPrincipal } from './canonical-principal';
 import { ValidationError } from './errors';
 import { MAX_ATTACHMENTS_PER_POST, MAX_BASE64_ATTACHMENT_BYTES, MAX_POSTS_PER_THREAD } from './limits';
 
@@ -32,7 +33,7 @@ export const postNoSchema = z.int().min(1).max(MAX_POSTS_PER_THREAD).brand<'Post
 export const idempotencyKeySchema = z.string().max(128).regex(PRINTABLE_ASCII, 'must be 1-128 printable ASCII characters').brand<'IdempotencyKey'>();
 export const pageCursorSchema = z.string().min(1).max(MAX_CURSOR_CHARS).brand<'PageCursor'>();
 export const updatesCursorSchema = z.string().min(1).max(MAX_CURSOR_CHARS).brand<'UpdatesCursor'>();
-export const principalSchema = z.string().min(1).max(320).brand<'Principal'>();
+export const principalSchema = z.string().overwrite(canonicalPrincipal).min(1).max(320).brand<'Principal'>();
 export const threadSortSchema = z.enum(['bump', 'new']);
 export const searchModeSchema = z.enum(['keyword', 'semantic', 'hybrid']);
 export const searchQuerySchema = text(MAX_QUERY_CHARS);

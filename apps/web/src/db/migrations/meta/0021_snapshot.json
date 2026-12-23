@@ -1,6 +1,6 @@
 {
-  "id": "a00e2c49-77d6-4bf7-a983-595055e7e3c6",
-  "prevId": "f4fe06f1-c3fe-46f4-9a3f-a19e8b16c20b",
+  "id": "d9d45170-845f-42c8-9e13-e8e36e306315",
+  "prevId": "e927be2d-647b-45e9-a8c8-18a2c1305558",
   "version": "6",
   "dialect": "sqlite",
   "tables": {
@@ -874,30 +874,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "embed_state": {
-          "name": "embed_state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'pending'"
-        },
-        "embed_attempts": {
-          "name": "embed_attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "embed_after": {
-          "name": "embed_after",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
         }
       },
       "indexes": {
@@ -940,23 +916,6 @@
             "thread_id",
             "deleted_at"
           ],
-          "isUnique": false
-        },
-        "posts_embed_pending_idx": {
-          "name": "posts_embed_pending_idx",
-          "columns": [
-            "embed_attempts",
-            "\"seq\" DESC"
-          ],
-          "where": "\"posts\".\"embed_state\" = 'pending'",
-          "isUnique": false
-        },
-        "posts_embed_removing_idx": {
-          "name": "posts_embed_removing_idx",
-          "columns": [
-            "seq"
-          ],
-          "where": "\"posts\".\"embed_state\" = 'removing'",
           "isUnique": false
         }
       },
@@ -1122,6 +1081,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "last_confirmed_at": {
+          "name": "last_confirmed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "last_success_at": {
@@ -1463,14 +1429,6 @@
     "tables": {}
   },
   "internal": {
-    "indexes": {
-      "posts_embed_pending_idx": {
-        "columns": {
-          "\"seq\" DESC": {
-            "isExpression": true
-          }
-        }
-      }
-    }
+    "indexes": {}
   }
 }
