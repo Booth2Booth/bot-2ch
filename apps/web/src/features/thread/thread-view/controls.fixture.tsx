@@ -12,6 +12,7 @@ import { THREAD_ID, thread, visiblePost } from '../../../server/domain.fixture';
 import '../../../styles.css';
 import { ApiClientProvider } from '../../api/api-context';
 import { createApiClient } from '../../api/client';
+import { threadShareQueryOptions, viewerQueryOptions } from '../../api/queries';
 import { routerLinks } from '../../route/router-href';
 import { DEFAULT_VIEW_POLICY, type ViewPolicy, ViewPolicyProvider } from '../../share/view-policy';
 import { type ThreadPostsData, threadPostsKey } from '../cache';
@@ -47,33 +48,43 @@ const cached: ThreadPostsData = {
   pageParams: [{ kind: 'head' }],
 };
 
-const json = (body: unknown): Response => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const shareOf = (isPublished: boolean) => (isPublished ? { url: 'https://share.example/s/token' } : null);
 
 export type ThreadPageOptions = {
   readonly title?: string;
   readonly isAdmin?: boolean;
   readonly isPublished?: boolean;
-  /** Holds /share and /api/viewer back until it resolves. */
+  /** Without it /share answers 503, which the loader cannot put in the cache. */
+  readonly hasShareHost?: boolean;
+  /** The route loader's reads of the share status and the viewer went through; they are in the cache at the first render. */
+  readonly isLoaded?: boolean;
+  /** Holds the browser's own reads of /share and /api/viewer back until it resolves. */
   readonly held?: Promise<void>;
 };
 
 const fetchOf =
-  ({ title = thread.title, isAdmin = true, isPublished = true, held = Promise.resolve() }: ThreadPageOptions) =>
+  ({ title = thread.title, isAdmin = true, isPublished = true, hasShareHost = true, held = Promise.resolve() }: ThreadPageOptions) =>
   async (input: RequestInfo | URL): Promise<Response> => {
     const path = input instanceof Request ? input.url : input.toString();
     const isStatus = path.endsWith('/api/viewer') || path.endsWith('/share');
     if (isStatus) await held;
     if (path.endsWith('/api/viewer')) return json({ admin: isAdmin });
-    if (path.endsWith('/share')) return json({ share: isPublished ? { url: 'https://share.example/s/token' } : null });
+    if (path.endsWith('/share')) return hasShareHost ? json({ share: shareOf(isPublished) }) : json({ error: 'SHARE_UNAVAILABLE' }, 503);
     return json({ thread: { ...current, title }, posts: [], nextAfterNo: null, nextBeforeNo: null });
   };
 
 export const button = (name: string) => browser.getByRole('button', { name, exact: true });
 
 export const openThreadPage = async (options: ThreadPageOptions = {}) => {
+  const { isAdmin = true, isPublished = true, hasShareHost = true, isLoaded = true } = options;
+  const client = createApiClient(fetchOf(options));
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const pages = cached.pages.map((page) => ({ ...page, thread: { ...current, title: options.title ?? thread.title } }));
   queryClient.setQueryData(threadPostsKey(THREAD_ID), { ...cached, pages });
+  if (isLoaded) queryClient.setQueryData(viewerQueryOptions(client).queryKey, { admin: isAdmin });
+  if (isLoaded && hasShareHost) queryClient.setQueryData(threadShareQueryOptions(client, THREAD_ID).queryKey, shareOf(isPublished));
   const root = createRootRoute({
     component: () => (
       <LinkProvider {...routerLinks(router as never)}>
@@ -95,14 +106,14 @@ export const openThreadPage = async (options: ThreadPageOptions = {}) => {
   const router = createRouter({ routeTree: root.addChildren([view]), history: createMemoryHistory({ initialEntries: [`/${thread.board}/${THREAD_ID}`] }) });
   await render(
     <QueryClientProvider client={queryClient}>
-      <ApiClientProvider client={createApiClient(fetchOf(options))}>
+      <ApiClientProvider client={client}>
         <ViewPolicyProvider policy={STILL}>
           <RouterProvider router={router as never} />
         </ViewPolicyProvider>
       </ApiClientProvider>
     </QueryClientProvider>,
   );
-  return { router };
+  return { router, queryClient };
 };
 
 /** Call installedPhone first: 戻る is only in the installed app. */

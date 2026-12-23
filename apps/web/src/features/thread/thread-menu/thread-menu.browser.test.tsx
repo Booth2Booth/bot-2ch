@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, server, userEvent } from 'vitest/browser';
 import { cleanup } from 'vitest-browser-react';
 import { touch } from '../../../components/site-layout/controls.fixture';
-import { button, leavePhone, openThreadPage } from '../thread-view/controls.fixture';
+import { type ThreadPageOptions, button, leavePhone, openThreadPage } from '../thread-view/controls.fixture';
 
-// The thread's header with its ⋯ menu, in Chromium and WebKit: nothing in it moves when the share status and the
-// viewer are known, whoever reads and however the title wraps.
+// The thread's header with its ⋯ menu, in Chromium and WebKit: nothing in it moves when the browser reads
+// again what the route loader had read, whoever reads and however the title wraps.
 
 const TITLES = { short: '雑談スレ', long: '長いスレタイ'.repeat(6) } as const;
 const WIDTHS = [320, 375, 480, 767, 768, 1280] as const;
@@ -38,46 +38,75 @@ const press = async (control: ReturnType<typeof button>): Promise<void> => {
   await userEvent.keyboard('{Enter}');
 };
 
-/** Where things are before the share status and the viewer are answered, and after. */
-const watched = async ({ width, title, isPublished, isAdmin }: (typeof CASES)[number]) => {
-  await page.viewport(width, 700);
+/** Where things are at the first paint, and once the browser's own reads of the share status and the viewer are answered. */
+const watched = async ({ title, ...options }: Omit<ThreadPageOptions, 'title' | 'held'> & { readonly title: keyof typeof TITLES }) => {
   let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => (release = resolve));
-  await openThreadPage({ title: TITLES[title], isPublished, isAdmin, held });
+  const { queryClient } = await openThreadPage({ ...options, title: TITLES[title], held });
   await expect.element(button('共有')).toBeVisible();
   await document.fonts.ready;
   await settle();
   const before = places();
-  const menusBefore = button('スレの操作').elements().length;
 
   release();
 
-  await expect.element(button('スレの操作')).toBeVisible();
-  await expect.poll(() => page.getByText('公開中').elements().length).toBe(isPublished ? 1 : 0);
+  await expect.poll(() => queryClient.isFetching()).toBe(0);
   await settle();
-  return { before, menusBefore, after: places(), sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+  return { before, after: places(), sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+};
+
+/** The title, 公開中 and the buttons. */
+const headerRow = (): Element => {
+  const row = page.getByRole('heading', { level: 1 }).element().parentElement?.parentElement;
+  if (row === null || row === undefined) throw new Error('no header row');
+  return row;
 };
 
 afterEach(leavePhone);
 
-describe('the thread header while its buttons are being found out', () => {
-  it.each(CASES)('stays still under a mouse at $width px: $title title, published $isPublished, admin $isAdmin', async (one) => {
-    const { before, menusBefore, after, sideways } = await watched(one);
-    expect(menusBefore).toBe(0);
+describe('the thread header after the first paint, which has what the route loader read', () => {
+  it.each(CASES)('stays still under a mouse at $width px: $title title, published $isPublished, admin $isAdmin', async ({ width, ...one }) => {
+    await page.viewport(width, 700);
+    const { before, after, sideways } = await watched(one);
     expect(after).toEqual(before);
     expect(sideways).toBeLessThanOrEqual(0);
+  });
+
+  it.each(WIDTHS)('stays still at %i px when the loader could not read the status, and the thread turns out to be public', async (width) => {
+    await page.viewport(width, 700);
+    const { before, after } = await watched({ title: 'short', isLoaded: false });
+    await expect.element(page.getByText('公開中')).toBeVisible();
+    expect(after).toEqual(before);
+  });
+
+  it('has nothing beside 共有 for a reader without a share host', async () => {
+    await watched({ title: 'short', isAdmin: false, hasShareHost: false });
+    const row = button('共有').element().parentElement;
+    expect([row?.children.length, headerRow().firstElementChild?.children.length]).toEqual([1, 1]);
   });
 });
 
 describe.runIf(server.browser === 'chromium')('the same under a finger', () => {
   afterEach(async () => touch(false));
 
-  it.each(CASES)('stays still at $width px: $title title, published $isPublished, admin $isAdmin', async (one) => {
+  it.each(CASES)('stays still at $width px: $title title, published $isPublished, admin $isAdmin', async ({ width, ...one }) => {
     await touch(true);
-    const { before, menusBefore, after, sideways } = await watched(one);
-    expect(menusBefore).toBe(0);
+    await page.viewport(width, 700);
+    const { before, after, sideways } = await watched(one);
     expect(after).toEqual(before);
     expect(sideways).toBeLessThanOrEqual(0);
+  });
+
+  it.each([
+    [375, true],
+    [375, false],
+    [390, true],
+    [390, false],
+  ])('is one row of 44 px at %i px for a private thread with a short title (share host: %s)', async (width, hasShareHost) => {
+    await touch(true);
+    await page.viewport(width, 700);
+    await watched({ title: 'short', isPublished: false, isAdmin: false, hasShareHost });
+    expect(headerRow().getBoundingClientRect().height).toBe(44);
   });
 });
 

@@ -2,11 +2,11 @@ import { IconMenu, IconMenuItem, IconMenuSeparator } from '@bot-2ch/ui/icon-menu
 import { GlobeIcon, GlobeOffIcon, LinkIcon, TrashIcon } from '@bot-2ch/ui/icons';
 import { useCallback } from 'react';
 import { useModeration } from '../../moderation/thread-moderation';
-import { RevokeDialog, type ShareControl, modeOf, urlOf, useCopyPublicURL } from '../share-control';
+import { RevokeDialog, type ShareControl, isUnread, modeOf, urlOf, useCopyPublicURL } from '../share-control';
 import * as styles from './styles.css';
 
-/** Where the menu may still come (the share status or the viewer is unknown): 共有 and the title stay put when it does. */
-const MenuPlace = () => <span className={styles.place} />;
+/** Where the menu may still come (the share status is unread): 共有 and the title stay put when it does. */
+const MenuPlace = ({ state }: Pick<ShareControl, 'state'>) => (isUnread(state) ? <span className={styles.place} /> : null);
 
 type ThreadMenuItemsProps = { readonly control: ShareControl; readonly remove: (() => void) | undefined };
 
@@ -17,7 +17,7 @@ const PublishableMenu = ({ control: { state, dispatch }, remove }: ThreadMenuIte
   // The automaton starts the clipboard write inside this call, which is inside the press.
   const publish = useCallback(() => dispatch({ kind: 'pressed', button: 'publish' }), [dispatch]);
   const revoke = useCallback(() => dispatch({ kind: 'pressed', button: 'revoke' }), [dispatch]);
-  if (mode === 'hidden' && remove === undefined) return <MenuPlace />;
+  if (mode === 'hidden' && remove === undefined) return <MenuPlace state={state} />;
   return (
     <>
       <IconMenu aria-label="スレの操作" size="lg" isPending={state.kind === 'publishing' || state.kind === 'refreshing'}>

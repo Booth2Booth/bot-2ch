@@ -156,20 +156,24 @@ export const usePublishedControl = ({ threadID, url, onRevoked }: PublishedLink)
   return useMemo(() => ({ state, dispatch: driver.dispatch }), [state, driver]);
 };
 
-/**
- * A globe and 公開中 beside the title while the thread has a live public link, centred on the title's first line. Its
- * place is there before the status is known and without a link, so that the title never wraps anew.
- */
-export const PublishBadge = ({ state }: { readonly state: ShareControlState }) => (
-  <span className={styles.badgeRoot}>
-    {modeOf(state) === 'public' ? (
-      <span className={styles.badge}>
-        <GlobeIcon />
-        公開中
-      </span>
-    ) : null}
-  </span>
-);
+/** No answer yet: 公開中 and the ⋯ menu may still come, so their places are kept. */
+export const isUnread = (state: ShareControlState): boolean => state.kind === 'idle' || state.kind === 'loading';
+
+/** A globe and 公開中 beside the title while the thread has a live public link, centred on the title's first line. */
+export const PublishBadge = ({ state }: { readonly state: ShareControlState }) => {
+  const isPublic = modeOf(state) === 'public';
+  if (!isPublic && !isUnread(state)) return null;
+  return (
+    <span className={styles.badgeRoot}>
+      {isPublic ? (
+        <span className={styles.badge}>
+          <GlobeIcon />
+          公開中
+        </span>
+      ) : null}
+    </span>
+  );
+};
 
 const PUBLISH_FAILED = '公開できませんでした。もう一度押してください';
 const REVOKE_FAILED = '公開をやめられませんでした。もう一度押してください';

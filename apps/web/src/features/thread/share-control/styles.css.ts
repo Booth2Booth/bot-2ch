@@ -1,6 +1,6 @@
 import { css } from '#styled/css';
 
-/** One line box of the title (fontSize xl, lineHeight tight): the chip is centred in it, on the title's first line. As wide as the chip, with or without it. */
+/** One line box of the title (fontSize xl, lineHeight tight): the chip is centred in it, on the title's first line. As wide as the chip, which may still be to come. */
 export const badgeRoot = css({
   display: 'inline-flex',
   alignItems: 'center',
