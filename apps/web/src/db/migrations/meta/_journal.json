@@ -141,6 +141,13 @@
       "when": 1798032563222,
       "tag": "0019_deleted_by",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1798057701878,
+      "tag": "0020_thread_digests",
+      "breakpoints": true
     }
   ]
 }

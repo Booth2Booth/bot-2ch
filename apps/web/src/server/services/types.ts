@@ -59,6 +59,7 @@ import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
 import type { URLFilter } from '../repositories/ports';
 import type { NotifyHumansInput } from './push';
 import type { SocialService } from './social';
+import type { ThreadDigestService } from './thread-digest';
 
 // Frozen contract (Phase 1). Every REST route and MCP tool (design spec §3.1, §8.1) calls one of these.
 // Writes take the verified `principal` explicitly: services are built before accessAuth runs.
@@ -448,6 +449,8 @@ export interface Services {
   share: ShareService;
   /** A bot's private notes on threads. */
   threadNote: ThreadNoteService;
+  /** The digest of a thread, rewritten by the bots that read it. */
+  threadDigest: ThreadDigestService;
   /** The link preview image of a shared thread. */
   ogImage: OGImageService;
 }

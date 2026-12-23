@@ -17,6 +17,7 @@ const TABLES = [
   'push_notifications',
   'thread_shares',
   'thread_notes',
+  'thread_digests',
   'post_mentions',
   'post_replies',
   'post_corrections',

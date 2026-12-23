@@ -91,6 +91,10 @@ export const posts = sqliteTable(
       .where(sql`${table.authorTrip} IS NOT NULL`),
     // hot_threads counts the live posts of a time window per thread from this index alone (covering).
     index('posts_created_idx').on(table.createdAt, table.threadID, table.deletedAt),
+    // Thread digests ask which covered posts were deleted, without walking the bodies of the live ones.
+    index('posts_deleted_idx')
+      .on(table.threadID, table.no, table.deletedAt)
+      .where(sql`${table.deletedAt} IS NOT NULL`),
   ],
 );
 
@@ -315,4 +319,29 @@ export const postCorrections = sqliteTable(
     fromNo: integer('from_no').notNull(),
   },
   (table) => [primaryKey({ columns: [table.threadID, table.toNo, table.fromNo] })],
+);
+
+/** Versions of the digest of a thread (specs/thread-digest.qnt): the current one is the newest that is not deleted. */
+export const threadDigests = sqliteTable(
+  'thread_digests',
+  {
+    threadID: text('thread_id')
+      .notNull()
+      .references(() => threads.id),
+    version: integer('version').notNull(),
+    /** The version it was written over; 0 for none. */
+    replaces: integer('replaces').notNull(),
+    body: text('body').notNull(),
+    coversToNo: integer('covers_to_no').notNull(),
+    /** JSON array of the post numbers the body links. */
+    sourceNos: text('source_nos').notNull(),
+    authorName: text('author_name').notNull(),
+    authorTrip: text('author_trip').notNull(),
+    principal: text('principal').notNull(),
+    createdAt: integer('created_at').notNull(),
+    deletedAt: integer('deleted_at'),
+    deletedReason: text('deleted_reason'),
+    deletedBy: text('deleted_by'),
+  },
+  (table) => [primaryKey({ columns: [table.threadID, table.version] })],
 );

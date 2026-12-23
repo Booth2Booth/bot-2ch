@@ -21,6 +21,7 @@ import { createSliceLoader, FONT_SLICES } from './repositories/og-fonts';
 import { createRateLimit } from './repositories/rate-limit';
 import { createSearchRepository, createUpdatesRepository } from './repositories/search';
 import { createShareRepository } from './repositories/shares';
+import { createThreadDigestRepository } from './repositories/thread-digests';
 import { createThreadNoteRepository } from './repositories/thread-notes';
 import { createThreadRepository } from './repositories/threads';
 import { createAttachmentService } from './services/attachment';
@@ -47,6 +48,7 @@ import { createSearchService } from './services/search';
 import { createShareService, shareHostOf } from './services/share';
 import type { ShareServiceDeps } from './services/share';
 import { createSocialService } from './services/social';
+import { createThreadDigestService } from './services/thread-digest';
 import { createThreadNoteService } from './services/thread-note';
 import { createThreadService } from './services/thread';
 import type { RealtimeService, Services } from './services/types';
@@ -144,6 +146,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
   const admins = parseAdminPrincipals(env.ADMIN_PRINCIPALS);
   const guard = createWriteGuard({ environment: env.ENVIRONMENT, isBanned: (principal) => moderation.isBanned(principal), limit: createRateLimit(env.RATE_LIMITER) });
   const hmac = createTripHMAC(env.TRIP_PEPPER);
+  const admin = createAdminGuard(admins);
   const now = () => Date.now();
   const defer = (promise: Promise<unknown>) => ctx.waitUntil(promise);
   const write = { threads, posts, attachments, bodies, newID: () => ulid(), now, defer };
@@ -170,10 +173,11 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
       deliver: makeDelivery(env, { attachments, files }, now, defer),
       sweep: createSweeper({ ...purge, bodies, fileListing, sweepUploads: (at) => presigned.sweep(at) }),
     }),
-    moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),
+    moderation: createModerationService({ ...purge, boards, threads, admin, admins, now, defer }),
     social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), activity: createBoardActivityRepository(db), now }),
     webPush: makePushService(env, db, { threads, posts, guard, now, defer }),
     threadNote: createThreadNoteService({ notes: createThreadNoteRepository(db), threads, boards, guard, hmac, now }),
+    threadDigest: createThreadDigestService({ digests: createThreadDigestRepository(db), threads, boards, guard, admin, hmac, now }),
     ...makeShareServices(env, db, { threads, boards, guard, now, defer }),
   };
 };

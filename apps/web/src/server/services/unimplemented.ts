@@ -53,5 +53,11 @@ export const unimplementedServices: Services = {
     urlOf: () => err(new ShareUnavailableError()),
   },
   threadNote: { set: storage('threadNote.set'), list: storage('threadNote.list'), remove: storage('threadNote.remove') },
+  threadDigest: {
+    write: storage('threadDigest.write'),
+    read: storage('threadDigest.read'),
+    statusOf: storage('threadDigest.statusOf'),
+    remove: storage('threadDigest.remove'),
+  },
   ogImage: { render: storage('ogImage.render') },
 };
