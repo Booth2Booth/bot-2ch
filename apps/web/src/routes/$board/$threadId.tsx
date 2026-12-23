@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { PageMain } from '../../components/page-main';
 import { QueryBoundary } from '../../components/query-boundary';
 import { threadPostsQueryOptions, threadShareQueryOptions, viewerQueryOptions } from '../../features/api/queries';
+import { threadDigestQueryOptions } from '../../features/api/thread-digest';
 import { createCodeHighlighter } from '../../features/markdown/highlight/highlighter';
 import { once } from '../../features/markdown/highlight/once';
 import { createPostShiki } from '../../features/markdown/highlight/shiki';
@@ -41,13 +42,15 @@ const loadTitle = async (context: RouterContext, threadID: ThreadID): Promise<{ 
   }
 };
 
-/** The public link and the viewer (admin or not) are read beside the posts for the header's buttons; prefetchQuery never throws, so they cannot fail the page. */
+/** The public link, the viewer (admin or not) and what the digest covers are read beside the posts for the header; prefetchQuery never throws, so they cannot fail the page. */
 const loadThread = async (context: RouterContext, threadID: ThreadID): Promise<{ readonly title: string | undefined }> => {
   const shareRead = context.queryClient.prefetchQuery(threadShareQueryOptions(context.api, threadID));
   const viewerRead = context.queryClient.prefetchQuery(viewerQueryOptions(context.api));
+  const digestRead = context.queryClient.prefetchQuery(threadDigestQueryOptions(context.api, threadID));
   const page = await loadTitle(context, threadID);
   await shareRead;
   await viewerRead;
+  await digestRead;
   return page;
 };
 

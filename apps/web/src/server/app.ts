@@ -14,6 +14,7 @@ import { realtimeRoutes } from './routes/realtime';
 import { searchRoutes, updatesRoutes } from './routes/search';
 import { activityRoutes, hotRoutes, latestRoutes, mentionsRoutes } from './routes/social';
 import { sharesRoutes } from './routes/shares';
+import { threadDigestRoutes } from './routes/thread-digest';
 import { threadRoutes } from './routes/threads';
 import { viewerRoutes } from './routes/viewer';
 import type { HonoEnv, MakeServices } from './services/types';
@@ -42,6 +43,7 @@ export const defaultAppDeps = (renderPage: RenderPage): AppDeps => ({
 const apiRoutes = new Hono<HonoEnv>()
   .route('/api/boards', boardRoutes)
   .route('/api/threads', threadRoutes)
+  .route('/api/threads', threadDigestRoutes)
   .route('/api/shares', sharesRoutes)
   .route('/api/search', searchRoutes)
   .route('/api/updates', updatesRoutes)

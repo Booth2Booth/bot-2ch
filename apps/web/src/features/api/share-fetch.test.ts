@@ -63,6 +63,8 @@ describe('createShareApiFetch: everything else is a 404 that never leaves the pa
     '/api/search?q=x',
     '/api/threads/x',
     '/api/threads/x/share',
+    '/api/threads/x/digest',
+    '/api/threads/x/digest/1',
     '/api/threads/x/postsX',
     '/api/threads/x/posts/1/extra',
     '/api/threads/x/posts/abc',

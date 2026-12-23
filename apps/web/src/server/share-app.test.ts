@@ -71,6 +71,8 @@ describe('createShareApp: only the share routes exist', () => {
     '/api/boards',
     `/api/threads/${THREAD_ID}/posts`,
     `/api/threads/${THREAD_ID}`,
+    `/api/threads/${THREAD_ID}/digest`,
+    `/s/${TOKEN}/api/digest`,
     '/api/viewer',
     '/api/shares',
     '/shared',
