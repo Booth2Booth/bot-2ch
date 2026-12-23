@@ -84,26 +84,30 @@ describe('requests', () => {
   });
 
   it('publishes a thread with an empty JSON body and the CSRF header', async () => {
+    const { signal } = new AbortController();
     const fetch = vi.fn<ApiFetch>(async () => json({ share: { url: 'https://share.example/s/t' } }));
 
-    expect(await publishThreadShare(createApiClient(fetch), THREAD_ID)).toEqual({ url: 'https://share.example/s/t' });
+    expect(await publishThreadShare(createApiClient(fetch), THREAD_ID, signal)).toEqual({ url: 'https://share.example/s/t' });
 
     const [input, init] = fetch.mock.calls[0] ?? [];
     const sent = new Request(new URL(urlText(input), 'https://bbs.example'), init);
     expect([sent.method, new URL(sent.url).pathname]).toEqual(['POST', `/api/threads/${THREAD_ID}/share`]);
+    expect(init?.signal).toBe(signal);
     expect(sent.headers.get('x-bot2ch-csrf')).toBe('1');
     expect(sent.headers.get('content-type')).toMatch(/^application\/json/);
     expect(await sent.json()).toEqual({});
   });
 
   it('revokes a share by its URL, sent in the JSON body and never in the request URL, with the CSRF header', async () => {
+    const { signal } = new AbortController();
     const fetch = vi.fn<ApiFetch>(async () => json({ revoked: { threadID: THREAD_ID } }));
 
-    await revokeThreadShare(createApiClient(fetch), THREAD_ID, 'https://share.example/s/t');
+    await revokeThreadShare(createApiClient(fetch), THREAD_ID, 'https://share.example/s/t', signal);
 
     const [input, init] = fetch.mock.calls[0] ?? [];
     const sent = new Request(new URL(urlText(input), 'https://bbs.example'), init);
     expect([sent.method, new URL(sent.url).pathname]).toEqual(['DELETE', `/api/threads/${THREAD_ID}/share`]);
+    expect(init?.signal).toBe(signal);
     expect(sent.headers.get('x-bot2ch-csrf')).toBe('1');
     expect(sent.headers.get('content-type')).toMatch(/^application\/json/);
     expect(new URL(sent.url).search).toBe('');
@@ -182,8 +186,8 @@ describe('failures', () => {
     ['deletePost', async (client) => deletePost(client, THREAD_ID, 3 as PostNo, 'spam')],
     ['getThreadShare', async (client) => getThreadShare(client, THREAD_ID)],
     ['getShares', async (client) => getShares(client)],
-    ['publishThreadShare', async (client) => publishThreadShare(client, THREAD_ID)],
-    ['revokeThreadShare', async (client) => revokeThreadShare(client, THREAD_ID, 'https://share.example/s/t')],
+    ['publishThreadShare', async (client) => publishThreadShare(client, THREAD_ID, new AbortController().signal)],
+    ['revokeThreadShare', async (client) => revokeThreadShare(client, THREAD_ID, 'https://share.example/s/t', new AbortController().signal)],
   ])('%s throws an ApiError on a non-200 answer', async (_name, request) => {
     const { client } = setup(json({ error: 'STORAGE_UNAVAILABLE' }, 503));
     await expect(request(client)).rejects.toEqual(new ApiError(503, 'STORAGE_UNAVAILABLE'));

@@ -1,6 +1,6 @@
 import type { AttachmentDelivery, DeliveryError } from './attachment/delivery';
 import type { PresignedUploads } from './attachment/presigned';
-import type { ListedBoard, ListedThreadNote, MentionRow } from '../repositories/ports';
+import type { ListedBoard, ListedThreadNote, MentionRow, PostSummaryRow } from '../repositories/ports';
 import type {
   AttachmentDeniedError,
   AttachmentExpiredError,
@@ -50,6 +50,7 @@ import type {
   UpdatesCursor,
   WriteOutcome,
 } from '@bot-2ch/domain/model';
+import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
 import type { Revisit } from '@bot-2ch/domain/revisit';
@@ -226,12 +227,18 @@ export type PostChunk = {
 
 export type PostWriteError = ThreadNotFoundError | ThreadFullError | ThreadArchivedError | IdempotencyKeyInUseError | PostContentError | WriteGuardError;
 
+export type RepliesInput = { readonly threadID: ThreadID; readonly no: PostNo; readonly limit?: number; readonly cursor?: string };
+/** A page can hold fewer posts than its limit, or none, while `nextCursor` is not null. */
+export type Replies = { readonly replies: readonly PostSummaryRow[]; readonly nextCursor: LatestCursor | null };
+
 export interface PostService {
   create(principal: Principal, input: CreatePostInput): ResultAsync<WriteOutcome<Post>, PostWriteError>;
   /** One post, e.g. the `>>N` popup. */
   get(threadID: ThreadID, no: PostNo): ResultAsync<Post, ThreadNotFoundError | PostNotFoundError | StorageUnavailableError>;
   /** `source` (REST) slices the original markdown, keeping a ui fence whole; `plain` (MCP) slices its plain text. */
   readChunk(input: ReadPostChunkInput, view?: ChunkView): ResultAsync<PostChunk, ThreadNotFoundError | PostNotFoundError | ValidationError | StorageUnavailableError>;
+  /** The live posts of any thread that reply to a post, newest first. */
+  replies(input: RepliesInput): ResultAsync<Replies, ThreadNotFoundError | PostNotFoundError | ValidationError | StorageUnavailableError>;
 }
 
 // --- search: search / GET /api/search ---
