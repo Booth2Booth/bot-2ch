@@ -1,17 +1,21 @@
 import { ApiError } from '../../api/client';
 import { createDriver } from '../../automaton/driver';
 import type { Driver } from '../../automaton/driver';
+import type { LinkOutcome } from '../share';
 import type { ShareLink } from '../../../server/services/types';
 import { fx, initialShareControl, transition } from './machine';
 import type { ShareControlEffect, ShareControlEvent, ShareControlState, ShareFailure } from './machine';
 
-// The driver of machine.ts: the three requests are injected (bound to one thread), and every answer goes back in as
-// an event, so none of them rejects.
+// The driver of machine.ts: the three requests are injected (bound to one thread) with the clipboard and the notice,
+// and every answer goes back in as an event, so none of them rejects.
 
 export type ShareControlDeps = {
   readonly load: () => Promise<ShareLink | null>;
   readonly publish: () => Promise<ShareLink>;
   readonly revoke: () => Promise<void>;
+  /** Starts writing a URL that is still to come; answers failed instead of rejecting. */
+  readonly copy: (url: Promise<string>) => Promise<LinkOutcome>;
+  readonly report: (outcome: LinkOutcome) => void;
 };
 
 type Dispatch = (event: ShareControlEvent) => void;
@@ -36,9 +40,16 @@ const load = async (deps: ShareControlDeps, dispatch: Dispatch): Promise<void> =
   }
 };
 
+const publishedURL = async (deps: ShareControlDeps): Promise<string> => (await deps.publish()).url;
+
+/** The copy starts with the request, before any await: the press's user activation is gone by the answer. */
 const publish = async (deps: ShareControlDeps, dispatch: Dispatch): Promise<void> => {
+  const pending = publishedURL(deps);
+  const copying = deps.copy(pending);
   try {
-    dispatch({ kind: 'answered', answer: { kind: 'published', url: (await deps.publish()).url } });
+    const url = await pending;
+    dispatch({ kind: 'answered', answer: { kind: 'published', url } });
+    dispatch({ kind: 'copied', url, outcome: await copying });
   } catch (error) {
     dispatch({ kind: 'answered', answer: { kind: 'rejected', failure: failureOf(error) } });
   }
@@ -63,6 +74,9 @@ const run = (deps: ShareControlDeps, effect: ShareControlEffect, dispatch: Dispa
       return;
     case 'revoke':
       void revoke(deps, dispatch);
+      return;
+    case 'report':
+      deps.report(effect.outcome);
       return;
     default: {
       const _exhaustive: never = effect;

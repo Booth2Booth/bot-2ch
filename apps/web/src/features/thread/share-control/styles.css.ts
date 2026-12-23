@@ -55,7 +55,7 @@ export const overlay = css({
   alignItems: 'center',
   justifyContent: 'center',
   padding: '4',
-  bg: '[color-mix(in oklch, var(--colors-bg-subtle) 70%, transparent)]',
+  bg: 'bg.scrim',
   // Above Latest and the link notice; the same layer as the board delete dialog.
   zIndex: 'modal',
 });
@@ -113,7 +113,7 @@ export const dialogActions = css({
 });
 
 export const cancel = css({
-  paddingBlock: '1',
+  minHeight: 'control',
   paddingInline: '3',
   borderRadius: 'sm',
   borderWidth: '0',
@@ -121,14 +121,12 @@ export const cancel = css({
   color: 'text.secondary',
   fontSize: 'sm',
   cursor: 'pointer',
-  outline: 'none',
   '&[data-hovered]': { bg: 'bg.muted', color: 'text.primary' },
-  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
   '&[data-disabled]': { cursor: 'not-allowed', color: 'text.muted' },
 });
 
 export const confirm = css({
-  paddingBlock: '1',
+  minHeight: 'control',
   paddingInline: '3',
   borderRadius: 'sm',
   borderWidth: '0',
@@ -137,7 +135,5 @@ export const confirm = css({
   fontSize: 'sm',
   fontWeight: 'semibold',
   cursor: 'pointer',
-  outline: 'none',
-  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
   '&[data-pending]': { cursor: 'progress' },
 });

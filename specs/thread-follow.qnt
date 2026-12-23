@@ -40,7 +40,8 @@
  *   fx()              <-> fx() (following requested -> scrollToEnd; reading requested -> scrollToPost; awaitingLatest
  *                         requested -> loadLatest; awaitingPost requested -> loadPost; hold -> holdPosition; focus -> focusPost)
  *   JAwaitPost / JumpPost / PostShown / PostFailed <-> awaitingPost / jumpPost{where} / postsShown{nos} / postFailed
- *   JMove             <-> moveRequested (fx scrollToPost{motion: instant}, then focusPost)
+ *   JMove             <-> moveRequested (fx scrollToPost{motion: instant}, or scrollToTop for 先頭へ, then focusPost)
+ *                         (`align`, where the move lands, is not modelled: it never changes a variant)
  *                         (the target post is abstract; a jump to a post outside 1..end changes nothing and is not modelled)
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):

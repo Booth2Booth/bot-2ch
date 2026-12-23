@@ -108,6 +108,7 @@ describe('the deleted_by migration on existing data', () => {
 });
 
 const ADMIN = 'moderator@example.com' as Principal;
+const SECOND_ADMIN = 'second.moderator@example.com' as Principal;
 const WRITER = 'writer@example.com' as Principal;
 const CLOSED = 'closed' as BoardSlug;
 const HOST = 'https://bbs.example.test';
@@ -119,7 +120,7 @@ const bindings = {
   ENVIRONMENT: 'production',
   ACCESS_TEAM_DOMAIN: 'https://example.cloudflareaccess.com',
   ACCESS_AUD: 'test-aud',
-  ADMIN_PRINCIPALS: ADMIN,
+  ADMIN_PRINCIPALS: `${ADMIN},${SECOND_ADMIN}`,
   SHARE_HOST,
   TRIP_PEPPER: 'test-pepper',
   RATE_LIMITER: allow,
@@ -128,6 +129,7 @@ const bindings = {
 } as unknown as Env;
 
 describe('the principal of a deletion reaches no reader', () => {
+  let signedIn = ADMIN;
   let signals: readonly RealtimeSignal[] = [];
   let printed: readonly string[] = [];
   let logged: readonly string[] = [];
@@ -145,7 +147,7 @@ describe('the principal of a deletion reaches no reader', () => {
   const makeServices: MakeServices = (b, ctx) => ({ ...makeWriteServices(b, ctx, realtime), realtime });
   const renderPage = () => new Response('page');
   const fetch = createHostDispatch({
-    app: createApp(makeServices, { verifyAccessToken: () => okAsync({ email: ADMIN }), print, renderPage }),
+    app: createApp(makeServices, { verifyAccessToken: () => okAsync({ email: signedIn }), print, renderPage }),
     shareApp: createShareApp(makeServices, { print, renderPage }),
   });
 
@@ -164,8 +166,8 @@ describe('the principal of a deletion reaches no reader', () => {
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
     });
-  const erase = async (path: string) =>
-    send(`${HOST}${path}`, { method: 'DELETE', headers: { origin: HOST, 'x-bot2ch-csrf': '1', 'content-type': 'application/json' }, body: JSON.stringify({ reason: 'spam' }) });
+  const erase = async (path: string, reason = 'spam') =>
+    send(`${HOST}${path}`, { method: 'DELETE', headers: { origin: HOST, 'x-bot2ch-csrf': '1', 'content-type': 'application/json' }, body: JSON.stringify({ reason }) });
 
   const openThread = async (board: BoardSlug): Promise<ThreadID> => {
     const s = makeServices(bindings, createExecutionContext());
@@ -178,6 +180,7 @@ describe('the principal of a deletion reaches no reader', () => {
 
   beforeEach(async () => {
     await resetDB();
+    signedIn = ADMIN;
     for (const method of ['log', 'info', 'warn', 'error'] as const) {
       vi.spyOn(console, method).mockImplementation((...args: readonly unknown[]) => {
         logged = [...logged, args.map(lineOf).join(' ')];
@@ -185,6 +188,30 @@ describe('the principal of a deletion reaches no reader', () => {
     }
   });
   afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ['a thread', '', async (id: ThreadID) => markOf('threads', id)],
+    ['a post', '/posts/2', async (id: ThreadID) => postMark(id, 2)],
+  ] as const)('from the page’s delete of %s, which keeps the first administrator when another repeats it', async (_name, path, read) => {
+    await makeServices(bindings, createExecutionContext()).board.create(WRITER, { slug: SLUG, title: 'News', description: '' });
+    const id = await openThread(SLUG);
+    signals = [];
+    printed = [];
+    logged = [];
+
+    const first = await erase(`/api/threads/${id}${path}`);
+    const record = await read(id);
+    signedIn = SECOND_ADMIN;
+    const again = await erase(`/api/threads/${id}${path}`, 'again');
+    const after = await send(`${HOST}/api/threads/${id}/posts`);
+
+    expect([first.status, again.status]).toEqual([200, 404]);
+    expect(record).toEqual({ deleted_at: expect.any(Number) as number, deleted_reason: 'spam', deleted_by: ADMIN });
+    expect(await read(id)).toEqual(record);
+    expect(signals).toHaveLength(1);
+    const seen = [first.text, again.text, after.text, JSON.stringify(signals), ...printed, ...logged];
+    expect(seen.filter((text) => text.includes('moderator@example.com') || /deleted_?by/i.test(text))).toEqual([]);
+  });
 
   it('from REST, MCP, the share host, realtime signals or logs, while D1 keeps it', async () => {
     const s = makeServices(bindings, createExecutionContext());

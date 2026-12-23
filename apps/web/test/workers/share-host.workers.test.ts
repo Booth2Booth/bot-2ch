@@ -64,11 +64,36 @@ describe('the share host on local D1', () => {
     expect([res.status, res.headers.get('x-robots-tag'), body.thread.id, body.posts.map((post) => post.no)]).toEqual([200, 'noindex, nofollow', threadID, [1, 2]]);
     expect((await get(`https://bbs.example.test/api/threads/${threadID}/posts`)).status).toBe(401);
 
+    // The deletions of the main host do not exist here, and there they need a signed-in admin.
+    const deletion = { method: 'DELETE', headers: { origin: `https://${SHARE_HOST}`, 'x-bot2ch-csrf': '1', 'content-type': 'application/json' }, body: '{"reason":"x"}' };
+    const erase = async (target: string) => (await fetch(new Request(target, deletion), shareEnv, ctx)).status;
+    expect(await erase(`https://${SHARE_HOST}/api/threads/${threadID}`)).toBe(404);
+    expect(await erase(`https://${SHARE_HOST}/api/threads/${threadID}/posts/1`)).toBe(404);
+    expect(await erase(`${url}/api/posts/1`)).toBe(404);
+    expect(await erase(`https://bbs.example.test/api/threads/${threadID}`)).toBe(401);
+    expect((await s.thread.get(threadID)).isOk()).toBe(true);
+
     await s.share.revoke(threadID);
     const revoked = await get(`${url}/api/posts`);
     const unknown = await get(`https://${SHARE_HOST}/s/${'A'.repeat(43)}/api/posts`);
 
     expect([revoked.status, await revoked.text()]).toEqual([404, await unknown.text()]);
+  });
+
+  it('shows a deleted post as deleted without the reason, which stays behind Access', async () => {
+    const s = makeServices(shareEnv, ctx);
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const threadID = (await s.thread.create(ALICE, { board: SLUG, title: 'スレ', author: '名無し', body: '一つめ', attachmentIDs: [] }))._unsafeUnwrap().value.thread.id;
+    const { no } = (await s.post.create(ALICE, { threadID, author: '名無し', body: '二つめ', attachmentIDs: [] }))._unsafeUnwrap().value;
+    const url = (await s.share.publish(threadID, ALICE))._unsafeUnwrap().url;
+    const admin = makeServices({ ...shareEnv, ADMIN_PRINCIPALS: ALICE } as Env, ctx);
+    (await admin.moderation.deletePost(ALICE, { threadID, no, reason: 'ひみつの理由' }))._unsafeUnwrap();
+
+    const answers = await Promise.all([`${url}/api/posts`, `${url}/api/posts/${no}`, `${url}/api/posts/${no}/chunk`].map(async (path) => (await get(path)).text()));
+
+    expect(answers.map((body) => /ひみつ|reason/.test(body))).toEqual([false, false, false]);
+    expect(answers[1]).toContain('"kind":"deleted"');
+    expect((await s.post.get(threadID, no))._unsafeUnwrap().state).toMatchObject({ kind: 'deleted', reason: 'ひみつの理由' });
   });
 
   it('exposes a correction only as the numbers of live posts of the shared thread', async () => {
@@ -89,7 +114,7 @@ describe('the share host on local D1', () => {
     const live = { kind: 'visible', correctedBy: [3] };
 
     expect(page.posts.map((post) => post.state)).toMatchObject([live, { kind: 'deleted' }, { kind: 'visible', correctedBy: [] }]);
-    expect(page.posts[1]?.state).toEqual({ kind: 'deleted', deletedAt: 5, reason: 'spam' });
+    expect(page.posts[1]?.state).toEqual({ kind: 'deleted', deletedAt: 5 });
     expect(await json('/1')).toMatchObject({ state: live });
     expect(await json('/1/chunk')).toMatchObject({ correctedBy: [3] });
   });

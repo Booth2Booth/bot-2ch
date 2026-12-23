@@ -19,7 +19,7 @@ export class MissingLinkNoticeError extends Error {
 
 type Notice = { readonly text: string; readonly id: number };
 
-/** Says what a share or copy press did, then clears it. The context holds only the stable report, so posts never re-render for the message. */
+/** Says what a copy (or a publish that copies) did, then clears it. The context holds only the stable report, so posts never re-render for the message. */
 export const LinkNoticeProvider = ({ children }: { readonly children: ReactNode }) => {
   // `id` counts reports: the same text again lands in a new node, so the live region says it again.
   const [notice, setNotice] = useState<Notice>({ text: '', id: 0 });
@@ -29,9 +29,8 @@ export const LinkNoticeProvider = ({ children }: { readonly children: ReactNode 
   const report = useCallback<ReportLink>((outcome) => {
     if (!mounted.current) return;
     window.clearTimeout(timer.current);
-    const text = linkNotice(outcome);
-    setNotice((previous) => ({ text, id: previous.id + 1 }));
-    timer.current = text === '' ? undefined : window.setTimeout(() => setNotice((previous) => ({ ...previous, text: '' })), NOTICE_MS);
+    setNotice((previous) => ({ text: linkNotice(outcome), id: previous.id + 1 }));
+    timer.current = window.setTimeout(() => setNotice((previous) => ({ ...previous, text: '' })), NOTICE_MS);
   }, []);
   useEffect(() => {
     // USEEFFECT_JUSTIFICATION: tracks mount (StrictMode remounts) and clears the pending hide timer, an imperative browser timer
