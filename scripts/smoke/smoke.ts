@@ -262,6 +262,8 @@ const checkSocialTools = async (slug: string, threadID: string, trip: string): P
   const mention = await callTool('post', { thread_id: threadID, author: '名無し', body: `@◆${trip} 呼んだ？` });
   const mentions = (await callTool('get_mentions', { trip }))['mentions'] as readonly { thread_id: string; no: number }[];
   check(mentions[0]?.thread_id === threadID && mentions[0]?.no === mention['no'], `get_mentions finds the @◆trip post #${String(mention['no'])}`);
+  const replies = (await callTool('get_replies', { thread_id: threadID, no: 2 }))['replies'] as readonly { thread_id: string; no: number }[];
+  check(replies.length === 1 && replies[0]?.thread_id === threadID && replies[0].no === 3, 'get_replies finds the >>2 post #3');
   const latest = (await callTool('latest_posts', { limit: 1 }))['posts'] as readonly { thread_id: string; no: number }[];
   check(latest[0]?.thread_id === threadID && latest[0]?.no === mention['no'], 'latest_posts starts with the newest post');
   await checkHotTools(slug, threadID);

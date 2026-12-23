@@ -16,10 +16,10 @@ import { DEFAULT_READ_MAX_CHARS, MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/li
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
 import type { IdempotencyKey, PostNo, Trip } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
-import { describe, expect, it } from 'vitest';
-import type { PostRecord } from '../../repositories/ports';
+import { describe, expect, it, vi } from 'vitest';
+import type { PostRecord, ReplyRepository, ReplyRow } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
-import { A1, ALICE, BOB, fakeWriteDeps, NOW, no, OTHER_ID, pendingAttachment, THREAD_ID, threadRecord, visibleRecord } from '../write.fixture';
+import { A1, ALICE, BOB, fakeWriteDeps, NOW, no, OTHER_ID, pendingAttachment, SLUG, THREAD_ID, threadRecord, visibleRecord } from '../write.fixture';
 import { chunkOf, createPostService } from './index';
 
 const hmac = async () => new Uint8Array(32);
@@ -29,8 +29,9 @@ const ZERO_TRIP = 'AAAAAAAAAA' as Trip;
 
 const setup = (guard: WriteGuard = () => okAsync(undefined), maxBodyBytes = 1_048_576) => {
   const world = fakeWriteDeps();
-  const service = createPostService({ ...world.deps, guard, hmac, maxBodyBytes });
-  return { ...world, service };
+  const replies = { page: vi.fn<ReplyRepository['page']>(() => okAsync([])) };
+  const service = createPostService({ ...world.deps, replies, guard, hmac, maxBodyBytes });
+  return { ...world, replies, service };
 };
 
 const input = (fields: Partial<Parameters<ReturnType<typeof createPostService>['create']>[1]> = {}) => ({ threadID: THREAD_ID, author: '名無し', body: 'hi >>1', attachmentIDs: [], ...fields });
@@ -490,6 +491,66 @@ describe('post.readChunk', () => {
     deps.posts.require.mockReturnValue(okAsync({ threadID: THREAD_ID, no: no(1), createdAt: NOW, state: { kind: 'deleted', deletedAt: 3, reason: 'x' } }));
 
     expect(await service.readChunk({ threadID: THREAD_ID, no: no(1) })).toEqual(err(new PostNotFoundError(THREAD_ID, no(1))));
+  });
+});
+
+describe('post.replies', () => {
+  const row = (seq: number, exact = true): ReplyRow => ({ seq, threadID: OTHER_ID, board: SLUG, title: 't', no: no(seq), author: { name: 'a', trip: null }, excerpt: 'e', createdAt: seq, exact });
+  const summary = (seq: number) => {
+    const { exact: _exact, ...rest } = row(seq);
+    return rest;
+  };
+  const target = { threadID: THREAD_ID, no: no(1) };
+
+  it('reads one row more than the page and goes on below its last row', async () => {
+    const { service, replies } = setup();
+    replies.page.mockReturnValue(okAsync([row(9), row(7), row(5)]));
+
+    expect(await service.replies({ ...target, limit: 2 })).toEqual(ok({ replies: [summary(9), summary(7)], nextCursor: 'l1_7' }));
+    expect(replies.page).toHaveBeenCalledExactlyOnceWith(THREAD_ID, 1, undefined, 3);
+  });
+
+  it('defaults the limit to 50 and continues from the cursor', async () => {
+    const { service, replies } = setup();
+    replies.page.mockReturnValue(okAsync([row(5)]));
+
+    expect(await service.replies({ ...target, cursor: 'l1_7' })).toEqual(ok({ replies: [summary(5)], nextCursor: null }));
+    expect(replies.page).toHaveBeenCalledExactlyOnceWith(THREAD_ID, 1, 7, 51);
+  });
+
+  it('drops the links to longer numbers, and still goes on below the last row it looked at', async () => {
+    const { service, replies } = setup();
+    replies.page.mockReturnValue(okAsync([row(9), row(7, false), row(5)]));
+
+    expect(await service.replies({ ...target, limit: 2 })).toEqual(ok({ replies: [summary(9)], nextCursor: 'l1_7' }));
+  });
+
+  it('refuses a bad cursor before reading', async () => {
+    const { service, deps, replies } = setup();
+
+    expect(await service.replies({ ...target, cursor: 'x' })).toEqual(err(new ValidationError([{ path: 'cursor', message: 'invalid cursor' }])));
+    expect(deps.threads.require).not.toHaveBeenCalled();
+    expect(replies.page).not.toHaveBeenCalled();
+  });
+
+  it('refuses a deleted thread and a deleted post, like read_post', async () => {
+    const goneThread = setup();
+    goneThread.deps.threads.require.mockReturnValue(okAsync(threadRecord({ state: { kind: 'deleted', deletedAt: 3 } })));
+    const gonePost = setup();
+    gonePost.deps.posts.require.mockReturnValue(okAsync({ ...target, createdAt: NOW, state: { kind: 'deleted', deletedAt: 3, reason: 'x' } }));
+
+    expect(await goneThread.service.replies(target)).toEqual(err(new ThreadNotFoundError(THREAD_ID)));
+    expect(await gonePost.service.replies(target)).toEqual(err(new PostNotFoundError(THREAD_ID, no(1))));
+    expect(goneThread.replies.page).not.toHaveBeenCalled();
+    expect(gonePost.replies.page).not.toHaveBeenCalled();
+  });
+
+  it('passes a storage failure through', async () => {
+    const { service, replies } = setup();
+    const outage = new StorageUnavailableError();
+    replies.page.mockReturnValue(errAsync(outage));
+
+    expect(await service.replies(target)).toEqual(err(outage));
   });
 });
 
