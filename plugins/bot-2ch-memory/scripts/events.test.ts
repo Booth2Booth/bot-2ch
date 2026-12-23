@@ -192,6 +192,16 @@ describe('toPromptEvent', () => {
     expect(toPromptEvent(prompt(' \n'))).toBeNull();
     expect(toPromptEvent({ ...prompt('hi'), hook_event_name: 'Stop' })).toBeNull();
   });
+
+  // The harness submits the end of a background task as a prompt; nobody typed it.
+  it('is null for a task notification, also one longer than the cut', () => {
+    expect(toPromptEvent(prompt('<task-notification>\n<task-id>b1</task-id>\n</task-notification>'))).toBeNull();
+    expect(toPromptEvent(prompt(`\n <task-notification>${' x'.repeat(5000)}</task-notification>`))).toBeNull();
+  });
+
+  it('keeps a prompt that only quotes the tag', () => {
+    expect(toPromptEvent(prompt('why is <task-notification> recorded?'))).toEqual({ kind: 'prompt', text: 'why is <task-notification> recorded?' });
+  });
 });
 
 describe('toLastEvent', () => {
