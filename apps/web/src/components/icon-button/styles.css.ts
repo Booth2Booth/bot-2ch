@@ -6,8 +6,8 @@ export const root = css({
   alignItems: 'center',
   justifyContent: 'center',
   flexShrink: '0',
-  width: '[2.75rem]',
-  height: '[2.75rem]',
+  width: 'tap',
+  height: 'tap',
   padding: '0',
   borderWidth: '1px',
   borderStyle: 'solid',
@@ -16,19 +16,6 @@ export const root = css({
   bg: 'bg.canvas',
   color: 'bbs.link',
   cursor: 'pointer',
-  outline: 'none',
   '&[data-hovered]': { bg: 'bg.muted' },
-  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
   '&[data-pending]': { color: 'text.muted', cursor: 'progress' },
-});
-
-/** The look of the notification hints' tooltip (notify-toggle). */
-export const tooltip = css({
-  maxWidth: '[min(16rem, calc(100vw - 2rem))]',
-  paddingInline: '2',
-  paddingBlock: '1',
-  borderRadius: 'sm',
-  bg: 'text.primary',
-  color: 'bg.canvas',
-  fontSize: 'xs',
 });

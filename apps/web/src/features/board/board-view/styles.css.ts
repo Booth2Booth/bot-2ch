@@ -33,6 +33,9 @@ export const sorts = css({
 });
 
 export const sort = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  minHeight: 'control',
   color: 'bbs.link',
   '&[aria-current="page"]': { color: 'text.primary', fontWeight: 'semibold', textDecoration: 'none' },
 });
@@ -54,7 +57,6 @@ export const row = css({
   flexWrap: 'wrap',
   alignItems: 'baseline',
   columnGap: '2',
-  paddingBlock: '1',
   borderBlockEndWidth: '1px',
   borderBlockEndStyle: 'solid',
   borderBlockEndColor: 'border.subtle',
@@ -69,6 +71,10 @@ export const row = css({
 });
 
 export const threadTitle = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  minHeight: 'control',
+  paddingBlock: '1',
   color: 'bbs.link',
   wordBreak: '[auto-phrase]',
   overflowWrap: 'anywhere',
@@ -89,7 +95,7 @@ export const time = css({
 
 export const more = css({
   alignSelf: 'center',
-  paddingBlock: '1',
+  minHeight: 'control',
   paddingInline: '4',
   borderWidth: '1px',
   borderStyle: 'solid',
@@ -109,7 +115,6 @@ export const notice = css({
   fontSize: 'sm',
   color: 'text.primary',
   bg: 'danger.subtle',
-  borderRadius: 'sm',
   paddingBlock: '2',
   paddingInline: '3',
 });

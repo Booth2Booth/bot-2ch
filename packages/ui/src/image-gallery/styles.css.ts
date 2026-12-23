@@ -47,8 +47,8 @@ export const counter = css({
 const control = css.raw({
   display: 'grid',
   placeItems: 'center',
-  minWidth: '[2.75rem]',
-  minHeight: '[2.75rem]',
+  minWidth: 'tap',
+  minHeight: 'tap',
   borderRadius: 'sm',
   borderWidth: '1px',
   borderStyle: 'solid',

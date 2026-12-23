@@ -26,8 +26,8 @@ export const header = css({
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
-  paddingBlockStart: '[calc(token(spacing.3) + env(safe-area-inset-top))]',
-  paddingBlockEnd: '3',
+  paddingBlockStart: '[calc(token(spacing.1) + env(safe-area-inset-top))]',
+  paddingBlockEnd: '1',
   marginBlockEnd: '3',
   borderBlockEndWidth: '1px',
   borderBlockEndStyle: 'solid',
@@ -35,6 +35,9 @@ export const header = css({
 });
 
 export const brand = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  minHeight: 'tap',
   fontWeight: 'semibold',
   fontSize: 'lg',
   color: 'text.primary',
@@ -46,18 +49,14 @@ export const navLink = css({
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
-  width: '[1.75rem]',
-  height: '[1.75rem]',
-  borderRadius: 'md',
+  width: 'tap',
+  height: 'tap',
   color: 'text.secondary',
-  outline: 'none',
   '&:hover': { bg: 'bg.hover' },
-  '&:focus-visible': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[1px]' },
   '&[data-status="active"]': { color: 'bbs.link' },
 });
 
 export const nav = css({
   display: 'flex',
   alignItems: 'center',
-  gap: '2',
 });

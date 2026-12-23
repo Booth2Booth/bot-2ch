@@ -15,7 +15,7 @@ describe('uiCatalog', () => {
 
   it('gives a default slot only to the kinds that accept children', () => {
     const slotted = Object.values(UI_KIND_BY_TYPE).filter((kind) => uiCatalog.data.components[kind.type]?.slots !== undefined);
-    expect(slotted.map((kind) => kind.type).toSorted()).toEqual(['Disclosure', 'Group']);
+    expect(slotted.map((kind) => kind.type).toSorted()).toEqual(['Disclosure', 'Grid', 'Group', 'Panel', 'Tabs']);
     expect(uiCatalog.data.components['Group']?.slots).toEqual(['default']);
   });
 

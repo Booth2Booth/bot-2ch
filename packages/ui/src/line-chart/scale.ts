@@ -73,12 +73,14 @@ export const lineModel = ({ series, timeZone, xLabelAngle = 'auto' }: LineInput)
   };
 };
 
-export const lineTable = ({ series, timeZone, unit }: { readonly series: readonly LineSeries[]; readonly timeZone: string; readonly unit?: string | undefined }): ChartTable => {
-  const instants = [...new Set(series.flatMap((one) => one.points.map((point) => point.t)))].toSorted((a, b) => a - b);
+type TableInput = { readonly series: readonly LineSeries[]; readonly timeZone: string; readonly unit?: string | undefined };
+
+const withUnit = (name: string, unit: string | undefined): string => (unit === undefined ? name : `${name} (${unit})`);
+
+const timeBySeries = ({ series, timeZone, unit }: TableInput, instants: readonly number[]): ChartTable => {
   const valueMaps = series.map((one) => new Map(one.points.map((point) => [point.t, point.v])));
-  const suffix = unit === undefined ? '' : ` (${unit})`;
   return {
-    columns: ['時刻', ...series.map((one) => `${one.name}${suffix}`)],
+    columns: ['時刻', ...series.map((one) => withUnit(one.name, unit))],
     rows: instants.map((instant) => [
       formatZoned(timeZone, instant),
       ...valueMaps.map((values) => {
@@ -87,6 +89,21 @@ export const lineTable = ({ series, timeZone, unit }: { readonly series: readonl
       }),
     ]),
   };
+};
+
+const POINT_COLUMNS = 3;
+
+const pointByPoint = ({ series, timeZone, unit }: TableInput): ChartTable => ({
+  columns: ['系列', '時刻', withUnit('値', unit)],
+  rows: series.flatMap(({ name, points }) => points.toSorted((a, b) => a.t - b.t).map(({ t, v }) => [name, formatZoned(timeZone, t), String(v)])),
+});
+
+/** Time x series, or one point per row when the series share so few times that most of those cells would be blank. */
+export const lineTable = (input: TableInput): ChartTable => {
+  const points = input.series.flatMap((one) => one.points);
+  const instants = [...new Set(points.map((point) => point.t))].toSorted((a, b) => a - b);
+  const wideCells = instants.length * (input.series.length + 1);
+  return wideCells > points.length * POINT_COLUMNS ? pointByPoint(input) : timeBySeries(input, instants);
 };
 
 export const lineLegend = (series: readonly LineSeries[]) => series.map((one, colorIndex) => ({ name: one.name, colorIndex }));

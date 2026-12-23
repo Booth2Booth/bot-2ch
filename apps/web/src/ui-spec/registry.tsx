@@ -1,8 +1,19 @@
 import { DISPLAY_TIME_ZONE } from '@bot-2ch/domain/display-time-zone';
+import { CALLOUT_TONE_WORD } from '@bot-2ch/domain/ui-spec/kinds/callout';
+import { progressReading } from '@bot-2ch/domain/ui-spec/kinds/progress';
 import type { UI_KIND_BY_TYPE, UIType } from '@bot-2ch/domain/ui-spec/ui-kinds';
 import { type BaseComponentProps, type Components, defineRegistry } from '@json-render/react';
+import { Badge } from '@bot-2ch/ui/badge';
 import { BarChart } from '@bot-2ch/ui/bar-chart';
+import { Callout } from '@bot-2ch/ui/callout';
+import { DataTable } from '@bot-2ch/ui/data-table';
+import { HeatmapChart } from '@bot-2ch/ui/heatmap-chart';
 import { LineChart } from '@bot-2ch/ui/line-chart';
+import { Panel } from '@bot-2ch/ui/panel';
+import { PieChart } from '@bot-2ch/ui/pie-chart';
+import { Progress } from '@bot-2ch/ui/progress';
+import { ScatterChart } from '@bot-2ch/ui/scatter-chart';
+import { StackedBarChart } from '@bot-2ch/ui/stacked-bar-chart';
 import { StatTile } from '@bot-2ch/ui/stat-tile';
 import { TimelineChart } from '@bot-2ch/ui/timeline-chart';
 import type { ReactNode } from 'react';
@@ -11,7 +22,9 @@ import { uiCatalog } from './catalog';
 import { guardRegistry } from './element-guard';
 import { toLineSeries, toTimelineLanes } from './chart-data';
 import { DisclosureRenderer } from './renderers/disclosure';
+import { GridRenderer } from './renderers/grid';
 import { GroupRenderer } from './renderers/group';
+import { TabsRenderer } from './renderers/tabs';
 import { TextRenderer } from './renderers/text';
 
 type UIPropsOf<T extends UIType> = z.output<(typeof UI_KIND_BY_TYPE)[T]['props']>;
@@ -30,6 +43,24 @@ export const UI_RENDERERS: UIRenderers = {
   Group: ({ props, children }) => <GroupRenderer props={props}>{children}</GroupRenderer>,
   Disclosure: ({ props, children }) => <DisclosureRenderer props={props}>{children}</DisclosureRenderer>,
   Text: ({ props }) => <TextRenderer props={props} />,
+  Badge: ({ props }) => <Badge tone={props.tone}>{props.label}</Badge>,
+  Callout: ({ props }) => (
+    <Callout tone={props.tone} toneLabel={CALLOUT_TONE_WORD[props.tone]} title={props.title}>
+      {props.text}
+    </Callout>
+  ),
+  Table: ({ props }) => <DataTable title={props.title} columns={props.columns} rows={props.rows} />,
+  Progress: ({ props }) => {
+    const { percent, text } = progressReading(props);
+    return <Progress label={props.label} percent={percent} valueText={text} />;
+  },
+  Panel: ({ props, children }) => <Panel title={props.title}>{children}</Panel>,
+  Tabs: ({ props, children }) => <TabsRenderer props={props}>{children}</TabsRenderer>,
+  Grid: ({ props, children }) => <GridRenderer props={props}>{children}</GridRenderer>,
+  Pie: ({ props }) => <PieChart title={props.title} unit={props.unit} slices={props.slices} />,
+  StackedBar: ({ props }) => <StackedBarChart title={props.title} unit={props.unit} series={props.series} bars={props.bars} />,
+  Scatter: ({ props }) => <ScatterChart title={props.title} x={props.x} y={props.y} series={props.series} />,
+  Heatmap: ({ props }) => <HeatmapChart title={props.title} unit={props.unit} columns={props.columns} rows={props.rows} />,
 };
 
 // The catalog is built from a record, so json-render types every component's props as unknown. The Renderer only
