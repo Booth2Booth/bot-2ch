@@ -38,7 +38,7 @@
  *   action focus             <-> `focused` (the window regains focus; index.tsx listens to it)
  *   action press             <-> `pressed{button}` for any button in any state (double presses included); pressOn / pressCancel are two of its steps
  *   Copy                     <-> public.copy (settled / waiting / copied / failed)
- *   action copySettles       <-> `copied{url, outcome}`: run.ts sends it only after `published`
+ *   action copySettles       <-> `copied{url, outcome}`: run.ts sends it only after `published`; lateCopySettles is one of its steps
  *   action reportCopy        <-> fx(public{copied or failed}) = report{outcome} (the notice), then `issued`
  *   action issue             <-> the driver: fx(state) while `requested`, then `issued`
  *   actions dropRequest / serverHandle / receive <-> the request on the wire, the server's answer, `answered{answer}`
@@ -49,7 +49,7 @@
  *   mise exec -- quint typecheck specs/share-control.qnt
  *   mise exec -- quint run specs/share-control.qnt --main=correct --invariant=safety --max-samples 2000000 --max-steps 40                  # holds (the budget neverRetriedPublish needs over step)
  *   mise exec -- quint run specs/share-control.qnt --main=correct --step=requestStep --invariant=safety --max-samples 50000 --max-steps 30 # holds (guided: this page's requests, retries included)
- *   mise exec -- quint run specs/share-control.qnt --main=correct --step=republishStep --invariant=safety --max-samples 500000 --max-steps 25 # holds (guided: publish, revoke, publish again)
+ *   mise exec -- quint run specs/share-control.qnt --main=correct --step=republishStep --invariant=safety --max-samples 50000 --max-steps 25 # holds (guided: publish, revoke, publish again)
  *   mise exec -- quint run specs/share-control.qnt --main=bugNoIssued --invariant=atMostOneRequest --max-samples 50000 --max-steps 30      # violated (bug instance)
  *   mise exec -- quint run specs/share-control.qnt --main=bugRevokeWithoutConfirm --invariant=revokeOnlyAfterConfirm --max-samples 50000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/share-control.qnt --main=bugRevokedStaysPublic --invariant=notPublicAfterRevoke --max-samples 2000000 --max-steps 40 # violated (bug instance)
@@ -57,7 +57,7 @@
  *   mise exec -- quint run specs/share-control.qnt --main=bugUnavailableRetries --invariant=unavailableShowsNoButton --max-samples 50000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/share-control.qnt --main=bugTransientHides --invariant=transientLoadRetries --max-samples 50000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/share-control.qnt --main=bugNoIssued --invariant=reportsOnlyPublished --max-samples 2000000 --max-steps 30   # violated (bug instance)
- *   mise exec -- quint run specs/share-control.qnt --main=bugCopyOfAnotherURL --step=republishStep --invariant=reportNamesShownURL --max-samples 2000000 --max-steps 25 # violated (bug instance, guided)
+ *   mise exec -- quint run specs/share-control.qnt --main=bugCopyOfAnotherURL --step=republishStep --invariant=reportNamesShownURL --max-samples 20000 --max-steps 25 # violated (bug instance, guided)
  *   mise exec -- quint run specs/share-control.qnt --main=bugNoRereadAfterRevoke --invariant=privateWasRead --max-samples 500000 --max-steps 40 # violated (bug instance)
  *   mise exec -- quint run specs/share-control.qnt --main=correct --step=staleStep --invariant=safety --max-samples 500000 --max-steps 25  # holds (guided: another reader replaces the link shown)
  *   mise exec -- quint run specs/share-control.qnt --main=correct --step=staleStep --invariant=neverNewerAfterRevoke --max-samples 100000 --max-steps 25 # violated by design (witness, guided)
@@ -683,6 +683,9 @@ module shareControl {
     }
   }
 
+  /** One of `copySettles`'s steps by itself, for the guided search: the copy of a link revoked since, over once a second publish answered. */
+  action lateCopySettles = all { copies.length() > 1, copySettles }
+
   action reportCopy = all {
     hasReport(ctl),
     ctl' = if (ACK_REQUEST) match ctl { | Public(p) => shown(p.url) | _ => ctl } else ctl,
@@ -713,7 +716,7 @@ module shareControl {
     ctl' = ctl, inflight' = inflight, answers' = answers, unchangedGhosts,
   }
 
-  action step = any { mount, firstMount, focus, press, pressOn, issue, dropRequest, serverHandle, receive, copySettles, reportCopy, otherTabPublish, otherTabRevoke, deleteThread, issueCheck, serveCheck, receiveCheck, pressCancel, cancelCheck, cancelLoad, refuse, earlierHandle, earlierSettles }
+  action step = any { mount, firstMount, focus, press, pressOn, issue, dropRequest, serverHandle, receive, copySettles, lateCopySettles, reportCopy, otherTabPublish, otherTabRevoke, deleteThread, issueCheck, serveCheck, receiveCheck, pressCancel, cancelCheck, cancelLoad, refuse, earlierHandle, earlierSettles }
   /**
    * A guided search over this page's own request path, added to (never replacing) the runs over step: a revoke or a
    * retried publish needs ten or so specific steps in a row, which the other tab's actions and dropped requests often
@@ -721,8 +724,8 @@ module shareControl {
    */
   action requestStep = any { mount, focus, press, issue, serverHandle, receive, copySettles, reportCopy }
 
-  /** Publish, revoke and publish again with the first copy still out: fifteen specific steps, over the presses that move on. */
-  action republishStep = any { firstMount, pressOn, issue, serverHandle, receive, copySettles }
+  /** Publish, revoke and publish again with the first copy still out: seventeen specific steps, over the presses that move on. */
+  action republishStep = any { firstMount, pressOn, issue, serverHandle, receive, lateCopySettles }
 
   /** Another reader replaces the link this page shows, over the presses that move on. */
   action staleStep = any { firstMount, pressOn, issue, serverHandle, receive, otherTabPublish, otherTabRevoke }
