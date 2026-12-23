@@ -42,6 +42,9 @@ describe('failureOf', () => {
     ['the thread is gone', new ApiError(404, 'THREAD_NOT_FOUND'), 'unavailable'],
     ['storage down for a moment', new ApiError(503, 'STORAGE_UNAVAILABLE'), 'failed'],
     ['a refused cross-site check', new ApiError(403, 'FORBIDDEN'), 'failed'],
+    ['a banned viewer', new ApiError(403, 'PRINCIPAL_BANNED'), 'banned'],
+    ['too many writes', new ApiError(429, 'RATE_LIMITED'), 'limited'],
+    ['too many requests, said by something in front of the Worker', new ApiError(429, 'UNKNOWN'), 'limited'],
     ['a network failure', new TypeError('Failed to fetch'), 'failed'],
     ['something else that carries a 404 status', Object.assign(new Error('x'), { status: 404 }), 'failed'],
   ])('%s', (_name, error, expected) => {
@@ -91,6 +94,19 @@ describe('createShareControl', () => {
     expect(driver.getState()).toEqual({ kind: 'unavailable' });
   });
 
+  it.each([
+    ['a server error', new ApiError(500, 'INTERNAL')],
+    ['too many requests', new ApiError(429, 'RATE_LIMITED')],
+  ])('waits for the focus after a read that failed with %s: it says nothing about the thread', async (_name, error) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { driver } = setup({ load: async () => Promise.reject(error) });
+
+    driver.dispatch({ kind: 'mounted' });
+    await flush();
+
+    expect(driver.getState()).toEqual({ kind: 'unknown' });
+  });
+
   it('reads the status again on focus after a transient failure, and not after a 503', async () => {
     let fail = true;
     const load = vi.fn<ShareControlDeps['load']>(async () => (fail ? Promise.reject(new TypeError('Failed to fetch')) : { url }));
@@ -119,7 +135,8 @@ describe('createShareControl', () => {
 
     driver.dispatch({ kind: 'pressed', button: 'publish' });
     await flush();
-    expect(driver.getState()).toEqual({ kind: 'failed', retry: { kind: 'publish' } });
+    await flush();
+    expect(driver.getState()).toEqual({ kind: 'failed', reason: 'failed', retry: { kind: 'publish', read: 'checked' } });
 
     fail = false;
     driver.dispatch({ kind: 'pressed', button: 'publish' });
@@ -139,7 +156,7 @@ describe('createShareControl', () => {
     driver.dispatch({ kind: 'pressed', button: 'revoke' });
     driver.dispatch({ kind: 'pressed', button: 'confirm' });
     await flush();
-    expect(driver.getState()).toEqual({ kind: 'failed', retry: { kind: 'revoke', url } });
+    expect(driver.getState()).toEqual({ kind: 'failed', reason: 'failed', retry: { kind: 'revoke', url } });
 
     fail = false;
     live = null;
@@ -206,8 +223,9 @@ describe('createShareControl', () => {
 
     driver.dispatch({ kind: 'pressed', button: 'publish' });
     await flush();
+    await flush();
 
-    expect(driver.getState()).toEqual({ kind: 'failed', retry: { kind: 'publish' } });
+    expect(driver.getState()).toEqual({ kind: 'failed', reason: 'failed', retry: { kind: 'publish', read: 'checked' } });
     expect(deps.report).not.toHaveBeenCalled();
   });
 
@@ -297,6 +315,49 @@ describe('createShareControl after a revoke that got no answer', () => {
     expect(driver.getState()).toEqual(expected);
     expect(check).toHaveBeenCalledOnce();
     expect(load).not.toHaveBeenCalled();
+  });
+});
+
+describe('createShareControl after a publish that got no answer (issue #109)', () => {
+  const lost = async () => Promise.reject(new TypeError('Failed to fetch'));
+
+  it('shows the link when the publish had gone through', async () => {
+    const { driver } = setup({ publish: lost, check: async () => ({ url }) }, { kind: 'private' });
+
+    driver.dispatch({ kind: 'pressed', button: 'publish' });
+    await flush();
+
+    expect(driver.getState()).toEqual({ kind: 'public', url, copy: 'settled' });
+  });
+
+  it('keeps the failure when it had not, and looks again on focus: it may arrive after that read', async () => {
+    let live: { readonly url: string } | null = null;
+    const { driver } = setup({ publish: lost, check: async () => live }, { kind: 'private' });
+    driver.dispatch({ kind: 'pressed', button: 'publish' });
+    await flush();
+    expect(driver.getState()).toEqual({ kind: 'failed', reason: 'failed', retry: { kind: 'publish', read: 'checked' } });
+
+    live = { url };
+    driver.dispatch({ kind: 'focused' });
+    await flush();
+
+    expect(driver.getState()).toEqual({ kind: 'public', url, copy: 'settled' });
+  });
+});
+
+describe('createShareControl when a write of an earlier visit is over (issue #109)', () => {
+  it.each<[string, ShareControlState, { readonly url: string } | null, ShareControlState]>([
+    ['its revoke ended the link shown', { kind: 'public', url, copy: 'settled' }, null, { kind: 'private' }],
+    ['its publish shared the thread', { kind: 'private' }, { url }, { kind: 'public', url, copy: 'settled' }],
+  ])('reads the status again: %s', async (_name, initial, now, expected) => {
+    const check = vi.fn<ShareControlDeps['check']>(async () => now);
+    const { driver } = setup({ check }, initial);
+
+    driver.dispatch({ kind: 'written' });
+    await flush();
+
+    expect(driver.getState()).toEqual(expected);
+    expect(check).toHaveBeenCalledOnce();
   });
 });
 
