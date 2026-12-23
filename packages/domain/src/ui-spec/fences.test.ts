@@ -199,6 +199,15 @@ describe('findUIFences openings', () => {
     expect(findUIFences('```ui`\n{}\n```\n```ui\n{}\n```')).toEqual([]);
   });
 
+  it.each([
+    ['spaces and tabs on both sides', '``` \t ui \t ', 1],
+    ['a no-break space before', '```\u00a0ui', 0],
+    ['a no-break space after', '```ui\u00a0', 0],
+    ['only spaces', '``` \t ', 0],
+  ])('trims only spaces and tabs from the info string: %s', (_name, opening, fences) => {
+    expect(findUIFences(`${opening}\n{}\n\`\`\``)).toHaveLength(fences);
+  });
+
   it('takes a tilde info string with a backtick as a fence', () => {
     expect(findUIFences('~~~ui`\n{}\n~~~\n```ui\n{}\n```')).toHaveLength(1);
   });
@@ -277,6 +286,15 @@ describe('findUIFences on long and hostile bodies', () => {
     expect(performance.now() - started).toBeLessThan(3000);
     expect(found).toHaveLength(markdown.length / 10);
     expect(found.at(-1)).toEqual({ start: markdown.length - 10, end: markdown.length - 1, source: '' });
+  });
+
+  it.each([
+    ['spaces', ' '],
+    ['tabs', '\t'],
+  ])('trims an info string with a long run of %s inside in linear time', (_name, char) => {
+    const started = performance.now();
+    expect(findUIFences(`\`\`\`ui${char.repeat(100_000)}x\n{}\n\`\`\``)).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(3000);
   });
 
   it('scans 1 MiB of html-looking lines in linear time', () => {
