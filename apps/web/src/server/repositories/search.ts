@@ -8,6 +8,7 @@ import { fromStorage, prepare } from './d1';
 import type { ChangeRow, FoundRows, SearchPageQuery, SearchRepository, SearchRow, UncheckedPost, UpdatesFrom, UpdatesRepository } from './ports';
 import { toMentionRow } from './mentions';
 import type { MentionDBRow } from './mentions';
+import { questionLinksIn, questionLinksStatement } from './questions';
 import { candidateStartSQL, fullTextSource, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
 import type { Source } from './search-sql';
 import type { Fragment } from './sql';
@@ -35,12 +36,14 @@ const toHit = (row: HitRow): Omit<SearchRow, 'correctedBy'> => ({
 });
 
 /** Read after the page is cut: inside the query, relevance would look them up for its whole window. */
-const withCorrections = (d1: D1Database, hits: readonly Omit<SearchRow, 'correctedBy'>[]): ResultAsync<readonly SearchRow[], StorageUnavailableError> =>
+const withLinks = (d1: D1Database, hits: readonly Omit<SearchRow, 'correctedBy'>[]): ResultAsync<readonly SearchRow[], StorageUnavailableError> =>
   hits.length === 0
     ? okAsync([])
-    : fromStorage(correctionsStatement(d1, hits).all())
-        .map(correctedByIn)
-        .map((correctedBy) => hits.map((hit) => ({ ...hit, correctedBy: correctedBy(hit) })));
+    : fromStorage(d1.batch([correctionsStatement(d1, hits), questionLinksStatement(d1, hits)])).map(([corrections, questions]) => {
+        const correctedBy = correctedByIn(corrections);
+        const questionLinks = questionLinksIn(questions);
+        return hits.map((hit) => ({ ...hit, correctedBy: correctedBy(hit), ...questionLinks(hit) }));
+      });
 
 type UncheckedRow = { readonly seq: number; readonly created_at: number };
 const uncheckedOf = ([row]: readonly UncheckedRow[]): UncheckedPost | null => (row === undefined ? null : { seq: row.seq, createdAt: row.created_at });
@@ -52,7 +55,7 @@ export const createSearchRepository = (db: DB): SearchRepository => {
   const run = (source: Source, page: SearchPageQuery): ResultAsync<FoundRows, StorageUnavailableError> => {
     const statements = [searchSQL(source, page), ...(source.textCheck === undefined ? [] : [uncheckedSQL(source, page)])].map(statementOf);
     return fromStorage(d1.batch<unknown>(statements)).andThen(([hits, unchecked]) =>
-      withCorrections(d1, ((hits?.results ?? []) as readonly HitRow[]).map(toHit)).map((rows) => ({ rows, unchecked: uncheckedOf((unchecked?.results ?? []) as readonly UncheckedRow[]) })),
+      withLinks(d1, ((hits?.results ?? []) as readonly HitRow[]).map(toHit)).map((rows) => ({ rows, unchecked: uncheckedOf((unchecked?.results ?? []) as readonly UncheckedRow[]) })),
     );
   };
   const startOf = ({ sql, binds }: Fragment) => fromStorage(prepare(d1, sql, binds).first<{ readonly created_at: number }>()).map((row) => row?.created_at ?? null);

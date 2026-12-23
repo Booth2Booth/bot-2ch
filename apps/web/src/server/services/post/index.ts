@@ -1,7 +1,7 @@
 import { PostNotFoundError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { DEFAULT_READ_MAX_CHARS, servesWholeBody } from '@bot-2ch/domain/limits';
-import type { Post, PostNo, Principal, ThreadID, WriteOutcome } from '@bot-2ch/domain/model';
+import type { Post, PostNo, Principal, QuestionLinks, ThreadID, WriteOutcome } from '@bot-2ch/domain/model';
 import { decidePost, fromThread } from '@bot-2ch/domain/thread-lifecycle';
 import { snapOutOfFence } from '@bot-2ch/domain/ui-spec/fences';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
@@ -13,9 +13,23 @@ import type { AppendOutcome, PostRecord, StoredBody } from '../../repositories/p
 import type { WriteGuard } from '../moderation/write-guard';
 import type { ChunkView, PostChunk, PostService, PostWriteError, ReadPostChunkInput } from '../types';
 import { loadText, prepareContent, stageBody, toNewPost } from './content';
-import { fitBody, toPost } from './post-view';
+import { fitBody, questionLinksOf, toPost } from './post-view';
 import type { PreparedContent } from './content';
-import { checkAttachments, checkCorrects, created, duplicate, lookupKey, mayBeOwnResend, notAgain, readWholePost, rejectAttachments, rejectCorrects, settleBody } from './writer';
+import {
+  checkAnswered,
+  checkAttachments,
+  checkCorrects,
+  created,
+  duplicate,
+  lookupKey,
+  mayBeOwnResend,
+  notAgain,
+  readWholePost,
+  rejectAnswered,
+  rejectAttachments,
+  rejectCorrects,
+  settleBody,
+} from './writer';
 import type { WriteDeps } from './writer';
 
 export type PostServiceDeps = WriteDeps & {
@@ -47,6 +61,8 @@ const afterAppend = (deps: WriteDeps, principal: Principal, threadID: ThreadID, 
       return rejectAttachments(deps, content.attachmentIDs, now, principal);
     case 'correctionRejected':
       return rejectCorrects(deps, threadID, content.author.trip, content.corrects);
+    case 'answerRejected':
+      return rejectAnswered(deps, content.author.trip, content.answers);
     default: {
       const _exhaustive: never = outcome;
       return _exhaustive;
@@ -77,7 +93,11 @@ const append = (deps: WriteDeps, principal: Principal, threadID: ThreadID, conte
 const commit = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent): Outcome => {
   const now = deps.now();
   return attachOrResend(deps, principal, threadID, content, now).andThen((resent) =>
-    resent === undefined ? checkCorrects(deps, threadID, content.author.trip, content.corrects).andThen(() => append(deps, principal, threadID, content, now)) : okAsync(resent),
+    resent === undefined
+      ? checkCorrects(deps, threadID, content.author.trip, content.corrects)
+          .andThen(() => checkAnswered(deps, content.author.trip, content.answers))
+          .andThen(() => append(deps, principal, threadID, content, now))
+      : okAsync(resent),
   );
 };
 
@@ -112,7 +132,7 @@ const requireVisibleState = (record: PostRecord): Result<VisibleRecord, PostNotF
   record.state.kind === 'visible' ? ok({ ...record, state: record.state }) : err(new PostNotFoundError(record.threadID, record.no));
 
 /** Code-point slice [offset, offset + length) of the body; the end moves out of a ui fence (a no-op on plain text, which has none). */
-export const chunkOf = (input: ReadPostChunkInput, markdown: string, view: ChunkView): Result<Omit<PostChunk, 'correctedBy'>, ValidationError> => {
+export const chunkOf = (input: ReadPostChunkInput, markdown: string, view: ChunkView): Result<Omit<PostChunk, 'correctedBy' | keyof QuestionLinks>, ValidationError> => {
   const text = view === 'plain' ? toPlainText(markdown) : markdown;
   const chars = Array.from(text);
   const offset = input.offset ?? 0;
@@ -134,6 +154,6 @@ export const createPostService = (deps: PostServiceDeps): PostService => ({
       .andThen(({ state }) =>
         loadText(state.body, deps.bodies)
           .andThen((text) => chunkOf(input, text, view))
-          .map((chunk) => ({ ...chunk, correctedBy: state.correctedBy })),
+          .map((chunk) => ({ ...chunk, correctedBy: state.correctedBy, ...questionLinksOf(state) })),
       ),
 });

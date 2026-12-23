@@ -20,6 +20,8 @@ const TABLES = [
   'post_mentions',
   'post_replies',
   'post_corrections',
+  'post_answers',
+  'post_questions',
   'post_attachments',
   'posts',
   'attachment_uploads',

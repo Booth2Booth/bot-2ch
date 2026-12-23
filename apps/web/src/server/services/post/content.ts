@@ -7,6 +7,8 @@ import { resolveAuthor } from '@bot-2ch/domain/trip';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
 import { linkedTextOf, toCheckedPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
 import { type CheckedUIFence, checkUIFences } from '@bot-2ch/domain/ui-spec/validate';
+import { checkQuestionMark } from '@bot-2ch/domain/question';
+import type { PostKey } from '@bot-2ch/domain/question';
 import { okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import type { BodyStore, NewPost, StoredBody } from '../../repositories/ports';
@@ -27,6 +29,8 @@ export type PreparedContent = {
   readonly replyTo: readonly PostNo[];
   readonly mentions: readonly Trip[];
   readonly corrects: readonly PostNo[];
+  readonly question?: boolean;
+  readonly answers?: readonly PostKey[];
   readonly attachmentIDs: readonly AttachmentID[];
   readonly idempotencyKey?: IdempotencyKey;
 };
@@ -41,13 +45,23 @@ export const charCount = (text: string): number => Array.from(text).length;
 /** Long bodies live under bodies/{ulid}; the key is independent of the post number (design spec §5). */
 export const bodyKey = (id: string): string => `bodies/${id}`;
 
-export const prepareContent = (input: NewPostInput & Pick<CreatePostInput, 'corrects'>, maxBodyBytes: number, hmac: TripHMAC): ResultAsync<PreparedContent, ValidationError | BodyTooLargeError> =>
+const marksOf = ({ question, answers }: Pick<PreparedContent, 'question' | 'answers'>): Pick<PreparedContent, 'question' | 'answers'> => ({
+  ...(question === undefined ? {} : { question }),
+  ...(answers === undefined ? {} : { answers }),
+});
+
+export const prepareContent = (
+  input: NewPostInput & Pick<CreatePostInput, 'corrects' | 'answers'>,
+  maxBodyBytes: number,
+  hmac: TripHMAC,
+): ResultAsync<PreparedContent, ValidationError | BodyTooLargeError> =>
   checkBody(input.body, maxBodyBytes)
     .andThen((placement) => checkUIFences(input.body).map((fences) => ({ placement, fences })))
     .asyncAndThen(({ placement, fences }) => {
       const plain = toCheckedPlainText(input.body, fences);
       const linked = linkedTextOf(input.body, fences);
-      return resolveAuthor(input.author, hmac).map(
+      const authored = resolveAuthor(input.author, hmac).andThen((author) => checkQuestionMark(author.trip, input.question === true).map(() => author));
+      return authored.map(
         (author): PreparedContent => ({
           author,
           text: input.body,
@@ -59,6 +73,7 @@ export const prepareContent = (input: NewPostInput & Pick<CreatePostInput, 'corr
           replyTo: parseReplyRefs(linked),
           mentions: parseMentions(linked, author.trip),
           corrects: input.corrects ?? [],
+          ...marksOf(input),
           attachmentIDs: input.attachmentIDs,
           ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
         }),
@@ -83,6 +98,7 @@ export const toNewPost = (content: PreparedContent, body: StoredBody, principal:
   replyTo: content.replyTo,
   mentions: content.mentions,
   corrects: content.corrects,
+  ...marksOf(content),
   attachmentIDs: content.attachmentIDs,
   now,
   ...(content.idempotencyKey === undefined ? {} : { idempotencyKey: content.idempotencyKey }),

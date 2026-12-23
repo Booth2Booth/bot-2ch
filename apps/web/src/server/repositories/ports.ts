@@ -5,12 +5,13 @@ import type { PageKey, PageOrder, SearchAfter } from '@bot-2ch/domain/cursor';
 import type { HotSort } from '@bot-2ch/domain/hot';
 import type { HotAfter } from '@bot-2ch/domain/hot-cursor';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
-import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, IdempotencyKey, PostNo, Principal, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, IdempotencyKey, PostNo, Principal, QuestionLinks, QuestionState, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { MentionKind } from '@bot-2ch/domain/mention';
 import type { MentionBounds } from '@bot-2ch/domain/mention-feed';
 import type { UpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
 import type { CorrectionTarget } from '@bot-2ch/domain/corrections';
+import type { AnswerLink, PostFact, PostKey } from '@bot-2ch/domain/question';
 import type { Revisit } from '@bot-2ch/domain/revisit';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { EarlierPost, PurgeMark } from '@bot-2ch/domain/thread-lifecycle';
@@ -76,6 +77,10 @@ export type NewPost = {
   readonly mentions: readonly Trip[];
   /** Distinct earlier posts of the same trip that this one corrects; empty for a thread's first post. */
   readonly corrects: readonly PostNo[];
+  /** Marked as a question; its author has a trip. */
+  readonly question?: boolean;
+  /** Distinct questions that this post answers. */
+  readonly answers?: readonly PostKey[];
   readonly attachmentIDs: readonly AttachmentID[];
   readonly now: EpochMillis;
 };
@@ -90,7 +95,9 @@ export type AppendOutcome =
   /** An attachment stopped being attachable (or was attached elsewhere) since the read. */
   | { readonly kind: 'attachmentRejected' }
   /** A post to correct stopped being correctable (deleted) since the read. */
-  | { readonly kind: 'correctionRejected' };
+  | { readonly kind: 'correctionRejected' }
+  /** A post to answer is no live question (any more). */
+  | { readonly kind: 'answerRejected' };
 
 export type CreateThreadOutcome = { readonly kind: 'created' } | { readonly kind: 'boardMissing' } | { readonly kind: 'keyTaken' } | { readonly kind: 'attachmentRejected' };
 
@@ -107,7 +114,7 @@ export type PostRecord = {
   readonly no: PostNo;
   readonly createdAt: EpochMillis;
   readonly state:
-    | {
+    | (QuestionLinks & {
         readonly kind: 'visible';
         readonly author: Author;
         readonly body: StoredBody;
@@ -117,7 +124,7 @@ export type PostRecord = {
         readonly attachments: readonly Attachment[];
         readonly replyTo: readonly PostNo[];
         readonly correctedBy: readonly PostNo[];
-      }
+      })
     | { readonly kind: 'deleted'; readonly deletedAt: EpochMillis; readonly reason: string };
 };
 
@@ -139,6 +146,8 @@ export interface PostRepository {
   range(threadID: ThreadID, range: OrderedRange): Storage<readonly PostRecord[]>;
   /** The posts that exist among `nos`, with what checkCorrections asks of them. */
   correctionTargets(threadID: ThreadID, nos: readonly PostNo[]): Storage<readonly CorrectionTarget[]>;
+  /** The posts that exist among `posts`, with what checkAnswers asks of them. */
+  postFacts(posts: readonly PostKey[]): Storage<readonly PostFact[]>;
 }
 
 // --- attachments ---
@@ -209,7 +218,7 @@ export interface ModerationRepository {
 
 // --- search and updates ---
 
-export type SearchRow = {
+export type SearchRow = QuestionLinks & {
   /** The post's global write order: the keyset of every sort. */
   readonly seq: number;
   readonly threadID: ThreadID;
@@ -571,4 +580,18 @@ export interface ThreadNoteRepository {
   listOf(trip: Trip): Storage<readonly ListedThreadNote[]>;
   /** Whether there was a note. */
   remove(trip: Trip, threadID: ThreadID): Storage<boolean>;
+}
+
+// --- questions ---
+
+/** What a write to a question found, read in its transaction. `state` is `open` for a post that is no question. */
+export type QuestionFacts = { readonly posts: readonly PostFact[]; readonly links: readonly AnswerLink[]; readonly state: QuestionState };
+
+export interface QuestionRepository {
+  /** Open questions below the seq `before`, newest first. */
+  listOpen(filter: { readonly board?: BoardSlug; readonly threadID?: ThreadID }, before: number | undefined, limit: number): Storage<readonly PostSummaryRow[]>;
+  /** Links when checkLink allows it; the facts say which. */
+  link(question: PostKey, answer: PostKey, by: { readonly trip: Trip; readonly principal: Principal; readonly now: EpochMillis }): Storage<QuestionFacts>;
+  /** Rejects all of `answers` when checkReopen allows it, else none; the facts say which. */
+  reject(question: PostKey, answers: readonly PostKey[], trip: Trip, now: EpochMillis): Storage<QuestionFacts>;
 }

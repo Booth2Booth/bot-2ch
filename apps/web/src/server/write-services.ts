@@ -21,6 +21,7 @@ import { createSliceLoader, FONT_SLICES } from './repositories/og-fonts';
 import { createRateLimit } from './repositories/rate-limit';
 import { createSearchRepository, createUpdatesRepository } from './repositories/search';
 import { createShareRepository } from './repositories/shares';
+import { createQuestionRepository } from './repositories/questions';
 import { createThreadNoteRepository } from './repositories/thread-notes';
 import { createThreadRepository } from './repositories/threads';
 import { createAttachmentService } from './services/attachment';
@@ -46,6 +47,7 @@ import { createTripHMAC } from './services/post/content';
 import { createSearchService } from './services/search';
 import { createShareService, shareHostOf } from './services/share';
 import type { ShareServiceDeps } from './services/share';
+import { createQuestionService } from './services/question';
 import { createSocialService } from './services/social';
 import { createThreadNoteService } from './services/thread-note';
 import { createThreadService } from './services/thread';
@@ -174,6 +176,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
     social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), activity: createBoardActivityRepository(db), now }),
     webPush: makePushService(env, db, { threads, posts, guard, now, defer }),
     threadNote: createThreadNoteService({ notes: createThreadNoteRepository(db), threads, boards, guard, hmac, now }),
+    question: createQuestionService({ questions: createQuestionRepository(db), threads, boards, guard, hmac, now }),
     ...makeShareServices(env, db, { threads, boards, guard, now, defer }),
   };
 };

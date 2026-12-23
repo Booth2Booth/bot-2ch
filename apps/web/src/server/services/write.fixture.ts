@@ -108,6 +108,7 @@ export const fakePosts = () => ({
   createThread: vi.fn<PostRepository['createThread']>(() => okAsync({ kind: 'created' })),
   require: vi.fn<PostRepository['require']>((threadID, n) => okAsync(visibleRecord(n, 'hello', threadID))),
   range: vi.fn<PostRepository['range']>(() => okAsync([])),
+  postFacts: vi.fn<PostRepository['postFacts']>(() => okAsync([])),
   correctionTargets: vi.fn<PostRepository['correctionTargets']>(() => okAsync([])),
 });
 

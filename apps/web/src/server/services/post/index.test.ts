@@ -150,6 +150,53 @@ describe('post.create', () => {
     expect((error.cause as Error).message).toBe('corrected posts changed during the write');
   });
 
+  const QUESTION = { threadID: OTHER_ID, no: no(4) };
+  const answerable = { ...QUESTION, trip: null, question: true, live: true };
+  const answering = input({ author: 'bot#s', answers: [QUESTION] });
+
+  it('passes the questions it answers and its own mark on', async () => {
+    const { service, deps } = setup();
+    deps.posts.postFacts.mockReturnValue(okAsync([answerable]));
+
+    expect((await service.create(ALICE, { ...answering, question: true })).isOk()).toBe(true);
+    expect(deps.posts.postFacts).toHaveBeenCalledExactlyOnceWith([QUESTION]);
+    expect(deps.posts.append).toHaveBeenCalledWith(THREAD_ID, expect.objectContaining({ question: true, answers: [QUESTION] }));
+  });
+
+  it('refuses to answer what is no question, writing nothing, and reads no facts for an ordinary post', async () => {
+    const { service, deps } = setup();
+    deps.posts.postFacts.mockReturnValue(okAsync([{ ...answerable, question: false }]));
+
+    expect(await service.create(ALICE, answering)).toEqual(err(new ValidationError([{ path: 'answers', message: `post 4 of thread ${OTHER_ID} is not marked as a question` }])));
+    expect(deps.posts.append).not.toHaveBeenCalled();
+
+    deps.posts.postFacts.mockClear();
+    await service.create(ALICE, input());
+    expect(deps.posts.postFacts).not.toHaveBeenCalled();
+  });
+
+  it('refuses a question without a trip', async () => {
+    const { service, deps } = setup();
+
+    expect((await service.create(ALICE, input({ author: 'bot', question: true })))._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
+    expect((await service.create(ALICE, input({ author: 'bot', question: false }))).isOk()).toBe(true);
+    expect(deps.posts.append).toHaveBeenCalledOnce();
+  });
+
+  it('says why when a question was deleted between the check and the write, or asks to retry when it looks fine again', async () => {
+    const gone = setup();
+    gone.deps.posts.append.mockReturnValue(okAsync({ kind: 'answerRejected' }));
+    gone.deps.posts.postFacts.mockReturnValueOnce(okAsync([answerable])).mockReturnValue(okAsync([{ ...answerable, live: false }]));
+    expect(await gone.service.create(ALICE, answering)).toEqual(err(new ValidationError([{ path: 'answers', message: `post 4 of thread ${OTHER_ID} was deleted` }])));
+
+    const back = setup();
+    back.deps.posts.append.mockReturnValue(okAsync({ kind: 'answerRejected' }));
+    back.deps.posts.postFacts.mockReturnValue(okAsync([answerable]));
+    const error = (await back.service.create(ALICE, answering))._unsafeUnwrapErr();
+    expect(error).toBeInstanceOf(StorageUnavailableError);
+    expect((error.cause as Error).message).toBe('answered posts changed during the write');
+  });
+
   it('skips the key lookup when no key is given', async () => {
     const { service, deps } = setup();
 
