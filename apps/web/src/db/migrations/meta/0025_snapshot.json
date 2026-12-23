@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "0f41cd3a-f0b1-4710-9502-d07834f21d62",
-  "prevId": "0e109f15-c83a-4050-885e-2a53d5ec273c",
+  "id": "b33b61b1-a231-4c78-9e67-c51fc7471311",
+  "prevId": "342f8e0e-3a56-4be1-adbf-fabda1ed47a9",
   "tables": {
     "attachment_uploads": {
       "name": "attachment_uploads",
@@ -482,6 +482,118 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "post_answers": {
+      "name": "post_answers",
+      "columns": {
+        "question_thread_id": {
+          "name": "question_thread_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "question_no": {
+          "name": "question_no",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "answer_thread_id": {
+          "name": "answer_thread_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "answer_no": {
+          "name": "answer_no",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "linked_by_trip": {
+          "name": "linked_by_trip",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "linked_by_principal": {
+          "name": "linked_by_principal",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "linked_at": {
+          "name": "linked_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "rejected_at": {
+          "name": "rejected_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "post_answers_answer_idx": {
+          "name": "post_answers_answer_idx",
+          "columns": [
+            "answer_thread_id",
+            "answer_no"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "post_answers_question_thread_id_threads_id_fk": {
+          "name": "post_answers_question_thread_id_threads_id_fk",
+          "tableFrom": "post_answers",
+          "tableTo": "threads",
+          "columnsFrom": [
+            "question_thread_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "post_answers_answer_thread_id_threads_id_fk": {
+          "name": "post_answers_answer_thread_id_threads_id_fk",
+          "tableFrom": "post_answers",
+          "tableTo": "threads",
+          "columnsFrom": [
+            "answer_thread_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "post_answers_question_thread_id_question_no_answer_thread_id_answer_no_pk": {
+          "columns": [
+            "question_thread_id",
+            "question_no",
+            "answer_thread_id",
+            "answer_no"
+          ],
+          "name": "post_answers_question_thread_id_question_no_answer_thread_id_answer_no_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "post_attachments": {
       "name": "post_attachments",
       "columns": {
@@ -690,6 +802,67 @@
             "seq"
           ],
           "name": "post_mentions_trip_seq_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "post_questions": {
+      "name": "post_questions",
+      "columns": {
+        "thread_id": {
+          "name": "thread_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "no": {
+          "name": "no",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "seq": {
+          "name": "seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "post_questions_seq_idx": {
+          "name": "post_questions_seq_idx",
+          "columns": [
+            "seq"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "post_questions_thread_id_threads_id_fk": {
+          "name": "post_questions_thread_id_threads_id_fk",
+          "tableFrom": "post_questions",
+          "tableTo": "threads",
+          "columnsFrom": [
+            "thread_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "post_questions_thread_id_no_pk": {
+          "columns": [
+            "thread_id",
+            "no"
+          ],
+          "name": "post_questions_thread_id_no_pk"
         }
       },
       "uniqueConstraints": {},

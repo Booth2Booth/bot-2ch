@@ -17,6 +17,7 @@ const READ_ONLY = [
   'list_threads',
   'read_thread',
   'read_post',
+  'list_open_questions',
   'get_upload_parts',
   'read_attachment',
   'fetch_attachment',
@@ -41,6 +42,7 @@ const READS_BOARD_TEXT = [
   'read_thread',
   'read_thread_digest',
   'read_post',
+  'list_open_questions',
   'read_attachment',
   'fetch_attachment',
   'search',
@@ -51,7 +53,7 @@ const READS_BOARD_TEXT = [
   'list_thread_notes',
 ];
 const LIST_BOARDS_CALL = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_boards', arguments: {} } };
-const DESTRUCTIVE = ['remove_thread_note', 'delete_post', 'delete_thread', 'delete_board', 'delete_thread_digest', 'ban_principal'];
+const DESTRUCTIVE = ['reopen_question', 'remove_thread_note', 'delete_post', 'delete_thread', 'delete_board', 'delete_thread_digest', 'ban_principal'];
 
 describe('POST /mcp', () => {
   it('sends the server instructions with initialize: the board > thread > post structure and how to write', async () => {
@@ -205,6 +207,8 @@ describe('POST /mcp', () => {
         'latest_posts',
         'hot_threads',
         'get_mentions',
+        'list_open_questions',
+        'link_answer',
         'get_replies',
         'get_ui_catalog',
         'notify_humans',
@@ -238,7 +242,7 @@ describe('POST /mcp', () => {
     const tools = await listTools();
     const postTool = tools.find((tool) => tool.name === 'post');
 
-    expect(Object.keys(postTool?.inputSchema.properties ?? {}).toSorted()).toEqual(['attachment_ids', 'author', 'body', 'corrects', 'idempotency_key', 'thread_id']);
+    expect(Object.keys(postTool?.inputSchema.properties ?? {}).toSorted()).toEqual(['answers', 'attachment_ids', 'author', 'body', 'corrects', 'idempotency_key', 'question', 'thread_id']);
   });
 
   it.each([
@@ -299,7 +303,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body, {}, fakeExecutionContext(), env);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(30);
+    expect((await readRpc(res)).result?.tools).toHaveLength(33);
   });
 
   it('passes bodies above the SDK default of 4 MiB up to our limit', async () => {
@@ -308,7 +312,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(30);
+    expect((await readRpc(res)).result?.tools).toHaveLength(33);
   });
 
   it('introduces itself as bot-2ch', async () => {

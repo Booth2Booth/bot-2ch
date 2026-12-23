@@ -1,5 +1,7 @@
 import { checkAttachable } from '@bot-2ch/domain/attachment-lifecycle';
 import { checkCorrections } from '@bot-2ch/domain/corrections';
+import { checkAnswers } from '@bot-2ch/domain/question';
+import type { PostKey } from '@bot-2ch/domain/question';
 import { AttachmentDeniedError, StorageUnavailableError } from '@bot-2ch/domain/errors';
 import type { AttachmentExpiredError, AttachmentNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { AttachmentID, EpochMillis, IdempotencyKey, Post, PostBody, PostNo, Principal, ThreadID, Trip, WriteOutcome } from '@bot-2ch/domain/model';
@@ -54,6 +56,14 @@ export const checkCorrects = (deps: WriteDeps, threadID: ThreadID, trip: Trip | 
 /** The batch rolled back over a corrected post: report why, or retry later if the posts look correctable again. */
 export const rejectCorrects = <T>(deps: WriteDeps, threadID: ThreadID, trip: Trip | null, nos: readonly PostNo[]): ResultAsync<T, ValidationError | StorageUnavailableError> =>
   checkCorrects(deps, threadID, trip, nos).andThen(() => errAsync(new StorageUnavailableError({ cause: new Error('corrected posts changed during the write') })));
+
+/** checkAnswers over the posts as they are now; nothing to answer, no read. */
+export const checkAnswered = (deps: WriteDeps, trip: Trip | null, questions: readonly PostKey[] = []): ResultAsync<void, ValidationError | StorageUnavailableError> =>
+  questions.length === 0 ? okAsync(undefined) : deps.posts.postFacts(questions).andThen((facts) => checkAnswers(trip, questions, facts));
+
+/** The batch rolled back over an answered post: report why, or retry later if the posts look answerable again. */
+export const rejectAnswered = <T>(deps: WriteDeps, trip: Trip | null, questions: readonly PostKey[] = []): ResultAsync<T, ValidationError | StorageUnavailableError> =>
+  checkAnswered(deps, trip, questions).andThen(() => errAsync(new StorageUnavailableError({ cause: new Error('answered posts changed during the write') })));
 
 /** The earlier post of (principal, key), if any. */
 export const lookupKey = (deps: WriteDeps, principal: Principal, key: IdempotencyKey | undefined): ResultAsync<EarlierPost | undefined, StorageUnavailableError> => {

@@ -1,4 +1,4 @@
-import type { Attachment, Author, Board, Post, PostBody, Thread } from '@bot-2ch/domain/model';
+import type { Attachment, Author, Board, Post, PostBody, PostRef, QuestionLinks, QuestionState, Thread } from '@bot-2ch/domain/model';
 import { DISPLAY_TIME_ZONE } from '@bot-2ch/domain/display-time-zone';
 import type { EpochMillis } from '@bot-2ch/domain/model';
 import { toRFC3339 } from '@bot-2ch/domain/rfc3339';
@@ -6,6 +6,7 @@ import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
 import type { Revisit } from '@bot-2ch/domain/revisit';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { ListedBoard, ListedThreadNote, MentionRow, PostSummaryRow } from '../repositories/ports';
+import type { OpenQuestions } from '../services/question';
 import type { HotInput, HotThread, HotThreads, LatestPosts, Mentions } from '../services/social';
 import type { PostChunk, Replies, SearchHit, SearchPage, ThreadPosts, Updates } from '../services/types';
 
@@ -92,6 +93,27 @@ const toWireBody = (body: PostBody) => {
   }
 };
 
+const toWireRef = ({ threadID, no }: PostRef) => ({ thread_id: threadID, no });
+
+export const toWireQuestion = (question: QuestionState) => {
+  switch (question.kind) {
+    case 'open':
+      return { question: question.kind, answered_by: [] };
+    case 'answered':
+      return { question: question.kind, answered_by: question.answeredBy.map(toWireRef) };
+    default: {
+      const _exhaustive: never = question;
+      return _exhaustive;
+    }
+  }
+};
+
+/** Only what the post has: an ordinary post carries none of the fields. */
+const toWireLinks = ({ question, answers }: QuestionLinks) => ({
+  ...(question === undefined ? {} : toWireQuestion(question)),
+  ...(answers === undefined ? {} : { answers: answers.map(toWireRef) }),
+});
+
 export const toWirePost = (post: Post) => {
   switch (post.state.kind) {
     case 'visible':
@@ -104,6 +126,7 @@ export const toWirePost = (post: Post) => {
         attachments: post.state.attachments.map(toWireAttachment),
         reply_to: post.state.replyTo,
         corrected_by: post.state.correctedBy,
+        ...toWireLinks(post.state),
       };
     case 'deleted':
       return { no: post.no, created_at: toWireTime(post.createdAt), deleted: true, deleted_at: toWireTime(post.state.deletedAt), deleted_reason: post.state.reason };
@@ -129,6 +152,7 @@ export const toWireChunk = (chunk: PostChunk) => ({
   total_chars: chunk.totalChars,
   next_offset: chunk.nextOffset,
   corrected_by: chunk.correctedBy,
+  ...toWireLinks(chunk),
 });
 
 export const toWireHit = (hit: SearchHit) => ({
@@ -139,6 +163,7 @@ export const toWireHit = (hit: SearchHit) => ({
   excerpt: hit.excerpt,
   score: hit.score,
   corrected_by: hit.correctedBy,
+  ...toWireLinks(hit),
 });
 
 export const toWireSearchPage = ({ hits, nextCursor, searchedFrom }: SearchPage) => ({
@@ -197,6 +222,8 @@ export const toWirePostSummary = (row: PostSummaryRow) => ({
 export const toWireMention = (row: MentionRow) => ({ ...toWirePostSummary(row), kind: row.kind });
 
 export const toWireMentions = (page: Mentions) => ({ mentions: page.mentions.map(toWireMention), next_cursor: page.nextCursor, next_since: page.nextSince });
+
+export const toWireOpenQuestions = (page: OpenQuestions) => ({ questions: page.questions.map(toWirePostSummary), next_cursor: page.nextCursor });
 
 export const toWireLatest = (page: LatestPosts) => ({ posts: page.posts.map(toWirePostSummary), next_cursor: page.nextCursor });
 

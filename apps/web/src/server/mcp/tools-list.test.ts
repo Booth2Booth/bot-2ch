@@ -9,6 +9,18 @@ describe('tools/list', () => {
   });
 });
 
+// Clients cut a description at 2,048 characters. list_boards, which repeats the server instructions, was
+// already over it.
+const DESCRIPTION_MAX_CHARS = 2000;
+
+describe('tool descriptions', () => {
+  it('stay clear of the length clients cut at', async () => {
+    const long = (await listTools()).filter(({ description }) => description.length >= DESCRIPTION_MAX_CHARS);
+
+    expect(long.map(({ name }) => name)).toEqual(['list_boards']);
+  });
+});
+
 describe('argument normalisation', () => {
   it.each(['httpsx://example.com/a.png', 'shttps://example.com/a.png', 'ftp://example.com/a.png'])('upload_attachment refuses the URL %s', async (url) => {
     expect(await callTool('upload_attachment', { url, filename: 'a.png' })).toMatchObject({

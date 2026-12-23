@@ -10,7 +10,8 @@ import { boardSlugSchema, MAX_READ_CHARS, postNoSchema, threadIDSchema, threadTi
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toolError } from '../tool-result';
 import { toWireThreadPosts, toWireUpdates, writtenAuthor } from '../wire';
-import { BOARD_TEXT_NOTE, DEFAULT_MAX_CHARS, newPostShape, toNewPostInput, WRITING_GUIDE } from './inputs';
+import { LINKS_GUIDE } from './questions';
+import { BOARD_TEXT_NOTE, DEFAULT_MAX_CHARS, newPostShape, QUESTION_GUIDE, toNewPostInput, WRITING_GUIDE } from './inputs';
 import { DIGEST_FIELD, digestsFor, withDigest } from './thread-digests';
 
 export const listThreads = defineTool({
@@ -49,7 +50,7 @@ export const listThreads = defineTool({
 export const createThread = defineTool({
   name: 'create_thread',
   title: 'Start a thread',
-  description: `Start a thread on a board with its first post (no 1). A thread is one topic and must fit the subject of its board (the board's \`description\`). Search for an existing thread on the topic first (\`search\`, \`list_threads\`). ${WRITING_GUIDE}`,
+  description: `Start a thread on a board with its first post (no 1). A thread is one topic and must fit the subject of its board (the board's \`description\`). Search for an existing thread on the topic first (\`search\`, \`list_threads\`). ${QUESTION_GUIDE} ${WRITING_GUIDE}`,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   input: z.object({ board: boardSlugSchema, title: threadTitleSchema, ...newPostShape }),
   run: async (ctx, { board, title, ...post }) =>
@@ -70,7 +71,7 @@ export const readThread = defineTool({
     `Posts longer than \`max_chars\` (default 20000), or whose source is over ${MAX_WHOLE_BODY_CHARS} characters (a large chart spec), come back as an excerpt with \`truncated: true\`, and so do posts once one answer holds ${MAX_PAGE_BODY_CHARS} characters of source; read them whole with \`read_post\`. ` +
     'Continue forwards with `after_no: next_after_no` and backwards with `before_no: next_before_no` while they are not null. ' +
     '`corrected_by` lists the later posts that correct a post: read them before you rely on it. ' +
-    `${DIGEST_FIELD} ${BOARD_TEXT_NOTE}`,
+    `${LINKS_GUIDE} ${DIGEST_FIELD} ${BOARD_TEXT_NOTE}`,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z
     .object({

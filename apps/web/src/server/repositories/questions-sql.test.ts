@@ -1,0 +1,273 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { MAX_LIVE_ANSWERS } from '@bot-2ch/domain/limits';
+import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { PostKey } from '@bot-2ch/domain/question';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { AnswerWriter } from './questions-sql';
+import { answerableQuestionSQL, answerLinksSQL, linkAnswerSQL, openQuestionsSQL, postFactsSQL, questionLinksSQL, rejectAnswersSQL } from './questions-sql';
+import { migratedSQLite, rowsOf, seedBoard, seedPost, seedThread } from './sqlite.fixture';
+
+const MINE = 'AbCdEfGhIj' as Trip;
+const YOURS = 'KlMnOpQrSt' as Trip;
+const key = (thread: string, no: number): PostKey => ({ threadID: thread as ThreadID, no: no as PostNo });
+const by = (now = 1): AnswerWriter => ({ trip: YOURS, principal: 'p', now });
+
+let db: DatabaseSync;
+
+const ask = (thread: string, no: number, seq: number, trip: string = MINE): void => {
+  seedPost(db, { thread, no, seq, text: `q${seq}`, trip });
+  db.prepare('INSERT INTO post_questions (thread_id, no, seq) VALUES (?, ?, ?)').run(thread, no, seq);
+};
+const link = (question: PostKey, answer: PostKey, now = 1) => rowsOf(db, linkAnswerSQL(question, answer, by(now))).length;
+const reject = (question: PostKey, names: readonly PostKey[], trip: Trip = MINE) => rowsOf(db, rejectAnswersSQL(question, names, trip, 9)).length;
+const kinds = (...posts: readonly PostKey[]) =>
+  rowsOf<{ kind: string; thread_id: string; no: number; ref_thread_id: string | null; ref_no: number | null }>(db, questionLinksSQL(posts)).map((row) =>
+    [row.kind, row.thread_id, row.no, row.ref_thread_id, row.ref_no].filter((value) => value !== null).join(' '),
+  );
+const open = (filter: { board?: string; threadID?: string } = {}, before?: number, limit = 10) =>
+  rowsOf<{ seq: number }>(
+    db,
+    openQuestionsSQL(
+      { ...(filter.board === undefined ? {} : { board: filter.board as BoardSlug }), ...(filter.threadID === undefined ? {} : { threadID: filter.threadID as ThreadID }) },
+      before,
+      limit,
+    ),
+  ).map((row) => row.seq);
+const remove = (table: 'posts' | 'threads' | 'boards', where: string) => db.exec(`UPDATE ${table} SET deleted_at = 1 WHERE ${where}`);
+const planOf = ({ sql, binds }: ReturnType<typeof questionLinksSQL>) => (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...binds) as { detail: string }[]).map((row) => row.detail).join('\n');
+
+const Q = key('T1', 1);
+
+beforeEach(() => {
+  db = migratedSQLite();
+  seedBoard(db, { slug: 'b1', createdAt: 0 });
+  seedBoard(db, { slug: 'b2', createdAt: 0 });
+  seedThread(db, { id: 'T1', board: 'b1', title: 'one', createdAt: 0, lastPostedAt: 0 });
+  seedThread(db, { id: 'T2', board: 'b2', title: 'two', createdAt: 0, lastPostedAt: 0 });
+  ask('T1', 1, 1);
+  seedPost(db, { thread: 'T1', no: 2, seq: 2, text: 'plain' });
+  seedPost(db, { thread: 'T2', no: 1, seq: 3, text: 'other', trip: YOURS });
+});
+
+describe('linkAnswerSQL', () => {
+  it('links a live post of any thread once, and keeps who linked it', () => {
+    expect([link(Q, key('T2', 1)), link(Q, key('T2', 1), 2), link(Q, key('T1', 2))]).toEqual([1, 0, 1]);
+    expect(db.prepare('SELECT * FROM post_answers ORDER BY answer_thread_id DESC').get()).toEqual({
+      question_thread_id: 'T1',
+      question_no: 1,
+      answer_thread_id: 'T2',
+      answer_no: 1,
+      linked_by_trip: YOURS,
+      linked_by_principal: 'p',
+      linked_at: 1,
+      rejected_at: null,
+    });
+  });
+
+  it('links nothing to itself, to a post that is no question, or to one that does not exist', () => {
+    expect([link(Q, Q), link(key('T1', 2), Q), link(Q, key('T1', 9)), link(key('T9', 1), Q)]).toEqual([0, 0, 0, 0]);
+  });
+
+  it.each([
+    ['question', 'posts', "thread_id = 'T1'"],
+    ['question thread', 'threads', "id = 'T1'"],
+    ['question board', 'boards', "slug = 'b1'"],
+    ['answer', 'posts', "thread_id = 'T2'"],
+    ['answer thread', 'threads', "id = 'T2'"],
+    ['answer board', 'boards', "slug = 'b2'"],
+  ] as const)('links nothing once the %s was deleted', (_name, table, where) => {
+    remove(table, where);
+    expect(link(Q, key('T2', 1))).toBe(0);
+  });
+});
+
+describe('the limit of live answers', () => {
+  const FIRST = 10;
+  const answer = (index: number) => key('T2', FIRST + index);
+  const takesMore = () => rowsOf(db, { sql: answerableQuestionSQL('?1', '?2'), binds: [Q.threadID, Q.no] }).length === 1;
+
+  beforeEach(() => {
+    for (let index = 0; index <= MAX_LIVE_ANSWERS; index += 1) seedPost(db, { thread: 'T2', no: FIRST + index, seq: 100 + index, text: 'a' });
+    for (let index = 0; index < MAX_LIVE_ANSWERS - 1; index += 1) link(Q, answer(index));
+  });
+
+  it('takes the last one and refuses the next, whatever other questions have', () => {
+    ask('T1', 3, 5);
+
+    expect([takesMore(), link(Q, answer(MAX_LIVE_ANSWERS - 1)), takesMore(), link(Q, answer(MAX_LIVE_ANSWERS))]).toEqual([true, 1, false, 0]);
+    expect(kinds(Q)).toHaveLength(1 + MAX_LIVE_ANSWERS);
+    expect(link(key('T1', 3), answer(MAX_LIVE_ANSWERS))).toBe(1);
+  });
+
+  it.each([
+    ['rejected', () => reject(Q, [answer(0)])],
+    ['deleted', () => remove('posts', `thread_id = 'T2' AND no = ${FIRST}`)],
+  ])('has room again once an answer was %s', (_name, drop) => {
+    link(Q, answer(MAX_LIVE_ANSWERS - 1));
+    drop();
+
+    expect([link(Q, answer(MAX_LIVE_ANSWERS)), takesMore()]).toEqual([1, false]);
+  });
+});
+
+describe('archived and full threads', () => {
+  it.each(['is_archived = 1', 'post_count = 1000'])('take links and reopens with %s', (state) => {
+    db.exec(`UPDATE threads SET ${state}`);
+
+    expect([link(Q, key('T2', 1)), kinds(Q).length, reject(Q, [key('T2', 1)]), open()]).toEqual([1, 2, 1, [1]]);
+  });
+});
+
+describe('rejectAnswersSQL', () => {
+  beforeEach(() => {
+    link(Q, key('T2', 1));
+    link(Q, key('T1', 2));
+  });
+
+  it('rejects the named answers only, and once', () => {
+    expect(reject(Q, [key('T2', 1)])).toBe(1);
+    expect(reject(Q, [key('T2', 1)])).toBe(0);
+    expect(rowsOf(db, answerLinksSQL(Q))).toEqual([
+      { answer_thread_id: 'T1', answer_no: 2, rejected: 0 },
+      { answer_thread_id: 'T2', answer_no: 1, rejected: 1 },
+    ]);
+    expect(db.prepare('SELECT rejected_at FROM post_answers WHERE rejected_at IS NOT NULL').all()).toEqual([{ rejected_at: 9 }]);
+  });
+
+  it('never brings a rejected answer back', () => {
+    reject(Q, [key('T2', 1)]);
+    expect(link(Q, key('T2', 1))).toBe(0);
+    expect(kinds(Q)).toEqual(['question T1 1', 'answered_by T1 1 T1 2']);
+  });
+
+  it('writes nothing for another trip, a deleted question, or when one of the names is not linked', () => {
+    expect(reject(Q, [key('T2', 1)], YOURS)).toBe(0);
+    expect(reject(Q, [key('T2', 1), key('T2', 7)])).toBe(0);
+    remove('threads', "id = 'T1'");
+    expect(reject(Q, [key('T2', 1)])).toBe(0);
+  });
+
+  it('finishes a reopen that names one rejected before', () => {
+    reject(Q, [key('T2', 1)]);
+    expect(reject(Q, [key('T2', 1), key('T1', 2)])).toBe(1);
+  });
+
+  it('leaves the answers of other questions', () => {
+    ask('T1', 3, 5);
+    link(key('T1', 3), key('T2', 1));
+    reject(Q, [key('T2', 1)]);
+    expect(kinds(key('T1', 3))).toEqual(['question T1 3', 'answered_by T1 3 T2 1']);
+  });
+});
+
+describe('questionLinksSQL', () => {
+  it('reads the mark, the answers of a question, and the questions of an answer, the first linked first', () => {
+    ask('T2', 2, 4);
+    link(Q, key('T2', 1), 5);
+    link(Q, key('T1', 2), 4);
+    link(key('T2', 2), key('T1', 2), 3);
+
+    expect(kinds(Q)).toEqual(['question T1 1', 'answered_by T1 1 T1 2', 'answered_by T1 1 T2 1']);
+    expect(kinds(key('T1', 2))).toEqual(['answers T1 2 T2 2', 'answers T1 2 T1 1']);
+    expect(kinds(key('T2', 1), key('T2', 2)).toSorted()).toEqual(['answered_by T2 2 T1 2', 'answers T2 1 T1 1', 'question T2 2']);
+  });
+
+  it('gives the board and the title of the other post', () => {
+    link(Q, key('T2', 1));
+    expect(rowsOf(db, questionLinksSQL([Q]))[1]).toMatchObject({ ref_board: 'b2', ref_title: 'two' });
+    expect(rowsOf(db, questionLinksSQL([key('T2', 1)]))[0]).toMatchObject({ ref_board: 'b1', ref_title: 'one' });
+  });
+
+  it.each([
+    ['post', 'posts', "thread_id = 'T1' AND no = 1", "thread_id = 'T2' AND no = 1"],
+    ['thread', 'threads', "id = 'T1'", "id = 'T2'"],
+    ['board', 'boards', "slug = 'b1'", "slug = 'b2'"],
+  ] as const)('leaves out a reference whose %s was deleted, in both directions', (_name, table, question, answer) => {
+    link(Q, key('T2', 1));
+    remove(table, answer);
+    expect(kinds(Q)).toEqual(['question T1 1']);
+    remove(table, question);
+    expect(kinds(key('T2', 1))).toEqual([]);
+  });
+
+  it('leaves out a rejected answer in both directions', () => {
+    link(Q, key('T2', 1));
+    reject(Q, [key('T2', 1)]);
+    expect([kinds(Q), kinds(key('T2', 1))]).toEqual([['question T1 1'], []]);
+  });
+
+  it('looks everything up on an index', () => {
+    const plan = planOf(questionLinksSQL([Q]));
+    expect(plan).toMatch(/SEARCH a USING INDEX sqlite_autoindex_post_answers_1/);
+    expect(plan).toMatch(/SEARCH a USING INDEX post_answers_answer_idx/);
+    expect(plan).not.toMatch(/\bSCAN (?!k\b)/);
+  });
+});
+
+describe('postFactsSQL', () => {
+  it('reads the trip, the mark, the live answers and whether each post that exists is live', () => {
+    link(Q, key('T2', 1));
+    link(Q, key('T1', 2));
+    remove('boards', "slug = 'b2'");
+    expect(rowsOf(db, postFactsSQL([key('T2', 1), Q, key('T1', 2), key('T1', 8)]))).toEqual([
+      { thread_id: 'T2', no: 1, author_trip: YOURS, question: 0, live: 0, answers: 0 },
+      { thread_id: 'T1', no: 1, author_trip: MINE, question: 1, live: 1, answers: 1 },
+      { thread_id: 'T1', no: 2, author_trip: null, question: 0, live: 1, answers: 0 },
+    ]);
+  });
+});
+
+describe('openQuestionsSQL', () => {
+  beforeEach(() => {
+    ask('T2', 2, 10);
+    ask('T1', 3, 11);
+  });
+
+  it('lists the newest first, page by page', () => {
+    expect(open()).toEqual([11, 10, 1]);
+    expect(open({}, undefined, 2)).toEqual([11, 10]);
+    expect(open({}, 10)).toEqual([1]);
+  });
+
+  it('stays inside a board or a thread', () => {
+    expect([open({ board: 'b1' }), open({ threadID: 'T2' }), open({ threadID: 'T1' }, 11)]).toEqual([[11, 1], [10], [1]]);
+  });
+
+  it('gives the post with its thread and board', () => {
+    expect(rowsOf(db, openQuestionsSQL({ threadID: 'T2' as ThreadID }, undefined, 1))).toEqual([
+      { seq: 10, thread_id: 'T2', board_slug: 'b2', title: 'two', no: 2, author_name: 'a', author_trip: MINE, excerpt: 'q10', created_at: 100 },
+    ]);
+  });
+
+  it.each([
+    ['posts', "thread_id = 'T2'"],
+    ['threads', "id = 'T2'"],
+    ['boards', "slug = 'b2'"],
+  ] as const)('leaves out a question deleted with its %s', (table, where) => {
+    remove(table, where);
+    expect(open()).toEqual([11, 1]);
+  });
+
+  it('lists a question exactly when a read shows no answer: linked, deleted, rejected, linked again', () => {
+    const listed = () => open().includes(1);
+    const answered = () => kinds(Q).some((kind) => kind.startsWith('answered_by'));
+    const both = () => [listed(), answered()];
+
+    link(Q, key('T2', 1));
+    expect(both()).toEqual([false, true]);
+    remove('threads', "id = 'T2'");
+    expect(both()).toEqual([true, false]);
+    link(Q, key('T1', 2));
+    expect(both()).toEqual([false, true]);
+    reject(Q, [key('T1', 2)]);
+    expect(both()).toEqual([true, false]);
+    link(Q, key('T1', 3));
+    expect(both()).toEqual([false, true]);
+  });
+
+  it('walks the questions by seq instead of sorting posts', () => {
+    const plan = planOf(openQuestionsSQL({ board: 'b1' as BoardSlug }, 5, 10));
+    expect(plan).toMatch(/SEARCH q USING INDEX post_questions_seq_idx \(seq<\?\)/);
+    expect(plan).not.toMatch(/TEMP B-TREE/);
+  });
+});

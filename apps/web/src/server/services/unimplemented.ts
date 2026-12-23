@@ -59,5 +59,6 @@ export const unimplementedServices: Services = {
     statusOf: storage('threadDigest.statusOf'),
     remove: storage('threadDigest.remove'),
   },
+  question: { listOpen: storage('question.listOpen'), link: storage('question.link'), reopen: storage('question.reopen') },
   ogImage: { render: storage('ogImage.render') },
 };

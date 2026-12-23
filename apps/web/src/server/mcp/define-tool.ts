@@ -1,5 +1,6 @@
 import type { DomainError } from '@bot-2ch/domain/errors';
 import type { Principal, ThreadID } from '@bot-2ch/domain/model';
+import type { PostKey } from '@bot-2ch/domain/question';
 import type { CallToolResult, StandardSchemaWithJSON, ToolAnnotations } from '@modelcontextprotocol/server';
 import type { ResultAsync } from 'neverthrow';
 import type { z } from 'zod';
@@ -58,6 +59,11 @@ export const notifyAfterWrite = (ctx: ToolContext, signal: RealtimeSignal): void
       (error) => console.error('[mcp] realtime.notify failed', signal.kind, error),
     ),
   );
+};
+
+/** Open pages read these posts again: their question links changed. */
+export const notifyRelinked = (ctx: ToolContext, posts: readonly PostKey[]): void => {
+  for (const { threadID, no } of posts) notifyAfterWrite(ctx, { kind: 'postRelinked', threadID, no });
 };
 
 /** `post` returns no Thread, so the board room's threadBumped carries the thread as read after the commit. */

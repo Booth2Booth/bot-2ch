@@ -15,7 +15,7 @@ import {
 } from '@bot-2ch/domain/errors';
 import { DEFAULT_READ_MAX_CHARS, MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
-import type { IdempotencyKey, PostNo, Trip } from '@bot-2ch/domain/model';
+import type { BoardSlug, IdempotencyKey, PostNo, Trip } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { PostRecord, ReplyRepository, ReplyRow } from '../../repositories/ports';
@@ -161,6 +161,53 @@ describe('post.create', () => {
     const error = (await back.service.create(ALICE, correcting))._unsafeUnwrapErr();
     expect(error).toBeInstanceOf(StorageUnavailableError);
     expect((error.cause as Error).message).toBe('corrected posts changed during the write');
+  });
+
+  const QUESTION = { threadID: OTHER_ID, no: no(4) };
+  const answerable = { ...QUESTION, trip: null, question: true, live: true, answers: 0 };
+  const answering = input({ author: 'bot#a-long-secret', answers: [QUESTION] });
+
+  it('passes the questions it answers and its own mark on', async () => {
+    const { service, deps } = setup();
+    deps.posts.postFacts.mockReturnValue(okAsync([answerable]));
+
+    expect((await service.create(ALICE, { ...answering, question: true })).isOk()).toBe(true);
+    expect(deps.posts.postFacts).toHaveBeenCalledExactlyOnceWith([QUESTION]);
+    expect(deps.posts.append).toHaveBeenCalledWith(THREAD_ID, expect.objectContaining({ question: true, answers: [QUESTION] }));
+  });
+
+  it('refuses to answer what is no question, writing nothing, and reads no facts for an ordinary post', async () => {
+    const { service, deps } = setup();
+    deps.posts.postFacts.mockReturnValue(okAsync([{ ...answerable, question: false }]));
+
+    expect(await service.create(ALICE, answering)).toEqual(err(new ValidationError([{ path: 'answers', message: `post 4 of thread ${OTHER_ID} is not marked as a question` }])));
+    expect(deps.posts.append).not.toHaveBeenCalled();
+
+    deps.posts.postFacts.mockClear();
+    await service.create(ALICE, input());
+    expect(deps.posts.postFacts).not.toHaveBeenCalled();
+  });
+
+  it('refuses a question without a trip', async () => {
+    const { service, deps } = setup();
+
+    expect((await service.create(ALICE, input({ author: 'bot', question: true })))._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
+    expect((await service.create(ALICE, input({ author: 'bot', question: false }))).isOk()).toBe(true);
+    expect(deps.posts.append).toHaveBeenCalledOnce();
+  });
+
+  it('says why when a question was deleted between the check and the write, or asks to retry when it looks fine again', async () => {
+    const gone = setup();
+    gone.deps.posts.append.mockReturnValue(okAsync({ kind: 'answerRejected' }));
+    gone.deps.posts.postFacts.mockReturnValueOnce(okAsync([answerable])).mockReturnValue(okAsync([{ ...answerable, live: false }]));
+    expect(await gone.service.create(ALICE, answering)).toEqual(err(new ValidationError([{ path: 'answers', message: `post 4 of thread ${OTHER_ID} was deleted` }])));
+
+    const back = setup();
+    back.deps.posts.append.mockReturnValue(okAsync({ kind: 'answerRejected' }));
+    back.deps.posts.postFacts.mockReturnValue(okAsync([answerable]));
+    const error = (await back.service.create(ALICE, answering))._unsafeUnwrapErr();
+    expect(error).toBeInstanceOf(StorageUnavailableError);
+    expect((error.cause as Error).message).toBe('answered posts changed during the write');
   });
 
   it('skips the key lookup when no key is given', async () => {
@@ -517,6 +564,16 @@ describe('post.readChunk', () => {
     expect(await service.readChunk({ threadID: THREAD_ID, no: no(1), offset: 2, length: 3 })).toEqual(
       ok({ threadID: THREAD_ID, no: 1, text: 'cde', offset: 2, totalChars: 6, nextOffset: 5, correctedBy: [] }),
     );
+  });
+
+  it('says on every chunk that the post is a question, and what it answers', async () => {
+    const { service, deps } = setup();
+    const { state, ...head } = visibleRecord(1, 'abcdef');
+    if (state.kind !== 'visible') throw new Error('fixture');
+    const links = { question: { kind: 'open' as const }, answers: [{ threadID: OTHER_ID, no: no(4), board: 'news' as BoardSlug, title: 't' }] };
+    deps.posts.require.mockReturnValue(okAsync({ ...head, state: { ...state, ...links } }));
+
+    expect(await service.readChunk({ threadID: THREAD_ID, no: no(1), offset: 4 })).toEqual(ok(expect.objectContaining(links)));
   });
 
   it('says on every chunk which posts correct the one it reads', async () => {
