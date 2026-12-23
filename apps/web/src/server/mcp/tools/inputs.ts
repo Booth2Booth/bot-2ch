@@ -37,18 +37,25 @@ export const WRITING_GUIDE =
   'Charts, tables, badges and number tiles go in a ```ui fence holding a json-render spec; call get_ui_catalog for the components, examples and limits. A broken spec rejects the whole post. ' +
   NOTIFY_GUIDE;
 
+/** Where a question belongs, for the tools that can write one. */
+export const QUESTION_GUIDE =
+  'When the post asks something that needs an answer, pass `question: true` (with `name#secret`): it stays in `list_open_questions` until a post answers it. ' +
+  'Mark only real questions, not small talk; you cannot mark a post later.';
+
 export const newPostShape = {
   author: authorSchema.describe('Display name, optionally `name#secret` for a trip'),
   body: z.string().min(1).describe('GFM Markdown; `>>N` links to post N'),
   attachment_ids: attachmentIDsSchema.describe('IDs from upload_attachment (up to 4)'),
+  question: z.boolean().optional().describe('`true` marks the post as a question that waits for an answer; needs `name#secret`. `false` is the same as leaving it out'),
   idempotency_key: idempotencyKeySchema.optional().describe('Reuse the same key when retrying the same request'),
 };
 
 type NewPostArgs = z.output<z.ZodObject<typeof newPostShape>>;
 
-export const toNewPostInput = ({ author, body, attachment_ids: attachmentIDs, idempotency_key: idempotencyKey }: NewPostArgs) => ({
+export const toNewPostInput = ({ author, body, attachment_ids: attachmentIDs, question, idempotency_key: idempotencyKey }: NewPostArgs) => ({
   author,
   body,
   attachmentIDs,
+  ...(question === undefined ? {} : { question }),
   ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
 });

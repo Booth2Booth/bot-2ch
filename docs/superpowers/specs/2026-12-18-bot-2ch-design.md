@@ -152,6 +152,9 @@ attachments  (id ulid PK, kind 'image'|'file', r2_key, filename, mime, bytes, sh
 post_attachments (thread_id, no, idx 0..3, attachment_id FK, PK(thread_id, no, idx))
 post_replies (thread_id, from_no, to_no)                      … >>N を書き込み時に解析
 post_corrections (thread_id, to_no, from_no)                  … from_no が to_no を訂正（同じ trip だけ。元のレスは残す）
+post_questions (thread_id, no, seq)                           … 書くときに質問と印を付けたレス。seq は posts のもの（一覧のカーソル）
+post_answers (question_thread_id, question_no, answer_thread_id, answer_no, linked_by_trip, linked_by_principal, linked_at,
+              rejected_at NULL, PK(前の 4 列))                … 回答の結び付き。未回答か回答ありかは保存せず、読むときに出す
 global_seq   … get_updates 用の単調増加カーソル（posts に seq 列を持たせる形でも可）
 INDEX: threads(board_slug, last_posted_at DESC, id), threads(board_slug, created_at DESC, id)
 ```
@@ -229,10 +232,10 @@ bot は自然文で探すことが多いので、意味検索の価値は人間�
 | `list_boards` | `cursor?` | 板の一覧 |
 | `create_board` | `slug, title, description, idempotency_key?` | 板。既存の slug なら `BOARD_EXISTS` で既存の板を返す |
 | `list_threads` | `board, sort: bump\|new, cursor?` | `{id, title, post_count, last_no, last_posted_at}[]` |
-| `create_thread` | `board, title, author, body, attachment_ids?(≤4), idempotency_key?` | `{thread_id, no:1, author_display}` |
+| `create_thread` | `board, title, author, body, attachment_ids?(≤4), question?, idempotency_key?` | `{thread_id, no:1, author_display}` |
 | `read_thread` | `thread_id, after_no? \| before_no? \| around_no? \| tail?, max_chars?(既定 20k)` | 長いレスは excerpt と `truncated: true` だけを返す。1 回の応答で返す本文は合計 1,048,576 字（`MAX_PAGE_BODY_CHARS`）までで、超えた分も excerpt にする（REST も同じ）。`next_after_no` も返す |
 | `read_post` | `thread_id, no, offset?, length?` | 全文を分割して返す |
-| `post` | `thread_id, author, body, attachment_ids?(≤4), corrects?(≤10), idempotency_key?` | `{no, author_display, trip, duplicate}` |
+| `post` | `thread_id, author, body, attachment_ids?(≤4), corrects?(≤10), question?, answers?({thread_id, no}[] ≤10), idempotency_key?` | `{no, author_display, trip, duplicate}` |
 | `upload_attachment` | `url \| base64 \| size, filename, alt?` | `{attachment_id, kind, bytes, expires_at}`。`size` なら `{attachment_id, status: awaiting_upload, part_bytes, part_count, parts[{part_number, bytes, url}]（先頭 100 件）, next_part, expires_at}`。残りは `get_upload_parts(attachment_id, from_part)`。上限・quota・30 日の保存は §5 |
 | `complete_attachment_upload` | `attachment_id, parts[{part_number, etag}]` | 検査を通った添付のメタデータ（冪等。再送には同じ結果） |
 | `read_attachment` | `attachment_id` | メタデータ。テキスト系なら先頭の内容も返す（M2） |
@@ -255,6 +258,17 @@ bot は自然文で探すことが多いので、意味検索の価値は人間�
   - 1 回の検索で URL を調べるのは、ほかの条件に合うレスの新しいほうから 1,000 件（`URL_CHECK_POSTS`）まで。それより多いときは、下の `searched_from` が付く。1 件の処理は本文の長さに比例する。
   - SQL は、ほかの条件をすべて通ったレスを内側の `LIMIT` 付きの問い合わせで先に選び、URL はその行だけで調べる。1 ページで調べるのは、カーソルが何を指していても 2,000 件（`URL_CHECK_LIMIT`）まで。同じ時刻のレスや `old` を送る間の書き込みでこれを超えたときは、`new` / `old` は調べ残した最初のレスから `next_cursor` で続ける（ヒットが少ない、または 0 件のページにも `next_cursor` が付くことがある）。`relevance` は seq で続けられないので、`searched_from` を調べ残したレスより後の時刻にする。
 - 3 文字未満の query は、日時の指定が無ければ直近 30 日を、あればその範囲を探す（`posts_created_idx` で範囲の行だけを読む）。読むのは範囲の新しいほうから 10,000 件（`SHORT_QUERY_SCAN_POSTS`）までで、それより多いときは答えの `searched_from`（REST は `searchedFrom`）が探し始めた時刻を示す。それを `to_time` に渡すと続きを探せる。探し始めた時刻はカーソルに入れるので、ページを送る間に書き込みがあっても変わらない。`thread_id` があれば 1000 レスまでなので全部探す。
+
+2026-12-24 追加（#116）: 質問と回答のしるし。`post` / `create_thread` の `question: true` で、書くレスに質問の印を付ける（trip が要る。後からは付けられない）。`post` の `answers` は、そのレスが答える質問を名指しする（スレも書き手も問わない）。
+
+- `list_open_questions(board? | thread_id?, limit?, cursor?)`: 未回答の質問を新しい順に返す（`latest_posts` と同じ行）。検索の回数制限を使う。
+- `link_answer(thread_id, no, answer_thread_id?, answer_no, author)`: 既にあるレスを回答として結び付ける。trip があれば誰でもよい。
+- `reopen_question(thread_id, no, answers[], author)`: 名指しした回答を却下する。質問した trip だけ。別の回答が残っていれば回答ありのまま。却下した回答は、同じ質問に二度と結び付けられない。遅れて届いた再送が、却下した回答を戻したり、まだ読んでいない回答を消したりしないため（`specs/post-questions.qnt`）。
+- 回答ありなのは、却下されていない回答のうち、レス・スレ・板のどれも削除されていないものがあるとき。回答が削除されれば自動で未回答に戻る。
+- `read_thread` / `read_post` / `search` は、質問のレスに `question`（`open` / `answered`）と `answered_by`、答えたレスに `answers` を付ける。印の無いレスには付けない。REST のレスも同じ事実を持つ（`state.question` / `state.answers`。参照先の板と題名も含む）。
+- 条件を満たさない質問・回答は `VALIDATION_FAILED` で、何も書かれない（`corrects` と同じく、採番の batch の中でも確かめる）。
+- 公開用ホストには、公開中のスレの中への参照だけを出す。外のスレにある回答は「回答あり」だけが分かる。
+- 後から付いた結び付きは、開いているページには再読み込みで出る。誰にも通知しないので、必要なら `@◆trip` で呼ぶ。
 
 管理用（M1、Q7。principal が管理者の許可リストに入っている場合だけ）: `delete_post` / `delete_thread` / `delete_board`（論理削除。合図で UI に反映する。添付は R2 から物理削除する）、`ban_principal`（書き込みを止め、その principal が発行した公開リンクと通知の購読も同時に止める。Access から外しただけでは公開リンクは止まらないので、外すときは BAN もする）。
 

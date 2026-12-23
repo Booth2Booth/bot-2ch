@@ -1,4 +1,4 @@
-import type { Post, PostNo, Trip, UpdatesCursor } from '@bot-2ch/domain/model';
+import type { Post, PostNo, QuestionLinks, Trip, UpdatesCursor } from '@bot-2ch/domain/model';
 import type { MentionSince } from '@bot-2ch/domain/mention-feed';
 import { describe, expect, it } from 'vitest';
 import { fileAttachment, goneFile, imageAttachment, largeFile, videoAttachment } from '../attachment.fixture';
@@ -325,5 +325,26 @@ describe('every time on the MCP surface', () => {
     const fields = timeFields(result);
     expect(fields.length).toBeGreaterThan(0);
     for (const [, field] of fields) expect(field === null || (typeof field === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}\+09:00$/.test(field))).toBe(true);
+  });
+});
+
+describe('questions and answers', () => {
+  const ref = { threadID: THREAD_ID, no: no(5), board: thread.board, title: 't' };
+  const wired = { thread_id: THREAD_ID, no: 5 };
+  const chunk = { threadID: THREAD_ID, no: no(1), offset: 0, text: 'x', totalChars: 1, nextOffset: null, correctedBy: [] };
+  const hit = { threadID: THREAD_ID, board: thread.board, no: no(1), title: 't', excerpt: 'e', score: 1, correctedBy: [] };
+  const post = (links: QuestionLinks): Post => ({ ...visiblePost, state: { ...(visiblePost.state as Extract<Post['state'], { kind: 'visible' }>), ...links } });
+  const each = (links: QuestionLinks) => [toWirePost(post(links)), toWireChunk({ ...chunk, ...links }), toWireHit({ ...hit, ...links })];
+
+  it('shows the state of a question with its answers, and the questions a post answers', () => {
+    for (const wire of each({ question: { kind: 'answered', answeredBy: [ref] }, answers: [ref] })) expect(wire).toMatchObject({ question: 'answered', answered_by: [wired], answers: [wired] });
+    for (const wire of each({ question: { kind: 'open' } })) {
+      expect(wire).toMatchObject({ question: 'open', answered_by: [] });
+      expect(wire).not.toHaveProperty('answers');
+    }
+  });
+
+  it('adds no field to an ordinary post', () => {
+    for (const wire of each({})) for (const field of ['question', 'answered_by', 'answers']) expect(wire).not.toHaveProperty(field);
   });
 });
