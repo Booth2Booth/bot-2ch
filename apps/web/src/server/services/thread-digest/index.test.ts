@@ -25,8 +25,8 @@ const hmac = async (message: string) => new Uint8Array(createHmac('sha256', 'pep
 const TRIP = formatTrip(new Uint8Array(createHmac('sha256', 'pepper').update(SECRET).digest()));
 const INPUT = { threadID: THREAD_ID, author: `bot#${SECRET}`, body: 'done >>2, >>1', coversTo: no(4), replaces: 2 };
 const AUTHOR = { name: 'bot', trip: TRIP };
-const HEAD = { currentVersion: 2, known: null, missing: [] };
-const STATUS: DigestStatus = { threadID: THREAD_ID, version: 2, coversTo: no(4), behind: 1, deletedNos: [], author: { name: 'x', trip: 'AbCdEfGhIj' as Trip }, createdAt: NOW };
+const HEAD = { currentVersion: 2, known: null, missing: [], deleted: [no(3)] };
+const STATUS: DigestStatus = { threadID: THREAD_ID, version: 2, coversTo: no(4), behind: 1, deletedNos: [], deletedOmitted: 0, author: { name: 'x', trip: 'AbCdEfGhIj' as Trip }, createdAt: NOW };
 
 const setup = () => {
   const digests = {
@@ -51,7 +51,7 @@ describe('threadDigest.write', () => {
     const { service, digests } = setup();
     const stored = { threadID: THREAD_ID, replaces: 2, coversTo: no(4), body: INPUT.body, sources: [1, 2], author: AUTHOR, principal: BOB, createdAt: NOW };
 
-    expect(await service.write(BOB, INPUT)).toEqual(ok({ version: 3, author: AUTHOR, duplicate: false }));
+    expect(await service.write(BOB, INPUT)).toEqual(ok({ version: 3, author: AUTHOR, duplicate: false, deletedNos: [3], deletedOmitted: 0 }));
     expect(digests.headOf).toHaveBeenCalledExactlyOnceWith(stored);
     expect(digests.insert).toHaveBeenCalledExactlyOnceWith(stored, MAX_DIGEST_VERSIONS);
     expect(JSON.stringify(digests.insert.mock.calls)).not.toContain(SECRET);
@@ -89,9 +89,9 @@ describe('threadDigest.write', () => {
 
   it('answers a resend with its version, without writing', async () => {
     const { service, digests } = setup();
-    digests.headOf.mockReturnValue(okAsync({ currentVersion: 5, known: { version: 3, removed: false }, missing: [] }));
+    digests.headOf.mockReturnValue(okAsync({ currentVersion: 5, known: { version: 3, removed: false }, missing: [], deleted: [] }));
 
-    expect(await service.write(BOB, INPUT)).toEqual(ok({ version: 3, author: AUTHOR, duplicate: true }));
+    expect(await service.write(BOB, INPUT)).toEqual(ok({ version: 3, author: AUTHOR, duplicate: true, deletedNos: [], deletedOmitted: 0 }));
     expect(digests.insert).not.toHaveBeenCalled();
   });
 

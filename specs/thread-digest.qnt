@@ -5,7 +5,8 @@
  * A writer names the version it replaces. The service reads (decide), then writes in one D1 batch: a conditional INSERT
  * and a prune. Between the two, another writer can commit, an admin can delete a post or a version, and posts arrive.
  * A request can be handled again at any time (a resend after a lost answer). The current digest is the newest version
- * that no admin removed, so removing a bad one brings the one before it back.
+ * that no admin removed, so removing a bad one brings the one before it back. A removed row stays for good: it is the
+ * record of the removal, and what refuses a resend of the same request.
  *
  * Mirrors packages/domain/src/thread-digest.ts and apps/web/src/server/{services/thread-digest,repositories/thread-digests-sql.ts}:
  *   rows                   <-> thread_digests (version, replaces, covers_to_no, source_nos, principal, created_at, deleted_at)
@@ -25,6 +26,7 @@
  *   mise exec -- quint run specs/thread-digest.qnt --main=bugDeadSource --invariant=sourcesLiveWhenWritten --max-samples 40000 --max-steps 25 # violated (bug instance)
  *   mise exec -- quint run specs/thread-digest.qnt --main=bugStoredFlag --invariant=deletionsFlagged --max-samples 40000 --max-steps 25       # violated (bug instance)
  *   mise exec -- quint run specs/thread-digest.qnt --main=bugPrunesReplaced --invariant=undoKept --step=rewriteStep --max-samples 40000 --max-steps 40 # violated (bug instance)
+ *   mise exec -- quint run specs/thread-digest.qnt --main=bugPrunesRemoved --invariant=removalsKept --step=removeStep --max-samples 40000 --max-steps 40 # violated (bug instance)
  *   mise exec -- quint run specs/thread-digest.qnt --main=correct --invariant=neverConflict --max-samples 40000 --max-steps 25                # violated by design (witness)
  *   mise exec -- quint run specs/thread-digest.qnt --main=correct --invariant=neverDuplicate --max-samples 40000 --max-steps 25               # violated by design (witness)
  *   mise exec -- quint run specs/thread-digest.qnt --main=correct --invariant=neverRestored --step=removeStep --max-samples 40000 --max-steps 25 # violated by design (witness)
@@ -46,6 +48,8 @@ module threadDigest {
   const FLAGS_ON_READ: bool
   /** false: the prune may drop the version just replaced. */
   const KEEPS_REPLACED: bool
+  /** false: removed versions count towards the cap and go first. */
+  const KEEPS_REMOVED: bool
 
   /** MAX_DIGEST_VERSIONS, small enough to reach. */
   pure val CAP = 3
@@ -95,12 +99,13 @@ module threadDigest {
 
   pure def tick(st: State): State = { ...st, clock: st.clock + 1 }
 
-  /** Which version goes first: a removed one, then the writer's own, then the oldest. */
+  /** Which version goes first: the writer's own, then the oldest. */
   pure def pruneRank(r: Row, by: int): int = (if (r.removed) 0 else 200) + (if (r.req.by == by) 0 else 100) + r.version
 
   pure def prune(rows: Set[Row], q: Request, newest: int): Set[Row] = {
-    val droppable = rows.filter(r => r.version != newest and (not(KEEPS_REPLACED) or r.version != q.base))
-    if (rows.size() <= CAP or droppable == Set()) rows
+    val counted = rows.filter(r => not(KEEPS_REMOVED) or not(r.removed))
+    val droppable = counted.filter(r => r.version != newest and (not(KEEPS_REPLACED) or r.version != q.base))
+    if (counted.size() <= CAP or droppable == Set()) rows
     else rows.filter(r => not(droppable.contains(r) and droppable.forall(o => pruneRank(r, q.by) <= pruneRank(o, q.by))))
   }
 
@@ -208,11 +213,14 @@ module threadDigest {
   /** No version, however old, is read without a hint that a post behind it was deleted after it was written. */
   val deletionsFlagged = s.rows.forall(r => NOS.forall(no =>
     (no <= r.req.covers and s.deletedAt.get(no) > 0 and (r.req.sources.contains(no) or s.deletedAt.get(no) >= r.done)) implies flags(s, r).contains(no)))
-  val bounded = s.rows.size() <= CAP
+  /** What a reader can choose from; removed rows grow with the removals only. */
+  val bounded = s.rows.filter(r => not(r.removed)).size() <= CAP
+  /** Whatever a writer does later, the record of a removal stays, and stays a removal. */
+  val removalsKept = s.everRemoved.forall(v => s.rows.exists(r => r.version == v and r.removed))
   /** What the current digest replaced is still there to go back to, unless an admin removed it. */
   val undoKept = s.rows.forall(r => r.version != currentOf(s.rows) or r.req.base == 0 or s.everRemoved.contains(r.req.base) or s.rows.exists(o => o.version == r.req.base))
 
-  val safety = and { noSilentOverwrite, resendStoredOnce, resendAnswered, versionsNeverReused, linksCovered, sourcesLiveWhenWritten, deletionsFlagged, bounded, undoKept }
+  val safety = and { noSilentOverwrite, resendStoredOnce, resendAnswered, versionsNeverReused, linksCovered, sourcesLiveWhenWritten, deletionsFlagged, bounded, removalsKept, undoKept }
 
   /** Witnesses. */
   val neverConflict = not(s.conflicted)
@@ -223,33 +231,37 @@ module threadDigest {
 }
 
 module correct {
-  import threadDigest(INSERT_CHECKS_BASE = true, KNOWS_RESEND = true, RESEND_FIRST = true, COUNTS_REMOVED = true, INSERT_CHECKS_SOURCES = true, FLAGS_ON_READ = true, KEEPS_REPLACED = true).*
+  import threadDigest(INSERT_CHECKS_BASE = true, KNOWS_RESEND = true, RESEND_FIRST = true, COUNTS_REMOVED = true, INSERT_CHECKS_SOURCES = true, FLAGS_ON_READ = true, KEEPS_REPLACED = true, KEEPS_REMOVED = true).*
 }
 
 module bugNoBaseCheck {
-  import threadDigest(INSERT_CHECKS_BASE = false, KNOWS_RESEND = true, RESEND_FIRST = true, COUNTS_REMOVED = true, INSERT_CHECKS_SOURCES = true, FLAGS_ON_READ = true, KEEPS_REPLACED = true).*
+  import threadDigest(INSERT_CHECKS_BASE = false, KNOWS_RESEND = true, RESEND_FIRST = true, COUNTS_REMOVED = true, INSERT_CHECKS_SOURCES = true, FLAGS_ON_READ = true, KEEPS_REPLACED = true, KEEPS_REMOVED = true).*
 }
 
 module bugNoResendCheck {
-  import threadDigest(INSERT_CHECKS_BASE = true, KNOWS_RESEND = false, RESEND_FIRST = true, COUNTS_REMOVED = true, INSERT_CHECKS_SOURCES = true, FLAGS_ON_READ = true, KEEPS_REPLACED = true).*
+  import threadDigest(INSERT_CHECKS_BASE = true, KNOWS_RESEND = false, RESEND_FIRST = true, COUNTS_REMOVED = true, INSERT_CHECKS_SOURCES = true, FLAGS_ON_READ = true, KEEPS_REPLACED = true, KEEPS_REMOVED = true).*
 }
 
 module bugConflictFirst {
-  import threadDigest(INSERT_CHECKS_BASE = true, KNOWS_RESEND = true, RESEND_FIRST = false, COUNTS_REMOVED = true, INSERT_CHECKS_SOURCES = true, FLAGS_ON_READ = true, KEEPS_REPLACED = true).*
+  import threadDigest(INSERT_CHECKS_BASE = true, KNOWS_RESEND = true, RESEND_FIRST = false, COUNTS_REMOVED = true, INSERT_CHECKS_SOURCES = true, FLAGS_ON_READ = true, KEEPS_REPLACED = true, KEEPS_REMOVED = true).*
 }
 
 module bugReusedVersion {
-  import threadDigest(INSERT_CHECKS_BASE = true, KNOWS_RESEND = true, RESEND_FIRST = true, COUNTS_REMOVED = false, INSERT_CHECKS_SOURCES = true, FLAGS_ON_READ = true, KEEPS_REPLACED = true).*
+  import threadDigest(INSERT_CHECKS_BASE = true, KNOWS_RESEND = true, RESEND_FIRST = true, COUNTS_REMOVED = false, INSERT_CHECKS_SOURCES = true, FLAGS_ON_READ = true, KEEPS_REPLACED = true, KEEPS_REMOVED = true).*
 }
 
 module bugDeadSource {
-  import threadDigest(INSERT_CHECKS_BASE = true, KNOWS_RESEND = true, RESEND_FIRST = true, COUNTS_REMOVED = true, INSERT_CHECKS_SOURCES = false, FLAGS_ON_READ = true, KEEPS_REPLACED = true).*
+  import threadDigest(INSERT_CHECKS_BASE = true, KNOWS_RESEND = true, RESEND_FIRST = true, COUNTS_REMOVED = true, INSERT_CHECKS_SOURCES = false, FLAGS_ON_READ = true, KEEPS_REPLACED = true, KEEPS_REMOVED = true).*
 }
 
 module bugStoredFlag {
-  import threadDigest(INSERT_CHECKS_BASE = true, KNOWS_RESEND = true, RESEND_FIRST = true, COUNTS_REMOVED = true, INSERT_CHECKS_SOURCES = true, FLAGS_ON_READ = false, KEEPS_REPLACED = true).*
+  import threadDigest(INSERT_CHECKS_BASE = true, KNOWS_RESEND = true, RESEND_FIRST = true, COUNTS_REMOVED = true, INSERT_CHECKS_SOURCES = true, FLAGS_ON_READ = false, KEEPS_REPLACED = true, KEEPS_REMOVED = true).*
 }
 
 module bugPrunesReplaced {
-  import threadDigest(INSERT_CHECKS_BASE = true, KNOWS_RESEND = true, RESEND_FIRST = true, COUNTS_REMOVED = true, INSERT_CHECKS_SOURCES = true, FLAGS_ON_READ = true, KEEPS_REPLACED = false).*
+  import threadDigest(INSERT_CHECKS_BASE = true, KNOWS_RESEND = true, RESEND_FIRST = true, COUNTS_REMOVED = true, INSERT_CHECKS_SOURCES = true, FLAGS_ON_READ = true, KEEPS_REPLACED = false, KEEPS_REMOVED = true).*
+}
+
+module bugPrunesRemoved {
+  import threadDigest(INSERT_CHECKS_BASE = true, KNOWS_RESEND = true, RESEND_FIRST = true, COUNTS_REMOVED = true, INSERT_CHECKS_SOURCES = true, FLAGS_ON_READ = true, KEEPS_REPLACED = true, KEEPS_REMOVED = false).*
 }

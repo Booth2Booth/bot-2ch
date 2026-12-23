@@ -33,7 +33,8 @@ export const digestHeadSQL = (digest: NewDigest): Fragment =>
   requested(
     digest,
     `SELECT ${currentVersion('w.thread_id')} AS current_version, d.version AS known_version, d.deleted_at AS known_deleted_at,
-      (SELECT json_group_array(s.value) FROM ${MISSING}) AS missing
+      (SELECT json_group_array(s.value) FROM ${MISSING}) AS missing,
+      (SELECT json_group_array(p.no) FROM posts p WHERE p.thread_id = w.thread_id AND p.no <= w.covers_to_no AND p.deleted_at IS NOT NULL) AS deleted
     FROM w LEFT JOIN thread_digests d ON ${SAME_REQUEST}`,
   );
 
@@ -49,15 +50,16 @@ export const insertDigestSQL = (digest: NewDigest): Fragment =>
   );
 
 /**
- * Runs after every insert, and drops nothing while the thread is within `cap`. Removed versions go first, then the writer's
- * own, so one identity that keeps rewriting pushes out its own history; the newest and the one it replaced stay.
+ * Leaves at most `cap` readable versions: the writer's own go first, so one identity that keeps rewriting pushes out its
+ * own history. The newest and the one it replaced stay. A removed version is a moderation record: neither counted nor dropped.
  */
 export const pruneDigestsSQL = ({ threadID, replaces, principal }: Pick<NewDigest, 'threadID' | 'replaces' | 'principal'>, cap: number): Fragment =>
   fragment(
     `DELETE FROM thread_digests WHERE thread_id = ? AND version IN (
       SELECT version FROM thread_digests WHERE thread_id = ? AND version <> ? AND version <> (SELECT MAX(version) FROM thread_digests WHERE thread_id = ?)
-      ORDER BY deleted_at IS NULL, principal <> ?, version
-      LIMIT MAX(0, (SELECT COUNT(*) FROM thread_digests WHERE thread_id = ?) - ?))`,
+        AND deleted_at IS NULL
+      ORDER BY principal <> ?, version
+      LIMIT MAX(0, (SELECT COUNT(*) FROM thread_digests WHERE thread_id = ? AND deleted_at IS NULL) - ?))`,
     threadID,
     threadID,
     replaces,

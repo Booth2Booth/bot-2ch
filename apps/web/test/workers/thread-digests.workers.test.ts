@@ -23,7 +23,7 @@ const digest = (fields: Partial<NewDigest> = {}): NewDigest => ({
   createdAt: NOW,
   ...fields,
 });
-const STATUS = { threadID: THREAD, version: 1, coversTo: 3, behind: 1, deletedNos: [], author: AUTHOR, createdAt: NOW };
+const STATUS = { threadID: THREAD, version: 1, coversTo: 3, behind: 1, deletedNos: [], deletedOmitted: 0, author: AUTHOR, createdAt: NOW };
 
 const seedPost = (no: number) =>
   env.DB.prepare("INSERT INTO posts (thread_id, no, seq, author_name, principal, body_inline, body_chars, text_chars, excerpt, created_at) VALUES (?1, ?2, ?2, 'a', 'alice', 'x', 1, 1, 'x', ?3)").bind(
@@ -45,13 +45,13 @@ beforeEach(async () => {
 
 describe('thread digest repository on D1', () => {
   it('reads back what it stored, and knows the request again', async () => {
-    expect(await digests.headOf(digest())).toEqual(ok({ currentVersion: 0, known: null, missing: [] }));
+    expect(await digests.headOf(digest())).toEqual(ok({ currentVersion: 0, known: null, missing: [], deleted: [] }));
     expect(await digests.insert(digest(), 20)).toEqual(ok(1));
 
     expect(await digests.statusOf([OTHER_THREAD, THREAD])).toEqual(ok([STATUS]));
     expect(await digests.read(THREAD, 'current')).toEqual(ok({ ...STATUS, body: 'text >>1' }));
     expect(await digests.read(THREAD, 2)).toEqual(ok(null));
-    expect(await digests.headOf(digest())).toEqual(ok({ currentVersion: 1, known: { version: 1, removed: false }, missing: [] }));
+    expect(await digests.headOf(digest())).toEqual(ok({ currentVersion: 1, known: { version: 1, removed: false }, missing: [], deleted: [] }));
   });
 
   it('lets one of the writes that arrive together win', async () => {
@@ -91,7 +91,7 @@ describe('thread digest repository on D1', () => {
     expect(await digests.remove(removal)).toEqual(ok([2]));
     expect(await digests.remove(removal)).toEqual(ok([]));
     expect(await digests.statusOf([THREAD])).toEqual(ok([STATUS]));
-    expect(await digests.headOf(digest({ replaces: 1, body: 'spam >>1' }))).toEqual(ok({ currentVersion: 1, known: { version: 2, removed: true }, missing: [] }));
+    expect(await digests.headOf(digest({ replaces: 1, body: 'spam >>1' }))).toEqual(ok({ currentVersion: 1, known: { version: 2, removed: true }, missing: [], deleted: [] }));
   });
 
   it('finds the deleted posts through the index of deleted posts, not through every post', async () => {

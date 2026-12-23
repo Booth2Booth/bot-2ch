@@ -109,7 +109,7 @@ describe('insertDigestSQL', () => {
 });
 
 describe('digestHeadSQL', () => {
-  const EMPTY = { current_version: 0, known_version: null, known_deleted_at: null, missing: '[]' };
+  const EMPTY = { current_version: 0, known_version: null, known_deleted_at: null, missing: '[]', deleted: '[]' };
 
   it('answers for a thread without a digest', () => {
     expect(head()).toEqual(EMPTY);
@@ -143,6 +143,14 @@ describe('digestHeadSQL', () => {
     deletePost(2, 50);
     expect(head({ sources: nos(1, 2, 9) })).toMatchObject({ missing: '[2,9]' });
   });
+
+  it('lists every covered post that is deleted, linked or not, whenever that was', () => {
+    deletePost(2, 50);
+    deletePost(4, 500);
+    deletePost(5, 50);
+    expect(head()).toMatchObject({ deleted: '[2,4]' });
+    expect(head({ threadID: B, coversTo: 1 as PostNo })).toMatchObject({ deleted: '[]' });
+  });
 });
 
 describe('pruneDigestsSQL', () => {
@@ -168,11 +176,18 @@ describe('pruneDigestsSQL', () => {
     expect(kept()).toEqual([1, 3, 4]);
   });
 
-  it('drops a removed version first', () => {
-    for (const by of [ALICE, ALICE, BOB]) rewrite(by);
-    remove(2);
+  it('neither drops nor counts a removed version, so a writer cannot erase the record of its own', () => {
     rewrite(ALICE);
-    expect(kept()).toEqual([1, 3, 4]);
+    remove(1);
+    for (const replaces of [0, 2, 3, 4, 5]) write({ replaces, body: `${replaces} again >>1` }, 3);
+    expect(kept()).toEqual([1, 4, 5, 6]);
+    expect({ ...rowsOf<object>(db, { sql: 'SELECT principal, deleted_at, deleted_reason, deleted_by FROM thread_digests WHERE version = 1', binds: [] })[0] }).toEqual({
+      principal: 'alice',
+      deleted_at: 200,
+      deleted_reason: 'r',
+      deleted_by: 'admin',
+    });
+    expect(head({ body: '0 >>1' })).toMatchObject({ known_version: 1, known_deleted_at: 200 });
   });
 
   it('keeps the version just replaced although it is the only one of the writer', () => {

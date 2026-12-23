@@ -11,18 +11,23 @@ import { checkUIFences } from './ui-spec/validate';
 // One digest per thread, written by bots (docs/superpowers/plans/2026-12-24-thread-digest.md, specs/thread-digest.qnt).
 
 export const MAX_DIGEST_CHARS = 4000;
-/** Per thread, the current one and those an administrator removed included. */
+/** Readable ones per thread, the current one included; those an administrator removed do not count and are kept for good. */
 export const MAX_DIGEST_VERSIONS = 20;
+export const MAX_DELETED_NOS = 20;
 
-/** What a digest is, without its text. */
-export type DigestStatus = {
+/** Deleted posts, the lowest numbers first; `deletedOmitted` counts those past the limit. */
+export type DeletedPosts = { readonly deletedNos: readonly PostNo[]; readonly deletedOmitted: number };
+
+/** Takes the numbers in ascending order. */
+export const capDeleted = (nos: readonly PostNo[]): DeletedPosts => ({ deletedNos: nos.slice(0, MAX_DELETED_NOS), deletedOmitted: Math.max(0, nos.length - MAX_DELETED_NOS) });
+
+/** What a digest is, without its text. Its deleted posts: covered ones deleted since, and every deleted source. */
+export type DigestStatus = DeletedPosts & {
   readonly threadID: ThreadID;
   readonly version: number;
   readonly coversTo: PostNo;
   /** Posts after the covered ones, deleted ones included. */
   readonly behind: number;
-  /** Covered posts that were deleted since, and every deleted source. */
-  readonly deletedNos: readonly PostNo[];
   readonly author: { readonly name: string; readonly trip: Trip };
   readonly createdAt: EpochMillis;
 };
@@ -75,6 +80,8 @@ export type DigestHead = {
   readonly known: { readonly version: number; readonly removed: boolean } | null;
   /** Linked posts that are not live. */
   readonly missing: readonly PostNo[];
+  /** Covered posts that are deleted, linked or not. */
+  readonly deleted: readonly PostNo[];
 };
 
 export type DigestDecision =
@@ -85,7 +92,10 @@ export type DigestDecision =
   | { readonly kind: 'invalid'; readonly issues: readonly ValidationIssue[] };
 
 /** The resend comes before the stale check: a writer is never told "stale" about its own stored digest. */
-export const decideDigestWrite = (head: DigestHead, { replaces, coversTo, postCount }: { readonly replaces: number; readonly coversTo: PostNo; readonly postCount: number }): DigestDecision => {
+export const decideDigestWrite = (
+  head: Omit<DigestHead, 'deleted'>,
+  { replaces, coversTo, postCount }: { readonly replaces: number; readonly coversTo: PostNo; readonly postCount: number },
+): DigestDecision => {
   if (head.known !== null) return { kind: head.known.removed ? 'removed' : 'duplicate', version: head.known.version };
   if (replaces !== head.currentVersion) return { kind: 'conflict', currentVersion: head.currentVersion };
   const issues = [

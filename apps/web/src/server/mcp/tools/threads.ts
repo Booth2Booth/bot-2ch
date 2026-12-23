@@ -11,7 +11,7 @@ import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toolError } from '../tool-result';
 import { toWireThreadPosts, toWireUpdates, writtenAuthor } from '../wire';
 import { BOARD_TEXT_NOTE, DEFAULT_MAX_CHARS, newPostShape, toNewPostInput, WRITING_GUIDE } from './inputs';
-import { DIGEST_FIELD, withDigest } from './thread-digests';
+import { DIGEST_FIELD, digestsFor, withDigest } from './thread-digests';
 
 export const listThreads = defineTool({
   name: 'list_threads',
@@ -35,7 +35,12 @@ export const listThreads = defineTool({
           ...(query === undefined ? {} : { query }),
           ...(cursor === undefined ? {} : { cursor }),
         })
-        .andThen((page) => services.threadDigest.statusOf(page.items.map((thread) => thread.id)).map((digests) => ({ page, digests }))),
+        .andThen((page) =>
+          digestsFor(
+            services,
+            page.items.map((thread) => thread.id),
+          ).map((digests) => ({ page, digests })),
+        ),
       ({ page, digests }) => ({ threads: page.items.map(withDigest(digests)), next_cursor: page.nextCursor }),
     );
   },
@@ -84,9 +89,10 @@ export const readThread = defineTool({
     .refine((args) => args.order === 'asc' || args.after_no === undefined, { message: 'order desc pages backwards with before_no; drop after_no', path: ['order'] }),
   run: async ({ services }, { thread_id: threadID, after_no: afterNo, before_no: before, around_no: around, tail, max_chars: maxChars, limit, order }) =>
     respond(
-      toPostWindow({ after: afterNo === 0 ? undefined : afterNo, before, around, tail })
-        .asyncAndThen((window) => services.thread.read({ threadID, window, maxChars, ...(limit === undefined ? {} : { limit }), order }))
-        .andThen((page) => services.threadDigest.statusOf([threadID]).map((digests) => ({ page, digests }))),
+      toPostWindow({ after: afterNo === 0 ? undefined : afterNo, before, around, tail }).asyncAndThen((window) => {
+        const digestRead = digestsFor(services, [threadID]);
+        return services.thread.read({ threadID, window, maxChars, ...(limit === undefined ? {} : { limit }), order }).andThen((page) => digestRead.map((digests) => ({ page, digests })));
+      }),
       ({ page, digests }) => ({ ...toWireThreadPosts(page), thread: withDigest(digests)(page.thread) }),
     ),
 });

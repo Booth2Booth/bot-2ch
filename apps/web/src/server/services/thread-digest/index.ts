@@ -1,8 +1,8 @@
 import { BoardNotFoundError, StorageUnavailableError, ThreadDigestConflictError, ThreadDigestNotFoundError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { ForbiddenError, PrincipalBannedError, RateLimitedError } from '@bot-2ch/domain/errors';
 import type { EpochMillis, PostNo, Principal, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
-import { checkDigestBody, decideDigestWrite, MAX_DIGEST_VERSIONS } from '@bot-2ch/domain/thread-digest';
-import type { DigestStatus, DigestVersion, ThreadDigest } from '@bot-2ch/domain/thread-digest';
+import { capDeleted, checkDigestBody, decideDigestWrite, MAX_DIGEST_VERSIONS } from '@bot-2ch/domain/thread-digest';
+import type { DeletedPosts, DigestStatus, DigestVersion, ThreadDigest } from '@bot-2ch/domain/thread-digest';
 import { resolveAuthor } from '@bot-2ch/domain/trip';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
@@ -21,7 +21,8 @@ export type WriteDigestInput = {
   readonly coversTo: PostNo;
   readonly replaces: number;
 };
-export type WrittenDigest = { readonly version: number; readonly author: { readonly name: string; readonly trip: Trip }; readonly duplicate: boolean };
+/** Its deleted posts: covered ones that were already deleted. The text may repeat what the writer had read in them before. */
+export type WrittenDigest = DeletedPosts & { readonly version: number; readonly author: { readonly name: string; readonly trip: Trip }; readonly duplicate: boolean };
 export type WriteDigestError = ValidationError | PrincipalBannedError | RateLimitedError | ThreadNotFoundError | ThreadDigestConflictError | StorageUnavailableError;
 
 export type RemoveDigestInput = { readonly threadID: ThreadID; readonly version: number | 'all'; readonly reason: string };
@@ -70,13 +71,13 @@ const toNewDigest = (deps: ThreadDigestServiceDeps, principal: Principal, { thre
 const attempt = (deps: ThreadDigestServiceDeps, digest: NewDigest): ResultAsync<WrittenDigest | null, WriteDigestError> => {
   const { threadID, author } = digest;
   return requireLive(deps, threadID)
-    .andThen(({ postCount }) => deps.digests.headOf(digest).map((head) => decideDigestWrite(head, { ...digest, postCount })))
-    .andThen((decision): ResultAsync<WrittenDigest | null, WriteDigestError> => {
+    .andThen(({ postCount }) => deps.digests.headOf(digest).map((head) => ({ decision: decideDigestWrite(head, { ...digest, postCount }), deleted: capDeleted(head.deleted) })))
+    .andThen(({ decision, deleted }): ResultAsync<WrittenDigest | null, WriteDigestError> => {
       switch (decision.kind) {
         case 'write':
-          return deps.digests.insert(digest, MAX_DIGEST_VERSIONS).map((version) => (version === null ? null : { version, author, duplicate: false }));
+          return deps.digests.insert(digest, MAX_DIGEST_VERSIONS).map((version) => (version === null ? null : { version, author, duplicate: false, ...deleted }));
         case 'duplicate':
-          return okAsync({ version: decision.version, author, duplicate: true });
+          return okAsync({ version: decision.version, author, duplicate: true, ...deleted });
         case 'removed':
           return errAsync(new ValidationError([{ path: 'body', message: `an administrator removed this very digest (version ${decision.version}); do not send it again` }]));
         case 'conflict':

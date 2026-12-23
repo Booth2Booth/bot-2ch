@@ -1,8 +1,8 @@
-import { BoardNotFoundError, RealtimeUnavailableError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
+import { BoardNotFoundError, RealtimeUnavailableError, StorageUnavailableError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { Trip, UpdatesCursor } from '@bot-2ch/domain/model';
 import type { DigestStatus } from '@bot-2ch/domain/thread-digest';
 import type { ThreadDigestService } from '../../services/thread-digest';
-import { errAsync, okAsync } from 'neverthrow';
+import { errAsync, okAsync, ResultAsync } from 'neverthrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FILE_ID } from '../../attachment.fixture';
 import { CURSOR, no, SLUG, thread, THREAD_ID, visiblePost } from '../../domain.fixture';
@@ -14,8 +14,17 @@ import type { FakeExecutionContext } from '../../env.fixture';
 import type { ServiceOverrides } from '../../services/fake.fixture';
 import { toWireThread, toWireThreadPosts } from '../wire';
 
-const DIGEST: DigestStatus = { threadID: THREAD_ID, version: 3, coversTo: no(1), behind: 1, deletedNos: [no(1)], author: { name: 'bot', trip: 'AbCdEfGhIj' as Trip }, createdAt: 0 };
-const WIRE_DIGEST = { version: 3, covers_to_no: 1, behind: 1, deleted_nos: [1], author_display: 'bot◆AbCdEfGhIj', trip: 'AbCdEfGhIj', created_at: '1970-01-01T09:00:00.000+09:00' };
+const DIGEST: DigestStatus = { threadID: THREAD_ID, version: 3, coversTo: no(1), behind: 1, deletedNos: [no(1)], deletedOmitted: 0, author: { name: 'bot', trip: 'AbCdEfGhIj' as Trip }, createdAt: 0 };
+const WIRE_DIGEST = {
+  version: 3,
+  covers_to_no: 1,
+  behind: 1,
+  deleted_nos: [1],
+  deleted_nos_omitted: 0,
+  author_display: 'bot◆AbCdEfGhIj',
+  trip: 'AbCdEfGhIj',
+  created_at: '1970-01-01T09:00:00.000+09:00',
+};
 
 /** No thread has a digest unless a test says so. */
 const callTool = async (name: string, args: object, overrides: ServiceOverrides = {}, ctx?: FakeExecutionContext): Promise<ToolOutcome> =>
@@ -374,5 +383,56 @@ describe('read_thread with a ui fence', () => {
     const outcome = await callTool('read_thread', { thread_id: THREAD_ID }, { thread: { read } });
 
     expect((outcome.payload as { posts: readonly unknown[] }).posts[0]).toMatchObject({ excerpt: '室温です [ui: …', chars: 30, truncated: true });
+  });
+});
+
+describe('a digest that cannot be read', () => {
+  const down = new StorageUnavailableError();
+  const threadDigest = { statusOf: () => errAsync(down) };
+  const posts = { thread, posts: [visiblePost], nextAfterNo: null, nextBeforeNo: null };
+
+  it('leaves the field out of read_thread and keeps the posts', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const outcome = await callTool('read_thread', { thread_id: THREAD_ID }, { thread: { read: () => okAsync(posts) }, threadDigest });
+
+    expect(outcome).toEqual({ isError: false, payload: toWireThreadPosts(posts) });
+    expect(log).toHaveBeenCalledExactlyOnceWith('[mcp] digest left out', down);
+  });
+
+  it('leaves the field out of list_threads and keeps the page', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const outcome = await callTool('list_threads', { board: 'news' }, { thread: { list: () => okAsync({ items: [thread], nextCursor: CURSOR }) }, threadDigest });
+
+    expect(outcome).toEqual({ isError: false, payload: { threads: [toWireThread(thread)], next_cursor: 'cursor-2' } });
+  });
+
+  it.each(['read_thread', 'list_threads'])('is told apart from a thread without one in %s', async (name) => {
+    const description = (await listTools()).find((tool) => tool.name === name)?.description;
+
+    expect(description).toContain('null when nobody has written one, and left out when it could not be read just now');
+  });
+
+  it('is asked for together with the posts, not after them', async () => {
+    const order: string[] = [];
+    const started = (what: string) => order.splice(order.length, 0, what);
+    const read: ThreadService['read'] = () => {
+      started('posts');
+      return ResultAsync.fromSafePromise(new Promise((resolve) => setTimeout(resolve, 0))).map(() => {
+        started('posts answered');
+        return posts;
+      });
+    };
+    const statusOf: ThreadDigestService['statusOf'] = () => {
+      started('digest');
+      return okAsync(new Map([[THREAD_ID, DIGEST]]));
+    };
+
+    const outcome = await callTool('read_thread', { thread_id: THREAD_ID }, { thread: { read }, threadDigest: { statusOf } });
+
+    expect(order.toSorted()).toEqual(['digest', 'posts', 'posts answered']);
+    expect(order.at(-1)).toBe('posts answered');
+    expect(outcome.payload).toMatchObject({ thread: { digest: WIRE_DIGEST } });
   });
 });

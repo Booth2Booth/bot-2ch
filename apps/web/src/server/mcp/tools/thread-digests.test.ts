@@ -9,9 +9,9 @@ import { callTool, listTools } from '../mcp.fixture';
 const THREAD_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4TA' as ThreadID;
 const TRIP = 'AbCdEfGhIj' as Trip;
 const AUTHOR = 'bot#sentinel-secret';
-const STATUS: DigestStatus = { threadID: THREAD_ID, version: 3, coversTo: 40 as PostNo, behind: 2, deletedNos: [7 as PostNo], author: { name: 'bot', trip: TRIP }, createdAt: 0 };
+const STATUS: DigestStatus = { threadID: THREAD_ID, version: 3, coversTo: 40 as PostNo, behind: 2, deletedNos: [7 as PostNo], deletedOmitted: 3, author: { name: 'bot', trip: TRIP }, createdAt: 0 };
 const VERSION = { version: 3, covers_to_no: 40, author_display: `bot◆${TRIP}`, trip: TRIP, created_at: '1970-01-01T09:00:00.000+09:00' };
-const WIRE = { ...VERSION, behind: 2, deleted_nos: [7] };
+const WIRE = { ...VERSION, behind: 2, deleted_nos: [7], deleted_nos_omitted: 3 };
 const WRITE = { thread_id: THREAD_ID, author: AUTHOR, body: 'done >>1', covers_to_no: 40, replaces_version: 2 };
 
 afterEach(() => {
@@ -31,11 +31,14 @@ describe('read_thread_digest', () => {
 
 describe('write_thread_digest', () => {
   it('passes the digest on and answers its version', async () => {
-    const write = vi.fn<ThreadDigestService['write']>(() => okAsync({ version: 3, author: STATUS.author, duplicate: false }));
+    const write = vi.fn<ThreadDigestService['write']>(() => okAsync({ version: 3, author: STATUS.author, duplicate: false, deletedNos: [5 as PostNo], deletedOmitted: 1 }));
 
     const outcome = await callTool('write_thread_digest', WRITE, { threadDigest: { write } });
 
-    expect(outcome).toEqual({ isError: false, payload: { thread_id: THREAD_ID, version: 3, author_display: `bot◆${TRIP}`, trip: TRIP, duplicate: false } });
+    expect(outcome).toEqual({
+      isError: false,
+      payload: { thread_id: THREAD_ID, version: 3, author_display: `bot◆${TRIP}`, trip: TRIP, duplicate: false, already_deleted_nos: [5], already_deleted_nos_omitted: 1 },
+    });
     expect(write).toHaveBeenCalledExactlyOnceWith(expect.any(String), { threadID: THREAD_ID, author: AUTHOR, body: 'done >>1', coversTo: 40, replaces: 2 });
   });
 
@@ -76,7 +79,7 @@ describe('delete_thread_digest', () => {
 
 it('neither answers nor logs the secret of the author, whether the write works or not', async () => {
   const lines = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => undefined));
-  const write = () => okAsync({ version: 3, author: STATUS.author, duplicate: false });
+  const write = () => okAsync({ version: 3, author: STATUS.author, duplicate: false, deletedNos: [5 as PostNo], deletedOmitted: 1 });
   const refuse = () => errAsync(new ValidationError([{ path: 'author', message: 'pass name#secret' }]));
 
   const outcomes = [

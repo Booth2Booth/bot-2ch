@@ -14,6 +14,7 @@ const STATUS: DigestStatus = {
   coversTo: 120 as PostNo,
   behind: 14,
   deletedNos: [7 as PostNo],
+  deletedOmitted: 0,
   author: { name: 'bot', trip: 'AbCdEfGhIj' as Trip },
   createdAt: 1_700_000_000_000,
 };

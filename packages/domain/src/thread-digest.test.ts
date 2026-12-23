@@ -2,7 +2,7 @@ import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from './errors';
 import type { PostNo } from './model';
-import { checkDigestBody, decideDigestWrite, deleteThreadDigestInput, linkedNos, MAX_DIGEST_CHARS, readThreadDigestInput, writeThreadDigestInput } from './thread-digest';
+import { capDeleted, checkDigestBody, decideDigestWrite, deleteThreadDigestInput, linkedNos, MAX_DIGEST_CHARS, readThreadDigestInput, writeThreadDigestInput } from './thread-digest';
 import type { DigestHead } from './thread-digest';
 import { checkUIFences } from './ui-spec/validate';
 
@@ -77,7 +77,7 @@ describe('checkDigestBody', () => {
 });
 
 describe('decideDigestWrite', () => {
-  const head = (fields: Partial<DigestHead> = {}): DigestHead => ({ currentVersion: 2, known: null, missing: [], ...fields });
+  const head = (fields: Partial<DigestHead> = {}): DigestHead => ({ currentVersion: 2, known: null, missing: [], deleted: [], ...fields });
   const wanted = { replaces: 2, coversTo: no(5), postCount: 5 };
 
   it('writes over the current version', () => {
@@ -109,5 +109,18 @@ describe('decideDigestWrite', () => {
   it('refuses either alone', () => {
     expect(decideDigestWrite(head(), { ...wanted, postCount: 4 })).toEqual({ kind: 'invalid', issues: [{ path: 'covers_to_no', message: 'the thread has 4 posts' }] });
     expect(decideDigestWrite(head({ missing: [no(3)] }), wanted)).toEqual({ kind: 'invalid', issues: [{ path: 'body', message: '>>3: deleted or missing posts cannot be a source' }] });
+  });
+});
+
+describe('capDeleted', () => {
+  const upTo = (count: number) => Array.from({ length: count }, (_, i) => (i + 1) as PostNo);
+
+  it.each([
+    [0, 0, 0],
+    [20, 20, 0],
+    [21, 20, 1],
+    [999, 20, 979],
+  ])('of %i shows %i and counts %i more', (count, shown, omitted) => {
+    expect(capDeleted(upTo(count))).toEqual({ deletedNos: upTo(shown), deletedOmitted: omitted });
   });
 });

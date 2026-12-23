@@ -27,7 +27,7 @@ export type DigestRemoval = {
 export interface ThreadDigestRepository {
   /** What decides a write of this digest. */
   headOf(digest: NewDigest): Storage<DigestHead>;
-  /** Stores it as the next version unless what `headOf` said no longer holds (null), then drops versions past `cap`. */
+  /** Stores it as the next version unless what `headOf` said no longer holds (null), then drops the readable versions past `cap`. */
   insert(digest: NewDigest, cap: number): Storage<number | null>;
   /** The current digests of the threads that are live and have one. */
   statusOf(threadIDs: readonly ThreadID[]): Storage<readonly DigestStatus[]>;
