@@ -7,6 +7,7 @@ import { MOD_FLUSH_BUDGET_MS } from './mod-flush.ts';
 import { PROJECT_CACHE_MS } from './project-cache.ts';
 import { RECALL_BLOCK_NAME } from './recall-context.ts';
 import { loginNotice, unapprovedNotice } from './recall.ts';
+import { SHORT_SECRET_NOTICE } from './session-start.ts';
 
 const ROOT = '/work/repo';
 const DATA = '/data';
@@ -347,6 +348,11 @@ describe('createModMemory, the recall', () => {
     await memory.promptSubmit({ text: 'wire the mod' });
     await memory.turnComplete(turn);
     expect([spool().length, waited.length, board.calls]).toEqual([0, 0, []]);
+  });
+
+  it('warns of a configured secret the board may refuse', async () => {
+    const { memory } = setUp({ env: { BOT2CH_MEMORY_SECRET: 'x' } });
+    expect((await memory.promptContext(CORE)).at(-1)?.text).toContain(SHORT_SECRET_NOTICE);
   });
 
   it('answers the core blocks untouched when the recall throws', async () => {
