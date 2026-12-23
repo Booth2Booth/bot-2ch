@@ -3,7 +3,7 @@ import { MAX_QUERY_CHARS } from '@bot-2ch/domain/schemas';
 import type { BoardSlug, EpochMillis } from '@bot-2ch/domain/model';
 import { err, ok, okAsync, Result } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
-import type { BoardRepository, SearchFilter, FoundRows, SearchPageQuery, SearchRepository, SearchRow, SemanticIndex, TextMatch } from '../../repositories/ports';
+import type { BoardRepository, SearchFilter, FoundRows, SearchPageQuery, SearchRepository, SearchRow, SemanticIndex, SubstringMatch, TextMatch } from '../../repositories/ports';
 import { decodeSearchCursor, encodeSearchCursor } from '@bot-2ch/domain/cursor';
 import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { SearchCursor } from '@bot-2ch/domain/model';
@@ -16,8 +16,10 @@ import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 export const MIN_FULL_TEXT_CHARS = 3;
 /** A short query without a date range only scans this recent a window of posts. */
 export const SHORT_QUERY_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
-/** A short query with a date range reads at most this many posts, the newest of the range. */
-export const SHORT_QUERY_SCAN_POSTS = 10_000;
+/** A short query reads at most this many posts, the newest of its range. */
+export const SHORT_QUERY_SCAN_POSTS = 5000;
+/** The most posts a page without a date range reads: those written while it is paged come on top of the first page's. */
+export const SHORT_QUERY_SCAN_LIMIT = 6000;
 /** A URL filter reads the text of at most this many posts, the newest that pass everything else. */
 export const URL_CHECK_POSTS = 1000;
 /**
@@ -77,17 +79,30 @@ const runFullText = ({ deps, needle, filter, page, asked }: Read, phrase: string
   return start.andThen((from) => deps.search.fullText(match, { ...filter, from }, page).map((found) => ({ ...found, start: from })));
 };
 
-const shortQueryStart = ({ deps, needle, filter, page, asked }: Read, pattern: string): ResultAsync<EpochMillis, StorageUnavailableError> => {
+const isUndated = ({ from, to }: SearchFilter): boolean => from === undefined && to === undefined;
+
+/** Where the newest posts a short query may read start, when that is later than the time asked for. */
+const scannedFrom = ({ deps, filter, asked }: Read): ResultAsync<EpochMillis, StorageUnavailableError> =>
+  isUndated(filter)
+    ? deps.search.recentStart(SHORT_QUERY_SCAN_POSTS).map((at) => Math.max(asked, at ?? asked))
+    : deps.search.scanStart({ from: filter.from, to: filter.to }, SHORT_QUERY_SCAN_POSTS).map((at) => at ?? asked);
+
+/** A thread holds at most 1000 posts and a date range has the time index; anything else walks the posts by seq. */
+const newestOf = (filter: SearchFilter): Pick<SubstringMatch, 'newest'> => (isUndated(filter) && filter.threadID === undefined ? { newest: SHORT_QUERY_SCAN_LIMIT } : {});
+
+const shortQueryStart = (read: Read, pattern: string): ResultAsync<EpochMillis, StorageUnavailableError> => {
+  const { deps, needle, filter, page, asked } = read;
   if (page.after?.start !== undefined) return okAsync(page.after.start);
   if (filter.threadID !== undefined) return okAsync(asked);
-  const { from, to, url } = filter;
-  const scanned = from === undefined && to === undefined ? okAsync(asked) : deps.search.scanStart({ from, to }, SHORT_QUERY_SCAN_POSTS).map((at) => at ?? asked);
-  if (url === undefined) return scanned;
-  return scanned.andThen((since) => deps.search.substringStart({ pattern, needle, since }, filter, URL_CHECK_POSTS).map((at) => at ?? since));
+  const scanned = scannedFrom(read);
+  if (filter.url === undefined) return scanned;
+  return scanned.andThen((since) => deps.search.substringStart({ pattern, needle, since, ...newestOf(filter) }, filter, URL_CHECK_POSTS).map((at) => at ?? since));
 };
 
 const runSubstring = (read: Read, pattern: string): ResultAsync<Found, StorageUnavailableError> =>
-  shortQueryStart(read, pattern).andThen((since) => read.deps.search.substring({ pattern, needle: read.needle, since }, read.filter, read.page).map((found) => ({ ...found, start: since })));
+  shortQueryStart(read, pattern).andThen((since) =>
+    read.deps.search.substring({ pattern, needle: read.needle, since, ...newestOf(read.filter) }, read.filter, read.page).map((found) => ({ ...found, start: since })),
+  );
 
 const run = (read: Read, match: TextMatch): ResultAsync<Found, StorageUnavailableError> => {
   switch (match.kind) {

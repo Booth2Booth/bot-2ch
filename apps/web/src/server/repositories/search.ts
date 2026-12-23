@@ -9,7 +9,7 @@ import type { ChangeRow, FoundRows, NeighbourRow, SearchPageQuery, SearchReposit
 import { toMentionRow } from './mentions';
 import type { MentionDBRow } from './mentions';
 import { neighboursSQL } from './neighbours-sql';
-import { candidatesSQL, candidateStartSQL, fullTextSource, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
+import { candidatesSQL, candidateStartSQL, fullTextSource, recentStartSQL, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
 import type { Source } from './search-sql';
 import type { Fragment } from './sql';
 
@@ -66,6 +66,7 @@ export const createSearchRepository = (db: DB): SearchRepository => {
   const startOf = ({ sql, binds }: Fragment) => fromStorage(prepare(d1, sql, binds).first<{ readonly created_at: number }>()).map((row) => row?.created_at ?? null);
   return {
     scanStart: (range, posts) => startOf(scanStartSQL(range, posts)),
+    recentStart: (posts) => startOf(recentStartSQL(posts)),
     fullTextStart: (match, filter, posts) => startOf(candidateStartSQL(fullTextSource(match, filter), posts)),
     substringStart: (match, filter, posts) => startOf(candidateStartSQL(substringSource(match, filter), posts)),
     fullText: (match, filter, page) => run(fullTextSource(match, filter), page),

@@ -23,7 +23,7 @@ import type {
   PostSummaryRow,
   LatestTextMatch,
 } from '../../repositories/ports';
-import { checkQuery, MIN_FULL_TEXT_CHARS, SHORT_QUERY_WINDOW_MS, toLikePattern, toPhrase } from '../search/keyword';
+import { checkQuery, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_WINDOW_MS, textMatchOf, toLikePattern } from '../search/keyword';
 
 // get_mentions, latest_posts and hot_threads (plan docs/superpowers/plans/2026-12-19-social.md). Read only: no state.
 
@@ -31,7 +31,8 @@ export type MentionsInput = { readonly trip: Trip; readonly since?: MentionSince
 export type Mentions = { readonly mentions: readonly MentionRow[]; readonly nextCursor: MentionCursor | null; readonly nextSince: MentionSince };
 
 export type LatestInput = { readonly query?: string; readonly board?: BoardSlug; readonly trip?: Trip; readonly limit?: number; readonly cursor?: string };
-export type LatestPosts = { readonly posts: readonly PostSummaryRow[]; readonly nextCursor: LatestCursor | null };
+/** `searchedFrom`: a short query looked only from here on, because its 30 days hold more posts than it reads. */
+export type LatestPosts = { readonly posts: readonly PostSummaryRow[]; readonly nextCursor: LatestCursor | null; readonly searchedFrom?: EpochMillis };
 
 export type HotInput = { readonly window: HotWindow; readonly sort: HotSort; readonly query?: string; readonly board?: BoardSlug; readonly limit?: number; readonly cursor?: string };
 export type HotThread = HotRow & { readonly ratePerDay: number };
@@ -63,8 +64,28 @@ const requireBoardIfGiven = (boards: BoardRepository, board: BoardSlug | undefin
 
 const optional = <T, R>(value: T | undefined, check: (value: T) => Result<R, ValidationError>): Result<R | undefined, ValidationError> => (value === undefined ? ok(undefined) : check(value));
 
-const textMatch = (query: string, now: EpochMillis): LatestTextMatch =>
-  Array.from(query).length >= MIN_FULL_TEXT_CHARS ? { kind: 'fullText', phrase: toPhrase(query) } : { kind: 'substring', pattern: toLikePattern(query), since: now - SHORT_QUERY_WINDOW_MS };
+type LatestText = { readonly text?: LatestTextMatch; readonly searchedFrom?: EpochMillis };
+
+/** The text filter of a checked query, and where it starts to look if that is later than 30 days ago. */
+const latestText = ({ latest, now }: SocialServiceDeps, query: string | undefined): ResultAsync<LatestText, StorageUnavailableError> => {
+  if (query === undefined) return okAsync({});
+  const match = textMatchOf(query);
+  switch (match.kind) {
+    case 'fullText':
+      return okAsync({ text: match });
+    case 'substring': {
+      const asked = now() - SHORT_QUERY_WINDOW_MS;
+      return latest.recentStart(SHORT_QUERY_SCAN_POSTS).map((at) => {
+        const since = Math.max(asked, at ?? asked);
+        return { text: { ...match, since, newest: SHORT_QUERY_SCAN_LIMIT }, ...(since > asked ? { searchedFrom: since } : {}) };
+      });
+    }
+    default: {
+      const _exhaustive: never = match;
+      return _exhaustive;
+    }
+  }
+};
 
 /** The first page ends the window now; a later page keeps the end its cursor carries, which must not be ahead of now. */
 const hotPosition = (input: HotInput, order: HotOrder, now: EpochMillis): Result<{ readonly until: EpochMillis; readonly after?: HotPosition['after'] }, ValidationError> =>
@@ -110,20 +131,21 @@ export const createSocialService = (deps: SocialServiceDeps): SocialService => (
     return checkLatest(input)
       .asyncAndThen((checked) => requireBoardIfGiven(deps.boards, input.board).map(() => checked))
       .andThen(({ before, query }) =>
-        deps.latest.latest(
-          {
-            ...(input.board === undefined ? {} : { board: input.board }),
-            ...(input.trip === undefined ? {} : { trip: input.trip }),
-            ...(query === undefined ? {} : { text: textMatch(query, deps.now()) }),
-          },
-          before,
-          limit + 1,
+        latestText(deps, query).andThen(({ text, ...said }) =>
+          deps.latest
+            .latest(
+              {
+                ...(input.board === undefined ? {} : { board: input.board }),
+                ...(input.trip === undefined ? {} : { trip: input.trip }),
+                ...(text === undefined ? {} : { text }),
+              },
+              before,
+              limit + 1,
+            )
+            .map((rows) => latestPage(rows, limit))
+            .map(({ items, nextCursor }) => ({ posts: items, nextCursor, ...said })),
         ),
-      )
-      .map((rows) => {
-        const page = latestPage(rows, limit);
-        return { posts: page.items, nextCursor: page.nextCursor };
-      });
+      );
   },
 
   hot: (input) => readHot(deps, input),

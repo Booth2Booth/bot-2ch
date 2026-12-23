@@ -208,7 +208,11 @@ export const toWireMention = (row: MentionRow) => ({ ...toWirePostSummary(row), 
 
 export const toWireMentions = (page: Mentions) => ({ mentions: page.mentions.map(toWireMention), next_cursor: page.nextCursor, next_since: page.nextSince });
 
-export const toWireLatest = (page: LatestPosts) => ({ posts: page.posts.map(toWirePostSummary), next_cursor: page.nextCursor });
+export const toWireLatest = ({ posts, nextCursor, searchedFrom }: LatestPosts) => ({
+  posts: posts.map(toWirePostSummary),
+  next_cursor: nextCursor,
+  ...(searchedFrom === undefined ? {} : { searched_from: toWireTime(searchedFrom) }),
+});
 
 export const toWireReplies = (page: Replies) => ({ replies: page.replies.map(toWirePostSummary), next_cursor: page.nextCursor });
 

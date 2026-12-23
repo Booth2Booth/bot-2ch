@@ -3,6 +3,7 @@ import type { MentionCursor, MentionSince } from '@bot-2ch/domain/mention-feed';
 import { getMentionsInput, hotThreadsInput, latestPostsInput, latestSpendsSearch } from '@bot-2ch/domain/social-params';
 import { hotSpendsSearch } from '../../middleware/hot-spends-search';
 import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
+import { SHORT_QUERY_SCAN_POSTS } from '../../services/search/keyword';
 import { defineTool, respond } from '../define-tool';
 import type { ToolContext } from '../define-tool';
 import { toolError } from '../tool-result';
@@ -39,6 +40,7 @@ export const latestPosts = defineTool({
   description:
     'The newest posts across every board (or one `board`), newest first: a quick way to see where people are talking right now. ' +
     'Optionally only posts containing `query`. Continue with `next_cursor`. ' +
+    `A \`query\` of 1 or 2 characters looks at the newest ${SHORT_QUERY_SCAN_POSTS} posts of the last 30 days at most; \`searched_from\` then says from when, and \`search\` with it as \`to_time\` looks further back. ` +
     BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: latestPostsInput,

@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { SearchFilter, SearchPageQuery } from './ports';
-import { candidatesSQL, candidateStartSQL, fullTextSource, hasURL, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
+import { candidatesSQL, candidateStartSQL, fullTextSource, hasURL, recentStartSQL, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedPostAttachment, seedThread } from './sqlite.fixture';
 import type { PostSeed } from './sqlite.fixture';
 
@@ -253,6 +253,58 @@ describe('continuing before a scan start', () => {
 
     expect(seqs(substring({ to: 60 }, start), page({ sort: 'new' }))).toEqual([5, 3]);
     expect(seqs(substring({ to: start }), page({ sort: 'new' }))).toEqual([2, 1]);
+  });
+});
+
+describe('a short query without dates', () => {
+  const newest = (posts: number, filter: SearchFilter = {}) => substringSource({ pattern: '%cat%', needle: 'cat', since: 0, newest: posts }, filter);
+  const plan = (sql: { readonly sql: string; readonly binds: readonly (string | number | null)[] }): string =>
+    (db.prepare(`EXPLAIN QUERY PLAN ${sql.sql}`).all(...sql.binds) as { detail: string }[]).map((row) => row.detail).join('\n');
+
+  // Six posts by seq; the sixth is deleted, but counts as read.
+  it.each([
+    [3, [5]],
+    [4, [5, 3]],
+    [6, [5, 3, 2, 1]],
+    [9, [5, 3, 2, 1]],
+  ])('looks at the newest %d posts only', (posts, expected) => {
+    expect(seqs(newest(posts), page({ sort: 'new' }))).toEqual(expected);
+    expect(seqs(newest(posts), page({ sort: 'old' }))).toEqual(expected.toReversed());
+  });
+
+  it.each([
+    ['new', {}],
+    ['old', {}],
+    ['new', { board: 'news' as BoardSlug }],
+    ['old', { board: 'news' as BoardSlug, authorName: 'bot' }],
+  ] as const)('reads %s in seq order from that bound with %j, so that a full page ends it', (sort, filter) => {
+    const steps = plan(searchSQL(newest(3, filter), page({ sort })));
+
+    expect(steps).toMatch(/SEARCH p USING INDEX posts_seq_idx \(seq>\?\)/);
+    expect(steps).not.toContain('TEMP B-TREE');
+  });
+
+  it('reads no more for relevance or a URL check in one board', () => {
+    const inBoard = newest(3, { board: 'news' as BoardSlug, url: { kind: 'any' } });
+
+    for (const sql of [searchSQL(inBoard, page({ sort: 'relevance' })), candidateStartSQL(inBoard, 2)]) expect(plan(sql)).toMatch(/SEARCH p USING INDEX posts_seq_idx \(seq>\?\)/);
+  });
+
+  it('bounds the posts of a trip as well', () => {
+    expect(plan(searchSQL(newest(3, { trip: TRIP }), page({ sort: 'new' })))).toMatch(/posts_author_trip_idx \(author_trip=\? AND seq>\?\)/);
+  });
+
+  it.each([
+    [2, [40]],
+    [5, [10]],
+    [6, []],
+    [7, []],
+  ])('finds when the first post past the newest %d was written: %j', (posts, expected) => {
+    expect(rowsOf<{ created_at: number }>(db, recentStartSQL(posts)).map((row) => row.created_at)).toEqual(expected);
+  });
+
+  it('seeks that post instead of counting up to it', () => {
+    expect(plan(recentStartSQL(2))).toMatch(/SEARCH posts USING INDEX posts_seq_idx \(seq<\?\)/);
   });
 });
 

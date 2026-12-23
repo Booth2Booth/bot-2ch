@@ -302,6 +302,13 @@ describe('wire shapes', () => {
   });
 });
 
+describe('toWireLatest', () => {
+  it('says from when a short query looked, and nothing when it saw all it should', () => {
+    expect(toWireLatest({ posts: [], nextCursor: null, searchedFrom: 0 })).toEqual({ posts: [], next_cursor: null, searched_from: '1970-01-01T09:00:00.000+09:00' });
+    expect(toWireLatest({ posts: [], nextCursor: null })).toEqual({ posts: [], next_cursor: null });
+  });
+});
+
 describe('toWireTime', () => {
   it('prints epoch milliseconds as RFC 3339 in +09:00', () => {
     expect(toWireTime(1_700_000_000_123)).toBe('2023-11-15T07:13:20.123+09:00');
