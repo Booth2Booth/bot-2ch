@@ -49,6 +49,50 @@ describe('RereadPace', () => {
     expect(many).toHaveBeenCalledTimes(REREAD_BURST);
   });
 
+  it('makes a turn wait only until it is due, however long the page has been open', async () => {
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    const went = ask(new RereadPace(), REREAD_BURST + 1);
+
+    await vi.advanceTimersByTimeAsync(REREAD_EVERY_MS - 1);
+    expect(went).toHaveBeenCalledTimes(REREAD_BURST);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(went).toHaveBeenCalledTimes(REREAD_BURST + 1);
+  });
+
+  it('tells a cancelled turn why, so that nothing waits for it for ever', async () => {
+    const pace = new RereadPace();
+    const page = new AbortController();
+    ask(pace, REREAD_BURST);
+    const settled = vi.fn<(outcome: PromiseSettledResult<void>) => void>();
+    const wait = async (): Promise<void> => {
+      const [outcome] = await Promise.allSettled([pace.turn(page.signal)]);
+      settled(outcome);
+    };
+    void wait();
+    const reason = new Error('the page was left');
+
+    page.abort(reason);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(settled.mock.calls).toEqual([[{ status: 'rejected', reason }]]);
+  });
+
+  it('hands nothing back for a turn that was given before the abort', async () => {
+    const pace = new RereadPace();
+    const page = new AbortController();
+    const went = ask(pace, REREAD_BURST + 1, page.signal);
+    await vi.advanceTimersByTimeAsync(REREAD_EVERY_MS);
+    expect(went).toHaveBeenCalledTimes(REREAD_BURST + 1);
+
+    page.abort();
+
+    const next = ask(pace, 1);
+    await vi.advanceTimersByTimeAsync(REREAD_EVERY_MS - 1);
+    expect(next).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(next).toHaveBeenCalledOnce();
+  });
+
   it('gives no turn after an abort, leaves no timer, and hands the cancelled turns back', async () => {
     const pace = new RereadPace();
     const page = new AbortController();

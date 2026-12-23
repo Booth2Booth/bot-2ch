@@ -60,6 +60,9 @@ const storageCalls: readonly Call[] = [
   ['threadDigest.read', () => unimplementedServices.threadDigest.read(threadID)],
   ['threadDigest.statusOf', () => unimplementedServices.threadDigest.statusOf([threadID])],
   ['threadDigest.remove', () => unimplementedServices.threadDigest.remove(principal, { threadID, version: 1, reason: 'r' })],
+  ['question.listOpen', () => unimplementedServices.question.listOpen({})],
+  ['question.link', () => unimplementedServices.question.link(principal, { author: 'a#b', question: { threadID, no }, answer: { threadID, no } })],
+  ['question.reopen', () => unimplementedServices.question.reopen(principal, { author: 'a#b', question: { threadID, no }, answers: [{ threadID, no }] })],
   ['share.requireAttachment', () => unimplementedServices.share.requireAttachment(threadID, attachmentID)],
   ['ogImage.render', () => unimplementedServices.ogImage.render({ title: 't', board: slug, postCount: 1 })],
 ];
