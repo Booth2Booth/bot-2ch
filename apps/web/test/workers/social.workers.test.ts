@@ -67,8 +67,8 @@ describe('latest posts', () => {
 
   it('narrows by board, by full text and by excerpt substring', async () => {
     expect((await latest.latest({ board: OTHER_BOARD }, undefined, 10)).map(seqs)).toEqual(ok([2]));
-    expect((await latest.latest({ text: { kind: 'fullText', phrase: '"雑談ス"' } }, undefined, 10)).map(seqs)).toEqual(ok([1]));
-    expect((await latest.latest({ text: { kind: 'fullText', phrase: '"雑談"' } }, 3, 10)).map(seqs)).toEqual(ok([]));
+    expect((await latest.latest({ text: { kind: 'fullText', needle: '雑談ス' } }, undefined, 10)).map(seqs)).toEqual(ok([1]));
+    expect((await latest.latest({ text: { kind: 'fullText', needle: '雑談' } }, 3, 10)).map(seqs)).toEqual(ok([]));
     expect((await latest.latest({ text: { kind: 'substring', pattern: '%雑談%', since: NOW, newest: 1000 } }, undefined, 10)).map(seqs)).toEqual(ok([3, 1]));
     expect((await latest.latest({ text: { kind: 'substring', pattern: '%雑談%', since: NOW + 1, newest: 1000 } }, undefined, 10)).map(seqs)).toEqual(ok([3]));
     expect((await latest.latest({ board: SLUG, text: { kind: 'substring', pattern: '%雑談%', since: NOW, newest: 1000 } }, 3, 10)).map(seqs)).toEqual(ok([1]));
@@ -113,7 +113,7 @@ describe('latest posts: the query plans of the SQL the repository runs', () => {
       /SEARCH p USING INDEX posts_seq_idx \(seq>\? AND seq<\?\)/,
       false,
     ],
-    ['full text sorts the matches (rate limited)', { text: { kind: 'fullText', phrase: '"雑談ス"' } }, /SCAN f VIRTUAL TABLE INDEX/, true],
+    ['full text walks the index newest first', { text: { kind: 'fullText', needle: '雑談ス' } }, /SCAN f VIRTUAL TABLE INDEX/, false],
   ])('%s', async (_name, filter, expected, sorts) => {
     const plan = await planOf(filter);
 

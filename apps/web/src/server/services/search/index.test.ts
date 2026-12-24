@@ -10,18 +10,7 @@ import type { PostNo, SearchCursor, ThreadID, Trip } from '@bot-2ch/domain/model
 import { RELEVANCE_WINDOW, SEARCH_PAGE } from '@bot-2ch/domain/read-params';
 import type { FoundRows, Neighbour, SearchRow } from '../../repositories/ports';
 import { createSearchService } from './index';
-import {
-  checkQuery,
-  SHORT_QUERY_PAGED_POSTS,
-  SHORT_QUERY_SCAN_LIMIT,
-  SHORT_QUERY_SCAN_POSTS,
-  SHORT_QUERY_WINDOW_MS,
-  textMatchOf,
-  toLikePattern,
-  toPhrase,
-  URL_CHECK_LIMIT,
-  URL_CHECK_POSTS,
-} from './keyword';
+import { checkQuery, SHORT_QUERY_PAGED_POSTS, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_WINDOW_MS, textMatchOf, toLikePattern, URL_CHECK_LIMIT, URL_CHECK_POSTS } from './keyword';
 
 const found = (rows: readonly SearchRow[], unchecked: FoundRows['unchecked'] = null): FoundRows => ({ rows, unchecked });
 
@@ -53,11 +42,7 @@ describe('checkQuery', () => {
   });
 });
 
-describe('toPhrase / toLikePattern', () => {
-  it('quotes the query as one FTS5 phrase', () => {
-    expect(toPhrase('a "b" OR c')).toBe('"a ""b"" OR c"');
-  });
-
+describe('toLikePattern', () => {
   it('escapes LIKE wildcards and the escape character', () => {
     expect(toLikePattern('5%_\\x')).toBe('%5\\%\\_\\\\x%');
   });
@@ -69,8 +54,8 @@ const relevance = { sort: 'relevance' } as const;
 
 describe('textMatchOf', () => {
   it.each([
-    ['abc', { kind: 'fullText', phrase: '"abc"' }],
-    ['😀😀😀', { kind: 'fullText', phrase: '"😀😀😀"' }],
+    ['abc', { kind: 'fullText', needle: 'abc' }],
+    ['😀😀😀', { kind: 'fullText', needle: '😀😀😀' }],
     ['😀x', { kind: 'substring', pattern: '%😀x%' }],
     ['a', { kind: 'substring', pattern: '%a%' }],
   ])('%j', (query, match) => {
@@ -84,11 +69,7 @@ describe('search.search', () => {
     search.fullText.mockReturnValue(okAsync(found([row(4, 9)])));
 
     expect(await service.search({ query: ' 雑談ス ', ...relevance })).toEqual(ok({ hits: [hitOf(row(4, 9))], nextCursor: null }));
-    expect(search.fullText).toHaveBeenCalledWith(
-      { phrase: '"雑談ス"', needle: '雑談ス' },
-      {},
-      { sort: 'relevance', limit: SEARCH_PAGE.default + 1, window: RELEVANCE_WINDOW, checked: URL_CHECK_LIMIT },
-    );
+    expect(search.fullText).toHaveBeenCalledWith({ needle: '雑談ス' }, {}, { sort: 'relevance', limit: SEARCH_PAGE.default + 1, window: RELEVANCE_WINDOW, checked: URL_CHECK_LIMIT });
     expect(search.substring).not.toHaveBeenCalled();
   });
 
@@ -112,7 +93,7 @@ describe('search.search', () => {
 
     await service.search({ query: 'abc', ...filter, sort: 'old', limit: 2, cursor: encodeSearchCursor('old', { score: 0, seq: 7, ceiling: 0 }) });
 
-    expect(search.fullText).toHaveBeenCalledWith({ phrase: '"abc"', needle: 'abc' }, filter, {
+    expect(search.fullText).toHaveBeenCalledWith({ needle: 'abc' }, filter, {
       sort: 'old',
       after: { kind: 'seq', seq: 7 },
       limit: 3,
@@ -356,7 +337,7 @@ describe('search.search', () => {
       const page = (await service.search({ query: 'abc', board: SLUG, url, sort: 'new', limit: 1 }))._unsafeUnwrap();
 
       expect(page).toEqual({ hits: [hitOf(row(4))], nextCursor: encodeSearchCursor('new', { score: 0, seq: 4, ceiling: 0, start: 70 }), searchedFrom: 70 });
-      expect(search.fullTextStart).toHaveBeenCalledExactlyOnceWith({ phrase: '"abc"', needle: 'abc' }, { board: SLUG, url, from: 0 }, URL_CHECK_POSTS);
+      expect(search.fullTextStart).toHaveBeenCalledExactlyOnceWith({ needle: 'abc' }, { board: SLUG, url, from: 0 }, URL_CHECK_POSTS);
       expect(search.fullText.mock.lastCall?.[1]).toEqual({ board: SLUG, url, from: 70 });
 
       await service.search({ query: 'abc', board: SLUG, url, sort: 'new', limit: 1, cursor: page.nextCursor ?? undefined });

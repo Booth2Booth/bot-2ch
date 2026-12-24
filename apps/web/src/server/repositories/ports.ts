@@ -49,8 +49,8 @@ export interface BoardRepository {
 /** A thread row as the lifecycle needs it: the wire Thread plus the purge mark. */
 export type ThreadRecord = { readonly thread: Thread; readonly purge: PurgeMark };
 
-/** A text filter: an FTS5 trigram phrase (≥ 3 characters) or an escaped LIKE pattern. */
-export type TextMatch = { readonly kind: 'fullText'; readonly phrase: string } | { readonly kind: 'substring'; readonly pattern: string };
+/** A text filter: the query itself for the trigram index (≥ 3 characters), or an escaped LIKE pattern. */
+export type TextMatch = { readonly kind: 'fullText'; readonly needle: string } | { readonly kind: 'substring'; readonly pattern: string };
 
 export interface ThreadRepository {
   /** Live threads of a live board, by bump (last_posted_at) or new (created_at), strictly after the keyset position. */
@@ -281,8 +281,8 @@ export type UncheckedPost = { readonly seq: number; readonly createdAt: EpochMil
 export type FoundRows = { readonly rows: readonly SearchRow[]; readonly unchecked: UncheckedPost | null };
 
 /**
- * The text to look for. `needle` is the query itself (scores count its occurrences); `phrase` is the FTS5 phrase
- * (≥ 3 characters) and `pattern` the escaped LIKE pattern of a shorter query.
+ * The text to look for. `needle` is the query itself (scores count its occurrences), at least 3 characters for the
+ * trigram index; `pattern` is the escaped LIKE pattern of a shorter one.
  */
 export interface SearchRepository {
   fullText(match: FullTextMatch, filter: SearchFilter, page: SearchPageQuery): Storage<FoundRows>;
@@ -348,7 +348,7 @@ export interface EmbeddingRepository {
   mark(marks: readonly EmbeddingMark[]): Storage<void>;
 }
 
-export type FullTextMatch = { readonly phrase: string; readonly needle: string };
+export type FullTextMatch = { readonly needle: string };
 /** `newest`: read only this many posts from the latest seq, since a time alone does not end a walk by seq. */
 export type SubstringMatch = { readonly pattern: string; readonly needle: string; readonly since: EpochMillis; readonly newest?: number };
 

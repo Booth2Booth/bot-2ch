@@ -45,7 +45,7 @@ beforeEach(() => {
   seedPostAttachment(db, { thread: 'U', no: 1, id: 'A2' });
 });
 
-const fullText = (filter: SearchFilter = {}) => fullTextSource({ phrase: '"cat"', needle: 'cat' }, filter);
+const fullText = (filter: SearchFilter = {}) => fullTextSource({ needle: 'cat' }, filter);
 const substring = (filter: SearchFilter = {}, since = 0) => substringSource({ pattern: '%cat%', needle: 'cat', since }, filter);
 const page = (query: Partial<SearchPageQuery> & Pick<SearchPageQuery, 'sort'>): SearchPageQuery => ({ limit: 10, window: 1000, checked: 2000, ...query });
 const seqs = (source: ReturnType<typeof fullText>, query: SearchPageQuery) => rowsOf<Hit>(db, searchSQL(source, query)).map((hit) => hit.seq);
@@ -479,7 +479,10 @@ describe('URL filters', () => {
   });
 
   it('narrows the full-text match by the domain before any text is read', () => {
-    expect(fullText({ url: EXAMPLE }).where[0]).toEqual({ sql: 'posts_fts MATCH ?', binds: ['"cat" AND "://" AND "example.com"'] });
+    expect(fullText({ url: EXAMPLE }).where[0]).toEqual({
+      sql: 'posts_fts MATCH ?',
+      binds: ['"cat" AND "://" AND "exa" AND "xam" AND "amp" AND "mpl" AND "ple" AND "le." AND "e.c" AND ".co" AND "com"'],
+    });
     expect(fullText({ url: ANY }).where[0]).toEqual({ sql: 'posts_fts MATCH ?', binds: ['"cat" AND "://"'] });
   });
 

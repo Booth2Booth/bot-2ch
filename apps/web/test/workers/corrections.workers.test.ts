@@ -132,8 +132,8 @@ describe('corrections', () => {
   });
 
   it.each([
-    ['full text', async () => search.fullText({ phrase: '"hello"', needle: 'hello' }, {}, { sort: 'old', limit: 10, window: 1000, checked: 2000 })],
-    ['relevance', async () => search.fullText({ phrase: '"hello"', needle: 'hello' }, {}, { sort: 'relevance', limit: 10, window: 1000, checked: 2000 })],
+    ['full text', async () => search.fullText({ needle: 'hello' }, {}, { sort: 'old', limit: 10, window: 1000, checked: 2000 })],
+    ['relevance', async () => search.fullText({ needle: 'hello' }, {}, { sort: 'relevance', limit: 10, window: 1000, checked: 2000 })],
     ['substring', async () => search.substring({ pattern: '%he%', needle: 'he', since: 0 }, {}, { sort: 'old', limit: 10, window: 1000, checked: 2000 })],
   ])('shows the corrections on search hits: %s', async (_name, run) => {
     await posts.append(THREAD, newPost());

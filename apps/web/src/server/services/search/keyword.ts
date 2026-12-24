@@ -51,15 +51,11 @@ export const checkQuery = (raw: string): Result<string, ValidationError> => {
   return ok(query);
 };
 
-/** An FTS5 phrase: the whole query as one string, so operators in it are just text. */
-export const toPhrase = (query: string): string => `"${query.replaceAll('"', '""')}"`;
-
 /** A LIKE pattern matching the query anywhere, with \ % _ escaped (ESCAPE '\'). */
 export const toLikePattern = (query: string): string => `%${query.replaceAll(/[\\%_]/g, (char) => `\\${char}`)}%`;
 
-/** A checked query → the FTS5 phrase (≥ 3 characters) or the LIKE pattern of a shorter one. */
-export const textMatchOf = (query: string): TextMatch =>
-  Array.from(query).length >= MIN_FULL_TEXT_CHARS ? { kind: 'fullText', phrase: toPhrase(query) } : { kind: 'substring', pattern: toLikePattern(query) };
+/** A checked query → itself for the trigram index (≥ 3 characters), or the LIKE pattern of a shorter one. */
+export const textMatchOf = (query: string): TextMatch => (Array.from(query).length >= MIN_FULL_TEXT_CHARS ? { kind: 'fullText', needle: query } : { kind: 'substring', pattern: toLikePattern(query) });
 
 export const requireBoardIfGiven = (deps: SearchServiceDeps, board: BoardSlug | undefined) => (board === undefined ? okAsync(undefined) : deps.boards.require(board).map(() => undefined));
 
@@ -73,8 +69,8 @@ export type Found = FoundRows & { readonly start?: EpochMillis };
 type Read = { readonly deps: SearchServiceDeps; readonly needle: string; readonly filter: SearchFilter; readonly page: SearchPageQuery; readonly asked: EpochMillis };
 
 /** Only a URL filter reads whole texts, so only it needs a start. A thread holds at most 1000 posts: all are read. */
-const runFullText = ({ deps, needle, filter, page, asked }: Read, phrase: string): ResultAsync<Found, StorageUnavailableError> => {
-  const match = { phrase, needle };
+const runFullText = ({ deps, needle, filter, page, asked }: Read): ResultAsync<Found, StorageUnavailableError> => {
+  const match = { needle };
   if (filter.url === undefined) return deps.search.fullText(match, filter, page);
   const bounded = page.after?.start !== undefined || filter.threadID !== undefined;
   const start = bounded ? okAsync(page.after?.start ?? asked) : deps.search.fullTextStart(match, { ...filter, from: asked }, URL_CHECK_POSTS).map((at) => at ?? asked);
@@ -113,7 +109,7 @@ const runSubstring = (read: Read, pattern: string): ResultAsync<Found, StorageUn
 const run = (read: Read, match: TextMatch): ResultAsync<Found, StorageUnavailableError> => {
   switch (match.kind) {
     case 'fullText':
-      return runFullText(read, match.phrase);
+      return runFullText(read);
     case 'substring':
       return runSubstring(read, match.pattern);
     default: {
