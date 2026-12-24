@@ -31,4 +31,15 @@ describe('icons', () => {
     const shapes = [...container.querySelectorAll('svg')].map((svg) => svg.innerHTML);
     expect(new Set(shapes).size).toBe(3);
   });
+
+  it('draws a topic apart from a move', async () => {
+    const { container } = await render(
+      <>
+        <icons.TopicIcon />
+        <icons.MoveIcon />
+      </>,
+    );
+    const [topic, move] = container.querySelectorAll('svg');
+    expect(topic?.innerHTML).not.toBe(move?.innerHTML);
+  });
 });

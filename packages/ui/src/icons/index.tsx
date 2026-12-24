@@ -102,6 +102,8 @@ export const TrashIcon = line(
 );
 /** A folder with an arrow into it: something goes to another place. */
 export const MoveIcon = line(<path d="M3 4H9L11 7H21V20H3Z M8 13.5H15 M12.5 10.5L15.5 13.5L12.5 16.5" />);
+/** A speech bubble with an exclamation: what is to be talked about now. */
+export const TopicIcon = line(<path d="M3 4H21V17H11L6 21V17H3Z M12 7.5V11 M12 14H12.01" />);
 export const ShareIcon = line(
   <>
     <path d="M12 3v12" />
