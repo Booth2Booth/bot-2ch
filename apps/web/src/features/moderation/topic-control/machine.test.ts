@@ -113,7 +113,8 @@ const CHANGES: Record<StateName, Changes> = {
   ending: { ...onSubmitting(untouched, endTarget), issued: endSent },
   endSent: onSubmitting(untouched, endTarget),
   done: { issued: initialTopic, detached: detached('settled') },
-  waiting: { succeeded: detached('arrived'), ...Object.fromEntries(FAILURES.map((failure) => [failure, detached('settled')])) },
+  // A lost answer may have been a success, so it reads the topics again like one.
+  waiting: { succeeded: detached('arrived'), ...Object.fromEntries(FAILURES.map((failure) => [failure, detached('settled')])), unavailable: detached('arrived') },
   arrived: { issued: detached('settled') },
   settled: {},
 };

@@ -3,7 +3,7 @@ import { DEFAULT_TOPIC_DAYS, type TopicDays, type TopicID, topicAskSchema } from
 
 // An admin's topic dialog and its request. A second press while `submitting` does nothing: the service lets two
 // identical sets in flight replace each other, so this is what prevents it. Once the control unmounts
-// (`detached`), a late success only reads the topics again.
+// (`detached`), a late success or lost answer only reads the topics again.
 
 export type TopicTarget = { readonly kind: 'set'; readonly threadID: ThreadID } | { readonly kind: 'end'; readonly topicID: TopicID };
 
@@ -213,9 +213,10 @@ const detach = (state: TopicState): TopicState => {
 
 type Detached = Extract<TopicState, { kind: 'detached' }>;
 
-const lateAnswer = (state: Detached, succeeded: boolean): TopicState => {
+/** `mayHaveChanged`: a success, or a lost answer that may have been one, so the topics are read again. */
+const lateAnswer = (state: Detached, mayHaveChanged: boolean): TopicState => {
   if (state.answer !== 'waiting') return state;
-  return succeeded ? { kind: 'detached', answer: 'arrived' } : SETTLED;
+  return mayHaveChanged ? { kind: 'detached', answer: 'arrived' } : SETTLED;
 };
 
 /** After unmount: only the request's answer and the refresh's `issued` move on. */
@@ -224,7 +225,7 @@ const onDetached = (state: Detached, event: LiveEvent): TopicState => {
     case 'succeeded':
       return lateAnswer(state, true);
     case 'rejected':
-      return lateAnswer(state, false);
+      return lateAnswer(state, event.failure === 'unavailable');
     case 'issued':
       return state.answer === 'arrived' ? SETTLED : state;
     case 'open':
