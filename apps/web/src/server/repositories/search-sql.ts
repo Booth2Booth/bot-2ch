@@ -1,5 +1,6 @@
 import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { SearchSort } from '@bot-2ch/domain/read-params';
+import { holdsText, INDEXED_TEXT, trigramsOf } from './full-text-sql';
 import type { CandidatePosts, FullTextMatch, SearchFilter, SearchPageQuery, SubstringMatch, TimeRange, URLFilter } from './ports';
 import { allOf, beyond, fragment } from './sql';
 import type { Fragment } from './sql';
@@ -23,9 +24,6 @@ const withinRange = (column: string, { from, to }: TimeRange): readonly (Fragmen
   from === undefined ? undefined : fragment(`${column} >= ?`, from),
   to === undefined ? undefined : fragment(`${column} < ?`, to),
 ];
-
-/** The text posts_fts indexed for a post (its triggers use the same expression); the contentless index keeps no copy. */
-export const INDEXED_TEXT = 'COALESCE(p.search_text, substr(p.body_inline, 1, 8192), p.excerpt)';
 
 /**
  * The indexed text as a JSON array split at each `http(s)://`: item 0 comes before the first URL, every later one
@@ -200,17 +198,22 @@ const JOINS = 'JOIN threads t ON t.id = p.thread_id JOIN boards b ON b.slug = t.
 /** The FTS rowid is the seq: walk it, or the trip index (author_trip, seq) when a trip narrows the posts first. */
 const fullTextSeqColumn = (filter: SearchFilter): string => (filter.trip === undefined ? 'f.rowid' : 'p.seq');
 
-/** The words a post must hold: the query, and what every URL of the filter contains, so that few texts are read for one. */
-const phrasesOf = (phrase: string, url: URLFilter | undefined): string => {
-  if (url === undefined) return phrase;
-  return [phrase, '"://"', ...(url.kind === 'domain' ? [`"${url.domain}"`] : [])].join(' AND ');
+/** What a post must hold: the query, and what every URL of the filter contains, so that few texts are read for one. */
+const wordsOf = ({ needle }: FullTextMatch, url: URLFilter | undefined): readonly string[] => {
+  if (url === undefined) return [needle];
+  return [needle, '://', ...(url.kind === 'domain' ? [url.domain] : [])];
 };
 
 export const fullTextSource = (match: FullTextMatch, filter: SearchFilter): Source => ({
   select: `FROM posts_fts f JOIN posts p ON p.seq = f.rowid ${JOINS}`,
   text: INDEXED_TEXT,
   needle: match.needle,
-  where: [fragment('posts_fts MATCH ?', phrasesOf(match.phrase, filter.url)), ...filterOf(filter, 't.board_slug'), fragment(LIVE)],
+  where: [
+    fragment('posts_fts MATCH ?', wordsOf(match, filter.url).map(trigramsOf).join(' AND ')),
+    ...filterOf(filter, 't.board_slug'),
+    fragment(LIVE),
+    ...wordsOf(match, filter.url).map((word) => holdsText(INDEXED_TEXT, word)),
+  ],
   textCheck: textCheckOf(filter),
   seqColumn: fullTextSeqColumn(filter),
 });

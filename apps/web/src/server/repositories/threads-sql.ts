@@ -1,4 +1,5 @@
 import type { BoardSlug, ThreadSort } from '@bot-2ch/domain/model';
+import { phraseOf } from './full-text-sql';
 import type { ListQuery, TextMatch } from './ports';
 import { THREAD_COLUMNS } from './rows';
 import { allOf, beyond, fragment, sqlDirection } from './sql';
@@ -20,7 +21,7 @@ const sortColumn = (sort: ThreadSort): string => {
 const titleFilter = (title: TextMatch): Fragment => {
   switch (title.kind) {
     case 'fullText':
-      return fragment("t.id IN (SELECT thread_id FROM threads_fts WHERE threads_fts MATCH 'title : ' || ?)", title.phrase);
+      return fragment("t.id IN (SELECT thread_id FROM threads_fts WHERE threads_fts MATCH 'title : ' || ?)", phraseOf(title.needle));
     case 'substring':
       return fragment("t.title LIKE ? ESCAPE '\\'", title.pattern);
     default: {

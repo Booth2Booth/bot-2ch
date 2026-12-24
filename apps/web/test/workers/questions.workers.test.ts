@@ -215,7 +215,7 @@ describe('linking and rejecting later', () => {
 
   it('shows the marks on search hits', async () => {
     await link(OLD);
-    const hits = (await search.fullText({ phrase: '"hello"', needle: 'hello' }, {}, { sort: 'old', limit: 10, window: 1000, checked: 2000 }))._unsafeUnwrap().rows;
+    const hits = (await search.fullText({ needle: 'hello' }, {}, { sort: 'old', limit: 10, window: 1000, checked: 2000 }))._unsafeUnwrap().rows;
 
     expect(hits.map((hit) => [hit.question?.kind, hit.answers?.map((ref) => ref.no)])).toEqual([
       ['answered', undefined],

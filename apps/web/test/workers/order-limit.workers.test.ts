@@ -143,8 +143,8 @@ describe('list_threads order and title filter', () => {
   });
 
   it.each([
-    ['猫の', { kind: 'fullText', phrase: '"猫の"' }, []],
-    ['猫の集', { kind: 'fullText', phrase: '"猫の集"' }, ['猫の集会所']],
+    ['猫の', { kind: 'fullText', needle: '猫の' }, []],
+    ['猫の集', { kind: 'fullText', needle: '猫の集' }, ['猫の集会所']],
     ['猫', { kind: 'substring', pattern: '%猫%' }, ['猫の集会所', '猫カフェ巡り']],
     ['%_', { kind: 'substring', pattern: '%\\%\\_%' }, ['100%_割引の話']],
     ['_%', { kind: 'substring', pattern: '%\\_\\%%' }, []],
@@ -156,7 +156,7 @@ describe('list_threads order and title filter', () => {
     await seedThread(threadID(7), { title: 'Cat Lovers' });
     await createModerationRepository((await import('../../src/server/repositories/d1')).createDB(env.DB)).deleteThread(threadID(0), 'x', ALICE, 1);
 
-    expect(await ids({ order: { sort: 'new', direction: 'asc' }, limit: 10, title: { kind: 'fullText', phrase: '"cat"' } })).toEqual(ok(['Cat Lovers']));
+    expect(await ids({ order: { sort: 'new', direction: 'asc' }, limit: 10, title: { kind: 'fullText', needle: 'cat' } })).toEqual(ok(['Cat Lovers']));
     expect((await env.DB.prepare('SELECT count(*) AS n FROM threads_fts WHERE thread_id = ?').bind(threadID(0)).first<{ n: number }>())?.n).toBe(0);
   });
 
@@ -168,7 +168,7 @@ describe('list_threads order and title filter', () => {
   });
 
   it('matches the title only, never the thread id the index also holds', async () => {
-    expect(await ids({ order: { sort: 'new', direction: 'asc' }, limit: 10, title: { kind: 'fullText', phrase: '"01JFZ8Y3"' } })).toEqual(ok([]));
+    expect(await ids({ order: { sort: 'new', direction: 'asc' }, limit: 10, title: { kind: 'fullText', needle: '01JFZ8Y3' } })).toEqual(ok([]));
   });
 
   it.each(['threads_fts_after_delete', 'threads_fts_after_delete_mark'])('%s finds the thread’s index row through the index, not a scan', async (trigger) => {
@@ -223,7 +223,7 @@ describe('search order, cursors and filters', () => {
   const fullText =
     (sort: 'relevance' | 'new' | 'old', filter = {}) =>
     async (after: SearchRow | undefined) =>
-      (await search.fullText({ phrase: '"cat"', needle: 'cat' }, filter, { sort, ...afterOf(sort, after), limit: 3, window: 1000, checked: 2000 }))._unsafeUnwrap().rows;
+      (await search.fullText({ needle: 'cat' }, filter, { sort, ...afterOf(sort, after), limit: 3, window: 1000, checked: 2000 }))._unsafeUnwrap().rows;
 
   it.each([
     ['new', [5, 3, 2, 1]],
@@ -268,7 +268,7 @@ describe('search order, cursors and filters', () => {
 
   it('ranks only the newest `window` matches and keeps that window for the next pages', async () => {
     const page = async (after?: SearchAfter) =>
-      (await search.fullText({ phrase: '"cat"', needle: 'cat' }, {}, { sort: 'relevance', ...(after === undefined ? {} : { after }), limit: 1, window: 2, checked: 2000 }))._unsafeUnwrap().rows;
+      (await search.fullText({ needle: 'cat' }, {}, { sort: 'relevance', ...(after === undefined ? {} : { after }), limit: 1, window: 2, checked: 2000 }))._unsafeUnwrap().rows;
 
     const first = await page();
     await posts.append(THREAD, newPost('cat cat cat cat cat cat'));
@@ -301,7 +301,7 @@ describe('search order, cursors and filters', () => {
   });
 
   it('uses the FTS rowid order for new / old and the trip index on the LIKE path', async () => {
-    const newest = await plan(searchSQL(fullTextSource({ phrase: '"cat"', needle: 'cat' }, {}), { sort: 'new', after: { kind: 'seq', seq: 9 }, limit: 3, window: 1000, checked: 2000 }));
+    const newest = await plan(searchSQL(fullTextSource({ needle: 'cat' }, {}), { sort: 'new', after: { kind: 'seq', seq: 9 }, limit: 3, window: 1000, checked: 2000 }));
     const byTrip = await plan(searchSQL(substringSource({ pattern: '%ca%', needle: 'ca', since: 0 }, { trip: TRIP }), { sort: 'new', limit: 3, window: 1000, checked: 2000 }));
 
     expect(newest).toContain('VIRTUAL TABLE INDEX');
@@ -311,7 +311,7 @@ describe('search order, cursors and filters', () => {
   });
 
   it.each(['new', 'old'] as const)('walks the trip index in seq order for a full-text %s search by trip', async (sort) => {
-    const detail = await plan(searchSQL(fullTextSource({ phrase: '"cat"', needle: 'cat' }, { trip: TRIP }), { sort, after: { kind: 'seq', seq: 9 }, limit: 3, window: 1000, checked: 2000 }));
+    const detail = await plan(searchSQL(fullTextSource({ needle: 'cat' }, { trip: TRIP }), { sort, after: { kind: 'seq', seq: 9 }, limit: 3, window: 1000, checked: 2000 }));
 
     expect(detail).toContain('posts_author_trip_idx');
     expect(detail).not.toContain('TEMP B-TREE');

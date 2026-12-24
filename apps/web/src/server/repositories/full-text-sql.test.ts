@@ -1,0 +1,160 @@
+import type { DatabaseSync } from 'node:sqlite';
+import type { SearchSort } from '@bot-2ch/domain/read-params';
+import type { PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { holdsText, phraseOf, trigramsOf } from './full-text-sql';
+import { latestSQL } from './latest';
+import type { SearchFilter } from './ports';
+import { repliesSQL } from './replies-sql';
+import { candidateStartSQL, fullTextSource, searchSQL } from './search-sql';
+import { fragment } from './sql';
+import { migratedSQLite, rowsOf, seedBoard, seedPost, seedThread } from './sqlite.fixture';
+
+const THREAD = '01JFZ8Y3X5K7M9N0P1Q2R3S4TA' as ThreadID;
+const OTHER = '01JFZ8Y3X5K7M9N0P1Q2R3S4TB' as ThreadID;
+const TRIP = 'AbCdEfGh_-' as Trip;
+
+const ALPHABET = Array.from('абвгдежзийклмнопрстуфхцчшщъыьэюя');
+const GREEK = Array.from('αβγδεζηθικλμνξοπρστυφχψω');
+const MANY_LETTERS = [...ALPHABET, ...GREEK].join('');
+
+/** Texts that hold a query, hold its trigrams apart, or write it in another case. */
+const TEXTS: readonly string[] = [
+  'the station is far',
+  'a stat, an action, a ratio: no such word',
+  'STATION and Station',
+  '検索の索引を作り直す',
+  '検索の索 の索引 をばらばらに',
+  'している。されている',
+  'いる。している',
+  'ＡＰＩ の説明',
+  'ａｐｉ の説明',
+  'CAFÉ au lait, café, Cafe',
+  'ΟΔΟΣ οδος οδοσ',
+  '\u212belvin \u212aelvin kelvin',
+  'mi\u017f\u017fing missing',
+  'say "hello" OR "bye" AND NOT x*',
+  'hello OR bye',
+  "it's 100% \\ under_score",
+  '😀😃😄 faces 😀😃 😃😄',
+  'aaaa aaab aaba',
+  MANY_LETTERS,
+  MANY_LETTERS.toUpperCase(),
+  `${MANY_LETTERS.slice(0, 54)}!`,
+  `far ${'x'.repeat(9000)} station`,
+  `see https://bbs.example/news/${THREAD}#res-3`,
+  `see https://bbs.example/news/${THREAD.toLowerCase()}#res-3`,
+  `${THREAD}#res- and #res-3 apart`,
+  `see https://bbs.example/news/${THREAD}#res-30`,
+  'cat https://www.example.com/a',
+  'cat https://example.org ample.com',
+];
+
+const QUERIES: readonly string[] = [
+  'station', 'STATION', 'sta', '検索の索引', 'している', 'api', 'ＡＰＩ', 'ａｐｉ', 'café', 'CAFÉ', 'cafe', 'ΟΔΟΣ', 'οδος', 'Kelvin', '\u212aELVIN', '\u212belvin', 'missing', 'mi\u017fSING',
+  'say "hello"', '"hello" OR', 'hello OR bye', 'x*', "it's", '100% \\', 'under_score', '😀😃😄', '😃😄 f', 'aaa', 'aaaa', 'aaab', 'aabaaa', MANY_LETTERS, MANY_LETTERS.toUpperCase(), 'xxx station', 'nothing here',
+  `${'x'.repeat(190)} station`, 'example.com', '   ', 'a b',
+].filter((query) => Array.from(query).length >= 3); // prettier-ignore
+
+let db: DatabaseSync;
+
+beforeEach(() => {
+  db = migratedSQLite();
+  seedBoard(db, { slug: 'news', createdAt: 0 });
+  seedThread(db, { id: THREAD, board: 'news', createdAt: 0, lastPostedAt: 0 });
+  seedThread(db, { id: OTHER, board: 'news', createdAt: 0, lastPostedAt: 0 });
+  TEXTS.forEach((text, index) => seedPost(db, { thread: OTHER, no: index + 1, seq: index + 1, text, createdAt: index + 1, ...(index % 3 === 0 ? { trip: TRIP } : {}) }));
+  // What a phrase finds in an index with positions: the answer every query below must give.
+  db.exec("CREATE VIRTUAL TABLE reference USING fts5(text, tokenize = 'trigram'); INSERT INTO reference (rowid, text) SELECT seq, substr(body_inline, 1, 8192) FROM posts");
+});
+
+const withoutPositions = (): void => {
+  db.exec(`DROP TABLE posts_fts; CREATE VIRTUAL TABLE posts_fts USING fts5(text, content = '', contentless_delete = 1, detail = none, tokenize = 'trigram');
+    INSERT INTO posts_fts (rowid, text) SELECT seq, text FROM (SELECT rowid AS seq, text FROM reference)`);
+};
+
+const phraseHits = (query: string): readonly number[] =>
+  rowsOf<{ readonly seq: number }>(db, fragment('SELECT rowid AS seq FROM reference WHERE reference MATCH ? ORDER BY rowid DESC', phraseOf(query))).map(({ seq }) => seq);
+
+const page = (sort: SearchSort) => ({ sort, limit: 100, window: 1000, checked: 2000 });
+const search = (needle: string, sort: SearchSort = 'new', filter: SearchFilter = {}) =>
+  rowsOf<{ readonly seq: number }>(db, searchSQL(fullTextSource({ needle }, filter), page(sort))).map(({ seq }) => seq);
+const latest = (needle: string) => {
+  const { sql, params } = latestSQL({ text: { kind: 'fullText', needle } }, undefined, 100);
+  return rowsOf<{ readonly seq: number }>(db, fragment(sql, ...params)).map(({ seq }) => seq);
+};
+
+describe.each([
+  ['the index of today', (): void => undefined],
+  ['an index without positions', withoutPositions],
+])('a full-text query on %s', (_name, prepare) => {
+  beforeEach(prepare);
+
+  it.each(QUERIES)('finds what the phrase %j finds', (query) => {
+    const expected = phraseHits(query);
+
+    expect(search(query)).toEqual(expected);
+    expect(search(query, 'old')).toEqual(expected.toReversed());
+    expect(search(query, 'relevance').toSorted((a, b) => b - a)).toEqual(expected);
+    expect(latest(query)).toEqual(expected);
+  });
+
+  it('counts the posts of a URL check by hits, not by candidates', () => {
+    const source = fullTextSource({ needle: 'cat' }, { url: { kind: 'domain', domain: 'example.com' } });
+
+    expect(rowsOf(db, candidateStartSQL(source, 0))).toEqual([{ created_at: 27 }]);
+    expect(rowsOf(db, candidateStartSQL(source, 1))).toEqual([]);
+  });
+
+  it('finds the links to a post, and none whose parts stand apart', () => {
+    const replies = rowsOf<{ readonly seq: number; readonly exact: number }>(db, repliesSQL({ threadID: THREAD, no: 3 as PostNo, before: undefined, limit: 10 }));
+
+    expect(replies.map(({ seq, exact }) => [seq, exact])).toEqual([
+      [26, 0],
+      [24, 0],
+      [23, 1],
+    ]);
+  });
+});
+
+describe('the queries above', () => {
+  it('find something, nothing, and candidates that are no hit', () => {
+    const candidates = (query: string) => rowsOf(db, fragment('SELECT rowid FROM posts_fts WHERE posts_fts MATCH ?', trigramsOf(query))).length;
+
+    expect(QUERIES.filter((query) => phraseHits(query).length > 0).length).toBeGreaterThan(25);
+    expect(candidates('station')).toBe(phraseHits('station').length + 1);
+    expect(candidates('している')).toBeGreaterThan(0);
+  });
+});
+
+describe('trigramsOf', () => {
+  it.each([
+    ['ab', '"ab"'],
+    ['abc', '"abc"'],
+    ['abcd', '"abc" AND "bcd"'],
+    ['aaaaa', '"aaa"'],
+    ['a"b c', '"a""b" AND """b " AND "b c"'],
+    ['😀😃😄x', '"😀😃😄" AND "😃😄x"'],
+  ])('asks for each three characters of %s once: %s', (query, expected) => {
+    expect(trigramsOf(query)).toBe(expected);
+  });
+});
+
+describe('holdsText', () => {
+  it.each(['abc', '検索の', '😀😃😄'])('checks nothing for %s: one trigram is the whole query', (query) => {
+    expect(holdsText('t', query)).toBeUndefined();
+  });
+
+  it('replaces the other forms of the letters of the query', () => {
+    expect(holdsText('t', '検索の索')).toEqual(fragment('instr(lower(t), ?) > 0', '検索の索'));
+    expect(holdsText('t', 'ÉÉÈé')).toEqual(fragment("instr(lower(replace(replace(t, 'É', 'é'), 'È', 'è')), ?) > 0", 'ééèé'));
+  });
+
+  it('checks only the start of a query with more letters than D1 nests calls for', () => {
+    const { sql = '', binds = [] } = holdsText('t', MANY_LETTERS) ?? {};
+
+    expect(sql.split('replace(').length - 1).toBeLessThanOrEqual(50);
+    expect(sql.split('replace(').length - 1).toBeGreaterThan(45);
+    expect(MANY_LETTERS.startsWith(String(binds[0]))).toBe(true);
+  });
+});
