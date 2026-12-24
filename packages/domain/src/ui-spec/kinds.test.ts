@@ -44,6 +44,7 @@ const EXAMPLE_SUMMARY: Readonly<Record<UIType, string>> = {
   Curve: 'Curve「学習曲線」2 系列 / 6 点, 学習データ × 正解率',
   BoxPlot: 'BoxPlot「追加した行数」2 箱, 中央値の最大 feat 320',
   Interval: 'Interval「効果の大きさ」3 区間, 最大 B 1.6 [1.1, 2.3]',
+  Sequence: 'Sequence「投稿」3 者, 5 手順: bot → Worker: post; Worker → Worker: 本文を検証; Worker → D1: insert; Worker → bot: 201',
 };
 
 const time = (minutes: number): string => {
@@ -107,6 +108,8 @@ describe('UI_LIMITS', () => {
       columnsPerHeatmap: 31,
       rowsPerHeatmap: 24,
       outliersPerBox: 50,
+      participantsPerSequence: 8,
+      stepsPerSequence: 50,
       drawnValuesPerPost: 4000,
     });
   });
@@ -136,6 +139,7 @@ describe('UI_KIND_BY_TYPE', () => {
       'Curve',
       'BoxPlot',
       'Interval',
+      'Sequence',
     ]);
     for (const [key, kind] of Object.entries(UI_KIND_BY_TYPE)) expect(kind.type).toBe(key);
   });

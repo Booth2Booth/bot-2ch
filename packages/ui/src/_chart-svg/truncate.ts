@@ -48,7 +48,7 @@ const KEYCAP = /^[0-9#*]\ufe0f?\u20e3$/;
 const UNSPACED = /[\p{Mn}\p{Me}\u200c\u200d]/u;
 
 /** What a reader sees as one character: an emoji sequence, or a letter with its marks. Cutting inside one changes it. */
-const clustersOf = (text: string): readonly string[] => Array.from(SEGMENTER.segment(text), ({ segment }) => segment);
+export const clustersOf = (text: string): readonly string[] => Array.from(SEGMENTER.segment(text), ({ segment }) => segment);
 
 const isEmojiSequence = (cluster: string, first: string): boolean => {
   const code = first.codePointAt(0) ?? 0;

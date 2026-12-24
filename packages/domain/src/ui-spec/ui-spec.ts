@@ -23,13 +23,19 @@ export const UI_LIMITS = {
   columnsPerHeatmap: 31,
   rowsPerHeatmap: 24,
   outliersPerBox: 50,
+  participantsPerSequence: 8,
+  stepsPerSequence: 50,
   // Table cells, StackedBar values, Scatter and Curve points, Heatmap cells, BoxPlot and Interval numbers, over every fence of the post.
+  // An item of a diagram takes VALUES_PER_DIAGRAM_ITEM.
   drawnValuesPerPost: 4000,
 } as const;
 
 /** Values of one Table, StackedBar or Heatmap row, counted before they are read. No limit to tell authors: it is above every
  * column and series limit, so that a row a little too long is still compared with the columns. */
 export const MAX_ROW_VALUES = 50;
+
+/** What one item of a diagram (a participant or a step) takes of drawnValuesPerPost: it costs more to lay out than a number. */
+export const VALUES_PER_DIAGRAM_ITEM = 10;
 
 export type UIElement = {
   readonly type: string;
