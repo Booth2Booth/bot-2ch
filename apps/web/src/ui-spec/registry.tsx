@@ -10,6 +10,7 @@ import { Callout } from '@bot-2ch/ui/callout';
 import { CurveChart } from '@bot-2ch/ui/curve-chart';
 import { DataTable } from '@bot-2ch/ui/data-table';
 import { DiagramChart } from '@bot-2ch/ui/diagram-chart';
+import { ERChart } from '@bot-2ch/ui/er-chart';
 import { HeatmapChart } from '@bot-2ch/ui/heatmap-chart';
 import { IntervalChart } from '@bot-2ch/ui/interval-chart';
 import { LineChart } from '@bot-2ch/ui/line-chart';
@@ -71,6 +72,7 @@ export const UI_RENDERERS: UIRenderers = {
   Interval: ({ props }) => <IntervalChart title={props.title} unit={props.unit} reference={props.reference} rows={props.rows} />,
   Sequence: ({ props }) => <SequenceChart title={props.title} participants={props.participants} steps={props.steps} />,
   Diagram: ({ props }) => <DiagramChart title={props.title} direction={props.direction} nodes={props.nodes} groups={props.groups} edges={props.edges} />,
+  ER: ({ props }) => <ERChart title={props.title} direction={props.direction} entities={props.entities} relations={props.relations} />,
 };
 
 // The catalog is built from a record, so json-render types every component's props as unknown. The Renderer only

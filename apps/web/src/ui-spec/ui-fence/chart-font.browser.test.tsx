@@ -67,6 +67,24 @@ const PROPS = {
       { from: 'b', to: 'c', label: `${String(one.low)} × ${String(one.high)} WWW` },
     ],
   }),
+  ER: (one: Case) => ({
+    entities: [
+      {
+        id: 'a',
+        label: `${one.name} ${String(one.high)}`,
+        columns: [
+          { name: `${one.name}（${String(one.high)}）`, type: `${String(one.low)} × ${String(one.high)}`, key: 'both' },
+          { name: `${one.name} WWW @% ±`, type: 'text' },
+        ],
+      },
+      { id: 'b', label: one.name, columns: [{ name: `${String(one.low)}°〜${String(one.high)}° #1`, type: one.name, key: 'foreign' }] },
+    ],
+    relations: [
+      { from: 'a', to: 'b', fromCount: 'one', toCount: 'zeroOrMore', label: `${one.name}（${String(one.high)}）` },
+      { from: 'b', to: 'a', fromCount: 'oneOrMore', toCount: 'zeroOrOne', label: `${String(one.low)} WWW` },
+      { from: 'b', to: 'b', fromCount: 'zeroOrOne', toCount: 'zeroOrMore', label: one.name },
+    ],
+  }),
 } satisfies Partial<Record<UIType, (one: Case) => object>>;
 
 const fenced = (type: string, props: object): string => `\`\`\`ui\n${JSON.stringify({ root: 'chart', elements: { chart: { type, props: { title: TITLE, ...props } } } })}\n\`\`\``;

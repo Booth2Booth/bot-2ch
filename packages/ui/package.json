@@ -64,6 +64,7 @@
     "./diagram-chart": "./dist/diagram-chart/index.js",
     "./dialog": "./dist/dialog/index.js",
     "./disclosure": "./dist/disclosure/index.js",
+    "./er-chart": "./dist/er-chart/index.js",
     "./error-fallback": "./dist/error-fallback/index.js",
     "./field-row": "./dist/field-row/index.js",
     "./heatmap-chart": "./dist/heatmap-chart/index.js",

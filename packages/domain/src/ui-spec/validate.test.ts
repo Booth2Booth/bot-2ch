@@ -14,7 +14,7 @@ const fences = (sources: readonly string[]): string => sources.map(fence).join('
 const stat = (over: Record<string, unknown> = {}) => ({ type: 'Stat', props: { label: 'a', value: 1 }, ...over });
 const lineProps = { title: 't', series: [{ name: 's', points: [{ t: '2026-12-20T00:00:00+09:00', v: 1 }] }] };
 const TYPES =
-  'Line, Bar, Timeline, Stat, Group, Disclosure, Text, Badge, Callout, Table, Progress, Panel, Tabs, Grid, Pie, StackedBar, Scatter, Heatmap, Curve, BoxPlot, Interval, Sequence or Diagram';
+  'Line, Bar, Timeline, Stat, Group, Disclosure, Text, Badge, Callout, Table, Progress, Panel, Tabs, Grid, Pie, StackedBar, Scatter, Heatmap, Curve, BoxPlot, Interval, Sequence, Diagram or ER';
 const single = (element: Record<string, unknown>, root = 'c') => json({ root, elements: { c: element } });
 const group = (children: readonly string[], extra: Record<string, unknown> = {}) =>
   json({
@@ -495,7 +495,7 @@ describe('drawn values per post', () => {
     expect(issuesOf([first, [...second, element]])).toEqual([
       {
         path: 'body.ui',
-        message: `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot, Interval, Sequence and Diagram draw at most ${LIMIT} values per post together, but this post has ${LIMIT + size}`,
+        message: `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot, Interval, Sequence, Diagram and ER draw at most ${LIMIT} values per post together, but this post has ${LIMIT + size}`,
       },
     ]);
   });
@@ -512,7 +512,7 @@ describe('drawn values per post', () => {
     };
     expect(issuesOf([times(3, full)])).toEqual([]);
     expect(issuesOf([times(3, full), [full]])).toEqual([
-      { path: 'body.ui', message: `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot, Interval, Sequence and Diagram draw at most ${LIMIT} values per post together, but this post has 4320` },
+      { path: 'body.ui', message: `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot, Interval, Sequence, Diagram and ER draw at most ${LIMIT} values per post together, but this post has 4320` },
     ]);
   });
 
@@ -531,7 +531,7 @@ describe('drawn values per post', () => {
     expect(issuesOf([first, [...second, interval(1)]])).toEqual([
       {
         path: 'body.ui',
-        message: `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot, Interval, Sequence and Diagram draw at most ${LIMIT} values per post together, but this post has ${LIMIT + 3}`,
+        message: `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot, Interval, Sequence, Diagram and ER draw at most ${LIMIT} values per post together, but this post has ${LIMIT + 3}`,
       },
     ]);
   });
