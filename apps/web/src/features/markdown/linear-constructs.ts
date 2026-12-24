@@ -19,7 +19,13 @@ export const linearHeading = (construct: Construct): Construct => ({
   },
 });
 
+const REPEATABLE = { _repeatable: true };
+
+/** `gfmFootnoteDefinition`: one that goes on and takes nothing speaks for those inside it (`patches/micromark.patch` reads the mark). */
+export const linearFootnote = (construct: Construct): Construct => ({ ...construct, continuation: { ...(construct.continuation as Construct), ...REPEATABLE } });
+
 const LINEAR: Replacements = new Map([
+  ['gfmFootnoteDefinition', linearFootnote],
   ['htmlText', linearHTML],
   ['codeText', linearCode],
   ['labelEnd', linearLabelEnd],
@@ -48,7 +54,8 @@ const joinedText: Construct = {
   tokenize: (_effects, _ok, nok) => nok,
 };
 
-const LINEAR_CONSTRUCTS: Extension = changingConstructs(({ flow, text, string }) => ({
+const LINEAR_CONSTRUCTS: Extension = changingConstructs(({ document, flow, text, string }) => ({
+  document: replaceNamed(document, LINEAR),
   flow: replaceNamed(flow, LINEAR),
   text: replaceNamed(text, LINEAR, [joinedText]),
   string: replaceNamed(string, LINEAR, [joinedText]),

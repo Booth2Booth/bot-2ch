@@ -1,5 +1,6 @@
 import { cpuTime } from '@bot-2ch/domain/cpu-time.fixture';
 import type { PostNo } from '@bot-2ch/domain/model';
+import { defaultHandlers } from 'mdast-util-to-hast';
 import type { ReactNode } from 'react';
 import { renderToReadableStream, renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -23,7 +24,7 @@ const streamHTML = async (node: ReactNode, onError: (error: unknown) => void): P
 };
 
 describe('PostMarkdown on the server', () => {
-  // CPU time, not the clock: seconds each without remarkLinearBrackets and remarkLinearConstructs, far less with them.
+  // CPU time, not the clock. What keeps it linear: remarkLinearBrackets, remarkLinearConstructs and patches/.
   it.each([
     ['an unclosed bracket before many words', `[${'a '.repeat(60_000)}`],
     ['an unclosed bracket before many escapes', `[${'\\a'.repeat(60_000)}`],
@@ -33,10 +34,33 @@ describe('PostMarkdown on the server', () => {
     ['many link titles', '[a](b (c '.repeat(13_000)],
     ['images inside each other', `${'!['.repeat(10_000)}x${'](b)'.repeat(10_000)}`],
     ['many headings', 'a\n===\n'.repeat(20_000)],
+    ['many quotes', '> a\n\n'.repeat(20_000)],
+    ['many quotes in a list', '- > a\n'.repeat(16_000)],
+    ['many lists in a list', '- - - a\n'.repeat(14_000)],
+    ['many empty items', '- -\n'.repeat(20_000)],
+    ['many items', '* a\n'.repeat(40_000)],
+    ['many items in items', '* * a\n'.repeat(35_000)],
+    ['a quote with a marker at every other line', '> a\nb\n'.repeat(35_000)],
+    ['a quote with one marker', `> ${'a\n'.repeat(40_000)}`],
+    ['an item of many lines', `- ${'a\n'.repeat(40_000)}`],
+    ['many footnotes', '[^a]: b\n\n\n\t'.repeat(3000)],
+    ['many footnotes before blank lines', `${'[^a]: b\n\n\n\t'.repeat(2000)}${'\n'.repeat(60_000)}`],
   ])('renders %s in linear time', (_name, markdown) => {
     const spent = cpuTime(() => renderToString(<PostMarkdown markdown={markdown} attachments={NO_ATTACHMENTS} anchor={PlainAnchor} />));
 
     expect(spent).toBeLessThan(RENDER_MS);
+  });
+
+  it('makes list items without going through their list for each', () => {
+    const listItem = vi.spyOn(defaultHandlers, 'listItem');
+
+    renderToString(<PostMarkdown markdown={'- a\n- b'} attachments={NO_ATTACHMENTS} anchor={PlainAnchor} />);
+
+    expect(listItem.mock.calls.map(([, , list]) => list)).toEqual([
+      { type: 'list', spread: false, children: [] },
+      { type: 'list', spread: false, children: [] },
+    ]);
+    listItem.mockRestore();
   });
 
   it.each([true, false])('ends a bare URL before Japanese punctuation (ui fences: %s)', (allowUIFences) => {

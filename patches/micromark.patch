@@ -1,0 +1,402 @@
+diff --git a/dev/lib/create-tokenizer.js b/dev/lib/create-tokenizer.js
+index b61ae359768d4541d16b40fb74a1294783ab4547..aae8b02740342cc26b4bcd6e3a4a7d1219831937 100644
+--- a/dev/lib/create-tokenizer.js
++++ b/dev/lib/create-tokenizer.js
+@@ -79,8 +79,12 @@ export function createTokenizer(parser, initialize, from) {
+   const resolveAllConstructs = []
+   /** @type {Array<Chunk>} */
+   let chunks = []
+-  /** @type {Array<Token>} */
+-  let stack = []
++  /**
++   * Open tokens, innermost first: linked, so that `store` needs no copy.
++   *
++   * @type {{token: Token, parent: typeof stack} | undefined}
++   */
++  let stack
+   /** @type {boolean | undefined} */
+   let consumed = true
+ 
+@@ -307,7 +311,7 @@ export function createTokenizer(parser, initialize, from) {
+ 
+     context.events.push(['enter', token, context])
+ 
+-    stack.push(token)
++    stack = {token, parent: stack}
+ 
+     return token
+   }
+@@ -317,8 +321,9 @@ export function createTokenizer(parser, initialize, from) {
+     assert(typeof type === 'string', 'expected string type')
+     assert(type.length > 0, 'expected non-empty string')
+ 
+-    const token = stack.pop()
+-    assert(token, 'cannot close w/o open tokens')
++    assert(stack, 'cannot close w/o open tokens')
++    const token = stack.token
++    stack = stack.parent
+     token.end = now()
+ 
+     assert(type === token.type, 'expected exit token to match current token')
+@@ -560,7 +565,7 @@ export function createTokenizer(parser, initialize, from) {
+     const startPrevious = context.previous
+     const startCurrentConstruct = context.currentConstruct
+     const startEventsIndex = context.events.length
+-    const startStack = Array.from(stack)
++    const startStack = stack
+ 
+     return {from: startEventsIndex, restore}
+ 
+diff --git a/dev/lib/initialize/document.js b/dev/lib/initialize/document.js
+index d33c77b25c9e7bfd0f290c2adcfe9b8f70cc9ca7..f863d78e90b727c78044ede1d793c520127cd581 100644
+--- a/dev/lib/initialize/document.js
++++ b/dev/lib/initialize/document.js
+@@ -13,14 +13,14 @@
+  */
+ 
+ /**
+- * @typedef {[Construct, ContainerState]} StackItem
+- *   Construct and its state.
++ * @typedef {[Construct, ContainerState, {end: number}]} StackItem
++ *   Construct, its state, and where the run of items with this construct ends.
+  */
+ 
+ import {ok as assert} from 'devlop'
+ import {factorySpace} from 'micromark-factory-space'
+ import {markdownLineEnding} from 'micromark-util-character'
+-import {EditMap} from 'micromark-util-edit-map'
++import {splice} from 'micromark-util-chunked'
+ import {codes, constants, types} from 'micromark-util-symbol'
+ 
+ /** @type {InitialConstruct} */
+@@ -46,6 +46,9 @@ function initializeDocument(effects) {
+   let childToken
+   /** @type {number} */
+   let lineStartOffset
++  /** @type {number | undefined} */
++  let lazyIndex
++  let eventsBefore = 0
+ 
+   return start
+ 
+@@ -64,6 +67,7 @@ function initializeDocument(effects) {
+     if (continued < stack.length) {
+       const item = stack[continued]
+       self.containerState = item[1]
++      eventsBefore = self.events.length
+       assert(
+         item[0].continuation,
+         'expected `continuation` to be defined on container construct'
+@@ -128,16 +132,28 @@ function initializeDocument(effects) {
+         index++
+       }
+ 
+-      const editMap = new EditMap()
+-      // Inject the exits earlier (they’re still also at the end).
+-      editMap.add(indexBeforeFlow + 1, 0, self.events.slice(indexBeforeExits))
+-      // Discard the duplicate exits.
+-      editMap.add(indexBeforeExits, index - indexBeforeExits, [])
+-      editMap.consume(self.events)
++      // Move the exits earlier.
++      splice(
++        self.events,
++        indexBeforeFlow + 1,
++        0,
++        self.events.splice(indexBeforeExits)
++      )
+ 
+       return checkNewContainers(code)
+     }
+ 
++    // A `_repeatable` continuation that took nothing says the same for the
++    // items after it that have the same construct.
++    const [construct, , run] = stack[continued - 1]
++    if (
++      construct.continuation._repeatable &&
++      self.events.length === eventsBefore
++    ) {
++      continued = run.end
++      self.containerState = stack[continued - 1][1]
++    }
++
+     return start(code)
+   }
+ 
+@@ -221,7 +237,10 @@ function initializeDocument(effects) {
+       'expected `containerState` to be defined on tokenizer'
+     )
+     continued++
+-    stack.push([self.currentConstruct, self.containerState])
++    const below = stack[stack.length - 1]
++    const run =
++      below && below[0] === self.currentConstruct ? below[2] : {end: 0}
++    run.end = stack.push([self.currentConstruct, self.containerState, run])
+     // Try another.
+     return documentContinued(code)
+   }
+@@ -328,19 +347,15 @@ function initializeDocument(effects) {
+     // whether the lazy line started a new flow block.
+     // If it did, we exit the current containers between the two flow blocks.
+     if (self.parser.lazy[token.start.line]) {
++      // What the last lazy line was part of is often still open.
++      if (isOpen(lazyIndex)) return
+       let index = childFlow.events.length
+ 
+       while (index--) {
+-        if (
+-          // The token starts before the line ending…
+-          childFlow.events[index][1].start.offset < lineStartOffset &&
+-          // …and either is not ended yet…
+-          (!childFlow.events[index][1].end ||
+-            // …or ends after it.
+-            childFlow.events[index][1].end.offset > lineStartOffset)
+-        ) {
++        if (isOpen(index)) {
+           // Exit: there’s still something open, which means it’s a lazy line
+           // part of something.
++          lazyIndex = index
+           return
+         }
+       }
+@@ -381,15 +396,31 @@ function initializeDocument(effects) {
+         index++
+       }
+ 
+-      const editMap = new EditMap()
+-      // Inject the exits earlier (they’re still also at the end).
+-      editMap.add(indexBeforeFlow + 1, 0, self.events.slice(indexBeforeExits))
+-      // Discard the duplicate exits.
+-      editMap.add(indexBeforeExits, index - indexBeforeExits, [])
+-      editMap.consume(self.events)
++      // Move the exits earlier.
++      splice(
++        self.events,
++        indexBeforeFlow + 1,
++        0,
++        self.events.splice(indexBeforeExits)
++      )
+     }
+   }
+ 
++  /**
++   * @param {number | undefined} index
++   *   Index of an event in the flow.
++   * @returns {boolean | undefined}
++   *   Whether its token started before this line and did not end before it.
++   */
++  function isOpen(index) {
++    const event = index === undefined ? undefined : childFlow.events[index]
++    return (
++      event &&
++      event[1].start.offset < lineStartOffset &&
++      (!event[1].end || event[1].end.offset > lineStartOffset)
++    )
++  }
++
+   /**
+    * @param {number} size
+    *   Size.
+@@ -411,6 +442,7 @@ function initializeDocument(effects) {
+     }
+ 
+     stack.length = size
++    if (size > 0) stack[size - 1][2].end = size
+   }
+ 
+   function closeFlow() {
+diff --git a/lib/create-tokenizer.js b/lib/create-tokenizer.js
+index ad8b247adbb0c5baf8686ad411ca494e467948dc..b18404a4fe20fdce2c17cec6542775fa4a434ce7 100644
+--- a/lib/create-tokenizer.js
++++ b/lib/create-tokenizer.js
+@@ -73,8 +73,12 @@ export function createTokenizer(parser, initialize, from) {
+   const resolveAllConstructs = [];
+   /** @type {Array<Chunk>} */
+   let chunks = [];
+-  /** @type {Array<Token>} */
+-  let stack = [];
++  /**
++   * Open tokens, innermost first: linked, so that `store` needs no copy.
++   *
++   * @type {{token: Token, parent: typeof stack} | undefined}
++   */
++  let stack;
+   /** @type {boolean | undefined} */
+   let consumed = true;
+ 
+@@ -277,13 +281,14 @@ export function createTokenizer(parser, initialize, from) {
+     token.type = type;
+     token.start = now();
+     context.events.push(['enter', token, context]);
+-    stack.push(token);
++    stack = {token, parent: stack};
+     return token;
+   }
+ 
+   /** @type {Effects['exit']} */
+   function exit(type) {
+-    const token = stack.pop();
++    const token = stack.token;
++    stack = stack.parent;
+     token.end = now();
+     context.events.push(['exit', token, context]);
+     return token;
+@@ -471,7 +476,7 @@ export function createTokenizer(parser, initialize, from) {
+     const startPrevious = context.previous;
+     const startCurrentConstruct = context.currentConstruct;
+     const startEventsIndex = context.events.length;
+-    const startStack = Array.from(stack);
++    const startStack = stack;
+     return {
+       from: startEventsIndex,
+       restore
+diff --git a/lib/initialize/document.js b/lib/initialize/document.js
+index 0089c9108e77c2d00e711a899ff6c8575deecf52..5dbfc80c866bb2a7daa5c57fd49e9ff8da946f5b 100644
+--- a/lib/initialize/document.js
++++ b/lib/initialize/document.js
+@@ -13,13 +13,13 @@
+  */
+ 
+ /**
+- * @typedef {[Construct, ContainerState]} StackItem
+- *   Construct and its state.
++ * @typedef {[Construct, ContainerState, {end: number}]} StackItem
++ *   Construct, its state, and where the run of items with this construct ends.
+  */
+ 
+ import { factorySpace } from 'micromark-factory-space';
+ import { markdownLineEnding } from 'micromark-util-character';
+-import { EditMap } from 'micromark-util-edit-map';
++import { splice } from 'micromark-util-chunked';
+ /** @type {InitialConstruct} */
+ export const document = {
+   tokenize: initializeDocument
+@@ -47,6 +47,9 @@ function initializeDocument(effects) {
+   let childToken;
+   /** @type {number} */
+   let lineStartOffset;
++  /** @type {number | undefined} */
++  let lazyIndex;
++  let eventsBefore = 0;
+   return start;
+ 
+   /** @type {State} */
+@@ -64,6 +67,7 @@ function initializeDocument(effects) {
+     if (continued < stack.length) {
+       const item = stack[continued];
+       self.containerState = item[1];
++      eventsBefore = self.events.length;
+       return effects.attempt(item[0].continuation, documentContinue, checkNewContainers)(code);
+     }
+ 
+@@ -108,14 +112,25 @@ function initializeDocument(effects) {
+         };
+         index++;
+       }
+-      const editMap = new EditMap();
+-      // Inject the exits earlier (they’re still also at the end).
+-      editMap.add(indexBeforeFlow + 1, 0, self.events.slice(indexBeforeExits));
+-      // Discard the duplicate exits.
+-      editMap.add(indexBeforeExits, index - indexBeforeExits, []);
+-      editMap.consume(self.events);
++      // Move the exits earlier.
++      splice(
++        self.events,
++        indexBeforeFlow + 1,
++        0,
++        self.events.splice(indexBeforeExits)
++      );
+       return checkNewContainers(code);
+     }
++    // A `_repeatable` continuation that took nothing says the same for the
++    // items after it that have the same construct.
++    const [construct, , run] = stack[continued - 1];
++    if (
++      construct.continuation._repeatable &&
++      self.events.length === eventsBefore
++    ) {
++      continued = run.end;
++      self.containerState = stack[continued - 1][1];
++    }
+     return start(code);
+   }
+ 
+@@ -180,7 +195,10 @@ function initializeDocument(effects) {
+   /** @type {State} */
+   function containerContinue(code) {
+     continued++;
+-    stack.push([self.currentConstruct, self.containerState]);
++    const below = stack[stack.length - 1];
++    const run =
++      below && below[0] === self.currentConstruct ? below[2] : {end: 0};
++    run.end = stack.push([self.currentConstruct, self.containerState, run]);
+     // Try another.
+     return documentContinued(code);
+   }
+@@ -279,17 +297,14 @@ function initializeDocument(effects) {
+     // whether the lazy line started a new flow block.
+     // If it did, we exit the current containers between the two flow blocks.
+     if (self.parser.lazy[token.start.line]) {
++      // What the last lazy line was part of is often still open.
++      if (isOpen(lazyIndex)) return;
+       let index = childFlow.events.length;
+       while (index--) {
+-        if (
+-        // The token starts before the line ending…
+-        childFlow.events[index][1].start.offset < lineStartOffset && (
+-        // …and either is not ended yet…
+-        !childFlow.events[index][1].end ||
+-        // …or ends after it.
+-        childFlow.events[index][1].end.offset > lineStartOffset)) {
++        if (isOpen(index)) {
+           // Exit: there’s still something open, which means it’s a lazy line
+           // part of something.
++          lazyIndex = index;
+           return;
+         }
+       }
+@@ -323,15 +338,31 @@ function initializeDocument(effects) {
+         };
+         index++;
+       }
+-      const editMap = new EditMap();
+-      // Inject the exits earlier (they’re still also at the end).
+-      editMap.add(indexBeforeFlow + 1, 0, self.events.slice(indexBeforeExits));
+-      // Discard the duplicate exits.
+-      editMap.add(indexBeforeExits, index - indexBeforeExits, []);
+-      editMap.consume(self.events);
++      // Move the exits earlier.
++      splice(
++        self.events,
++        indexBeforeFlow + 1,
++        0,
++        self.events.splice(indexBeforeExits)
++      );
+     }
+   }
+ 
++  /**
++   * @param {number | undefined} index
++   *   Index of an event in the flow.
++   * @returns {boolean | undefined}
++   *   Whether its token started before this line and did not end before it.
++   */
++  function isOpen(index) {
++    const event = index === undefined ? undefined : childFlow.events[index];
++    return (
++      event &&
++      event[1].start.offset < lineStartOffset &&
++      (!event[1].end || event[1].end.offset > lineStartOffset)
++    );
++  }
++
+   /**
+    * @param {number} size
+    *   Size.
+@@ -348,6 +379,7 @@ function initializeDocument(effects) {
+       entry[0].exit.call(self, effects);
+     }
+     stack.length = size;
++    if (size > 0) stack[size - 1][2].end = size;
+   }
+   function closeFlow() {
+     childFlow.write([null]);
