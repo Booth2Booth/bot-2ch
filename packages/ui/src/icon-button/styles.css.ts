@@ -1,8 +1,8 @@
 import { cva } from '#styled/css';
 
 // The states a pointer adds are left out where another state sets the same property.
-const HOVERED = '&[data-hovered]:not([data-disabled], [data-pending], [data-pressed])';
-const PRESSED = '&[data-pressed]:not([data-disabled], [data-pending])';
+const HOVERED = '&[data-hovered]:not([data-disabled], [aria-disabled="true"], [data-pending], [data-pressed])';
+const PRESSED = '&[data-pressed]:not([data-disabled], [aria-disabled="true"], [data-pending])';
 const HOVERED_UNSELECTED = '&[data-hovered]:not([data-disabled], [data-pending], [data-pressed], [data-selected])';
 const PRESSED_UNSELECTED = '&[data-pressed]:not([data-disabled], [data-pending], [data-selected])';
 

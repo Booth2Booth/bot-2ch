@@ -133,6 +133,38 @@ describe('IconButton', () => {
   });
 });
 
+describe('IconButton with aria-disabled, which stays focusable', () => {
+  const look = async () => {
+    await Promise.all(
+      button()
+        .element()
+        .getAnimations()
+        .map(async (one) => one.finished),
+    );
+    return [styleOf().backgroundColor, styleOf().color];
+  };
+  const atRest = () => ['rgba(0, 0, 0, 0)', tokenColor('--colors-text-secondary')];
+
+  it('does not light up on hover', async () => {
+    await renderOne({ variant: 'outline', 'aria-disabled': 'true' });
+    await userEvent.hover(page.getByRole('button', { name: '前' }));
+    await userEvent.hover(button());
+    await expect.element(button()).toHaveAttribute('data-hovered', 'true');
+    expect(await look()).toEqual(atRest());
+  });
+
+  it('does not light up while pressed', async () => {
+    await renderOne({ variant: 'outline', 'aria-disabled': 'true' });
+    const pointer = { bubbles: true, pointerType: 'touch', pointerId: 2, isPrimary: true };
+    button()
+      .element()
+      .dispatchEvent(new PointerEvent('pointerdown', { ...pointer, cancelable: true, button: 0, width: 10, height: 10 }));
+    await expect.element(button()).toHaveAttribute('data-pressed', 'true');
+    expect(await look()).toEqual(atRest());
+    button().element().dispatchEvent(new PointerEvent('pointercancel', pointer));
+  });
+});
+
 describe('the fills under a finger', () => {
   it('stay in the box while the button is pressed', async () => {
     await touch(true);
