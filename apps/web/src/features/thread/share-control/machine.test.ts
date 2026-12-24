@@ -37,6 +37,8 @@ const checkingPrivateLost: ShareControlState = { kind: 'checking', url: null, re
 const checkingPublic: ShareControlState = { kind: 'checking', url, request: 'requested' };
 const checkingPublicSent: ShareControlState = { kind: 'checking', url, request: 'sent' };
 const checkingPublicLost: ShareControlState = { kind: 'checking', url, request: 'lost' };
+const checkingOther: ShareControlState = { kind: 'checking', url: other, request: 'requested' };
+const checkingOtherSent: ShareControlState = { kind: 'checking', url: other, request: 'sent' };
 
 const STATES: readonly (readonly [string, ShareControlState])[] = [
   ['idle', idle],
@@ -74,7 +76,8 @@ const EVENTS: readonly (readonly [string, ShareControlEvent])[] = [
   ['mounted', { kind: 'mounted' }],
   ['issued', { kind: 'issued' }],
   ['focused', { kind: 'focused' }],
-  ['written', { kind: 'written' }],
+  ['written', { kind: 'written', url: null }],
+  ['written with a link', { kind: 'written', url: other }],
   ['loaded private', { kind: 'answered', answer: { kind: 'loaded', url: null } }],
   ['loaded public', { kind: 'answered', answer: { kind: 'loaded', url: other } }],
   ['loadFailed unavailable', { kind: 'answered', answer: { kind: 'loadFailed', failure: 'unavailable' } }],
@@ -129,6 +132,25 @@ const MOVES: Readonly<Record<string, ShareControlState>> = {
   'checking private lost + written': checkingPrivate,
   'checking public lost + written': checkingPublic,
 
+  // It names the link in the cache, which the page shows while it reads it, and still does when that read fails.
+  'unknown + written with a link': loading,
+  'private + written with a link': checkingOther,
+  'public + written with a link': checkingOther,
+  'public copying + written with a link': checkingOther,
+  'public copied + written with a link': checkingOther,
+  'public copy failed + written with a link': checkingOther,
+  'confirming + written with a link': confirmingUnchecked,
+  'checking private requested + written with a link': checkingOther,
+  'checking private sent + written with a link': checkingOtherSent,
+  'checking private lost + written with a link': checkingOther,
+  'checking public requested + written with a link': checkingOther,
+  'checking public sent + written with a link': checkingOtherSent,
+  'checking public lost + written with a link': checkingOther,
+  'failed publish lost + written with a link': publishFailed,
+  'failed publish checked + written with a link': publishFailed,
+
+  // A publish the page gave up on may land after every read of it.
+  'private + focused': checkingPrivate,
   'private + publishPressed': publishing,
 
   'publishing requested + issued': publishSent,

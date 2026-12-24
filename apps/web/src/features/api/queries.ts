@@ -5,14 +5,7 @@ import { threadListKey } from '../board/cache';
 import { type SharesAnswer, sharesKey } from '../share/cache';
 import { type ThreadPostsData, threadPostsKey } from '../thread/cache';
 import { type ApiClient, ApiError, type PostsWindow, getBoard, getPost, getShares, getThreadShare, getViewer, listThreads, readPosts, search } from './client';
-
-const MAX_RETRIES = 3;
-
-/** TanStack Query's defaults (three retries in the browser, none during SSR), except that a 404 is never retried. */
-export const retryUnlessNotFound =
-  (onServer: boolean) =>
-  (failureCount: number, error: Error): boolean =>
-    !onServer && !(error instanceof ApiError && error.status === 404) && failureCount < MAX_RETRIES;
+import { retryUnlessFinal } from './query-client';
 
 // One queryOptions factory per resource: the route loader and the component share them (declarative-data-loading).
 
@@ -23,7 +16,7 @@ export const boardQueryKey = (slug: BoardSlug) => ['board', slug] as const;
 
 /** A 404 is final (the board was deleted): no retry, so the deleted notice shows at once. */
 export const boardQueryOptions = (client: ApiClient, slug: BoardSlug) =>
-  queryOptions({ queryKey: boardQueryKey(slug), queryFn: async () => getBoard(client, slug), retry: retryUnlessNotFound(isServer) });
+  queryOptions({ queryKey: boardQueryKey(slug), queryFn: async () => getBoard(client, slug), retry: retryUnlessFinal(isServer) });
 
 export const threadListQueryOptions = (client: ApiClient, board: BoardSlug, sort: ThreadSort) =>
   infiniteQueryOptions({

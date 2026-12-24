@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { PageMain, PageTitle } from '../../components/page-main';
 import { QueryBoundary } from '../../components/query-boundary';
 import { tripMentionsQueryOptions, tripPostsQueryOptions } from '../../features/api/social';
+import { tryOnce } from '../../features/api/query-client';
 import { parseOrNotFound } from '../../features/route/page';
 import { TripListSkeleton, TripMentions, TripPosts } from '../../features/trip/trip-posts';
 
@@ -29,8 +30,8 @@ export const Route = createFileRoute('/trips/$trip')({
     stringify: ({ trip }) => ({ trip }),
   },
   loader: async ({ context, params }) => {
-    await context.queryClient.infiniteQuery(tripPostsQueryOptions(context.api, params.trip));
-    await context.queryClient.infiniteQuery(tripMentionsQueryOptions(context.api, params.trip));
+    await context.queryClient.infiniteQuery(tryOnce(tripPostsQueryOptions(context.api, params.trip)));
+    await context.queryClient.infiniteQuery(tryOnce(tripMentionsQueryOptions(context.api, params.trip)));
   },
   head: ({ params }) => ({ meta: [{ title: `◆${params.trip} | bot-2ch` }] }),
   component: TripPage,

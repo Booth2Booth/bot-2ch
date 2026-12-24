@@ -353,7 +353,7 @@ describe('createShareControl when a write of an earlier visit is over (issue #10
     const check = vi.fn<ShareControlDeps['check']>(async () => now);
     const { driver } = setup({ check }, initial);
 
-    driver.dispatch({ kind: 'written' });
+    driver.dispatch({ kind: 'written', url: null });
     await flush();
 
     expect(driver.getState()).toEqual(expected);

@@ -8,6 +8,7 @@ import type { ThreadPostsData } from '../features/thread/cache';
 import { staleAfterPull, staleAfterReread } from '../features/thread/stale-links';
 import { pageProgress } from '../server/services/realtime/thread-cache';
 import type { ThreadPosts } from '../server/services/types';
+import { RefusalWait } from './refusal-wait';
 import { RereadPace } from './reread-pace';
 import { browserDefer, browserTimer, runInPage } from './run-in-page';
 import { createStreamDriver } from './stream-driver';
@@ -71,6 +72,7 @@ export const useThreadStream = ({ threadID, initialLastNo, queryKey, fetchPage, 
 
   const driver = useMemo(() => {
     const pace = new RereadPace();
+    const refusal = new RefusalWait();
     const stream: StreamDriver<StreamSocket> = createStreamDriver({
       url: () => toWebSocketURL(`/ws/threads/${threadID}`, window.location.href),
       initialLastNo,
@@ -79,7 +81,7 @@ export const useThreadStream = ({ threadID, initialLastNo, queryKey, fetchPage, 
       defer: browserDefer,
       jitter: Math.random,
       pull: async (afterNo, signal) => {
-        const page = await goneOn404(fetchPage(threadID, afterNo, signal));
+        const page = await goneOn404(refusal.read(async () => fetchPage(threadID, afterNo, signal)));
         if (page === 'gone') {
           queryClient.setQueryData<ThreadPostsData>(queryKey, (cached) => (cached === undefined ? cached : markThreadDeleted(cached, Date.now())));
           return GONE;
@@ -96,7 +98,7 @@ export const useThreadStream = ({ threadID, initialLastNo, queryKey, fetchPage, 
       reread: async (no, signal) => {
         await pace.turn(signal);
         signal.throwIfAborted();
-        const post = await goneOn404(fetchPost(threadID, no as PostNo, signal));
+        const post = await goneOn404(refusal.read(async () => fetchPost(threadID, no as PostNo, signal)));
         if (post === 'gone') return;
         queryClient.setQueryData<ThreadPostsData>(queryKey, (cached) => (cached === undefined ? cached : replacePost(cached, post)));
         queryClient.setQueryData<Post>(postKey(threadID, post.no), post);

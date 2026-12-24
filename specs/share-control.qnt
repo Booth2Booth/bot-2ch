@@ -16,8 +16,10 @@
  *
  * A publish or revoke sent before the reader left the thread and came back (at most one here) has no control to answer to. When it is
  * over, answered or not, the control on the page hears `written` and reads the status again; a write of the page waits for it. A failed
- * publish keeps its words and reads the status behind them, again on each focus: it may have gone through. Not modelled: a publish
- * the page gave up on that reaches the server after that read, which only the read on focus finds.
+ * publish keeps its words and reads the status behind them, again on each focus: it may have gone through. A publish the page gave up on
+ * may still reach the server after every read of it, so 外部に公開 is read again on focus too (#120, 1 and 4). When the earlier publish was
+ * answered, `written` names its link, which the page shows even when the read that follows fails (#120, 2). Not modelled: the published
+ * list (/shared), which a write here marks as out of date.
  *
  * Mirrors apps/web/src/features/thread/share-control/machine.ts (and run.ts's failureOf):
  *   Ctl variants             <-> ShareControlState (idle / loading{request} / unavailable / private / publishing{request}
@@ -42,7 +44,9 @@
  *   action reportCopy        <-> fx(public{copied or failed}) = report{outcome} (the notice), then `issued`
  *   action issue             <-> the driver: fx(state) while `requested`, then `issued`
  *   actions dropRequest / serverHandle / receive <-> the request on the wire, the server's answer, `answered{answer}`
- *   actions otherTabPublish / otherTabRevoke / deleteThread <-> what happens to the share outside this page
+ *   actions otherTabPublish / otherTabRevoke / deleteThread <-> what happens to the share outside this page; for the server, a publish
+ *                                this page gave up on (writeShare's time limit, a lost connection) that lands later is an otherTabPublish
+ *   earlierAnswered          <-> the link the answer of an earlier publish left in the query cache: `written{url}`
  *   def modeOf               <-> index.tsx modeOf: Hidden (nothing), ModePrivate (外部に公開), ModePublic (■公開中 + buttons)
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
@@ -95,6 +99,12 @@
  *   mise exec -- quint run specs/share-control.qnt --main=correct --step=earlierStep --invariant=neverSeesEarlierRevoke --max-samples 500000 --max-steps 16 # violated by design (witness, guided)
  *   mise exec -- quint run specs/share-control.qnt --main=correct --step=lostPublishStep --invariant=neverSeesLostPublish --max-samples 50000 --max-steps 16 # violated by design (witness, guided)
  *   mise exec -- quint run specs/share-control.qnt --main=correct --step=lostPublishStep --invariant=neverKeepsWords --max-samples 50000 --max-steps 16 # violated by design (witness, guided)
+ *   mise exec -- quint run specs/share-control.qnt --main=correct --step=lateLinkStep --invariant=safety --max-samples 500000 --max-steps 14 # holds (guided: a link that lands while the page rests on 外部に公開)
+ *   mise exec -- quint run specs/share-control.qnt --main=correct --step=earlierPublishStep --invariant=safety --max-samples 500000 --max-steps 14 # holds (guided: an earlier publish and the reads around it)
+ *   mise exec -- quint run specs/share-control.qnt --main=bugPrivateIgnoresFocus --step=lateLinkStep --invariant=seesLinkOnFocus --max-samples 50000 --max-steps 14 # violated (bug instance, guided) #120, 1 and 4
+ *   mise exec -- quint run specs/share-control.qnt --main=bugWrittenNamesNoLink --step=earlierPublishStep --invariant=showsAnsweredPublish --max-samples 50000 --max-steps 14 # violated (bug instance, guided) #120, 2
+ *   mise exec -- quint run specs/share-control.qnt --main=correct --step=lateLinkStep --invariant=neverSeesLinkOnFocus --max-samples 50000 --max-steps 14 # violated by design (witness, guided)
+ *   mise exec -- quint run specs/share-control.qnt --main=correct --step=earlierPublishStep --invariant=neverShowsUnreadPublish --max-samples 50000 --max-steps 14 # violated by design (witness, guided)
  */
 module shareControl {
   /** false models a driver that never acknowledges a request effect, so every dispatch sends it again. */
@@ -133,6 +143,10 @@ module shareControl {
   const PUBLISH_DROPS_CHECK: bool
   /** false models a write sent while one of an earlier visit is still out. */
   const WRITES_SERIAL: bool
+  /** false models 外部に公開 that rests through a focus, although a publish given up on may have landed since (#120, 1 and 4). */
+  const FOCUS_READS_PRIVATE: bool
+  /** false models a `written` that does not say which link the earlier publish answered (#120, 2). */
+  const WRITTEN_NAMES_LINK: bool
 
   /** The link a confirm dialog is about; unchecked = found in the cache and not read again yet, or a revoke of it got no answer. */
   type Link = { url: int, checked: bool }
@@ -212,9 +226,13 @@ module shareControl {
   var earlierLink: int
   var earlierKilled: int
   var heardStale: bool
+  /** The link in the query cache once an earlier publish was answered; 0 = its answer was lost, or it made none. */
+  var earlierAnswered: int
   /** Ghosts: the link this page's last publish answered, whether or not the answer arrived; a failed publish's read found a link. */
   var ownLink: int
   var lostPublishSeen: bool
+  /** Ghost: the link that was live when a page resting on 外部に公開 last regained focus; 0 = none. */
+  var focusedWith: int
 
   pure val BOOLS = Set(false, true)
   pure val BUTTONS = Set(PublishButton, RevokeButton, ConfirmButton, CancelButton)
@@ -326,19 +344,20 @@ module shareControl {
 
   pure def isFailedPublish(c: Ctl): bool = match c { | Failed(r) => match r { | RetryPublish(_) => true | _ => false } | _ => false }
 
-  /** `focused`: a failed read is sent again, and so is the one of a failed publish that found nothing. */
+  /** `focused`: a failed read is sent again, and so is one that found no link: a publish may have landed since. */
   pure def focusedTo(c: Ctl): Ctl =
     if (c == Unknown) Loading(false)
+    else if (c == Private and FOCUS_READS_PRIVATE) Checking({ url: 0, request: CheckRequested })
     else if (checkOf(c) == CheckLost or (isFailedPublish(c) and checkOf(c) == CheckDone and LOST_PUBLISH_CHECKS)) withCheck(c, CheckRequested)
     else c
 
-  /** `written`: a write of this thread is over, so whatever the page read before is old. */
-  pure def writtenTo(c: Ctl): Ctl = match c {
-    | Private => Checking({ url: 0, request: CheckRequested })
-    | Public(p) => Checking({ url: p.url, request: CheckRequested })
+  /** `written`: a write of this thread is over, so whatever the page read before is old. `link` is the one its answer named, 0 = none. */
+  pure def writtenTo(c: Ctl, link: int): Ctl = match c {
+    | Private => Checking({ url: link, request: CheckRequested })
+    | Public(p) => Checking({ url: if (link != 0) link else p.url, request: CheckRequested })
     | Confirming(l) => Confirming({ ...l, checked: false })
     | Unknown => Loading(false)
-    | Checking(k) => if (k.request == CheckLost) withCheck(c, CheckRequested) else c
+    | Checking(k) => Checking({ url: if (link != 0) link else k.url, request: if (k.request == CheckLost) CheckRequested else k.request })
     | Failed(_) => if (isFailedPublish(c) and (checkOf(c) == CheckLost or checkOf(c) == CheckDone)) withCheck(c, CheckRequested) else c
     | _ => c
   }
@@ -381,6 +400,9 @@ module shareControl {
   /** What the page gets when the request or its answer is lost (run.ts: a network failure is retryable). */
   pure def lostAnswer(r: Req): Answer = match r { | LoadReq => LoadFailed(FailRetryable) | PublishReq => Rejected(FailRetryable) | RevokeReq(_) => Rejected(FailRetryable) }
 
+  /** The page rests on 外部に公開: no read of its own is out or due. */
+  val restsPrivate = match ctl { | Private => true | Failed(r) => match r { | RetryPublish(q) => q == CheckDone | _ => false } | _ => false }
+
   action unchangedServer = all { hostConfigured' = hostConfigured, liveToken' = liveToken, nextToken' = nextToken, threadLive' = threadLive }
   action unchangedGhosts = all {
     confirmed' = confirmed, unconfirmedRevoke' = unconfirmedRevoke, revokeAnswered' = revokeAnswered,
@@ -392,8 +414,8 @@ module shareControl {
   action unchangedCheck = all { check' = check, endedToken' = endedToken, corrected' = corrected, unchangedRecheck }
   action unchangedRecheck = all { cancelRechecked' = cancelRechecked, unchangedKilled }
   action unchangedKilled = all { checkResent' = checkResent, killedToken' = killedToken, unchangedWrites }
-  action unchangedWrites = all { unchangedEarlier, ownLink' = ownLink, lostPublishSeen' = lostPublishSeen }
-  action unchangedEarlier = all { earlier' = earlier, earlierLink' = earlierLink, earlierKilled' = earlierKilled, heardStale' = heardStale }
+  action unchangedWrites = all { unchangedEarlier, ownLink' = ownLink, lostPublishSeen' = lostPublishSeen, focusedWith' = focusedWith }
+  action unchangedEarlier = all { earlier' = earlier, earlierLink' = earlierLink, earlierKilled' = earlierKilled, heardStale' = heardStale, earlierAnswered' = earlierAnswered }
   action unchangedCopy = all { copies' = copies, reports' = reports, reportedOtherURL' = reportedOtherURL, reportedFailure' = reportedFailure }
 
   action init = all {
@@ -417,7 +439,7 @@ module shareControl {
     unavailableFromTransient' = false, transientLoadFailed' = false,
     copies' = List(), publishesShown' = 0, reports' = 0, reportedOtherURL' = false, reportedFailure' = false,
     newerShown' = false, cancelRechecked' = false, checkResent' = false, killedToken' = 0,
-    earlierLink' = 0, earlierKilled' = 0, heardStale' = false, ownLink' = 0, lostPublishSeen' = false,
+    earlierLink' = 0, earlierKilled' = 0, heardStale' = false, ownLink' = 0, lostPublishSeen' = false, earlierAnswered' = 0, focusedWith' = 0,
   }
 
   /** `mounted`: only idle moves (a second one from StrictMode is ignored). */
@@ -426,10 +448,16 @@ module shareControl {
     inflight' = inflight, answers' = answers, unchangedServer, unchangedGhosts,
   }
 
-  /** `focused`: only a failed status read (unknown, or a lost check) and a failed publish move, to read it again. */
+  /** `focused`: only 外部に公開, a failed status read (unknown, or a lost check) and a failed publish move, to read the status again. */
   action focus = all {
     ctl' = focusedTo(ctl),
-    inflight' = inflight, answers' = answers, unchangedServer, unchangedGhosts,
+    focusedWith' = if (restsPrivate) liveToken else focusedWith,
+    unchangedEarlier, ownLink' = ownLink, lostPublishSeen' = lostPublishSeen,
+    cancelRechecked' = cancelRechecked, checkResent' = checkResent, killedToken' = killedToken,
+    check' = check, endedToken' = endedToken, corrected' = corrected, statusRead' = statusRead, newerShown' = newerShown,
+    inflight' = inflight, answers' = answers, unchangedServer,
+    confirmed' = confirmed, unconfirmedRevoke' = unconfirmedRevoke, revokeAnswered' = revokeAnswered, unavailableAnswered' = unavailableAnswered, publishSent' = publishSent,
+    unavailableFromTransient' = unavailableFromTransient, transientLoadFailed' = transientLoadFailed, unchangedCopy, publishesShown' = publishesShown,
   }
 
   action pressButton(b: Button): bool = {
@@ -526,7 +554,7 @@ module shareControl {
       cancelRechecked' = cancelRechecked, checkResent' = checkResent,
       killedToken' = match req { | RevokeReq(url) => if (not(gone) and url == liveToken) url else killedToken | _ => killedToken },
       ownLink' = if (not(gone) and req == PublishReq) publishedToken else ownLink,
-      unchangedEarlier, lostPublishSeen' = lostPublishSeen,
+      unchangedEarlier, lostPublishSeen' = lostPublishSeen, focusedWith' = focusedWith,
     }
   }
 
@@ -587,7 +615,7 @@ module shareControl {
       check' = NoCheck,
       ctl' = after,
       cancelRechecked' = cancelRechecked, checkResent' = checkResent, killedToken' = killedToken,
-      unchangedEarlier, ownLink' = ownLink,
+      unchangedEarlier, ownLink' = ownLink, focusedWith' = focusedWith,
       lostPublishSeen' = (lostPublishSeen or (isFailedPublish(ctl) and modeOf(after) == ModePublic)),
       corrected' = (corrected or (modeOf(ctl) != modeOf(after) and modeOf(after) != Hidden)),
       statusRead' = match a { | Loaded(_) => (statusRead or ctl != after) | _ => statusRead },
@@ -622,10 +650,11 @@ module shareControl {
     unchangedServer, unchangedGhosts,
   }
 
-  /** The server handles the write of an earlier visit, or the request never reaches it. */
+  /** The server handles the write of an earlier visit, or the request never reaches it; the answer may be lost on the way back. */
   action earlierHandle = all {
     match earlier { | EarlierOut(_) => true | _ => false },
     nondet reached = BOOLS.oneOf()
+    nondet heard = BOOLS.oneOf()
     val req = match earlier { | EarlierOut(sent) => sent | _ => LoadReq }
     val works = reached and hostConfigured and threadLive
     val publishedToken = if (liveToken != 0) liveToken else nextToken
@@ -634,8 +663,9 @@ module shareControl {
       liveToken' = if (not(works)) liveToken else match req { | PublishReq => publishedToken | RevokeReq(url) => if (url == liveToken) 0 else liveToken | _ => liveToken },
       nextToken' = if (works and req == PublishReq and liveToken == 0) nextToken + 1 else nextToken,
       earlierLink' = if (works and req == PublishReq) publishedToken else earlierLink,
+      earlierAnswered' = if (works and heard and req == PublishReq) publishedToken else earlierAnswered,
       earlierKilled' = if (works and req == RevokeReq(liveToken)) liveToken else earlierKilled,
-      hostConfigured' = hostConfigured, threadLive' = threadLive, heardStale' = heardStale, ownLink' = ownLink, lostPublishSeen' = lostPublishSeen,
+      hostConfigured' = hostConfigured, threadLive' = threadLive, heardStale' = heardStale, ownLink' = ownLink, lostPublishSeen' = lostPublishSeen, focusedWith' = focusedWith,
       checkResent' = checkResent, killedToken' = killedToken, cancelRechecked' = cancelRechecked,
       check' = check, endedToken' = endedToken, corrected' = corrected, statusRead' = statusRead, newerShown' = newerShown,
       ctl' = ctl, inflight' = inflight, answers' = answers,
@@ -656,9 +686,9 @@ module shareControl {
       check' = NoCheck,
       inflight' = if (isReading) List() else inflight,
       answers' = if (isReading) List() else answers,
-      ctl' = if (WRITTEN_HEARD) writtenTo(readCancelled(ctl)) else readCancelled(ctl),
+      ctl' = if (WRITTEN_HEARD) writtenTo(readCancelled(ctl), if (WRITTEN_NAMES_LINK) earlierAnswered else 0) else readCancelled(ctl),
       heardStale' = (WRITTEN_HEARD and ((ctl == Private and earlierLink != 0 and liveToken == earlierLink) or match ctl { | Public(p) => p.url == earlierKilled | _ => false })),
-      earlierLink' = earlierLink, earlierKilled' = earlierKilled, ownLink' = ownLink, lostPublishSeen' = lostPublishSeen,
+      earlierLink' = earlierLink, earlierKilled' = earlierKilled, earlierAnswered' = earlierAnswered, ownLink' = ownLink, lostPublishSeen' = lostPublishSeen, focusedWith' = focusedWith,
       checkResent' = checkResent, killedToken' = killedToken, cancelRechecked' = cancelRechecked,
       endedToken' = endedToken, corrected' = corrected, statusRead' = statusRead, newerShown' = newerShown, unchangedServer,
       confirmed' = confirmed, unconfirmedRevoke' = unconfirmedRevoke, revokeAnswered' = revokeAnswered, unavailableAnswered' = unavailableAnswered, publishSent' = publishSent,
@@ -745,6 +775,12 @@ module shareControl {
   /** Publishes that are lost or refused, and the reads after them. */
   action lostPublishStep = any { firstMount, focus, pressOn, issue, dropRequest, serverHandle, refuse, receive, issueCheck, serveCheck, receiveCheck }
 
+  /** A page at rest on 外部に公開 while a link lands: a publish given up on, or another reader's. */
+  action lateLinkStep = any { focus, issueCheck, serveCheck, receiveCheck, otherTabPublish }
+
+  /** The publish of an earlier visit beside the reads of a cached start; earlierStep keeps its own rates. */
+  action earlierPublishStep = any { issueCheck, serveCheck, receiveCheck, earlierHandle, earlierSettles }
+
   // --- invariants ---
   /** One request out at a time, beside the check of a cached start (so at most one per kind): sent and not answered, or answered and not received. */
   val atMostOneRequest = inflight.length() + answers.length() <= 1
@@ -768,15 +804,18 @@ module shareControl {
   val endedLinkStaysGone = endedToken != 0 implies linkOf(ctl) != endedToken
   /** 公開中 never rests on a link this page's own revoke ended on the server, whether or not the answer arrived. */
   val restsOnNoEndedLink = match ctl { | Public(p) => killedToken == 0 or p.url != killedToken | _ => true }
-  /** The page rests on 外部に公開: nothing it waits for will correct it. */
-  val restsPrivate = match ctl { | Private => true | Failed(r) => match r { | RetryPublish(q) => q == CheckDone | _ => false } | _ => false }
   /** Once the revoke of an earlier visit is over, 公開中 does not rest on the link it ended (#109, 1). What other readers do later may go unseen. */
   val seesEarlierRevoke = (earlier == EarlierOver and earlierKilled != 0) implies match ctl { | Public(p) => p.url != earlierKilled | _ => true }
   /** Once the publish of an earlier visit is over, the page does not rest on 外部に公開 while that link is live (#109, 2). */
   val seesEarlierPublish = (earlier == EarlierOver and earlierLink != 0 and liveToken == earlierLink) implies not(restsPrivate)
   /** The page does not rest on 外部に公開 while a link its own publish made is live, whether or not the answer arrived (#109, 3). */
   val seesOwnPublish = (ownLink != 0 and liveToken == ownLink) implies not(restsPrivate)
-  val safety = seesEarlierRevoke and seesEarlierPublish and seesOwnPublish and restsOnNoEndedLink and endedLinkStaysGone and privateWasRead and publicWasRead and atMostOneRequest and revokeOnlyAfterConfirm and notPublicAfterRevoke and unavailableShowsNoButton and transientLoadRetries and reportsOnlyPublished and reportNamesShownURL
+  /** A focus on a page resting on 外部に公開 finds the link that is live by then (#120, 1 and 4). */
+  val seesLinkOnFocus = (focusedWith != 0 and liveToken == focusedWith) implies not(restsPrivate)
+  /** Once the publish of an earlier visit was answered, the page does not offer 外部に公開 while that link is live, even when its read fails (#120, 2). */
+  val showsAnsweredPublish = (earlier == EarlierOver and earlierAnswered != 0 and liveToken == earlierAnswered)
+    implies match ctl { | Private => false | Checking(k) => k.url != 0 | _ => true }
+  val safety = seesLinkOnFocus and showsAnsweredPublish and seesEarlierRevoke and seesEarlierPublish and seesOwnPublish and restsOnNoEndedLink and endedLinkStaysGone and privateWasRead and publicWasRead and atMostOneRequest and revokeOnlyAfterConfirm and notPublicAfterRevoke and unavailableShowsNoButton and transientLoadRetries and reportsOnlyPublished and reportNamesShownURL
 
   // --- reachability witnesses (violated by design) ---
   val neverReported = reports == 0
@@ -798,6 +837,10 @@ module shareControl {
   val neverSeesEarlierPublish = not(heardStale and earlierLink != 0 and ctl == shown(earlierLink))
   /** `written` found 公開中 on a link an earlier visit had ended, and the check put 外部に公開 there. */
   val neverSeesEarlierRevoke = not(heardStale and earlierKilled != 0 and ctl == Private)
+  /** A focus found the link that landed while the page rested on 外部に公開. */
+  val neverSeesLinkOnFocus = not(focusedWith != 0 and ctl == shown(focusedWith))
+  /** The page shows the link an earlier publish answered although the read of it failed; 3 and up are links made since, which no cached start names. */
+  val neverShowsUnreadPublish = not(earlierAnswered >= 3 and ctl == Checking({ url: earlierAnswered, request: CheckLost }))
   /** The read after a failed publish found the thread public. */
   val neverSeesLostPublish = not(lostPublishSeen)
   /** The read after a failed publish found no link: the words stay. */
@@ -811,83 +854,93 @@ module shareControl {
 }
 
 module correct {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 module bugNoIssued {
-  import shareControl(ACK_REQUEST = false, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = false, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 module bugRevokeWithoutConfirm {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = false, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = false, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 module bugRevokedStaysPublic {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = false, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = false, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 module bugUnavailableRetries {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = false, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = false, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 module bugTransientHides {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = false, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = false, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 module bugCopyOfAnotherURL {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = false, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = false, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 module bugNoRereadAfterRevoke {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = false, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = false, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 module bugTrustsCache {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = false, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = false, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 /** Its revoke leaves the check out too: dropping it hides the mix-up. */
 module bugLateCheckTaken {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = false, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = false, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = false, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = false, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 module bugCancelKeepsCache {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = false, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = false, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 module bugCancelledReadTaken {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = false, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = false, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 module bugStaleCheckJoined {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = false, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = false, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 module bugLostRevokeKeepsLink {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = false, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = false, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 /** #109, 1 and 2: the control before `written`. */
 module bugWrittenUnheard {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = false, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = false, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 /** #109, 3. */
 module bugLostPublishRests {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = false, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = false, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 /** A refusal proves only that this publish did nothing, not that the thread is private. */
 module bugRefusedPublishRests {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = false, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = false, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 /** The read after a lost publish joins one that left before it. */
 module bugPublishJoinsOldCheck {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = false, WRITES_SERIAL = true).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = false, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
 }
 
 /** `written` comes while this page waits for its own publish, whose answer is older than the revoke. */
 module bugWritesOverlap {
-  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = false).*
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = false, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = true).*
+}
+
+/** #120, 1 and 4: a page that calls the thread private until it is left. */
+module bugPrivateIgnoresFocus {
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = false, WRITTEN_NAMES_LINK = true).*
+}
+
+/** #120, 2. */
+module bugWrittenNamesNoLink {
+  import shareControl(ACK_REQUEST = true, CONFIRM_FIRST = true, REVOKED_ENDS = true, UNAVAILABLE_HIDES = true, TRANSIENT_RETRIES = true, COPY_NAMES_URL = true, REREAD_AFTER_REVOKE = true, RECHECK_CACHED = true, CHECK_HAS_OWN_ANSWER = true, CANCEL_RECHECKS = true, CANCELLED_READ_RESENDS = true, REVOKE_DROPS_CHECK = true, LOST_REVOKE_UNCHECKS = true, WRITTEN_HEARD = true, LOST_PUBLISH_CHECKS = true, REFUSED_PUBLISH_CHECKS = true, PUBLISH_DROPS_CHECK = true, WRITES_SERIAL = true, FOCUS_READS_PRIVATE = true, WRITTEN_NAMES_LINK = false).*
 }

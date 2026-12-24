@@ -3,6 +3,7 @@ import type { HotSort } from '@bot-2ch/domain/hot';
 import { homeHot } from '../home/home-layout';
 import type { ApiClient } from './client';
 import { sharesQueryOptions } from './queries';
+import { tryOnce } from './query-client';
 import { boardActivityQueryOptions, hotQueryOptions } from './social';
 import type { HotParams } from './social';
 
@@ -18,7 +19,7 @@ type LoaderContext = { readonly queryClient: QueryClient; readonly api: ApiClien
  * failure it finds in the cache without reading. Forgetting a preload's failure makes the block read on arrival.
  */
 const warmBlock = async <TData, TKey extends QueryKey>({ queryClient, preload }: LoaderContext, options: FetchQueryOptions<TData, Error, TData, TKey>): Promise<void> => {
-  await queryClient.prefetchQuery(options);
+  await queryClient.prefetchQuery(tryOnce(options));
   const { queryKey } = options;
   if (preload && queryClient.getQueryData(queryKey) === undefined) queryClient.removeQueries({ queryKey });
 };

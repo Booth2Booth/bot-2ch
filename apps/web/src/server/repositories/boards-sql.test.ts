@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
 import { listBoardsSQL } from './boards-sql';
-import { migratedSQLite, rowsOf, seedBoard, seedPost, seedThread } from './sqlite.fixture';
+import { migratedSQLite, rowsOf, seedBoard, seedThread } from './sqlite.fixture';
 
 let db: DatabaseSync;
 
@@ -17,8 +17,8 @@ beforeEach(() => {
   seedThread(db, { id: 't3', board: 'bb', createdAt: 2, lastPostedAt: 10 });
 });
 
-const WINDOW = { since: 0, until: 1000 };
-const slugs = (query: Omit<Parameters<typeof listBoardsSQL>[0], 'since' | 'until'>) => rowsOf<{ slug: string }>(db, listBoardsSQL({ ...WINDOW, ...query })).map((row) => row.slug);
+const counted = (id: string, count: number) => ({ id, count, lastPostedAt: 100 });
+const slugs = (query: Omit<Parameters<typeof listBoardsSQL>[0], 'counts'>) => rowsOf<{ slug: string }>(db, listBoardsSQL({ counts: [], ...query })).map((row) => row.slug);
 
 describe('listBoardsSQL', () => {
   it.each([
@@ -40,49 +40,29 @@ describe('listBoardsSQL', () => {
   });
 
   it('stops at the limit and returns the columns the board needs', () => {
-    expect(rowsOf(db, listBoardsSQL({ ...WINDOW, order: { sort: 'new', direction: 'asc' }, limit: 1 }))).toEqual([
+    expect(rowsOf(db, listBoardsSQL({ counts: [], order: { sort: 'new', direction: 'asc' }, limit: 1 }))).toEqual([
       { slug: 'aa', title: 'aa', description: '', createdAt: 1, lastPostedAt: 30, posts24h: 0 },
     ]);
   });
 
-  it('counts the live posts of live threads in the window beside each board', () => {
-    seedPost(db, { thread: 't1', no: 1, seq: 1, text: 'x', createdAt: 100 });
-    seedPost(db, { thread: 't1', no: 2, seq: 2, text: 'x', createdAt: 100, deletedAt: 5 });
-    seedPost(db, { thread: 't2', no: 1, seq: 3, text: 'x', createdAt: 100 });
-    seedPost(db, { thread: 't2', no: 2, seq: 4, text: 'x', createdAt: 200 });
+  it('sums the counted posts of the live threads beside each board', () => {
+    seedThread(db, { id: 't4', board: 'cc', createdAt: 1, lastPostedAt: 1 });
+    seedThread(db, { id: 't5', board: 'aa', createdAt: 1, lastPostedAt: 1, deletedAt: 3 });
+    const counts = [counted('t1', 1), counted('t2', 2), counted('t4', 5), counted('t5', 7), counted('unknown', 9)];
 
-    const rows = rowsOf<{ slug: string; posts24h: number }>(db, listBoardsSQL({ ...WINDOW, order: { sort: 'new', direction: 'asc' }, limit: 10 }));
+    const rows = rowsOf<{ slug: string; posts24h: number }>(db, listBoardsSQL({ counts, order: { sort: 'new', direction: 'asc' }, limit: 10 }));
 
     expect(rows.map((row) => [row.slug, row.posts24h])).toEqual([
       ['aa', 1],
       ['bb', 0],
-      ['cc', 2],
+      ['cc', 7],
     ]);
   });
 
-  it('counts both edges of the window and nothing outside it', () => {
-    seedPost(db, { thread: 't1', no: 1, seq: 1, text: 'x', createdAt: 99 });
-    seedPost(db, { thread: 't1', no: 2, seq: 2, text: 'x', createdAt: 100 });
-    seedPost(db, { thread: 't1', no: 3, seq: 3, text: 'x', createdAt: 200 });
-    seedPost(db, { thread: 't1', no: 4, seq: 4, text: 'x', createdAt: 201 });
+  it('binds the counts before the keyset position and the limit', () => {
+    const order = { sort: 'new', direction: 'desc' } as const;
 
-    const [first] = rowsOf<{ posts24h: number }>(db, listBoardsSQL({ since: 100, until: 200, order: { sort: 'new', direction: 'asc' }, limit: 1 }));
-
-    expect(first?.posts24h).toBe(2);
-  });
-
-  it('does not count a deleted thread', () => {
-    seedThread(db, { id: 't4', board: 'aa', createdAt: 1, lastPostedAt: 1, deletedAt: 3 });
-    seedPost(db, { thread: 't4', no: 1, seq: 1, text: 'x', createdAt: 100 });
-
-    expect(rowsOf<{ posts24h: number }>(db, listBoardsSQL({ ...WINDOW, order: { sort: 'new', direction: 'asc' }, limit: 1 })).map((row) => row.posts24h)).toEqual([0]);
-  });
-
-  it('binds the window before the keyset position and the limit', () => {
-    expect(listBoardsSQL({ since: 7, until: 8, order: { sort: 'new', direction: 'desc' }, after: { at: 2, id: 'cc' }, limit: 5 }).binds).toEqual([7, 8, 2, 'cc', 5]);
-    expect(listBoardsSQL({ since: 7, until: 8, order: { sort: 'new', direction: 'desc' }, limit: 5 }).binds).toEqual([7, 8, 5]);
-    expect(listBoardsSQL({ since: 7, until: 8, order: { sort: 'new', direction: 'desc' }, limit: 5 }).sql).toContain(
-      'LEFT JOIN (SELECT t.board_slug, COUNT(*) AS n FROM posts p INDEXED BY posts_created_idx',
-    );
+    expect(listBoardsSQL({ counts: [counted('t1', 4)], order, after: { at: 2, id: 'cc' }, limit: 5 }).binds).toEqual(['[["t1",4,100]]', 2, 'cc', 5]);
+    expect(listBoardsSQL({ counts: [], order, limit: 5 }).binds).toEqual(['[]', 5]);
   });
 });

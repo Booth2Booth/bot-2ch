@@ -9,6 +9,8 @@ import { useApiClient } from '../../api/api-context';
 import type { ApiClient } from '../../api/client';
 import { publishThreadShare, revokeThreadShare } from '../../api/client';
 import { threadShareQueryOptions } from '../../api/queries';
+import { isWaitingOut } from '../../api/query-client';
+import { outdateShares } from '../../share/cache';
 import { useReportLink } from '../link-notice';
 import { browserLinkDeps, copyLink, copyPromised } from '../share';
 import { initialShareControl, shareControlFrom } from './machine';
@@ -102,9 +104,15 @@ const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: Threa
         throw error;
       }
     });
+  /** Every trigger (mount, focus, a write that is over) reads through here: until Retry-After it fails without a request, and the next focus tries again. */
+  const read = async () => {
+    const last = queryClient.getQueryState(queryKey);
+    if (last?.error && isWaitingOut({ state: last })) throw last.error;
+    return queryClient.fetchQuery(options);
+  };
   return {
-    load: async () => queryClient.fetchQuery(options),
-    check: async () => queryClient.fetchQuery(options),
+    load: read,
+    check: read,
     publish: async () =>
       write(async (signal) => {
         const share = await publishThreadShare(client, threadID, signal);
@@ -123,6 +131,19 @@ const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: Threa
   };
 };
 
+/** The requests of the thread page, whose writes the published list has not seen; they end after the page is left, too. */
+const pageRequestsOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID, report: Report): ShareControlDeps => {
+  const requests = requestsOf(client, queryClient, threadID, report);
+  const outdating = async <T,>(written: Promise<T>): Promise<T> => {
+    try {
+      return await written;
+    } finally {
+      outdateShares(queryClient);
+    }
+  };
+  return { ...requests, publish: async () => outdating(requests.publish()), revoke: async (url) => outdating(requests.revoke(url)) };
+};
+
 /** The cached status (the route loader's read), so the server HTML has the buttons; idle when that read failed or never ran. */
 const startOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID): ShareControlState => {
   const read = queryClient.getQueryState(threadShareQueryOptions(client, threadID).queryKey);
@@ -134,8 +155,9 @@ export const useShareControl = (threadID: ThreadID): ShareControl => {
   const client = useApiClient();
   const queryClient = useQueryClient();
   const report = useReportLink();
-  const [driver] = useState(() => createShareControl(requestsOf(client, queryClient, threadID, report), startOf(client, queryClient, threadID)));
+  const [driver] = useState(() => createShareControl(pageRequestsOf(client, queryClient, threadID, report), startOf(client, queryClient, threadID)));
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
+  const { queryKey } = useMemo(() => threadShareQueryOptions(client, threadID), [client, threadID]);
   useEffect(() => {
     // USEEFFECT_JUSTIFICATION: reads the status in the browser, or checks the cached one, which an earlier visit or a
     // preload may have left; a second `mounted` (StrictMode) sends nothing.
@@ -149,8 +171,8 @@ export const useShareControl = (threadID: ThreadID): ShareControl => {
   }, [driver]);
   useEffect(
     // USEEFFECT_JUSTIFICATION: subscribes to the mutation cache (an event source), where a write of an earlier visit ends.
-    () => onShareWritten(queryClient, threadID, () => driver.dispatch({ kind: 'written' })),
-    [driver, queryClient, threadID],
+    () => onShareWritten(queryClient, threadID, () => driver.dispatch({ kind: 'written', url: queryClient.getQueryData(queryKey)?.url ?? null })),
+    [driver, queryClient, queryKey, threadID],
   );
   return useMemo(() => ({ state, dispatch: driver.dispatch }), [state, driver]);
 };

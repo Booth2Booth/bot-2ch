@@ -1,6 +1,7 @@
+// @vitest-environment jsdom
 import type { MentionSince } from '@bot-2ch/domain/mention-feed';
-import { QueryClient } from '@tanstack/react-query';
-import { describe, expect, it, vi } from 'vitest';
+import { QueryClient, QueryObserver, type QueryObserverOptions } from '@tanstack/react-query';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { SLUG } from '../../server/domain.fixture';
 import { ApiError, type ApiFetch, createApiClient } from './client';
 import { boardActivityQueryOptions, HOT_REFRESH_MS, hotQueryOptions, tripMentionsQueryOptions, tripPostsQueryOptions } from './social';
@@ -15,13 +16,31 @@ const setup = (body: unknown, status = 200) => {
 };
 
 describe('hot threads', () => {
+  it.each([
+    ['the ranking', (client: ReturnType<typeof createApiClient>) => hotQueryOptions(client, { window: '24h', sort: 'momentum' })],
+    ['the boards', boardActivityQueryOptions],
+  ])('refreshes %s every minute, but not before the Retry-After of a refusal', async (_name, optionsOf) => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const fetch = vi.fn<ApiFetch>(async () => new Response('{"error":"RATE_LIMITED"}', { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '150' } }));
+    fetch.mockImplementationOnce(async () => new Response('{"boards":[]}', { headers: { 'content-type': 'application/json' } }));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    onTestFinished(new QueryObserver<unknown>(queryClient, optionsOf(createApiClient(fetch)) as object as QueryObserverOptions).subscribe(() => undefined));
+
+    await vi.advanceTimersByTimeAsync(HOT_REFRESH_MS + 1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(149_000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
   it('keys on every filter, asks the API once per key and refreshes an unqueried ranking every minute', async () => {
     const body = { window: '24h', sort: 'latest', threads: [], nextCursor: null };
     const { client, urls, queryClient } = setup(body);
     const options = hotQueryOptions(client, { window: '1h', sort: 'latest', query: 'abc', board: SLUG, limit: 5 });
 
     expect(options.queryKey).toEqual(['hot', '1h', 'latest', 'abc', SLUG, 5]);
-    expect(hotQueryOptions(client, { window: '1h', sort: 'momentum' }).refetchInterval).toBe(HOT_REFRESH_MS);
     expect(HOT_REFRESH_MS).toBe(60_000);
     expect(await queryClient.fetchQuery(options)).toEqual(body);
     expect(hotQueryOptions(client, { window: '24h', sort: 'momentum' }).queryKey).toEqual(['hot', '24h', 'momentum', null, null, null]);
@@ -43,7 +62,7 @@ describe('hot threads', () => {
     [
       'no title query: the timer and the defaults',
       { window: '24h', sort: 'momentum' },
-      { refetchInterval: HOT_REFRESH_MS, staleTime: undefined, refetchOnWindowFocus: undefined, refetchOnMount: undefined },
+      { refetchInterval: expect.any(Function), staleTime: undefined, refetchOnWindowFocus: undefined, refetchOnMount: undefined },
     ],
   ])('refreshes %s', (_name, params, expected) => {
     const { client } = setup({});

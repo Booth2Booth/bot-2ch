@@ -1,8 +1,8 @@
 import type { BoardSlug, ThreadID } from '@bot-2ch/domain/model';
 import { CancelledError, QueryClient } from '@tanstack/react-query';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PublishedThread } from '../../server/services/types';
-import { type SharesAnswer, forgetShare, rereadShare, sharesKey } from './cache';
+import { type SharesAnswer, forgetShare, outdateShares, rereadShare, sharesKey } from './cache';
 
 const share = (token: string): PublishedThread => ({
   threadID: `thread-${token}` as ThreadID,
@@ -121,5 +121,62 @@ describe('rereadShare', () => {
     await Promise.all([expect(reading).rejects.toBeInstanceOf(CancelledError), forgetShare(queryClient, share('a').url)]);
 
     expect(queryClient.getQueryData(sharesKey)).toEqual(listed(['b']));
+  });
+});
+
+describe('outdateShares', () => {
+  it('marks the list, and no other entry, to be read again and keeps what it holds', () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(sharesKey, listed(['a']));
+    queryClient.setQueryData(['thread'], 'posts');
+
+    outdateShares(queryClient);
+
+    expect(queryClient.getQueryData(sharesKey)).toEqual(listed(['a']));
+    expect(queryClient.getQueryState(sharesKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(['thread'])?.isInvalidated).toBe(false);
+  });
+
+  it.each<[string, SharesAnswer | undefined]>([
+    ['the first read', undefined],
+    ['a later read', listed(['a', 'b'])],
+  ])('replaces %s already out, which may be older, and gives the new answer to the loader waiting for it', async (_name, cached) => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['another entry, cached first'], 'other');
+    if (cached !== undefined) queryClient.setQueryData(sharesKey, cached);
+    let answerOlder: (answer: SharesAnswer) => void = () => undefined;
+    const queryFn = vi
+      .fn<() => Promise<SharesAnswer>>()
+      .mockImplementationOnce(async () => new Promise((resolve) => (answerOlder = resolve)))
+      .mockResolvedValue(listed(['a']));
+    const loading = queryClient.fetchQuery({ queryKey: sharesKey, queryFn });
+
+    outdateShares(queryClient);
+    answerOlder(listed(['a', 'b']));
+
+    expect(await loading).toEqual(listed(['a']));
+    expect(queryClient.getQueryData(sharesKey)).toEqual(listed(['a']));
+    expect(queryFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads nothing when the list was never read', () => {
+    const queryClient = new QueryClient();
+
+    outdateShares(queryClient);
+
+    expect(queryClient.getQueryState(sharesKey)).toBeUndefined();
+  });
+
+  it('leaves a failure of the new read to whoever waits for it', async () => {
+    const queryClient = new QueryClient();
+    const queryFn = vi
+      .fn<() => Promise<SharesAnswer>>()
+      .mockImplementationOnce(async () => new Promise(() => undefined))
+      .mockRejectedValue(new TypeError('offline'));
+    const loading = queryClient.fetchQuery({ queryKey: sharesKey, queryFn });
+
+    outdateShares(queryClient);
+
+    await expect(loading).rejects.toThrow('offline');
   });
 });

@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import type { Page, PageCursor, Thread, ThreadID } from '@bot-2ch/domain/model';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { createElement } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../features/api/client';
+import { createQueryClient, refetchUnlessWaiting } from '../features/api/query-client';
 import type { ThreadListData } from '../features/board/cache';
 import { thread } from '../server/domain.fixture';
 import { FakeSocket, socketFactory } from './fake-socket.fixture';
@@ -31,6 +33,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('useBoardStream', () => {
@@ -73,7 +76,7 @@ describe('useBoardStream', () => {
     renderHook(() => useBoardStream({ board: thread.board, sort: 'bump', queryKey: key, boardKey, openSocket }), { wrapper: wrapper(client) });
     act(() => sockets()[0]?.fire('message', '{"type":"boardDeleted"}'));
 
-    expect(invalidate).toHaveBeenCalledExactlyOnceWith({ queryKey: boardKey, exact: true });
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith({ queryKey: boardKey, exact: true, predicate: refetchUnlessWaiting });
     expect(ids(client)).toEqual([id('A')]);
   });
 
@@ -85,7 +88,10 @@ describe('useBoardStream', () => {
     act(() => sockets()[0]?.fire('open'));
     await flush();
 
-    expect(invalidate.mock.calls).toEqual([[{ queryKey: boardKey, exact: true }], [{ queryKey: key }]]);
+    expect(invalidate.mock.calls).toEqual([
+      [{ queryKey: boardKey, exact: true }, { throwOnError: true }],
+      [{ queryKey: key }, { throwOnError: true }],
+    ]);
   });
 
   it('refetches the list only after the board refetch lands, and keeps that pull in flight', async () => {
@@ -120,7 +126,7 @@ describe('useBoardStream', () => {
     act(() => sockets()[0]?.fire('open'));
     await flush();
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: key });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: key }, { throwOnError: true });
   });
 
   it('puts frames that arrived during a refetch back on top of its result', async () => {
@@ -182,6 +188,79 @@ describe('useBoardStream', () => {
     await flush();
 
     expect(listRefetches).toBe(1);
+  });
+
+  it('leaves a refused read alone until its Retry-After: neither a pull nor a signal repeats it (issue #141)', async () => {
+    const client = new QueryClient();
+    const read = vi.fn<() => Promise<never>>(async () => Promise.reject(new ApiError(429, 'RATE_LIMITED', 60)));
+    const leave = new QueryObserver(client, { queryKey: boardKey, queryFn: read, retry: false }).subscribe(() => undefined);
+    renderHook(() => useBoardStream({ board: thread.board, sort: 'bump', queryKey: key, boardKey, openSocket }), { wrapper: wrapper(client) });
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+
+    act(() => sockets()[0]?.fire('open'));
+    act(() => sockets()[0]?.fire('message', '{"type":"boardDeleted"}'));
+    await act(async () => vi.advanceTimersByTimeAsync(59_000));
+    expect(read).toHaveBeenCalledOnce();
+
+    await act(async () => vi.advanceTimersByTimeAsync(46_000));
+    expect(read).toHaveBeenCalledTimes(2);
+    leave();
+  });
+
+  describe('while a list on screen waits out a refusal (issue #141)', () => {
+    const threads = (item: Thread) => JSON.stringify({ type: 'threads', upserted: [item], deleted: [] });
+    const refused = async () => Promise.reject(new ApiError(429, 'RATE_LIMITED', 60));
+
+    /** The list shows A and B, and its first read was refused. */
+    const setup = async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.5);
+      const client = createQueryClient();
+      client.setQueryData(key, list([row('A', 30), row('B', 20)]));
+      const read = vi.fn<() => Promise<ThreadListData>>(refused);
+      const boardRead = vi.fn<() => Promise<string>>(async () => 'board');
+      const leaves = [
+        new QueryObserver(client, { queryKey: key, queryFn: read }).subscribe(() => undefined),
+        new QueryObserver(client, { queryKey: boardKey, queryFn: boardRead }).subscribe(() => undefined),
+      ];
+      renderHook(() => useBoardStream({ board: thread.board, sort: 'bump', queryKey: key, boardKey, openSocket }), { wrapper: wrapper(client) });
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      const leave = () => {
+        for (const stop of leaves) stop();
+      };
+      return { client, read, boardRead, leave };
+    };
+
+    it('reads nothing on open, online or focus, also after a frame wrote the list', async () => {
+      const { client, read, boardRead, leave } = await setup();
+
+      act(() => sockets()[0]?.fire('message', threads(row('B', 40, 2))));
+      expect(ids(client)).toEqual([id('B'), id('A')]);
+      act(() => sockets()[0]?.fire('open'));
+      act(() => void window.dispatchEvent(new Event('online')));
+      act(() => void window.dispatchEvent(new Event('visibilitychange')));
+      await act(async () => vi.advanceTimersByTimeAsync(59_000));
+
+      expect(read).toHaveBeenCalledOnce();
+      // Focus reads the board itself, which was not refused; the pulls do not.
+      expect(boardRead.mock.calls.length).toBeLessThanOrEqual(2);
+      leave();
+    });
+
+    it('reads a row missed while the socket was down once the wait is over, though frames keep coming', async () => {
+      const { client, read, leave } = await setup();
+      act(() => sockets()[0]?.fire('open'));
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      read.mockImplementation(async () => list([row('C', 35), row('A', 30), row('B', 20)]));
+
+      for (let sent = 0; sent < 8; sent += 1) {
+        act(() => sockets()[0]?.fire('message', threads(row('B', 40 + sent, 2))));
+        await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      }
+
+      expect(ids(client)).toEqual([id('B'), id('C'), id('A')]);
+      expect(read).toHaveBeenCalledTimes(2);
+      leave();
+    });
   });
 
   it('dials with WebSocket by default', () => {

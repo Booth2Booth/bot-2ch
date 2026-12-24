@@ -1,5 +1,6 @@
-import type { FetchQueryOptions, QueryClient } from '@tanstack/react-query';
+import type { FetchQueryOptions, Query, QueryClient } from '@tanstack/react-query';
 import type { PublishedThreads } from '../../server/services/types';
+import { tryOnce } from '../api/query-client';
 
 // The cache entry of the published threads page (/shared).
 
@@ -21,6 +22,28 @@ export const forgetShare = async (queryClient: QueryClient, url: string): Promis
   void queryClient.invalidateQueries({ queryKey: sharesKey });
 };
 
+const readAgain = async (query: Query): Promise<void> => {
+  try {
+    await query.fetch();
+  } catch {
+    // The failure stays in the query's state, and goes to whoever waits for the read.
+  }
+};
+
+/**
+ * After a publish or revoke outside the list, answered or not: the list may miss the new link or still hold the ended one.
+ * So may a read already out: it is replaced, and whoever waits for it (a route loader) gets the new answer (`silent`).
+ */
+export const outdateShares = (queryClient: QueryClient): void => {
+  const query = queryClient.getQueryCache().find({ queryKey: sharesKey });
+  if (query === undefined || query.state.fetchStatus === 'idle') {
+    void queryClient.invalidateQueries({ queryKey: sharesKey });
+    return;
+  }
+  void query.cancel({ silent: true });
+  void readAgain(query);
+};
+
 type SharesQuery = FetchQueryOptions<SharesAnswer, Error, SharesAnswer, typeof sharesKey>;
 
 /**
@@ -29,6 +52,6 @@ type SharesQuery = FetchQueryOptions<SharesAnswer, Error, SharesAnswer, typeof s
  */
 export const rereadShare = async (queryClient: QueryClient, options: SharesQuery, url: string): Promise<{ readonly url: string } | null> => {
   void queryClient.cancelQueries({ queryKey: sharesKey }, { silent: true });
-  const answer = await queryClient.fetchQuery(options);
+  const answer = await queryClient.fetchQuery(tryOnce(options));
   return answer.kind === 'listed' && answer.shares.some((share) => share.url === url) ? { url } : null;
 };

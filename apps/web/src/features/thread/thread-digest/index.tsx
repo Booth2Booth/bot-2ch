@@ -7,6 +7,7 @@ import { Button, Disclosure, DisclosurePanel, Link, type PressEvent } from 'reac
 import { flushSync } from 'react-dom';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 import { useApiClient } from '../../api/api-context';
+import { refusedWords } from '../../api/query-client';
 import { isDigestGone, threadDigestQueryOptions, threadDigestTextQueryOptions } from '../../api/thread-digest';
 import { formatDayTime, formatPostedAt, isoOf, noRange } from '../../format';
 import { MAX_PREVIEW_CHARS } from '../../markdown/highlight/budget';
@@ -63,17 +64,19 @@ const RemovedText = () => (
   </p>
 );
 
-const TextError = ({ error, resetErrorBoundary }: FallbackProps) =>
-  isDigestGone(error) ? (
-    <RemovedText />
-  ) : (
+const TextError = ({ error, resetErrorBoundary }: FallbackProps) => {
+  const refused = refusedWords(error);
+  if (isDigestGone(error)) return <RemovedText />;
+  return (
     <div role="alert" className={styles.failure}>
       <p className={styles.status}>要約を読み込めませんでした。</p>
+      {refused === undefined ? null : <p className={styles.status}>{refused}</p>}
       <Button className={styles.retry} onPress={resetErrorBoundary}>
         もう一度読む
       </Button>
     </div>
   );
+};
 
 /** To the first post the digest leaves out; the line stays when there is none yet, so the first arrival moves nothing. */
 const ReadOn = ({ no, hasNewer }: { readonly no: number; readonly hasNewer: boolean }) => {

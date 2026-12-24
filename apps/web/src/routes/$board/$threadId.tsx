@@ -6,6 +6,7 @@ import { PageMain } from '../../components/page-main';
 import { QueryBoundary } from '../../components/query-boundary';
 import { getThread } from '../../features/api/client';
 import { threadPostsQueryOptions, threadShareQueryOptions, viewerQueryOptions } from '../../features/api/queries';
+import { tryOnce } from '../../features/api/query-client';
 import { threadDigestQueryOptions } from '../../features/api/thread-digest';
 import { createCodeHighlighter } from '../../features/markdown/highlight/highlighter';
 import { once } from '../../features/markdown/highlight/once';
@@ -37,7 +38,7 @@ const ThreadPage = () => {
 
 const loadTitle = async (context: RouterContext, threadID: ThreadID): Promise<{ readonly title: string | undefined }> => {
   try {
-    const data = await context.queryClient.ensureQueryData(threadPostsQueryOptions(context.api, threadID));
+    const data = await context.queryClient.ensureQueryData(tryOnce(threadPostsQueryOptions(context.api, threadID)));
     return { title: latestThread(data)?.title };
   } catch (error) {
     return rethrowNotFound(error);
@@ -47,7 +48,7 @@ const loadTitle = async (context: RouterContext, threadID: ThreadID): Promise<{ 
 /** The public link, the viewer (admin or not) and what the digest covers are read beside the posts for the header; prefetchQuery never throws, so they cannot fail the page. */
 const loadThread = async (context: RouterContext, threadID: ThreadID): Promise<{ readonly title: string | undefined }> => {
   const shareRead = context.queryClient.prefetchQuery(threadShareQueryOptions(context.api, threadID));
-  const viewerRead = context.queryClient.prefetchQuery(viewerQueryOptions(context.api));
+  const viewerRead = context.queryClient.prefetchQuery(tryOnce(viewerQueryOptions(context.api)));
   const digestRead = context.queryClient.prefetchQuery(threadDigestQueryOptions(context.api, threadID));
   const page = await loadTitle(context, threadID);
   await shareRead;

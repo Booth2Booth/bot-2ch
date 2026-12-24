@@ -1,7 +1,7 @@
 import type { BoardNotFoundError, StorageUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
-import { rankHot, ratePerDay, windowMs } from '@bot-2ch/domain/hot';
-import type { HotSort, HotWindow } from '@bot-2ch/domain/hot';
-import { decodeHotCursor, hotPage } from '@bot-2ch/domain/hot-cursor';
+import { rankHot, ratePerDay } from '@bot-2ch/domain/hot';
+import type { HotCandidate, HotSort, HotWindow } from '@bot-2ch/domain/hot';
+import { decodeHotCursor, hotCandidates, hotPage } from '@bot-2ch/domain/hot-cursor';
 import type { HotCursor, HotOrder, HotPosition } from '@bot-2ch/domain/hot-cursor';
 import { decodeLatestCursor, latestPage } from '@bot-2ch/domain/latest-cursor';
 import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
@@ -15,6 +15,7 @@ import type {
   BoardActivity,
   BoardActivityRepository,
   BoardRepository,
+  HotFilter,
   HotRepository,
   HotRow,
   LatestRepository,
@@ -24,6 +25,7 @@ import type {
   LatestTextMatch,
 } from '../../repositories/ports';
 import { checkQuery, recentStartOf, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_WINDOW_MS, textMatchOf, toLikePattern } from '../search/keyword';
+import type { SharedCounts } from '../shared-counts';
 
 // get_mentions, latest_posts and hot_threads (plan docs/superpowers/plans/2026-12-19-social.md). Read only: no state.
 
@@ -57,6 +59,7 @@ export type SocialServiceDeps = {
   readonly latest: LatestRepository;
   readonly hot: HotRepository;
   readonly activity: BoardActivityRepository;
+  readonly counts: SharedCounts;
   readonly now: () => EpochMillis;
 };
 
@@ -88,13 +91,28 @@ const latestText = ({ latest, now }: SocialServiceDeps, query: string | undefine
   }
 };
 
-/** The first page ends the window now; a later page keeps the end its cursor carries, which must not be ahead of now. */
-const hotPosition = (input: HotInput, order: HotOrder, now: EpochMillis): Result<{ readonly until: EpochMillis; readonly after?: HotPosition['after'] }, ValidationError> =>
-  input.cursor === undefined ? ok({ until: now }) : decodeHotCursor(input.cursor, order, now);
-
-const checkHot = (input: HotInput, order: HotOrder, now: EpochMillis) => hotPosition(input, order, now).andThen((position) => optional(input.query, checkQuery).map((query) => ({ position, query })));
+const checkHot = (input: HotInput, order: HotOrder, now: EpochMillis) =>
+  optional(input.cursor, (cursor) => decodeHotCursor(cursor, order, now)).andThen((position) => optional(input.query, checkQuery).map((query) => ({ position, query })));
 
 const checkLatest = (input: LatestInput) => optional(input.cursor, decodeLatestCursor).andThen((after) => optional(input.query, checkQuery).map((query) => ({ after, query })));
+
+/** The first page takes the shared count and its end; a later page keeps the end its cursor carries. */
+const countPosts = (counts: SharedCounts, window: HotWindow, position: HotPosition | undefined) =>
+  position === undefined ? counts.postsPerThread(window) : counts.postsPerThreadUntil(window, position.until);
+
+/** `ranked` best first. Few are closed, so the best are read alone and the rest only when too few of them are open; a filter may match any of them. */
+const openAmong = (hot: HotRepository, ranked: readonly HotCandidate[], filter: HotFilter, wanted: number): ResultAsync<readonly HotRow[], StorageUnavailableError> => {
+  const isNarrowed = filter.board !== undefined || filter.titlePattern !== undefined;
+  const head = isNarrowed ? ranked.length : wanted * 2;
+  return hot
+    .open(ranked.slice(0, head), filter)
+    .andThen((rows) => (rows.length >= wanted || ranked.length <= head ? okAsync(rows) : hot.open(ranked.slice(head), filter).map((rest) => [...rows, ...rest])));
+};
+
+const hotFilter = ({ board }: HotInput, query: string | undefined): HotFilter => ({
+  ...(board === undefined ? {} : { board }),
+  ...(query === undefined ? {} : { titlePattern: toLikePattern(query) }),
+});
 
 const readHot = (deps: SocialServiceDeps, input: HotInput): ResultAsync<HotThreads, BoardNotFoundError | ReadError> => {
   const limit = input.limit ?? HOT_PAGE.default;
@@ -102,22 +120,20 @@ const readHot = (deps: SocialServiceDeps, input: HotInput): ResultAsync<HotThrea
   return checkHot(input, order, deps.now())
     .asyncAndThen((checked) => requireBoardIfGiven(deps.boards, input.board).map(() => checked))
     .andThen(({ position, query }) =>
-      deps.hot
-        .hot(
-          {
-            since: position.until - windowMs(input.window),
-            until: position.until,
-            ...(input.board === undefined ? {} : { board: input.board }),
-            ...(query === undefined ? {} : { titlePattern: toLikePattern(query) }),
-          },
-          input.sort,
-          position.after,
-          limit + 1,
-        )
-        .map((rows) => hotPage(rankHot(rows, limit + 1, input.sort), limit, order, position.until)),
+      countPosts(deps.counts, input.window, position).andThen(({ until, counts }) =>
+        openAmong(deps.hot, hotCandidates(counts, input.sort, position?.after), hotFilter(input, query), limit + 1).map((rows) => hotPage(rankHot(rows, limit + 1, input.sort), limit, order, until)),
+      ),
     )
     .map(({ items, nextCursor }) => ({ threads: items.map((row) => ({ ...row, ratePerDay: ratePerDay(row.count, input.window) })), nextCursor }));
 };
+
+const readBoardActivity = ({ activity, counts }: SocialServiceDeps): ResultAsync<readonly BoardActivity[], StorageUnavailableError> =>
+  activity.list(BOARD_ACTIVITY_LIMIT).andThen((boards) =>
+    counts.threadsPerBoard().map((rows) => {
+      const threads = new Map(rows.map((row) => [row.slug, row.threads]));
+      return boards.map((board) => ({ board, threadCount: threads.get(board.slug) ?? 0 }));
+    }),
+  );
 
 export const createSocialService = (deps: SocialServiceDeps): SocialService => ({
   mentions: (input) => {
@@ -151,5 +167,5 @@ export const createSocialService = (deps: SocialServiceDeps): SocialService => (
 
   hot: (input) => readHot(deps, input),
 
-  boardActivity: () => deps.activity.list(BOARD_ACTIVITY_LIMIT),
+  boardActivity: () => readBoardActivity(deps),
 });

@@ -5,11 +5,13 @@ import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { BoardActivityRepository, HotRepository, HotRow, LatestRepository, MentionRepository, MentionRow, PostSummaryRow } from '../../repositories/ports';
 import { SHORT_QUERY_PAGED_POSTS, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_WINDOW_MS } from '../search/keyword';
+import type { SharedCounts } from '../shared-counts';
 import { fakeBoards, NOW, SLUG } from '../write.fixture';
 import { createSocialService } from './index';
 
 const TRIP = 'AbCdEfGhIj' as Trip;
-const HOUR = 60 * 60 * 1000;
+/** The shared count was taken this long before the request. */
+const COUNTED_AT = NOW - 40_000;
 
 const summary = (seq: number): PostSummaryRow => ({
   seq,
@@ -31,9 +33,22 @@ const setup = () => {
   boards.require.mockImplementation((slug) => (slug === SLUG ? okAsync({ slug, title: '', description: '', createdAt: 0, lastPostedAt: 0 }) : errAsync(new BoardNotFoundError(slug))));
   const mentions = { page: vi.fn<MentionRepository['page']>(() => okAsync([])) };
   const latest = { latest: vi.fn<LatestRepository['latest']>(() => okAsync([])), recentStart: vi.fn<LatestRepository['recentStart']>(() => okAsync(null)) };
-  const hot = { hot: vi.fn<HotRepository['hot']>(() => okAsync([])) };
+  const hot = { open: vi.fn<HotRepository['open']>(() => okAsync([])) };
   const activity = { list: vi.fn<BoardActivityRepository['list']>(() => okAsync([])) };
-  return { boards, mentions, latest, hot, activity, service: createSocialService({ boards, mentions, latest, hot, activity, now: () => NOW }) };
+  const counts = {
+    postsPerThread: vi.fn<SharedCounts['postsPerThread']>(() => okAsync({ until: COUNTED_AT, counts: [] })),
+    postsPerThreadUntil: vi.fn<SharedCounts['postsPerThreadUntil']>((_window, until) => okAsync({ until, counts: [] })),
+    threadsPerBoard: vi.fn<SharedCounts['threadsPerBoard']>(() => okAsync([])),
+  };
+  /** The counted threads, of which `open` are still open. */
+  const count = (rows: readonly HotRow[], open = rows) => {
+    const candidates = rows.map(({ id, count: n, lastPostedAt }) => ({ id, count: n, lastPostedAt }));
+    counts.postsPerThread.mockReturnValue(okAsync({ until: COUNTED_AT, counts: candidates }));
+    counts.postsPerThreadUntil.mockImplementation((_window, until) => okAsync({ until, counts: candidates }));
+    hot.open.mockImplementation((asked) => okAsync(open.filter((row) => asked.some(({ id }) => id === row.id))));
+  };
+  const askedIDs = () => hot.open.mock.calls.map(([asked]) => asked.map(({ id }) => id));
+  return { boards, mentions, latest, hot, activity, counts, count, askedIDs, service: createSocialService({ boards, mentions, latest, hot, activity, counts, now: () => NOW }) };
 };
 
 describe('social.mentions', () => {
@@ -152,9 +167,9 @@ describe('social.latest', () => {
 describe('social.hot', () => {
   const ids = (page: { readonly threads: readonly HotRow[] }) => page.threads.map((row) => row.id);
 
-  it('counts the window up to now, ranks momentum by count, then latest post, then id, and reports the rate per day', async () => {
-    const { service, hot } = setup();
-    hot.hot.mockReturnValue(okAsync([hotRow('A', 2), hotRow('B', 6), hotRow('C', 2, 5)]));
+  it('takes the shared count of the window, ranks momentum by count, then latest post, then id, and reports the rate per day', async () => {
+    const { service, counts, count } = setup();
+    count([hotRow('A', 2), hotRow('B', 6), hotRow('C', 2, 5)]);
 
     expect(await service.hot({ window: '1h', sort: 'momentum' })).toEqual(
       ok({
@@ -166,38 +181,101 @@ describe('social.hot', () => {
         nextCursor: null,
       }),
     );
-    expect(hot.hot.mock.calls).toStrictEqual([[{ since: NOW - HOUR, until: NOW }, 'momentum', undefined, 21]]);
+    expect(counts.postsPerThread.mock.calls).toEqual([['1h']]);
+    expect(counts.postsPerThreadUntil).not.toHaveBeenCalled();
   });
 
   it('ranks latest by the latest post, then id', async () => {
-    const { service, hot } = setup();
-    hot.hot.mockReturnValue(okAsync([hotRow('A', 9, 1), hotRow('B', 1, 7), hotRow('C', 2, 7)]));
+    const { service, count } = setup();
+    count([hotRow('A', 9, 1), hotRow('B', 1, 7), hotRow('C', 2, 7)]);
 
     expect((await service.hot({ window: '24h', sort: 'latest' })).map(ids)).toEqual(ok(['C', 'B', 'A']));
-    expect(hot.hot.mock.calls).toStrictEqual([[{ since: NOW - 24 * HOUR, until: NOW }, 'latest', undefined, 21]]);
   });
 
-  it('narrows by board and title, keeps `limit`, and hands out a cursor of the order, the window and its end', async () => {
-    const { service, hot } = setup();
-    hot.hot.mockReturnValue(okAsync([hotRow('A', 3), hotRow('B', 2)]));
+  it('keeps `limit`, and hands out a cursor that ends where the count did, not now', async () => {
+    const { service, count } = setup();
+    count([hotRow('A', 3), hotRow('B', 2)]);
 
-    expect(await service.hot({ window: '7d', sort: 'momentum', board: SLUG, query: ' 5%_ ', limit: 1 })).toEqual(
-      ok({ threads: [{ ...hotRow('A', 3), ratePerDay: 3 / 7 }], nextCursor: `h1_mw_${NOW.toString(36)}_3_1_A` }),
+    expect(await service.hot({ window: '7d', sort: 'momentum', limit: 1 })).toEqual(ok({ threads: [{ ...hotRow('A', 3), ratePerDay: 3 / 7 }], nextCursor: `h1_mw_${COUNTED_AT.toString(36)}_3_1_A` }));
+  });
+
+  it('reads the best threads only, twice the page', async () => {
+    const { service, count, askedIDs } = setup();
+    count(['A', 'B', 'C', 'D', 'E'].map((id, index) => hotRow(id, 9 - index)));
+
+    expect((await service.hot({ window: '24h', sort: 'momentum', limit: 1 })).map(ids)).toEqual(ok(['A']));
+    expect(askedIDs()).toEqual([['A', 'B', 'C', 'D']]);
+  });
+
+  it('reads once when just enough of the best are open for the page and the next cursor', async () => {
+    const { service, count, askedIDs } = setup();
+    count(
+      ['A', 'B', 'C', 'D', 'E'].map((id, index) => hotRow(id, 9 - index)),
+      [hotRow('C', 7), hotRow('D', 6)],
     );
-    expect(hot.hot).toHaveBeenCalledWith({ since: NOW - 7 * 24 * HOUR, until: NOW, board: SLUG, titlePattern: '%5\\%\\_%' }, 'momentum', undefined, 2);
+
+    expect((await service.hot({ window: '24h', sort: 'momentum', limit: 1 })).map(ids)).toEqual(ok(['C']));
+    expect(askedIDs()).toEqual([['A', 'B', 'C', 'D']]);
+  });
+
+  it('reads the rest when too few of the best are still open', async () => {
+    const { service, count, askedIDs } = setup();
+    const rows = ['A', 'B', 'C', 'D', 'E', 'F'].map((id, index) => hotRow(id, 9 - index));
+    count(rows, [hotRow('F', 4), hotRow('E', 5), hotRow('D', 6)]);
+
+    const page = await service.hot({ window: '24h', sort: 'momentum', limit: 1 });
+
+    expect(page.map(ids)).toEqual(ok(['D']));
+    expect(page.map(({ nextCursor }) => nextCursor)).toEqual(ok(`h1_md_${COUNTED_AT.toString(36)}_6_1_D`));
+    expect(askedIDs()).toEqual([
+      ['A', 'B', 'C', 'D'],
+      ['E', 'F'],
+    ]);
+  });
+
+  it('reads once when every counted thread was asked for', async () => {
+    const { service, count, askedIDs } = setup();
+    count(
+      ['A', 'B', 'C', 'D'].map((id, index) => hotRow(id, 9 - index)),
+      [],
+    );
+
+    expect(await service.hot({ window: '24h', sort: 'momentum', limit: 1 })).toEqual(ok({ threads: [], nextCursor: null }));
+    expect(askedIDs()).toEqual([['A', 'B', 'C', 'D']]);
   });
 
   it.each([
-    { sort: 'momentum', cursor: 'h1_md_rs_3_ri_A', after: { kind: 'momentum', count: 3, lastPostedAt: 990, id: 'A' } },
-    { sort: 'latest', cursor: 'h1_ld_rs_ri_A', after: { kind: 'latest', lastPostedAt: 990, id: 'A' } },
-  ] as const)('$sort continues from the cursor over the window the first page fixed', async ({ sort, cursor, after }) => {
-    const { service, hot } = setup();
-    hot.hot.mockReturnValue(okAsync([hotRow('C', 1), hotRow('B', 2, 2)]));
+    { name: 'board', input: { board: SLUG }, filter: { board: SLUG } },
+    { name: 'title', input: { query: ' 5%_ ' }, filter: { titlePattern: '%5\\%\\_%' } },
+  ])('narrows by $name among every counted thread at once', async ({ input, filter }) => {
+    const { service, hot, count, askedIDs } = setup();
+    count(['A', 'B', 'C', 'D', 'E'].map((id, index) => hotRow(id, 9 - index)));
 
-    expect(await service.hot({ window: '24h', sort, cursor, limit: 1 })).toEqual(
-      ok({ threads: [{ ...hotRow('B', 2, 2), ratePerDay: 2 }], nextCursor: sort === 'momentum' ? 'h1_md_rs_2_2_B' : 'h1_ld_rs_2_B' }),
-    );
-    expect(hot.hot).toHaveBeenCalledWith({ since: 1000 - 24 * HOUR, until: 1000 }, sort, after, 2);
+    await service.hot({ window: '24h', sort: 'momentum', limit: 1, ...input });
+
+    expect(askedIDs()).toEqual([['A', 'B', 'C', 'D', 'E']]);
+    expect(hot.open.mock.calls[0]?.[1]).toStrictEqual(filter);
+  });
+
+  it.each([
+    { sort: 'momentum', cursor: 'h1_md_rs_3_ri_A', nextCursor: 'h1_md_rs_2_2_B' },
+    { sort: 'latest', cursor: 'h1_ld_rs_ri_A', nextCursor: 'h1_ld_rs_2_B' },
+  ] as const)('$sort continues from the cursor over the window the first page fixed', async ({ sort, cursor, nextCursor }) => {
+    const { service, counts, count, askedIDs } = setup();
+    count([hotRow('C', 1), hotRow('B', 2, 2), hotRow('A', 3, 990)]);
+
+    expect(await service.hot({ window: '24h', sort, cursor, limit: 1 })).toEqual(ok({ threads: [{ ...hotRow('B', 2, 2), ratePerDay: 2 }], nextCursor }));
+    expect(counts.postsPerThreadUntil.mock.calls).toEqual([['24h', 1000]]);
+    expect(counts.postsPerThread).not.toHaveBeenCalled();
+    expect(askedIDs()).toEqual([['B', 'C']]);
+  });
+
+  it('passes a failed count through', async () => {
+    const { service, counts } = setup();
+    const outage = new StorageUnavailableError();
+    counts.postsPerThread.mockReturnValue(errAsync(outage));
+
+    expect(await service.hot({ window: '24h', sort: 'latest' })).toEqual(err(outage));
   });
 
   it.each<{ name: string; input: Parameters<ReturnType<typeof setup>['service']['hot']>[0]; error: unknown }>([
@@ -212,20 +290,31 @@ describe('social.hot', () => {
       error: new ValidationError([{ path: 'cursor', message: 'invalid cursor' }]),
     },
   ])('rejects $name before reading', async ({ input, error }) => {
-    const { service, hot } = setup();
+    const { service, hot, counts } = setup();
 
     expect(await service.hot(input)).toEqual(err(error));
-    expect(hot.hot).not.toHaveBeenCalled();
+    expect([hot.open, counts.postsPerThread, counts.postsPerThreadUntil].map((read) => read.mock.calls)).toEqual([[], [], []]);
   });
 });
 
 describe('social.boardActivity', () => {
-  it('lists up to 200 boards by activity', async () => {
-    const { service, activity } = setup();
-    const row = { board: { slug: SLUG, title: 'n', description: '', createdAt: 0, lastPostedAt: 5 }, threadCount: 2 };
-    activity.list.mockReturnValue(okAsync([row]));
+  it('lists up to 200 boards by activity with their shared thread counts, 0 for a board without one', async () => {
+    const { service, activity, counts } = setup();
+    const board = (slug: string) => ({ slug: slug as BoardSlug, title: 'n', description: '', createdAt: 0, lastPostedAt: 5 });
+    activity.list.mockReturnValue(okAsync([board('news'), board('fresh')]));
+    counts.threadsPerBoard.mockReturnValue(
+      okAsync([
+        { slug: 'gone', threads: 9 },
+        { slug: 'news', threads: 2 },
+      ]),
+    );
 
-    expect(await service.boardActivity()).toEqual(ok([row]));
+    expect(await service.boardActivity()).toEqual(
+      ok([
+        { board: board('news'), threadCount: 2 },
+        { board: board('fresh'), threadCount: 0 },
+      ]),
+    );
     expect(activity.list).toHaveBeenCalledWith(200);
   });
 });
