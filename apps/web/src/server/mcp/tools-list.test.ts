@@ -18,6 +18,12 @@ describe('tool descriptions', () => {
 
     expect(long.map(({ name }) => name)).toEqual([]);
   });
+
+  it('say in search how to look for a repository and for a person', async () => {
+    const search = (await listTools()).find(({ name }) => name === 'search');
+
+    expect(search).toMatchObject({ inputSchema: { properties: { query: { description: expect.stringMatching(/`owner\/repo`.*file paths.*add `trip`.*`latest_posts`/) } } } });
+  });
 });
 
 describe('argument normalisation', () => {

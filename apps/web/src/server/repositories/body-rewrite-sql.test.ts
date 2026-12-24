@@ -73,6 +73,13 @@ describe('bodyRewriteSQL', () => {
     expect(hits(db, 'short answer')).toEqual([]);
   });
 
+  it('does not write back a text that was erased after it was read', () => {
+    const db = seeded({ post: 5 });
+    db.exec("UPDATE posts SET body_inline = '', search_text = NULL, excerpt = '', text_erased_at = 9 WHERE seq = 1");
+    run(db, rewrite);
+    expect(rowsOf(db, fragment('SELECT body_inline, search_text, excerpt FROM posts WHERE seq = 1'))).toEqual([{ body_inline: '', search_text: null, excerpt: '' }]);
+  });
+
   it('leaves a body in R2 where it is', () => {
     const db = seeded();
     seedPost(db, { thread: 't1', no: 3, seq: 3, text: 'long', body: null });
