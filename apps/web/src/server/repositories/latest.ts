@@ -2,8 +2,8 @@ import type { Author, BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/
 import type { DB } from './d1';
 import { fromStorage } from './d1';
 import { holdsText, INDEXED_TEXT, trigramsOf } from './full-text-sql';
-import { AMONG_NEWEST, POSTS_FIRST, recentStartSQL } from './search-sql';
-import type { LatestFilter, LatestRepository, PostSummaryRow, LatestTextMatch } from './ports';
+import { AMONG_NEWEST, fullTextSeqColumn, POSTS_FIRST, recentStartSQL } from './search-sql';
+import type { LatestFilter, LatestRepository, PostSummaryRow } from './ports';
 
 export type PostSummaryDBRow = {
   readonly seq: number;
@@ -38,14 +38,15 @@ const JOINS = 'JOIN threads t ON t.id = p.thread_id JOIN boards b ON b.slug = t.
 type Bound = string | number | null;
 
 /** The FROM and text predicate of each text match, with its bound values, and the seq in whose order its rows are read. */
-const textPart = (text: LatestTextMatch | undefined): { readonly seq: string; readonly from: string; readonly where: readonly string[]; readonly params: readonly Bound[] } => {
+const textPart = (filter: LatestFilter): { readonly seq: string; readonly from: string; readonly where: readonly string[]; readonly params: readonly Bound[] } => {
+  const { text } = filter;
   switch (text?.kind) {
     case undefined:
       return { seq: 'p.seq', from: `posts p ${JOINS}`, where: [], params: [] };
     case 'fullText': {
       const holds = holdsText(INDEXED_TEXT, text.needle);
       return {
-        seq: 'f.rowid',
+        seq: fullTextSeqColumn(filter),
         from: `posts_fts f JOIN posts p ON p.seq = f.rowid ${JOINS}`,
         where: ['posts_fts MATCH ?', ...(holds === undefined ? [] : [holds.sql])],
         params: [trigramsOf(text.needle), ...(holds?.binds ?? [])],
@@ -65,7 +66,7 @@ const textPart = (text: LatestTextMatch | undefined): { readonly seq: string; re
  * a trip seeks posts_author_trip_idx (author_trip, seq), a board the threads of that board.
  */
 export const latestSQL = (filter: LatestFilter, before: number | undefined, limit: number): { readonly sql: string; readonly params: readonly Bound[] } => {
-  const text = textPart(filter.text);
+  const text = textPart(filter);
   const optional: readonly (readonly [string, Bound] | undefined)[] = [
     filter.board === undefined ? undefined : ['t.board_slug = ?', filter.board],
     filter.trip === undefined ? undefined : ['p.author_trip = ?', filter.trip],

@@ -196,7 +196,7 @@ export const uncheckedSQL = (source: Source, page: SearchPageQuery): Fragment =>
 const JOINS = 'JOIN threads t ON t.id = p.thread_id JOIN boards b ON b.slug = t.board_slug';
 
 /** The FTS rowid is the seq: walk it, or the trip index (author_trip, seq) when a trip narrows the posts first. */
-const fullTextSeqColumn = (filter: SearchFilter): string => (filter.trip === undefined ? 'f.rowid' : 'p.seq');
+export const fullTextSeqColumn = (filter: Pick<SearchFilter, 'trip'>): string => (filter.trip === undefined ? 'f.rowid' : 'p.seq');
 
 /** What a post must hold: the query, and what every URL of the filter contains, so that few texts are read for one. */
 const wordsOf = ({ needle }: FullTextMatch, url: URLFilter | undefined): readonly string[] => {

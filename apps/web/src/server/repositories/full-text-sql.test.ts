@@ -118,6 +118,8 @@ describe.each([
     ['no other filter', {}, undefined],
     ['a cursor', {}, 20],
     ['a board', { board: 'news' as BoardSlug }, 20],
+    ['a trip', { trip: TRIP }, undefined],
+    ['a trip and a cursor', { trip: TRIP }, 20],
   ])('reads the latest hits in the order of the index, a page at a time, with %s', (_filter, filter, before) => {
     const { sql, params } = latestSQL({ ...filter, text: { kind: 'fullText', needle: 'station' } }, before, 1);
     const plan = rowsOf<{ readonly detail: string }>(db, fragment(`EXPLAIN QUERY PLAN ${sql}`, ...params)).map(({ detail }) => detail);
