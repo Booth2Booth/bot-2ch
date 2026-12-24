@@ -1,3 +1,4 @@
+import { useRouter } from '@tanstack/react-router';
 import type { ErrorComponentProps } from '@tanstack/react-router';
 import { useCallback } from 'react';
 import { Button, Link } from 'react-aria-components';
@@ -17,8 +18,10 @@ export const NotFound = () => (
   </PageMain>
 );
 
-export const RouteError = ({ error, reset }: ErrorComponentProps) => {
-  const handleRetry = useCallback(() => reset(), [reset]);
+/** `reset` alone would throw the failed loader's error again; invalidating runs the loader and resets the boundary too. */
+export const RouteError = ({ error }: ErrorComponentProps) => {
+  const router = useRouter();
+  const handleRetry = useCallback(() => void router.invalidate(), [router]);
   const refused = refusedWords(error);
   return (
     <PageMain>

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../features/api/client';
@@ -13,13 +14,35 @@ describe('route fallbacks', () => {
     expect(screen.getByRole('link', { name: 'Back to the boards' }).getAttribute('href')).toBe('/');
   });
 
-  it('offers a retry that resets the route', () => {
-    const reset = vi.fn<() => void>();
-    render(<RouteError error={new Error('x')} reset={reset} />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Could not load this page' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  it.each<[string, 'loader' | 'component']>([
+    ['reads again what the loader failed to read', 'loader'],
+    ['draws again a page that failed to draw', 'component'],
+  ])('offers a retry that %s', async (_name, failing) => {
+    let attempts = 0;
+    const failOnce = () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error('x');
+    };
+    let broken = failing === 'component';
+    const Page = () => {
+      if (broken) throw new Error('x');
+      return <p>page</p>;
+    };
+    const rootRoute = createRootRoute({ component: Outlet });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([createRoute({ getParentRoute: () => rootRoute, path: '/', loader: failing === 'loader' ? failOnce : undefined, component: Page })]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      defaultErrorComponent: RouteError,
+    });
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Could not load this page' })).toBeTruthy();
     expect(screen.getByText('Wait a moment and try again.')).toBeTruthy();
-    expect(reset).toHaveBeenCalledOnce();
+
+    broken = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('page')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
   it('names the wait when the server refused the read', () => {

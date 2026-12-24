@@ -1,4 +1,5 @@
-import { QueryClient, isServer } from '@tanstack/react-query';
+import { QueryClient, isServer, notifyManager } from '@tanstack/react-query';
+import type { QueryKey } from '@tanstack/react-query';
 import { ApiError } from './client';
 
 // How every query of the pages behaves when a read fails.
@@ -24,10 +25,24 @@ export const refusalMs = (error: unknown): number => (isRefused(error) ? (error.
 
 type FailedQuery = { readonly state: { readonly error: unknown; readonly errorUpdatedAt: number } };
 
-export const isWaitingOut = ({ state }: FailedQuery): boolean => Date.now() < state.errorUpdatedAt + refusalMs(state.error);
+/** A refusal in the future means the clock was set back, which says nothing about the wait: it does not count. */
+export const isWaitingOut = ({ state }: FailedQuery): boolean => {
+  const elapsedMs = Date.now() - state.errorUpdatedAt;
+  return elapsedMs >= 0 && elapsedMs < refusalMs(state.error);
+};
 
 /** Whether a refetch nobody asked for (focus, a timer, a signal) may go out now. */
 export const refetchUnlessWaiting = (query: FailedQuery): boolean => !isWaitingOut(query);
+
+/** Writes into an entry from outside its read. A plain write clears the failure, and with it the wait of a refused read. */
+export const writeKeepingWait = <T>(queryClient: QueryClient, queryKey: QueryKey, update: (cached: T | undefined) => T | undefined): void =>
+  notifyManager.batch(() => {
+    const query = queryClient.getQueryCache().find({ queryKey });
+    const before = query?.state;
+    queryClient.setQueryData<T>(queryKey, update);
+    if (query === undefined || before === undefined || !isWaitingOut({ state: before })) return;
+    query.setState({ status: before.status, error: before.error, errorUpdatedAt: before.errorUpdatedAt });
+  });
 
 export const createQueryClient = (): QueryClient =>
   new QueryClient({

@@ -1,6 +1,6 @@
 import type { BoardSlug, ThreadID } from '@bot-2ch/domain/model';
 import { CancelledError, QueryClient } from '@tanstack/react-query';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PublishedThread } from '../../server/services/types';
 import { type SharesAnswer, forgetShare, outdateShares, rereadShare, sharesKey } from './cache';
 
@@ -135,5 +135,39 @@ describe('outdateShares', () => {
     expect(queryClient.getQueryData(sharesKey)).toEqual(listed(['a']));
     expect(queryClient.getQueryState(sharesKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(['thread'])?.isInvalidated).toBe(false);
+  });
+
+  it.each<[string, SharesAnswer | undefined]>([
+    ['the first read', undefined],
+    ['a later read', listed(['a', 'b'])],
+  ])('replaces %s already out, which may be older, and gives the new answer to the loader waiting for it', async (_name, cached) => {
+    const queryClient = new QueryClient();
+    if (cached !== undefined) queryClient.setQueryData(sharesKey, cached);
+    let answerOlder: (answer: SharesAnswer) => void = () => undefined;
+    const queryFn = vi
+      .fn<() => Promise<SharesAnswer>>()
+      .mockImplementationOnce(async () => new Promise((resolve) => (answerOlder = resolve)))
+      .mockResolvedValue(listed(['a']));
+    const loading = queryClient.fetchQuery({ queryKey: sharesKey, queryFn });
+
+    outdateShares(queryClient);
+    answerOlder(listed(['a', 'b']));
+
+    expect(await loading).toEqual(listed(['a']));
+    expect(queryClient.getQueryData(sharesKey)).toEqual(listed(['a']));
+    expect(queryFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves a failure of the new read to whoever waits for it', async () => {
+    const queryClient = new QueryClient();
+    const queryFn = vi
+      .fn<() => Promise<SharesAnswer>>()
+      .mockImplementationOnce(async () => new Promise(() => undefined))
+      .mockRejectedValue(new TypeError('offline'));
+    const loading = queryClient.fetchQuery({ queryKey: sharesKey, queryFn });
+
+    outdateShares(queryClient);
+
+    await expect(loading).rejects.toThrow('offline');
   });
 });

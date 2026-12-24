@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './client';
-import { createQueryClient, isRefused, isWaitingOut, refusedWords, retryUnlessFinal, tryOnce } from './query-client';
+import { createQueryClient, isRefused, isWaitingOut, refusedWords, retryUnlessFinal, tryOnce, writeKeepingWait } from './query-client';
 
 const refusal = new ApiError(429, 'RATE_LIMITED', 60);
 const down = new ApiError(503, 'STORAGE_UNAVAILABLE');
@@ -53,9 +53,40 @@ describe('isWaitingOut', () => {
     ['not once it is over', refusal, 40_000, false],
     ['not when no wait was named', new ApiError(429, 'RATE_LIMITED'), 100_000, false],
     ['not for another failure', new ApiError(503, 'STORAGE_UNAVAILABLE', 60), 100_000, false],
+    ['not when the clock was set back past the refusal', refusal, 100_001, false],
+    ['from the moment of the refusal', refusal, 100_000, true],
     ['not without a failure', null, 0, false],
   ])('%s', (_name, error, errorUpdatedAt, expected) => {
     expect(isWaitingOut({ state: { error, errorUpdatedAt } })).toBe(expected);
+  });
+});
+
+describe('writeKeepingWait', () => {
+  const failed = async (error: Error) => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['list'], 'old');
+    await queryClient.prefetchQuery({ queryKey: ['list'], queryFn: async () => Promise.reject(error), retry: false });
+    return queryClient;
+  };
+  const write = (queryClient: QueryClient) => writeKeepingWait<string>(queryClient, ['list'], (cached) => `${cached} new`);
+
+  it.each<[string, Error, 'error' | 'success']>([
+    ['keeps a refusal whose wait lasts', refusal, 'error'],
+    ['clears another failure, as a plain write does', down, 'success'],
+  ])('%s', async (_name, error, status) => {
+    const queryClient = await failed(error);
+
+    write(queryClient);
+
+    const state = queryClient.getQueryState(['list']);
+    expect(state).toMatchObject({ data: 'old new', status, error: status === 'error' ? error : null });
+    expect(state !== undefined && isWaitingOut({ state })).toBe(status === 'error');
+  });
+
+  it('writes an entry that was never read', () => {
+    const queryClient = new QueryClient();
+    writeKeepingWait<string>(queryClient, ['list'], () => 'new');
+    expect(queryClient.getQueryData(['list'])).toBe('new');
   });
 });
 

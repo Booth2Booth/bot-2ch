@@ -26,6 +26,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('useBoardRefresh', () => {
@@ -57,7 +58,7 @@ describe('useBoardRefresh', () => {
       for (let i = 0; i < 5; i += 1) await Promise.resolve();
     });
 
-    expect(invalidate.mock.calls).toEqual([[{ queryKey: key, predicate: refetchUnlessWaiting }]]);
+    expect(invalidate.mock.calls).toEqual([[{ queryKey: key }, { throwOnError: true }]]);
   });
 
   it('keeps one pull in flight: an online event while it runs only marks a follow-up', async () => {
@@ -92,6 +93,23 @@ describe('useBoardRefresh', () => {
     expect(read).toHaveBeenCalledOnce();
 
     await act(async () => vi.advanceTimersByTimeAsync(46_000));
+    expect(read).toHaveBeenCalledTimes(2);
+    leave();
+  });
+
+  it('reads the refused list again soon after its Retry-After, without waiting for a signal or the next tick', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const client = new QueryClient();
+    const read = vi.fn<() => Promise<string>>(async () => Promise.reject(new ApiError(429, 'RATE_LIMITED', 60)));
+    const leave = new QueryObserver(client, { queryKey: key, queryFn: read, retry: false }).subscribe(() => undefined);
+    renderHook(() => useBoardRefresh({ board: thread.board, queryKey: key, openSocket }), { wrapper: wrapper(client) });
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    read.mockImplementation(async () => 'ranking');
+
+    act(() => sockets()[0]?.fire('open'));
+    await act(async () => vi.advanceTimersByTimeAsync(76_000));
+
+    expect(client.getQueryData(key)).toBe('ranking');
     expect(read).toHaveBeenCalledTimes(2);
     leave();
   });

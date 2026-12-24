@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { QueryKey } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import { refetchUnlessWaiting } from '../features/api/query-client';
+import { pullQueries } from './pull-queries';
 import { browserDefer, browserTimer, runInPage } from './run-in-page';
 import { createStreamDriver } from './stream-driver';
 import type { StreamSocket } from './stream-driver';
@@ -22,7 +23,7 @@ const noReread = async (): Promise<void> => undefined;
 /**
  * A list derived from one board (its 勢い ranking) follows the board room with the same stream automaton as
  * useBoardStream: a frame is only the signal, and the list is pulled again by marking its query stale. A refused list
- * is left alone until its Retry-After; the pull every 45 s catches it up.
+ * is left alone until its Retry-After; a pull that meets the refusal is retried with backoff until then.
  */
 export const useBoardRefresh = ({ board, queryKey, openSocket = openWebSocket }: BoardRefreshOptions): void => {
   const queryClient = useQueryClient();
@@ -36,10 +37,7 @@ export const useBoardRefresh = ({ board, queryKey, openSocket = openWebSocket }:
         setTimer: browserTimer,
         defer: browserDefer,
         jitter: Math.random,
-        pull: async () => {
-          await queryClient.invalidateQueries({ queryKey, predicate: refetchUnlessWaiting });
-          return { hasMore: false };
-        },
+        pull: async () => pullQueries(queryClient, [{ queryKey }]),
         applyFrame: () => {
           void queryClient.invalidateQueries({ queryKey, predicate: refetchUnlessWaiting });
         },

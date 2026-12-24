@@ -58,10 +58,13 @@ const errorCode = async (response: Answer): Promise<string> => {
   return parsed.success ? parsed.data.error : 'UNKNOWN';
 };
 
+/** The longest wait a page keeps: setTimeout overflows after 24 days, and fires at once. */
+const MAX_RETRY_AFTER_SECONDS = 86_400;
+
 /** Our server sends whole seconds; the header's other form, a date, names no wait here. */
 const retryAfterSeconds = (headers: Headers): number | undefined => {
   const value = headers.get('retry-after');
-  return value !== null && /^\d+$/.test(value) ? Number(value) : undefined;
+  return value !== null && /^\d+$/.test(value) ? Math.min(Number(value), MAX_RETRY_AFTER_SECONDS) : undefined;
 };
 
 /** The query boundary: TanStack Query wants a throw, so a failed answer becomes an ApiError. */

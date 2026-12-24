@@ -235,6 +235,9 @@ describe('failures', () => {
 
   it.each<[string, string | null, number | undefined]>([
     ['whole seconds', '60', 60],
+    ['a day', '86400', 86_400],
+    ['more than a day (timers overflow after 24 days)', '86401', 86_400],
+    ['more digits than a number holds', '9'.repeat(400), 86_400],
     ['no header', null, undefined],
     ['an HTTP date', 'Fri, 25 Dec 2026 00:00:00 GMT', undefined],
     ['seconds with a unit', '60s', undefined],
