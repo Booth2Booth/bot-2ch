@@ -112,4 +112,14 @@ describe('createTopicControl', () => {
     await expect.poll(() => driver.getState()).toEqual({ kind: 'detached', answer: 'settled' });
     expect(ran).toEqual(['send', 'refresh']);
   });
+
+  it('reads the topics again when the request rejects after the unmount: it may have been a success', async () => {
+    const { driver, ran, answer } = setup();
+    driver.dispatch({ kind: 'detached' });
+
+    answer().reject(new TypeError('offline'));
+
+    await expect.poll(() => driver.getState()).toEqual({ kind: 'detached', answer: 'settled' });
+    expect(ran).toEqual(['send', 'refresh']);
+  });
 });
