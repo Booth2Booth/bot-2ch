@@ -193,6 +193,23 @@ describe('先頭へ and 最新へ', () => {
     expect(Math.abs(window.scrollY - before)).toBeLessThanOrEqual(1);
   });
 
+  it('draws the badge as high as the buttons beside it, and the copy notice 8 px above', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => undefined } });
+    const { queryClient } = await setup();
+    await scrollToY(1200);
+    queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) => (data === undefined ? data : appendPosts(data, pageOf([41, 42], 42))));
+    const badge = browser.getByRole('button', { name: /2 new posts/ });
+    await expect.element(badge).toBeVisible();
+    await press(button('共有'));
+    const notice = browser.getByText('コピーしました');
+    await expect.element(notice).toBeVisible();
+
+    const [badgeBox, top] = [badge, button('先頭へ')].map((one) => boxOf(one.element()));
+    expect([badgeBox?.top, badgeBox?.height]).toEqual([top?.top, 28]);
+    expect((badgeBox?.top ?? Number.NaN) - boxOf(notice.element()).bottom).toBeCloseTo(8, 0);
+    Reflect.deleteProperty(navigator, 'clipboard');
+  });
+
   it('hands the focus to 最新へ when it leaves under the focus', async () => {
     await setup();
     await scrollToY(1200);

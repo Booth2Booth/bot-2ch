@@ -137,8 +137,9 @@ export const gapStatus = css({
 
 /** Zero-height and sticky at the bottom, level with 先頭へ: the row under it holds the count, too wide to share on a phone. */
 export const badgeRoot = css({
+  '--badge-pad': { base: 'calc((var(--sizes-tap) - var(--sizes-floating-button)) / 2)', _finePointer: '0px' },
   position: 'sticky',
-  insetBlockEnd: '[calc(token(spacing.3) * 2 + token(sizes.floatingButton) + env(safe-area-inset-bottom))]',
+  insetBlockEnd: '[calc(token(spacing.3) * 2 + token(sizes.floatingButton) - var(--badge-pad) + env(safe-area-inset-bottom))]',
   zIndex: 'sticky',
   height: '[0]',
   display: 'flex',
@@ -147,15 +148,29 @@ export const badgeRoot = css({
   overflow: 'visible',
   pointerEvents: 'none',
 });
+
+/** Drawn as high as the floating buttons; under a finger `--badge-pad` is the invisible part of the target over and under it. */
 export const badge = css({
+  position: 'relative',
+  isolation: 'isolate',
   pointerEvents: 'auto',
-  minHeight: 'tap',
-  paddingInline: '4',
-  borderRadius: 'sm',
-  bg: 'accent.base',
+  height: { base: 'tap', _finePointer: 'floatingButton' },
+  paddingInline: '3',
   color: 'text.onAccent',
+  fontSize: 'sm',
   fontWeight: 'semibold',
-  boxShadow: 'md',
+  whiteSpace: 'nowrap',
   cursor: 'pointer',
-  '&[data-hovered]': { bg: 'accent.solidHover' },
+  '&::before': {
+    content: '""',
+    position: 'absolute',
+    insetInline: '0',
+    insetBlock: '[var(--badge-pad)]',
+    zIndex: '[-1]',
+    bg: 'accent.base',
+    boxShadow: 'md',
+  },
+  '&[data-hovered]::before': { bg: 'accent.solidHover' },
+  // The preset's focus ring, 3 px around the drawn box.
+  '&::after': { insetBlock: '[calc(var(--badge-pad) - 3px)]' },
 });

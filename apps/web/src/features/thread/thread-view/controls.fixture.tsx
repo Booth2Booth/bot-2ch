@@ -72,6 +72,8 @@ export type ThreadPageOptions = {
   readonly digestHeld?: Promise<void>;
   /** Answers each read of the digest's text in place of the two above. */
   readonly digestAnswer?: () => Promise<Response>;
+  /** Follows the thread and counts what arrives; the test stubs WebSocket. */
+  readonly isLive?: boolean;
 };
 
 const fetchOf =
@@ -89,6 +91,8 @@ const fetchOf =
     if (path.endsWith('/share')) return hasShareHost ? json({ share: shareOf(isPublished) }) : json({ error: 'SHARE_UNAVAILABLE' }, 503);
     return json({ thread: { ...current, title }, posts: [], nextAfterNo: null, nextBeforeNo: null });
   };
+
+const policyOf = ({ isLive = false }: ThreadPageOptions): ViewPolicy => (isLive ? DEFAULT_VIEW_POLICY : STILL);
 
 export const button = (name: string) => browser.getByRole('button', { name, exact: true });
 
@@ -123,7 +127,7 @@ export const openThreadPage = async (options: ThreadPageOptions = {}) => {
   await render(
     <QueryClientProvider client={queryClient}>
       <ApiClientProvider client={client}>
-        <ViewPolicyProvider policy={STILL}>
+        <ViewPolicyProvider policy={policyOf(options)}>
           <RouterProvider router={router as never} />
         </ViewPolicyProvider>
       </ApiClientProvider>

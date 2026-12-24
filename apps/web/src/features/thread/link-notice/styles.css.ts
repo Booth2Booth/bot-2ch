@@ -1,9 +1,9 @@
 import { css } from '#styled/css';
 
-/** Fixed above the new-posts badge, which is `tap` high and level with 先頭へ, and so above the buttons in the corner; takes no clicks. */
+/** Fixed above the new-posts badge, drawn as high as 先頭へ and level with it, and so above the buttons in the corner; takes no clicks. */
 export const root = css({
   position: 'fixed',
-  insetBlockEnd: '[calc(token(spacing.3) * 2 + token(sizes.floatingButton) + token(sizes.tap) + token(spacing.2) + env(safe-area-inset-bottom))]',
+  insetBlockEnd: '[calc((token(spacing.3) + token(sizes.floatingButton)) * 2 + token(spacing.2) + env(safe-area-inset-bottom))]',
   insetInline: '3',
   zIndex: 'toast',
   display: 'flex',
