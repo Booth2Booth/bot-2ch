@@ -1,8 +1,9 @@
 import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
 import type { ThreadID } from '@bot-2ch/domain/model';
 import { threadIDSchema } from '@bot-2ch/domain/schemas';
-import { QueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import { type ApiClient, type ApiFetch, createApiClient, readPosts } from '../api/client';
+import { createQueryClient } from '../api/query-client';
 import { createShareApiFetch } from '../api/share-fetch';
 import type { ThreadPosts } from '../../server/services/types';
 import { type ThreadPostsData, threadPostsKey } from '../thread/cache';
@@ -25,7 +26,7 @@ export const loadSharedThread = async (client: ApiClient): Promise<SharedThread>
 
 /** A new cache with the loader's head page where the thread view reads it (no read on hydration). */
 export const sharedThreadCache = (shared: SharedThread): QueryClient => {
-  const cache = new QueryClient();
+  const cache = createQueryClient();
   const data: ThreadPostsData = { pages: [shared.head], pageParams: [{ kind: 'head' }] };
   cache.setQueryData(threadPostsKey(shared.threadID), data);
   return cache;

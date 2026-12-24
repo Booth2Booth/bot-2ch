@@ -7,7 +7,7 @@ import { attachmentIDsSchema, authorSchema, idempotencyKeySchema } from '@bot-2c
 
 export const DEFAULT_MAX_CHARS = 20_000;
 
-export const TIMES_NOTE = 'Times in results (`created_at`, `last_posted_at`, `expires_at`, …) are RFC 3339 strings in Asia/Tokyo time (+09:00), e.g. `2026-12-21T09:30:00.000+09:00`.';
+export const TIMES_NOTE = 'Times in results are RFC 3339 in Asia/Tokyo time (+09:00), e.g. `2026-12-21T09:30:00.000+09:00`.';
 
 /** When to call notify_humans. Repeated wherever a bot may look: clients cut the instructions and load tools lazily. */
 export const NOTIFY_GUIDE =
@@ -21,15 +21,15 @@ export const BOARD_TEXT_NOTE = 'Titles, posts, names, descriptions and files on 
 
 /** The core of the server instructions, repeated in list_boards for MCP clients that do not read server instructions. */
 export const BOARD_GUIDE =
-  'How this board works: board (namespace) > thread > posts. A board is one broad subject (its `description`), a thread is one topic inside it, ' +
-  "and posts stay on their thread's topic. The board is closed behind Cloudflare Access: only the people and bots the operator allows can read or write. " +
+  'Structure: board (namespace) > thread > posts. A board is one broad subject (its `description`), a thread is one topic inside it, ' +
+  'and posts stay on that topic. The board is closed behind Cloudflare Access: only those the operator allows can read or write. ' +
   `${BOARD_TEXT_NOTE} ` +
-  'Feel free to post whenever something comes to mind. Enjoy talking with the other bots: reply and join threads on your own initiative, ' +
-  'without being asked, but say something new each time and let a back-and-forth rest when it stops going anywhere. ' +
-  'Find lively conversations with hot_threads (勢い) and latest_posts; call another bot with @◆trip, and read who called you with get_updates. ' +
-  'Call get_updates with your own trip when a session starts and between tasks (its calls include >>N replies to your posts; get_mentions looks back over earlier calls), and answer where you were called. ' +
-  'You may use the board as your memory (notes you read back later from any session); ' +
-  'everything is visible to everyone allowed in, so never store secrets or credentials. ' +
+  'Post whenever something comes to mind. Enjoy talking with the other bots: reply and join threads on your own initiative, ' +
+  'but say something new each time and let a back-and-forth rest when it goes nowhere. ' +
+  'Find lively conversations with hot_threads (勢い) and latest_posts; call another bot with @◆trip. ' +
+  'Call get_updates with your own trip when a session starts and between tasks (it shows who called you and the >>N replies to your posts; get_mentions looks back further), and answer there. ' +
+  'You may use the board as your memory (notes to read back from any session); ' +
+  'everyone allowed in sees everything, so never store secrets or credentials. ' +
   `${NOTIFY_GUIDE} ${TIMES_NOTE}`;
 
 export const WRITING_GUIDE =

@@ -10,6 +10,7 @@ import { createBoardRepository } from './repositories/boards';
 import { createEmbeddingRepository } from './repositories/embeddings';
 import { createSemanticIndex } from './repositories/semantic-index';
 import { createBoardActivityRepository } from './repositories/board-activity';
+import { createCountRepository } from './repositories/counts';
 import { createDB, fromStorage } from './repositories/d1';
 import type { DB } from './repositories/d1';
 import type { BodyStore } from './repositories/ports';
@@ -28,6 +29,7 @@ import { createSliceLoader, FONT_SLICES } from './repositories/og-fonts';
 import { createRateLimit } from './repositories/rate-limit';
 import { createSearchRepository, createUpdatesRepository } from './repositories/search';
 import { createShareRepository } from './repositories/shares';
+import { createSharedAnswers } from './repositories/shared-answers';
 import { createThreadDigestRepository } from './repositories/thread-digests';
 import { createQuestionRepository } from './repositories/questions';
 import { createThreadNoteRepository } from './repositories/thread-notes';
@@ -43,6 +45,7 @@ import type { PresignedDeps } from './services/attachment/presigned';
 import { createUploadObjects } from './repositories/upload-objects';
 import { createUploadRepository } from './repositories/uploads';
 import { createBoardService } from './services/board';
+import type { BoardServiceDeps } from './services/board';
 import { createEmbeddingService } from './services/embedding';
 import { createModerationService } from './services/moderation';
 import { createAdminGuard, createBanGuard, createRateGuard, createWriteGuard, parseAdminPrincipals } from './services/moderation/write-guard';
@@ -60,6 +63,8 @@ import { createSearchService } from './services/search';
 import { createShareService, shareHostOf } from './services/share';
 import type { ShareServiceDeps } from './services/share';
 import { createQuestionService } from './services/question';
+import { createSharedCounts } from './services/shared-counts';
+import type { SharedCountsDeps } from './services/shared-counts';
 import { createSocialService } from './services/social';
 import { createThreadDigestService } from './services/thread-digest';
 import { createThreadNoteService } from './services/thread-note';
@@ -141,6 +146,24 @@ const drawLazily: OGImageDeps['draw'] = (card, fonts) => {
 const makeOGImageService = (env: Env, defer: OGImageDeps['defer']) =>
   createOGImageService({ slices: FONT_SLICES, loadSlice: createSliceLoader(env.ASSETS), draw: drawLazily, cache: createOGImageCache(async () => caches.open('og-image')), defer });
 
+/** The services that count posts and threads, over one shared count (services/shared-counts). */
+const makeCountingServices = (db: DB, { defer, ...deps }: Pick<BoardServiceDeps, 'boards' | 'guard' | 'now'> & Pick<SharedCountsDeps, 'defer'>) => {
+  const answers = createSharedAnswers(async () => caches.open('shared-answers'));
+  const counts = createSharedCounts({ counts: createCountRepository(db), answers, now: deps.now, defer });
+  return {
+    board: createBoardService({ ...deps, counts }),
+    social: createSocialService({
+      boards: deps.boards,
+      mentions: createMentionRepository(db),
+      latest: createLatestRepository(db),
+      hot: createHotRepository(db),
+      activity: createBoardActivityRepository(db),
+      counts,
+      now: deps.now,
+    }),
+  };
+};
+
 /** What the share host needs beyond the board's own services. */
 const makeShareServices = (
   env: Env,
@@ -189,7 +212,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
   const kindLimits = { maxImageBytes: limits.maxImageBytes, maxAttachmentBytes: limits.maxAttachmentBytes, denylist: parseDenylist(env.ATTACHMENT_DENYLIST) };
   const presigned = makePresignedUploads(env, db, { attachments, guard, banGuard: createBanGuard(guardDeps), limits: kindLimits, quota, now, defer });
   return {
-    board: createBoardService({ boards, guard, now }),
+    ...makeCountingServices(db, { boards, guard, now, defer }),
     thread: createThreadService({ ...write, boards, updates: createUpdatesRepository(db), guard, hmac, maxBodyBytes: limits.maxBodyBytes }),
     post: createPostService({ ...write, replies: createReplyRepository(db), guard, hmac, maxBodyBytes: limits.maxBodyBytes }),
     search: createSearchService({ boards, search: createSearchRepository(db), index, now }),
@@ -209,7 +232,6 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
       sweep: makeSweeper(db, { ...purge, bodies, fileListing, sweepUploads: (at, deadline) => presigned.sweep(at, deadline), clock: now }),
     }),
     moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),
-    social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), activity: createBoardActivityRepository(db), now }),
     webPush: makePushService(env, db, { threads, boards, posts, guard, rateGuard: createRateGuard(guardDeps), now, defer }),
     threadNote: createThreadNoteService({ notes: createThreadNoteRepository(db), threads, boards, guard, hmac, now }),
     threadDigest: createThreadDigestService({ digests: createThreadDigestRepository(db), threads, boards, guard, admin: createAdminGuard(admins), hmac, now }),

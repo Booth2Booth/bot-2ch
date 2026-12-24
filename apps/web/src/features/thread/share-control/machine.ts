@@ -68,8 +68,8 @@ export type ShareControlEvent =
   | { readonly kind: 'mounted' }
   | { readonly kind: 'issued' }
   | { readonly kind: 'focused' }
-  /** A publish or revoke of the thread is over, answered or not; its own control still waits for the answer. */
-  | { readonly kind: 'written' }
+  /** A publish or revoke of the thread is over, answered or not, and left `url` in the cache; its own control still waits for the answer. */
+  | { readonly kind: 'written'; readonly url: string | null }
   | { readonly kind: 'pressed'; readonly button: SharePress }
   | { readonly kind: 'answered'; readonly answer: ShareAnswer }
   /** The clipboard write of a publish that answered `url` is over. */
@@ -113,8 +113,8 @@ const onRequest = (state: Requesting, event: ShareControlEvent, answered: (answe
   }
 };
 
-/** A resting state moves on a press, and to `outdated` once another control's write is over. */
-const onRest = (state: ShareControlState, event: ShareControlEvent, pressed: (button: SharePress) => ShareControlState, outdated: ShareControlState): ShareControlState => {
+/** A dialog moves on a press, and to `outdated` once another control's write is over. */
+const onDialog = (state: ShareControlState, event: ShareControlEvent, pressed: (button: SharePress) => ShareControlState, outdated: ShareControlState): ShareControlState => {
   switch (event.kind) {
     case 'pressed':
       return pressed(event.button);
@@ -279,12 +279,36 @@ const publicPress = (state: ShareControlState, { url, read }: ConfirmedLink, but
   }
 };
 
+type Private = Extract<ShareControlState, { kind: 'private' }>;
+
+/** Read again on focus: a publish the page gave up on may reach the server after every read of it. */
+const onPrivate = (state: Private, event: ShareControlEvent): ShareControlState => {
+  switch (event.kind) {
+    case 'focused':
+      return shareControlFrom(null);
+    case 'written':
+      return shareControlFrom(event.url);
+    case 'pressed':
+      return privatePress(state, event.button);
+    case 'mounted':
+    case 'issued':
+    case 'answered':
+    case 'copied':
+      return state;
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
+  }
+};
+
 type Public = Extract<ShareControlState, { kind: 'public' }>;
 
 /** The outcome of a write counts once, for the URL on the page: a late one may be of a link revoked since. */
 const onCopied = (state: Public, { url, outcome }: { readonly url: string; readonly outcome: LinkOutcome }): ShareControlState =>
   state.copy === 'waiting' && url === state.url ? { ...state, copy: outcome } : state;
 
+// oxlint-disable-next-line complexity -- one case label per event kind
 const onPublic = (state: Public, event: ShareControlEvent): ShareControlState => {
   switch (event.kind) {
     case 'copied':
@@ -294,7 +318,7 @@ const onPublic = (state: Public, event: ShareControlEvent): ShareControlState =>
     case 'pressed':
       return publicPress(state, { url: state.url, read: 'checked' }, event.button);
     case 'written':
-      return shareControlFrom(state.url);
+      return shareControlFrom(event.url ?? state.url);
     case 'mounted':
     case 'focused':
     case 'answered':
@@ -376,7 +400,7 @@ const onFailed = (state: Failed, event: ShareControlEvent): ShareControlState =>
     case 'publish':
       return onFailedPublish(state, retry, event);
     case 'revoke':
-      return onRest(state, event, (button) => confirmPress(state, { url: retry.url, read: 'unchecked' }, button), state);
+      return onDialog(state, event, (button) => confirmPress(state, { url: retry.url, read: 'unchecked' }, button), state);
     default: {
       const _exhaustive: never = retry;
       return _exhaustive;
@@ -408,14 +432,17 @@ const checkAnswer = (state: Checking, answer: ShareAnswer): ShareControlState =>
   }
 };
 
+const sentAgain = (state: Checking): Checking => (state.request === 'lost' ? { ...state, request: 'requested' } : state);
+
 // oxlint-disable-next-line complexity -- one case label per event kind
 const onChecking = (state: Checking, event: ShareControlEvent): ShareControlState => {
   switch (event.kind) {
     case 'issued':
       return state.request === 'requested' ? { ...state, request: 'sent' } : state;
     case 'focused':
+      return sentAgain(state);
     case 'written':
-      return state.request === 'lost' ? { ...state, request: 'requested' } : state;
+      return sentAgain(event.url === null ? state : { ...state, url: event.url });
     case 'pressed':
       return state.url === null ? privatePress(state, event.button) : publicPress(state, { url: state.url, read: 'unchecked' }, event.button);
     case 'answered':
@@ -440,13 +467,13 @@ export const transition = (state: ShareControlState, event: ShareControlEvent): 
     case 'unavailable':
       return state;
     case 'private':
-      return onRest(state, event, (button) => privatePress(state, button), shareControlFrom(null));
+      return onPrivate(state, event);
     case 'publishing':
       return onRequest(state, event, (answer) => publishAnswer(state, answer));
     case 'public':
       return onPublic(state, event);
     case 'confirming':
-      return onRest(state, event, (button) => confirmPress(state, state, button), unchecked(state));
+      return onDialog(state, event, (button) => confirmPress(state, state, button), unchecked(state));
     case 'revoking':
       return onRequest(state, event, (answer) => revokeAnswer(state, answer));
     case 'refreshing':

@@ -1,10 +1,11 @@
 import { BoardExistsError, BoardNotFoundError, PrincipalBannedError, StorageUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
 import { encodePageCursor } from '@bot-2ch/domain/cursor';
-import type { Board, BoardSlug, EpochMillis, PageCursor, Principal } from '@bot-2ch/domain/model';
+import type { Board, BoardSlug, PageCursor, Principal } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { BoardRepository } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
+import type { SharedCounts } from '../shared-counts';
 import { BOARDS_PAGE } from '@bot-2ch/domain/read-params';
 import type { PageOrder } from '@bot-2ch/domain/cursor';
 import { createBoardService } from './index';
@@ -13,8 +14,7 @@ const NOW = 1_700_000_000_000;
 const alice = 'alice' as Principal;
 const board = (slug: string, createdAt = NOW, lastPostedAt = createdAt + 7): Board => ({ slug: slug as BoardSlug, title: slug, description: '', createdAt, lastPostedAt });
 const listed = (value: Board, posts24h = 0) => ({ board: value, posts24h });
-const DAY = 86_400_000;
-const WINDOW = { since: NOW - DAY, until: NOW };
+const COUNTS = [{ id: 'T', count: 3, lastPostedAt: NOW - 5 }];
 const NEW_DESC: PageOrder = { sort: 'new', direction: 'desc' };
 const defaults = { sort: 'new', direction: 'desc' } as const;
 
@@ -26,14 +26,20 @@ const repository = (overrides: Partial<BoardRepository> = {}): BoardRepository =
   ...overrides,
 });
 
-const service = (repo: BoardRepository, guard: WriteGuard = () => okAsync(undefined)) => createBoardService({ boards: repo, guard, now: () => NOW });
+const sharedCounts = () => ({
+  postsPerThread: vi.fn<SharedCounts['postsPerThread']>(() => okAsync({ until: NOW - 5, counts: COUNTS })),
+  postsPerThreadUntil: vi.fn<SharedCounts['postsPerThreadUntil']>((_window, until) => okAsync({ until, counts: [] })),
+  threadsPerBoard: vi.fn<SharedCounts['threadsPerBoard']>(() => okAsync([])),
+});
+
+const service = (repo: BoardRepository, guard: WriteGuard = () => okAsync(undefined), counts: SharedCounts = sharedCounts()) => createBoardService({ boards: repo, counts, guard, now: () => NOW });
 
 describe('board.list', () => {
   it('reads one more than the default page to know whether another page follows', async () => {
     const list = vi.fn<BoardRepository['list']>(() => okAsync([listed(board('aa'), 4)]));
 
     expect(await service(repository({ list })).list(defaults)).toEqual(ok({ items: [listed(board('aa'), 4)], nextCursor: null }));
-    expect(list).toHaveBeenCalledWith({ order: NEW_DESC, limit: BOARDS_PAGE.default + 1, ...WINDOW });
+    expect(list).toHaveBeenCalledWith({ order: NEW_DESC, limit: BOARDS_PAGE.default + 1, counts: COUNTS });
   });
 
   it('passes the order and the requested limit', async () => {
@@ -41,7 +47,7 @@ describe('board.list', () => {
 
     await service(repository({ list })).list({ sort: 'bump', direction: 'asc', limit: 3 });
 
-    expect(list).toHaveBeenCalledWith({ order: { sort: 'bump', direction: 'asc' }, limit: 4, ...WINDOW });
+    expect(list).toHaveBeenCalledWith({ order: { sort: 'bump', direction: 'asc' }, limit: 4, counts: COUNTS });
   });
 
   it.each<{ sort: 'new' | 'bump'; at: number }>([
@@ -55,13 +61,20 @@ describe('board.list', () => {
     expect(page.map((value) => value.nextCursor)).toEqual(ok(encodePageCursor({ sort, direction: 'desc' }, { at, id: 'b2' })));
   });
 
-  it('reads the 24 hours up to now, from the service clock', async () => {
+  it('counts posts over the shared 24 hours', async () => {
+    const counts = sharedCounts();
+
+    await service(repository(), undefined, counts).list(defaults);
+
+    expect(counts.postsPerThread.mock.calls).toEqual([['24h']]);
+  });
+
+  it('passes a failed count through without reading the boards', async () => {
     const list = vi.fn<BoardRepository['list']>(() => okAsync([]));
-    const later = 100_000_000;
+    const outage = new StorageUnavailableError();
 
-    await createBoardService({ boards: repository({ list }), guard: () => okAsync(undefined), now: () => later as EpochMillis }).list(defaults);
-
-    expect(list.mock.calls[0]?.[0]).toMatchObject({ since: later - 86_400_000, until: later });
+    expect(await service(repository({ list }), undefined, { ...sharedCounts(), postsPerThread: () => errAsync(outage) }).list(defaults)).toEqual(err(outage));
+    expect(list).not.toHaveBeenCalled();
   });
 
   it('decodes the cursor into the keyset position', async () => {
@@ -69,7 +82,7 @@ describe('board.list', () => {
 
     await service(repository({ list })).list({ ...defaults, cursor: encodePageCursor(NEW_DESC, { at: 5, id: 'zz' }) });
 
-    expect(list).toHaveBeenCalledWith({ order: NEW_DESC, after: { at: 5, id: 'zz' }, limit: BOARDS_PAGE.default + 1, ...WINDOW });
+    expect(list).toHaveBeenCalledWith({ order: NEW_DESC, after: { at: 5, id: 'zz' }, limit: BOARDS_PAGE.default + 1, counts: COUNTS });
   });
 
   it.each(['nope', encodePageCursor({ sort: 'new', direction: 'asc' }, { at: 5, id: 'zz' })])('rejects the cursor %j', async (cursor) => {

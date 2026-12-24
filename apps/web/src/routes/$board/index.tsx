@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { PageMain } from '../../components/page-main';
 import { QueryBoundary } from '../../components/query-boundary';
 import { boardQueryOptions, threadListQueryOptions, viewerQueryOptions } from '../../features/api/queries';
+import { tryOnce } from '../../features/api/query-client';
 import { BoardHeader, BoardHeaderSkeleton, ThreadList, ThreadListSkeleton } from '../../features/board/board-view';
 import { pageTitle, parseOrNotFound, rethrowNotFound } from '../../features/route/page';
 import type { RouterContext } from '../../router';
@@ -21,8 +22,8 @@ const loadBoard = async (context: RouterContext, board: BoardSlug, sort: ThreadS
   try {
     const loaded = await context.queryClient.query(boardQueryOptions(context.api, board));
     // Only decides whether "Delete board" shows; a failure leaves the page readable without it.
-    await context.queryClient.prefetchQuery(viewerQueryOptions(context.api));
-    await context.queryClient.infiniteQuery(threadListQueryOptions(context.api, board, sort));
+    await context.queryClient.prefetchQuery(tryOnce(viewerQueryOptions(context.api)));
+    await context.queryClient.infiniteQuery(tryOnce(threadListQueryOptions(context.api, board, sort)));
     return { title: loaded.title };
   } catch (error) {
     return rethrowNotFound(error);

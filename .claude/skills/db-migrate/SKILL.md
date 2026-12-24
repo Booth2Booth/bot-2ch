@@ -45,6 +45,8 @@ Read the newly generated migration file and verify:
 6. **Keys intact:** `posts` keeps `PRIMARY KEY (thread_id, no)` and `UNIQUE (principal, idempotency_key)`; `post_attachments` keeps `PRIMARY KEY (thread_id, no, idx)`. Numbering correctness depends on them.
 7. **FTS5:** drizzle-kit does not generate FTS5 virtual tables or their triggers. They live in hand-written custom SQL migrations (`drizzle-kit generate --custom`); check that a schema change to `posts` did not leave those triggers out of date.
 
+8. **Cost:** an index adds a written row to every insert that touches it, and a dropped one can turn a lookup into a scan. `pnpm -s -w d1:usage` (read-only, needs the deploy env file: skill `deploying-bot-2ch`, step 2) prints the rows production reads and writes per day and the rows per run of the top statements: compare before and after the migration is live (`--since <time>` leaves out what ran earlier). `apps/web/test/workers/rows-read.workers.test.ts` limits the rows of the heavy reads.
+
 Display the generated SQL to the user for review.
 
 ## Step 4: Verify Consistency

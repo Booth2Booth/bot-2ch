@@ -27,7 +27,8 @@ const STATUS: DigestStatus = {
 const READ_AT = Date.UTC(2026, 11, 24);
 const TEXT: DigestText = { ...STATUS, body: 'decided **A** >>12' };
 
-const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const json = (body: unknown, status = 200, headers: Readonly<Record<string, string>> = {}): Response =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 const urlText = (input: RequestInfo | URL | undefined): string => (input instanceof Request ? input.url : String(input));
 
 type Options = { readonly digest?: DigestStatus | null; readonly end?: number; readonly answer?: () => Promise<Response> };
@@ -215,16 +216,17 @@ describe('ThreadDigest, opened', () => {
   });
 
   it.each([
-    ['failed', 503, 'STORAGE_UNAVAILABLE'],
-    ['refused (too many reads)', 429, 'RATE_LIMITED'],
-  ])('says a %s read in the panel, not a removal, and reads again on a press', async (_name, status, code) => {
+    ['failed', DOWN.map(() => json({ error: 'STORAGE_UNAVAILABLE' }, 503)), null],
+    ['refused (too many reads)', [json({ error: 'RATE_LIMITED' }, 429, { 'retry-after': '60' })], '読み込みが多すぎます。1 分ほど待ってから、もう一度読み込んでください。'],
+  ])('says a %s read in the panel, not a removal, and reads again only on a press', async (_name, failures, wait) => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const failures = DOWN.map(() => json({ error: code }, status));
-    const { element } = setup({ digest: STATUS, answer: inTurn(...failures, json({ digest: TEXT })) });
+    const { element, urls } = setup({ digest: STATUS, answer: inTurn(...failures, json({ digest: TEXT })) });
     render(element);
     await open();
 
     expect(await screen.findByText('要約を読み込めませんでした。')).toBeTruthy();
+    expect(screen.getByRole('alert').querySelectorAll('p')[1]?.textContent ?? null).toBe(wait);
+    expect(urls()).toHaveLength(failures.length);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'もう一度読む' })));
 
     expect(await screen.findByText('A')).toBeTruthy();

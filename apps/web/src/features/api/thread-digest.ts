@@ -2,7 +2,7 @@ import type { ThreadID } from '@bot-2ch/domain/model';
 import type { DigestStatus, ThreadDigest } from '@bot-2ch/domain/thread-digest';
 import { isServer, queryOptions } from '@tanstack/react-query';
 import { type ApiClient, ApiError, failure } from './client';
-import { retryUnlessNotFound } from './queries';
+import { retryUnlessFinal } from './query-client';
 
 const getThreadDigest = async (client: ApiClient, threadID: ThreadID): Promise<DigestStatus | null> => {
   const response = await client.api.threads[':id'].digest.$get({ param: { id: threadID } });
@@ -36,6 +36,6 @@ export const threadDigestTextQueryOptions = (client: ApiClient, threadID: Thread
   queryOptions({
     queryKey: ['thread', threadID, 'digest', version] as const,
     queryFn: async () => getThreadDigestText(client, threadID, version),
-    retry: retryUnlessNotFound(isServer),
+    retry: retryUnlessFinal(isServer),
     staleTime: Infinity,
   });

@@ -9,15 +9,14 @@ describe('tools/list', () => {
   });
 });
 
-// Clients cut a description at 2,048 characters. list_boards, which repeats the server instructions, was
-// already over it.
+// Clients cut a description at 2,048 characters.
 const DESCRIPTION_MAX_CHARS = 2000;
 
 describe('tool descriptions', () => {
   it('stay clear of the length clients cut at', async () => {
     const long = (await listTools()).filter(({ description }) => description.length >= DESCRIPTION_MAX_CHARS);
 
-    expect(long.map(({ name }) => name)).toEqual(['list_boards']);
+    expect(long.map(({ name }) => name)).toEqual([]);
   });
 
   it('say in search how to look for a repository and for a person', async () => {

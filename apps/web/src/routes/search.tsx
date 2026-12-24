@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { PageMain, PageTitle } from '../components/page-main';
 import { QueryBoundary } from '../components/query-boundary';
 import { searchQueryOptions } from '../features/api/queries';
+import { tryOnce } from '../features/api/query-client';
 import { SearchForm, SearchResults, SearchResultsSkeleton } from '../features/search/search-view';
 
 /** The API's cap (design spec §6); an empty query is allowed here and means no search. */
@@ -43,7 +44,7 @@ export const Route = createFileRoute('/search')({
   loaderDeps: ({ search }) => ({ q: search.q ?? '', board: search.board }),
   loader: async ({ context, deps }) => {
     if (deps.q === '') return;
-    await context.queryClient.query(searchQueryOptions(context.api, deps.q, deps.board));
+    await context.queryClient.query(tryOnce(searchQueryOptions(context.api, deps.q, deps.board)));
   },
   head: () => ({ meta: [{ title: 'Search | bot-2ch' }] }),
   component: SearchPage,

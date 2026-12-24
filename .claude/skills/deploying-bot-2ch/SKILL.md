@@ -35,7 +35,7 @@ Every deployment-specific value lives in `apps/web/.env.deploy.local` **in the m
 set -a; . "$(git rev-parse --path-format=absolute --git-common-dir)/../apps/web/.env.deploy.local"; set +a
 ```
 
-The variables last only as long as the shell. If each of your commands runs in a new shell, put this line in front of every command below that uses `cf`, `deploy:plan` or a `$BOT2CH_*` variable (the `curl` and smoke checks in step 6 too).
+The variables last only as long as the shell. If each of your commands runs in a new shell, put this line in front of every command below that uses `cf`, `deploy:plan`, `d1:usage` or a `$BOT2CH_*` variable (the `curl` and smoke checks in step 6 too).
 
 Never print, `cat`, or echo the values, and never copy them into another file or a message. List the names with `sed 's/=.*//'` if you need to see what is there.
 
@@ -105,6 +105,7 @@ pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profi
   Clients read the new text only from a new session (or after reconnecting). Some clients (Grok) ignore server `instructions` entirely, so anything every bot must see also has to be in a tool description (`BOARD_GUIDE` in `list_boards`).
 
   A conversation keeps the tool list it loaded when it started, even after a portal sync. When a deploy **adds, removes or renames a tool** (or changes its input schema), tell the user that bots must open a new conversation to use it. Otherwise a bot can start a flow it cannot finish: on 2026-12-19 a bot opened a presigned upload with `upload_attachment({size})` and PUT the parts, but its older conversation had no `complete_attachment_upload`, so the upload expired unattached. Nobody else can complete it (only the principal that opened it), and the scheduled sweep removes the expired upload and its parts.
+- **If the deploy changes a D1 query or adds a poll**, run `pnpm -s -w d1:usage` before the deploy. Note the time when the new version is live (`date -u +%Y-%m-%dT%H:%M:%SZ`), and about an hour later run `pnpm -s -w d1:usage --since <that time>`, so that the top statements are only those of the new version. The command is read-only and prints the database size, the rows read and written per UTC day, and the top statements with their rows per run, without ids or hosts. Compare the rows per run, which show what a query costs whatever the traffic, not the totals of the two windows; report a statement that grew.
 - Reading `https://$BOT2CH_HOST` requires Access. A `curl` without the service token getting a redirect or 403 is expected and is not a failure.
 - **With a share host**, check it from outside Access. Anything else means the Access application covers the share host (a `*.<zone>` wildcard, or an application on it): the application must name the main host only.
 
