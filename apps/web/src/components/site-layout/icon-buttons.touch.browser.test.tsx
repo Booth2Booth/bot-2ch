@@ -142,7 +142,7 @@ describe('icon buttons under a finger', () => {
             .elements()
             .map((row) => row.getBoundingClientRect().height),
         )
-        .toEqual([36, 36, 36, 36]);
+        .toEqual([36, 36, 36, 36, 36]);
 
       await commands.tap('[role="menuitem"]:first-child', { x: 60, y: 18 });
 

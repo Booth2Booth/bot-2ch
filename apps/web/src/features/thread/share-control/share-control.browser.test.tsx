@@ -54,6 +54,7 @@ const setup = async (initial: string | null, beforePublish: Promise<void> = NOW,
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.endsWith('/api/viewer')) return json({ admin: cached?.isAdmin ?? false });
+    if (url.endsWith('/api/topics')) return json({ now: 1, topics: [] });
     if (!url.endsWith('/share')) return json(head);
     if (init?.method === 'POST') {
       await beforePublish;

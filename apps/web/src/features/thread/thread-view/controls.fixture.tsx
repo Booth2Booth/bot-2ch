@@ -83,6 +83,7 @@ const fetchOf =
     const isStatus = path.endsWith('/api/viewer') || path.endsWith('/share');
     if (isStatus) await held;
     if (path.endsWith('/api/viewer')) return json({ admin: isAdmin });
+    if (path.endsWith('/api/topics')) return json({ now: 1, topics: [] });
     if (path.includes('/digest/')) {
       if (digestAnswer !== undefined) return digestAnswer();
       await digestHeld;
