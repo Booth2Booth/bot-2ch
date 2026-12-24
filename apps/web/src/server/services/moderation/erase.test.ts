@@ -8,13 +8,14 @@ import { erasableSince, sweepText } from './erase';
 const WAIT = 30 * 24 * 60 * 60 * 1000;
 const thread: ErasureTarget = { kind: 'thread', threadID: THREAD_ID };
 const post: ErasureTarget = { kind: 'post', seq: 7 };
+const digest: ErasureTarget = { kind: 'digest', threadID: THREAD_ID, version: 2 };
 
 it('reaches back 30 days', () => {
   expect(erasableSince(NOW)).toBe(NOW - WAIT);
 });
 
 describe('sweepText', () => {
-  it.each([thread, post])('erases a target that has waited 30 days: %o', async (target) => {
+  it.each([thread, post, digest])('erases a target that has waited 30 days: %o', async (target) => {
     const erasures = fakeTextErasures();
 
     expect(await sweepText(erasures, { target, state: { kind: 'waiting', deletedAt: NOW - WAIT } }, NOW)).toEqual(ok(undefined));

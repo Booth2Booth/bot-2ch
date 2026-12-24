@@ -416,7 +416,13 @@ export const threadDigests = sqliteTable(
     deletedReason: text('deleted_reason'),
     deletedBy: text('deleted_by'),
   },
-  (table) => [primaryKey({ columns: [table.threadID, table.version] })],
+  (table) => [
+    primaryKey({ columns: [table.threadID, table.version] }),
+    // The cron's work list of texts to erase: a digest has no mark of its own, as only an erased one is empty.
+    index('thread_digests_text_erasure_idx')
+      .on(table.deletedAt)
+      .where(sql`${table.deletedAt} IS NOT NULL AND ${table.body} <> ''`),
+  ],
 );
 
 /** A thread's moves between boards; `id` orders a thread's moves. For the operator only, never sent to a reader. */

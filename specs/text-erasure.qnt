@@ -3,7 +3,7 @@
  * The text of a deleted post or thread, erased 30 days after the deletion (issue #139;
  * docs/superpowers/plans/2026-12-24-erase-deleted-text.md, packages/domain/src/text-erasure.ts).
  *
- * One thread with its posts. A post waits from its own deletion or its thread's, whichever came first. The hourly Cron
+ * One thread with its posts; a digest version goes as a post does, by itself or with its thread. A post waits from its own deletion or its thread's, whichever came first. The hourly Cron
  * lists what is due and erases it later, so an operator can restore a row by hand in between: the UPDATE asks again
  * whether the row is still deleted and due (RECHECK).
  *

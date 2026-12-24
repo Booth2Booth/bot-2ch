@@ -159,6 +159,7 @@ export const fakeModeration = () => ({
 export const fakeTextErasures = () => ({
   listThreads: vi.fn<TextErasureRepository['listThreads']>(() => okAsync([])),
   listPosts: vi.fn<TextErasureRepository['listPosts']>(() => okAsync([])),
+  listDigests: vi.fn<TextErasureRepository['listDigests']>(() => okAsync([])),
   erase: vi.fn<TextErasureRepository['erase']>(() => okAsync(undefined)),
 });
 

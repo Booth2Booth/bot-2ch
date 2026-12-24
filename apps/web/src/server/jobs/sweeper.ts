@@ -44,7 +44,7 @@ const counted = (label: string, step: Storage<number>): Storage<number> =>
 
 type Drained = <Row>(label: string, step: string, list: () => Storage<readonly Row[]>, sweepRow: (row: Row) => Storage<void>) => Storage<number>;
 
-/** Threads first: one takes its posts with it. */
+/** Threads first: one takes its posts and digests with it. */
 const erasureSteps = (erasures: TextErasureRepository, drained: Drained, now: EpochMillis): readonly (() => Storage<number>)[] => [
   () =>
     drained(
@@ -58,6 +58,13 @@ const erasureSteps = (erasures: TextErasureRepository, drained: Drained, now: Ep
       'posts to erase',
       'erase post text',
       () => erasures.listPosts(erasableSince(now), SWEEP_BATCH),
+      (record) => sweepText(erasures, record, now),
+    ),
+  () =>
+    drained(
+      'digests to erase',
+      'erase digest text',
+      () => erasures.listDigests(erasableSince(now), SWEEP_BATCH),
       (record) => sweepText(erasures, record, now),
     ),
 ];

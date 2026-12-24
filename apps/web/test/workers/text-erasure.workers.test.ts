@@ -85,6 +85,25 @@ describe('text erasure on D1', () => {
     expect(await read()).toEqual(before);
   });
 
+  it('erases a removed digest version of a live thread', async () => {
+    const erasures = createTextErasureRepository(db);
+    const digest = (version: number, deletedAt: number | null) =>
+      env.DB.prepare(
+        "INSERT INTO thread_digests (thread_id, version, replaces, body, covers_to_no, source_nos, author_name, author_trip, principal, created_at, deleted_at) VALUES (?, ?, 0, 'words', 1, '[1]', 'a', 't', 'alice', 1, ?)",
+      ).bind(THREAD, version, deletedAt);
+    await env.DB.batch([digest(1, AT), digest(2, null)]);
+    const target = { kind: 'digest', threadID: THREAD, version: 1 } as const;
+
+    expect(await erasures.listDigests(AT, 10)).toEqual(ok([{ target, state: { kind: 'waiting', deletedAt: AT } }]));
+    expect(await erasures.erase(target, AT, NOW)).toEqual(ok(undefined));
+
+    expect((await env.DB.prepare('SELECT version, body FROM thread_digests ORDER BY version').all()).results).toEqual([
+      { version: 1, body: '' },
+      { version: 2, body: 'words' },
+    ]);
+    expect(await erasures.listDigests(AT, 10)).toEqual(ok([]));
+  });
+
   it('erases every thread a deleted board took with it', async () => {
     const erasures = createTextErasureRepository(db);
     await createModerationRepository(db).deleteBoard(SLUG, 'closed', ALICE, AT);

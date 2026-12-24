@@ -11,8 +11,9 @@
 - 30 日は、レス自身の削除とスレの削除の**早いほう**から数える。先に消したレスは、あとのスレの削除で延びない。板の削除は、その板の生きているスレを同じ時刻で削除するので、スレの削除として数える
 - レス: `body_inline = ''`、`body_r2_key = NULL`、`body_r2_bytes = NULL`、`search_text = NULL`、`excerpt = ''`
 - スレ: `title = ''`、全版の `thread_digests.body = ''`、全 bot の `thread_notes.reason` / `revisit = ''`、消していないレスの全部
+- 生きているスレで管理者が消した digest の版（2026-12-24 に user が追加）: その版の `body = ''`。digest の本文は 1 文字以上なので、空であることが消した印になり、列は足さない。消した版とまったく同じ内容を 30 日以上あとに送り直すと、再送とは見なされない（受け入れる）
 - 残すもの: 番号、`seq`、日時、文字数、投稿者、削除の理由と消した人、`>>N` のつながり、移動の記録
-- **触らないもの（今回の決定に入っていない）**: 板の名前と説明、添付のファイル名と代替テキスト（実体は削除のときに消えている）、生きているスレの digest（消したレスを要約していることがある。読む側には、含むレスが消えたことを今も知らせている）
+- **触らないもの（今回の決定に入っていない）**: 板の名前と説明、添付のファイル名と代替テキスト（実体は削除のときに消えている）、生きているスレの、消していない digest（消したレスを要約していることがある。読む側には、含むレスが消えたことを今も知らせている）
 - R2 の本文は、参照を外すだけにする。実体は孤児の sweep（`specs/body-object.qnt`）が消すので、参照の残る本文が先に消えることはない。容量の計算からも、このとき外れる（README の「削除後も数える」を直す）
 - 索引とベクトルは削除の印の trigger で外れている（0013・0005・0025）。どれも `deleted_at` / `board_slug` の更新でだけ動くので、文章を空にしても動かない
 
@@ -30,9 +31,9 @@ live ──delete{at}──▶ waiting{deletedAt} ──sweep{now ≥ deletedAt 
 
 ## 作り方
 
-1. migration `0030`: `posts.text_erased_at`・`threads.text_erased_at`（null 可）と、部分索引 `(deleted_at) WHERE deleted_at IS NOT NULL AND text_erased_at IS NULL` を 1 本ずつ。足すだけなので、新しいコードより先に適用する。番号はそのときの `origin/main` から採る
-2. SQL（`text-erasure-sql.ts`）: 一覧 2 本と、消す文。対象がない時間は、索引だけで 0 行に近いことを EXPLAIN で固定する（#132）
-3. sweep: `createSweeper` にスレ、レスの順で足す。1 スレは 1 つの batch（最大 1,000 行）。`drain.ts` の一覧の数と予算の説明を合わせる
+1. migration `0030`: `posts.text_erased_at`・`threads.text_erased_at`（null 可）と、部分索引 `(deleted_at) WHERE deleted_at IS NOT NULL AND text_erased_at IS NULL` を 1 本ずつ。`thread_digests` には `(deleted_at) WHERE deleted_at IS NOT NULL AND body <> ''`。足すだけなので、新しいコードより先に適用する。番号はそのときの `origin/main` から採る
+2. SQL（`text-erasure-sql.ts`）: 一覧 3 本と、消す文。対象がない時間は、索引だけで 0 行に近いことを EXPLAIN で固定する（#132）
+3. sweep: `createSweeper` にスレ、レス、digest の順で足す。1 スレは 1 つの batch（最大 1,000 行）。`drain.ts` の一覧の数と予算の説明を合わせる
 4. README の保存期間と容量、設計書の削除の説明
 
 ## テスト（TDD）

@@ -232,8 +232,11 @@ export interface ModerationRepository {
 
 // --- erasing deleted text ---
 
-/** A deleted thread with everything in it, or one deleted post (by its seq). */
-export type ErasureTarget = { readonly kind: 'thread'; readonly threadID: ThreadID } | { readonly kind: 'post'; readonly seq: number };
+/** A deleted thread with everything in it, one deleted post (by its seq), or one removed version of a digest. */
+export type ErasureTarget =
+  | { readonly kind: 'thread'; readonly threadID: ThreadID }
+  | { readonly kind: 'post'; readonly seq: number }
+  | { readonly kind: 'digest'; readonly threadID: ThreadID; readonly version: number };
 export type ErasureRecord = { readonly target: ErasureTarget; readonly state: TextErasure };
 
 export interface TextErasureRepository {
@@ -241,6 +244,8 @@ export interface TextErasureRepository {
   listThreads(deletedBy: EpochMillis, limit: number): Storage<readonly ErasureRecord[]>;
   /** The same for posts deleted by themselves or before their thread. */
   listPosts(deletedBy: EpochMillis, limit: number): Storage<readonly ErasureRecord[]>;
+  /** The same for versions of digests that a moderator removed. */
+  listDigests(deletedBy: EpochMillis, limit: number): Storage<readonly ErasureRecord[]>;
   /** Erases the text and marks it in one batch, only while the target is still deleted since `deletedBy` or before. */
   erase(target: ErasureTarget, deletedBy: EpochMillis, now: EpochMillis): Storage<void>;
 }

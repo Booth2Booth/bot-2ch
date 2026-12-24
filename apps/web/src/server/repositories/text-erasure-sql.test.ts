@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Fragment } from './sql';
 import { fragment } from './sql';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedThread } from './sqlite.fixture';
-import { duePostsSQL, dueThreadsSQL, erasePostSQL, eraseThreadSQL } from './text-erasure-sql';
+import { dueDigestsSQL, duePostsSQL, dueThreadsSQL, eraseDigestSQL, erasePostSQL, eraseThreadSQL } from './text-erasure-sql';
 
 const DUE = 1000;
 const NOW = 5000;
@@ -176,6 +176,53 @@ describe('erasePostSQL', () => {
     const before = everything();
 
     expect(run([erasePostSQL(4, due, NOW)])).toBe(0);
+    expect(everything()).toEqual(before);
+  });
+});
+
+describe('a digest version deleted on a live thread', () => {
+  const digests = () => rowsOf(db, fragment('SELECT thread_id, version, body FROM thread_digests ORDER BY thread_id, version'));
+  const due = (deletedBy: number, limit = 10) => rowsOf(db, dueDigestsSQL(deletedBy, limit));
+
+  beforeEach(() => {
+    db.exec(`UPDATE thread_digests SET deleted_at = ${DUE} WHERE thread_id = 'live' AND version = 1`);
+  });
+
+  it('is listed from the limit on, the oldest deletion first, until it is erased', () => {
+    expect([due(DUE - 1), due(DUE)]).toEqual([[], [{ thread_id: LIVE, version: 1, deleted_at: DUE }]]);
+
+    db.exec("UPDATE thread_digests SET deleted_at = 7 WHERE thread_id = 'live' AND version = 2");
+    expect(due(DUE, 1)).toEqual([{ thread_id: LIVE, version: 2, deleted_at: 7 }]);
+
+    run([eraseDigestSQL(LIVE, 1, DUE), eraseDigestSQL(LIVE, 2, DUE)]);
+    expect(due(DUE)).toEqual([]);
+  });
+
+  it('is listed from its own index', () => {
+    expect(planOf(dueDigestsSQL(DUE, 10))).toMatch(/^SEARCH thread_digests USING INDEX thread_digests_text_erasure_idx \(deleted_at/u);
+    expect(planOf(dueDigestsSQL(DUE, 10))).not.toContain('TEMP B-TREE');
+  });
+
+  it('loses its text alone, once', () => {
+    expect(run([eraseDigestSQL(LIVE, 1, DUE)])).toBe(1);
+    expect(digests()).toEqual([
+      { thread_id: GONE, version: 1, body: 'digest' },
+      { thread_id: GONE, version: 2, body: 'digest' },
+      { thread_id: LIVE, version: 1, body: '' },
+      { thread_id: LIVE, version: 2, body: 'digest' },
+    ]);
+    expect(run([eraseDigestSQL(LIVE, 1, DUE)])).toBe(0);
+  });
+
+  it.each([
+    ['put back since it was listed', 'UPDATE thread_digests SET deleted_at = NULL', DUE],
+    ['put back and deleted again', `UPDATE thread_digests SET deleted_at = ${DUE + 1} WHERE version = 1`, DUE],
+    ['not due yet', 'SELECT 1', DUE - 1],
+  ])('keeps its text when it was %s', (_name, change, deletedBy) => {
+    db.exec(change);
+    const before = everything();
+
+    expect(run([eraseDigestSQL(LIVE, 1, deletedBy)])).toBe(0);
     expect(everything()).toEqual(before);
   });
 });

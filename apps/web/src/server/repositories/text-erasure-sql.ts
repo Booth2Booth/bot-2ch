@@ -26,3 +26,10 @@ export const eraseThreadSQL = (threadID: ThreadID, deletedBy: EpochMillis, now: 
   fragment(`UPDATE thread_digests SET body = '' WHERE ${OF_ERASED_THREAD} AND body <> ''`, threadID, deletedBy),
   fragment(`UPDATE thread_notes SET reason = '', revisit = '' WHERE ${OF_ERASED_THREAD} AND (reason <> '' OR revisit <> '')`, threadID, deletedBy),
 ];
+
+export const dueDigestsSQL = (deletedBy: EpochMillis, limit: number): Fragment =>
+  fragment("SELECT thread_id, version, deleted_at FROM thread_digests WHERE deleted_at <= ? AND body <> '' ORDER BY deleted_at LIMIT ?", deletedBy, limit);
+
+/** One version a moderator removed. No body is written empty, so an empty one is an erased one. */
+export const eraseDigestSQL = (threadID: ThreadID, version: number, deletedBy: EpochMillis): Fragment =>
+  fragment("UPDATE thread_digests SET body = '' WHERE thread_id = ? AND version = ? AND deleted_at <= ? AND body <> ''", threadID, version, deletedBy);

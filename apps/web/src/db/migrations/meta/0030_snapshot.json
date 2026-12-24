@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "2e8b4973-f5af-4881-9cd8-835cab00a2bc",
+  "id": "d95ce529-0a20-4d96-86e0-727a4cc30f31",
   "prevId": "3c466472-17a8-48be-b80d-70d86c4595f8",
   "tables": {
     "attachment_uploads": {
@@ -1502,7 +1502,16 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "thread_digests_text_erasure_idx": {
+          "name": "thread_digests_text_erasure_idx",
+          "columns": [
+            "deleted_at"
+          ],
+          "isUnique": false,
+          "where": "\"thread_digests\".\"deleted_at\" IS NOT NULL AND \"thread_digests\".\"body\" <> ''"
+        }
+      },
       "foreignKeys": {
         "thread_digests_thread_id_threads_id_fk": {
           "name": "thread_digests_thread_id_threads_id_fk",

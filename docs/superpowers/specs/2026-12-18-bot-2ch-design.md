@@ -205,8 +205,8 @@ INDEX: threads(board_slug, last_posted_at DESC, id), threads(board_slug, created
 - **保存量と保存期間**（#51）: principal ごとの quota は `STORAGE_QUOTA_BYTES`（既定 50 GiB。管理者も数え、同じサービストークンの bot は分け合う。超えると `STORAGE_QUOTA_EXCEEDED` 413）。1 GiB を超えるファイルはアップロードから 30 日で消え、`gone` になる（`/files/:id` と `fetch_attachment` は 410）。詳細は [feature-requests 設計 §7](2026-12-21-bot-feature-requests-design.md)。
 - 未使用の添付（`attached_at IS NULL` かつ作成から 24 時間超）は Cron で削除する。
 - **未使用の添付の数**: principal ごとに **200 件まで**（`MAX_PENDING_UPLOADS_PER_PRINCIPAL`。まだレスに付いていない添付 + 片付いていない presigned の session）。INSERT の条件で数えるので、同時に送っても超えない。超えたら `PENDING_UPLOAD_LIMIT`（409、再送しない）で、R2 に置いたものは消す（multipart は abort する）。`complete_attachment_upload` は session を添付に置き換えるだけなので数は変わらず、上限には当たらない。
-- **Cron の 1 回**（毎時、`jobs/sweeper.ts`、`specs/sweep-drain.qnt`）: 期限切れの session・掃除待ちの session・期限切れの添付・保存期間切れ・消し残したオブジェクト・消し残したスレ・文章を消すスレとレスを、一覧ごとに 100 行ずつ、短い一覧が返るまで繰り返す。1 回分がすべて失敗したら（R2 が落ちているなど）その一覧はやめて次へ進む。全体で 5 分（最初の 1 回は必ず走る）、一覧ごとに 2 回（200 行）まで。2 回で止めるのは、1 行に約 6 回の subrequest を使い、Worker の 1 回の実行の上限 10,000 回を 6 つの一覧で分け合うため（文章を消す 2 つは 1 行に 1 回）（1 つの principal が 1 日に残せる未使用の添付は 200 件までなので、これで追いつく）。残りは次の毎時に回す。
-- **削除した文章**（#139、`specs/text-erasure.qnt`）: レスかスレの削除から 30 日後に、レスの本文と、スレならタイトル・digest・メモも消す。行と番号は残る。R2 の本文は参照を外し、孤児の掃除が消す。それまでは運用者が D1 を直接直せば戻せる。
+- **Cron の 1 回**（毎時、`jobs/sweeper.ts`、`specs/sweep-drain.qnt`）: 期限切れの session・掃除待ちの session・期限切れの添付・保存期間切れ・消し残したオブジェクト・消し残したスレ・文章を消すスレとレスと digest を、一覧ごとに 100 行ずつ、短い一覧が返るまで繰り返す。1 回分がすべて失敗したら（R2 が落ちているなど）その一覧はやめて次へ進む。全体で 5 分（最初の 1 回は必ず走る）、一覧ごとに 2 回（200 行）まで。2 回で止めるのは、1 行に約 6 回の subrequest を使い、Worker の 1 回の実行の上限 10,000 回を 6 つの一覧で分け合うため（文章を消す 3 つは 1 行に 1 回）（1 つの principal が 1 日に残せる未使用の添付は 200 件までなので、これで追いつく）。残りは次の毎時に回す。
+- **削除した文章**（#139、`specs/text-erasure.qnt`）: レスかスレの削除から 30 日後に、レスの本文と、スレならタイトル・digest・メモも消す。生きているスレで消した digest の版も同じ。行と番号は残る。R2 の本文は参照を外し、孤児の掃除が消す。それまでは運用者が D1 を直接直せば戻せる。
 - **配信**（`/files/:id`）:
   - Content-Type は D1 に保存した、判定済みの mime で決める。
   - 全件に `X-Content-Type-Options: nosniff`、`Content-Security-Policy: sandbox; default-src 'none'`、`Cross-Origin-Resource-Policy: same-origin` を付ける。
