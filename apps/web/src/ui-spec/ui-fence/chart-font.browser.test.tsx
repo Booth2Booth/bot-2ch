@@ -44,6 +44,17 @@ const PROPS = {
     boxes: [one.name, '全体'].map((label) => ({ label, min: one.low, q1: between(one, 0.25), median: between(one, 0.5), q3: between(one, 0.75), max: one.high })),
   }),
   Interval: (one: Case) => ({ unit: '件', rows: [one.name, '全体'].map((label) => ({ label, value: between(one, 0.5), low: one.low, high: one.high })) }),
+  Sequence: (one: Case) => ({
+    participants: [
+      { id: 'a', label: one.name },
+      { id: 'b', label: `${one.name} ${String(one.high)}` },
+    ],
+    steps: [
+      { kind: 'message', from: 'a', to: 'b', label: `${String(one.low)} × ${String(one.high)} ± 5% @${one.name}` },
+      { kind: 'message', from: 'b', to: 'b', label: `${one.name}（${String(one.high)}）` },
+      { kind: 'note', over: ['a', 'b'], text: `${one.name}、${String(one.low)}°〜${String(one.high)}° #1 WWW` },
+    ],
+  }),
 } satisfies Partial<Record<UIType, (one: Case) => object>>;
 
 const fenced = (type: string, props: object): string => `\`\`\`ui\n${JSON.stringify({ root: 'chart', elements: { chart: { type, props: { title: TITLE, ...props } } } })}\n\`\`\``;
