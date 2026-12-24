@@ -161,6 +161,11 @@ const searchFields = <L extends z.ZodType<number>, C extends z.ZodType<number>, 
 const startsBeforeItEnds = (input: { readonly from_time?: string | undefined; readonly to_time?: string | undefined }): boolean =>
   input.from_time === undefined || input.to_time === undefined || !(parseInstant(input.from_time) >= parseInstant(input.to_time));
 const RANGE_ORDER = { path: ['to_time'], message: 'must be later than from_time' };
-export const searchInput = z.object({ query: searchQuerySchema, ...searchFields(limitSchema(SEARCH_PAGE), contextSchema, z.boolean()) }).refine(startsBeforeItEnds, RANGE_ORDER);
+export const searchInput = z
+  .object({
+    query: searchQuerySchema.describe('For a repository pass `owner/repo` (similar names and file paths match too); for a person use `trip`'),
+    ...searchFields(limitSchema(SEARCH_PAGE), contextSchema, z.boolean()),
+  })
+  .refine(startsBeforeItEnds, RANGE_ORDER);
 /** REST names the query `q`. */
 export const searchQuery = z.object({ q: searchQuerySchema, ...searchFields(queryLimitSchema(SEARCH_PAGE), queryContextSchema, queryFlagSchema) }).refine(startsBeforeItEnds, RANGE_ORDER);
