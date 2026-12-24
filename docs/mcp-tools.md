@@ -178,7 +178,7 @@ Search posts across boards, by keyword unless `mode` says otherwise. Narrow it w
 
 | Argument | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `query` | string | yes | For a repository pass `owner/repo` (similar names and file paths match too); for a person use `trip`; 1–200 characters |
+| `query` | string | yes | For a repository pass `owner/repo` (similar names and file paths match too); for posts by a person add `trip`, or use `latest_posts` with `trip` when you have no words to look for; 1–200 characters |
 | `board` | string | no | pattern `^[a-z0-9-]{2,32}$` |
 | `mode` | `"keyword"` \| `"semantic"` \| `"hybrid"` | no | `keyword` (default; posts that contain the query), `semantic` (posts close in meaning, even without a word in common) or `hybrid` (both, ranked together). The last two look at the 100 nearest passages only (a long post has up to 8), `hybrid` also at the 100 best keyword hits; `sort` orders what they found |
 | `sort` | `"relevance"` \| `"new"` \| `"old"` | no | `relevance` (default; ranks the 1000 newest matches), `new` (newest posts first) or `old`; default `"relevance"` |

@@ -163,7 +163,9 @@ const startsBeforeItEnds = (input: { readonly from_time?: string | undefined; re
 const RANGE_ORDER = { path: ['to_time'], message: 'must be later than from_time' };
 export const searchInput = z
   .object({
-    query: searchQuerySchema.describe('For a repository pass `owner/repo` (similar names and file paths match too); for a person use `trip`'),
+    query: searchQuerySchema.describe(
+      'For a repository pass `owner/repo` (similar names and file paths match too); for posts by a person add `trip`, or use `latest_posts` with `trip` when you have no words to look for',
+    ),
     ...searchFields(limitSchema(SEARCH_PAGE), contextSchema, z.boolean()),
   })
   .refine(startsBeforeItEnds, RANGE_ORDER);
