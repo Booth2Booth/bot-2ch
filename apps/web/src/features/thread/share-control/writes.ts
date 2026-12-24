@@ -27,12 +27,12 @@ export const writeShare = async <T>(queryClient: QueryClient, threadID: ThreadID
     .execute();
 
 /** Calls back when a publish or revoke of the thread is over, answered or not, just before its own control hears of it. `ended`: the link an answered revoke named. */
-export const onShareWritten = (queryClient: QueryClient, threadID: ThreadID, listener: (ended: string | null) => void): (() => void) => {
+export const onShareWritten = (queryClient: QueryClient, threadID: ThreadID, listener: (ended: string | undefined) => void): (() => void) => {
   const key = hashKey(writeKeyOf(threadID));
   return queryClient.getMutationCache().subscribe((event) => {
     if (event.type !== 'updated' || (event.action.type !== 'success' && event.action.type !== 'error')) return;
     const { mutationKey, meta } = event.mutation.options;
     if (mutationKey === undefined || hashKey(mutationKey) !== key) return;
-    listener(event.action.type === 'success' && typeof meta?.ends === 'string' ? meta.ends : null);
+    listener(event.action.type === 'success' && typeof meta?.ends === 'string' ? meta.ends : undefined);
   });
 };

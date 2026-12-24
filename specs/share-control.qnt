@@ -24,11 +24,11 @@
  *
  * Mirrors apps/web/src/features/thread/share-control/machine.ts (and run.ts's failureOf):
  *   Ctl variants             <-> ShareControlState (idle / loading{request} / unavailable / private / publishing{request}
- *                                / public{url, copy} / confirming{url, read} / revoking{url, request} / refreshing{request}
+ *                                / public{url, copy} / confirming{url, read} / revoking{url, link, request} / refreshing{request}
  *                                / checking{url or null, request} / failed{reason, retry} / unknown); bool = request sent
  *   RetryPublish.request     <-> failed.retry.read of a publish ('requested' / 'sent' / 'lost' / 'checked' = CheckDone)
  *   FailRefused              <-> ShareFailure 'banned' and 'limited', which differ only in the words (failed.reason, left out here); FailRetryable <-> 'failed'
- *   Link.checked             <-> confirming.read: 'checked' or 'unchecked' (a cached link not read again yet); failed{revoke} is always unchecked
+ *   Link.checked             <-> confirming.read: 'checked' or 'unchecked' (a cached link not read again yet); failed{revoke} is always unchecked, or ended
  *   Link.ended               <-> confirming.read 'ended'; revoking.link and failed.retry.link of a revoke
  *   init                     <-> index.tsx startOf: Idle, or shareControlFrom(the loader's answer)
  *   actions issueCheck / serveCheck / receiveCheck <-> effect check, its request, `answered{checked or checkFailed}`
@@ -37,7 +37,7 @@
  *   action mount             <-> `mounted` (StrictMode may dispatch it twice)
  *   earlier                  <-> a mutation of the thread in the MutationCache whose control is gone (writes.ts)
  *   action earlierSettles    <-> its cancelQueries / removeQueries, then onShareWritten (the MutationCache's success or error event): `written`
- *   issue's wait for earlier <-> the `scope` writeShare gives the thread's mutations (the control is already `sent` then; both ignore `written`)
+ *   issue's wait for earlier <-> the `scope` writeShare gives the thread's mutations (the control is already `sent` then; a revoke hears in `written` that its link has ended, and nothing else moves either)
  *   action refuse            <-> the write guard's 403 PRINCIPAL_BANNED or 429
  *   action focus             <-> `focused` (the window regains focus; index.tsx listens to it)
  *   action press             <-> `pressed{button}` for any button in any state (double presses included); pressOn / pressCancel are two of its steps
@@ -111,7 +111,7 @@
  *   mise exec -- quint run specs/share-control.qnt --main=correct --step=earlierRevokeStep --invariant=safety --max-samples 500000 --max-steps 18 # holds (guided: an earlier revoke beside a dialog and a revoke of the page's own)
  *   mise exec -- quint run specs/share-control.qnt --main=bugWrittenEndsNoLink --step=earlierRevokeStep --invariant=offersNoEndedLink --max-samples 50000 --max-steps 18 # violated (bug instance, guided) #167
  *   mise exec -- quint run specs/share-control.qnt --main=correct --step=earlierRevokeStep --invariant=neverForgetsUnreadRevoke --max-samples 50000 --max-steps 18 # violated by design (witness, guided)
- *   mise exec -- quint run specs/share-control.qnt --main=correct --step=earlierRevokeStep --invariant=neverForgetsBehindDialog --max-samples 500000 --max-steps 18 # violated by design (witness, guided)
+ *   mise exec -- quint run specs/share-control.qnt --main=correct --step=earlierRevokeStep --invariant=neverFailsOnEndedLink --max-samples 500000 --max-steps 18 # violated by design (witness, guided)
  */
 module shareControl {
   /** false models a driver that never acknowledges a request effect, so every dispatch sends it again. */
@@ -871,8 +871,8 @@ module shareControl {
   val neverShowsUnreadPublish = not(earlierAnswered >= 3 and ctl == Checking({ url: earlierAnswered, request: CheckLost }))
   /** The page forgot the link an earlier revoke ended although the read of it failed. */
   val neverForgetsUnreadRevoke = not(earlier == EarlierOver and earlierEnded != 0 and ctl == Checking({ url: 0, request: CheckLost }))
-  /** The same after a dialog on that link, whose own revoke failed, was cancelled. */
-  val neverForgetsBehindDialog = not(neverForgetsUnreadRevoke == false and cancelRechecked)
+  /** The page's own revoke of a link that an earlier one had ended failed: its dialog still knows. */
+  val neverFailsOnEndedLink = not(earlierEnded != 0 and ctl == Failed(RetryRevoke({ url: earlierEnded, checked: false, ended: true })))
   /** The read after a failed publish found the thread public. */
   val neverSeesLostPublish = not(lostPublishSeen)
   /** The read after a failed publish found no link: the words stay. */

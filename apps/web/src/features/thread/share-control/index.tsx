@@ -156,8 +156,8 @@ const startOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID
 };
 
 /** An answered revoke names the link it ended; otherwise the cache may hold one (a publish that was answered puts its own there). */
-const writeLeft = (ended: string | null, cached: string | undefined): WriteLeft => {
-  if (ended !== null) return { kind: 'ended', url: ended };
+const writeLeft = (ended: string | undefined, cached: string | undefined): WriteLeft => {
+  if (ended !== undefined) return { kind: 'ended', url: ended };
   return cached === undefined ? { kind: 'unknown' } : { kind: 'live', url: cached };
 };
 

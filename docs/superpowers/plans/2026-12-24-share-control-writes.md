@@ -19,9 +19,10 @@
 - イベント `written`: このスレの公開・停止が 1 つ終わった（成否は問わない）。
   - `private` / `public` → `checking`、`confirming` → `unchecked`（ダイアログは閉じない）、`unknown` → `loading`
   - `checking{lost}` と `failed{publish, lost / checked}` → `requested`
+  - 応答のあった停止は、終わらせたリンクの URL を伝える（#167）。そのリンクだけを表示から外すので、続く読み取りに失敗しても「公開中」に戻らない。ダイアログ（`confirming` / `revoking` / `failed{revoke}`）は開いたまま `ended` を覚え、キャンセルすると「外部に公開」に移る
   - それ以外は動かない。送信中の読み取りは、書き込み側の `cancelQueries` が `cancelled` にして送り直させる。
 - 合図には TanStack Query の `MutationCache` を使う（`writes.ts`）。QueryClient で共有されるので、離れた画面の書き込みも届く。読み取りでは鳴らないので、ループしない。
-  - 自分の書き込みの合図は、`mutate` の promise が解決する前、つまり `publishing` / `revoking` の間に来るので無視される。
+  - 自分の書き込みの合図は、`mutate` の promise が解決する前、つまり `publishing` / `revoking` の間に来るので無視される（停止が成功したときだけ、`revoking` が `ended` になる。直後の応答で次に進むので、表示は変わらない）。
   - 同じスレの書き込みは `scope` で 1 つずつ送る。前の訪問の書き込みと追い越し合わないようにするため（quint の反例）。
   - 1 回の書き込みは 15 秒で打ち切る（`AbortSignal.timeout`）。応答が返らない書き込みが、後の「公開をやめる」を止め続けないようにするため。打ち切りは「応答が失われた」と同じ扱いで、読み直しが続く。
   - `networkMode: 'always'`、retry なし。オフラインでもこれまでどおりすぐ失敗させる。
