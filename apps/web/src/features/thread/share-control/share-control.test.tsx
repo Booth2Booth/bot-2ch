@@ -637,6 +637,37 @@ describe('ShareControl after the route loader read the status', () => {
     expect(await offeredOnce(true)).toEqual(PUBLIC);
   });
 
+  it('does not offer the link an earlier visit revoked, even when the read after it fails (issue #167)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
+    const { fetch, next, outstanding } = steppedAPI();
+    await revokeLeaveAndReturn(fetch, queryClient);
+    while (outstanding().includes('GET')) await next('GET', json({ share: { url: URL_ } }));
+    expect(await offeredOnce(true)).toEqual(PUBLIC);
+
+    await next('DELETE', json({ revoked: { threadID: THREAD_ID } }));
+    await next('GET', json({ error: 'INTERNAL' }, 500));
+
+    expect(outstanding()).toEqual([]);
+    expect(await offeredOnce(false)).toEqual(PRIVATE);
+    warn.mockRestore();
+  });
+
+  it('keeps the link when neither the revoke of an earlier visit nor the read after it was answered', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const queryClient = await loaded(fakeAPI({ get: () => json({ share: { url: URL_ } }) }));
+    const { fetch, next, outstanding } = steppedAPI();
+    await revokeLeaveAndReturn(fetch, queryClient);
+    while (outstanding().includes('GET')) await next('GET', json({ share: { url: URL_ } }));
+
+    await next('DELETE', json({ error: 'STORAGE_UNAVAILABLE' }, 503));
+    await next('GET', json({ error: 'INTERNAL' }, 500));
+
+    expect(outstanding()).toEqual([]);
+    expect(await offeredOnce(true)).toEqual(PUBLIC);
+    warn.mockRestore();
+  });
+
   /** The reader publishes, leaves before the answer and comes back; every read so far found no link. */
   const publishLeaveAndReturn = async () => {
     const queryClient = await loaded(fakeAPI({ get: () => json({ share: null }) }));
