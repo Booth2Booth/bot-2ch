@@ -16,6 +16,7 @@ import type { CorrectionTarget } from '@bot-2ch/domain/corrections';
 import type { AnswerLink, PostFact, PostKey } from '@bot-2ch/domain/question';
 import type { Revisit } from '@bot-2ch/domain/revisit';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
+import type { TextErasure } from '@bot-2ch/domain/text-erasure';
 import type { EarlierPost, PurgeMark } from '@bot-2ch/domain/thread-lifecycle';
 import type { ResultAsync } from 'neverthrow';
 
@@ -227,6 +228,26 @@ export interface ModerationRepository {
   listUnpurged(limit: number): Storage<readonly ThreadRecord[]>;
   /** Moves a live thread that is on `from` to the live board `to`, in one batch; the move's number, or null when nothing moved. */
   moveThread(move: ThreadMove, by: Principal, now: EpochMillis): Storage<number | null>;
+}
+
+// --- erasing deleted text ---
+
+/** A deleted thread with everything in it, one deleted post (by its seq), or one removed version of a digest. */
+export type ErasureTarget =
+  | { readonly kind: 'thread'; readonly threadID: ThreadID }
+  | { readonly kind: 'post'; readonly seq: number }
+  | { readonly kind: 'digest'; readonly threadID: ThreadID; readonly version: number };
+export type ErasureRecord = { readonly target: ErasureTarget; readonly state: TextErasure };
+
+export interface TextErasureRepository {
+  /** Threads deleted at or before `deletedBy` that still have their text, the oldest deletion first. */
+  listThreads(deletedBy: EpochMillis, limit: number): Storage<readonly ErasureRecord[]>;
+  /** The same for posts deleted by themselves or before their thread. */
+  listPosts(deletedBy: EpochMillis, limit: number): Storage<readonly ErasureRecord[]>;
+  /** The same for versions of digests that a moderator removed. */
+  listDigests(deletedBy: EpochMillis, limit: number): Storage<readonly ErasureRecord[]>;
+  /** Erases the text and marks it in one batch, only while the target is still deleted since `deletedBy` or before. */
+  erase(target: ErasureTarget, deletedBy: EpochMillis, now: EpochMillis): Storage<void>;
 }
 
 // --- search and updates ---
