@@ -2,7 +2,7 @@ import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import type { z } from 'zod';
 import { ValidationError } from './errors';
-import { windowMs } from './hot';
+import { compareHot, rankHot, windowMs } from './hot';
 import type { HotCandidate, HotSort, HotWindow } from './hot';
 import type { EpochMillis } from './model';
 
@@ -97,4 +97,12 @@ export const hotPage = <T extends HotCandidate>(rows: readonly T[], limit: numbe
   const items = rows.slice(0, limit);
   const last = items.at(-1);
   return { items, nextCursor: rows.length > limit && last !== undefined ? encodeHotCursor(order, until, last) : null };
+};
+
+/** The counted threads strictly after the cursor's key, best first; all of them on the first page. */
+export const hotCandidates = <T extends HotCandidate>(rows: readonly T[], sort: HotSort, after: HotAfter | undefined): readonly T[] => {
+  const ranked = rankHot(rows, rows.length, sort);
+  if (after === undefined) return ranked;
+  const last: HotCandidate = { count: 0, ...after };
+  return ranked.filter((row) => compareHot(sort)(last, row) < 0);
 };

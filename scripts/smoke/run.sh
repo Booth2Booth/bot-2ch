@@ -34,12 +34,13 @@ node node_modules/vite/bin/vite.js preview --port "$PORT" --strictPort --host 12
 PREVIEW=$!
 trap 'kill "$PREVIEW" 2>/dev/null || true; wait "$PREVIEW" 2>/dev/null || true; rm -rf "$OUTPUT"' EXIT
 
+# /api/boards would start the shared post count (kept for a minute) before the smoke has posted.
 # An answer counts only while our own server lives: on a taken port it exits, and another server would answer.
 READY=0
 for _ in $(seq 1 120); do
   sleep 0.5
   kill -0 "$PREVIEW" 2>/dev/null || break
-  curl -fsS -o /dev/null "http://127.0.0.1:$PORT/api/boards" 2>/dev/null && READY=1 && break
+  curl -fsS -o /dev/null "http://127.0.0.1:$PORT/api/viewer" 2>/dev/null && READY=1 && break
 done
 if [ "$READY" = 0 ] || ! kill -0 "$PREVIEW" 2>/dev/null; then
   echo "smoke FAILED: the preview server did not start on port $PORT" >&2

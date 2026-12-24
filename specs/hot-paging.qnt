@@ -17,6 +17,9 @@
  * inside [until - WINDOW, until]. Without it a future `until` keeps later posts inside the window and pages repeat.
  * A past `until` stays allowed: it reads a closed window, which no later post can join.
  *
+ * The first page may come from a count shared for a minute (services/shared-counts), so `until` lies up to LAG before
+ * now. The cursor carries that `until`, and a later page counts the same closed window again.
+ *
  * Reader automaton (the client loop; the server is stateless):
  *   Reader  <-> Idle | Paging(cursor) | Done
  *   transition(Open | PageLoaded{more, next})   fx(Paging(c)) = fetch(c)
@@ -52,6 +55,8 @@ module hotPaging {
 
   pure val LIMIT = 1
   pure val WINDOW = 3
+  /** How old the count behind the first page may be. */
+  pure val LAG = 2
   pure val THREADS = Set(1, 2, 3, 4)
   pure val MAX_NOW = 10
   pure val NO_KEY: Key = { count: 0, last: 0, id: 0 }
@@ -122,8 +127,11 @@ module hotPaging {
   action open = all {
     reader == Idle,
     reader' = transition(reader, Open),
-    until' = now,
-    start' = THREADS.filter(t => hasPosts(posts, t, now - WINDOW, now)),
+    nondet counted = (now - LAG).to(now).oneOf()
+    all {
+      until' = counted,
+      start' = THREADS.filter(t => hasPosts(posts, t, counted - WINDOW, counted)),
+    },
     posts' = posts, now' = now, seen' = seen, seenKeys' = seenKeys, postedWhilePaging' = postedWhilePaging, deletedWhilePaging' = deletedWhilePaging,
   }
 

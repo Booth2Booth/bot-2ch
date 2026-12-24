@@ -80,6 +80,8 @@ describe('createShareApp: only the share routes exist', () => {
   it.each([
     '/',
     '/api/boards',
+    '/api/hot',
+    '/api/activity/boards',
     `/api/threads/${THREAD_ID}/posts`,
     `/api/threads/${THREAD_ID}`,
     `/api/threads/${THREAD_ID}/digest`,

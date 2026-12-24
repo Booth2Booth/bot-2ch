@@ -68,7 +68,7 @@ describe('list_boards order', () => {
   });
 
   const slugs = async (sort: 'new' | 'bump', direction: 'asc' | 'desc', after?: { at: number; id: string }, limit = 10) =>
-    (await boards.list({ order: { sort, direction }, since: 0, until: 1, ...(after === undefined ? {} : { after }), limit })).map((rows) => rows.map((row) => row.board.slug));
+    (await boards.list({ order: { sort, direction }, counts: [], ...(after === undefined ? {} : { after }), limit })).map((rows) => rows.map((row) => row.board.slug));
 
   it.each([
     ['new', 'desc', ['cc', 'bb', 'aa']],
@@ -103,7 +103,7 @@ describe('list_boards order', () => {
     ['bump', 'desc'],
     ['bump', 'asc'],
   ] as const)('reads %s %s through its index without sorting', async (sort, direction) => {
-    const detail = await plan(listBoardsSQL({ order: { sort, direction }, since: 0, until: 1, after: { at: 2, id: 'bb' }, limit: 5 }));
+    const detail = await plan(listBoardsSQL({ order: { sort, direction }, counts: [], after: { at: 2, id: 'bb' }, limit: 5 }));
 
     // The window's per-board count groups in a temp b-tree; the boards themselves come in index order.
     expect(detail).toContain(sort === 'new' ? 'boards_new_idx' : 'boards_bump_idx');

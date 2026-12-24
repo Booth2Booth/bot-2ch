@@ -3,18 +3,24 @@ import type { BoardSlug } from '@bot-2ch/domain/model';
 import { err, ok } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createBoardRepository } from '../../src/server/repositories/boards';
-import type { BoardRepository } from '../../src/server/repositories/ports';
+import { createCountRepository } from '../../src/server/repositories/counts';
+import { postsPerThreadSQL } from '../../src/server/repositories/counts-sql';
+import type { BoardRepository, CountRepository } from '../../src/server/repositories/ports';
 import { env } from 'cloudflare:workers';
 import { listBoardsSQL } from '../../src/server/repositories/boards-sql';
 import { ALICE, NOW, OTHER_THREAD, resetDB, seedBoard, seedThread, THREAD } from './seed';
 
 const slug = (value: string) => value as BoardSlug;
 let boards: BoardRepository;
+let counts: CountRepository;
 const WINDOW = { since: NOW - 86_400_000, until: NOW };
+const NO_COUNTS = { counts: [] };
 const order = { sort: 'new', direction: 'desc' } as const;
 
 beforeEach(async () => {
-  boards = createBoardRepository(await resetDB());
+  const db = await resetDB();
+  boards = createBoardRepository(db);
+  counts = createCountRepository(db);
 });
 
 describe('board repository', () => {
@@ -41,12 +47,12 @@ describe('board repository', () => {
     await seedBoard('dd', { createdAt: 9, deletedAt: 10 });
 
     const slugs = async (after?: { at: number; id: string }) =>
-      (await boards.list({ order, ...WINDOW, ...(after === undefined ? {} : { after }), limit: 10 })).map((rows) => rows.map((row) => row.board.slug));
+      (await boards.list({ order, ...NO_COUNTS, ...(after === undefined ? {} : { after }), limit: 10 })).map((rows) => rows.map((row) => row.board.slug));
 
     expect(await slugs()).toEqual(ok(['aa', 'cc', 'bb']));
     expect(await slugs({ at: 2, id: 'cc' })).toEqual(ok(['bb']));
     expect(await slugs({ at: 3, id: 'aa' })).toEqual(ok(['cc', 'bb']));
-    expect((await boards.list({ order, ...WINDOW, limit: 1 })).map((rows) => rows.length)).toEqual(ok(1));
+    expect((await boards.list({ order, ...NO_COUNTS, limit: 1 })).map((rows) => rows.length)).toEqual(ok(1));
   });
 
   describe('posts_24h', () => {
@@ -60,8 +66,8 @@ describe('board repository', () => {
         .bind(thread, no, seqs.next, createdAt, deletedAt)
         .run();
     };
-    const counts = async (query: { since?: number; until?: number } = {}) =>
-      (await boards.list({ order, ...WINDOW, ...query, limit: 10 })).map((rows) => rows.map((row) => [row.board.slug, row.posts24h]));
+    const inWindow = async () => (await counts.postsPerThread(WINDOW.since, WINDOW.until))._unsafeUnwrap();
+    const listed = async () => (await boards.list({ order, counts: await inWindow(), limit: 10 })).map((rows) => rows.map((row) => [row.board.slug, row.posts24h]));
 
     beforeEach(async () => {
       await seedBoard('aa', { createdAt: 3 });
@@ -78,7 +84,7 @@ describe('board repository', () => {
       await post(THREAD, 3, WINDOW.until);
       await post(THREAD, 4, WINDOW.until + 1);
 
-      expect(await counts()).toEqual(
+      expect(await listed()).toEqual(
         ok([
           ['aa', 2],
           ['bb', 0],
@@ -94,7 +100,7 @@ describe('board repository', () => {
       await post(OTHER_THREAD, 1, NOW - 10);
       await post(OTHER_THREAD, 2, NOW - 20);
 
-      expect(await counts()).toEqual(
+      expect(await listed()).toEqual(
         ok([
           ['aa', 1],
           ['bb', 2],
@@ -106,22 +112,32 @@ describe('board repository', () => {
     it('keeps the count of a board across pages', async () => {
       await post(THREAD, 1, NOW - 10);
       await post(OTHER_THREAD, 1, NOW - 10);
-      const first = await boards.list({ order, ...WINDOW, limit: 1 });
-      const second = await boards.list({ order, ...WINDOW, after: { at: 3, id: 'aa' }, limit: 1 });
+      const first = await boards.list({ order, counts: await inWindow(), limit: 1 });
+      const second = await boards.list({ order, counts: await inWindow(), after: { at: 3, id: 'aa' }, limit: 1 });
 
       expect(first.map((rows) => rows.map((row) => row.posts24h))).toEqual(ok([1]));
       expect(second.map((rows) => rows.map((row) => [row.board.slug, row.posts24h]))).toEqual(ok([['bb', 1]]));
     });
 
-    it('counts from the live-post index alone', async () => {
-      const { sql, binds } = listBoardsSQL({ order, ...WINDOW, limit: 10 });
+    it('drops a thread deleted after the count', async () => {
+      await post(THREAD, 1, NOW - 10);
+      const before = await inWindow();
+      await env.DB.prepare('UPDATE threads SET deleted_at = 1 WHERE id = ?').bind(THREAD).run();
+
+      expect((await boards.list({ order, counts: before, limit: 1 })).map((rows) => rows.map((row) => row.posts24h))).toEqual(ok([0]));
+    });
+
+    it.each([
+      ['counts from the live-post index alone', postsPerThreadSQL(WINDOW.since, WINDOW.until), /SEARCH posts USING COVERING INDEX posts_created_idx \(created_at>\? AND created_at<\?\)/],
+      ['lists without reading posts, looking the counted threads up', listBoardsSQL({ order, counts: [], limit: 10 }), /SEARCH t USING INDEX \S+ \(id=\?\)/],
+    ])('%s', async (_name, { sql, binds }, expected) => {
       const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`)
         .bind(...binds)
         .all<{ detail: string }>();
       const detail = plan.results.map((row) => row.detail).join('\n');
 
-      expect(detail).toContain('posts_created_idx');
-      expect(detail).not.toMatch(/SCAN p\b|SCAN posts/);
+      expect(detail).toMatch(expected);
+      expect(detail).not.toMatch(/SCAN posts|SCAN t\b|SCAN threads/);
     });
   });
 });

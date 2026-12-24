@@ -25,7 +25,8 @@
     "spec:run": "tsx scripts/spec-run.ts",
     "check:deployment-values": "tsx scripts/check-deployment-values.ts",
     "gate": "tsx scripts/push-gate.ts",
-    "deploy:plan": "tsx scripts/deploy-plan.ts"
+    "deploy:plan": "tsx scripts/deploy-plan.ts",
+    "d1:usage": "tsx scripts/d1-usage.ts"
   },
   "lint-staged": {
     "*.{ts,tsx,mts,mjs}": [

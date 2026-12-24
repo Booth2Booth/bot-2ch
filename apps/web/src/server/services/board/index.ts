@@ -1,17 +1,18 @@
 import { BoardExistsError, BoardNotFoundError, StorageUnavailableError } from '@bot-2ch/domain/errors';
 import type { PageKey } from '@bot-2ch/domain/cursor';
 import type { Board, BoardSlug, EpochMillis, Page, ThreadSort } from '@bot-2ch/domain/model';
-import { windowMs } from '@bot-2ch/domain/hot';
 import { BOARDS_PAGE } from '@bot-2ch/domain/read-params';
 import { errAsync, okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import type { BoardRepository, ListedBoard } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
 import { pageOf, readCursor } from '../page';
+import type { SharedCounts } from '../shared-counts';
 import type { BoardService } from '../types';
 
 export type BoardServiceDeps = {
   readonly boards: BoardRepository;
+  readonly counts: SharedCounts;
   readonly guard: WriteGuard;
   readonly now: () => EpochMillis;
 };
@@ -46,10 +47,7 @@ export const createBoardService = (deps: BoardServiceDeps): BoardService => ({
   list: ({ sort, direction, limit = BOARDS_PAGE.default, cursor }) => {
     const order = { sort, direction };
     return readCursor(cursor, order)
-      .asyncAndThen((after) => {
-        const until = deps.now();
-        return deps.boards.list({ order, after, limit: limit + 1, since: until - windowMs('24h'), until });
-      })
+      .asyncAndThen((after) => deps.counts.postsPerThread('24h').andThen(({ counts }) => deps.boards.list({ order, after, limit: limit + 1, counts })))
       .map((rows): Page<ListedBoard> => pageOf(rows, limit, boardKey(sort), order));
   },
   get: (slug) => deps.boards.require(slug),

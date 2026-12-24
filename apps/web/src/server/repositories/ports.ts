@@ -3,8 +3,7 @@ import type { AttachmentLifecycle } from '@bot-2ch/domain/attachment-lifecycle';
 import type { UploadSession } from '@bot-2ch/domain/attachment-upload';
 import type { EmbeddedPost } from '@bot-2ch/domain/embedding-text';
 import type { PageKey, PageOrder, SearchAfter } from '@bot-2ch/domain/cursor';
-import type { HotSort } from '@bot-2ch/domain/hot';
-import type { HotAfter } from '@bot-2ch/domain/hot-cursor';
+import type { HotCandidate } from '@bot-2ch/domain/hot';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, IdempotencyKey, PostNo, Principal, QuestionLinks, QuestionState, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { MentionKind } from '@bot-2ch/domain/mention';
@@ -31,11 +30,11 @@ export type ListQuery = { readonly order: PageOrder; readonly after?: PageKey; r
 
 /** A board with its live posts in the listing window (list_boards' `posts_24h`). */
 export type ListedBoard = { readonly board: Board; readonly posts24h: number };
-/** The window [since, until] is decided by the caller: a repository does not read the clock. */
-export type ListBoardsQuery = ListQuery & { readonly since: EpochMillis; readonly until: EpochMillis };
+/** `counts` are the window's posts per thread (CountRepository), deleted threads included. */
+export type ListBoardsQuery = ListQuery & { readonly counts: readonly HotCandidate[] };
 
 export interface BoardRepository {
-  /** Live boards in the order, strictly after the keyset position, each with its posts in the window. */
+  /** Live boards in the order, strictly after the keyset position, each with the counted posts of its live threads. */
   list(query: ListBoardsQuery): Storage<readonly ListedBoard[]>;
   require(slug: BoardSlug): ResultAsync<Board, BoardNotFoundError | StorageUnavailableError>;
   /** `taken` when the slug exists, deleted boards included. */
@@ -542,12 +541,28 @@ export type HotRow = {
   readonly count: number;
 };
 
-/** The window is `[since, until]` (both inclusive). */
-export type HotFilter = { readonly since: EpochMillis; readonly until: EpochMillis; readonly board?: BoardSlug; readonly titlePattern?: string };
+export type HotFilter = { readonly board?: BoardSlug; readonly titlePattern?: string };
 
 export interface HotRepository {
-  /** Open threads (not full, archived or deleted) of live boards with posts in the window, in `sort` order strictly after `after`. */
-  hot(filter: HotFilter, sort: HotSort, after: HotAfter | undefined, limit: number): Storage<readonly HotRow[]>;
+  /** The open threads (not full, archived or deleted, on a live board) among the counted ones, in no particular order. */
+  open(counted: readonly HotCandidate[], filter: HotFilter): Storage<readonly HotRow[]>;
+}
+
+// --- counts shared between requests (services/shared-counts): ids and numbers only ---
+
+export type BoardThreads = { readonly slug: string; readonly threads: number };
+
+export interface CountRepository {
+  /** The live posts of `[since, until]` (both inclusive) per thread, with the latest of them; deleted threads are included. */
+  postsPerThread(since: EpochMillis, until: EpochMillis): Storage<readonly HotCandidate[]>;
+  /** The live threads per board; a board without one is absent. */
+  threadsPerBoard(): Storage<readonly BoardThreads[]>;
+}
+
+/** Text kept for every request of a data center. Best effort: a failure costs a count, never the answer. */
+export interface SharedAnswers {
+  get(key: string): Storage<string | null>;
+  put(key: string, text: string, seconds: number): Storage<void>;
 }
 
 // --- board activity (the top page) ---
@@ -557,7 +572,7 @@ export type BoardActivity = { readonly board: Board; readonly threadCount: numbe
 
 export interface BoardActivityRepository {
   /** Live boards, most recently active first (ties: slug), at most `limit`. */
-  list(limit: number): Storage<readonly BoardActivity[]>;
+  list(limit: number): Storage<readonly Board[]>;
 }
 
 // --- push: notify_humans (docs/superpowers/specs/2026-12-20-pwa-webpush-design.md §5) ---
