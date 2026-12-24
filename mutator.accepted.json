@@ -395,6 +395,10 @@
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/paging.ts:40:14 { const _exhaustive: never = state.queued; return _exhausti… -> {}"
   },
+  "1d4xsfd5rth": {
+    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
+    "where": "apps/web/src/features/markdown/watched-construct.ts:43:20 { const _exhaustive: never = verdict; return _exhaustive; } -> {}"
+  },
   "1d7dfoz5hci": {
     "reason": "equivalent: PLACEHOLDER_UUID only tests match[1] of RESOURCE_UUID, which is always exactly one 36-character UUID, and the pattern itself is 36 characters, so dropping ^ or $ cannot change the result",
     "where": "scripts/lib/deployment-values.ts:23:26 /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i -> /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}/i"
@@ -1046,6 +1050,10 @@
   "20mqqckhu41": {
     "reason": "equivalent: isSHA(null) is false (RegExp.test reads null as the text 'null'), so a null revision adds no checkout either way",
     "where": "plugins/bot-2ch-memory/scripts/mod-events.ts:42:34 detected.revision === null -> false"
+  },
+  "20p6n7u5jpi": {
+    "reason": "equivalent: they differ for an empty list only, and the character before is a backslash only after one was read, which leaves an event",
+    "where": "apps/web/src/features/markdown/linear-marks.ts:7:126 every -> some"
   },
   "20pnhir7208": {
     "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",

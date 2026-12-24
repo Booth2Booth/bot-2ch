@@ -23,11 +23,16 @@ const streamHTML = async (node: ReactNode, onError: (error: unknown) => void): P
 };
 
 describe('PostMarkdown on the server', () => {
-  // CPU time, not the clock: seconds each without remarkLinearBrackets, far less with it.
+  // CPU time, not the clock: seconds each without remarkLinearBrackets and remarkLinearConstructs, far less with them.
   it.each([
     ['an unclosed bracket before many words', `[${'a '.repeat(60_000)}`],
     ['an unclosed bracket before many escapes', `[${'\\a'.repeat(60_000)}`],
     ['many closing brackets', 'a]'.repeat(60_000)],
+    ['many instructions', `a ${'<?x '.repeat(30_000)}`],
+    ['many declarations', `a ${'<!x '.repeat(30_000)}`],
+    ['many link titles', '[a](b (c '.repeat(13_000)],
+    ['images inside each other', `${'!['.repeat(10_000)}x${'](b)'.repeat(10_000)}`],
+    ['many headings', 'a\n===\n'.repeat(20_000)],
   ])('renders %s in linear time', (_name, markdown) => {
     const spent = cpuTime(() => renderToString(<PostMarkdown markdown={markdown} attachments={NO_ATTACHMENTS} anchor={PlainAnchor} />));
 

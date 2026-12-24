@@ -9,6 +9,7 @@ import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { remarkBareURLEnd } from '../bare-url-end';
 import { remarkLinearBrackets } from '../linear-brackets';
+import { remarkLinearConstructs } from '../linear-constructs';
 import { remarkDepthCap } from '../depth-cap';
 import { MAX_POST_CHARS } from '../highlight/budget';
 import type { CodeHighlighter } from '../highlight/highlighter';
@@ -46,6 +47,7 @@ type PluggableList = NonNullable<ComponentProps<typeof Markdown>['remarkPlugins'
 const REMARK_PLUGINS: PluggableList = [
   remarkGfm,
   remarkLinearBrackets,
+  remarkLinearConstructs,
   remarkBareURLEnd,
   remarkTableFillCap,
   remarkFootnotesAsText,
@@ -58,6 +60,7 @@ const REMARK_PLUGINS: PluggableList = [
 export const remarkPluginsWithUI = (markdown: string): PluggableList => [
   remarkGfm,
   remarkLinearBrackets,
+  remarkLinearConstructs,
   remarkBareURLEnd,
   remarkTableFillCap,
   [remarkUIFence, { writtenLines: uiFenceLines(markdown) }],
