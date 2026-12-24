@@ -472,6 +472,18 @@ export type StoredInfo = { readonly uploadedAt: EpochMillis; readonly metadata: 
 /** won: this caller holds the claim; `attempt` is 1 for a fresh claim and counts up on each takeover of a dead one. */
 export type ClaimResult = { readonly kind: 'won'; readonly attempt: number } | { readonly kind: 'held' };
 
+export type ObjectSpan = ObjectRange & { readonly rewrite?: (chunk: Uint8Array, at: number) => Uint8Array };
+
+/** Several reads of one object. All give bytes of the same version: they fail once it is replaced or deleted. */
+export interface ObjectSnapshot {
+  get(range: ObjectRange): Storage<ReadableStream<Uint8Array>>;
+  /**
+   * Parts of the object one after another, as one stream of `length` bytes. The runtime pipes a part without `rewrite`
+   * by itself; a `rewrite` gets each chunk of its part and where the chunk stands in the object.
+   */
+  getSpans(spans: readonly ObjectSpan[], length: number): Storage<ReadableStream<Uint8Array>>;
+}
+
 export interface FileStore {
   /** Streams `length` bytes into R2; the stream must hold exactly that many. */
   put(key: string, body: ReadableStream<Uint8Array>, length: number, mime: string): Storage<StoredObject>;
@@ -479,6 +491,8 @@ export interface FileStore {
   putCapped(key: string, body: ReadableStream<Uint8Array>, maxBytes: number, mime: string): Storage<CappedPut>;
   /** The whole object, or `range` of it. */
   get(key: string, range: ObjectRange | undefined): Storage<ReadableStream<Uint8Array>>;
+  /** Reads of the object as the first of them found it. */
+  snapshot(key: string): ObjectSnapshot;
   /** The whole object, or undefined when R2 has none (a missing object is an answer here, not a failure). */
   find(key: string): Storage<ReadableStream<Uint8Array> | undefined>;
   /** The object's upload time and custom metadata (a HEAD: the body is not read), or undefined when R2 has none. */

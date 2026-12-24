@@ -81,6 +81,7 @@
     "./progress": "./dist/progress/index.js",
     "./scatter-chart": "./dist/scatter-chart/index.js",
     "./select-field": "./dist/select-field/index.js",
+    "./sequence-chart": "./dist/sequence-chart/index.js",
     "./splash": "./dist/splash/index.js",
     "./stacked-bar-chart": "./dist/stacked-bar-chart/index.js",
     "./stat-tile": "./dist/stat-tile/index.js",

@@ -17,6 +17,7 @@ import { Panel } from '@bot-2ch/ui/panel';
 import { PieChart } from '@bot-2ch/ui/pie-chart';
 import { Progress } from '@bot-2ch/ui/progress';
 import { ScatterChart } from '@bot-2ch/ui/scatter-chart';
+import { SequenceChart } from '@bot-2ch/ui/sequence-chart';
 import { StackedBarChart } from '@bot-2ch/ui/stacked-bar-chart';
 import { StatTile } from '@bot-2ch/ui/stat-tile';
 import { TimelineChart } from '@bot-2ch/ui/timeline-chart';
@@ -68,6 +69,7 @@ export const UI_RENDERERS: UIRenderers = {
   Curve: ({ props }) => <CurveChart title={props.title} x={props.x} y={props.y} series={props.series} />,
   BoxPlot: ({ props }) => <BoxPlotChart title={props.title} unit={props.unit} boxes={props.boxes} />,
   Interval: ({ props }) => <IntervalChart title={props.title} unit={props.unit} reference={props.reference} rows={props.rows} />,
+  Sequence: ({ props }) => <SequenceChart title={props.title} participants={props.participants} steps={props.steps} />,
   ER: ({ props }) => <ERChart title={props.title} direction={props.direction} entities={props.entities} relations={props.relations} />,
 };
 

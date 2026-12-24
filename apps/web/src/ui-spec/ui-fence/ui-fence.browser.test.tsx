@@ -95,6 +95,11 @@ const DRAWN: { readonly [T in UIType]: () => Promise<void> } = {
     await expect.element(page.getByRole('img', { name: '効果の大きさ' })).toBeVisible();
     await expect.element(page.getByRole('list', { name: '凡例' })).toHaveTextContent('基準 1');
   },
+  Sequence: async () => {
+    await expect.element(page.getByRole('img', { name: '投稿' })).toBeVisible();
+    await userEvent.click(page.getByText('値を表で見る'));
+    await expect.element(page.getByRole('cell', { name: '本文を検証' })).toBeVisible();
+  },
   ER: async () => {
     await expect.element(page.getByRole('img', { name: '板' })).toBeVisible();
     await expect.element(page.getByText('thread_id', { exact: true }).first()).toBeVisible();
