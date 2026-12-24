@@ -76,7 +76,7 @@
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverCameBack --max-samples 10000 --max-steps 30                # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverIgnoredStaleMove --max-samples 10000 --max-steps 30        # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=boardMoves --invariant=safety --max-samples 100000 --max-steps 20                    # holds
- *   mise exec -- quint run specs/room.qnt --main=boardMoves --invariant=neverStaleAfterMove --max-samples 100000 --max-steps 20       # violated by design (witness: repaired by the pull)
+ *   mise exec -- quint run specs/room.qnt --main=boardMoves --invariant=neverStaleAfterMove --max-samples 1000000 --max-steps 20       # violated by design (witness: repaired by the pull)
  *   mise exec -- quint run specs/room.qnt --main=boardLostMoves --invariant=lossySafety --max-samples 100000 --max-steps 25   # holds
  *   mise exec -- quint run specs/room.qnt --main=boardBugNeverLetBack --invariant=shownAfterReturn --max-samples 100000 --max-steps 25   # violated (bug instance)
  *   mise exec -- quint run specs/room.qnt --main=boardBugLetSameBack --invariant=awayStaysAway --max-samples 100000 --max-steps 25   # violated (bug instance)
