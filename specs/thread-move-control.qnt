@@ -38,7 +38,7 @@ module threadMoveControl {
   /** false models a dialog whose late answer after unmount still navigates (it ignores `detached`). */
   const DETACH_ENDS: bool
 
-  /** `to` is "" while no destination is chosen. */
+  /** `dest` is "" while no destination is chosen. */
   type Input = { dest: str, valid: bool }
   type Failure = Unavailable | Refused | AlreadyFailure
   /** Detached: the control unmounted. Waiting for the answer, Relocate (moved: fix the cache), or Settled. */
@@ -240,10 +240,10 @@ module threadMoveControl {
     navigatedDetached' = navigatedDetached, unchangedWire,
   }
 
-  /** A pull of the thread: the server's board, or (answering late) the one the cache already had. */
+  /** A pull of the thread: the server's board, or an answer that left before any move (the first board). */
   action pull = all {
     nondet fresh = BOOLS.oneOf()
-    cacheBoard' = if (fresh) board else cacheBoard,
+    cacheBoard' = if (fresh) board else "a",
     intent' = intent, dialog' = dialog, from' = from, sent' = sent, attached' = attached, url' = url,
     navigated' = navigated, navigatedDetached' = navigatedDetached, unchangedWire,
   }

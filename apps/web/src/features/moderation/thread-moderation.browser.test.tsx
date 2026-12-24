@@ -11,7 +11,7 @@ import '../../styles.css';
 import { ApiClientProvider } from '../api/api-context';
 import { createApiClient } from '../api/client';
 import { DEFAULT_VIEW_POLICY, type ViewPolicy, ViewPolicyProvider } from '../share/view-policy';
-import { type ThreadPostsData, latestThread, markThreadDeleted, relocateThread, threadPostsKey } from '../thread/cache';
+import { type ThreadPostsData, appendPosts, latestThread, markThreadDeleted, relocateThread, threadPostsKey } from '../thread/cache';
 import { ThreadView } from '../thread/thread-view';
 
 // An admin deletes or moves the thread, or deletes a post, from the thread page, in Chromium and WebKit: who sees the controls,
@@ -380,6 +380,40 @@ describe('moving the thread', () => {
     await expect.poll(() => router.state.location.pathname).toBe(`/dev/${THREAD_ID}`);
     await expect.element(moveDialog()).not.toBeInTheDocument();
     expect(boardInCache(queryClient)).toBe('dev');
+  });
+
+  // A pull sent before the move can land after it and put the old board back until the next one.
+  it('puts the cache right from the menu when a late pull wrote the old board back', async () => {
+    let left = [json({ moved: {} }), json({ error: 'ALREADY_ON_BOARD' }, 409)];
+    const { queryClient, router, sent } = await setup({
+      answer: async () => {
+        const [next = json({}, 500), ...rest] = left;
+        left = rest;
+        return next;
+      },
+    });
+    await fillMove();
+    await press(moveSubmit());
+    await expect.poll(() => router.state.location.pathname).toBe(`/dev/${THREAD_ID}`);
+    const heading = browser.getByRole('heading', { level: 1 }).element();
+
+    queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) =>
+      data === undefined ? data : appendPosts(data, { thread: current, posts: [], nextAfterNo: null, nextBeforeNo: null }),
+    );
+    expect(boardInCache(queryClient)).toBe(thread.board);
+    expect(router.state.location.pathname).toBe(`/dev/${THREAD_ID}`);
+    expect(browser.getByRole('heading', { level: 1 }).element()).toBe(heading);
+
+    await openMoveDialog();
+    await expect.element(moveDialog().getByText('ニュース /news/')).toBeVisible();
+    await choose('開発 /dev/');
+    await browser.getByRole('textbox', { name: '移動の理由' }).fill('板違い');
+    await press(moveSubmit());
+
+    await expect.element(moveDialog()).not.toBeInTheDocument();
+    await expect.poll(() => boardInCache(queryClient)).toBe('dev');
+    expect(router.state.location.pathname).toBe(`/dev/${THREAD_ID}`);
+    expect(sent()).toHaveLength(2);
   });
 
   it('takes "already on that board" as done: an earlier answer was lost', async () => {

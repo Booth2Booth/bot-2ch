@@ -107,6 +107,16 @@ describe('transition', () => {
   it.each(names(STATES).flatMap((state) => names(EVENTS).map((event) => [state, event] as const)))('%s on %s', (state, event) => {
     expect(transition(STATES[state], EVENTS[event])).toEqual(CHANGES[state][event] ?? STATES[state]);
   });
+
+  const kept = names(STATES).flatMap((state) =>
+    names(EVENTS)
+      .filter((event) => CHANGES[state][event] === undefined)
+      .map((event) => [state, event] as const),
+  );
+
+  it.each(kept)('%s on %s is the very same state', (state, event) => {
+    expect(transition(STATES[state], EVENTS[event])).toBe(STATES[state]);
+  });
 });
 
 describe('canSubmit', () => {
