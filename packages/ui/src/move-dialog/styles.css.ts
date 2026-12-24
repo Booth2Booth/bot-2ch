@@ -125,6 +125,8 @@ export const value = css({
   '&[data-placeholder]': { color: 'text.muted' },
 });
 
+export const requiredText = css({ srOnly: true });
+
 export const chevron = css({ flexShrink: '0' });
 
 export const popover = css({
@@ -148,6 +150,7 @@ export const listBox = css({
 export const option = css({
   display: 'flex',
   alignItems: 'center',
+  gap: '2',
   minHeight: 'control',
   paddingBlock: '1',
   paddingInline: '2',
@@ -158,8 +161,21 @@ export const option = css({
   outline: 'none',
   overflowWrap: 'anywhere',
   '&[data-selected]': { color: 'accent.base', fontWeight: 'medium' },
+  // A check mark, so the choice does not rest on colour. `::before`: the global focus ring draws on `::after`.
+  '&[data-selected]::before': {
+    content: '""',
+    order: '1',
+    flexShrink: '0',
+    width: '[0.35rem]',
+    height: '[0.65rem]',
+    marginInlineStart: 'auto',
+    borderStyle: 'solid',
+    borderColor: '[currentColor]',
+    borderWidth: '[0 2px 2px 0]',
+    transform: 'rotate(45deg)',
+  },
   '&[data-focused]:not([data-selected])': { bg: 'bg.muted', color: 'text.primary' },
-  '&[data-focused][data-selected]': { bg: 'bg.muted' },
+  '&[data-focused][data-selected]': { bg: 'bg.muted', color: 'text.primary' },
 });
 
 export const error = css({

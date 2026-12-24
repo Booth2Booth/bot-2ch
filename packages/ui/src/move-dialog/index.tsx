@@ -1,6 +1,6 @@
 import { memo, useCallback } from 'react';
 import type { FormEvent } from 'react';
-import { Button, Dialog, Form, Heading, Label, ListBox, ListBoxItem, Modal, ModalOverlay, Popover, Select, SelectValue, TextArea, TextField } from 'react-aria-components';
+import { Button, Dialog, Form, Heading, Label, ListBox, ListBoxItem, Modal, ModalOverlay, Popover, Select, SelectValue, Text, TextArea, TextField } from 'react-aria-components';
 import type { Key } from 'react-aria-components';
 import * as styles from './styles.css';
 
@@ -20,6 +20,8 @@ export type MoveDialogProps = {
   readonly reason: string;
   readonly onReasonChange: (reason: string) => void;
   readonly reasonMaxLength: number;
+  /** Read out after the destination control: `aria-required` is not allowed on a button. */
+  readonly requiredText: string;
   readonly submitLabel: string;
   readonly cancelLabel: string;
   readonly isSubmitDisabled: boolean;
@@ -31,7 +33,7 @@ export type MoveDialogProps = {
 
 type FieldsProps = Omit<MoveDialogProps, 'isOpen' | 'onOpenChange'> & { readonly onCancel: () => void };
 
-type DestinationProps = Pick<MoveDialogProps, 'destinationLabel' | 'placeholder' | 'options' | 'destination' | 'onDestinationChange' | 'isPending'>;
+type DestinationProps = Pick<MoveDialogProps, 'destinationLabel' | 'placeholder' | 'requiredText' | 'options' | 'destination' | 'onDestinationChange' | 'isPending'>;
 
 const ChevronDownIcon = () => (
   <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className={styles.chevron}>
@@ -40,7 +42,7 @@ const ChevronDownIcon = () => (
 );
 
 /** A pending trigger keeps the focus but takes no press or key, so the list neither opens nor changes. */
-const DestinationSelect = ({ destinationLabel, placeholder, options, destination, onDestinationChange, isPending }: DestinationProps) => {
+const DestinationSelect = ({ destinationLabel, placeholder, requiredText, options, destination, onDestinationChange, isPending }: DestinationProps) => {
   const handleChange = useCallback(
     (key: Key | null) => {
       // A list already open when the request goes out can still be chosen from.
@@ -50,12 +52,15 @@ const DestinationSelect = ({ destinationLabel, placeholder, options, destination
   );
   return (
     // oxlint-disable-next-line jsx-a11y/no-autofocus -- a modal dialog moves focus to its first field when it opens (WAI-ARIA APG dialog)
-    <Select className={styles.field} value={destination ?? null} onChange={handleChange} placeholder={placeholder} autoFocus>
+    <Select className={styles.field} value={destination ?? null} onChange={handleChange} placeholder={placeholder} isRequired validationBehavior="aria" autoFocus>
       <Label className={styles.label}>{destinationLabel}</Label>
       <Button className={styles.trigger} isPending={isPending}>
         <SelectValue className={styles.value} />
         <ChevronDownIcon />
       </Button>
+      <Text slot="description" className={styles.requiredText}>
+        {requiredText}
+      </Text>
       <Popover className={styles.popover}>
         <ListBox className={styles.listBox}>
           {options.map((option) => (
@@ -93,6 +98,7 @@ const Fields = (props: FieldsProps) => {
       <DestinationSelect
         destinationLabel={props.destinationLabel}
         placeholder={props.placeholder}
+        requiredText={props.requiredText}
         options={props.options}
         destination={props.destination}
         onDestinationChange={props.onDestinationChange}

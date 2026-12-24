@@ -60,6 +60,7 @@ const Host = ({ initiallyOpen = true, pendsOnSubmit = false, ...props }: HostPro
       reasonMaxLength={props.reasonMaxLength ?? 500}
       submitLabel="移動する"
       cancelLabel="やめる"
+      requiredText="必須"
       isSubmitDisabled={props.isSubmitDisabled === true || isSent}
       isPending={isPending}
       errorMessage={props.errorMessage}
@@ -130,6 +131,15 @@ describe('MoveDialog', () => {
     await hasFocus(destinationControl().element());
   });
 
+  it('tells assistive technology that the destination and the reason are required, with no native bubble', async () => {
+    await render(<Host />);
+    await expect.element(dialog()).toBeVisible();
+
+    await expect.element(reasonField()).toHaveAttribute('aria-required', 'true');
+    await expect.element(destinationControl()).toHaveAccessibleDescription('必須');
+    expect(dialog().element().querySelector('form')?.checkValidity()).toBe(true);
+  });
+
   it('shows the placeholder while no destination is set', async () => {
     await render(<Host />);
 
@@ -193,6 +203,28 @@ describe('MoveDialog destination list', () => {
     await expect.element(list()).not.toBeInTheDocument();
     await expect.element(destinationControl()).toHaveTextContent('技術');
     await hasFocus(destinationControl().element());
+  });
+});
+
+describe('MoveDialog selected option', () => {
+  const colourOf = (element: Element): string => getComputedStyle(element).color;
+  const markOf = (element: Element): string => getComputedStyle(element, '::before').content;
+
+  it('takes the primary text colour while it has the focus', async () => {
+    await render(<Host destination="tech" />);
+    await openList();
+    await hasFocus(option('技術').element());
+
+    expect(colourOf(option('技術').element())).toBe(colourOf(page.getByRole('heading').element()));
+  });
+
+  it('is told apart by a mark, not by colour alone, which stays out of its name', async () => {
+    await render(<Host destination="tech" />);
+    await openList();
+
+    expect(markOf(option('技術').element())).toBe('""');
+    expect(markOf(option('料理').element())).toBe('none');
+    await expect.element(option('技術')).toHaveAccessibleName('技術');
   });
 });
 
@@ -373,6 +405,39 @@ describe('MoveDialog while it sends', () => {
     expect(onSubmit).toHaveBeenCalledOnce();
   });
 
+  it('takes no submit on isPending alone', async () => {
+    const onSubmit = vi.fn<() => void>();
+    await render(<Host isPending destination="tech" onSubmit={onSubmit} />);
+    await expect.element(dialog()).toBeVisible();
+
+    await submit().click({ force: true });
+    dialog().element().querySelector('form')?.requestSubmit();
+
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('says that the destination control takes no press and the reason no edit', async () => {
+    await render(<Host isPending destination="tech" />);
+
+    await expect.element(destinationControl()).toHaveAttribute('aria-disabled', 'true');
+    await expect.element(reasonField()).toHaveAttribute('readonly');
+  });
+
+  it.each(['{ArrowUp}', 'z'])('changes no destination on %s', async (key) => {
+    const onDestinationChange = vi.fn<(id: string) => void>();
+    const options = [...OPTIONS, { id: 'zoo', label: 'zoo' }];
+    await render(<Host isPending options={options} destination="food" onDestinationChange={onDestinationChange} />);
+    await expect.element(dialog()).toBeVisible();
+    const control = destinationControl().element();
+    if (control instanceof HTMLElement) control.focus();
+    await hasFocus(control);
+
+    await userEvent.keyboard(key);
+
+    expect(list().elements()).toHaveLength(0);
+    expect(onDestinationChange).not.toHaveBeenCalled();
+  });
+
   it('leaves the focus on the submit button that sent it', async () => {
     await render(<Host destination="tech" pendsOnSubmit />);
     const button = submit().element();
@@ -443,6 +508,13 @@ describe('MoveDialog accessibility (axe)', () => {
   it('finds nothing with the list open', async () => {
     await render(<Host />);
     await openList();
+
+    expect(await violations()).toEqual([]);
+  });
+
+  it('finds nothing while it sends', async () => {
+    await render(<Host isPending destination="tech" />);
+    await expect.element(cancel()).toBeDisabled();
 
     expect(await violations()).toEqual([]);
   });
