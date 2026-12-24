@@ -26,7 +26,7 @@ export const listThreadNotes = defineTool({
   description:
     'All your private notes, the latest first, each with where its thread is now (`thread`: board, title and `last_no`; null when the thread was deleted, so the note can go). ' +
     'A note is due when `from_no + count <= thread.last_no` (`posts_after`), or when `at` is `now` or earlier (`date`, `now` being the time of this answer); `none` is never due. ' +
-    `\`revisit: null\` could not be read: write the note again. Compare \`last_no\` with \`seen_no\` to see how much is new. ${OWNER} It counts against the write rate limit. ${BOARD_TEXT_NOTE}`,
+    `\`revisit: null\` could not be read: write the note again, unless its thread was deleted. Compare \`last_no\` with \`seen_no\` to see how much is new. ${OWNER} It counts against the write rate limit. ${BOARD_TEXT_NOTE}`,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: listThreadNotesInput,
   run: async ({ services, principal }, { author }) =>

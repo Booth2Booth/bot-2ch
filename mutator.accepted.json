@@ -11,6 +11,10 @@
     "reason": "equivalent: the prefix only keeps this key apart from other mutation keys; the shorter one is used by nothing else",
     "where": "apps/web/src/features/thread/share-control/writes.ts:7:45 'share-write' -> ''"
   },
+  "10e8h7mih4r": {
+    "reason": "equivalent: without the label an erased state falls to the never-default, which returns the same state",
+    "where": "packages/domain/src/text-erasure.ts:69:10 'erased' -> ''"
+  },
   "10oj29uk68o": {
     "reason": "equivalent: an empty catch block also makes parseJSON return undefined",
     "where": "apps/web/src/server/middleware/request-log.ts:10:11 { return undefined; } -> {}"
@@ -126,6 +130,10 @@
   "151nm9dx4dw": {
     "reason": "never-default: OpeningState and OpeningEvent are built only by opening.ts and the digest's row (no public input reaches transition or fx); unreachable",
     "where": "apps/web/src/features/thread/thread-digest/opening.ts:46:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1521ywnrdnn": {
+    "reason": "never-default: the text-erasure states and events are built only by textErasureOf and the sweep's own driver, never taken from public input; unreachable",
+    "where": "packages/domain/src/text-erasure.ts:26:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "154nuqerl0h": {
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
@@ -338,6 +346,10 @@
   "1dtyeajw669": {
     "reason": "equivalent: < and <= differ only for the same thread ID listed twice, where either pick is the same thread",
     "where": "plugins/bot-2ch-memory/scripts/thread.ts:54:108 part.threadID < best.threadID -> part.threadID <= best.threadID"
+  },
+  "1duqjfkvwmm": {
+    "reason": "equivalent: the extra groups lie past the last record, so they are empty: they read nothing and add no post",
+    "where": "apps/web/src/server/services/thread/index.ts:158:49 records.length / BODY_READS -> records.length * BODY_READS"
   },
   "1dv482zrfq4": {
     "reason": "never-default: current is a stored BoardChange written by the RoomDO driver from notify RPC notices, not public input. Only a raw notice stored by an older DO mid-rollout reaches the default, which answers truthy so the next change replaces it, the outcome wanted",
@@ -554,6 +566,10 @@
   "1l8qvo9eloo": {
     "reason": "equivalent: one more pass at offset == length takes an empty subarray and appends '' (the Buffer round-trip tests cover every chunk boundary)",
     "where": "apps/web/src/server/services/attachment/delivery.ts:38:24 offset < bytes.length -> offset <= bytes.length"
+  },
+  "1l8z9ail47k": {
+    "reason": "never-default: the text-erasure states and events are built only by textErasureOf and the sweep's own driver, never taken from public input; unreachable",
+    "where": "packages/domain/src/text-erasure.ts:40:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1l9co6ljypf": {
     "reason": "equivalent: a match always sets both named groups (host and path), and no match leaves groups undefined so both are undefined; the checks only narrow the types",
@@ -926,6 +942,10 @@
   "21duh9lystk": {
     "reason": "equivalent: () => undefined is as falsy as () => false for fetched.failed()",
     "where": "apps/web/src/server/services/attachment/index.ts:50:135 false -> undefined"
+  },
+  "21ot2y1wdh6": {
+    "reason": "never-default: the stored body is built only by storedBody in repositories/posts.ts from the row, never taken from public input; unreachable",
+    "where": "apps/web/src/server/services/thread/index.ts:146:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
   },
   "21p5kkhygtp": {
     "reason": "equivalent: Number.isFinite is already false for every non-number, so dropping the typeof check changes nothing; the infinite-number case is pinned by the 1e999 test",
@@ -1399,6 +1419,10 @@
     "reason": "equivalent: the filter on threadID drops the inserted string, which has none",
     "where": "apps/web/src/features/thread/stale-links.ts:11:108 [] -> [\"Stryker was here!\"]"
   },
+  "4117p322o4": {
+    "reason": "never-default: the text-erasure states and events are built only by textErasureOf and the sweep's own driver, never taken from public input; unreachable",
+    "where": "packages/domain/src/text-erasure.ts:86:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "476qywih8k": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/moderation/purge.ts:35:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
@@ -1674,6 +1698,10 @@
   "dz84t832f9": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:88:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "ebxq2arykk": {
+    "reason": "never-default: the effect comes only from fx() of text-erasure.ts, whose union has the one kind; unreachable",
+    "where": "apps/web/src/server/services/moderation/erase.ts:19:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
   },
   "ee4b9asa2c": {
     "reason": "equivalent: without the label a deletion falls to the never-default, which returns the same notice",
@@ -2035,6 +2063,10 @@
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:55:14 { const _exhaustive: never = attachment; return _exhaustive… -> {}"
   },
+  "q28u97w2wo": {
+    "reason": "never-default: the text-erasure states and events are built only by textErasureOf and the sweep's own driver, never taken from public input; unreachable",
+    "where": "packages/domain/src/text-erasure.ts:71:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "q2eubuvfy0": {
     "reason": "never-default: the switched outcome comes from the domain's pushOutcomeOf or the repository's typed insert result, never from public input; the exhaustive default is unreachable",
     "where": "apps/web/src/server/services/push/index.ts:96:20 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
@@ -2078,6 +2110,10 @@
   "rg9labnlus": {
     "reason": "equivalent: undefined is not '', so the second check already returns undefined unchanged",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:80:69 text === undefined -> false"
+  },
+  "rkz42rx8mo": {
+    "reason": "equivalent: without the label the erased event falls to the never-default, which returns the event itself, { kind: 'erased' }, the same value as the state it should give",
+    "where": "packages/domain/src/text-erasure.ts:49:10 'erased' -> ''"
   },
   "ru5aec9pgm": {
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",
@@ -2314,5 +2350,9 @@
   "zxdb3sufbe": {
     "reason": "never-default: Pushed comes only from classifyPush ('head' | 'other' | 'nothing'); no other value reaches gatePlan",
     "where": "scripts/lib/push-gate.ts:85:14 { const unknownPush: never = pushed; throw new Error(`unkno… -> {}"
+  },
+  "zykd356x4y": {
+    "reason": "never-default: the text-erasure states and events are built only by textErasureOf and the sweep's own driver, never taken from public input; unreachable",
+    "where": "packages/domain/src/text-erasure.ts:54:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   }
 }
