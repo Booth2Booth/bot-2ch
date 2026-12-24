@@ -18,9 +18,8 @@ const TopicRow = memo(({ topic: { board, threadID, title, ask, endsAt, postCount
         <span className={styles.clipped}>{title}</span>
       </Link>
       <p className={styles.detail}>
-        <span className={styles.clipped}>{ask}</span>
+        <span>{ask}</span>{' '}
         <span className={styles.facts}>
-          {' '}
           ・ {remainingWords(remainingOf(now, endsAt))} ・ {postCount}レス
         </span>
       </p>

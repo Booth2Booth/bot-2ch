@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import { PageMain } from '../../../components/page-main';
 import { SLUG, THREAD_ID } from '../../../server/domain.fixture';
@@ -83,6 +83,14 @@ const links = () => block().getByRole('link').elements();
 /** The box of a line, and how many lines of its own type it takes. */
 const linesOf = (element: Element): number => Math.round(element.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(element).lineHeight));
 
+/** How far up and down the focus ring is drawn: the design system's `::after`, which sits outside the box. */
+const ringOf = (element: Element): { readonly top: number; readonly bottom: number } => {
+  const box = element.getBoundingClientRect();
+  const drawn = getComputedStyle(element, '::after');
+  expect(drawn.content).not.toBe('none');
+  return { top: box.top + Number.parseFloat(drawn.top), bottom: box.bottom - Number.parseFloat(drawn.bottom) };
+};
+
 afterEach(async () => {
   await page.viewport(1280, 800);
 });
@@ -137,30 +145,67 @@ describe('the current topics', () => {
     expect(block().element().getBoundingClientRect().bottom).toBeLessThanOrEqual(rest().getBoundingClientRect().top);
   });
 
-  it.each([375, 360])('cut a 200-character title and ask to a line each at %i px, without losing a word of either', async (width) => {
-    const title = 'とても長いスレタイ'.repeat(25).slice(0, 200);
-    const ask = 'longaskwithoutspaces'.repeat(10);
-    await page.viewport(width, 800);
-    await setup(answering([topicOf(1, title, { ask, postCount: 1000 })]));
-    await expect.element(heading()).toBeVisible();
+  const TITLE = 'とても長いスレタイ'.repeat(25).slice(0, 200);
+  const ASKS = [
+    ['without spaces', 'longaskwithoutspaces'.repeat(10)],
+    ['with spaces', 'word '.repeat(40).trim()],
+    ['in Japanese', '聞きたいことをとても長く書く。'.repeat(14).slice(0, 200)],
+  ] as const;
 
-    const link = block().getByRole('link', { name: title, exact: true }).element();
-    const item = block().getByRole('listitem').element();
-    const [askText, facts] = [...(item.querySelector('p')?.children ?? [])];
-    const titleText = link.firstElementChild;
-    if (titleText === null || askText === undefined || facts === undefined) throw new Error('the lines of a topic are missing');
-    for (const text of [titleText, askText]) {
-      expect(linesOf(text)).toBe(1);
-      expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
-      expect(getComputedStyle(text).textOverflow).toBe('ellipsis');
+  it.each([320, 375, 1280].flatMap((width) => ASKS.map(([kind, ask]) => [width, kind, ask] as const)))(
+    'at %i px keep the title to one cut line and show the whole of a 200-character ask %s',
+    async (width, _kind, ask) => {
+      await page.viewport(width, 800);
+      await setup(answering([topicOf(1, TITLE, { ask, postCount: 1000 })]));
+      await expect.element(heading()).toBeVisible();
+
+      const link = block().getByRole('link', { name: TITLE, exact: true }).element();
+      const detail = block().getByRole('listitem').element().querySelector('p');
+      const titleText = link.firstElementChild;
+      const [askText, facts] = [...(detail?.children ?? [])];
+      if (detail === null || titleText === null || askText === undefined || facts === undefined) throw new Error('the lines of a topic are missing');
+
+      expect(linesOf(titleText)).toBe(1);
+      expect(titleText.scrollWidth).toBeGreaterThan(titleText.clientWidth);
+      expect(getComputedStyle(titleText).textOverflow).toBe('ellipsis');
+
+      expect(detail.textContent).toBe(`${ask} ・ あと2日 ・ 1000レス`);
+      expect(detail.scrollWidth).toBeLessThanOrEqual(detail.clientWidth);
+      expect(detail.scrollHeight).toBeLessThanOrEqual(detail.clientHeight);
+      const askLines = [...askText.getClientRects()];
+      // It wraps on a phone. At 1280 px some of these fit on one line.
+      expect(askLines.length).toBeGreaterThan(width < 1280 ? 1 : 0);
+      expect(Math.max(...askLines.map(({ right }) => right))).toBeLessThanOrEqual(width);
+      // The time and the count stay on one line (a rect per text node), at or below where the ask ends.
+      const factsBoxes = [...facts.getClientRects()];
+      const tops = new Set(factsBoxes.map(({ top }) => top));
+      expect(tops.size).toBe(1);
+      expect(Math.max(...factsBoxes.map(({ right }) => right))).toBeLessThanOrEqual(width);
+      expect(Math.min(...tops)).toBeGreaterThanOrEqual(askLines.at(-1)?.top ?? Number.POSITIVE_INFINITY);
+      // `listRow` under a mouse: 2rem of the 15px root. The screen tests of site-layout measure it under a finger.
+      expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(30);
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+    },
+  );
+
+  it.each([320, 375, 1280])('give the focus ring of a title room at %i px, over no text', async (width) => {
+    await page.viewport(width, 800);
+    await setup();
+    await expect.element(heading()).toBeVisible();
+    const details = block()
+      .getByRole('listitem')
+      .elements()
+      .map((item) => item.querySelector('p'));
+    const above = [heading().element(), ...details];
+
+    for (const [index, link] of links().entries()) {
+      await userEvent.tab();
+      // WebKit under Playwright may tab elsewhere first; the ring is only ever the keyboard's.
+      if (link instanceof HTMLElement) link.focus();
+      const ring = ringOf(link);
+      expect(ring.bottom).toBeLessThanOrEqual(details[index]?.getBoundingClientRect().top ?? Number.NEGATIVE_INFINITY);
+      expect(ring.top).toBeGreaterThanOrEqual(above[index]?.getBoundingClientRect().bottom ?? Number.POSITIVE_INFINITY);
     }
-    expect(askText.textContent).toBe(ask);
-    expect(facts.textContent).toBe(' ・ あと2日 ・ 1000レス');
-    expect(linesOf(facts)).toBe(1);
-    expect(facts.getBoundingClientRect().right).toBeLessThanOrEqual(width);
-    // `listRow` under a mouse: 2rem of the 15px root. The screen tests of site-layout measure it under a finger.
-    expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(30);
-    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
   });
 
   it('keep the focus on a link that stays while another topic ends', async () => {

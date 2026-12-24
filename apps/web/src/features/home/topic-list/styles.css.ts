@@ -26,6 +26,8 @@ export const title = css({
   display: 'flex',
   alignItems: 'center',
   minHeight: 'listRow',
+  // The focus ring reaches 3px outside the link: without this it is drawn over the ask.
+  marginBlockEnd: '1',
   color: 'bbs.link',
   '&:visited': { color: 'bbs.linkVisited' },
 });
@@ -36,15 +38,15 @@ export const clipped = css({
   minWidth: '[0]',
 });
 
+/** The ask in full: nowhere else shows it. */
 export const detail = css({
-  display: 'flex',
+  overflowWrap: 'anywhere',
   color: 'text.secondary',
   fontSize: 'sm',
   fontVariantNumeric: 'tabular-nums',
 });
 
-/** Never cut: only the ask gives way. `pre` keeps the space before the first separator. */
+/** The time left and the count wrap as one piece. */
 export const facts = css({
-  flexShrink: '0',
-  whiteSpace: 'pre',
+  whiteSpace: 'nowrap',
 });

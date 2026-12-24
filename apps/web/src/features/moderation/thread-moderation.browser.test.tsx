@@ -737,6 +737,22 @@ describe('ending a topic', () => {
     await closeMenu();
   });
 
+  it('offers to set one once the reread after a lost answer shows the topic is gone', async () => {
+    const { reads } = await setup(topicServer(true, lost));
+    await openTopicDialog(endItem);
+
+    await press(endSubmit());
+
+    await expect.poll(() => topicReads(reads()).length).toBe(2);
+    await expect.element(browser.getByRole('alert')).toHaveTextContent('うまくいきませんでした。もう一度試してください。');
+    await userEvent.keyboard('{Escape}');
+    await expect.element(endDialog()).not.toBeInTheDocument();
+    await openMenu();
+    await expect.element(setItem()).toBeVisible();
+    expect(endItem().query()).toBeNull();
+    await closeMenu();
+  });
+
   it('ends as a success when the topic is already gone', async () => {
     await setup(topicServer(true, async () => json({ error: 'TOPIC_NOT_FOUND' }, 404)));
     await openTopicDialog(endItem);
