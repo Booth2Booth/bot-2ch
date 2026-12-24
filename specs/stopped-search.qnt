@@ -4,9 +4,10 @@
  *
  * The index names candidates in the order of seq; only some are hits (a filter or a check refuses the others). One call
  * walks at most SCAN candidates and returns up to LIMIT hits. When the page is not full and a candidate is left, the
- * answer says where the walk stopped, and the client goes on from there (services/search/keyword.ts, repositories/walk-sql.ts):
- *   BY_CURSOR = true   new / old / latest_posts: `next_cursor` stands just before the first candidate left
- *   BY_CURSOR = false  relevance: every hit of the walk is ranked, and `searched_from` goes back in as `to_time`
+ * answer says where the walk stopped, and the client goes on from there (services/search/keyword.ts, repositories/walk-sql.ts).
+ * This is `new`, `old` and latest_posts; relevance never stops.
+ *   BY_CURSOR = true   `next_cursor` stands just before the first candidate left
+ *   BY_CURSOR = false  `new` with pages as long as the walk, whose caller passes `searched_from` as `to_time` instead
  * keyset-paging.qnt covers the pages inside one walk, the order and the relevance ceiling; this spec only adds the stop.
  * A seq stands for the time too: the server widens a time range by a margin of posts, since the two can disagree a little.
  *
@@ -19,7 +20,7 @@
  *   mise exec -- quint typecheck specs/stopped-search.qnt
  *   mise exec -- quint run specs/stopped-search.qnt --main=correctNew --invariant=safety --max-samples 5000 --max-steps 20        # holds
  *   mise exec -- quint run specs/stopped-search.qnt --main=correctOld --invariant=safety --max-samples 5000 --max-steps 20        # holds
- *   mise exec -- quint run specs/stopped-search.qnt --main=correctRelevance --invariant=safety --max-samples 5000 --max-steps 20  # holds
+ *   mise exec -- quint run specs/stopped-search.qnt --main=correctByTime --invariant=safety --max-samples 5000 --max-steps 20  # holds
  *   mise exec -- quint run specs/stopped-search.qnt --main=bugSilentStop --invariant=hitsSeen --max-samples 5000 --max-steps 20   # violated (bug instance)
  *   mise exec -- quint run specs/stopped-search.qnt --main=bugLateProbe --invariant=hitsSeen --max-samples 20000 --max-steps 20   # violated (bug instance)
  *   mise exec -- quint run specs/stopped-search.qnt --main=bugWalkFromTop --invariant=callsAdvance --max-samples 5000 --max-steps 20 # violated (bug instance)
@@ -177,7 +178,7 @@ module correctOld {
   import stoppedSearch(DESC = false, BY_CURSOR = true, REACH = true, SAYS_SO = true, LATE_PROBE = false).*
 }
 
-module correctRelevance {
+module correctByTime {
   import stoppedSearch(DESC = true, BY_CURSOR = false, REACH = true, SAYS_SO = true, LATE_PROBE = false).*
 }
 

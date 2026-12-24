@@ -2,7 +2,7 @@ import type { ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SearchFilter } from './ports';
-import { fullTextSource, searchSQL } from './search-sql';
+import { candidateStartSQL, fullTextSource, leavesUnchecked, searchSQL, substringSource } from './search-sql';
 import { fragment } from './sql';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedThread } from './sqlite.fixture';
 
@@ -71,13 +71,37 @@ describe('a walk', () => {
   });
 
   it.each([
-    [{}, /SCAN posts_fts VIRTUAL TABLE/],
-    [{ trip: TRIP }, /SEARCH posts USING (COVERING )?INDEX posts_author_trip_idx \(author_trip=\?/],
-    [{ threadID: 'U' as ThreadID }, /SEARCH posts USING INDEX sqlite_autoindex_posts_1 \(thread_id=\?\)/],
-  ])('takes its candidates for %j from their own index', (filter, expected) => {
+    [{}, /SCAN posts_fts VIRTUAL TABLE/, false],
+    [{ trip: TRIP }, /SEARCH posts USING (COVERING )?INDEX posts_author_trip_idx \(author_trip=\?/, true],
+    [{ threadID: 'U' as ThreadID }, /SEARCH posts USING INDEX sqlite_autoindex_posts_1 \(thread_id=\?\)/, true],
+  ])('takes its candidates for %j from their own index, and looks each up in the words only when that is another: %s, %s', (filter, expected, looksUp) => {
     const { sql, binds } = sqlOf({ sort: 'new', filter });
     const plan = rowsOf<{ readonly detail: string }>(db, fragment(`EXPLAIN QUERY PLAN ${sql}`, ...binds)).map(({ detail }) => detail);
 
     expect(plan.join('\n')).toMatch(expected);
+    expect(/SCAN f VIRTUAL TABLE/.test(plan.join('\n'))).toBe(looksUp);
+  });
+});
+
+describe('the texts a page leaves unchecked', () => {
+  const page = { sort: 'new', limit: 3, window: 1000, checked: 2000 } as const;
+  const url = { kind: 'any' } as const;
+  const words = { words: ['migration'] };
+
+  it.each([
+    ['without a URL filter', fullTextSource(words, {}), undefined, false],
+    ['of a walk as long as the check', fullTextSource(words, { url }), 2000, false],
+    ['of a longer walk', fullTextSource(words, { url }), 2001, true],
+    ['of every match', fullTextSource(words, { url }), undefined, true],
+    ['of a short query, which does not walk the index', substringSource({ ...words, patterns: ['%m%'], since: 0 }, { url }), 2000, true],
+  ])('%s', (_name, source, walked, expected) => {
+    expect(leavesUnchecked(source, { ...page, walked })).toBe(expected);
+  });
+
+  it('starts among the posts of the walk', () => {
+    const source = fullTextSource(words, {});
+
+    expect(rowsOf(db, candidateStartSQL(source, 4, 5))).toEqual([{ seq: 396, created_at: 3960 }]);
+    expect(rowsOf(db, candidateStartSQL(source, 5, 5))).toEqual([]);
   });
 });

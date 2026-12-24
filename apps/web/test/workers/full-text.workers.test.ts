@@ -94,6 +94,17 @@ describe('a query of several words on D1', () => {
     expect(await latest.latest({ board: ALL_FILTERS.board, trip: ALL_FILTERS.trip, text: { kind: 'fullText', words } }, 9, 10, 2000)).toEqual(ok({ rows: [], stopped: null }));
   });
 
+  it('stays within them where the walk looks for its stop too', async () => {
+    const { search, latest } = repositories;
+    const filter = { ...ALL_FILTERS, threadID: undefined, trip: undefined };
+
+    for (const sort of ['new', 'old'] as const) {
+      const found = await search.fullText({ words: FOLDED }, filter, { ...page, sort, after: { kind: 'seq', seq: 3 } });
+      expect(found.map(({ rows }) => rows)).toEqual(ok([]));
+    }
+    expect((await latest.latest({ board: ALL_FILTERS.board, text: { kind: 'fullText', words: FOLDED } }, 9, 10, 2000)).isOk()).toBe(true);
+  });
+
   it.each(AFTER)('stays within the values of a statement by $sort for many short words', async ({ sort, after }) => {
     const words = Array.from({ length: 60 }, (_, index) => `щ${LETTERS[index] ?? index}`);
     const match = { words, patterns: words.map((word) => `%${word}%`), since: 1, newest: 6000 };

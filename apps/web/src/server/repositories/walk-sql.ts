@@ -55,28 +55,20 @@ const candidatesOf = ({ table, column, where }: Driver, { filter, direction, rea
 
 /** The latest time among the posts from a seq down, or the earliest from it up: nothing left unread lies past it. */
 const leftFrom = (direction: SortOrder): string => {
-  switch (direction) {
-    case 'asc':
-      return `(SELECT MIN(created_at) FROM (SELECT created_at FROM posts WHERE seq >= s.seq ORDER BY seq LIMIT ${TIME_MARGIN}))`;
-    case 'desc':
-      return `(SELECT MAX(created_at) FROM (SELECT created_at FROM posts WHERE seq <= s.seq ORDER BY seq DESC LIMIT ${TIME_MARGIN}))`;
-    default: {
-      const _exhaustive: never = direction;
-      return _exhaustive;
-    }
-  }
+  const [furthest, past] = direction === 'asc' ? ['MIN', '>='] : ['MAX', '<='];
+  return `(SELECT ${furthest}(created_at) FROM (SELECT created_at FROM posts WHERE seq ${past} s.seq ORDER BY seq ${sqlDirection(direction)} LIMIT ${TIME_MARGIN}))`;
 };
 
 export const walkOf = (query: WalkQuery): Walk => {
   const driver = driverOf(query);
   const { sql, binds } = candidatesOf(driver, query);
-  const { posts = -1 } = query;
+  const posts = driver.isBounded ? undefined : query.posts;
   const isByWords = driver.table === 'posts_fts';
   return {
     // The LIMIT also keeps SQLite from merging the walk into the query around it, which would reorder the joins.
-    from: { sql: `FROM (${sql} LIMIT ?) w ${isByWords ? '' : 'CROSS JOIN posts_fts f ON f.rowid = w.seq '}${JOINS}`, binds: [...binds, driver.isBounded ? -1 : posts] },
+    from: { sql: `FROM (${sql} LIMIT ?) w ${isByWords ? '' : 'CROSS JOIN posts_fts f ON f.rowid = w.seq '}${JOINS}`, binds: [...binds, posts ?? -1] },
     where: isByWords ? undefined : fragment('posts_fts MATCH ?', matchOf(query.words)),
-    stop: driver.isBounded || posts < 0 ? undefined : { sql: `SELECT s.seq AS seq, ${leftFrom(query.direction)} AS stopped_at FROM (${sql} LIMIT 1 OFFSET ?) s`, binds: [...binds, posts] },
+    stop: posts === undefined ? undefined : { sql: `SELECT s.seq AS seq, ${leftFrom(query.direction)} AS stopped_at FROM (${sql} LIMIT 1 OFFSET ?) s`, binds: [...binds, posts] },
   };
 };
 

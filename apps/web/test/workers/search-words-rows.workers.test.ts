@@ -25,8 +25,9 @@ const STOPPED = WALKED_POSTS * (PER_CANDIDATE + 1) + 100;
 /** Relevance reads each match with its thread and board, and again to score and to sort them all. */
 const PER_SCORED = 7;
 
-/** Posts that hold each word: every second, third, 400th, 600th and fifth one, and a single post. */
+/** Posts that hold each word: all of them, every second, third, 400th, 600th and fifth one, and a single post. */
 const WORDS = [
+  [1, 'everywhere http://a.example'],
   [2, 'migration done'],
   [3, 'deploying now'],
   [400, 'zebra'],
@@ -71,14 +72,18 @@ describe('rows read for several words', () => {
     ['two rare words', 'quokka zebra', 'new', 5, 5 * PER_HIT],
     ['two rare words', 'quokka zebra', 'relevance', 5, 5 * (PER_HIT + PER_SCORED)],
     ['a rare and a short word', 'DB zebra', 'new', 15, 15 * PER_HIT],
-    ['a common and a short word no post holds', 'migration ZZ', 'new', 0, STOPPED],
-    ['the same, oldest first', 'migration ZZ', 'old', 0, STOPPED],
+    ['a common and a short word no post holds', 'everywhere ZZ', 'new', 0, STOPPED],
+    ['the same, oldest first', 'everywhere ZZ', 'old', 0, STOPPED],
     ['two short words no post holds', 'DB ZZ', 'new', 0, SHORT_QUERY_SCAN_LIMIT],
   ] as const)('%s: %s by %s, %i hits', async (_name, query, sort, hits, limit) => {
     const { answer, rowsRead } = await request({ db, cacheName: 'rows-words' }, async (services) => services.search.search({ query, sort, limit: PAGE }));
 
     expect(answer._unsafeUnwrap().hits).toHaveLength(hits);
     expect(rowsRead).toBeLessThanOrEqual(limit + FEW);
+  });
+
+  it('spends on a stopped call about what a short query may', () => {
+    expect(STOPPED).toBeLessThanOrEqual(SHORT_QUERY_SCAN_LIMIT + 100);
   });
 
   const sorted = (['new', 'old'] as const).flatMap((sort) =>
@@ -90,14 +95,14 @@ describe('rows read for several words', () => {
         ['a trip of many posts', { trip: TRIP }, PAGE, 2 * (PAGE + 1) * PER_HIT],
         ['a URL and an author no post has', { url: { kind: 'any' }, authorName: 'nobody' }, 0, STOPPED + WALKED_POSTS * PER_CANDIDATE],
         ['a thread', { threadID: 'thread-004' as ThreadID }, PAGE, 500],
-        ['the last few posts', { from: NOW - 9 }, 5, 500],
+        ['the last few posts', { from: NOW - 9 }, 9, 500],
         ['the first posts', { to: NOW - POSTS + 100 }, PAGE, 500],
       ] as const
     ).map(([name, filter, hits, limit]) => [sort, name, filter, hits, limit] as const),
   );
 
   it.each(sorted)('by %s with %s: a bounded walk', async (sort, _name, filter, hits, limit) => {
-    const { answer, rowsRead } = await request({ db, cacheName: 'rows-words' }, async (services) => services.search.search({ query: 'migration', sort, limit: PAGE, ...filter }));
+    const { answer, rowsRead } = await request({ db, cacheName: 'rows-words' }, async (services) => services.search.search({ query: 'everywhere', sort, limit: PAGE, ...filter }));
 
     expect(answer._unsafeUnwrap().hits.length).toBeGreaterThanOrEqual(hits);
     expect(rowsRead).toBeLessThanOrEqual(limit + FEW);
@@ -105,8 +110,8 @@ describe('rows read for several words', () => {
 
   it.each([
     ['one word', { query: 'migration' }, PAGE * PER_HIT],
-    ['a word no post holds beside a common one', { query: 'migration ZZ' }, STOPPED],
-    ['a board of few posts', { query: 'migration', board: 'quiet' as BoardSlug }, STOPPED + 100],
+    ['a word no post holds beside a common one', { query: 'everywhere ZZ' }, STOPPED],
+    ['a board of few posts', { query: 'everywhere', board: 'quiet' as BoardSlug }, STOPPED + 100],
   ])('the latest posts with %s', async (_name, input, limit) => {
     const { rowsRead } = await request({ db, cacheName: 'rows-words' }, async (services) => services.social.latest({ limit: PAGE, ...input }));
 

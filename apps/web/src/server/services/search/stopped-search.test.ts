@@ -37,7 +37,7 @@ const write = (from: number, to: number): void => {
       thread: isHit(seq) ? 'Q' : 'T',
       no: seq,
       seq,
-      text: `migration ${seq} ${isHit(seq) ? 'abcd v2 https://example.com/' : 'abc bcd'}`,
+      text: `migration ${seq} ${isHit(seq) ? 'abcd v2 https://example.com/' : 'abc bcd https://example.org/'}`,
       name: isHit(seq) ? BOB : 'a',
       trip: TRIP,
       createdAt: timeOf(seq),
@@ -77,7 +77,7 @@ const searchPages =
   };
 
 const latestPages =
-  (input: { readonly query: string; readonly board?: BoardSlug }): ReadPage =>
+  (input: { readonly query: string; readonly board?: BoardSlug; readonly limit?: number }): ReadPage =>
   async (cursor) => {
     const { posts, nextCursor, ...said } = (await services().social.latest({ limit: 3, ...input, cursor }))._unsafeUnwrap();
     return { ...said, seqs: posts.map((post) => post.no), cursor: nextCursor };
@@ -134,6 +134,17 @@ describe('a search few posts pass', () => {
     const seen = busy.flatMap(({ seqs }) => seqs);
     expect(seen.filter((seq) => seq <= POSTS)).toEqual(inOrder(HITS));
     expect(new Set(seen).size).toBe(seen.length);
+  });
+
+  it.each(['new', 'old', 'latest'] as const)('starts the next call of %s with the very post the last one stopped at', async (sort) => {
+    db.exec("UPDATE posts SET author_name = 'bob', thread_id = 'Q' WHERE seq IN (1000, 2001, 3000, 4001)");
+    const expected = [...HITS, 1000, 2001, 3000, 4001].toSorted((a, b) => (sort === 'old' ? a - b : b - a));
+    const read = sort === 'latest' ? latestPages({ query: 'migration', board: QUIET, limit: 20 }) : searchPages({ query: 'migration', authorName: BOB, sort, limit: 20 });
+
+    const pages = await pagesFrom(read, nothing);
+
+    expect(pages.flatMap(({ seqs }) => seqs)).toEqual(expected);
+    expect(pages).toHaveLength(3);
   });
 
   it('says from when `new` and latest looked, and nothing once everything was read', async () => {
