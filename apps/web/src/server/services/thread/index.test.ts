@@ -12,7 +12,7 @@ import {
 import { encodePageCursor, encodeUpdatesCursor } from '@bot-2ch/domain/cursor';
 import type { Board, BoardSlug, IdempotencyKey, PageCursor, Trip, UpdatesCursor } from '@bot-2ch/domain/model';
 import { encodeUpdatesToken } from '@bot-2ch/domain/updates-token';
-import { err, errAsync, ok, okAsync } from 'neverthrow';
+import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { MentionRow, PostRecord, UpdatesRepository } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
@@ -361,7 +361,7 @@ describe('thread.read', () => {
     const result = await service.read({ threadID: THREAD_ID, window: { kind: 'after', after: no(2) }, maxChars: 10, limit: 2 });
 
     expect(deps.posts.range).toHaveBeenCalledWith(THREAD_ID, { from: 3, to: 1000, limit: 2, fromEnd: false, order: 'asc' });
-    expect(deps.bodies.get).toHaveBeenCalledExactlyOnceWith('bodies/3');
+    expect(deps.bodies.find).toHaveBeenCalledExactlyOnceWith('bodies/3');
     expect(result.map((posts) => [posts.posts.map((post) => (post.state.kind === 'visible' ? post.state.body : undefined)), posts.nextAfterNo])).toEqual(
       ok([
         [
@@ -373,6 +373,56 @@ describe('thread.read', () => {
     );
   });
 
+  it('loads the bodies of a page six at a time, and keeps the posts in order', async () => {
+    const { deps, service } = setup();
+    const nos = Array.from({ length: 14 }, (_, index) => index + 1);
+    deps.posts.range.mockReturnValue(okAsync(nos.map((n) => r2Record(n, 7))));
+    let open = 0;
+    let most = 0;
+    deps.bodies.find.mockImplementation((key) => {
+      open = open + 1;
+      most = Math.max(most, open);
+      return ResultAsync.fromSafePromise(
+        new Promise<string>((resolve) =>
+          setTimeout(() => {
+            open = open - 1;
+            resolve(key);
+          }, 1),
+        ),
+      );
+    });
+
+    const page = (await service.read({ threadID: THREAD_ID, window: { kind: 'tail' } }))._unsafeUnwrap();
+
+    expect(most).toBe(6);
+    expect(page.posts.map(({ state }) => state.kind === 'visible' && state.body)).toEqual(nos.map((n) => ({ kind: 'full', markdown: `bodies/${n}`, chars: 7, textChars: 7 })));
+  });
+
+  it('shows the excerpt of a post whose body is gone from R2, and the others whole', async () => {
+    const { deps, service } = setup();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    deps.posts.range.mockReturnValue(okAsync([r2Record(1, 7), r2Record(2, 7)]));
+    deps.bodies.find.mockReturnValueOnce(okAsync(undefined));
+
+    const page = (await service.read({ threadID: THREAD_ID, window: { kind: 'tail' } }))._unsafeUnwrap();
+
+    expect(page.posts.map(({ state }) => state.kind === 'visible' && state.body)).toEqual([
+      { kind: 'truncated', excerpt: 'exc', chars: 7, textChars: 7 },
+      { kind: 'full', markdown: 'from r2', chars: 7, textChars: 7 },
+    ]);
+    expect(logged.mock.calls).toEqual([['[thread] body object is missing', 'bodies/1']]);
+    logged.mockRestore();
+  });
+
+  it('fails the page when R2 cannot be read, since the bodies are still there', async () => {
+    const { deps, service } = setup();
+    const outage = new StorageUnavailableError();
+    deps.posts.range.mockReturnValue(okAsync([r2Record(1, 7), r2Record(2, 7)]));
+    deps.bodies.find.mockReturnValueOnce(errAsync(outage));
+
+    expect(await service.read({ threadID: THREAD_ID, window: { kind: 'tail' } })).toEqual(err(outage));
+  });
+
   it('reads bodies up to DEFAULT_READ_MAX_CHARS whole without max_chars', async () => {
     const { service, deps } = setup();
     deps.threads.require.mockReturnValue(okAsync(threadRecord({ postCount: 2 })));
@@ -380,7 +430,7 @@ describe('thread.read', () => {
 
     const result = await service.read({ threadID: THREAD_ID, window: { kind: 'tail' } });
 
-    expect(deps.bodies.get).toHaveBeenCalledExactlyOnceWith('bodies/1');
+    expect(deps.bodies.find).toHaveBeenCalledExactlyOnceWith('bodies/1');
     expect(result.map((posts) => posts.posts.map((post) => (post.state.kind === 'visible' ? post.state.body.kind : undefined)))).toEqual(ok(['full', 'truncated']));
   });
 
