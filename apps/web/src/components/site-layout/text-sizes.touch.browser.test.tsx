@@ -93,12 +93,30 @@ describe.each(WIDTHS)('text on a %i px phone', (width) => {
     expect(smallerThan(12)).toEqual([]);
   });
 
-  it.each(['スレを削除', '公開をやめる', '板を移動'])('is at least 12 px in the dialog of %s', async (name) => {
+  it.each(['スレを削除', '公開をやめる', '板を移動', '議題にする'])('is at least 12 px in the dialog of %s', async (name) => {
     await installedPhone(width);
     await setupThreadPage();
     await press(button('スレの操作'));
     await press(page.getByRole('menuitem', { name }));
     await expect.poll(() => document.querySelector('[role="alertdialog"], [role="dialog"]')).not.toBeNull();
+    expect(faults()).toEqual(NONE);
+  });
+
+  // The periods are radios drawn as buttons, which `wrapped` does not look for.
+  it('keeps each period of 議題にする on one line, inside its box', async () => {
+    await installedPhone(width);
+    await setupThreadPage();
+    await press(button('スレの操作'));
+    await press(page.getByRole('menuitem', { name: '議題にする' }));
+    await expect.element(page.getByRole('radiogroup', { name: '期間' })).toBeVisible();
+    const periods = [...document.querySelectorAll('[role="dialog"] input[type="radio"]')].map((input) => input.closest('label'));
+    expect(periods).toHaveLength(3);
+    for (const period of periods) {
+      expect(period?.scrollWidth).toBeLessThanOrEqual(period?.clientWidth ?? 0);
+      expect(period?.getBoundingClientRect().height).toBeLessThan(32);
+    }
+    const dialog = page.getByRole('dialog', { name: '議題にする' }).element();
+    expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
     expect(faults()).toEqual(NONE);
   });
 

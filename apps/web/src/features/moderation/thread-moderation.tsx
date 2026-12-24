@@ -2,6 +2,7 @@ import type { BoardSlug, PostNo, Thread, ThreadID } from '@bot-2ch/domain/model'
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, createContext, use, useCallback, useMemo } from 'react';
 import { useApiClient } from '../api/api-context';
+import type { CurrentTopics } from '../api/client';
 import { topicsQueryOptions, viewerQueryOptions } from '../api/queries';
 import { useViewPolicy } from '../share/view-policy';
 import { DeleteDialog, useDeleteControl } from './delete-control/delete-dialog';
@@ -80,13 +81,14 @@ const useRequests = (threadID: ThreadID, board: BoardSlug | undefined, { move, r
 /** Whether this thread's topic is to be set or ended, by the topics as read; only asked for where `enabled`. */
 const useTopicAction = (threadID: ThreadID, enabled: boolean, open: (target: TopicTarget) => void): TopicAction | undefined => {
   const client = useApiClient();
-  const { data } = useQuery({ ...topicsQueryOptions(client), enabled });
+  // This thread's topic alone: every answer has a new `now`, which would re-render every post's menu.
+  const select = useCallback(({ topics }: CurrentTopics) => topics.find((topic) => topic.threadID === threadID)?.id ?? null, [threadID]);
+  const { data: topicID } = useQuery({ ...topicsQueryOptions(client), enabled, select });
   return useMemo(() => {
-    if (data === undefined) return undefined;
-    const current = data.topics.find((topic) => topic.threadID === threadID);
-    const target: TopicTarget = current === undefined ? { kind: 'set', threadID } : { kind: 'end', topicID: current.id };
+    if (topicID === undefined) return undefined;
+    const target: TopicTarget = topicID === null ? { kind: 'set', threadID } : { kind: 'end', topicID };
     return { kind: target.kind, open: () => open(target) };
-  }, [data, threadID, open]);
+  }, [topicID, threadID, open]);
 };
 
 /** The topic dialog, and the admin's requests with the topic item among them. */

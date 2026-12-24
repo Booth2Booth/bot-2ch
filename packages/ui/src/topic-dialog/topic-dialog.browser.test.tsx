@@ -173,11 +173,15 @@ describe('TopicDialog, the set form', () => {
     expect(onSubmit).toHaveBeenCalledTimes(2);
   });
 
-  it('closes from the cancel button and from Escape', async () => {
+  it.each([
+    ['the cancel button', async () => cancel().click()],
+    ['Escape', async () => userEvent.keyboard('{Escape}')],
+  ])('closes from %s', async (_way, close) => {
     const onOpenChange = vi.fn<(isOpen: boolean) => void>();
     await render(<Host onOpenChange={onOpenChange} />);
+    await hasFocus(askField().element());
 
-    await cancel().click();
+    await close();
 
     await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
     expect(onOpenChange.mock.calls).toEqual([[false]]);
