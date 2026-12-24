@@ -134,13 +134,13 @@ const createThread = (deps: ThreadServiceDeps, principal: Principal, input: Crea
 const BODY_READS = 6;
 
 /** The text of one post of a page; a body gone from R2 costs only that post its text, while an outage still fails. */
-const loadPageText = (deps: ThreadServiceDeps, body: StoredBody): ResultAsync<string | undefined, StorageUnavailableError> => {
+const loadPageText = (deps: ThreadServiceDeps, { threadID, no }: PostRecord, body: StoredBody): ResultAsync<string | undefined, StorageUnavailableError> => {
   switch (body.kind) {
     case 'inline':
       return okAsync(body.text);
     case 'r2':
       return deps.bodies.find(body.key).map((text) => {
-        if (text === undefined) console.error('[thread] body object is missing', body.key);
+        if (text === undefined) console.error('[thread] body object is missing', threadID, no, body.key);
         return text;
       });
     default: {
@@ -154,7 +154,7 @@ const loadPageText = (deps: ThreadServiceDeps, body: StoredBody): ResultAsync<st
 const loadPlanned = (deps: ThreadServiceDeps, records: readonly PostRecord[], maxChars: number): ResultAsync<readonly Post[], StorageUnavailableError> => {
   const whole = planBodies(records, maxChars);
   const load = (record: PostRecord): ResultAsync<Post, StorageUnavailableError> =>
-    toPost(record, (state) => (whole.has(record.no) ? loadPageText(deps, state.body) : okAsync(undefined)).map((loaded) => fitBody(state, loaded, Number.POSITIVE_INFINITY)));
+    toPost(record, (state) => (whole.has(record.no) ? loadPageText(deps, record, state.body) : okAsync(undefined)).map((loaded) => fitBody(state, loaded, Number.POSITIVE_INFINITY)));
   const groups = Array.from({ length: Math.ceil(records.length / BODY_READS) }, (_, index) => records.slice(index * BODY_READS, (index + 1) * BODY_READS));
   return groups.reduce<ResultAsync<readonly Post[], StorageUnavailableError>>(
     (acc, group) => acc.andThen((posts) => ResultAsync.combine(group.map(load)).map((loaded) => [...posts, ...loaded])),

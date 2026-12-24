@@ -373,7 +373,7 @@ describe('thread.read', () => {
     );
   });
 
-  it('loads the bodies of a page six at a time, and keeps the posts in order', async () => {
+  it('loads the bodies of a page six at a time, and keeps the posts in order when a later body comes first', async () => {
     const { deps, service } = setup();
     const nos = Array.from({ length: 14 }, (_, index) => index + 1);
     deps.posts.range.mockReturnValue(okAsync(nos.map((n) => r2Record(n, 7))));
@@ -384,10 +384,13 @@ describe('thread.read', () => {
       most = Math.max(most, open);
       return ResultAsync.fromSafePromise(
         new Promise<string>((resolve) =>
-          setTimeout(() => {
-            open = open - 1;
-            resolve(key);
-          }, 1),
+          setTimeout(
+            () => {
+              open = open - 1;
+              resolve(key);
+            },
+            20 - Number(key.slice('bodies/'.length)),
+          ),
         ),
       );
     });
@@ -410,7 +413,7 @@ describe('thread.read', () => {
       { kind: 'truncated', excerpt: 'exc', chars: 7, textChars: 7 },
       { kind: 'full', markdown: 'from r2', chars: 7, textChars: 7 },
     ]);
-    expect(logged.mock.calls).toEqual([['[thread] body object is missing', 'bodies/1']]);
+    expect(logged.mock.calls).toEqual([['[thread] body object is missing', THREAD_ID, 1, 'bodies/1']]);
     logged.mockRestore();
   });
 
