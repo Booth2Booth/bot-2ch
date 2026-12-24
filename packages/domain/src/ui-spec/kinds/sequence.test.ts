@@ -9,7 +9,7 @@ const note = (over: object = {}) => ({ kind: 'note', over: ['p0'], text: 'n', ..
 const value = (over: object = {}) => ({ title: 't', participants: participants(2), steps: [message()], ...over });
 
 const accepts = (input: unknown): boolean => sequenceKind.props.safeParse(input).success;
-const issuesOf = (input: unknown) => sequenceKind.props.safeParse(input).error?.issues.map(({ path, message: text }) => ({ path: path.join('.'), message: text })) ?? [];
+const issuesOf = (input: unknown) => sequenceKind.props.safeParse(input).error?.issues.map(({ path, message: text, code }) => ({ path: path.join('.'), message: text, code })) ?? [];
 const summaryOf = (input: unknown): string => sequenceKind.summarize(sequenceKind.props.parse(input), []);
 
 describe('Sequence props', () => {
@@ -54,7 +54,7 @@ describe('Sequence props', () => {
     ['a note over nobody', value({ steps: [note({ over: ['p0', 'x'] })] }), 'steps.0.over.1', 'unknown participant "x"'],
     ['a note over one participant twice', value({ steps: [note({ over: ['p0', 'p0'] })] }), 'steps.0.over', 'name two different participants'],
   ])('refuses %s, and says where', (_name, input, path, text) => {
-    expect(issuesOf(input)).toEqual([{ path, message: text }]);
+    expect(issuesOf(input)).toEqual([{ path, message: text, code: 'custom' }]);
   });
 
   it('takes ids that every object has as ordinary ids', () => {
