@@ -113,7 +113,7 @@ describe('latest posts: the query plans of the SQL the repository runs', () => {
       /SEARCH p USING INDEX posts_seq_idx \(seq>\? AND seq<\?\)/,
       false,
     ],
-    ['full text sorts the matches (rate limited)', { text: { kind: 'fullText', needle: '雑談ス' } }, /SCAN f VIRTUAL TABLE INDEX/, true],
+    ['full text walks the index newest first', { text: { kind: 'fullText', needle: '雑談ス' } }, /SCAN f VIRTUAL TABLE INDEX/, false],
   ])('%s', async (_name, filter, expected, sorts) => {
     const plan = await planOf(filter);
 

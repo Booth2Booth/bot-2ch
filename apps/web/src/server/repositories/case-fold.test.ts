@@ -9,11 +9,11 @@ const isSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xdfff;
 const tokenizerForms = (): ReadonlyMap<string, readonly string[]> => {
   const db = new DatabaseSync(':memory:');
   db.exec("CREATE VIRTUAL TABLE f USING fts5(t, tokenize = 'trigram'); CREATE VIRTUAL TABLE v USING fts5vocab(f, 'instance');");
-  // Only letters with a case can fold; every one of them changes under one of these.
+  // Only letters with a case can fold, and three characters that stand for none are one to the tokenizer.
   const cased = Array.from({ length: LAST_CODE_POINT + 1 }, (_, code) => code)
     .filter((code) => code > 0 && !isSurrogate(code))
     .map((code) => String.fromCodePoint(code))
-    .filter((char) => /[\p{L}\p{M}\p{N}\p{S}]/u.test(char) && !/[\p{Script=Han}\p{Script=Hangul}]/u.test(char));
+    .filter((char) => /[\p{L}\p{M}\p{N}\p{S}\ufffd-\uffff]/u.test(char) && !/[\p{Script=Han}\p{Script=Hangul}]/u.test(char));
   const insert = db.prepare('INSERT INTO f (t) VALUES (?)');
   db.exec('BEGIN');
   cased.forEach((char) => insert.run(`zz${char}`));

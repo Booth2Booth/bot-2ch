@@ -37,21 +37,22 @@ const JOINS = 'JOIN threads t ON t.id = p.thread_id JOIN boards b ON b.slug = t.
 
 type Bound = string | number | null;
 
-/** The FROM and text predicate of each text match, with its bound values. */
-const textPart = (text: LatestTextMatch | undefined): { readonly from: string; readonly where: readonly string[]; readonly params: readonly Bound[] } => {
+/** The FROM and text predicate of each text match, with its bound values, and the seq in whose order its rows are read. */
+const textPart = (text: LatestTextMatch | undefined): { readonly seq: string; readonly from: string; readonly where: readonly string[]; readonly params: readonly Bound[] } => {
   switch (text?.kind) {
     case undefined:
-      return { from: `posts p ${JOINS}`, where: [], params: [] };
+      return { seq: 'p.seq', from: `posts p ${JOINS}`, where: [], params: [] };
     case 'fullText': {
       const holds = holdsText(INDEXED_TEXT, text.needle);
       return {
+        seq: 'f.rowid',
         from: `posts_fts f JOIN posts p ON p.seq = f.rowid ${JOINS}`,
         where: ['posts_fts MATCH ?', ...(holds === undefined ? [] : [holds.sql])],
         params: [trigramsOf(text.needle), ...(holds?.binds ?? [])],
       };
     }
     case 'substring':
-      return { from: `posts p ${POSTS_FIRST}`, where: ["p.excerpt LIKE ? ESCAPE '\\'", 'p.created_at >= ?', AMONG_NEWEST], params: [text.pattern, text.since, text.newest] };
+      return { seq: 'p.seq', from: `posts p ${POSTS_FIRST}`, where: ["p.excerpt LIKE ? ESCAPE '\\'", 'p.created_at >= ?', AMONG_NEWEST], params: [text.pattern, text.since, text.newest] };
     default: {
       const _exhaustive: never = text;
       return _exhaustive;
@@ -68,12 +69,12 @@ export const latestSQL = (filter: LatestFilter, before: number | undefined, limi
   const optional: readonly (readonly [string, Bound] | undefined)[] = [
     filter.board === undefined ? undefined : ['t.board_slug = ?', filter.board],
     filter.trip === undefined ? undefined : ['p.author_trip = ?', filter.trip],
-    before === undefined ? undefined : ['p.seq < ?', before],
+    before === undefined ? undefined : [`${text.seq} < ?`, before],
   ];
   const given = optional.filter((part) => part !== undefined);
   const where = [...text.where, ...given.map(([predicate]) => predicate), LIVE].join(' AND ');
   return {
-    sql: `SELECT ${COLUMNS} FROM ${text.from} WHERE ${where} ORDER BY p.seq DESC LIMIT ?`,
+    sql: `SELECT ${COLUMNS} FROM ${text.from} WHERE ${where} ORDER BY ${text.seq} DESC LIMIT ?`,
     params: [...text.params, ...given.map(([, value]) => value), limit],
   };
 };

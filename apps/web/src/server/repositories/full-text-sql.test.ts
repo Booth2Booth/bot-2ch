@@ -1,10 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { SearchSort } from '@bot-2ch/domain/read-params';
-import type { PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { holdsText, phraseOf, trigramsOf } from './full-text-sql';
 import { latestSQL } from './latest';
-import type { SearchFilter } from './ports';
+import type { LatestFilter, SearchFilter } from './ports';
 import { repliesSQL } from './replies-sql';
 import { candidateStartSQL, fullTextSource, searchSQL } from './search-sql';
 import { fragment } from './sql';
@@ -84,6 +84,14 @@ const latest = (needle: string) => {
   return rowsOf<{ readonly seq: number }>(db, fragment(sql, ...params)).map(({ seq }) => seq);
 };
 
+/** A long body is indexed by its excerpt, which can hold a NUL; the tokenizer skips it. */
+const seedExcerpt = (seq: number, excerpt: string): void => {
+  seedPost(db, { thread: OTHER, no: seq, seq, text: excerpt, createdAt: seq });
+  db.prepare("UPDATE posts SET body_inline = NULL, body_r2_key = 'k', excerpt = ? WHERE seq = ?").run(excerpt, seq);
+  db.prepare('DELETE FROM posts_fts WHERE rowid = ?').run(seq);
+  db.prepare('INSERT INTO posts_fts (rowid, text) VALUES (?, ?)').run(seq, excerpt);
+};
+
 describe.each([
   ['the index of today', (): void => undefined],
   ['an index without positions', withoutPositions],
@@ -97,6 +105,25 @@ describe.each([
     expect(search(query, 'old')).toEqual(expected.toReversed());
     expect(search(query, 'relevance').toSorted((a, b) => b - a)).toEqual(expected);
     expect(latest(query)).toEqual(expected);
+  });
+
+  it('finds a word with a NUL inside', () => {
+    seedExcerpt(100, 'a ter\0minal');
+
+    expect(search('terminal')).toEqual([100]);
+    expect(latest('terminal')).toEqual([100]);
+  });
+
+  it.each<[string, LatestFilter, number | undefined]>([
+    ['no other filter', {}, undefined],
+    ['a cursor', {}, 20],
+    ['a board', { board: 'news' as BoardSlug }, 20],
+  ])('reads the latest hits in the order of the index, a page at a time, with %s', (_filter, filter, before) => {
+    const { sql, params } = latestSQL({ ...filter, text: { kind: 'fullText', needle: 'station' } }, before, 1);
+    const plan = rowsOf<{ readonly detail: string }>(db, fragment(`EXPLAIN QUERY PLAN ${sql}`, ...params)).map(({ detail }) => detail);
+
+    expect(plan.join('\n')).toMatch(/SCAN f VIRTUAL TABLE INDEX/);
+    expect(plan.join('\n')).not.toContain('TEMP B-TREE');
   });
 
   it('counts the posts of a URL check by hits, not by candidates', () => {
@@ -146,8 +173,8 @@ describe('holdsText', () => {
   });
 
   it('replaces the other forms of the letters of the query', () => {
-    expect(holdsText('t', '検索の索')).toEqual(fragment('instr(lower(t), ?) > 0', '検索の索'));
-    expect(holdsText('t', 'ÉÉÈé')).toEqual(fragment("instr(lower(replace(replace(t, 'É', 'é'), 'È', 'è')), ?) > 0", 'ééèé'));
+    expect(holdsText('t', '検索の索')).toEqual(fragment('(instr(lower(t), ?) > 0 OR instr(t, char(0)) > 0)', '検索の索'));
+    expect(holdsText('t', 'ÉÉÈé')).toEqual(fragment("(instr(lower(replace(replace(t, 'É', 'é'), 'È', 'è')), ?) > 0 OR instr(t, char(0)) > 0)", 'ééèé'));
   });
 
   it('checks only the start of a query with more letters than D1 nests calls for', () => {

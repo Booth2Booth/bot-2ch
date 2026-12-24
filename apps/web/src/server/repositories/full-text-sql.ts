@@ -33,11 +33,11 @@ const checkedPartOf = (query: string): string => {
 
 /**
  * Whether the text holds the query as the index compares them, for the posts `trigramsOf` finds. Nothing to check for
- * a single trigram. The replaced letters are written into the SQL: D1 binds at most 100 values.
+ * a single trigram, or in a text with a NUL, which the index skips. The letters are not bound: D1 takes 100 values.
  */
 export const holdsText = (text: string, query: string): Fragment | undefined => {
   if (Array.from(query).length === 3) return undefined;
   const part = checkedPartOf(query);
   const folded = foldPairsOf(part).reduce((sql, { from, to }) => `replace(${sql}, '${from}', '${to}')`, text);
-  return fragment(`instr(lower(${folded}), ?) > 0`, foldOf(part));
+  return fragment(`(instr(lower(${folded}), ?) > 0 OR instr(${text}, char(0)) > 0)`, foldOf(part));
 };

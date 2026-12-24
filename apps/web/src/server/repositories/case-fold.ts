@@ -35,6 +35,7 @@ const OTHER_FORMS: readonly string[] = [
   'ρϱ',
   'σς',
   'φϕ',
+  '\ufffd\ufffe\uffff',
   ...GREEK_WITH_IOTA.flatMap(([first, count, capital]) => Array.from({ length: count }, (_, index) => String.fromCodePoint(first + index, first + index + capital))),
 ];
 
