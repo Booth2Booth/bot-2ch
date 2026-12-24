@@ -21,7 +21,7 @@ describe('migrations applied after the deploy', () => {
     expect(read(`apps/web/src/db/migrations/${name}`).startsWith(MARKER)).toBe(true);
   });
 
-  it.each(['README.md', '.claude/skills/deploying-bot-2ch/references/pending-migrations.md'])('%s holds them back by that text', (path) => {
+  it.each(['docs/deploy.md', '.claude/skills/deploying-bot-2ch/references/pending-migrations.md'])('%s holds them back by that text', (path) => {
     expect(read(path)).toContain(`grep -L '^${MARKER}' src/db/migrations/*.sql`);
   });
 });

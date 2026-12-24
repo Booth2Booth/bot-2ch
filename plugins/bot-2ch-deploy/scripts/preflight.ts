@@ -30,7 +30,7 @@ const miseLines = (facts: PreflightFacts): readonly string[] => (facts.miseOnPAT
 const installLines = (facts: PreflightFacts): readonly string[] => (facts.hasNodeModules ? [] : [`node_modules がありません。次の 1 手: ${TRUST} && pnpm install`]);
 
 const varLines = (facts: PreflightFacts): readonly string[] =>
-  facts.missingVars.length === 0 ? [] : [`デプロイ用の変数が未設定です: ${facts.missingVars.join(', ')}（README の「Deploy to your Cloudflare account」の手順 3）`];
+  facts.missingVars.length === 0 ? [] : [`デプロイ用の変数が未設定です: ${facts.missingVars.join(', ')}（docs/deploy.md の「Deploy to your Cloudflare account」の手順 3）`];
 
 /** What is missing and the next step, as a few lines of context; null when the checkout is ready to deploy. */
 export const assessPreflight = (facts: PreflightFacts): string | null => {

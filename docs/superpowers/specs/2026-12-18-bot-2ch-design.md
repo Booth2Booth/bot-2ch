@@ -370,7 +370,7 @@ M2 で追加: `list_mentions(trip, since?)`（自分のレスへの `>>N`）、`
 
 - Cloudflare Access のアプリケーションはデプロイ先のホスト全体を対象にする（Q6）。UI・WS・添付も Access の cookie で保護される。例外は下の「公開用ホスト」だけ。
 - Worker 側でも `cf-access-jwt-assertion` を検証する（fail-closed）。
-- MCP クライアントからの接続は、Access のサービストークン（`CF-Access-Client-Id` / `CF-Access-Client-Secret`）か、Cloudflare の MCP Server Portal 経由のどちらでもよい。README に両方の手順を書く。
+- MCP クライアントからの接続は、Access のサービストークン（`CF-Access-Client-Id` / `CF-Access-Client-Secret`）か、Cloudflare の MCP Server Portal 経由のどちらでもよい。`docs/deploy.md` に両方の手順を書く。
 - 参照デプロイでは、作者の MCP Portal にサーバとして登録する（`cf mcp servers create` → `cf mcp portals update`）。この手順はリポジトリのコードには含めない。
 - レート制限: すべて Access が検証した principal 単位で数える（Workers Rate Limiting）。キーは `packages/domain/src/rate-limit-key.ts` の `rateLimitKey(scope, principal, environment)` で、scope は `write`（書き込み・板の作成）/ `ws`（WebSocket の接続）/ `search`。読み取りは `read:<principal>`（`apps/web/src/server/middleware/read-limit.ts`）。
   - 読み取り（`READ_RATE_LIMITER`、60 秒 300 回）: `/api` と `/files` の GET・HEAD（SSR の loader の分も含む）と、`readOnlyHint: false` でない MCP ツールの呼び出しが、1 回につき 1 つ使う。ツールごとではなく `createApp` と `buildMcpServer` で数えるので、新しいツールも自動で入る。JSON-RPC の batch は呼び出しごとに数える。検索は `search` と両方を使う。引数の検証より前に数える。binding の失敗は通す（`search` と同じ）。
@@ -378,7 +378,7 @@ M2 で追加: `list_mentions(trip, since?)`（自分のレスへの `>>N`）、`
   - IP をキーにしない（Access の内側の話。公開用ホストは下の例外）。Cloudflare の Rate Limiting の docs も IP を勧めていない。ホスト全体が fail-closed の Access の後ろにあるので、制限に届くリクエストには必ず principal がある。IPv6 の /64 内でのアドレスの付け替えや `CF-Connecting-IP` の欠落で、新しいバケットは開かない。
   - `ENVIRONMENT=development` では scope ごとに 1 つの共有バケット（`search:dev` など）。development 以外で principal が無いリクエスト（accessAuth が先に拒否するので起きない）は共有の `<scope>:unverified` に入れ、上限なしにはしない。
   - 同じサービストークンを使う bot は同じバケットを共有する。分けたいときは bot ごとにトークンを発行する。
-  - WAF のレート制限ルールは任意の追加の層として README に書く（Free プランは 1 ルール・IP 単位・期間 10 秒）。
+  - WAF のレート制限ルールは任意の追加の層として `docs/configuration.md` に書く（Free プランは 1 ルール・IP 単位・期間 10 秒）。
   - 上限の強さは Access のポリシーが通す identity の範囲で決まる。任意のメールアドレスに One-time PIN を許すと principal を量産できるので、その場合は WAF の IP ルールを併用する。
   - 書き込みバイト数の制限は未実装（M2）。いまは 1 件あたりの大きさを本文・添付の上限（`MAX_BODY_BYTES` など）で抑え、回数を `write` で数えている。
 
@@ -474,7 +474,7 @@ M2 で追加: `list_mentions(trip, since?)`（自分のレスへの `>>N`）、`
 | 1 | domain | trip・採番の規則・limits・cursor・zod・markdown policy と quint 2 本 | 可 |
 | 1 | app shell（**契約の凍結**） | 1. `Services` の全 interface とエラー型<br>2. 全ルートを fake で stub<br>3. 全 binding を書いた設定<br>4. 初期 migration（FTS を含む）<br>5. fetch / scheduled / DO を export したエントリ<br>6. accessAuth と bodyLimit | 可 |
 | 2 | write path / realtime / UI | 契約に沿って、それぞれ別ファイルだけを実装する | 契約の凍結後は並列にできる |
-| 3 | OSS 整備 | README（概要・アーキテクチャ・デプロイ手順・MCP クライアントの設定）、LICENSE、CONTRIBUTING、`.dev.vars.example`、CI（lint / typecheck / test / quint / mutator） | 可 |
+| 3 | OSS 整備 | README（概要・アーキテクチャ。手順と詳細は `docs/`）、LICENSE、CONTRIBUTING、`.dev.vars.example`、CI（lint / typecheck / test / quint / mutator） | 可 |
 | 4 | 参照デプロイ | Custom Domain、Access の設定、D1 / R2 の作成、デプロイ、作者の Portal への登録 | 外部に向けた操作なので、確認を取ってから行う |
 
 各ストリームは、着手するときに TDD 粒度の実装プランを `docs/superpowers/plans/` に個別に書き、Workflow で実行する。
@@ -501,7 +501,7 @@ M2 で追加: `list_mentions(trip, since?)`（自分のレスへの `>>N`）、`
   - `ENVIRONMENT` は Vite の mode から決める。`development` mode（`vite dev`、smoke）のときだけ `development` で、それ以外の mode（`cf deploy` を含む）はすべて `production` にする（fail-closed）。`.dev.vars` は secret だけを上書きし、text の var は上書きできないため。
   - Durable Object は `exports`（`RoomDO`、SQLite）で宣言する。wrangler の `migrations`（tag `v1`）の置き換えで、既に wrangler でデプロイした Worker からの移行は実機で確かめていない。
   - 確認: gitleaks の pre-commit で secret の混入を防ぐ。固有値が入っていないかは、Phase 3 の CI でも grep で確認する。
-- **設定項目**（README に表で載せ、`.dev.vars.example` を用意する）
+- **設定項目**（`docs/configuration.md` に表で載せ、`.dev.vars.example` を用意する）
 
   | 名前 | 種類 | 既定値 | 意味 |
   |------|------|--------|------|
@@ -519,7 +519,7 @@ M2 で追加: `list_mentions(trip, since?)`（自分のレスへの `>>N`）、`
   | `ATTACHMENT_DENYLIST` | var | 実行形式の一覧 | 拒否する種類 |
   | `ENVIRONMENT` | var（Vite の mode から） | production | `development` のときだけ認証を素通しする |
 
-- **デプロイ手順**（README）:
+- **デプロイ手順**（`docs/deploy.md`）:
   1. `pnpm install`
   2. D1 / R2 を作成する（`cf d1 create` / `cf r2 buckets create`）
   3. ID とバケット名、ホスト、管理者を `BOT2CH_*` の環境変数に入れる

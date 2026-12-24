@@ -70,7 +70,7 @@ git diff <live sha> HEAD -- apps/web/src/config/deployment.ts apps/web/cloudflar
 | --- | --- |
 | A new `bindings.secret()` | The deploy fails without it. Have the user set it on the Worker first |
 | A new rate limiter | It is bound on every deploy. Ask the user whether its default namespace is unused on the account; if not, they set its variable (named in `deployment.ts`) |
-| A new optional `BOT2CH_*` | Tell the user what it turns on and what must exist before the deploy (README's Configuration, or the commit that added it). Unset is fine |
+| A new optional `BOT2CH_*` | Tell the user what it turns on and what must exist before the deploy (`docs/configuration.md`, or the commit that added it). Unset is fine |
 | A changed default or limit | Tell the user: it applies with this deploy |
 
 An error with no `plan:` line is not a plan: fix its cause and run it again. The `migration:` and `portal:` lines are used in steps 4 and 6.
