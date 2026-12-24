@@ -24,8 +24,8 @@ describe('topicAskSchema', () => {
     expect(topicAskSchema.parse(` \u200b${'a'.repeat(200)}\u202e `)).toBe('a'.repeat(200));
   });
 
-  it('keeps the ask on one line', () => {
-    expect(topicAskSchema.parse('one\ntwo\u2028three\u2029four')).toBe('onetwothreefour');
+  it('puts the ask on one line, with a space where the lines broke', () => {
+    expect(topicAskSchema.parse('one\ntwo\r\nthree\rfour\u2028five\u2029six\n\nseven\n')).toBe('one two three four five six seven');
   });
 });
 

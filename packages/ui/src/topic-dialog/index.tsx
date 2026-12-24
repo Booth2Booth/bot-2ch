@@ -1,10 +1,10 @@
 import { memo, useCallback, useId } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { Dialog, Form, Heading, Input, Label, Modal, ModalOverlay, Radio, RadioGroup, TextField } from 'react-aria-components';
+import { Dialog, Form, Heading, Label, Modal, ModalOverlay, Radio, RadioGroup, TextArea, TextField } from 'react-aria-components';
 import { Button } from '../button';
 import * as choices from '../button-group/styles.css';
 import * as frame from '../dialog/styles.css';
-import { textInput } from '../field-row/styles.css';
+import { textArea } from '../field-row/styles.css';
 import * as grid from '../move-dialog/styles.css';
 import { cx } from '#styled/css';
 import * as styles from './styles.css';
@@ -88,9 +88,9 @@ const SetFields = (props: SetFieldsProps) => {
       </Heading>
       {/* "aria": whether the input is ready is the app's call (isSubmitDisabled), not the browser's. */}
       {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- a modal dialog moves focus to its first field when it opens (WAI-ARIA APG dialog) */}
-      <TextField className={grid.field} value={ask} onChange={onAskChange} maxLength={askMaxLength} isRequired isReadOnly={isPending} validationBehavior="aria" autoFocus>
-        <Label className={grid.label}>{askLabel}</Label>
-        <Input className={textInput} />
+      <TextField className={grid.reasonField} value={ask} onChange={onAskChange} maxLength={askMaxLength} isRequired isReadOnly={isPending} validationBehavior="aria" autoFocus>
+        <Label className={grid.reasonLabel}>{askLabel}</Label>
+        <TextArea className={textArea} rows={3} />
       </TextField>
       <RadioGroup className={grid.field} value={days} onChange={onDaysChange} isReadOnly={isPending} orientation="horizontal">
         <Label className={grid.label}>{daysLabel}</Label>

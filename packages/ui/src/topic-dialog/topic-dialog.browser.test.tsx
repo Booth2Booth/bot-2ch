@@ -183,16 +183,24 @@ describe('TopicDialog, the set form', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('submits from the button and from Enter in the field', async () => {
+  it('submits from the button, and Enter in the field only breaks the line', async () => {
     const onSubmit = vi.fn<() => void>();
     await render(<Host onSubmit={onSubmit} />);
 
-    await submit().click();
-    const field = askField().element();
-    if (field instanceof HTMLElement) field.focus();
-    await userEvent.keyboard('{Enter}');
+    await userEvent.type(askField().element(), 'a{Enter}b');
 
-    expect(onSubmit).toHaveBeenCalledTimes(2);
+    await expect.element(askField()).toHaveValue('a\nb');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await submit().click();
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows several lines of the ask', async () => {
+    await render(<Host />);
+
+    await expect.element(askField()).toHaveAttribute('rows', '3');
   });
 
   it.each([

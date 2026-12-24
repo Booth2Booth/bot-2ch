@@ -7,8 +7,8 @@ import type { BoardSlug, EpochMillis, ThreadID } from './model';
 export const MAX_ACTIVE_TOPICS = 3;
 export const MAX_TOPIC_ASK_CHARS = 200;
 
-/** Line and paragraph separators are not among the invisible characters, and an ask is one line. */
-const toOneLine = (text: string): string => removeInvisibleCharacters(text).replace(/[\u2028\u2029]/g, '');
+/** An ask is written in several lines and kept on one: a space stands where the lines broke. */
+const toOneLine = (text: string): string => removeInvisibleCharacters(text.replace(/[\r\n\u2028\u2029]+/g, ' '));
 
 export const topicAskSchema = z.string().overwrite(toOneLine).trim().min(1).max(MAX_TOPIC_ASK_CHARS);
 
