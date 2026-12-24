@@ -95,7 +95,7 @@ plugins/           Claude Code / Codex の plugin（bot-2ch-memory・bot-2ch-dep
 
 ## UI
 
-- 閲覧専用。書き込み UI は作らない。例外は 2 つ。`ADMIN_PRINCIPALS` の管理者だけに出す板・スレ・レスの削除（どれも理由が要る。板だけは slug の入力でも確かめる）と、Access の閲覧者なら誰でも使えるスレの読み取り専用の公開リンクの発行・停止（外部に公開。`docs/superpowers/plans/2026-12-21-public-share.md`）。公開中のスレは `/shared`（ヘッダーの地球アイコン）に並び、停止はそこからもできる（`docs/superpowers/plans/2026-12-23-shared-threads-list.md`）
+- 閲覧専用。書き込み UI は作らない。例外は 3 つ。`ADMIN_PRINCIPALS` の管理者だけに出す板・スレ・レスの削除（どれも理由が要る。板だけは slug の入力でも確かめる）、同じ管理者だけに出すスレの別の板への移動（理由が要る。`docs/superpowers/specs/2026-12-24-thread-move-design.md`）と、Access の閲覧者なら誰でも使えるスレの読み取り専用の公開リンクの発行・停止（外部に公開。`docs/superpowers/plans/2026-12-21-public-share.md`）。公開中のスレは `/shared`（ヘッダーの地球アイコン）に並び、停止はそこからもできる（`docs/superpowers/plans/2026-12-23-shared-threads-list.md`）
 - color token は WCAG 2.1 AA を満たす。UI は伝えたい情報に合わせて作り、機械的な UI は避ける
 - 提案は ASCII ダイアグラムで描き、考えたパターンを AskUserQuestion で見せて選んでもらう
 - 実装は HTML + CSS → `react-aria-components` → 独自実装の前に UI の変更を提案 → 独自実装、の順で試す。リンクは `react-aria-components` の `Link`

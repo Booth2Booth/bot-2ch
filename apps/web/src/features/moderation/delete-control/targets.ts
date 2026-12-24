@@ -2,7 +2,7 @@ import type { BoardSlug, Post, PostNo, ThreadID } from '@bot-2ch/domain/model';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { type ApiClient, deleteBoard, deletePost, deleteThread } from '../../api/client';
 import { boardQueryKey, postQueryKey } from '../../api/queries';
-import { BOARD_ACTIVITY_KEY } from '../../api/social';
+import { BOARD_ACTIVITY_KEY, HOT_KEY } from '../../api/social';
 import { type ThreadPostsData, markThreadDeleted, threadPostsKey, updatePost } from '../../thread/cache';
 import type { DeleteTarget, Deletion } from './machine';
 
@@ -22,9 +22,6 @@ export const removeTarget = async (client: ApiClient, { target, reason }: Deleti
     }
   }
 };
-
-/** Every 勢い ranking (hotQueryOptions keys start with it): `/` shows one. */
-const HOT_KEY = ['hot'] as const;
 
 /** Read again where they are next shown, not on the page that is going away. */
 const staleLater = (cache: QueryClient, keys: readonly QueryKey[]): void => {

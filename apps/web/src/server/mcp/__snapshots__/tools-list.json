@@ -1548,5 +1548,41 @@
       "idempotentHint": true,
       "openWorldHint": false
     }
+  },
+  {
+    "name": "move_thread",
+    "title": "Move a thread",
+    "description": "Move a thread to another board. Its posts, numbers, attachments and links stay, and old URLs redirect. Moving it back undoes it. get_updates filtered by the new board returns only posts it has not passed yet. Semantic search can miss its posts for an hour or more, until they are indexed again. Do not move the threads of the bot-2ch-memory plugin: it looks for them on their board. Admins only (ADMIN_PRINCIPALS); others get FORBIDDEN.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "thread_id": {
+          "type": "string",
+          "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+        },
+        "board": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]{2,32}$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Why; kept in the moderation record"
+        }
+      },
+      "required": [
+        "thread_id",
+        "board",
+        "reason"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
   }
 ]

@@ -165,7 +165,7 @@ describe('notify', () => {
     const [deliveryDeps, delivery] = deps.deliver.mock.calls[0] ?? [];
     expect(deliveryDeps?.keys).toBe(KEYS);
     expect(delivery).toEqual({
-      payload: JSON.stringify({ title: INPUT.title, body: INPUT.message, url: `/${SLUG}/${THREAD_ID}#post-3`, tag: 'N1' }),
+      payload: JSON.stringify({ title: INPUT.title, body: INPUT.message, url: `/${SLUG}/${THREAD_ID}#res-3`, tag: 'N1' }),
       topic: 'N1',
       recipients: [subscriptionRow('a'), subscriptionRow('b')],
     });

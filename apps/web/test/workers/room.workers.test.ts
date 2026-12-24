@@ -284,6 +284,22 @@ describe('RoomDO: the board room', () => {
     expect(await runInDurableObject(stub, async (_instance: RoomDO, state) => state.storage.get('deleted'))).toEqual([THREAD_ID]);
   });
 
+  it('never brings back a thread that left: an upsert after departed is dropped, before and after the flush', async () => {
+    const stub = room('board');
+    const client = await open(stub);
+    const upsert = { kind: 'board', change: { kind: 'upsert', thread: thread(THREAD_ID, 7) } } as const;
+    await stub.notify({ kind: 'board', change: { kind: 'departed', threadID: THREAD_ID, move: 1 } });
+    await stub.notify(upsert);
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+
+    await stub.notify(upsert);
+    await runDurableObjectAlarm(stub);
+    await settle();
+
+    expect(client.frames().map((frame) => JSON.parse(frame) as unknown)).toEqual([{ type: 'threads', upserted: [], deleted: [THREAD_ID] }]);
+    expect(await runInDurableObject(stub, async (_instance: RoomDO, state) => state.storage.get('placements'))).toEqual([{ threadID: THREAD_ID, move: 1, place: 'away' }]);
+  });
+
   it('sends boardDeleted to every socket at once, without batching or storing it', async () => {
     const stub = room('board');
     const first = await open(stub);

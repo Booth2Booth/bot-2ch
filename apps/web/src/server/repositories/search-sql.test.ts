@@ -227,9 +227,24 @@ describe('date range query plans of a short query', () => {
     expect(plan(searchSQL(inBoard, page({ sort: 'new' })))).toMatch(/^SEARCH p USING INDEX posts_created_idx/);
   });
 
-  it('reads the thread for a thread', () => {
-    expect(plan(searchSQL(substring({ from: 20, threadID: 'T' as ThreadID }), page({ sort: 'new' })))).toContain('(thread_id=?)');
-  });
+  // One row per thread and time, but 1000 per thread: the statistics that make every other index look better.
+  const misleadingStats = (): void => {
+    db.exec('ANALYZE');
+    db.exec(
+      "DELETE FROM sqlite_stat1; INSERT INTO sqlite_stat1 VALUES ('posts', 'sqlite_autoindex_posts_1', '40000 40000 1'), ('posts', 'posts_created_idx', '40000 1 1 1'), ('posts', 'posts_author_trip_idx', '40000 1 1'), ('posts', 'posts_seq_idx', '40000 1')",
+    );
+    db.exec('ANALYZE sqlite_schema');
+  };
+
+  it.each([{ from: 20 }, { from: 20, to: 60 }, { from: 20, trip: TRIP }, { trip: TRIP }, {}, { from: 20, board: 'news' as BoardSlug }] satisfies readonly SearchFilter[])(
+    'reads only the posts of a thread for %j, whatever the statistics say',
+    (filter) => {
+      misleadingStats();
+      const inThread = substring({ ...filter, threadID: 'T' as ThreadID });
+
+      for (const sort of ['new', 'old', 'relevance'] as const) expect(plan(searchSQL(inThread, page({ sort })))).toMatch(/SEARCH p USING INDEX sqlite_autoindex_posts_1 \(thread_id=\?/);
+    },
+  );
 
   it('keeps the plan of a search without a range', () => {
     expect(plan(searchSQL(substring({ trip: TRIP }), page({ sort: 'new' })))).toContain('posts_author_trip_idx');

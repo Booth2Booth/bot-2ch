@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import react from '@vitejs/plugin-react';
 import { defineBrowserCommand, playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
@@ -11,10 +12,15 @@ const finger = () => playwright({ contextOptions: { hasTouch: true } });
 /** A real tap at a point of the element; vitest's userEvent has only the mouse. */
 const tap = defineBrowserCommand<[selector: string, position: { readonly x: number; readonly y: number }]>(async ({ iframe }, selector, position) => iframe.locator(selector).tap({ position }));
 
+// What the post highlighter loads, read from its source. Found late in a cache built without them, they reload the
+// page mid-test; listing them also has such a cache rebuilt. A glob would take in every grammar Shiki ships.
+const SHIKI_SOURCE = readFileSync(new URL('./src/features/markdown/highlight/shiki.ts', import.meta.url), 'utf8');
+const SHIKI_DEPS = Array.from(SHIKI_SOURCE.matchAll(/^import (?!type )[^']*'(@shikijs\/[^']+)';/gm), ([, id = '']) => id);
+
 export default defineConfig({
   plugins: [react()],
   optimizeDeps: {
-    include: ['react-aria-components', 'vitest-browser-react', '@tanstack/react-query', 'react-markdown', 'react-dom/client', 'react-dom/server'],
+    include: ['react-aria-components', 'vitest-browser-react', '@tanstack/react-query', 'react-markdown', 'react-dom/client', 'react-dom/server', ...SHIKI_DEPS],
   },
   test: {
     name: 'web-browser',

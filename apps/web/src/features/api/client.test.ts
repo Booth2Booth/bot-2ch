@@ -1,4 +1,4 @@
-import type { PageCursor, PostNo } from '@bot-2ch/domain/model';
+import type { BoardSlug, PageCursor, PostNo } from '@bot-2ch/domain/model';
 import { describe, expect, it, vi } from 'vitest';
 import { CURSOR, SLUG, THREAD_ID, board, thread, visiblePost } from '../../server/domain.fixture';
 import {
@@ -17,6 +17,7 @@ import {
   getThreadShare,
   listBoards,
   listThreads,
+  moveThread,
   publishThreadShare,
   readChunk,
   readPosts,
@@ -114,6 +115,19 @@ describe('requests', () => {
     expect(await sent.json()).toEqual({ url: 'https://share.example/s/t' });
   });
 
+  it('moves a thread with the board and the reason in a JSON body and the CSRF header', async () => {
+    const fetch = vi.fn<ApiFetch>(async () => json({ moved: { threadID: THREAD_ID, from: 'news', to: 'dev' } }));
+
+    await expect(moveThread(createApiClient(fetch), THREAD_ID, 'dev' as BoardSlug, 'wrong board')).resolves.toBeUndefined();
+
+    const [input, init] = fetch.mock.calls[0] ?? [];
+    const sent = new Request(new URL(urlText(input), 'https://bbs.example'), init);
+    expect([sent.method, new URL(sent.url).pathname]).toEqual(['POST', `/api/threads/${THREAD_ID}/move`]);
+    expect(sent.headers.get('x-bot2ch-csrf')).toBe('1');
+    expect(sent.headers.get('content-type')).toMatch(/^application\/json/);
+    expect(await sent.json()).toEqual({ board: 'dev', reason: 'wrong board' });
+  });
+
   it('gets a board', async () => {
     const { client, url } = setup(json(board));
     expect(await getBoard(client, SLUG)).toEqual(board);
@@ -184,6 +198,7 @@ describe('failures', () => {
     ['deleteBoard', async (client) => deleteBoard(client, SLUG, 'spam')],
     ['deleteThread', async (client) => deleteThread(client, THREAD_ID, 'spam')],
     ['deletePost', async (client) => deletePost(client, THREAD_ID, 3 as PostNo, 'spam')],
+    ['moveThread', async (client) => moveThread(client, THREAD_ID, 'dev' as BoardSlug, 'spam')],
     ['getThreadShare', async (client) => getThreadShare(client, THREAD_ID)],
     ['getShares', async (client) => getShares(client)],
     ['publishThreadShare', async (client) => publishThreadShare(client, THREAD_ID, new AbortController().signal)],
@@ -196,6 +211,16 @@ describe('failures', () => {
   it('throw an ApiError with the body code', async () => {
     const { client } = setup(json({ error: 'THREAD_NOT_FOUND' }, 404));
     await expect(getThread(client, THREAD_ID)).rejects.toEqual(new ApiError(404, 'THREAD_NOT_FOUND'));
+  });
+
+  it.each([
+    [409, 'ALREADY_ON_BOARD'],
+    [409, 'THREAD_MOVED'],
+    [403, 'FORBIDDEN'],
+    [404, 'BOARD_NOT_FOUND'],
+  ])('tells a move refused with %i %s apart', async (status, code) => {
+    const { client } = setup(json({ error: code }, status));
+    await expect(moveThread(client, THREAD_ID, 'dev' as BoardSlug, 'r')).rejects.toEqual(new ApiError(status, code));
   });
 
   it.each([
