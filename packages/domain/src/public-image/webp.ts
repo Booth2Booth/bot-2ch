@@ -1,4 +1,4 @@
-import { assemble } from './assemble';
+import { assemble, totalOf } from './assemble';
 import type { Pieces } from './assemble';
 import { textAt, viewOf } from './read-bytes';
 
@@ -42,26 +42,28 @@ const framePieces = function* (frame: Uint8Array): Pieces {
   return true;
 };
 
-/** The ANMF chunk around a rebuilt frame. */
-const frameChunk = (frame: Uint8Array): Uint8Array => {
-  const chunk = new Uint8Array(CHUNK_HEADER_BYTES + frame.length + (frame.length % 2));
-  chunk.set([0x41, 0x4e, 0x4d, 0x46]);
-  viewOf(chunk).setUint32(4, frame.length, true);
-  chunk.set(frame, CHUNK_HEADER_BYTES);
-  return chunk;
+/** An ANMF chunk rebuilt around the parts of its frame, without holding a copy of the frame. */
+const animationPieces = function* (frame: Uint8Array): Pieces {
+  const total = totalOf(framePieces(frame));
+  if (total === undefined) return false;
+  const header = Uint8Array.from([0x41, 0x4e, 0x4d, 0x46, 0, 0, 0, 0]);
+  viewOf(header).setUint32(4, total, true);
+  yield header;
+  yield* framePieces(frame);
+  yield new Uint8Array(total % 2);
+  return true;
 };
 
-/** What to keep of one chunk: nothing for metadata, undefined when it cannot be read. */
-const keptOf = (bytes: Uint8Array, at: number, { type, end, next }: Chunk): Uint8Array | undefined => {
+const chunkPieces = function* (bytes: Uint8Array, at: number, { type, end, next }: Chunk): Pieces {
   switch (type) {
     case 'VP8X':
-      return withoutFlags(bytes.subarray(at, next));
-    case 'ANMF': {
-      const frame = assemble(framePieces, bytes.subarray(at + CHUNK_HEADER_BYTES, end));
-      return frame === undefined ? undefined : frameChunk(frame);
-    }
+      yield withoutFlags(bytes.subarray(at, next));
+      return true;
+    case 'ANMF':
+      return yield* animationPieces(bytes.subarray(at + CHUNK_HEADER_BYTES, end));
     default:
-      return KEPT.has(type) ? bytes.subarray(at, next) : new Uint8Array(0);
+      if (KEPT.has(type)) yield bytes.subarray(at, next);
+      return true;
   }
 };
 
@@ -74,9 +76,8 @@ const piecesOf = function* (bytes: Uint8Array): Pieces {
   while (at < riffEnd) {
     const chunk = chunkAt(bytes, at, riffEnd);
     if (chunk === undefined) return false;
-    const kept = keptOf(bytes, at, chunk);
-    if (kept === undefined) return false;
-    yield kept;
+    const understood = yield* chunkPieces(bytes, at, chunk);
+    if (!understood) return false;
     at = chunk.next;
   }
   return true;

@@ -42,6 +42,8 @@ describe('shareServingOf', () => {
     ['a video', 'video/mp4', NONE],
     ['a document', 'application/pdf', NONE],
     ['an undetected file', OCTET_STREAM, Uint8Array.from(ascii('\0\0\0\x10freeheic\0\0\0\0'))],
+    ['a text with a box name in it', OCTET_STREAM, Uint8Array.from(ascii('How wide is it?'))],
+    ['a text that starts with a space', OCTET_STREAM, Uint8Array.from(ascii('    wide'))],
     ['an empty file', OCTET_STREAM, NONE],
   ])('serves %s as it is', (_name, mime, head) => {
     expect(shareServingOf(mime, head)).toEqual({ kind: 'asIs' });

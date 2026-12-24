@@ -1360,7 +1360,7 @@
     "where": "apps/web/src/features/thread/thread-digest/opening.ts:89:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "2dg53z5st07": {
-    "reason": "equivalent: the extra names are read past the end of the box, so they are empty and match no brand",
+    "reason": "equivalent: the extra names run past the end of the box, so they are shorter than four characters and match no brand",
     "where": "packages/domain/src/share-serving.ts:19:66 compatible.length / 4 -> compatible.length * 4"
   },
   "2dgrpomhodw": {

@@ -22,7 +22,10 @@ const brandsOf = (head: Uint8Array): readonly string[] => {
   return [textAt(head, 8, 4), ...Array.from({ length: Math.floor(compatible.length / 4) }, (_, index) => textAt(compatible, index * 4, 4))];
 };
 
-const isWithheld = (head: Uint8Array): boolean => OLD_MOVIE_BOXES.has(textAt(head, 4, 4)) || brandsOf(head).some((brand) => WITHHELD_BRANDS.has(brand));
+/** A box starts with its size, so its first byte is below any letter: a text with `wide` in it is not a movie. */
+const isOldMovie = (head: Uint8Array): boolean => (head[0] ?? 0) < 0x20 && OLD_MOVIE_BOXES.has(textAt(head, 4, 4));
+
+const isWithheld = (head: Uint8Array): boolean => isOldMovie(head) || brandsOf(head).some((brand) => WITHHELD_BRANDS.has(brand));
 
 export const shareServingOf = (mime: string, head: Uint8Array): ShareServing => {
   switch (mime) {

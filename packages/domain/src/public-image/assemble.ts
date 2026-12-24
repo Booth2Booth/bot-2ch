@@ -1,7 +1,8 @@
 /** Yields the parts of an image to keep; returns whether the whole image was understood. */
 export type Pieces = Generator<Uint8Array, boolean>;
 
-const totalOf = (pieces: Pieces): number | undefined => {
+/** The bytes in all the kept parts; undefined when the image was not understood. */
+export const totalOf = (pieces: Pieces): number | undefined => {
   let total = 0;
   let step = pieces.next();
   while (step.done !== true) {
