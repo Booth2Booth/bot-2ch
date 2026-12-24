@@ -1596,7 +1596,7 @@
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:44:17 trip === null -> false"
   },
   "c7p6a64jb4": {
-    "reason": "never-default: Notices come only over the RoomDO notify RPC on the internal ROOM binding (route-signal.ts builds them from typed signals), so no public input; they are not parsed at that entry. During a rollout a Worker can call a DO of another version. A DO older than this branch gets departed/arrived here, gets the notice itself back as its id and batches it; its toFrame then sends a frame clients drop or throws after clearPending (up to 1 s of that board's signals lost, mended by the periodic pull). Transient, only for a move made mid-rollout",
+    "reason": "never-default: Notices come only over the RoomDO notify RPC on the internal ROOM binding (route-signal.ts builds them from typed signals), so no public input; they are not parsed at that entry. Every kind this code and an older Worker send has a case. A kind added later would get the notice back as its id here, match no tombstone or batched entry, and be batched; toFrame would garble or throw on that batch (up to 1 s of board signals lost, mended by the periodic pull); no such kind exists",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:71:14 { const _exhaustive: never = change; return _exhaustive; } -> {}"
   },
   "c8t68xuji0": {
