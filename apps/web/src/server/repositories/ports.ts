@@ -210,6 +210,8 @@ export interface AttachmentRepository {
 
 // --- moderation ---
 
+export type ThreadMove = { readonly threadID: ThreadID; readonly from: BoardSlug; readonly to: BoardSlug; readonly reason: string };
+
 export interface ModerationRepository {
   isBanned(principal: Principal): Storage<boolean>;
   /** Also revokes every live public link the principal published and deletes their push subscriptions, in one batch. */
@@ -223,6 +225,8 @@ export interface ModerationRepository {
   markPurged(threadID: ThreadID, now: EpochMillis): Storage<void>;
   /** Deleted threads whose attachments are not purged yet. */
   listUnpurged(limit: number): Storage<readonly ThreadRecord[]>;
+  /** Moves a live thread that is on `from` to the live board `to`, in one batch; the move's number, or null when nothing moved. */
+  moveThread(move: ThreadMove, by: Principal, now: EpochMillis): Storage<number | null>;
 }
 
 // --- search and updates ---

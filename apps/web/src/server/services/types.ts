@@ -26,8 +26,10 @@ import type {
   ShareNotFoundError,
   ShareUnavailableError,
   StorageUnavailableError,
+  ThreadAlreadyOnBoardError,
   ThreadArchivedError,
   ThreadFullError,
+  ThreadMovedError,
   ThreadNoteLimitError,
   ThreadNotFoundError,
   ValidationError,
@@ -328,6 +330,7 @@ export type RealtimeSignal =
   | { readonly kind: 'threadCreated'; readonly thread: Thread }
   | { readonly kind: 'threadBumped'; readonly thread: Thread }
   | { readonly kind: 'threadDeleted'; readonly board: BoardSlug; readonly threadID: ThreadID }
+  | { readonly kind: 'threadMoved'; readonly from: BoardSlug; readonly move: number; readonly thread: Thread }
   | { readonly kind: 'boardDeleted'; readonly board: BoardSlug };
 
 export interface RealtimeService {
@@ -460,12 +463,16 @@ export type DeletePostInput = { readonly threadID: ThreadID; readonly no: PostNo
 export type DeleteThreadInput = { readonly threadID: ThreadID; readonly reason: string };
 export type DeleteBoardInput = { readonly board: BoardSlug; readonly reason: string };
 export type BanPrincipalInput = { readonly principal: Principal; readonly reason: string };
+export type MoveThreadInput = { readonly threadID: ThreadID; readonly board: BoardSlug; readonly reason: string };
+export type MovedThread = { readonly from: BoardSlug; readonly to: BoardSlug };
 
 export interface ModerationService {
   deletePost(admin: Principal, input: DeletePostInput): ResultAsync<void, ThreadNotFoundError | PostNotFoundError | AdminGuardError>;
   deleteThread(admin: Principal, input: DeleteThreadInput): ResultAsync<void, ThreadNotFoundError | AdminGuardError>;
   deleteBoard(admin: Principal, input: DeleteBoardInput): ResultAsync<void, BoardNotFoundError | AdminGuardError>;
   banPrincipal(admin: Principal, input: BanPrincipalInput): ResultAsync<void, ValidationError | AdminGuardError>;
+  /** The posts, attachments and public link stay; only the board changes. */
+  moveThread(admin: Principal, input: MoveThreadInput): ResultAsync<MovedThread, ThreadNotFoundError | BoardNotFoundError | ThreadAlreadyOnBoardError | ThreadMovedError | AdminGuardError>;
   /** Whether the viewer may use the admin tools (the same ADMIN_PRINCIPALS as the guard); the UI only shows controls by it. */
   isAdmin(principal: Principal): boolean;
 }

@@ -1,4 +1,7 @@
 import { cpuTime, LINEAR_MS } from '@bot-2ch/domain/cpu-time.fixture';
+import type { BoardSlug, PostNo, ThreadID } from '@bot-2ch/domain/model';
+import { postLinkOf } from '@bot-2ch/domain/post-link';
+import { notificationURL } from '@bot-2ch/domain/push/delivery';
 import type { Root } from 'mdast';
 import { describe, expect, it } from 'vitest';
 import { MAX_REPLY_LINKS, postElementID, postNoOfHash, remarkReplyAnchors, splitReplyRefs } from './reply-anchor';
@@ -8,6 +11,21 @@ const anchor = (no: number, raw: string) => ({ type: 'text', value: raw, data: {
 describe('postElementID', () => {
   it('is res-N', () => {
     expect(postElementID(12)).toBe('res-12');
+  });
+});
+
+describe('links written outside the page', () => {
+  const thread = 'T1' as ThreadID;
+  const no = 12 as PostNo;
+
+  it.each([
+    ['a push notification', notificationURL('news' as BoardSlug, thread, no)],
+    ['a link in a post', postLinkOf(thread, no)],
+  ])('%s carries the hash of the post', (_from, link) => {
+    const { hash } = new URL(link, 'https://bbs.example/news/');
+
+    expect(postNoOfHash(hash)).toBe(12);
+    expect(hash).toBe(`#${postElementID(12)}`);
   });
 });
 

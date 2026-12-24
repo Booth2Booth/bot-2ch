@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { BoardSlug, PostNo, ThreadID } from '../model';
 import { MAX_PUSH_FAILURES, notificationPayload, notificationURL, PUSH_PAYLOAD_MAX_BYTES, pushOutcomeOf } from './delivery';
 
 describe('pushOutcomeOf', () => {
@@ -23,8 +24,8 @@ describe('pushOutcomeOf', () => {
 
 describe('notificationURL', () => {
   it('opens the thread, or the post', () => {
-    expect(notificationURL('news', 'T1', undefined)).toBe('/news/T1');
-    expect(notificationURL('news', 'T1', 12)).toBe('/news/T1#post-12');
+    expect(notificationURL('news' as BoardSlug, 'T1' as ThreadID, undefined)).toBe('/news/T1');
+    expect(notificationURL('news' as BoardSlug, 'T1' as ThreadID, 12 as PostNo)).toBe('/news/T1#res-12');
   });
 });
 
@@ -35,7 +36,7 @@ describe('notificationPayload', () => {
 
   it('fits one record for the longest input notify_humans accepts', () => {
     const control = '\u0001';
-    const payload = notificationPayload({ title: control.repeat(60), message: control.repeat(200), url: `/${'b'.repeat(32)}/${'T'.repeat(26)}#post-1000`, tag: 'N'.repeat(26) });
+    const payload = notificationPayload({ title: control.repeat(60), message: control.repeat(200), url: `/${'b'.repeat(32)}/${'T'.repeat(26)}#res-1000`, tag: 'N'.repeat(26) });
     expect(new TextEncoder().encode(payload).length).toBeLessThanOrEqual(PUSH_PAYLOAD_MAX_BYTES);
     expect(PUSH_PAYLOAD_MAX_BYTES).toBe(3000);
   });

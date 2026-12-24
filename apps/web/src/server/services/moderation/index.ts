@@ -6,6 +6,7 @@ import { errAsync, okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import type { BoardRepository, ThreadRecord, ThreadRepository } from '../../repositories/ports';
 import type { ModerationService } from '../types';
+import { moveThread } from './move';
 import { dispatchAttachment, lifecycleOf, runThreadFx, sequence } from './purge';
 import type { PurgeDeps } from './purge';
 import type { AdminGuard } from './write-guard';
@@ -104,5 +105,6 @@ export const createModerationService = (deps: ModerationServiceDeps): Moderation
       .admin(admin, 'ban_principal')
       .asyncAndThen(() => (deps.admins.has(principal) ? errAsync(new ValidationError([{ path: 'principal', message: 'an admin cannot be banned' }])) : okAsync(undefined)))
       .andThen(() => deps.moderation.ban(principal, reason, admin, deps.now())),
+  moveThread: (admin, input) => moveThread(deps, admin, input),
   isAdmin: (principal) => deps.admins.has(principal),
 });
