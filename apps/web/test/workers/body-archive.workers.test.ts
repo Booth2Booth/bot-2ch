@@ -1,10 +1,12 @@
-import type { BoardSlug, Principal, ThreadID } from '@bot-2ch/domain/model';
+import type { BoardSlug, PostNo, Principal, ThreadID } from '@bot-2ch/domain/model';
 import { env } from 'cloudflare:workers';
-import { ok, okAsync } from 'neverthrow';
+import { err, errAsync, ok, okAsync } from 'neverthrow';
+import { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { bodyRewriteSQL } from '../../src/server/repositories/body-rewrite-sql';
 import { createBodyArchiveRepository } from '../../src/server/repositories/body-archive';
 import { createBodyStore } from '../../src/server/repositories/bodies';
+import { createTextErasureRepository } from '../../src/server/repositories/text-erasure';
 import type { DB } from '../../src/server/repositories/d1';
 import { prepare } from '../../src/server/repositories/d1';
 import { archivableSince, archiveBody } from '../../src/server/services/post/archive';
@@ -76,7 +78,7 @@ describe('moving old memory to R2', () => {
     const moved = await rows();
     expect(await sweep(later(), 'b')).toBe(0);
     expect(await rows()).toEqual(moved);
-    expect(moved).toEqual([1, 2, 3].map((no) => ({ no, body_inline: null, body_r2_key: `bodies/a${no}`, body_r2_bytes: new TextEncoder().encode(bodyOf(no)).byteLength })));
+    expect(moved).toEqual([1, 2, 3].map((no) => ({ no, body_inline: null, body_r2_key: `bodies/a${no}`, body_r2_bytes: null })));
   });
 
   it('leaves the other boards', async () => {
@@ -89,11 +91,17 @@ describe('moving old memory to R2', () => {
 
   it('keeps the numbers, the replies and the whole text readable', async () => {
     const read = async () => (await services().thread.read({ threadID, window: { kind: 'tail' } }))._unsafeUnwrap().posts;
+    const first = 1 as PostNo;
+    const replies = async () => (await services().post.replies({ threadID, no: first }))._unsafeUnwrap();
+    const updates = async () => (await services().thread.updates({ sinceTime: 0, board: MEMORY }))._unsafeUnwrap();
     const before = await read();
+    const [repliesBefore, updatesBefore] = [await replies(), await updates()];
 
     await sweep(later(), 'a');
 
     expect(await read()).toEqual(before);
+    expect([await replies(), await updates()]).toEqual([repliesBefore, updatesBefore]);
+    expect(repliesBefore.replies.length).toBeGreaterThan(0);
     expect(before.map(({ no }) => no)).toEqual([1, 2, 3]);
     expect((await services().post.readChunk({ threadID, no: before[2]?.no ?? before[0]!.no, offset: 0, length: 1000 }))._unsafeUnwrap().text).toBe(bodyOf(3));
   });
@@ -104,6 +112,34 @@ describe('moving old memory to R2', () => {
     await sweep(later(), 'a');
 
     expect([await hits('remember'), await hits('needle number 2')]).toEqual([[1, 2, 3], []]);
+    expect(await hits('ああ')).toEqual([1, 2, 3]);
+  });
+
+  it('moves the body on the next run when the switch failed', async () => {
+    const archive = createBodyArchiveRepository(db);
+    const bodies = createBodyStore(env.BODIES, db);
+    const now = later();
+    const [first] = (await archive.list(archivableSince(now), 1))._unsafeUnwrap();
+    if (first === undefined) throw new Error('no body was listed');
+    const outage = new StorageUnavailableError();
+
+    expect(await archiveBody({ bodies, archive: { ...archive, switchBody: () => errAsync(outage) }, newID: () => 'lost' }, first, now)).toEqual(err(outage));
+    expect(await sweep(now, 'next')).toBe(3);
+
+    expect((await rows()).map((row) => row['body_r2_key'])).toEqual(['bodies/next1', 'bodies/next2', 'bodies/next3']);
+    expect(await bodies.referenced(['bodies/lost'])).toEqual(ok(new Set()));
+  });
+
+  it('does not bring back a text that was erased since the list', async () => {
+    const archive = createBodyArchiveRepository(db);
+    const now = later();
+    const [first] = (await archive.list(archivableSince(now), 1))._unsafeUnwrap();
+    if (first === undefined) throw new Error('no body was listed');
+    await env.DB.prepare('UPDATE posts SET deleted_at = 1 WHERE seq = ?').bind(first.seq).run();
+    (await createTextErasureRepository(db).erase({ kind: 'post', seq: first.seq }, 1, now))._unsafeUnwrap();
+
+    expect(await archive.switchBody({ seq: first.seq, text: first.text, key: 'bodies/late' })).toEqual(ok(false));
+    expect(await env.DB.prepare('SELECT body_inline, body_r2_key FROM posts WHERE seq = ?').bind(first.seq).first()).toEqual({ body_inline: '', body_r2_key: null });
   });
 
   it('does not write over a body that was shortened since the list', async () => {

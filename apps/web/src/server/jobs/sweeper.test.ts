@@ -59,7 +59,7 @@ describe('createSweeper', () => {
 
     expect(await sweep(NOW)).toEqual(ok(undefined));
     expect(deps.bodies.put.mock.calls).toEqual([['bodies/NEW', 'long']]);
-    expect(deps.archive.switchBody.mock.calls).toEqual([[{ seq: 7, text: 'long', key: 'bodies/NEW', bytes: 4 }]]);
+    expect(deps.archive.switchBody.mock.calls).toEqual([[{ seq: 7, text: 'long', key: 'bodies/NEW' }]]);
     expect(deps.erasures.listDigests.mock.invocationCallOrder[0]).toBeLessThan(deps.archive.list.mock.invocationCallOrder[0] ?? 0);
   });
 

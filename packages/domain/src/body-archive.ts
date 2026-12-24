@@ -97,7 +97,3 @@ export const fx = (state: BodyArchive): readonly BodyArchiveEffect[] => {
     }
   }
 };
-
-export type ArchivableRow = { readonly createdAt: EpochMillis; readonly chars: number; readonly r2Key: string | null };
-
-export const bodyArchiveOf = ({ createdAt, chars, r2Key }: ArchivableRow): BodyArchive => (r2Key === null ? { kind: 'inline', createdAt, chars } : { kind: 'archived' });

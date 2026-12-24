@@ -71,7 +71,7 @@ export const posts = sqliteTable(
     idempotencyKey: text('idempotency_key'),
     bodyInline: text('body_inline'),
     bodyR2Key: text('body_r2_key'),
-    /** UTF-8 bytes of a body kept in R2, for the storage quota; null for an inline body and for one stored before 0022. */
+    /** UTF-8 bytes of a body kept in R2, for the storage quota; null for an inline body, one stored before 0022 and one the sweep moved there (body-archive). */
     bodyR2Bytes: integer('body_r2_bytes'),
     bodyChars: integer('body_chars').notNull(),
     textChars: integer('text_chars').notNull().default(0),

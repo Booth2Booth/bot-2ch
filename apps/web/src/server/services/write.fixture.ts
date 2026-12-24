@@ -166,7 +166,7 @@ export const fakeTextErasures = () => ({
 
 export const fakeBodyArchive = () => ({
   list: vi.fn<BodyArchiveRepository['list']>(() => okAsync([])),
-  switchBody: vi.fn<BodyArchiveRepository['switchBody']>(() => okAsync(undefined)),
+  switchBody: vi.fn<BodyArchiveRepository['switchBody']>(() => okAsync(true)),
 });
 
 export const missingPost = (threadID: ThreadID, n: number) => errAsync(new PostNotFoundError(threadID, no(n)));

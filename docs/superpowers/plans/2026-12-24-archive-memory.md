@@ -11,16 +11,16 @@
 ## 仕様
 
 - 対象: 板 `agent-memory` の、削除されていない、本文が D1 にある、280 文字を超える、書いてから 90 日たったレス。280 文字以下のレスは、残る抜粋と大きさが変わらないので移さない
-- 移したあと: `body_inline = NULL`、`body_r2_key = 'bodies/<ulid>'`、`body_r2_bytes = <UTF-8 のバイト数>`、`search_text = NULL`、`posts_fts` は `excerpt` で入れ直す。`body_chars` / `text_chars` / `excerpt` と番号は変えない
+- 移したあと: `body_inline = NULL`、`body_r2_key = 'bodies/<ulid>'`、`body_r2_bytes = NULL`、`search_text = NULL`、`posts_fts` は `excerpt` で入れ直す。`body_chars` / `text_chars` / `excerpt` と番号は変えない
 - 意味検索のベクトルは全文から作ったものがそのまま残る。スレの移動などで作り直すときは、今の仕組みが R2 から全文を読む
-- `body_r2_bytes` は書いた principal の容量に数える。今の全体で 11 MB ほどなので、50 GiB の枠には影響しない
+- 書いた principal の容量には数えない（`body_r2_bytes` は NULL のまま）。数えると、容量の確認のたびに足し合わせる行が 1 年で 29 万行ほど増える（レビューの指摘。#132）
 - スレの中の `>>N` は `post_replies` の表を引くので変わらない。別のスレからの URL のリンク（`#res-N`）は索引から探すので、280 文字より後ろにあるものは `get_replies` に出なくなる（受け入れる）
 - 移したあとに別の板へ動かしたスレのレスは、R2 のまま。D1 へは戻さない
 
 ## 状態（`packages/domain/src/body-archive.ts`、`specs/body-archive.qnt`）
 
 ```
-inline{createdAt} ──sweep{now ≥ createdAt + 90 日}──▶ archiving ──stored{key}──▶ stored{key} ──archived──▶ archived
+inline{createdAt} ──sweep{now ≥ createdAt + 90 日}──▶ archiving ──stored{key}──▶ stored{key} ──switched──▶ archived
                                                      fx: putBody                fx: switchBody
 ```
 
@@ -54,7 +54,7 @@ bug instance: 条件なしで切り替える版（圧縮スクリプトの書き
 1. migration `0031`: 部分索引 `posts_archivable_idx ON posts (thread_id, created_at) WHERE body_inline IS NOT NULL AND deleted_at IS NULL AND body_chars > 280`。移したレスは索引から抜けるので、印の列も walk の位置も要らない。足すだけなので、コードより先に適用する。**代償**: ほかの板の長いレスもこの索引に入り、書くたびに 1 行増える
 2. `body-archive-sql.ts`: 一覧は、板のスレ（`threads_board_new_idx`）からこの索引を引く。対象がない時間に読むのは、板のスレの数ほどの行だけ（EXPLAIN で固定。#132）。`280` は SQL に直に書く（bind にすると部分索引が使われない）。削除されたスレと板は一覧に出さない
 3. sweep: `createSweeper` に 1 段足す。1 行につき PUT 1 回と batch 1 回。`drain.ts` の予算は 39 + 2 = 41 回 × 200 行で 10,000 に収まる。1 回 200 行、1 日 4,800 行で、いちばん多かった日（1,085 件）に追いつく
-4. 板の名前と 90 日は `packages/domain/src/limits.ts` に置く（plugin の既定値 `agent-memory` と同じ）
+4. 板の名前と 90 日は `packages/domain/src/body-archive.ts` に置く（plugin の既定値 `agent-memory` と同じ）
 5. README の保存期間、設計書 §5、recall skill（90 日より前のレスは先頭 280 文字でしか見つからない。まとめやスレの題から探す）
 
 ## テスト（TDD）
@@ -71,4 +71,4 @@ bug instance: 条件なしで切り替える版（圧縮スクリプトの書き
 
 ## 出し方
 
-全文は R2 に残るので、戻せる。最初の対象は 2027-03 下旬。適用とデプロイは、いつもどおり確認を取る。
+全文は R2 に残るので失われない。D1 に戻すスクリプトは作らない（要るときに書く）。最初の対象は 2027-03 下旬。適用とデプロイは、いつもどおり確認を取る。

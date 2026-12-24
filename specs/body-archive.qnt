@@ -15,6 +15,7 @@
  *   transitionSweep  <-> transition() case sweep
  *   putBody          <-> fx(archiving) = putBody, then the event stored{key}
  *   switchBody       <-> fx(stored{key}) = switchBody, one conditional batch
+ * `deleted` stands for a deleted post, thread or board. `early` can only happen after a change of transitionSweep.
  * A run that dies or fails stops where it is; the next one starts from the row again.
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):

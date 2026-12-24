@@ -22,7 +22,7 @@ const listed = (limit = 10) => rowsOf<{ readonly seq: number }>(db, archivableBo
 const run = (statements: readonly Fragment[]): void => {
   for (const { sql, binds } of statements) db.prepare(sql).run(...binds);
 };
-const switchTo = (seq: number, text = LONG): void => run(switchBodySQL({ seq, text, key: KEY, bytes: 858 }));
+const switchTo = (seq: number, text = LONG): void => run(switchBodySQL({ seq, text, key: KEY }));
 const rowOf = (seq: number) => rowsOf(db, fragment('SELECT body_inline, body_r2_key, body_r2_bytes, search_text, excerpt, body_chars FROM posts WHERE seq = ?', seq))[0];
 const found = (words: string) => rowsOf<{ readonly rowid: number }>(db, fragment('SELECT rowid FROM posts_fts WHERE posts_fts MATCH ?', words)).map(({ rowid }) => rowid);
 
@@ -85,7 +85,7 @@ describe('switchBodySQL', () => {
     switchTo(1);
     switchTo(2);
 
-    expect(rowOf(1)).toEqual({ body_inline: null, body_r2_key: KEY, body_r2_bytes: 858, search_text: null, excerpt: EXCERPT, body_chars: LONG.length });
+    expect(rowOf(1)).toEqual({ body_inline: null, body_r2_key: KEY, body_r2_bytes: null, search_text: null, excerpt: EXCERPT, body_chars: LONG.length });
     expect(rowOf(2)).toEqual(rowOf(1));
     expect([found('nee'), found('wor'), found('あああ')]).toEqual([[], [], [1, 2]]);
     expect(listed()).toEqual([]);

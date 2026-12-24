@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BODY_ARCHIVE_WAIT_MS, bodyArchiveOf, fx, transition } from './body-archive';
+import { BODY_ARCHIVE_WAIT_MS, fx, transition } from './body-archive';
 import type { BodyArchive, BodyArchiveEvent } from './body-archive';
 
 const DUE = 1_000 + BODY_ARCHIVE_WAIT_MS;
@@ -43,11 +43,6 @@ describe('fx', () => {
   ])('%s', (_name, state, effects) => {
     expect(fx(state)).toEqual(effects);
   });
-});
-
-it('rebuilds the state from the row', () => {
-  expect(bodyArchiveOf({ createdAt: 1_000, chars: 281, r2Key: null })).toEqual(inline);
-  expect(bodyArchiveOf({ createdAt: 1_000, chars: 281, r2Key: 'bodies/A' })).toEqual(archived);
 });
 
 it('waits 90 days', () => {

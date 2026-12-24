@@ -20,9 +20,10 @@ export const archivableBodiesSQL = (board: BoardSlug, createdBy: EpochMillis, li
 /** The post, while it still holds the text that was read and nothing about it was deleted. */
 const HELD = `SELECT p.seq FROM posts p JOIN threads t ON t.id = p.thread_id JOIN boards b ON b.slug = t.board_slug WHERE p.seq = ? AND p.body_inline = ? AND ${LIVE}`;
 
-/** One batch. posts_fts has no update trigger, so the post is indexed again; the row comes last, as the others ask it. */
-export const switchBodySQL = ({ seq, text, key, bytes }: BodySwitch): readonly Fragment[] => [
+/** One batch. posts_fts has no update trigger, so the post is indexed again; the row comes last, as the others ask it.
+ * body_r2_bytes stays null: the board moved the text, so it does not count toward its author's quota. */
+export const switchBodySQL = ({ seq, text, key }: BodySwitch): readonly Fragment[] => [
   fragment(`DELETE FROM posts_fts WHERE rowid = (${HELD})`, seq, text),
   fragment(`INSERT INTO posts_fts (rowid, text) SELECT seq, excerpt FROM posts WHERE seq = (${HELD})`, seq, text),
-  fragment(`UPDATE posts SET body_inline = NULL, body_r2_key = ?, body_r2_bytes = ?, search_text = NULL WHERE seq = (${HELD})`, key, bytes, seq, text),
+  fragment(`UPDATE posts SET body_inline = NULL, body_r2_key = ?, search_text = NULL WHERE seq = (${HELD})`, key, seq, text),
 ];

@@ -21,7 +21,10 @@ const perform = ({ bodies, archive, newID }: ArchiveDeps, { seq, text }: Archiva
       return bodies.put(key, text).map((): BodyArchiveEvent => ({ kind: 'stored', key }));
     }
     case 'switchBody':
-      return archive.switchBody({ seq, text, key: effect.key, bytes: new TextEncoder().encode(text).byteLength }).map((): BodyArchiveEvent => ({ kind: 'switched' }));
+      return archive.switchBody({ seq, text, key: effect.key }).map((written): BodyArchiveEvent => {
+        if (!written) console.error('[archive] the post changed since it was listed, and stays in D1', seq, effect.key);
+        return { kind: 'switched' };
+      });
     default: {
       const _exhaustive: never = effect;
       return _exhaustive;

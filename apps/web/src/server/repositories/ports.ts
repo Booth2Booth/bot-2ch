@@ -254,14 +254,14 @@ export interface TextErasureRepository {
 // --- moving old bodies to R2 ---
 
 /** A body in D1 to move, and the object that takes its place. */
-export type BodySwitch = { readonly seq: number; readonly text: string; readonly key: string; readonly bytes: number };
+export type BodySwitch = { readonly seq: number; readonly text: string; readonly key: string };
 export type ArchivableBody = Pick<BodySwitch, 'seq' | 'text'> & { readonly state: BodyArchive };
 
 export interface BodyArchiveRepository {
   /** Live posts of ARCHIVED_BOARD written at or before `createdBy` whose body is in D1 and longer than its excerpt. */
   list(createdBy: EpochMillis, limit: number): Storage<readonly ArchivableBody[]>;
-  /** Points the row at the object and indexes its excerpt, in one batch; nothing if the text changed or was deleted. */
-  switchBody(body: BodySwitch): Storage<void>;
+  /** Points the row at the object and indexes its excerpt, in one batch. False: the text changed or was deleted, and nothing was written. */
+  switchBody(body: BodySwitch): Storage<boolean>;
 }
 
 // --- search and updates ---

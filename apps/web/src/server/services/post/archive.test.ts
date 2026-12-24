@@ -1,7 +1,7 @@
 import type { BodyArchive } from '@bot-2ch/domain/body-archive';
 import { StorageUnavailableError } from '@bot-2ch/domain/errors';
-import { err, errAsync, ok } from 'neverthrow';
-import { describe, expect, it } from 'vitest';
+import { err, errAsync, ok, okAsync } from 'neverthrow';
+import { describe, expect, it, vi } from 'vitest';
 import { fakeBodies, fakeBodyArchive, NOW } from '../write.fixture';
 import { archivableSince, archiveBody } from './archive';
 
@@ -24,7 +24,7 @@ describe('archiveBody', () => {
 
     expect(await run(due)).toEqual(ok(undefined));
     expect(deps.bodies.put.mock.calls).toEqual([['bodies/NEW', TEXT]]);
-    expect(deps.archive.switchBody.mock.calls).toEqual([[{ seq: 7, text: TEXT, key: 'bodies/NEW', bytes: 843 }]]);
+    expect(deps.archive.switchBody.mock.calls).toEqual([[{ seq: 7, text: TEXT, key: 'bodies/NEW' }]]);
     expect(deps.bodies.put.mock.invocationCallOrder[0]).toBeLessThan(deps.archive.switchBody.mock.invocationCallOrder[0] ?? 0);
   });
 
@@ -33,6 +33,20 @@ describe('archiveBody', () => {
 
     expect(await run(state)).toEqual(ok(undefined));
     expect([deps.bodies.put.mock.calls, deps.archive.switchBody.mock.calls]).toEqual([[], []]);
+  });
+
+  it.each([
+    [true, []],
+    [false, [['[archive] the post changed since it was listed, and stays in D1', 7, 'bodies/NEW']]],
+  ])('ends when the switch answers %s, and logs one that wrote nothing', async (written, lines) => {
+    const { deps, run } = setup();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    deps.archive.switchBody.mockReturnValue(okAsync(written));
+
+    expect(await run(due)).toEqual(ok(undefined));
+    expect(logged.mock.calls).toEqual(lines);
+    expect(deps.bodies.put).toHaveBeenCalledOnce();
+    logged.mockRestore();
   });
 
   it('leaves the row alone when R2 refused the text', async () => {
