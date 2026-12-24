@@ -3,8 +3,7 @@ import type { DetectedKind, KindLimits } from '@bot-2ch/domain/attachment-kind';
 import { AttachmentDeniedError, AttachmentGoneError, AttachmentNotFoundError, AttachmentTooLargeError, ValidationError } from '@bot-2ch/domain/errors';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { normalizeFilename } from '@bot-2ch/domain/filename';
-import { parseByteRange } from '@bot-2ch/domain/byte-range';
-import { entityTagOf } from '@bot-2ch/domain/entity-tag';
+import { entityTagOf, publicEntityTagOf } from '@bot-2ch/domain/entity-tag';
 import type { ByteRange } from '@bot-2ch/domain/byte-range';
 import { ATTACHMENT_TTL_MS, maxURLAttachmentBytes, retentionOf } from '@bot-2ch/domain/limits';
 import type { Attachment, AttachmentID, EpochMillis, Principal } from '@bot-2ch/domain/model';
@@ -12,7 +11,7 @@ import { err, errAsync, ok, okAsync } from 'neverthrow';
 import type { Result, ResultAsync } from 'neverthrow';
 import type { AttachmentRepository, FileStore, StorageQuota, StoredObject } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
-import type { AttachmentContent, AttachmentOpenError, AttachmentService, AttachmentSource, RangeRequest, UploadAttachmentInput } from '../types';
+import type { AttachmentContent, AttachmentOpenError, AttachmentService, AttachmentSource, UploadAttachmentInput } from '../types';
 import { fetchAttachment, streamOf } from './fetcher';
 import { fx, transition } from './file-object';
 import type { FetchedBody, FetchPorts } from './fetcher';
@@ -20,6 +19,7 @@ import { imageSize } from './image-size';
 import { measure } from './measure';
 import { openShared } from './open-shared';
 import type { PresignedUploads } from './presigned';
+import { rangeOf } from './range-of';
 import { refuseUpload } from './refuse-upload';
 import type { UploadRefusal } from './refuse-upload';
 import { videoSize } from './video-size';
@@ -193,12 +193,7 @@ const requireLive = (
 const requireStored = (deps: AttachmentServiceDeps, attachmentID: AttachmentID): ResultAsync<{ readonly attachment: Attachment; readonly key: string }, AttachmentOpenError> =>
   requireLive(deps, attachmentID).andThen((found) => (found.attachment.state.kind === 'gone' ? errAsync(new AttachmentGoneError(attachmentID, found.attachment.state.goneAt)) : okAsync(found)));
 
-/** If-Range naming another version (or a date: there is no Last-Modified) asks for the whole object. */
-const rangeOf = (request: RangeRequest, attachment: Attachment): ByteRange =>
-  request.ifRange !== undefined && request.ifRange !== entityTagOf(attachment) ? { kind: 'full' } : parseByteRange(request.range, attachment.bytes);
-
-const serve = (deps: AttachmentServiceDeps, attachment: Attachment, key: string, request: RangeRequest): ResultAsync<AttachmentContent, StorageUnavailableError> => {
-  const range = rangeOf(request, attachment);
+const serve = (deps: AttachmentServiceDeps, attachment: Attachment, key: string, range: ByteRange): ResultAsync<AttachmentContent, StorageUnavailableError> => {
   switch (range.kind) {
     case 'full':
       return deps.files.get(key, undefined).map((body) => ({ kind: 'whole', attachment, body }));
@@ -229,9 +224,12 @@ export const createAttachmentService = (deps: AttachmentServiceDeps): Attachment
   completeUpload: (principal, input) => deps.presigned.complete(principal, input),
   uploadParts: (principal, input) => deps.presigned.parts(principal, input),
   get: (attachmentID) => requireLive(deps, attachmentID).map(({ attachment }) => attachment),
-  open: (attachmentID, request) => requireStored(deps, attachmentID).andThen(({ attachment, key }) => serve(deps, attachment, key, request)),
+  open: (attachmentID, request) => requireStored(deps, attachmentID).andThen(({ attachment, key }) => serve(deps, attachment, key, rangeOf(request, entityTagOf(attachment), attachment.bytes))),
   openShared: (attachmentID, request) =>
-    requireStored(deps, attachmentID).andThen(({ attachment, key }) => openShared({ files: deps.files, original: () => serve(deps, attachment, key, request) }, attachment, key)),
+    requireStored(deps, attachmentID).andThen(({ attachment, key }) => {
+      const range = rangeOf(request, publicEntityTagOf(attachment), attachment.bytes);
+      return openShared({ files: deps.files, original: () => serve(deps, attachment, key, range) }, attachment, key, range);
+    }),
   deliver: (attachmentID) => deps.deliver(attachmentID),
   sweepExpired: (now) => deps.sweep(now),
 });

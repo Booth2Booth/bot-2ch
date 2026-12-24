@@ -40,4 +40,5 @@ export const sharePolicy = (token: string): ViewPolicy => ({
   adminControls: false,
   backButton: false,
   digest: false,
+  mayWithhold: true,
 });

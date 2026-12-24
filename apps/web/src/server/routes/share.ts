@@ -1,9 +1,10 @@
 import { AttachmentGoneError, AttachmentNotFoundError, ShareNotFoundError, ThreadNotFoundError, type DomainError } from '@bot-2ch/domain/errors';
+import { publicEntityTagOf } from '@bot-2ch/domain/entity-tag';
 import { attachmentIDSchema, queryPostNoSchema } from '@bot-2ch/domain/schemas';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { linksWithin } from '@bot-2ch/domain/question';
-import type { Post, PostState, ThreadID } from '@bot-2ch/domain/model';
+import type { Attachment, Post, PostState, ThreadID } from '@bot-2ch/domain/model';
 import { cleanedHeaders, goneHeaders } from '../files/headers';
 import { errorBody, errorHeaders } from '../http-error';
 import type { HonoEnv, PostChunk, SharedContent } from '../services/types';
@@ -12,7 +13,7 @@ import { chunkQuery, postsQuery, readThreadPosts } from './threads';
 import { validate } from './validate';
 
 // The share host's reads (docs/superpowers/plans/2026-12-21-public-share.md): the token names the thread, and the
-// answers are the thread routes', less the reason of a deletion. The token is never validated here: share.resolve does it, so a malformed one is the
+// answers are the thread routes', less what stays inside Access. The token is never validated here: share.resolve does it, so a malformed one is the
 // same 404 as an unknown or revoked one.
 
 /** Every miss on the share host: an unknown path, token, thread or attachment. */
@@ -27,9 +28,10 @@ const isShareMiss = (error: DomainError): error is ShareMiss => error instanceof
 
 const shareError = <E extends DomainError>(c: Context<HonoEnv>, error: E) => (isShareMiss(error) ? c.json(SHARE_NOT_FOUND, 404) : c.json(errorBody(error), error.statusCode, errorHeaders(error)));
 
-type SharedState = Exclude<PostState, { kind: 'deleted' }> | Omit<Extract<PostState, { kind: 'deleted' }>, 'reason'>;
-
 type VisibleState = Extract<PostState, { kind: 'visible' }>;
+
+/** The digest, size and upload time are those of the stored file, which is not what the share host sends. */
+const sharedAttachment = ({ bytes: _bytes, sha256: _sha256, createdAt: _createdAt, ...shown }: Attachment) => shown;
 
 /** A link to another thread would publish that thread's id, board and title. */
 const sharedLinks = <T extends VisibleState | PostChunk>(threadID: ThreadID, { question, answers, ...rest }: T) => ({
@@ -38,7 +40,8 @@ const sharedLinks = <T extends VisibleState | PostChunk>(threadID: ThreadID, { q
 });
 
 /** Why an admin deleted a post stays inside Access. */
-const sharedState = (threadID: ThreadID, state: PostState): SharedState => (state.kind === 'deleted' ? { kind: 'deleted', deletedAt: state.deletedAt } : sharedLinks(threadID, state));
+const sharedState = (threadID: ThreadID, state: PostState) =>
+  state.kind === 'deleted' ? { kind: state.kind, deletedAt: state.deletedAt } : { ...sharedLinks(threadID, state), attachments: state.attachments.map(sharedAttachment) };
 
 const sharedPost = (post: Post) => ({ ...post, state: sharedState(post.threadID, post.state) });
 
@@ -81,7 +84,7 @@ export const shareAPIRoutes = new Hono<HonoEnv>()
   );
 
 const toSharedResponse = (content: SharedContent): Response =>
-  content.kind === 'cleaned' ? new Response(content.bytes, { status: 200, headers: cleanedHeaders(content.attachment, content.bytes.length) }) : toResponse(content);
+  content.kind === 'cleaned' ? new Response(content.body, { status: 200, headers: cleanedHeaders(content.attachment, content.length) }) : toResponse(content, publicEntityTagOf(content.attachment));
 
 /** `/s/:token/files/:id`: only an attachment of a post of the shared thread. */
 export const shareFileRoutes = new Hono<HonoEnv>().get('/s/:token/files/:id', validate('param', z.object({ id: attachmentIDSchema })), async (c) => {

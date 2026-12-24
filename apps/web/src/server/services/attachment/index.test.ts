@@ -11,11 +11,13 @@ import {
   ValidationError,
 } from '@bot-2ch/domain/errors';
 import { ATTACHMENT_TTL_MS, LARGE_ATTACHMENT_BYTES, LARGE_ATTACHMENT_RETENTION_MS, MAX_PENDING_UPLOADS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
+import { movie } from '@bot-2ch/domain/public-video/video.fixture';
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { FileStore } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
 import { A1, ALICE, fakeAttachments, largeAttachment, NOW, pendingAttachment, retiredAttachment } from '../write.fixture';
+import { storedObject } from './stored-object.fixture';
 import { createAttachmentService, decodeBase64, fileKey, toAttachment } from './index';
 import type { AttachmentServiceDeps } from './index';
 import type { FetchPorts } from './fetcher';
@@ -45,6 +47,7 @@ const setup = (guard: WriteGuard = () => okAsync(undefined), limits: typeof LIMI
       }),
     ),
     get: vi.fn<FileStore['get']>(() => okAsync(new ReadableStream())),
+    snapshot: vi.fn<FileStore['snapshot']>(() => ({ get: () => okAsync(new ReadableStream()), getSpans: () => okAsync(new ReadableStream()) })),
     find: vi.fn<FileStore['find']>(() => okAsync(undefined)),
     head: vi.fn<FileStore['head']>(() => okAsync(undefined)),
     mark: vi.fn<FileStore['mark']>(() => okAsync(undefined)),
@@ -507,22 +510,40 @@ describe('attachment.openShared', () => {
     return { ...record, attachment: record.attachment === undefined ? undefined : { ...record.attachment, mime } };
   };
 
-  it('rebuilds an image and leaves open() with the stored bytes', async () => {
-    const { service, attachments, files } = setup();
-    const stored = Uint8Array.from([...start, ...comment, ...end]);
-    attachments.require.mockReturnValue(okAsync(storedAs('image/jpeg')));
-    files.get.mockImplementation(() => okAsync(new Response(stored).body ?? new ReadableStream()));
+  /** Rows and objects must agree on the size here, so the row takes it from the object. */
+  const holding = (mime: string, stored: Uint8Array) => {
+    const made = setup();
+    const record = storedAs(mime);
+    const object = storedObject(stored);
+    made.attachments.require.mockReturnValue(okAsync({ ...record, attachment: record.attachment === undefined ? undefined : { ...record.attachment, bytes: stored.length } }));
+    made.files.get.mockImplementation((_key, range) => object.get(range ?? { offset: 0, length: stored.length }));
+    made.files.snapshot.mockImplementation(object.snapshot);
+    return made;
+  };
 
-    expect((await service.openShared(A1, { range: 'bytes=2-6' })).map((content) => (content.kind === 'cleaned' ? Array.from(content.bytes) : content.kind))).toEqual(ok([...start, ...end]));
+  it('rebuilds an image and leaves open() with the stored bytes', async () => {
+    const stored = Uint8Array.from([...start, ...comment, ...end]);
+    const { service } = holding('image/jpeg', stored);
+    const content = (await service.openShared(A1, { range: 'bytes=2-6' }))._unsafeUnwrap();
+
+    expect(content.kind === 'cleaned' && [content.length, ...new Uint8Array(await new Response(content.body).arrayBuffer())]).toEqual([8, ...start, ...end]);
     expect(await new Response((await service.open(A1, {})).map((content) => (content.kind === 'whole' ? content.body : null)).unwrapOr(null)).arrayBuffer()).toEqual(stored.buffer);
   });
 
-  it('serves a range of a video as it is', async () => {
-    const { service, attachments, files } = setup();
-    attachments.require.mockReturnValue(okAsync(storedAs('video/mp4')));
+  const video = movie({ moov: 'front' }, { clean: false });
+  it.each([
+    ['a document', 'application/pdf', Uint8Array.from({ length: 10 }, (_, index) => index)],
+    ['a video', 'video/mp4', video],
+  ])('takes a range of %s only for its own tag, never for the digest', async (_name, mime, stored) => {
+    const { service } = holding(mime, stored);
+    const kindFor = async (ifRange?: string) =>
+      (await service.openShared(A1, { range: 'bytes=1-3', ...(ifRange === undefined ? {} : { ifRange }) })).map((content) => (content.kind === 'part' ? content.range : content.kind));
+    const digest = (await service.get(A1))._unsafeUnwrap().sha256;
 
-    expect((await service.openShared(A1, { range: 'bytes=1-' })).map((content) => (content.kind === 'part' ? content.range : content.kind))).toEqual(ok({ offset: 1, length: 9 }));
-    expect(files.get.mock.calls).toEqual([['files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1', { offset: 1, length: 9 }]]);
+    expect(await kindFor()).toEqual(ok({ offset: 1, length: 3 }));
+    expect(await kindFor(`"${A1}-public-1"`)).toEqual(ok({ offset: 1, length: 3 }));
+    expect(await kindFor(`"${digest}"`)).toEqual(ok('whole'));
+    expect((await service.open(A1, { range: 'bytes=1-3', ifRange: `"${digest}"` })).map(({ kind }) => kind)).toEqual(ok('part'));
   });
 
   it('answers a retired file as gone', async () => {
