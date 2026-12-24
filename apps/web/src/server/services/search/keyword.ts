@@ -188,7 +188,7 @@ type Searched = Pick<SearchPage, 'searchedFrom' | 'searchedTo'>;
 
 /** What a page that stopped looked at: `new` down to a time, `old` up to one. */
 const stoppedPart = ({ stopped, unchecked }: Found, sort: SearchSort): Searched => {
-  if (stopped === null || unchecked !== null || sort === 'relevance') return {};
+  if (stopped === null || unchecked !== null) return {};
   return sort === 'old' ? { searchedTo: stopped.createdAt } : { searchedFrom: stopped.createdAt + 1 };
 };
 

@@ -4,7 +4,7 @@ import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { queryWordsOf } from '@bot-2ch/domain/query-words';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { foldOf } from './case-fold';
-import { checkedWordsOf, holdsText, matchOf, phraseOf, trigramsOf } from './full-text-sql';
+import { checkedWordsOf, checksOfOthers, holdsText, matchOf, phraseOf, trigramsOf } from './full-text-sql';
 import { latestSQL } from './latest';
 import type { LatestFilter, SearchFilter, SearchPageQuery } from './ports';
 import { repliesSQL } from './replies-sql';
@@ -204,6 +204,8 @@ describe('a full-text query among the posts of a trip or a thread', () => {
     [`${SHORTER.join(' ')} thirteen`, [...SHORTER, 'thirteen']],
     [`${SHORTER.join(' ')} thirt een`, [...SHORTER, 'thirteen']],
     [`${SHORTER.join(' ')} thirteen ÉCOLE xy`, [...SHORTER, 'école', 'thirteen', 'xy']],
+    // The 13th short word is known neither to the index nor to the 12 checks: it asks for nothing.
+    ['a1 a2 a3 a4 a5 a6 a7 a8 a9 b1 b2 b3 thirteen', [...'a1 a2 a3 a4 a5 a6 a7 a8 a9 b1 b2 b3 zz'.split(' '), 'thirteen']],
     [`${SHORTER.join(' ')} ${LONG_WORD}`, [...SHORTER, LONG_WORD]],
     [`${SHORTER.join(' ')} ${LONG_WORD.slice(0, 54)}`, [...SHORTER, LONG_WORD]],
     [`${LONG_WORD.slice(0, 54)}!`, [LONG_WORD]],
@@ -230,6 +232,18 @@ describe('a full-text query among the posts of a trip or a thread', () => {
       expect(rowsOf<{ readonly seq: number }>(db, ofTrip).map(({ seq }) => seq)).toEqual(latestOf(words));
     },
   );
+
+  it('adds a check of the rest only past 12 words, with no letters replaced but theirs', () => {
+    const sqlOf = (words: readonly string[]) => checksOfOthers('t', { words, inURL: [] }).flatMap((check) => (check === undefined ? [] : [check.sql]));
+    const letters = [...ALPHABET, ...Array.from('աբգդեզէըթժիլխծկհձղ')].join('');
+
+    expect(sqlOf(SHORTER).join(' ')).not.toContain('json_each');
+    expect(sqlOf([...SHORTER, 'banana', 'bonobo']).filter((sql) => sql.includes('json_each'))).toEqual([
+      '(instr(t, char(0)) > 0 OR NOT EXISTS (SELECT 1 FROM json_each(?) WHERE instr(lower(t), value) = 0))',
+    ]);
+    expect(sqlOf([...SHORTER, letters.slice(0, 25), letters.slice(25)]).join(' ')).toContain('json_each');
+    expect(sqlOf([...SHORTER, letters.slice(0, 25), `${letters.slice(25)}ո`]).join(' ')).not.toContain('json_each');
+  });
 
   it('reads the words past the 12 in the text as well', () => {
     db.exec("INSERT INTO posts_fts (posts_fts) VALUES ('delete-all')");
