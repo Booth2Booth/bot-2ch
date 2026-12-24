@@ -43,7 +43,7 @@ pnpm lint && pnpm typecheck && pnpm exec vitest run --changed origin/main
 
 - `pnpm lint`: Ensures code style and catches potential issues (type-aware oxlint)
 - `pnpm typecheck`: Uses `tsgo` (`@typescript/native-preview`) for fast type checking
-- `vitest run --changed origin/main`: The tests that import what the change touched, committed or not. It follows imports only, so also run by name a test that reads a changed file itself (`plugins/skills.test.ts`, `tests/workspace.test.ts`, `apps/web/src/pwa/sw.test.ts`, `tests/re-embed-docs.test.ts`, `scripts/ship.e2e.test.ts` for `scripts/ship.ts`, the two gate scripts and `.husky/pre-push`)
+- `vitest run --changed origin/main`: The tests that import what the change touched, committed or not. It follows imports only, so also run by name a test that reads a changed file itself (`plugins/skills.test.ts`, `tests/workspace.test.ts`, `apps/web/src/pwa/sw.test.ts`, `tests/re-embed-docs.test.ts`, `tests/migration-order.test.ts` for a migration, `scripts/ship.e2e.test.ts` for `scripts/ship.ts`, the two gate scripts and `.husky/pre-push`)
 - `pnpm test` (every vitest project): once before a deploy, on the commit that goes live (`deploying-bot-2ch`)
 
 Do NOT use `npx tsc` or `pnpm tsc` directly. Always use `pnpm typecheck`.
