@@ -30,6 +30,9 @@ describe('memory digest: the board accepts it and finds no ui fence', () => {
     ['the most paths and commands, each long', [...Array.from({ length: 25 }, (_, i) => edit(`${i}${'p'.repeat(400)}`)), ...Array.from({ length: 12 }, (_, i) => command(`${i}${'c'.repeat(199)}`))]],
     ['a path past the length cap', [edit('p'.repeat(4100))]],
     ['a 結果 that leaves a code block open', [prompt('x'), edit('a.ts'), last('see\n````ts\nconst a = 1\n```')]],
+    ['a 結果 cut inside a ui block', [prompt('x'), edit('a.ts'), last('see\n\n```ui\n{"root":"a","elem')]],
+    ['a 結果 cut inside a ui block, after a code block on a list marker', [prompt('x'), last('a:\n\n- ```sh\n  ls\n  ```\n\n```ui\n{"root":"a","el')]],
+    ['a 依頼 cut inside a ui block, before a 結果 with a code block', [prompt('draw\n```ui\n{"root":"a","elem'), last('see\n```ts\na\n```\ndone')]],
   ])('%s', (_name, events) => {
     expect(fencesOf(events)).toBe(0);
   });
