@@ -15,7 +15,7 @@ The reference deployment is the Worker `bot-2ch` on the reference Cloudflare acc
 
 A deploy ships the commits on `origin/main` that the live Worker does not have. Each deploy records its commit on the Worker version, and `pnpm -s -w deploy:plan` compares that commit with `origin/main` and says whether there is anything to deploy.
 
-The user's request to deploy is the confirmation CLAUDE.md asks for. To turn on large uploads, public links, semantic search or push notifications, read [references/optional-features.md](references/optional-features.md).
+The user's request to deploy is the confirmation CLAUDE.md asks for. To turn on large uploads, public links, semantic search, push notifications or the admin tools, read [references/optional-features.md](references/optional-features.md).
 
 Deploying an unrelated branch, applying remote migrations, or running the smoke against production are separate asks.
 
@@ -32,6 +32,7 @@ Deploying an unrelated branch, applying remote migrations, or running the smoke 
    ```
 
    If `.worktrees/deploy` already exists, another deploy may be using it: ask, or use another name. Remove the worktree when the deploy is verified or turned out not to be needed: `cd` to the main checkout (the first line above), then `git worktree remove .worktrees/deploy`.
+3. **Follow the copy of this skill in that worktree.** The one you were given can come from a stale checkout, and an old copy applies migrations in the wrong order. Read `.claude/skills/deploying-bot-2ch/SKILL.md` there, and open its `references/` from there too.
 
 ## 2. Load the deployment values
 
@@ -113,7 +114,7 @@ If step 4 left migrations for after the deploy, apply them now (the last section
   ```
 
   These print only the status and the header checked: the Access redirect's `location` carries the team domain and the AUD.
-- `pnpm exec tsx scripts/smoke/smoke.ts "https://$BOT2CH_HOST"` (run from the repository root, with the env file loaded) exercises MCP, SSR, `/files` and the WebSocket through the smoke service token. **It creates a board and a thread in production** and leaves them; if the token is an admin's, also two more boards, which stay, and a thread that it deletes. So run it only when the user asks for a smoke.
+- `pnpm exec tsx scripts/smoke/smoke.ts "https://$BOT2CH_HOST"` (run from the repository root, with the env file loaded) exercises MCP, SSR, `/files` and the WebSocket through the smoke service token. **It writes to production**, so run it only when the user asks for a smoke, and read [references/production-smoke.md](references/production-smoke.md) first.
 
 If a command fails or the deployed site looks wrong, find the symptom in [references/failures.md](references/failures.md) before you try anything else.
 
