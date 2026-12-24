@@ -80,7 +80,8 @@ const setup = async (entry: string, options: { readonly on?: BoardSlug } = {}) =
       </ApiClientProvider>
     </QueryClientProvider>,
   );
-  await expect.element(browser.getByRole('heading', { level: 1 })).toBeVisible();
+  // The board page is a stub; any other entry is the thread.
+  await expect.element(entry === `/${thread.board}` ? browser.getByText('板のページ') : browser.getByRole('heading', { level: 1 })).toBeVisible();
   await expect.poll(() => router.state.status).toBe('idle');
   const holdShareRead = () => {
     let release: () => void = () => undefined;
@@ -151,11 +152,17 @@ const OLD = `/${thread.board}/${THREAD_ID}`;
 const NEW = `/${DEV}/${THREAD_ID}`;
 
 describe('the admin who moved the thread', () => {
-  it('stays on the same page at the same place, with no redirect and no wait screen while the loader still reads', async () => {
-    const { router, threadReads, holdShareRead } = await setup(`${OLD}?q=kept`);
+  // The router treats a URL with a hash and one without in different ways.
+  it.each([
+    ['the thread itself', ''],
+    ['a link to a post', 'res-4'],
+  ])('opened from %s: stays on the same page at the same place, with no redirect and no wait screen', async (_from, hash) => {
+    const { router, threadReads, holdShareRead } = await setup(`${OLD}?q=kept${hash === '' ? '' : `#${hash}`}`);
     const paths = resolvedPaths(router);
     const heading = browser.getByRole('heading', { level: 1 }).element();
     await expect.element(browser.getByRole('button', { name: 'スレの操作' })).toBeVisible();
+    // The jump to the linked post comes first: the reader scrolls on from there.
+    await expect.poll(() => window.scrollY > 0).toBe(hash !== '');
     window.scrollTo({ top: 30, behavior: 'instant' });
     const release = holdShareRead();
 
@@ -176,6 +183,7 @@ describe('the admin who moved the thread', () => {
     expect(browser.getByRole('heading', { level: 1 }).element()).toBe(heading);
     expect(window.scrollY).toBe(30);
     expect(router.state.location.searchStr).toBe('?q=kept');
+    expect(router.state.location.hash).toBe(hash);
     expect(paths()).toEqual([NEW]);
     expect(threadReads()).toBe(0);
   });
@@ -261,16 +269,25 @@ describe('a URL and a cache that disagree', () => {
     expect(router.history.length).toBe(1);
   });
 
-  it('does not move the reader when a link to the old URL is only preloaded', async () => {
-    const { router, queryClient } = await setup(NEW, { on: DEV });
+  it('preloads a link to the old URL without moving, then takes the press to the new one in one history entry', async () => {
+    const { router, threadReads } = await setup(`/${thread.board}`, { on: DEV });
     const paths = resolvedPaths(router);
-    queryClient.removeQueries({ queryKey: threadPostsKey(THREAD_ID), type: 'inactive' });
+    const link = { to: '/$board/$threadId', params: { board: thread.board, threadId: THREAD_ID }, search: { q: 'kept' }, hash: 'res-4' } as never;
 
-    await router.preloadRoute({ to: '/$board/$threadId', params: { board: thread.board, threadId: THREAD_ID } } as never);
+    await router.preloadRoute(link);
     await frames();
 
-    expect(router.state.location.pathname).toBe(NEW);
+    expect(router.state.location.pathname).toBe(`/${thread.board}`);
     expect(router.history.length).toBe(1);
     expect(paths()).toEqual([]);
+    expect(threadReads()).toBe(1);
+
+    await router.navigate(link);
+    await expect.poll(() => router.state.location.pathname).toBe(NEW);
+    await expect.element(browser.getByRole('heading', { level: 1 })).toBeVisible();
+
+    expect(router.state.location.searchStr).toBe('?q=kept');
+    expect(router.state.location.hash).toBe('res-4');
+    expect(router.history.length).toBe(2);
   });
 });
