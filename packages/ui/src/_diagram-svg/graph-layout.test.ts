@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { type Box, type GraphInput, type GraphLayout, layoutGraph } from './graph-layout';
+import { type Box, type GraphInput, type GraphLayout, layoutGraph, type Point } from './graph-layout';
 
 /** mulberry32: the same seed gives the same graphs. */
 const randomFrom = (seed: number) => {
@@ -109,6 +109,19 @@ const labelFaults = (layout: GraphLayout): readonly string[] => {
   ]);
 };
 
+const distanceTo = (point: Point, a: Point, b: Point): number => {
+  const run = { x: b.x - a.x, y: b.y - a.y };
+  const length = run.x ** 2 + run.y ** 2;
+  const along = length === 0 ? 0 : Math.min(Math.max(((point.x - a.x) * run.x + (point.y - a.y) * run.y) / length, 0), 1);
+  return Math.hypot(point.x - a.x - along * run.x, point.y - a.y - along * run.y);
+};
+
+/** Whether the line runs through the label's box. */
+const carries = (points: readonly Point[], label: Box): boolean => {
+  const centre = { x: label.x + label.width / 2, y: label.y + label.height / 2 };
+  return points.slice(1).some((to, at) => distanceTo(centre, points[at] ?? to, to) <= EPSILON);
+};
+
 /** The first few faults of each graph that has any. */
 const failing = (check: (input: GraphInput, layout: GraphLayout) => readonly unknown[]): readonly unknown[] =>
   GRAPHS.flatMap(({ seed, input }) => {
@@ -156,6 +169,10 @@ describe('layoutGraph over 100 graphs', () => {
 
   it('keeps labels off nodes and off each other', () => {
     expect(failing((_, layout) => labelFaults(layout))).toEqual([]);
+  });
+
+  it('keeps each label on its own line', () => {
+    expect(failing((_, layout) => layout.edges.flatMap(({ points, label }, i) => (label === undefined || carries(points, label) ? [] : [`label ${i} off its line`])))).toEqual([]);
   });
 
   it('starts and ends every edge on its own nodes', () => {

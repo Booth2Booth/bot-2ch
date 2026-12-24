@@ -34,6 +34,25 @@ const topLeft = ({ x = 0, y = 0 }: { readonly x?: number; readonly y?: number },
   height,
 });
 
+const centreOf = ({ x, y, width, height }: Box): Point => ({ x: x + width / 2, y: y + height / 2 });
+
+const distanceTo = (point: Point, from: Point, to: Point): number => {
+  const run = { x: to.x - from.x, y: to.y - from.y };
+  const length = run.x ** 2 + run.y ** 2;
+  const along = length === 0 ? 0 : Math.min(Math.max(((point.x - from.x) * run.x + (point.y - from.y) * run.y) / length, 0), 1);
+  return Math.hypot(point.x - from.x - along * run.x, point.y - from.y - along * run.y);
+};
+
+// dagre can set a label beside its line. A point of its own at the label's centre also moves with the label later.
+const throughLabel = (points: readonly Point[], label: Box): readonly Point[] => {
+  const centre = centreOf(label);
+  if (points.some((point) => point.x === centre.x && point.y === centre.y)) return points;
+
+  const distances = points.slice(1).map((to, at) => distanceTo(centre, points[at] ?? to, to));
+  const after = distances.indexOf(Math.min(...distances)) + 1;
+  return [...points.slice(0, after), centre, ...points.slice(after)];
+};
+
 /** The box dagre places for an edge: its label, or for a self loop the room the line is then drawn through. */
 const roomOf = ({ from, to, label }: GraphInput['edges'][number]) => (from === to ? (label ?? LOOP_ROOM) : label);
 
@@ -68,7 +87,10 @@ const runDagre = ({ direction, nodes, groups, edges }: GraphInput): GraphLayout 
       const drawn = graph.edge(nodeKey(edge.from), nodeKey(edge.to), `e${index}`);
       const points = (drawn.points ?? []).map(({ x, y }) => ({ x, y }));
       const room = roomOf(edge);
-      return room === undefined ? { points } : { points, label: topLeft(drawn, room) };
+      if (room === undefined) return { points };
+
+      const box = topLeft(drawn, room);
+      return { points: throughLabel(points, box), label: box };
     }),
   };
 };
@@ -80,8 +102,11 @@ const offsetAt = ({ cut, amount }: Strip, start: number): number => (start >= cu
 
 const moved = <T extends Point>(item: T, { axis }: Strip, offset: number): T => ({ ...item, [axis]: item[axis] + offset });
 
-/** Nodes and labels keep their size. */
+/** Nodes keep their size. */
 const shiftBox = (box: Box, strip: Strip): Box => moved(box, strip, offsetAt(strip, box[strip.axis]));
+
+/** A label moves as its centre does, so it stays on its line. */
+const shiftLabel = (box: Box, strip: Strip): Box => moved(box, strip, offsetAt(strip, centreOf(box)[strip.axis]));
 
 /** Groups stretch over the room opened inside them. */
 const stretchBox = (box: Box, strip: Strip): Box => {
@@ -105,7 +130,7 @@ const openStrip = (layout: GraphLayout, edges: GraphInput['edges'], strip: Strip
       return point[strip.axis];
     };
     const shifted = points.map((point, at) => moved(point, strip, offsetAt(strip, startOf(point, at))));
-    return label === undefined ? { points: shifted } : { points: shifted, label: shiftBox(label, strip) };
+    return label === undefined ? { points: shifted } : { points: shifted, label: shiftLabel(label, strip) };
   }),
 });
 
@@ -135,7 +160,7 @@ const clamp = (value: number, min: number, max: number): number => Math.min(Math
 
 /** From the side of `node` that faces `room`, through `room`, and back. */
 const loopThrough = (node: Box, room: Box): readonly Point[] => {
-  const centre = { x: room.x + room.width / 2, y: room.y + room.height / 2 };
+  const centre = centreOf(room);
   const side = { x: clamp(centre.x, node.x, node.x + node.width), y: clamp(centre.y, node.y, node.y + node.height) };
   const sideways = Math.abs(centre.x - side.x) >= Math.abs(centre.y - side.y);
   const axis = sideways ? 'y' : 'x';
