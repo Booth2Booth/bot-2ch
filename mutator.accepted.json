@@ -1,4 +1,8 @@
 {
+  "103mlkrds6": {
+    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:370:14 { const _exhaustive: never = read; return _exhaustive; } -> {}"
+  },
   "1053lv2dxrq": {
     "reason": "equivalent: a body that is not JSON becomes undefined instead of null; field() reads both as having no fields, so readPushMode answers unexpected either way",
     "where": "scripts/lib/push-mode.ts:14:11 { return null; } -> {}"
@@ -87,6 +91,10 @@
     "reason": "equivalent: turnsOf asks startsUnprompted only when i > 0 (its condition checks i === 0 first), so events[at - 1] always exists; the ?. is there for noUncheckedIndexedAccess",
     "where": "plugins/bot-2ch-memory/scripts/digest.ts:137:17 ?. -> ."
   },
+  "137m0wisgqz": {
+    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
+    "where": "packages/domain/src/thread-stream.ts:329:14 { const _exhaustive: never = state.ticker.delay; return _ex… -> {}"
+  },
   "13b07ycqhey": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:560:14 { const _exhaustive: never = step; return _exhaustive; } -> {}"
@@ -142,6 +150,10 @@
   "154nuqerl0h": {
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
     "where": "plugins/bot-2ch-memory/scripts/oauth-callback.ts:54:88 { kind: 'listen', message: '127.0.0.1: no port' } -> {}"
+  },
+  "15gyyac7cj6": {
+    "reason": "equivalent: only writeShare uses this key, and it always sets meta.ends to a string or undefined; the check narrows MutationMeta's unknown for the type",
+    "where": "apps/web/src/features/thread/share-control/writes.ts:36:60 ?. -> ."
   },
   "15k35jbmg0t": {
     "reason": "equivalent: a deleted record has no bodyChars, so undefined <= maxChars is false and it is left out either way; the guard is kept for type narrowing",
@@ -595,6 +607,10 @@
     "reason": "never-default: the heartbeat is built by the stream automaton (quietFrom / heartbeatOnFrame / onHeartbeatDue), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:231:14 { const _exhaustive: never = heartbeat; return _exhaustive;… -> {}"
   },
+  "1llwitmp6is": {
+    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:110:14 { const _exhaustive: never = left; return _exhaustive; } -> {}"
+  },
   "1ltz8w686j4": {
     "reason": "never-default: PostBody and PostState come from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
     "where": "apps/web/src/features/thread/cache.ts:27:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
@@ -630,6 +646,10 @@
   "1myg3oygjmi": {
     "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/moderation/delete-control/machine.ts:267:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "1n3sh3waqj": {
+    "reason": "equivalent: hashKey(undefined) is undefined, which never equals the hash of a key; the check is for the type",
+    "where": "apps/web/src/features/thread/share-control/writes.ts:35:9 mutationKey === undefined -> false"
   },
   "1n5lbb1etog": {
     "reason": "equivalent: only the open phase has a socket field; for any other phase phase.socket is undefined, so the socket comparison already returns the same state",
@@ -1859,6 +1879,10 @@
     "reason": "equivalent: match.slice(1) holds exactly one capture group, so the join separator is never placed",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:91:110 '' -> 'Stryker was here!'"
   },
+  "iloi8qnbeq": {
+    "reason": "equivalent: only writeShare uses this key, and it always sets meta.ends to a string or undefined; the check narrows MutationMeta's unknown for the type",
+    "where": "apps/web/src/features/thread/share-control/writes.ts:36:49 typeof meta?.ends === 'string' -> true"
+  },
   "irluv2p6dt": {
     "reason": "equivalent: with no storage, storage.getItem/setItem/removeItem throws a TypeError inside the same try, whose catch gives the same answer (not off / nothing written)",
     "where": "apps/web/src/features/push/browser.ts:61:19 ?. -> ."
@@ -1866,10 +1890,6 @@
   "iuzpgn8qy7": {
     "reason": "unreachable: req.url is always set on a request a server received",
     "where": "plugins/bot-2ch-memory/scripts/oauth-callback.ts:166:56 '/' -> ''"
-  },
-  "ivfy6i6w09": {
-    "reason": "equivalent: query-core pauses only for networkMode 'online' (or unset) and otherwise looks at 'offlineFirst'; any other string behaves as 'always'",
-    "where": "apps/web/src/features/thread/share-control/writes.ts:16:164 'always' -> ''"
   },
   "j3zkq95gk3": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -1902,10 +1922,6 @@
   "jyussvty47": {
     "reason": "equivalent: unreachable, the guard before it returns [] when tool_name is undefined or empty",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:112:126 '' -> 'Stryker was here!'"
-  },
-  "k0erg42d5x": {
-    "reason": "equivalent: hashKey(undefined) is undefined, which never equals the hash of a key; the check is for the type",
-    "where": "apps/web/src/features/thread/share-control/writes.ts:25:9 mutationKey !== undefined -> true"
   },
   "k4jxbxg0n4": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
@@ -2190,6 +2206,10 @@
   "tj5wf009hq": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:409:14 { const _exhaustive: never = step; return _exhaustive; } -> {}"
+  },
+  "togm8fyp33": {
+    "reason": "equivalent: query-core pauses only for networkMode 'online' (or unset) and otherwise looks at 'offlineFirst'; any other string starts as 'always' does, and canContinue, which tells them apart, is asked only before a retry (retry: false)",
+    "where": "apps/web/src/features/thread/share-control/writes.ts:24:20 'always' -> ''"
   },
   "tr6dyxue30": {
     "reason": "equivalent: the dropped case label falls to the never-default, which returns its switched value, i.e. the same state the case returned",

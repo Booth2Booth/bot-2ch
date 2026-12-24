@@ -26,7 +26,7 @@ const requested = (retries = 0): Pull => ({ kind: 'requested', retries });
 const inflight = (afterNo = 5, followUp: 'none' | 'needed' = 'none', retries = 0, since: readonly Frame[] = []): Pull => ({ kind: 'inflight', afterNo, followUp, retries, since });
 const lagging = (retries = 1, delayMs = 100, timer: 'requested' | 'started' = 'started'): Pull => ({ kind: 'lagging', retries, delayMs, timer });
 
-const ticking = (seq = 0, timer: 'requested' | 'started' = 'started', bumped = false): Ticker => ({ seq, timer, bumped });
+const ticking = (seq = 0, timer: 'requested' | 'started' = 'started', delay: Ticker['delay'] = 'none'): Ticker => ({ seq, timer, delay });
 const running: Life = { kind: 'running' };
 
 type Extra = { readonly ticker?: Ticker; readonly frames?: readonly Frame[]; readonly rereads?: readonly Reread[]; readonly life?: Life };
@@ -43,8 +43,8 @@ const st = (phase: StreamPhase<Sock>, pull: Pull = idle, lastSeenNo = 5, targetN
   life: extra.life ?? running,
 });
 
-/** A signal bumps the started 45 s tick: its firing re-arms instead of pulling (no new timer per message). */
-const restarted = { ticker: ticking(0, 'started', true) };
+/** A signal postpones the started 45 s tick: its firing re-arms instead of pulling (no new timer per message). */
+const restarted = { ticker: ticking(0, 'started', 'asked') };
 
 type Row = { readonly name: string; readonly state: State; readonly event: Event; readonly expected: State };
 const run = (rows: readonly Row[]) =>
@@ -162,19 +162,31 @@ describe('transition: signaled', () => {
     { name: 'an old (reordered) lastNo keeps the higher target', state: st(open(), inflight(), 5, 9), event: signaled(7), expected: st(open(), inflight(5, 'needed'), 5, 9, [], restarted) },
     { name: 'an old lastNo below lastSeenNo does not pull', state: st(open(), idle, 5, 5), event: signaled(3), expected: st(open(), idle, 5, 5, [], restarted) },
     {
-      name: 'a signal only bumps the started tick, asking for no timer',
+      name: 'a signal only marks the started tick, asking for no timer',
       state: st(open(), idle, 5, 5, [], { ticker: ticking(4) }),
       event: signaled(3),
-      expected: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'started', true) }),
+      expected: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'started', 'asked') }),
     },
     {
-      name: 'a bumped tick stays bumped',
-      state: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'started', true) }),
+      name: 'a postponed tick stays postponed',
+      state: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'started', 'asked') }),
       event: signaled(3),
-      expected: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'started', true) }),
+      expected: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'started', 'asked') }),
     },
     {
-      name: 'a requested tick timer is new already: nothing to bump',
+      name: 'a signal cannot postpone the pull twice in a row',
+      state: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'started', 'spent') }),
+      event: signaled(3),
+      expected: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'started', 'spent') }),
+    },
+    {
+      name: 'a requested tick keeps its spent delay',
+      state: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'requested', 'spent') }),
+      event: signaled(3),
+      expected: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'requested', 'spent') }),
+    },
+    {
+      name: 'a requested tick timer is new already: nothing to postpone',
       state: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'requested') }),
       event: signaled(3),
       expected: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'requested') }),
@@ -244,12 +256,18 @@ describe('transition: visible / hidden / online / tick', () => {
     { name: 'tick: during a pull marks a follow-up', state: st(open(), inflight()), event: tick, expected: st(open(), inflight(5, 'needed'), 5, 5, [], ticked) },
     { name: 'tick: backoff still pulls over HTTP', state: st(backoff()), event: tick, expected: st(backoff(), requested(), 5, 5, [], ticked) },
     { name: 'tick: hidden only asks for the next tick', state: st(hidden), event: tick, expected: st(hidden, idle, 5, 5, [], ticked) },
-    { name: 'tick: a bumped tick re-arms without pulling', state: st(open(), idle, 5, 5, [], { ticker: ticking(0, 'started', true) }), event: tick, expected: st(open(), idle, 5, 5, [], ticked) },
     {
-      name: 'tick: a stale bumped tick is ignored',
-      state: st(open(), idle, 5, 5, [], { ticker: ticking(1, 'started', true) }),
+      name: 'tick: a postponed tick re-arms without pulling, and the delay is spent',
+      state: st(open(), idle, 5, 5, [], { ticker: ticking(0, 'started', 'asked') }),
       event: tick,
-      expected: st(open(), idle, 5, 5, [], { ticker: ticking(1, 'started', true) }),
+      expected: st(open(), idle, 5, 5, [], { ticker: ticking(1, 'requested', 'spent') }),
+    },
+    { name: 'tick: after a postponed one it pulls', state: st(open(), idle, 5, 5, [], { ticker: ticking(0, 'started', 'spent') }), event: tick, expected: st(open(), requested(), 5, 5, [], ticked) },
+    {
+      name: 'tick: a stale postponed tick is ignored',
+      state: st(open(), idle, 5, 5, [], { ticker: ticking(1, 'started', 'asked') }),
+      event: tick,
+      expected: st(open(), idle, 5, 5, [], { ticker: ticking(1, 'started', 'asked') }),
     },
     { name: 'tick: a stale tick (restarted since) is ignored', state: st(open(), idle, 5, 5, [], { ticker: ticking(1) }), event: tick, expected: st(open(), idle, 5, 5, [], { ticker: ticking(1) }) },
   ]);
@@ -599,10 +617,10 @@ describe('driver loop', () => {
     const c = dispatch(b.state, { kind: 'pulled', lastNo: 6, hasMore: false, jitter: 0 });
     const d = dispatch(c.state, { kind: 'pulled', lastNo: 7, hasMore: false, jitter: 0 });
     expect([a.effects, b.effects, c.effects, d.effects]).toEqual([[{ kind: 'pull', afterNo: 5 }], [], [{ kind: 'pull', afterNo: 6 }], []]);
-    expect(d.state).toEqual(st(open(), idle, 7, 7, [], { ticker: ticking(0, 'started', true) }));
+    expect(d.state).toEqual(st(open(), idle, 7, 7, [], { ticker: ticking(0, 'started', 'asked') }));
   });
 
-  it('a burst of frames asks for no timer; the bumped tick and framed heartbeat each re-arm once', () => {
+  it('a burst of frames asks for no timer; the postponed tick and framed heartbeat each re-arm once', () => {
     const burst = Array.from({ length: 1000 }, (_v, i): Event => (i % 2 === 0 ? { kind: 'frame', socket: sock } : { kind: 'framed', frame: 'x' }));
     const after = burst.reduce<Step>(
       (step, event) => ({ state: dispatch(step.state, event).state, effects: [...step.effects, ...dispatch(step.state, event).effects.filter((e) => e.kind !== 'applyFrame')] }),

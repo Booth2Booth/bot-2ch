@@ -11,9 +11,9 @@ const version = (postCount: number, id: ThreadID = THREAD_ID): Thread => ({ ...t
 const upsert = (postCount: number, id: ThreadID = THREAD_ID): Extract<BoardChange, { kind: 'upsert' }> => ({ kind: 'upsert', thread: version(postCount, id) });
 const deleted = (id: ThreadID = THREAD_ID): Extract<BoardChange, { kind: 'deleted' }> => ({ kind: 'deleted', threadID: id });
 const departure = (id: ThreadID = THREAD_ID): BoardChange => ({ kind: 'departed', threadID: id });
-const departed = (move: number, id: ThreadID = THREAD_ID): BoardNotice => ({ kind: 'departed', threadID: id, move });
+const departed = (move: number, id: ThreadID = THREAD_ID, postCount = 3): BoardNotice => ({ kind: 'departed', threadID: id, move, postCount });
 const arrived = (move: number, postCount: number, id: ThreadID = THREAD_ID): BoardNotice => ({ kind: 'arrived', thread: version(postCount, id), move });
-const away = (move: number, id: ThreadID = THREAD_ID): Placement => ({ threadID: id, move, place: 'away' });
+const away = (move: number, id: ThreadID = THREAD_ID, postCount = 3): Placement => ({ threadID: id, move, place: 'away', postCount });
 const here = (move: number, id: ThreadID = THREAD_ID): Placement => ({ threadID: id, move, place: 'here' });
 
 const idle = (pending: BoardBatch, alarm: 'unset' | 'set', gone: readonly ThreadID[] = [], placements: readonly Placement[] = []): BoardBatchState => ({
@@ -169,10 +169,20 @@ describe('moves between boards (specs/room.qnt awayStaysAway, placedWhenQuiet)',
     { name: 'departed(1), arrived(2): the batch holds the upsert', notices: [departed(1), arrived(2, 3)], expected: idle([upsert(3)], 'set', [], [here(2)]) },
     {
       name: 'departed(1), an upsert that overtook the arrival, arrived(2) with the older row: the arrived row is held',
-      notices: [departed(1), upsert(4), arrived(2, 3)],
+      notices: [departed(1), upsert(3), arrived(2, 3)],
       expected: idle([upsert(3)], 'set', [], [here(2)]),
     },
     { name: 'arrived over a pending newer upsert keeps the newer row', notices: [upsert(4), arrived(2, 3)], expected: idle([upsert(4)], 'set', [], [here(2)]) },
+    {
+      name: 'departed(1) with 3 posts, then an upsert with 4: the thread came back, though its arrival was lost',
+      notices: [departed(1), upsert(4)],
+      expected: idle([upsert(4)], 'set', [], [away(1)]),
+    },
+    {
+      name: 'a lost arrival, then the next departure: the row goes again',
+      notices: [departed(1), upsert(4), departed(3, THREAD_ID, 4), upsert(4)],
+      expected: idle([departure()], 'set', [], [away(3, THREAD_ID, 4)]),
+    },
     { name: 'a departure of another thread leaves the upsert', notices: [upsert(2), departed(1, OTHER_ID)], expected: idle([upsert(2), departure(OTHER_ID)], 'set', [], [away(1, OTHER_ID)]) },
     { name: 'a deletion reaches a thread that is away', notices: [departed(1), deleted()], expected: idle([deleted()], 'set', [THREAD_ID], [away(1)]) },
   ])('$name', ({ notices, expected }) => {
@@ -185,6 +195,7 @@ describe('moves between boards (specs/room.qnt awayStaysAway, placedWhenQuiet)',
 
   it.each<{ name: string; state: BoardBatchState; notice: BoardNotice }>([
     { name: 'an upsert of a thread that is away', state: idle([], 'set', [], [away(1)]), notice: upsert(2) },
+    { name: 'an upsert with the posts of the departure', state: idle([], 'set', [], [away(1)]), notice: upsert(3) },
     { name: 'an upsert of a thread that is away, with no alarm', state: idle([], 'unset', [], [away(1)]), notice: upsert(2) },
     { name: 'a duplicate departed', state: idle([departure()], 'set', [], [away(1)]), notice: departed(1) },
     { name: 'a duplicate departed after the flush', state: idle([], 'unset', [], [away(1)]), notice: departed(1) },

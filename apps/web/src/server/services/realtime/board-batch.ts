@@ -1,5 +1,5 @@
 import type { Thread, ThreadID, ThreadState } from '@bot-2ch/domain/model';
-import { isAway, place } from './placement';
+import { isMuted, place } from './placement';
 import type { Placement } from './placement';
 
 // Board room batching (design spec §2.3; specs/room.qnt module boardBatch). The DO hibernates, so each notify
@@ -21,7 +21,7 @@ export type BoardChange =
 /** What a notify carries: a move is numbered, so the room can tell a late one. */
 export type BoardNotice =
   | Extract<BoardChange, { kind: 'upsert' | 'deleted' }>
-  | { readonly kind: 'departed'; readonly threadID: ThreadID; readonly move: number }
+  | { readonly kind: 'departed'; readonly threadID: ThreadID; readonly move: number; readonly postCount: number }
   | { readonly kind: 'arrived'; readonly thread: Thread; readonly move: number };
 
 /** At most one change per thread. */
@@ -127,7 +127,7 @@ const tombstone = (deleted: readonly ThreadID[], change: BoardChange): readonly 
 const placementOf = (notice: BoardNotice): Placement | undefined => {
   switch (notice.kind) {
     case 'departed':
-      return { threadID: notice.threadID, move: notice.move, place: 'away' };
+      return { threadID: notice.threadID, move: notice.move, place: 'away', postCount: notice.postCount };
     case 'arrived':
       return { threadID: notice.thread.id, move: notice.move, place: 'here' };
     case 'upsert':
@@ -168,8 +168,7 @@ const onNotice = (state: Idle, notice: BoardNotice): BoardBatchState => {
   const placement = placementOf(notice);
   const placements = placement === undefined ? state.placements : place(state.placements, placement);
   if (placement !== undefined && placements === state.placements) return state;
-  // An upsert carries no move number, so a thread that is away ignores it (it may predate the departure).
-  if (notice.kind === 'upsert' && isAway(placements, threadID)) return state;
+  if (notice.kind === 'upsert' && isMuted(placements, notice.thread)) return state;
   const change = toChange(notice);
   const pending = mergeChange(state.pending, change);
   const deleted = tombstone(state.deleted, change);

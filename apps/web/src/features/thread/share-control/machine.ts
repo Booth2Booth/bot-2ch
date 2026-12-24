@@ -13,6 +13,7 @@ import type { LinkOutcome } from '../share';
 // thread cancelled is no answer, and is sent again.
 // `written`: a publish or revoke of the thread is over, maybe one of an earlier visit whose control is gone, so what this one
 // read before may be old. A failed publish may have gone through too: its words stay while the status is read (issue #109).
+// A link that such a revoke ended is not offered again, even when the read fails; a dialog open on it stays (issue #167).
 
 type Request = 'requested' | 'sent';
 
@@ -31,11 +32,14 @@ export type ShareFailure = 'unavailable' | FailureReason;
 /** Why a status read did not answer: `cancelled` by another control of the thread, whose publish or revoke went through. */
 export type ReadFailure = 'unavailable' | 'failed' | 'cancelled';
 
-/** The link a confirm dialog is about. `unchecked`: it came from the cache, and nothing has read it since. */
-type ConfirmedLink = { readonly url: string; readonly read: 'checked' | 'unchecked' };
+/** The link a confirm dialog is about. `unchecked`: it came from the cache, and nothing has read it since. `ended`: another revoke ended it. */
+type ConfirmedLink = { readonly url: string; readonly read: 'checked' | 'unchecked' | 'ended' };
+
+/** The link a revoke names: `ended` once the answer of another revoke said so, whatever this one gets. */
+type RevokedLink = { readonly url: string; readonly link: 'offered' | 'ended' };
 
 /** What a retry after a failure sends again. `read`: the status read behind a failed publish; `checked` found no link. */
-export type ShareRetry = { readonly kind: 'publish'; readonly read: CheckRequest | 'checked' } | { readonly kind: 'revoke'; readonly url: string };
+export type ShareRetry = { readonly kind: 'publish'; readonly read: CheckRequest | 'checked' } | ({ readonly kind: 'revoke' } & RevokedLink);
 
 export type ShareControlState =
   | { readonly kind: 'idle' }
@@ -45,7 +49,7 @@ export type ShareControlState =
   | { readonly kind: 'publishing'; readonly request: Request }
   | { readonly kind: 'public'; readonly url: string; readonly copy: ShareCopy }
   | ({ readonly kind: 'confirming' } & ConfirmedLink)
-  | { readonly kind: 'revoking'; readonly url: string; readonly request: Request }
+  | ({ readonly kind: 'revoking'; readonly request: Request } & RevokedLink)
   | { readonly kind: 'refreshing'; readonly request: Request }
   | { readonly kind: 'checking'; readonly url: string | null; readonly request: CheckRequest }
   | { readonly kind: 'failed'; readonly reason: FailureReason; readonly retry: ShareRetry }
@@ -64,12 +68,15 @@ export type ShareAnswer =
   | { readonly kind: 'revoked' }
   | { readonly kind: 'rejected'; readonly failure: ShareFailure };
 
+/** What a write that is over left, as far as this page knows: the link in the cache, or the one its answer ended. */
+export type WriteLeft = { readonly kind: 'live'; readonly url: string } | { readonly kind: 'ended'; readonly url: string } | { readonly kind: 'unknown' };
+
 export type ShareControlEvent =
   | { readonly kind: 'mounted' }
   | { readonly kind: 'issued' }
   | { readonly kind: 'focused' }
-  /** A publish or revoke of the thread is over, answered or not, and left `url` in the cache; its own control still waits for the answer. */
-  | { readonly kind: 'written'; readonly url: string | null }
+  /** A publish or revoke of the thread is over, answered or not; its own control still waits for the answer. */
+  | { readonly kind: 'written'; readonly left: WriteLeft }
   | { readonly kind: 'pressed'; readonly button: SharePress }
   | { readonly kind: 'answered'; readonly answer: ShareAnswer }
   /** The clipboard write of a publish that answered `url` is over. */
@@ -90,6 +97,27 @@ export const initialShareControl: ShareControlState = { kind: 'idle' };
 const shown = (url: string): ShareControlState => ({ kind: 'public', url, copy: 'settled' });
 
 const statusAs = (url: string | null): ShareControlState => (url === null ? { kind: 'private' } : shown(url));
+
+/** The link to show after another control's write; only the one it ended is dropped, as another may have been published since. */
+const urlAfter = (url: string | null, left: WriteLeft): string | null => {
+  switch (left.kind) {
+    case 'live':
+      return left.url;
+    case 'ended':
+      return url === left.url ? null : url;
+    case 'unknown':
+      return url;
+    default: {
+      const _exhaustive: never = left;
+      return _exhaustive;
+    }
+  }
+};
+
+const hasEnded = (url: string, left: WriteLeft): boolean => left.kind === 'ended' && left.url === url;
+
+/** Whether the write is news to a revoke that is waiting, or has failed. */
+const endsLink = ({ url, link }: RevokedLink, left: WriteLeft): boolean => link === 'offered' && hasEnded(url, left);
 
 type Requesting = Extract<ShareControlState, { kind: 'loading' | 'publishing' | 'revoking' | 'refreshing' }>;
 
@@ -113,13 +141,13 @@ const onRequest = (state: Requesting, event: ShareControlEvent, answered: (answe
   }
 };
 
-/** A dialog moves on a press, and to `outdated` once another control's write is over. */
-const onDialog = (state: ShareControlState, event: ShareControlEvent, pressed: (button: SharePress) => ShareControlState, outdated: ShareControlState): ShareControlState => {
+/** A dialog moves on a press, and by `written` once another control's write is over. */
+const onDialog = (state: ShareControlState, event: ShareControlEvent, pressed: (button: SharePress) => ShareControlState, written: (left: WriteLeft) => ShareControlState): ShareControlState => {
   switch (event.kind) {
     case 'pressed':
       return pressed(event.button);
     case 'written':
-      return outdated;
+      return written(event.left);
     case 'mounted':
     case 'issued':
     case 'focused':
@@ -234,7 +262,7 @@ const revokeAnswer = (state: Extract<ShareControlState, { kind: 'revoking' }>, a
     case 'revoked':
       return { kind: 'refreshing', request: 'requested' };
     case 'rejected':
-      return rejectedTo(answer.failure, { kind: 'revoke', url: state.url });
+      return rejectedTo(answer.failure, { kind: 'revoke', url: state.url, link: state.link });
     case 'loaded':
     case 'loadFailed':
     case 'checked':
@@ -287,7 +315,7 @@ const onPrivate = (state: Private, event: ShareControlEvent): ShareControlState 
     case 'focused':
       return shareControlFrom(null);
     case 'written':
-      return shareControlFrom(event.url);
+      return shareControlFrom(urlAfter(null, event.left));
     case 'pressed':
       return privatePress(state, event.button);
     case 'mounted':
@@ -318,7 +346,7 @@ const onPublic = (state: Public, event: ShareControlEvent): ShareControlState =>
     case 'pressed':
       return publicPress(state, { url: state.url, read: 'checked' }, event.button);
     case 'written':
-      return shareControlFrom(event.url ?? state.url);
+      return shareControlFrom(urlAfter(state.url, event.left));
     case 'mounted':
     case 'focused':
     case 'answered':
@@ -330,13 +358,29 @@ const onPublic = (state: Public, event: ShareControlEvent): ShareControlState =>
   }
 };
 
+/** Where cancelling the dialog leads: to its link, read again unless a read has named it, or away from one that has ended. */
+const cancelledTo = ({ url, read }: ConfirmedLink): ShareControlState => {
+  switch (read) {
+    case 'checked':
+      return shown(url);
+    case 'unchecked':
+      return shareControlFrom(url);
+    case 'ended':
+      return shareControlFrom(null);
+    default: {
+      const _exhaustive: never = read;
+      return _exhaustive;
+    }
+  }
+};
+
 /** The confirm dialog is open (first time, or again after a failed revoke): confirm (re)sends, cancel keeps the share, reading an unchecked one again. */
-const confirmPress = (state: ShareControlState, { url, read }: ConfirmedLink, button: SharePress): ShareControlState => {
+const confirmPress = (state: ShareControlState, link: ConfirmedLink, button: SharePress): ShareControlState => {
   switch (button) {
     case 'confirm':
-      return { kind: 'revoking', url, request: 'requested' };
+      return { kind: 'revoking', url: link.url, link: link.read === 'ended' ? 'ended' : 'offered', request: 'requested' };
     case 'cancel':
-      return read === 'unchecked' ? shareControlFrom(url) : shown(url);
+      return cancelledTo(link);
     case 'publish':
     case 'revoke':
       return state;
@@ -400,7 +444,12 @@ const onFailed = (state: Failed, event: ShareControlEvent): ShareControlState =>
     case 'publish':
       return onFailedPublish(state, retry, event);
     case 'revoke':
-      return onDialog(state, event, (button) => confirmPress(state, { url: retry.url, read: 'unchecked' }, button), state);
+      return onDialog(
+        state,
+        event,
+        (button) => confirmPress(state, { url: retry.url, read: retry.link === 'ended' ? 'ended' : 'unchecked' }, button),
+        (left) => (endsLink(retry, left) ? { ...state, retry: { ...retry, link: 'ended' } } : state),
+      );
     default: {
       const _exhaustive: never = retry;
       return _exhaustive;
@@ -408,8 +457,20 @@ const onFailed = (state: Failed, event: ShareControlEvent): ShareControlState =>
   }
 };
 
-/** The dialog stays open: its link is read again when it is cancelled. */
-const unchecked = (state: Extract<ShareControlState, { kind: 'confirming' }>): ShareControlState => (state.read === 'unchecked' ? state : { ...state, read: 'unchecked' });
+type Confirming = Extract<ShareControlState, { kind: 'confirming' }>;
+
+/** The dialog stays open: when it is cancelled its link is read again, or left behind if the write ended it. */
+const confirmingWritten = (state: Confirming, left: WriteLeft): ShareControlState => {
+  if (state.read === 'ended') return state;
+  if (hasEnded(state.url, left)) return { ...state, read: 'ended' };
+  return state.read === 'checked' ? { ...state, read: 'unchecked' } : state;
+};
+
+type Revoking = Extract<ShareControlState, { kind: 'revoking' }>;
+
+/** Another revoke may end the link while this one waits for it: this one may still fail, and must not bring the link back. */
+const onRevoking = (state: Revoking, event: ShareControlEvent): ShareControlState =>
+  event.kind === 'written' && endsLink(state, event.left) ? { ...state, link: 'ended' } : onRequest(state, event, (answer) => revokeAnswer(state, answer));
 
 type Checking = Extract<ShareControlState, { kind: 'checking' }>;
 
@@ -434,6 +495,8 @@ const checkAnswer = (state: Checking, answer: ShareAnswer): ShareControlState =>
 
 const sentAgain = (state: Checking): Checking => (state.request === 'lost' ? { ...state, request: 'requested' } : state);
 
+const checkingWritten = (state: Checking, url: string | null): Checking => sentAgain(url === state.url ? state : { ...state, url });
+
 // oxlint-disable-next-line complexity -- one case label per event kind
 const onChecking = (state: Checking, event: ShareControlEvent): ShareControlState => {
   switch (event.kind) {
@@ -442,7 +505,7 @@ const onChecking = (state: Checking, event: ShareControlEvent): ShareControlStat
     case 'focused':
       return sentAgain(state);
     case 'written':
-      return sentAgain(event.url === null ? state : { ...state, url: event.url });
+      return checkingWritten(state, urlAfter(state.url, event.left));
     case 'pressed':
       return state.url === null ? privatePress(state, event.button) : publicPress(state, { url: state.url, read: 'unchecked' }, event.button);
     case 'answered':
@@ -473,9 +536,14 @@ export const transition = (state: ShareControlState, event: ShareControlEvent): 
     case 'public':
       return onPublic(state, event);
     case 'confirming':
-      return onDialog(state, event, (button) => confirmPress(state, state, button), unchecked(state));
+      return onDialog(
+        state,
+        event,
+        (button) => confirmPress(state, state, button),
+        (left) => confirmingWritten(state, left),
+      );
     case 'revoking':
-      return onRequest(state, event, (answer) => revokeAnswer(state, answer));
+      return onRevoking(state, event);
     case 'refreshing':
       return onRequest(state, event, (answer) => loadAnswer(state, answer));
     case 'checking':
