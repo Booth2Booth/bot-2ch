@@ -80,7 +80,7 @@ const filesLine = (paths: readonly string[]): string | null => listSection('å¤‰æ
 /** A code block: the column its lines start at, which past 0 is the content of the list item whose marker it follows. */
 type OpenFence = { readonly marker: string; readonly at: number; readonly column: number };
 
-const LIST_MARKERS = /^(?: {0,3}(?:[-*+]|\d{1,9}[.)]) {1,4})+(?=`{3}|~{3})/;
+const LIST_MARKERS = /^ {0,3}(?:(?:[-*+]|\d{1,9}[.)]) {1,4})+(?=`{3}|~{3})/;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
@@ -101,7 +101,7 @@ const closes = ({ marker: open, column }: OpenFence, line: string): boolean => {
 };
 
 /** A line further left than the list item ends it, and the code block with it. */
-const leaves = ({ column }: OpenFence, line: string): boolean => line.trim() !== '' && line.slice(0, column).trim() !== '';
+const leaves = ({ column }: OpenFence, line: string): boolean => /[^ \t\r\n]/.test(line.slice(0, column));
 
 const nextFence = (open: OpenFence | null, line: string, at: number): OpenFence | null => {
   if (open === null || leaves(open, line)) return opens(line, at);

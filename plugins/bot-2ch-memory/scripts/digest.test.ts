@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { codexSessionStart, codexUserPromptSubmit } from './codex-hooks.fixture.ts';
 import { checkoutOfBody } from './checkout.ts';
+import { cpuTime, LINEAR_MS } from './cpu-time.fixture.ts';
 import { bodyOf, closeOpenFence, digestOf, isEmptyTurn, renderDigest } from './digest.ts';
 
 import type { DigestMeta } from './digest.ts';
@@ -283,6 +284,8 @@ describe('closeOpenFence', () => {
     ['- ```sh\n  ls\n```ts\na', '- ```sh\n  ls\n```ts\na\n```'],
     ['- ```sh\n  ls\n- ```ts\n  a', '- ```sh\n  ls\n- ```ts\n  a\n  ```'],
     ['-```sh\nls', '-```sh\nls'],
+    ['1. ```sh\n\u3000\u3000\u3000ls', '1. ```sh\n\u3000\u3000\u3000ls'],
+    ['- ```sh\r\n\r\n  ls\r\n  ```\r\nend', '- ```sh\r\n\r\n  ls\r\n  ```\r\nend'],
     ['```ui x\n{', '```ui x\n{\n```'],
     ['```uix\n{', '```uix\n{\n```'],
     ['    ```\nx', '    ```\nx'],
@@ -297,6 +300,12 @@ describe('closeOpenFence', () => {
     ['```\nx\na ```', '```\nx\na ```\n```'],
   ])('closes %j as %j', (text, closed) => {
     expect(closeOpenFence(text)).toBe(closed);
+  });
+
+  it.each(['-    ', '-   ', '1.    '])('reads a line of %j without a fence in linear time', (marker) => {
+    const lines = [14, 18, 300].map((count) => `${marker.repeat(count)}x`);
+
+    lines.forEach((line) => expect(cpuTime(() => closeOpenFence(line))).toBeLessThan(LINEAR_MS));
   });
 });
 
