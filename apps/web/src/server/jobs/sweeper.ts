@@ -7,26 +7,30 @@ import { sweepFiles } from '../services/attachment/file-sweep';
 import { erasableSince, sweepText } from '../services/moderation/erase';
 import { dispatchAttachment, lifecycleOf, runAttachmentFx, runThreadFx } from '../services/moderation/purge';
 import type { PurgeDeps } from '../services/moderation/purge';
+import { archivableSince, archiveBody } from '../services/post/archive';
+import type { ArchiveDeps } from '../services/post/archive';
 import { sweepBodies } from '../services/post/body-sweep';
 import { drain, SWEEP_BATCH, SWEEP_BUDGET_MS, sweepRows } from '../services/sweep/drain';
 
 // The hourly Cron (design spec §5): rebuild every row whose lifecycle still owes an effect and run its fx again,
-// retire large attachments past their retain_until, erase the text of what was deleted 30 days ago, then walk bodies/ and files/ for objects nothing references.
+// retire large attachments past their retain_until, erase the text of what was deleted 30 days ago, move
+// the bodies of 90-day-old memory posts to R2, then walk bodies/ and files/ for objects nothing references.
 // Each list is swept batch by batch (services/sweep/drain.ts); what the budget leaves waits for the next run.
 // One failing row does not stop the others; the run fails (and is logged by runScheduled) if any did.
 
 export const BODY_PAGES_PER_RUN = 10;
 export const FILE_PAGES_PER_RUN = 10;
 
-export type SweeperDeps = PurgeDeps & {
-  readonly bodies: BodyStore;
-  readonly fileListing: FileListing;
-  readonly erasures: TextErasureRepository;
-  /** Presigned upload sessions: expire, abort and delete (services/attachment/presigned.ts); resolves to its failures. */
-  readonly sweepUploads: (now: EpochMillis, deadline: EpochMillis) => Storage<number>;
-  /** The time now; `now` of a run is when it was scheduled. */
-  readonly clock: () => EpochMillis;
-};
+export type SweeperDeps = PurgeDeps &
+  Omit<ArchiveDeps, 'bodies'> & {
+    readonly bodies: BodyStore;
+    readonly fileListing: FileListing;
+    readonly erasures: TextErasureRepository;
+    /** Presigned upload sessions: expire, abort and delete (services/attachment/presigned.ts); resolves to its failures. */
+    readonly sweepUploads: (now: EpochMillis, deadline: EpochMillis) => Storage<number>;
+    /** The time now; `now` of a run is when it was scheduled. */
+    readonly clock: () => EpochMillis;
+  };
 
 type Storage<T> = ResultAsync<T, StorageUnavailableError>;
 
@@ -69,6 +73,14 @@ const erasureSteps = (erasures: TextErasureRepository, drained: Drained, now: Ep
     ),
 ];
 
+const archiveStep = (deps: ArchiveDeps, drained: Drained, now: EpochMillis) => (): Storage<number> =>
+  drained(
+    'bodies to archive',
+    'archive body',
+    () => deps.archive.list(archivableSince(now), SWEEP_BATCH),
+    (body) => archiveBody(deps, body, now),
+  );
+
 export const createSweeper =
   (deps: SweeperDeps) =>
   (now: EpochMillis): Storage<void> => {
@@ -110,6 +122,7 @@ export const createSweeper =
           (record) => runThreadFx(deps, record, lifecycleOf(record), now),
         ),
       ...erasureSteps(erasures, drained, now),
+      archiveStep(deps, drained, now),
       () => counted('orphaned bodies', sweepBodies(deps.bodies, now, { pageSize: SWEEP_BATCH, maxPages: BODY_PAGES_PER_RUN })),
       () => counted('orphaned files', sweepFiles(deps.fileListing, deps.files, now, { pageSize: SWEEP_BATCH, maxPages: FILE_PAGES_PER_RUN })),
     ];
