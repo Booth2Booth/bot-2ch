@@ -61,6 +61,7 @@
     "./context-menu": "./dist/context-menu/index.js",
     "./curve-chart": "./dist/curve-chart/index.js",
     "./data-table": "./dist/data-table/index.js",
+    "./diagram-chart": "./dist/diagram-chart/index.js",
     "./dialog": "./dist/dialog/index.js",
     "./disclosure": "./dist/disclosure/index.js",
     "./error-fallback": "./dist/error-fallback/index.js",
@@ -80,6 +81,7 @@
     "./progress": "./dist/progress/index.js",
     "./scatter-chart": "./dist/scatter-chart/index.js",
     "./select-field": "./dist/select-field/index.js",
+    "./sequence-chart": "./dist/sequence-chart/index.js",
     "./splash": "./dist/splash/index.js",
     "./stacked-bar-chart": "./dist/stacked-bar-chart/index.js",
     "./stat-tile": "./dist/stat-tile/index.js",
@@ -92,6 +94,7 @@
     "./panda.buildinfo.json": "./dist/panda.buildinfo.json"
   },
   "dependencies": {
+    "@dagrejs/dagre": "3.1.5",
     "d3-scale": "^4.0.3",
     "d3-shape": "^3.2.1"
   }

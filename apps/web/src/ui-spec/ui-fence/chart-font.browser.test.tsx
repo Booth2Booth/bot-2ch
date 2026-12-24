@@ -44,6 +44,29 @@ const PROPS = {
     boxes: [one.name, '全体'].map((label) => ({ label, min: one.low, q1: between(one, 0.25), median: between(one, 0.5), q3: between(one, 0.75), max: one.high })),
   }),
   Interval: (one: Case) => ({ unit: '件', rows: [one.name, '全体'].map((label) => ({ label, value: between(one, 0.5), low: one.low, high: one.high })) }),
+  Sequence: (one: Case) => ({
+    participants: [
+      { id: 'a', label: one.name },
+      { id: 'b', label: `${one.name} ${String(one.high)}` },
+    ],
+    steps: [
+      { kind: 'message', from: 'a', to: 'b', label: `${String(one.low)} × ${String(one.high)} ± 5% @${one.name}` },
+      { kind: 'message', from: 'b', to: 'b', label: `${one.name}（${String(one.high)}）` },
+      { kind: 'note', over: ['a', 'b'], text: `${one.name}、${String(one.low)}°〜${String(one.high)}° #1 WWW` },
+    ],
+  }),
+  Diagram: (one: Case) => ({
+    nodes: [
+      { id: 'a', label: `${one.name} ${String(one.high)}`, group: 'g' },
+      { id: 'b', label: `${String(one.low)} × ${String(one.high)} ± 5% @${one.name}`, shape: 'decision', group: 'g' },
+      { id: 'c', label: `${one.name}、${String(one.low)}°〜${String(one.high)}° #1 WWW`, shape: 'database' },
+    ],
+    groups: [{ id: 'g', label: `${one.name}（${String(one.high)}）` }],
+    edges: [
+      { from: 'a', to: 'b', label: `${one.name}（${String(one.high)}）` },
+      { from: 'b', to: 'c', label: `${String(one.low)} × ${String(one.high)} WWW` },
+    ],
+  }),
 } satisfies Partial<Record<UIType, (one: Case) => object>>;
 
 const fenced = (type: string, props: object): string => `\`\`\`ui\n${JSON.stringify({ root: 'chart', elements: { chart: { type, props: { title: TITLE, ...props } } } })}\n\`\`\``;
@@ -55,6 +78,18 @@ const textsOutside = (svg: SVGSVGElement): readonly string[] => {
   const { x, y, width, height } = svg.viewBox.baseVal;
   return textsOf(svg).flatMap(({ text, box }) => (box.x >= x - 0.5 && box.y >= y - 0.5 && box.x + box.width <= x + width + 0.5 && box.y + box.height <= y + height + 0.5 ? [] : [text]));
 };
+
+/** Names of diagram nodes that reach outside their own shape by more than half a unit. */
+const textsOutsideNodes = (svg: SVGSVGElement): readonly string[] =>
+  [...svg.querySelectorAll<SVGGElement>('g[data-shape]')].flatMap((node) => {
+    const shapes = [...node.querySelectorAll<SVGGraphicsElement>('rect, path, polygon, ellipse, circle')].map((shape) => shape.getBBox());
+    const left = Math.min(...shapes.map(({ x }) => x));
+    const right = Math.max(...shapes.map(({ x, width }) => x + width));
+    return [...node.querySelectorAll('text')].flatMap((text) => {
+      const { x, width } = text.getBBox();
+      return x >= left - 0.5 && x + width <= right + 0.5 ? [] : [text.textContent ?? ''];
+    });
+  });
 
 /** Pairs of texts of `svg` that touch each other. */
 const overlappingTexts = (svg: SVGSVGElement): readonly string[] => {
@@ -99,5 +134,6 @@ describe.each(CHARTS)('%s text in the app font', (type, propsOf, cases) => {
 
     expect(overlappingTexts(svg)).toEqual([]);
     expect(textsOutside(svg)).toEqual([]);
+    expect(textsOutsideNodes(svg)).toEqual([]);
   });
 });
