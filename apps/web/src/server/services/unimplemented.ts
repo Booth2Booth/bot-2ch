@@ -1,5 +1,5 @@
 import { PushUnavailableError, RealtimeUnavailableError, ShareUnavailableError, StorageUnavailableError } from '@bot-2ch/domain/errors';
-import { err, errAsync } from 'neverthrow';
+import { err, errAsync, okAsync } from 'neverthrow';
 import type { Services } from './types';
 
 // Services before Phase 2 wires D1 / R2 / the Room DO: every call fails as unavailable (503, retryable).
@@ -64,4 +64,6 @@ export const unimplementedServices: Services = {
   },
   question: { listOpen: storage('question.listOpen'), link: storage('question.link'), reopen: storage('question.reopen') },
   ogImage: { render: storage('ogImage.render') },
+  // forBots never fails, so it answers as a board with no topic does.
+  topic: { list: storage('topic.list'), forBots: () => okAsync([]), set: storage('topic.set'), end: storage('topic.end') },
 };

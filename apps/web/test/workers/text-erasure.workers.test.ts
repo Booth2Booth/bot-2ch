@@ -7,6 +7,7 @@ import type { DB } from '../../src/server/repositories/d1';
 import { createModerationRepository } from '../../src/server/repositories/moderation';
 import { createPostRepository } from '../../src/server/repositories/posts';
 import { createTextErasureRepository } from '../../src/server/repositories/text-erasure';
+import { createTopicRepository } from '../../src/server/repositories/thread-topics';
 import { ALICE, OTHER_THREAD, resetDB, SLUG, seedBoard, seedThread, THREAD } from './seed';
 
 const AT: EpochMillis = 1000;
@@ -50,6 +51,21 @@ describe('text erasure on D1', () => {
     expect(await env.DB.prepare('SELECT title, deleted_reason, text_erased_at FROM threads WHERE id = ?').bind(THREAD).first()).toEqual({ title: '', deleted_reason: 'spam', text_erased_at: NOW });
     expect(await createBodyStore(env.BODIES, db).referenced([KEY])).toEqual(ok(new Set()));
     expect(await erasures.listThreads(AT, 10)).toEqual(ok([]));
+  });
+
+  it('erases the ask of a topic with its deleted thread', async () => {
+    const erasures = createTextErasureRepository(db);
+    const topics = createTopicRepository(db);
+    await topics.set({ threadID: THREAD, ask: 'gone with it', endsAt: AT + 1 }, ALICE, AT);
+    await topics.set({ threadID: OTHER_THREAD, ask: 'stays', endsAt: AT + 1 }, ALICE, AT);
+    await createModerationRepository(db).deleteThread(THREAD, 'spam', ALICE, AT);
+
+    expect(await erasures.erase({ kind: 'thread', threadID: THREAD }, AT, NOW)).toEqual(ok(undefined));
+
+    expect((await env.DB.prepare('SELECT thread_id, ask FROM thread_topics ORDER BY thread_id').all()).results).toEqual([
+      { thread_id: THREAD, ask: '' },
+      { thread_id: OTHER_THREAD, ask: 'stays' },
+    ]);
   });
 
   it('erases a deleted post alone', async () => {

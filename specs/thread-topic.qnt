@@ -7,7 +7,8 @@
  * written to (1000 posts, archived, deleted). Only the first two are written when they happen: the deadline and the
  * thread are judged when the topic is read, and there is no cron. Setting is one D1 batch: close the thread's unended
  * row, then insert, both on condition that the thread is writable and that fewer than three other threads have an active
- * topic. A page may still show a topic that has ended since: ending it names its id and must leave a newer one alone.
+ * topic: a thread whose topic is active is therefore never refused for that limit. A page may still show a topic that has
+ * ended since: ending it names its id and must leave a newer one alone.
  *
  * Mirrors the plan (docs/superpowers/plans/2026-12-24-current-topic.md):
  *   rows                <-> thread_topics rows (id, thread_id, ask, ends_at, end_reason; "none" while ended_at is NULL)
@@ -26,6 +27,7 @@
  *   mise exec -- quint run specs/thread-topic.qnt --main=bugNoCap --invariant=atMostThree --max-samples 100000 --max-steps 20     # violated (bug instance)
  *   mise exec -- quint run specs/thread-topic.qnt --main=bugCloseBeforeCheck --invariant=refusedKeepsOld --max-samples 100000 --max-steps 20 # violated (bug instance)
  *   mise exec -- quint run specs/thread-topic.qnt --main=bugEndByThread --invariant=staleEndSparesNew --max-samples 100000 --max-steps 20 # violated (bug instance)
+ *   mise exec -- quint run specs/thread-topic.qnt --main=bugCountOwn --invariant=activeNeverRefused --max-samples 100000 --max-steps 20 # violated (bug instance)
  */
 module threadTopic {
   /** false models a set that forgets the limit on active topics. */
@@ -34,6 +36,8 @@ module threadTopic {
   const CHECK_BEFORE_CLOSE: bool
   /** false models an end that names the thread: it ends whatever is on that thread now. */
   const END_BY_ID: bool
+  /** false models a limit that counts the thread's own topic, which the new one would replace. */
+  const OTHERS_ONLY: bool
 
   pure val THREADS = Set(1, 2, 3, 4, 5)
   pure val ASKS = Set(1, 2)
@@ -52,6 +56,8 @@ module threadTopic {
     refusedWrote: bool,
     /** Ghost: an end changed a row other than the one it named. */
     endedOther: bool,
+    /** Ghost: a set was refused by the limit on a thread whose topic was active. */
+    refusedActive: bool,
   }
 
   var s: State
@@ -66,15 +72,16 @@ module threadTopic {
   pure def closeThread(st: State, t: int): Set[Row] =
     st.rows.map(r => if (r.thread == t and r.end == "none") { ...r, end: if (r.endsAt <= st.clock) "expired" else "replaced" } else r)
 
-  pure def afterSet(st: State, t: int, ask: int, duration: int, capped: bool, checkFirst: bool): State = {
+  pure def afterSet(st: State, t: int, ask: int, duration: int, capped: bool, checkFirst: bool, othersOnly: bool): State = {
     val resent = activeRows(st).exists(r => r.thread == t and r.ask == ask)
-    val others = activeRows(st).filter(r => r.thread != t).size()
-    val allowed = not(st.unwritable.contains(t)) and (not(capped) or others < MAX_ACTIVE)
+    val counted = activeRows(st).filter(r => not(othersOnly) or r.thread != t).size()
+    val ownActive = activeRows(st).exists(r => r.thread == t)
+    val allowed = not(st.unwritable.contains(t)) and (not(capped) or counted < MAX_ACTIVE)
     val row = { id: st.nextID, thread: t, ask: ask, endsAt: st.clock + duration, end: "none" }
     val refusedRows = if (checkFirst) st.rows else closeThread(st, t)
     if (resent) st
     else if (allowed) { ...st, rows: closeThread(st, t).union(Set(row)), nextID: st.nextID + 1 }
-    else { ...st, rows: refusedRows, refusedWrote: st.refusedWrote or refusedRows != st.rows }
+    else { ...st, rows: refusedRows, refusedWrote: st.refusedWrote or refusedRows != st.rows, refusedActive: st.refusedActive or ownActive }
   }
 
   /** UPDATE … WHERE id = ? AND ended_at IS NULL; the row that has the id always exists. */
@@ -87,12 +94,12 @@ module threadTopic {
     }
   }
 
-  action init = s' = { rows: Set(), clock: 0, unwritable: Set(), nextID: 1, gone: Set(), refusedWrote: false, endedOther: false }
+  action init = s' = { rows: Set(), clock: 0, unwritable: Set(), nextID: 1, gone: Set(), refusedWrote: false, endedOther: false, refusedActive: false }
 
   action setTopic = nondet t = THREADS.oneOf()
     nondet ask = ASKS.oneOf()
     nondet duration = DURATIONS.oneOf()
-    s' = remember(afterSet(s, t, ask, duration, CAPPED, CHECK_BEFORE_CLOSE))
+    s' = remember(afterSet(s, t, ask, duration, CAPPED, CHECK_BEFORE_CLOSE, OTHERS_ONLY))
 
   action endTopic = nondet shown = activeRows(s).oneOf()
     s' = remember(afterEnd(s, shown, END_BY_ID))
@@ -122,21 +129,28 @@ module threadTopic {
 
   val staleEndSparesNew = not(s.endedOther)
 
-  val safety = atMostThree and onePerThread and endedStaysEnded and refusedKeepsOld and staleEndSparesNew
+  /** An unwritable thread has no active topic, so only the limit can set this. */
+  val activeNeverRefused = not(s.refusedActive)
+
+  val safety = atMostThree and onePerThread and endedStaysEnded and refusedKeepsOld and staleEndSparesNew and activeNeverRefused
 }
 
 module correct {
-  import threadTopic(CAPPED = true, CHECK_BEFORE_CLOSE = true, END_BY_ID = true).*
+  import threadTopic(CAPPED = true, CHECK_BEFORE_CLOSE = true, END_BY_ID = true, OTHERS_ONLY = true).*
 }
 
 module bugNoCap {
-  import threadTopic(CAPPED = false, CHECK_BEFORE_CLOSE = true, END_BY_ID = true).*
+  import threadTopic(CAPPED = false, CHECK_BEFORE_CLOSE = true, END_BY_ID = true, OTHERS_ONLY = true).*
 }
 
 module bugCloseBeforeCheck {
-  import threadTopic(CAPPED = true, CHECK_BEFORE_CLOSE = false, END_BY_ID = true).*
+  import threadTopic(CAPPED = true, CHECK_BEFORE_CLOSE = false, END_BY_ID = true, OTHERS_ONLY = true).*
 }
 
 module bugEndByThread {
-  import threadTopic(CAPPED = true, CHECK_BEFORE_CLOSE = true, END_BY_ID = false).*
+  import threadTopic(CAPPED = true, CHECK_BEFORE_CLOSE = true, END_BY_ID = false, OTHERS_ONLY = true).*
+}
+
+module bugCountOwn {
+  import threadTopic(CAPPED = true, CHECK_BEFORE_CLOSE = true, END_BY_ID = true, OTHERS_ONLY = false).*
 }

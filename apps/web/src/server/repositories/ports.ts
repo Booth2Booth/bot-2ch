@@ -15,6 +15,7 @@ import type { CorrectionTarget } from '@bot-2ch/domain/corrections';
 import type { AnswerLink, PostFact, PostKey } from '@bot-2ch/domain/question';
 import type { Revisit } from '@bot-2ch/domain/revisit';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
+import type { Topic, TopicID } from '@bot-2ch/domain/thread-topic';
 import type { TextErasure } from '@bot-2ch/domain/text-erasure';
 import type { BodyArchive } from '@bot-2ch/domain/body-archive';
 import type { EarlierPost, PurgeMark } from '@bot-2ch/domain/thread-lifecycle';
@@ -744,4 +745,20 @@ export interface QuestionRepository {
   link(question: PostKey, answer: PostKey, by: { readonly trip: Trip; readonly principal: Principal; readonly now: EpochMillis }): Storage<QuestionFacts>;
   /** Rejects all of `answers` when checkReopen allows it, else none; the facts say which. */
   reject(question: PostKey, answers: readonly PostKey[], trip: Trip, now: EpochMillis): Storage<QuestionFacts>;
+}
+
+// --- topics: the threads an admin wants discussed now (specs/thread-topic.qnt) ---
+
+/** `joined`: whether the asking trip has a live post written after the topic was set; null without a trip. */
+export type ActiveTopic = Topic & { readonly joined: boolean | null };
+
+export type NewTopic = { readonly threadID: ThreadID; readonly ask: string; readonly endsAt: EpochMillis };
+
+export interface TopicRepository {
+  /** Newest first. */
+  active(now: EpochMillis, trip?: Trip): Storage<readonly ActiveTopic[]>;
+  /** Replaces the thread's unended topic. null, writing nothing: the thread cannot be written to, or 3 other threads have an active topic. */
+  set(topic: NewTopic, by: Principal, now: EpochMillis): Storage<TopicID | null>;
+  /** false: no such topic. One that is not active is left as it is and answers true. */
+  end(id: TopicID, by: Principal, now: EpochMillis): Storage<boolean>;
 }
