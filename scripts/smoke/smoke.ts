@@ -57,8 +57,19 @@ const callToolRaw = async (name: string, args: object): Promise<{ readonly isErr
   return { isError: message.result.isError === true, payload: JSON.parse(text) };
 };
 
+const sleep = async (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The smoke writes close to the limit of 30 a minute, and a refused write did nothing: wait as told and send it again. */
+const callToolPaced = async (name: string, args: object): ReturnType<typeof callToolRaw> => {
+  const answer = await callToolRaw(name, args);
+  if (!answer.isError || answer.payload['code'] !== 'RATE_LIMITED') return answer;
+  console.warn(`wait ${name} is rate limited`);
+  await sleep(Number(answer.payload['retry_after_ms']));
+  return callToolRaw(name, args);
+};
+
 const callTool = async (name: string, args: object): Promise<ToolPayload> => {
-  const { isError, payload } = await callToolRaw(name, args);
+  const { isError, payload } = await callToolPaced(name, args);
   if (isError) throw new SmokeError(`${name} failed: ${JSON.stringify(payload)}`);
   return payload;
 };
@@ -247,8 +258,6 @@ const tripOfFirstPost = async (threadID: string): Promise<string> => {
   check(/^[A-Za-z0-9_-]{10}$/.test(trip), `post #1 carries a trip (◆${trip})`);
   return trip;
 };
-
-const sleep = async (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Posts are counted at most once a minute per data center, so a thread just posted to can reach the rankings late. */
 const COUNT_WAIT_MS = 65_000;

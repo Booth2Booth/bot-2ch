@@ -1,7 +1,6 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
-// Every ui kind in a real browser: the example of each kind in UI_KIND_BY_TYPE is posted to one thread, and its
-// page is opened at a phone's and a desktop's width. A new kind needs no change here.
+// Opens the example of every kind in UI_KIND_BY_TYPE in a real browser, so a new kind needs no change here.
 // Inside `page.evaluate` keep callbacks unnamed: tsx wraps a named function in `__name`, which the page does not have.
 import { mkdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
