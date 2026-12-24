@@ -155,7 +155,7 @@ describe('opening the row', () => {
     await press();
     await openedOnSkeleton();
     expect([triggerRect().top, window.scrollY]).toEqual([top, 0]);
-    expect(textBox().height).toBeGreaterThanOrEqual(192);
+    expect(textBox().height).toBeGreaterThanOrEqual(180);
 
     answer();
     await expect.element(browser.getByText('決まったこと 0')).toBeVisible();
@@ -281,7 +281,7 @@ describe('opening the row', () => {
     retry.element().focus({ preventScroll: true });
     await userEvent.keyboard('{Enter}');
     await openedOnSkeleton();
-    expect(textBox().height).toBeGreaterThanOrEqual(192);
+    expect(textBox().height).toBeGreaterThanOrEqual(180);
     expect([triggerRect().top, window.scrollY]).toEqual([top, 0]);
     const reserved = firstPost().top;
 

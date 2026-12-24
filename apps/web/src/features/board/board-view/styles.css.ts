@@ -1,3 +1,4 @@
+import { button } from '@bot-2ch/ui/button';
 import { css } from '#styled/css';
 
 export const header = css({
@@ -35,7 +36,8 @@ export const sorts = css({
 export const sort = css({
   display: 'inline-flex',
   alignItems: 'center',
-  minHeight: 'control',
+  minHeight: 'targetMin',
+  touchReach: '2',
   color: 'bbs.link',
   '&[aria-current="page"]': { color: 'text.primary', fontWeight: 'semibold', textDecoration: 'none' },
 });
@@ -73,7 +75,7 @@ export const row = css({
 export const threadTitle = css({
   display: 'inline-flex',
   alignItems: 'center',
-  minHeight: 'control',
+  minHeight: 'listRow',
   paddingBlock: '1',
   color: 'bbs.link',
   wordBreak: '[auto-phrase]',
@@ -93,19 +95,7 @@ export const time = css({
   '@container (min-width: 32rem)': { marginInlineStart: 'auto' },
 });
 
-export const more = css({
-  alignSelf: 'center',
-  minHeight: 'control',
-  paddingInline: '4',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.default',
-  bg: 'bg.surface',
-  color: 'bbs.link',
-  cursor: 'pointer',
-  '&[data-hovered]': { bg: 'bg.hover' },
-  '&[data-pending]': { color: 'text.muted', cursor: 'progress' },
-});
+export const more = css(button.raw({ variant: 'link' }), { alignSelf: 'center', touchReach: '3' });
 
 export const empty = css({
   color: 'text.muted',

@@ -3,9 +3,8 @@ import { css, cva } from '#styled/css';
 export const root = css({
   display: 'inline-flex',
   flexDirection: 'column',
-  gap: '1',
   margin: '0',
-  padding: '3',
+  padding: '2',
   bg: 'bg.surface',
   borderWidth: '1px',
   borderStyle: 'solid',
@@ -28,7 +27,7 @@ export const valueRoot = css({
 export const value = css({
   fontSize: 'xl',
   fontWeight: 'semibold',
-  lineHeight: 'tight',
+  lineHeight: '[1.2]',
   color: 'text.primary',
 });
 

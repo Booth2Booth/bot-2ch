@@ -1,5 +1,6 @@
 import { MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL } from '@bot-2ch/domain/limits';
 import { AddToHomeIcon, AppIcon, BellBlockedIcon, BellOffIcon, BellOnIcon, ChevronRightIcon, SafariShareIcon, WarningIcon } from '@bot-2ch/ui/icons';
+import { tooltip } from '@bot-2ch/ui/tooltip';
 import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, Dialog, Heading, Popover, type PopoverProps, ToggleButton, Tooltip, TooltipTrigger } from 'react-aria-components';
 import { useApiClient } from '../../api/api-context';
@@ -106,7 +107,7 @@ const IconHint = ({ label, tip = label, isWarning = false, takesLostFocus = fals
       <Button className={styles.hint} aria-label={label} data-warning={isWarning ? '' : undefined} ref={buttonRef} onPress={open}>
         {children}
       </Button>
-      <Tooltip className={styles.tooltip} placement="bottom" offset={6}>
+      <Tooltip className={tooltip} placement="bottom" offset={8}>
         {tip}
       </Tooltip>
     </TooltipTrigger>

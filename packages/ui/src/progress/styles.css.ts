@@ -4,7 +4,7 @@ export const root = css({
   display: 'flex',
   flexDirection: 'column',
   gap: '1',
-  padding: '3',
+  padding: '2',
   bg: 'bg.surface',
   borderWidth: '1px',
   borderStyle: 'solid',
