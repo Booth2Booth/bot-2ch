@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DB } from '../../src/server/repositories/d1';
+import { RELEVANCE_WINDOW } from '@bot-2ch/domain/read-params';
 import { SHORT_QUERY_SCAN_LIMIT } from '../../src/server/services/search/keyword';
 import { meter, request } from './counting-services';
 import type { CountingServices } from './counting-services';
@@ -28,6 +29,9 @@ const FEW = 20;
 
 /** Rows read for each post a short search walks. */
 const PER_WALKED = 1;
+
+/** Relevance reads each match with its thread and board, and again to score and to sort them all. */
+const PER_SCORED = 6;
 
 const seedPosts = async (): Promise<void> => {
   await env.DB.prepare(
@@ -110,10 +114,12 @@ describe('rows read', () => {
   });
 
   it.each([
-    ['ね', 0, SHORT_QUERY_SCAN_LIMIT * PER_WALKED + FEW],
-    ['x', PAGE, (PAGE + 1) * (PER_WALKED + PER_LOOKUP) + 2 * PAGE + FEW],
-  ])('a search for %s with %i hits: at most the newest posts it may walk, and no more than a full page takes', async (query, hits, limit) => {
-    const { answer, rowsRead } = await request({ db, cacheName: 'rows-search' }, async (services) => services.search.search({ query, sort: 'new', limit: PAGE }));
+    ['ね', 'new', 0, SHORT_QUERY_SCAN_LIMIT * PER_WALKED + FEW],
+    ['ね', 'relevance', 0, SHORT_QUERY_SCAN_LIMIT * PER_WALKED + FEW],
+    ['x', 'new', PAGE, (PAGE + 1) * (PER_WALKED + PER_LOOKUP) + 2 * PAGE + FEW],
+    ['x', 'relevance', PAGE, RELEVANCE_WINDOW * PER_SCORED + 5 * PAGE + FEW],
+  ] as const)('a search for %s by %s, %i hits: at most the newest posts it may walk, or what its page takes', async (query, sort, hits, limit) => {
+    const { answer, rowsRead } = await request({ db, cacheName: 'rows-search' }, async (services) => services.search.search({ query, sort, limit: PAGE }));
 
     expect(answer._unsafeUnwrap().hits).toHaveLength(hits);
     expect(rowsRead).toBeLessThanOrEqual(limit);

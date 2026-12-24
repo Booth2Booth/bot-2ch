@@ -1,4 +1,5 @@
-// Reads what `cf d1 get` and `cf d1 insights` answer, and prints it without ids, names or values.
+// Reads what `cf d1 get` and `cf d1 insights` answer. Ids, addresses, the deployment's values, comments and quoted text
+// are hidden; a bare number or an unquoted word typed into a statement by hand stays.
 
 type Fields = { readonly [key: string]: unknown };
 
@@ -29,11 +30,11 @@ export const utcDays = (now: number, count: number): readonly DayWindow[] => {
 export type RowUsage = { readonly rowsRead: number; readonly rowsWritten: number };
 
 /** `cf d1 insights databases`: a database without usage in the window is not listed, nor is one past a full list of `limit`. */
-export const databaseUsageOf = (response: unknown, databaseID: string, limit: number): RowUsage | undefined => {
+export const databaseUsageOf = (response: unknown, databaseID: string, limit: number): RowUsage | 'past the list' | undefined => {
   const list = listOf(response);
   if (list === undefined) return undefined;
   const found = list.find((row) => at(row, 'database_id') === databaseID);
-  if (found === undefined) return list.length < limit ? { rowsRead: 0, rowsWritten: 0 } : undefined;
+  if (found === undefined) return list.length < limit ? { rowsRead: 0, rowsWritten: 0 } : 'past the list';
   const [rowsRead, rowsWritten] = [at(found, 'rows_read'), at(found, 'rows_written')];
   return typeof rowsRead === 'number' && typeof rowsWritten === 'number' ? { rowsRead, rowsWritten } : undefined;
 };
@@ -41,9 +42,10 @@ export const databaseUsageOf = (response: unknown, databaseID: string, limit: nu
 export const isUnused = (days: readonly RowUsage[]): boolean => days.every(({ rowsRead, rowsWritten }) => rowsRead === 0 && rowsWritten === 0);
 
 const RFC_3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
-const LONGEST_WINDOW_MS = 7 * DAY_MS;
+/** cf takes 7 days at most, up to its own now, which is later than ours. */
+const LONGEST_WINDOW_MS = 7 * DAY_MS - 5 * 60_000;
 
-/** `--since`, in UTC; undefined unless it is a time with its zone, in the last 7 days (the longest window cf takes). */
+/** `--since`, in UTC; undefined unless it is a time with its zone, inside the longest window. */
 export const sinceOf = (text: string, now: number): string | undefined => {
   const time = RFC_3339.test(text) ? Date.parse(text) : Number.NaN;
   return time < now && time >= now - LONGEST_WINDOW_MS ? new Date(time).toISOString() : undefined;
@@ -58,8 +60,15 @@ export const fileSizeOf = (response: unknown): number | undefined => {
 export type Statement = { readonly sql: string; readonly runs: number; readonly rowsRead: number };
 
 const SQL_CHARS = 200;
-/** The name of a table in its place, kept; else a quoted text, or one the 4096-character limit cut before its end. */
-const QUOTED = /(\b(?:from|join|into|update)\s+"[a-z_]+")|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)/gi;
+/** The tables the drizzle builder quotes (db/schema.ts). One missing here is only hidden. */
+const TABLES =
+  'boards|threads|posts|attachments|attachment_uploads|post_attachments|post_replies|post_mentions|post_corrections|post_questions|post_answers|thread_shares|thread_notes|thread_digests|thread_moves|banned_principals|sweep_marks|push_subscriptions|push_notifications';
+const TABLE = String.raw`(\b(?:from|join|into|update)\s+"(?:${TABLES})"(?!"))`;
+/** Each ends where it closes, or where the 4096-character limit cut the statement. */
+const COMMENT = String.raw`--[^\n]*|/\*[\s\S]*?(?:\*/|$)`;
+const TEXT = String.raw`'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)`;
+/** One pattern, so that a quote in a comment, or a comment mark in a text, opens nothing. */
+const HIDDEN = new RegExp([TABLE, COMMENT, TEXT].join('|'), 'gi');
 const ID = /\b(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{32,}|[0-9A-HJKMNP-TV-Z]{26})\b/g;
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 
@@ -78,10 +87,12 @@ export const maskValues = (text: string, env: Env): string =>
     .replaceAll(EMAIL, '***')
     .replaceAll(ID, '***');
 
+const hiddenAs = (text: string): string => (text.startsWith("'") || text.startsWith('"') ? `${text.slice(0, 1)}…${text.slice(0, 1)}` : '/*…*/');
+
 /** Statements typed by hand can carry values, in either kind of quotes; the Worker's own bind theirs. */
 const printableSQL = (query: string, env: Env): string => {
-  const quoted = query.replaceAll(QUOTED, (text: string, table: string | undefined) => table ?? (text.startsWith('"') ? '"…"' : "'…'"));
-  const line = maskValues(quoted, env).replaceAll(/\s+/g, ' ').trim();
+  const shown = query.replaceAll(HIDDEN, (text: string, table: string | undefined) => table ?? hiddenAs(text));
+  const line = maskValues(shown, env).replaceAll(/\s+/g, ' ').trim();
   return line.length > SQL_CHARS ? `${line.slice(0, SQL_CHARS)}…` : line;
 };
 

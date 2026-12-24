@@ -21,7 +21,7 @@ const required = (name: string): string => {
 
 const now = Date.now();
 const { values } = parseArgs({ options: { since: { type: 'string' } } });
-const since = values.since === undefined ? undefined : (sinceOf(values.since, now) ?? fail('--since takes a time in the last 7 days, such as 2026-03-01T05:30:00Z.'));
+const since = values.since === undefined ? undefined : (sinceOf(values.since, now) ?? fail('--since takes a time less than 7 days ago, such as 2026-03-01T05:30:00Z.'));
 
 const profile = required('BOT2CH_CF_PROFILE');
 const databaseID = required('BOT2CH_D1_ID');
@@ -43,14 +43,14 @@ const cf = <T>(label: string, args: readonly string[], read: (response: unknown)
 
 const bytes = cf('get', ['get', databaseID, '--fields', 'file_size'], fileSizeOf);
 
-const days = utcDays(now, DAYS).map(({ day, since: start, until }) => ({
-  day,
-  ...cf('insights databases', ['insights', 'databases', '--order-by', 'rows_read', '--since', start, '--until', until, '--limit', String(TOP_DATABASES)], (response) =>
+const days = utcDays(now, DAYS).map(({ day, since: start, until }) => {
+  const usage = cf('insights databases', ['insights', 'databases', '--order-by', 'rows_read', '--since', start, '--until', until, '--limit', String(TOP_DATABASES)], (response) =>
     databaseUsageOf(response, databaseID, TOP_DATABASES),
-  ),
-}));
+  );
+  return { day, ...(usage === 'past the list' ? fail(`${day}: cf lists the ${TOP_DATABASES} databases that read the most rows, and this one is not among them.`) : usage) };
+});
 
-if (isUnused(days)) fail(`cf lists no usage of this database in the last ${DAYS} days. Check BOT2CH_D1_ID.`);
+if (isUnused(days)) fail(`cf lists no usage of this database in the last ${DAYS} days. It was idle, or its usage is not out yet.`);
 
 const statements = cf(
   'insights queries',

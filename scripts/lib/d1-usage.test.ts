@@ -37,8 +37,8 @@ describe('databaseUsageOf', () => {
     expect(databaseUsageOf([usage(OTHER, 9, 9)], DATABASE, 2)).toEqual({ rowsRead: 0, rowsWritten: 0 });
   });
 
-  it('is undefined when a full list leaves the database out: it may come after the last one', () => {
-    expect(databaseUsageOf([usage(OTHER, 9, 9)], DATABASE, 1)).toBeUndefined();
+  it('says when a full list leaves the database out: it may come after the last one', () => {
+    expect(databaseUsageOf([usage(OTHER, 9, 9)], DATABASE, 1)).toBe('past the list');
   });
 
   it.each([null, 'text', {}, { result: 'x' }, [{ database_id: DATABASE }], [{ ...usage(DATABASE, 1, 1), rows_written: '1' }]])('is undefined for the unreadable %j', (response) => {
@@ -64,12 +64,12 @@ describe('sinceOf', () => {
   it.each([
     ['2026-03-08T04:30:00Z', '2026-03-08T04:30:00.000Z'],
     ['2026-03-08T13:30:00.5+09:00', '2026-03-08T04:30:00.500Z'],
-    ['2026-03-01T05:30:00Z', '2026-03-01T05:30:00.000Z'],
+    ['2026-03-01T05:35:00Z', '2026-03-01T05:35:00.000Z'],
   ])('reads %s', (text, since) => {
     expect(sinceOf(text, NOW)).toBe(since);
   });
 
-  it.each(['', '1h', '2026-03-08', '2026-03-08T04:30:00', '2026-03-08T25:30:00Z', '2026-03-08T05:30:00Z', '2026-03-01T05:29:59Z', 'at 2026-03-08T04:30:00Z', '2026-03-08T04:30:00Z or so'])(
+  it.each(['', '1h', '2026-03-08', '2026-03-08T04:30:00', '2026-03-08T25:30:00Z', '2026-03-08T05:30:00Z', '2026-03-01T05:34:59Z', 'at 2026-03-08T04:30:00Z', '2026-03-08T04:30:00Z or so'])(
     'does not take %j',
     (text) => {
       expect(sinceOf(text, NOW)).toBeUndefined();
@@ -104,6 +104,13 @@ describe('statementsOf', () => {
     [`WHERE a = "it's" AND b = 'say "hi"' AND c = ?`, `WHERE a = "…" AND b = '…' AND c = ?`],
     ['select "id" from "posts" where "no" = ?', 'select "…" from "posts" where "…" = ?'],
     ['FROM someone@example.com', 'FROM ***'],
+    ['WHERE name IS DISTINCT FROM "alice"', 'WHERE name IS DISTINCT FROM "…"'],
+    ['FROM "posts" JOIN "threads" ON 1', 'FROM "posts" JOIN "threads" ON 1'],
+    ['FROM "posts""alice"', 'FROM "…"'],
+    ["SELECT 1 -- it's mine\nWHERE name = 'alice'", "SELECT 1 /*…*/ WHERE name = '…'"],
+    ["SELECT 1 /* it's\nmine */ WHERE name = 'alice'", "SELECT 1 /*…*/ WHERE name = '…'"],
+    ['SELECT 1 /* cut off in the mid', 'SELECT 1 /*…*/'],
+    ["WHERE a = '-- /*' AND b = 'alice'", "WHERE a = '…' AND b = '…'"],
     ['FROM acme_backup', 'FROM ***_backup'],
   ])('hides the values written into %s', (query, sql) => {
     expect(statementsOf([statement(query, 1, 1)], { BOT2CH_CF_PROFILE: 'acme' })?.map((row) => row.sql)).toEqual([sql]);
