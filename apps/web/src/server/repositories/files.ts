@@ -3,7 +3,7 @@ import { errAsync, okAsync } from 'neverthrow';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
 import { PART_BYTES } from '@bot-2ch/domain/part-plan';
-import type { CappedPut, ClaimResult, FileListing, FileStore, StoredObject } from './ports';
+import type { CappedPut, ClaimResult, FileListing, FileStore, ObjectRange, ObjectSnapshot, ObjectSpan, StoredObject } from './ports';
 import { createSweepMark } from './sweep-marks';
 import { ownedKeys, parentOf } from '@bot-2ch/domain/frame-sheet';
 
@@ -129,6 +129,68 @@ const putCapped = async (bucket: R2Bucket, key: string, body: ReadableStream<Uin
   }
 };
 
+type ReadRange = (range: ObjectRange) => Promise<ReadableStream<Uint8Array>>;
+
+/** Reads ranges of the version that the first read finds. */
+const createRangeReader = (bucket: R2Bucket, key: string): ReadRange => {
+  let etag: string | undefined;
+  return async ({ offset, length }) => {
+    const object = await bucket.get(key, { range: { offset, length }, ...(etag === undefined ? {} : { onlyIf: { etagMatches: etag } }) });
+    if (object === null) throw new Error(`file object ${key} is missing`);
+    if (!('body' in object)) throw new Error(`file object ${key} changed between two reads`);
+    etag = object.etag;
+    return object.body;
+  };
+};
+
+/** Runs `rewrite` over a body that starts at `offset` of its object. */
+const rewriting = (rewrite: NonNullable<ObjectSpan['rewrite']>, offset: number): TransformStream<Uint8Array, Uint8Array> => {
+  let at = offset;
+  return new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      const written = rewrite(chunk, at);
+      at = at + chunk.length;
+      // An empty chunk would be an error in a byte stream.
+      if (written.length > 0) controller.enqueue(written);
+    },
+  });
+};
+
+const throughRewrite = (body: ReadableStream<Uint8Array>, { rewrite, offset }: ObjectSpan): ReadableStream<Uint8Array> => (rewrite === undefined ? body : body.pipeThrough(rewriting(rewrite, offset)));
+
+/** Pipes the spans one after another. A reader that goes away fails the pipe, which cancels the read of R2. */
+const pipeSpans = async (readRange: ReadRange, first: ReadableStream<Uint8Array>, spans: readonly ObjectSpan[], writable: WritableStream<Uint8Array>): Promise<void> => {
+  try {
+    for (const [index, span] of spans.entries()) {
+      const body = index === 0 ? first : await readRange(span);
+      await throughRewrite(body, span).pipeTo(writable, { preventClose: true });
+    }
+    await writable.close();
+  } catch (error) {
+    // Too late for an answer: the length was promised, so the client sees the body end early.
+    await settled(writable.abort(error));
+  }
+};
+
+const streamSpans = async (readRange: ReadRange, spans: readonly ObjectSpan[], length: number): Promise<ReadableStream<Uint8Array>> => {
+  const [first, ...rest] = spans;
+  if (first === undefined) throw new Error('no part of the file object was asked for');
+  const body = await readRange(first);
+  if (rest.length === 0 && first.rewrite === undefined) return body;
+  // Only a FixedLengthStream keeps the Content-Length of a body that JavaScript wrote.
+  const fixed = new FixedLengthStream(length);
+  void pipeSpans(readRange, body, spans, fixed.writable);
+  return fixed.readable;
+};
+
+const createSnapshot = (bucket: R2Bucket, key: string): ObjectSnapshot => {
+  const readRange = createRangeReader(bucket, key);
+  return {
+    get: (range) => fromStorage(readRange(range)),
+    getSpans: (spans, length) => fromStorage(streamSpans(readRange, spans, length)),
+  };
+};
+
 const attemptOf = (object: R2Object): number => {
   const attempt = Number(object.customMetadata?.['attempt']);
   return Number.isInteger(attempt) && attempt > 0 ? attempt : 1;
@@ -156,6 +218,7 @@ export const createFileStore = (bucket: R2Bucket): FileStore => ({
     fromStorage(bucket.get(key, range === undefined ? {} : { range })).andThen((object) =>
       object === null ? errAsync(new StorageUnavailableError({ cause: new Error(`file object ${key} is missing`) })) : okAsync(object.body),
     ),
+  snapshot: (key) => createSnapshot(bucket, key),
   find: (key) => fromStorage(bucket.get(key)).map((object) => (object === null ? undefined : object.body)),
   head: (key) => fromStorage(bucket.head(key)).map((object) => (object === null ? undefined : { uploadedAt: object.uploaded.getTime(), metadata: object.customMetadata ?? {} })),
   mark: (key, metadata) => fromStorage(bucket.put(key, MARK_BODY, { customMetadata: { ...metadata } })).map(() => undefined),

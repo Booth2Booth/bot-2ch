@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { ascii, join, MARK, riffChunk, webp } from './image.fixture';
-import { publicWebP } from './webp';
+import { scanBytes } from '../byte-scan.fixture';
+import { MAX_PARTS } from './layout';
+import { cleanWith } from './clean-with.fixture';
+import { webpLayout } from './webp';
 
 const PIXELS = riffChunk('VP8 ', [1, 2, 3, 4]);
 const FRAME_HEADER = [0, 0, 0, 0, 0, 0, 3, 0, 0, 2, 0, 0, 100, 0, 0, 2];
 const frame = (...chunks: readonly Uint8Array[]) => riffChunk('ANMF', join(FRAME_HEADER, ...chunks));
 const extended = (flags: number) => riffChunk('VP8X', [flags, 0, 0, 0, 3, 0, 0, 2, 0, 0]);
 
-describe('publicWebP', () => {
+const publicWebP = cleanWith(webpLayout);
+
+describe('webpLayout', () => {
   it.each(['VP8 ', 'VP8L', 'ALPH', 'ANIM', 'ICCP'])('keeps %s', (type) => {
     const image = webp(extended(0x32), riffChunk(type, [7, 8]));
 
@@ -30,6 +35,29 @@ describe('publicWebP', () => {
     const unpadded = riffChunk('ANMF', [...FRAME_HEADER, ...ascii('VP8L'), 1, 0, 0, 0, 6]);
 
     expect(publicWebP(webp(unpadded, frame()))).toEqual(webp(unpadded, frame()));
+  });
+
+  it('adds the padding that the last frame of the file lacks', () => {
+    const odd = [...FRAME_HEADER, ...ascii('VP8L'), 1, 0, 0, 0, 6];
+    const unpadded = join(ascii('RIFF'), [4 + 8 + odd.length, 0, 0, 0], ascii('WEBPANMF'), [odd.length, 0, 0, 0], odd);
+
+    expect(publicWebP(unpadded)).toEqual(webp(riffChunk('ANMF', odd)));
+  });
+
+  it('sends an image with nothing to drop as one part behind its size', () => {
+    const image = webp(PIXELS);
+
+    expect(scanBytes(webpLayout(image.length), image)?.kept.map(({ start, end }) => [start, end])).toEqual([
+      [0, 4],
+      [8, image.length],
+    ]);
+  });
+
+  it('accepts an animation of more frames than an image may have parts, when nothing is dropped from them', () => {
+    const frames = Array.from({ length: MAX_PARTS + 9 }, (_, index) => (index % 2 === 0 ? frame() : riffChunk('ANMF', [...FRAME_HEADER, ...ascii('VP8L'), 1, 0, 0, 0, 6])));
+    const image = webp(...frames);
+
+    expect(Buffer.from(publicWebP(image) ?? []).equals(Buffer.from(image))).toBe(true);
   });
 
   it('accepts a frame with nothing drawn', () => {

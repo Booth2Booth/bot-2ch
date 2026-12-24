@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ADOBE, ascii, DHT, DQT, DRI, EOI, exifSegment, ICC, JFIF, join, latin1, MARK, SCAN, segment, SOF, SOI, SOS, tiff } from './image.fixture';
-import { publicJPEG } from './jpeg';
+import { cleanWith } from './clean-with.fixture';
+import { jpegLayout } from './jpeg';
 import { orientationSegment } from './orientation';
 
 const PIXELS = join(DQT, SOF, DHT, DRI, SOS, SCAN);
@@ -8,7 +9,9 @@ const PLAIN = join(SOI, PIXELS, EOI);
 
 const withSegments = (...segments: readonly Uint8Array[]): Uint8Array => join(SOI, ...segments, PIXELS, EOI);
 
-describe('publicJPEG', () => {
+const publicJPEG = cleanWith(jpegLayout);
+
+describe('jpegLayout', () => {
   it('keeps a plain image byte for byte', () => {
     const image = withSegments(JFIF, ICC, ADOBE);
 
@@ -43,6 +46,13 @@ describe('publicJPEG', () => {
     const image = withSegments(exifSegment(tiff('II', [{ tag: 0x0112, value: 6 }])));
 
     expect(publicJPEG(image)).toEqual(withSegments(orientationSegment(6)));
+  });
+
+  it('keeps the first orientation of several, which is the one a browser turns the image by', () => {
+    const exif = (orientation: number) => exifSegment(tiff('MM', [{ tag: 0x0112, value: orientation }]));
+    const upright = exifSegment(tiff('MM', []));
+
+    expect(publicJPEG(withSegments(upright, exif(6), exif(3), JFIF, exif(6)))).toEqual(withSegments(orientationSegment(6), JFIF));
   });
 
   it.each([
@@ -82,6 +92,7 @@ describe('publicJPEG', () => {
     ['a segment one byte too long', join(SOI, [0xff, 0xfe, 0x00, 0x04, 1])],
     ['a length that is cut', join(SOI, [0xff, 0xfe, 0x00])],
     ['a length below two', join(SOI, [0xff, 0xfe, 0x00, 0x01], EOI)],
+    ['a byte between two segments, however much it looks like one', join(SOI, DQT, [0x00], DQT.subarray(1), EOI)],
     ['a cut scan header', join(SOI, DQT, SOS.subarray(0, 6))],
     ['a scan header with a length below two', join(SOI, DQT, [0xff, 0xda, 0x00, 0x00], EOI)],
     // Read as a segment, the start marker would reach exactly to the end marker.
@@ -93,6 +104,33 @@ describe('publicJPEG', () => {
   it('reads an empty segment that ends the file, and still refuses it for its missing end', () => {
     expect(publicJPEG(join(SOI, segment(0xdb, [])))).toBeUndefined();
     expect(publicJPEG(join(SOI, segment(0xda, [])))).toEqual(join(SOI, segment(0xda, [])));
+  });
+
+  it('finds the end of the scan data wherever the chunks end', () => {
+    const image = join(SOI, DQT, SOS, [1, 0xff, 0x00, 2, 3, 0xff, 0xd3, 4, 0xff, 0xff, 0x00, 5, 0xff, 0x00, 6], SOS, [7, 8, 9, 0xff, 0x00], EOI);
+
+    for (let slack = 0; slack < image.length; slack = slack + 1) expect(publicJPEG(join(image, ascii(MARK)), slack)).toEqual(image);
+  });
+
+  it('reads on where the last bytes ended, and goes back only for half a marker', () => {
+    const image = join(SOI, SOS, [1, 2, 3, 4, 5, 0xff, 0, 6, 7, 8], EOI);
+    const scan = jpegLayout(image.length);
+    let asked: readonly (readonly [at: number, length: number])[] = [];
+    let step = scan.next(new Uint8Array(0));
+    while (step.done !== true) {
+      const { at, length } = step.value;
+      asked = [...asked, [at, length]];
+      step = scan.next(image.subarray(at, at + Math.max(length, 3)));
+    }
+    const start = SOI.length + SOS.length;
+
+    // 1 2 3 | 4 5 FF | FF 00 6 | 7 8 FF | FF D9
+    expect(asked.filter(([at]) => at >= start).map(([at]) => at - start)).toEqual([0, 3, 5, 8, 10, 10]);
+    // The segment before it: its head, then no more than itself.
+    expect(asked.filter(([at]) => at < start)).toEqual([
+      [SOI.length, 4],
+      [SOI.length, SOS.length],
+    ]);
   });
 
   it('reads a view into a larger buffer', () => {
