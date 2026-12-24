@@ -70,6 +70,11 @@ describe('submittable', () => {
     expect(submittable(editing(to), offered)).toBe(true);
   });
 
+  it('takes an offered destination again after a failure', () => {
+    const failed: MoveState = { kind: 'failed', target: { threadID, from }, input: { to, reason: 'wrong board' }, failure: 'unavailable', reread: 'none' };
+    expect(submittable(failed, offered)).toBe(true);
+  });
+
   it('refuses one that left the list', () => {
     expect(submittable(editing('gone' as BoardSlug), offered)).toBe(false);
   });

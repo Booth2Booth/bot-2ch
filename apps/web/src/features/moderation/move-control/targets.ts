@@ -30,8 +30,8 @@ export const destinationsOf = ({ status, data }: BoardsQuery, from: BoardSlug): 
 
 /** `submit` moves on, and the chosen board is still among those offered. */
 export const submittable = (state: MoveState, destinations: Destinations): boolean => {
-  if (!canSubmit(state) || destinations.kind !== 'listed') return false;
-  return (state.kind === 'editing' || state.kind === 'failed') && destinations.options.some(({ id }) => id === state.input.to);
+  const chosen = 'input' in state ? state.input.to : undefined;
+  return canSubmit(state) && destinations.kind === 'listed' && destinations.options.some(({ id }) => id === chosen);
 };
 
 export const rereadBoards = (cache: QueryClient): void => {

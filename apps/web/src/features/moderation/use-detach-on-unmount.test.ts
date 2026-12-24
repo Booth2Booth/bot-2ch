@@ -36,4 +36,18 @@ describe.each([
 
     expect(dispatch.mock.calls).toEqual([[{ kind: 'detached' }]]);
   });
+
+  it('tells the dispatch it was given last, and neither one while it stays', async () => {
+    const first = vi.fn<(event: { readonly kind: 'detached' }) => void>();
+    const last = vi.fn<(event: { readonly kind: 'detached' }) => void>();
+    const hook = renderHook((dispatch) => useDetachOnUnmount(dispatch), { initialProps: first, reactStrictMode: strict });
+    hook.rerender(last);
+    await settle();
+    expect([first.mock.calls, last.mock.calls]).toEqual([[], []]);
+
+    hook.unmount();
+    await settle();
+
+    expect([first.mock.calls, last.mock.calls]).toEqual([[], [[{ kind: 'detached' }]]]);
+  });
 });

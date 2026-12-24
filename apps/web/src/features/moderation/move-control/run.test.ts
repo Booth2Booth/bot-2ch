@@ -28,6 +28,10 @@ describe('failureOf', () => {
   it('takes anything that is not an answer as unavailable', () => {
     expect(failureOf(new TypeError('offline'))).toBe('unavailable');
   });
+
+  it('does not read a status and a code off a value that is not an ApiError', () => {
+    expect(failureOf({ status: 409, code: 'ALREADY_ON_BOARD' })).toBe('unavailable');
+  });
 });
 
 /** A driver whose request answers when the test says, with the order of what it ran. */
