@@ -17,6 +17,10 @@ describe('migrations applied after the deploy', () => {
     expect(mentions.filter((path) => !read(path).startsWith(MARKER))).toEqual([]);
   });
 
+  it.each(['0021_canonical_principals.sql', '0029_fts_detail_none.sql'])('%s keeps its marker', (name) => {
+    expect(read(`apps/web/src/db/migrations/${name}`).startsWith(MARKER)).toBe(true);
+  });
+
   it.each(['README.md', '.claude/skills/deploying-bot-2ch/references/pending-migrations.md'])('%s holds them back by that text', (path) => {
     expect(read(path)).toContain(`grep -L '^${MARKER}' src/db/migrations/*.sql`);
   });
