@@ -360,6 +360,9 @@ export type AttachmentContent =
   | { readonly kind: 'part'; readonly attachment: Attachment; readonly range: { readonly offset: number; readonly length: number }; readonly body: ReadableStream<Uint8Array> }
   | { readonly kind: 'unsatisfiable'; readonly attachment: Attachment };
 
+/** What the share host serves: an image rebuilt without its metadata, always whole (200), or the content as it is. */
+export type SharedContent = AttachmentContent | { readonly kind: 'cleaned'; readonly attachment: Attachment; readonly bytes: Uint8Array<ArrayBuffer> };
+
 export type AttachmentOpenError = AttachmentNotFoundError | AttachmentGoneError | StorageUnavailableError;
 
 export interface AttachmentService {
@@ -373,6 +376,8 @@ export interface AttachmentService {
   get(attachmentID: AttachmentID): ResultAsync<Attachment, AttachmentNotFoundError | StorageUnavailableError>;
   /** /files/:id: the bytes, or gone once a large file's retention ran out. */
   open(attachmentID: AttachmentID, request: RangeRequest): ResultAsync<AttachmentContent, AttachmentOpenError>;
+  /** /s/:token/files/:id: `open` for people outside Access; an attachment that must not leave as it is reads as not found. */
+  openShared(attachmentID: AttachmentID, request: RangeRequest): ResultAsync<SharedContent, AttachmentOpenError>;
   /** fetch_attachment: the contents of an attachment of a post, for MCP clients that cannot pass Access. */
   deliver(attachmentID: AttachmentID): ResultAsync<AttachmentDelivery, DeliveryError>;
   /** Cron: deletes uploads still pending at `now`, and orphaned body objects. */

@@ -18,6 +18,7 @@ import { fx, transition } from './file-object';
 import type { FetchedBody, FetchPorts } from './fetcher';
 import { imageSize } from './image-size';
 import { measure } from './measure';
+import { openShared } from './open-shared';
 import type { PresignedUploads } from './presigned';
 import { refuseUpload } from './refuse-upload';
 import type { UploadRefusal } from './refuse-upload';
@@ -229,6 +230,8 @@ export const createAttachmentService = (deps: AttachmentServiceDeps): Attachment
   uploadParts: (principal, input) => deps.presigned.parts(principal, input),
   get: (attachmentID) => requireLive(deps, attachmentID).map(({ attachment }) => attachment),
   open: (attachmentID, request) => requireStored(deps, attachmentID).andThen(({ attachment, key }) => serve(deps, attachment, key, request)),
+  openShared: (attachmentID, request) =>
+    requireStored(deps, attachmentID).andThen(({ attachment, key }) => openShared({ files: deps.files, original: () => serve(deps, attachment, key, request) }, attachment, key)),
   deliver: (attachmentID) => deps.deliver(attachmentID),
   sweepExpired: (now) => deps.sweep(now),
 });

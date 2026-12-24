@@ -103,6 +103,10 @@
     "reason": "equivalent: with an empty region aws4fetch infers auto from the r2.cloudflarestorage.com host (the GET signature test checks the scope)",
     "where": "apps/web/src/server/services/attachment/presign.ts:51:141 'auto' -> ''"
   },
+  "13ueero0eva": {
+    "reason": "equivalent: the list is only searched for withheld brands, and the inserted text is not one",
+    "where": "packages/domain/src/share-serving.ts:17:45 [] -> [\"Stryker was here!\"]"
+  },
   "142kx27afr": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:73:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -238,6 +242,10 @@
   "17pf5eli5tc": {
     "reason": "never-default: sort is the hook argument the board route takes from validateSearch / threadSortSchema (z.enum); not reachable unvalidated",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:13:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
+  },
+  "17zp6titff7": {
+    "reason": "equivalent: a block of exactly 8 bytes has no room for a 12-byte entry, so the answer is undefined either way",
+    "where": "packages/domain/src/public-image/orientation.ts:20:31 tiff.length < 8 -> tiff.length <= 8"
   },
   "184eok6q2kp": {
     "reason": "equivalent: with no records the bound is undefined, and undefined < postCount / undefined > 1 are both false, so the answer is null either way; the check only narrows the type",
@@ -450,6 +458,10 @@
   "1gcqgt2mon7": {
     "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:30:114 trip !== null && next !== null -> true"
+  },
+  "1gi91v29v02": {
+    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
+    "where": "apps/web/src/server/services/attachment/open-shared.ts:50:16 { const _exhaustive: never = serving; return _exhaustive; } -> {}"
   },
   "1gksm98sw2k": {
     "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
@@ -810,6 +822,10 @@
   "1sdhk1zm81g": {
     "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
     "where": "apps/web/src/features/moderation/move-control/machine.ts:148:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1se0dtqeeut": {
+    "reason": "equivalent: a directory whose count ends the block has no room for an entry, so the answer is undefined either way",
+    "where": "packages/domain/src/public-image/orientation.ts:23:7 ifd + 2 > tiff.length -> ifd + 2 >= tiff.length"
   },
   "1smvkg0wujl": {
     "reason": "equivalent: an unparseable endpoint has no origin; signing a made-up origin only yields a failed ResultAsync no recipient looks up, and Map.get(null) is undefined, so the row fails the same way",
@@ -1347,6 +1363,10 @@
     "reason": "never-default: OpeningState and OpeningEvent are built only by opening.ts and the digest's row (no public input reaches transition or fx); unreachable",
     "where": "apps/web/src/features/thread/thread-digest/opening.ts:89:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "2dg53z5st07": {
+    "reason": "equivalent: the extra names run past the end of the box, so they are shorter than four characters and match no brand",
+    "where": "packages/domain/src/share-serving.ts:19:66 compatible.length / 4 -> compatible.length * 4"
+  },
   "2dgrpomhodw": {
     "reason": "never-default: the frame comes from decodeRoomMessage, which validates every WebSocket frame with zod; unreachable",
     "where": "apps/web/src/realtime/use-board-stream.ts:48:14 { const _exhaustive: never = frame; return _exhaustive; } -> {}"
@@ -1398,6 +1418,10 @@
   "2g90fg43tts": {
     "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
     "where": "apps/web/src/features/thread/share-control/machine.ts:146:14 { const _exhaustive: never = answer; return _exhaustive; } -> {}"
+  },
+  "2gg3o75ko8l": {
+    "reason": "equivalent: the search starts after a scan header, so a found marker is never at 0",
+    "where": "packages/domain/src/public-image/jpeg.ts:46:10 at >= 0 -> at > 0"
   },
   "2gglpx7rupi": {
     "reason": "equivalent: with no edit path the stat of null rejects inside fromPromise and realPathsOf answers {}, as the early return does",
@@ -2103,6 +2127,10 @@
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:105:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "oi65sewp81": {
+    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
+    "where": "packages/domain/src/public-image/public-image.ts:18:14 { const _exhaustive: never = mime; return _exhaustive; } -> {}"
+  },
   "onhf0lgr3t": {
     "reason": "unreachable: the SemanticIndex adapter fails unless the model answers exactly one vector per text (semantic-index.test.ts), so there is always a vector for each chunk and for the query",
     "where": "apps/web/src/server/services/search/candidates.ts:110:25 [] -> [\"Stryker was here!\"]"
@@ -2110,6 +2138,10 @@
   "p4diyahcsc": {
     "reason": "equivalent: PLACEHOLDER_UUID only tests match[1] of RESOURCE_UUID, which is always exactly one 36-character UUID, and the pattern itself is 36 characters, so dropping ^ or $ cannot change the result",
     "where": "scripts/lib/deployment-values.ts:23:26 /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i -> /0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i"
+  },
+  "pa49f9j3t5": {
+    "reason": "equivalent: entries are 12 bytes apart, so an end 4 bytes earlier is still after the start of the last entry",
+    "where": "packages/domain/src/public-image/orientation.ts:24:15 ifd + 2 -> ifd - 2"
   },
   "pnmm6u20rm": {
     "reason": "unreachable: never-default of an exhaustive switch over its own union",

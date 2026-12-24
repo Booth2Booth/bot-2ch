@@ -497,6 +497,42 @@ describe('attachment.get / open', () => {
   });
 });
 
+describe('attachment.openShared', () => {
+  const comment = [0xff, 0xfe, 0x00, 0x03, 0x78];
+  const start = [0xff, 0xd8];
+  const end = [0xff, 0xdb, 0x00, 0x02, 0xff, 0xd9];
+
+  const storedAs = (mime: string) => {
+    const record = tenBytes();
+    return { ...record, attachment: record.attachment === undefined ? undefined : { ...record.attachment, mime } };
+  };
+
+  it('rebuilds an image and leaves open() with the stored bytes', async () => {
+    const { service, attachments, files } = setup();
+    const stored = Uint8Array.from([...start, ...comment, ...end]);
+    attachments.require.mockReturnValue(okAsync(storedAs('image/jpeg')));
+    files.get.mockImplementation(() => okAsync(new Response(stored).body ?? new ReadableStream()));
+
+    expect((await service.openShared(A1, { range: 'bytes=2-6' })).map((content) => (content.kind === 'cleaned' ? Array.from(content.bytes) : content.kind))).toEqual(ok([...start, ...end]));
+    expect(await new Response((await service.open(A1, {})).map((content) => (content.kind === 'whole' ? content.body : null)).unwrapOr(null)).arrayBuffer()).toEqual(stored.buffer);
+  });
+
+  it('serves a range of a video as it is', async () => {
+    const { service, attachments, files } = setup();
+    attachments.require.mockReturnValue(okAsync(storedAs('video/mp4')));
+
+    expect((await service.openShared(A1, { range: 'bytes=1-' })).map((content) => (content.kind === 'part' ? content.range : content.kind))).toEqual(ok({ offset: 1, length: 9 }));
+    expect(files.get.mock.calls).toEqual([['files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1', { offset: 1, length: 9 }]]);
+  });
+
+  it('answers a retired file as gone', async () => {
+    const { service, attachments } = setup();
+    attachments.require.mockReturnValue(okAsync(retiredAttachment(A1, NOW + 3)));
+
+    expect(await service.openShared(A1, {})).toEqual(err(new AttachmentGoneError(A1, NOW + 3)));
+  });
+});
+
 describe('attachment.issueUpload / completeUpload / uploadParts', () => {
   it('hands all three to the presigned uploads', async () => {
     const { service, presigned } = setup();

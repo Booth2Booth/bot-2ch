@@ -40,6 +40,15 @@ export const fileHeaders = (attachment: Attachment): Record<string, string> => (
   ETag: entityTagOf(attachment),
 });
 
+/** An image rebuilt for the share host: its own length, no ranges, and no ETag (that is the digest of the original). */
+export const cleanedHeaders = (attachment: Attachment, length: number): Record<string, string> => ({
+  ...GUARD_HEADERS,
+  'Content-Type': attachment.mime,
+  'Content-Length': String(length),
+  'Content-Disposition': disposition(attachment),
+  'Accept-Ranges': 'none',
+});
+
 export type ServedRange = { readonly offset: number; readonly length: number };
 
 /** 206 Partial Content: one range of the object. */

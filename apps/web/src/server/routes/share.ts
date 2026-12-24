@@ -4,9 +4,9 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { linksWithin } from '@bot-2ch/domain/question';
 import type { Post, PostState, ThreadID } from '@bot-2ch/domain/model';
-import { goneHeaders } from '../files/headers';
+import { cleanedHeaders, goneHeaders } from '../files/headers';
 import { errorBody, errorHeaders } from '../http-error';
-import type { HonoEnv, PostChunk } from '../services/types';
+import type { HonoEnv, PostChunk, SharedContent } from '../services/types';
 import { rangeRequest, toResponse } from './files';
 import { chunkQuery, postsQuery, readThreadPosts } from './threads';
 import { validate } from './validate';
@@ -80,6 +80,9 @@ export const shareAPIRoutes = new Hono<HonoEnv>()
       ),
   );
 
+const toSharedResponse = (content: SharedContent): Response =>
+  content.kind === 'cleaned' ? new Response(content.bytes, { status: 200, headers: cleanedHeaders(content.attachment, content.bytes.length) }) : toResponse(content);
+
 /** `/s/:token/files/:id`: only an attachment of a post of the shared thread. */
 export const shareFileRoutes = new Hono<HonoEnv>().get('/s/:token/files/:id', validate('param', z.object({ id: attachmentIDSchema })), async (c) => {
   const { id } = c.req.valid('param');
@@ -87,9 +90,9 @@ export const shareFileRoutes = new Hono<HonoEnv>().get('/s/:token/files/:id', va
   return share
     .resolve(c.req.param('token'))
     .andThen((threadID) => share.requireAttachment(threadID, id))
-    .andThen(() => attachment.open(id, rangeRequest(c.req.header('range'), c.req.header('if-range'))))
+    .andThen(() => attachment.openShared(id, rangeRequest(c.req.header('range'), c.req.header('if-range'))))
     .match(
-      (content) => withFileCache(toResponse(content)),
+      (content) => withFileCache(toSharedResponse(content)),
       (error) => (error instanceof AttachmentGoneError ? c.body(null, 410, goneHeaders()) : shareError(c, error)),
     );
 });
