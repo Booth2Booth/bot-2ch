@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { labelWidth } from '../_chart-svg/label-width';
 import { estimateWidth, LINE_HEIGHT, wrapLabel } from './wrap-label';
 
@@ -25,10 +25,34 @@ describe('estimateWidth', () => {
     ['@', 13.5],
     ['%', 12.11],
     ['#', 10.04],
-    ['`', 4.31],
     ['j', 4.29],
     [':', 4.14],
     ['|', 3.92],
+    ['`', 6],
+    ['§', 12],
+    ['°', 12],
+    ['±', 12],
+    ['´', 12],
+    ['×', 12],
+    ['÷', 12],
+    ['†', 12],
+    ['′', 12],
+    ['″', 12],
+    ['‖', 12],
+    ['€', 9.35],
+    ['¥', 9.24],
+    ['½', 12.11],
+    ['★', 12.19],
+    ['₩', 12.26],
+    ['™', 12.59],
+    ['—', 13],
+    ['Æ', 13.06],
+    ['⏎', 13.13],
+    ['⁇', 13.35],
+    ['⌫', 14.57],
+    ['Ⅻ', 14.67],
+    ['⬤', 14.83],
+    ['Ⅷ', 18.01],
   ])('takes %s as at least %d wide', (character, drawn) => {
     expect(estimateWidth(character)).toBeGreaterThanOrEqual(drawn);
   });
@@ -97,5 +121,51 @@ describe('wrapLabel', () => {
 
   it.each(['', ' \n '])('gives one empty line for %j', (label) => {
     expect(wrapLabel(label)).toEqual({ lines: [''], width: 0, height: LINE_HEIGHT });
+  });
+
+  it.each([
+    ['a full stop', 'ああああ。い', ['あああ', 'あ。い']],
+    ['a comma', 'ああああ、い', ['あああ', 'あ、い']],
+    ['two closing marks', 'ああああ」。', ['あああ', 'あ」。']],
+    ['a closing bracket', 'ああああ）い', ['あああ', 'あ）い']],
+    ['a long vowel mark', 'ああああー', ['あああ', 'あー']],
+    ['a small kana', 'シシシシャシ', ['シシシ', 'シャシ']],
+    ['a question mark after a space', 'ああああ ？', ['あああ', 'あ ？']],
+    ['an ASCII bracket', 'ああああ)い', ['あああ', 'あ)い']],
+  ])('does not begin a line with %s', (_name, text, lines) => {
+    expect(expectWraps(text, 48)).toEqual(lines);
+  });
+
+  it.each([
+    ['one', 'あああ「いう」', ['あああ', '「いう」']],
+    ['two', 'ああ『「いう', ['ああ', '『「いう']],
+    ['one before a space', 'あああ「 いう', ['あああ', '「 いう']],
+  ])('does not end a line with an opening bracket: %s', (_name, text, lines) => {
+    expect(expectWraps(text, 48)).toEqual(lines);
+  });
+
+  it('moves a whole word on with the mark that follows it', () => {
+    expect(expectWraps('あい worker。', 88)).toEqual(['あい', 'worker。']);
+  });
+
+  it('does not begin a line with a mark inside a word that is cut', () => {
+    expect(expectWraps(`${'b'.repeat(6)}。`, 54)).toEqual(['bbbbb', 'b。']);
+  });
+
+  it.each(['。', '「', 'ー', '「」'])('cuts a run of %s where the line is full, since there is no better place', (mark) => {
+    const lines = expectWraps(mark.repeat(40));
+    expect(lines.slice(0, -1).map((line) => estimateWidth(line))).toEqual(lines.slice(1).map(() => 168));
+  });
+
+  it('keeps every line within the width when a wide mark pulls a narrow letter along', () => {
+    expect(expectWraps('iiW。W。', 28)).toEqual(['ii', 'W。', 'W。']);
+  });
+
+  it('measures each character once, however long the text', () => {
+    const segment = vi.spyOn(Intl.Segmenter.prototype, 'segment');
+    wrapLabel('あ'.repeat(120));
+    const calls = segment.mock.calls.length;
+    segment.mockRestore();
+    expect(calls).toBeLessThanOrEqual(120 + 1);
   });
 });
