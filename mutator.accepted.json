@@ -411,6 +411,10 @@
     "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:124:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "1g93a0mk1v6": {
+    "reason": "never-default in the share-control automaton: the switched value is one of its own event unions, built by the machine or the driver, never raw input; unreachable",
+    "where": "apps/web/src/features/thread/share-control/machine.ts:298:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "1gan1o6wosg": {
     "reason": "equivalent: without the label a detached state falls to the never-default, which returns the same state",
     "where": "apps/web/src/features/moderation/move-control/machine.ts:179:10 'detached' -> ''"
@@ -1535,6 +1539,10 @@
     "reason": "never-default: URLFilter.kind is built only by toSearchInput from has_url / url_domain, which searchInput / searchQuery (zod) check first; not reachable from public input",
     "where": "apps/web/src/server/repositories/search-sql.ts:56:14 { const _exhaustive: never = url; return _exhaustive; } -> {}"
   },
+  "8pkk01db68": {
+    "reason": "equivalent: test(null) reads 'null', which has no digits, so a missing header names no wait either way; the check narrows the type for Number",
+    "where": "apps/web/src/features/api/client.ts:67:10 value !== null -> true"
+  },
   "8s2wpmhbb4": {
     "reason": "equivalent: a failed parse carries no value, so field() of it yields undefined and the missing-field check returns null all the same",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:61:7 !parsed.ok -> false"
@@ -1882,6 +1890,10 @@
   "k6yqx62n60": {
     "reason": "equivalent: an AbortSignal fires abort at most once, so the listener runs once with or without the option",
     "where": "apps/web/src/realtime/reread-pace.ts:30:58 true -> false"
+  },
+  "k9y6j2b4qy": {
+    "reason": "equivalent: invalidateQueries without throwOnError never rejects, so dropping the await inside the try changes nothing observable",
+    "where": "apps/web/src/realtime/use-board-stream.ts:30:5 await queryClient.invalidateQueries({ queryKey: boardKey, e… -> queryClient.invalidateQueries({ queryKey: boardKey, exact: …"
   },
   "kbcmmtj97z": {
     "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
