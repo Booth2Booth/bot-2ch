@@ -1,7 +1,7 @@
 name: Smoke
 
-# Builds the Worker, starts it with local D1 / R2 / DO (no Cloudflare account) and drives MCP, SSR, /files and the
-# thread room end to end (scripts/smoke).
+# Builds the Worker, starts it with local D1 / R2 / DO (no Cloudflare account) and drives MCP, SSR, /files, the
+# thread room and every ui kind in Chromium end to end (scripts/smoke).
 on:
   # Pull requests from forks and manual runs only: everything pushed from here passes the push gate (.husky/pre-push).
   pull_request:
@@ -29,6 +29,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm smoke
       - if: failure()
         run: cat apps/web/.cloudflare/smoke.log || true
