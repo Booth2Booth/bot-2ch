@@ -1,13 +1,14 @@
 import { BoardNotFoundError, RealtimeUnavailableError, StorageUnavailableError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { Trip, UpdatesCursor } from '@bot-2ch/domain/model';
 import type { DigestStatus } from '@bot-2ch/domain/thread-digest';
+import type { TopicID } from '@bot-2ch/domain/thread-topic';
 import type { ThreadDigestService } from '../../services/thread-digest';
 import { errAsync, okAsync, ResultAsync } from 'neverthrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FILE_ID } from '../../attachment.fixture';
 import { CURSOR, no, SLUG, thread, THREAD_ID, visiblePost } from '../../domain.fixture';
 import { fakeExecutionContext } from '../../env.fixture';
-import type { RealtimeService, ThreadService } from '../../services/types';
+import type { RealtimeService, ThreadService, TopicService } from '../../services/types';
 import { CHART_PLAIN, chartPost } from '../../ui-fence.fixture';
 import { callTool as callAnyTool, listTools, type ToolOutcome } from '../mcp.fixture';
 import type { FakeExecutionContext } from '../../env.fixture';
@@ -246,6 +247,8 @@ describe('read_thread', () => {
 });
 
 describe('get_updates', () => {
+  const TOPIC = { id: 7 as TopicID, threadID: THREAD_ID, board: SLUG, title: 't', ask: 'tell us', startedAt: 1, endsAt: 5, postCount: 4 };
+  const WIRE_TOPIC = { topic_id: 7, thread_id: THREAD_ID, board: 'news', title: 't', ask: 'tell us', ends_at: '1970-01-01T09:00:00.005+09:00', post_count: 4 };
   const EMPTY = { threads: [], calls: [], nextSince: 's2' as UpdatesCursor, hasMore: false };
 
   it('returns updated threads as kind update, the calls, the next token and has_more, in that key order', async () => {
@@ -267,13 +270,41 @@ describe('get_updates', () => {
         calls: [{ kind: 'mention', thread_id: THREAD_ID, board: 'news', title: 't', no: 3, author_display: 'a', trip: null, excerpt: '@◆AbCdEfGhIj', created_at: '1970-01-01T09:00:00.000+09:00' }],
         next_since: 's2',
         has_more: true,
+        topics: [],
       },
     });
     const payload = outcome.payload as { threads: readonly object[]; calls: readonly object[] };
-    expect(Object.keys(payload)).toEqual(['threads', 'calls', 'next_since', 'has_more']);
+    expect(Object.keys(payload)).toEqual(['threads', 'calls', 'next_since', 'has_more', 'topics']);
     expect(Object.keys(payload.threads[0] ?? {})).toEqual(['kind', 'thread_id', 'board', 'title', 'last_no', 'new_count', 'posters', 'posters_omitted']);
     expect(Object.keys(payload.calls[0] ?? {})).toEqual(['kind', 'thread_id', 'board', 'title', 'no', 'author_display', 'trip', 'excerpt', 'created_at']);
     expect(updates).toHaveBeenCalledWith({ since: 's1', board: SLUG, trip: 'AbCdEfGhIj' });
+  });
+
+  it('answers the current topics for the board, the excluded boards and the trip of this call', async () => {
+    const updates = vi.fn<ThreadService['updates']>(() => okAsync(EMPTY));
+    const forBots = vi.fn<TopicService['forBots']>(() => okAsync([{ ...TOPIC, joined: true }]));
+
+    const outcome = await callTool('get_updates', { board: 'news', trip: 'AbCdEfGhIj' }, { thread: { updates }, topic: { forBots } });
+    await callTool('get_updates', { exclude_board: ['dev'] }, { thread: { updates }, topic: { forBots } });
+
+    expect(outcome).toMatchObject({ isError: false, payload: { topics: [{ ...WIRE_TOPIC, joined: true }] } });
+    expect(forBots.mock.calls).toEqual([[{ board: SLUG, trip: 'AbCdEfGhIj' }], [{ excludeBoards: ['dev'] }]]);
+  });
+
+  it('passes no trip to the topics for a since that carries one', async () => {
+    const forBots = vi.fn<TopicService['forBots']>(() => okAsync([]));
+
+    await callTool('get_updates', { since: 'g1_x' }, { thread: { updates: () => okAsync(EMPTY) }, topic: { forBots } });
+
+    expect(forBots).toHaveBeenCalledExactlyOnceWith({});
+  });
+
+  it('answers the error of the updates read, whatever the topics say', async () => {
+    const updates = vi.fn<ThreadService['updates']>(() => errAsync(new BoardNotFoundError(SLUG)));
+
+    const outcome = await callTool('get_updates', { board: 'news' }, { thread: { updates }, topic: { forBots: () => okAsync([{ ...TOPIC, joined: null }]) } });
+
+    expect(outcome).toMatchObject({ isError: true, payload: { code: 'BOARD_NOT_FOUND' } });
   });
 
   it.each([
@@ -333,7 +364,7 @@ describe('get_updates', () => {
 
     const outcome = await callTool('get_updates', { board: 'news', since_time: sinceTime }, { thread: { updates } });
 
-    expect(outcome).toEqual({ isError: false, payload: { threads: [], calls: [], next_since: 's2', has_more: false } });
+    expect(outcome).toEqual({ isError: false, payload: { threads: [], calls: [], next_since: 's2', has_more: false, topics: [] } });
     expect(updates).toHaveBeenCalledExactlyOnceWith({ board: SLUG, sinceTime: at });
   });
 

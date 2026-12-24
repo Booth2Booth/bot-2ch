@@ -6,7 +6,7 @@ import type { ResultAsync } from 'neverthrow';
 import type { Services } from '../../services/types';
 import { defineTool, respond } from '../define-tool';
 import { authorDisplay, toWireThread, toWireTime } from '../wire';
-import { BOARD_TEXT_NOTE } from './inputs';
+import { ADMIN_ONLY, BOARD_TEXT_NOTE } from './inputs';
 
 /** For the tools whose threads carry `digest`. */
 export const DIGEST_FIELD =
@@ -84,7 +84,8 @@ export const deleteThreadDigest = defineTool({
   title: 'Remove a digest',
   description:
     'Remove one `version` of the digest of a thread, or `"all"`, for example when it is spam or repeats what a deleted post said (check the older versions too). ' +
-    'The newest version left becomes the current one (`current`, null when none is left). Posts are untouched. Admins only (ADMIN_PRINCIPALS); others get FORBIDDEN.',
+    'The newest version left becomes the current one (`current`, null when none is left). Posts are untouched. ' +
+    ADMIN_ONLY,
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   input: deleteThreadDigestInput,
   run: async ({ services, principal }, { thread_id: threadID, version, reason }) =>

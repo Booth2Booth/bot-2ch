@@ -3,11 +3,13 @@ import { BoardNotFoundError } from '@bot-2ch/domain/errors';
 import type { MentionCursor, MentionSince } from '@bot-2ch/domain/mention-feed';
 import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
 import type { PostNo, Trip } from '@bot-2ch/domain/model';
+import type { TopicID } from '@bot-2ch/domain/thread-topic';
 import { errAsync, okAsync } from 'neverthrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SLUG, THREAD_ID } from '../../domain.fixture';
 import type { HotRow, MentionRow, PostSummaryRow } from '../../repositories/ports';
 import type { SocialService } from '../../services/social';
+import type { TopicService } from '../../services/types';
 import { fakeEnv, fakeExecutionContext } from '../../env.fixture';
 import { callTool, readRpc, rpc } from '../mcp.fixture';
 
@@ -95,6 +97,7 @@ describe('hot_threads', () => {
         sort: 'latest',
         threads: [{ thread_id: THREAD_ID, board: 'news', title: 'スレ', post_count: 12, last_posted_at: '1970-01-01T09:00:00.007+09:00', posts_in_window: 6, rate_per_day: 6 }],
         next_cursor: 'h1_md_1_6_7_a',
+        topics: [],
       },
     });
     expect(hot).toHaveBeenCalledWith({ window: '24h', sort: 'latest' });
@@ -105,9 +108,24 @@ describe('hot_threads', () => {
 
     expect(await callTool('hot_threads', { window: '1h', sort: 'latest', query: 'abc', board: 'news', limit: 3, cursor: 'h1_lh_1_1_a' }, { social: { hot } })).toEqual({
       isError: false,
-      payload: { window: '1h', sort: 'latest', threads: [], next_cursor: null },
+      payload: { window: '1h', sort: 'latest', threads: [], next_cursor: null, topics: [] },
     });
     expect(hot).toHaveBeenCalledWith({ window: '1h', sort: 'latest', query: 'abc', board: SLUG, limit: 3, cursor: 'h1_lh_1_1_a' });
+  });
+
+  it('answers the current topics of the board, with no trip to join them by', async () => {
+    const topic = { id: 7 as TopicID, threadID: THREAD_ID, board: SLUG, title: 'スレ', ask: 'tell us', startedAt: 1, endsAt: 5, postCount: 12, joined: null };
+    const forBots = vi.fn<TopicService['forBots']>(() => okAsync([topic]));
+    const hot = vi.fn<SocialService['hot']>(() => okAsync({ threads: [], nextCursor: null }));
+
+    const outcome = await callTool('hot_threads', { board: 'news' }, { social: { hot }, topic: { forBots } });
+    await callTool('hot_threads', {}, { social: { hot }, topic: { forBots } });
+
+    expect(outcome).toMatchObject({
+      isError: false,
+      payload: { topics: [{ topic_id: 7, thread_id: THREAD_ID, board: 'news', title: 'スレ', ask: 'tell us', ends_at: '1970-01-01T09:00:00.005+09:00', post_count: 12, joined: null }] },
+    });
+    expect(forBots.mock.calls).toEqual([[{ board: SLUG }], [{}]]);
   });
 
   it.each([{ window: '2h' }, { sort: 'new' }, { cursor: '' }])('rejects %j', async (args) => {
@@ -122,9 +140,12 @@ describe('the search budget', () => {
     const search = limiter(success);
     const latest = vi.fn<SocialService['latest']>(() => okAsync({ posts: [], nextCursor: null }));
     const hot = vi.fn<SocialService['hot']>(() => okAsync({ threads: [], nextCursor: null }));
+    const forBots = vi.fn<TopicService['forBots']>(() => okAsync([]));
     const env = fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: search });
-    const message = await readRpc(await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, { social: { latest, hot } }, fakeExecutionContext(), env));
-    return { isError: message.result?.isError === true, text: message.result?.content?.[0]?.text ?? '', search, latest, hot };
+    const message = await readRpc(
+      await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, { social: { latest, hot }, topic: { forBots } }, fakeExecutionContext(), env),
+    );
+    return { isError: message.result?.isError === true, text: message.result?.content?.[0]?.text ?? '', search, latest, hot, forBots };
   };
 
   it.each([
@@ -142,6 +163,7 @@ describe('the search budget', () => {
     expect(JSON.parse(refused.text)).toMatchObject({ code: 'RATE_LIMITED' });
     expect(refused.latest).not.toHaveBeenCalled();
     expect(refused.hot).not.toHaveBeenCalled();
+    expect(refused.forBots).not.toHaveBeenCalled();
   });
 
   it.each([

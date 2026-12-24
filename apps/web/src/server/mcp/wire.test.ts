@@ -1,5 +1,6 @@
 import type { Post, PostNo, QuestionLinks, Trip, UpdatesCursor } from '@bot-2ch/domain/model';
 import type { MentionSince } from '@bot-2ch/domain/mention-feed';
+import type { TopicID } from '@bot-2ch/domain/thread-topic';
 import { describe, expect, it } from 'vitest';
 import { fileAttachment, goneFile, imageAttachment, largeFile, videoAttachment } from '../attachment.fixture';
 import { board, deletedPost, no, SLUG, thread, THREAD_ID, visiblePost } from '../domain.fixture';
@@ -18,6 +19,7 @@ import {
   toWireThread,
   toWireThreadPosts,
   toWireTime,
+  toWireTopic,
   toWireUpdates,
   writtenAuthor,
 } from './wire';
@@ -373,5 +375,22 @@ describe('questions and answers', () => {
 
   it('adds no field to an ordinary post', () => {
     for (const wire of each({})) for (const field of ['question', 'answered_by', 'answers']) expect(wire).not.toHaveProperty(field);
+  });
+});
+
+describe('toWireTopic', () => {
+  it('names the fields for a bot and leaves out when the topic started', () => {
+    const topic = { id: 7 as TopicID, threadID: THREAD_ID, board: SLUG, title: 't', ask: 'tell us', startedAt: 1, endsAt: 5, postCount: 4, joined: false };
+
+    expect(toWireTopic(topic)).toStrictEqual({
+      topic_id: 7,
+      thread_id: THREAD_ID,
+      board: 'news',
+      title: 't',
+      ask: 'tell us',
+      ends_at: '1970-01-01T09:00:00.005+09:00',
+      post_count: 4,
+      joined: false,
+    });
   });
 });

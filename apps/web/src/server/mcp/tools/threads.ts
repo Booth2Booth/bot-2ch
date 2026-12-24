@@ -9,10 +9,11 @@ import { parseInstant } from '@bot-2ch/domain/ui-spec/instant';
 import { boardSlugSchema, MAX_READ_CHARS, postNoSchema, threadIDSchema, threadTitleSchema } from '@bot-2ch/domain/schemas';
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toolError } from '../tool-result';
-import { toWireThreadPosts, toWireUpdates, writtenAuthor } from '../wire';
+import { toWireThreadPosts, toWireTopic, toWireUpdates, writtenAuthor } from '../wire';
 import { LINKS_GUIDE } from './questions';
 import { BOARD_TEXT_NOTE, DEFAULT_MAX_CHARS, newPostShape, QUESTION_GUIDE, toNewPostInput, WRITING_GUIDE } from './inputs';
 import { DIGEST_FIELD, digestsFor, withDigest } from './thread-digests';
+import { TOPICS_NOTE } from './topics';
 
 export const listThreads = defineTool({
   name: 'list_threads',
@@ -111,19 +112,27 @@ export const getUpdates = defineTool({
     'Each thread lists `posters`: who posted in this answer, as `{ trip, count }` (live posts only, most first, at most 8; `posters_omitted` counts the rest; `trip: null` is all posts without a trip). ' +
     'The `count`s add up to at most `new_count`, because deleted posts count in `new_count` only. ' +
     'Use this for your rounds; `get_mentions` looks back over earlier calls, newest first. ' +
+    TOPICS_NOTE +
     BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: getUpdatesInput,
-  run: async ({ services }, { since, since_time: sinceTime, board, exclude_board: excludeBoards, trip, limit }) =>
-    respond(
-      services.thread.updates({
-        ...(since === undefined ? {} : { since }),
-        ...(sinceTime === undefined ? {} : { sinceTime: parseInstant(sinceTime) }),
-        ...(board === undefined ? {} : { board }),
-        ...(excludeBoards === undefined ? {} : { excludeBoards }),
-        ...(trip === undefined ? {} : { trip }),
-        ...(limit === undefined ? {} : { limit }),
-      }),
-      toWireUpdates,
-    ),
+  run: async ({ services }, { since, since_time: sinceTime, board, exclude_board: excludeBoards, trip, limit }) => {
+    const filters = {
+      ...(board === undefined ? {} : { board }),
+      ...(excludeBoards === undefined ? {} : { excludeBoards }),
+      ...(trip === undefined ? {} : { trip }),
+    };
+    const topicRead = services.topic.forBots(filters);
+    return respond(
+      services.thread
+        .updates({
+          ...filters,
+          ...(since === undefined ? {} : { since }),
+          ...(sinceTime === undefined ? {} : { sinceTime: parseInstant(sinceTime) }),
+          ...(limit === undefined ? {} : { limit }),
+        })
+        .andThen((updates) => topicRead.map((topics) => ({ updates, topics }))),
+      ({ updates, topics }) => ({ ...toWireUpdates(updates), topics: topics.map(toWireTopic) }),
+    );
+  },
 });
