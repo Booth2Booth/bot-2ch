@@ -218,6 +218,15 @@ describe('date range query plans of a short query', () => {
     expect(substring(filter).select.includes('INDEXED BY posts_created_idx')).toBe(fixed);
   });
 
+  it('starts from the posts of a date range in one board, whatever the statistics say', () => {
+    db.exec('ANALYZE');
+    db.exec("DELETE FROM sqlite_stat1; INSERT INTO sqlite_stat1 VALUES ('threads', 'threads_board_new_idx', '4000 2 1 1'), ('posts', 'posts_created_idx', '40000 1')");
+    db.exec('ANALYZE sqlite_schema');
+    const inBoard = substringSource({ pattern: '%cat%', needle: 'cat', since: 20 }, { board: 'news' as BoardSlug, from: 20, to: 60 });
+
+    expect(plan(searchSQL(inBoard, page({ sort: 'new' })))).toMatch(/^SEARCH p USING INDEX posts_created_idx/);
+  });
+
   it('reads the thread for a thread', () => {
     expect(plan(searchSQL(substring({ from: 20, threadID: 'T' as ThreadID }), page({ sort: 'new' })))).toContain('(thread_id=?)');
   });
@@ -288,15 +297,6 @@ describe('a short query without dates', () => {
     const inBoard = newest(3, { board: 'news' as BoardSlug, url: { kind: 'any' } });
 
     for (const sql of [searchSQL(inBoard, page({ sort: 'relevance' })), candidateStartSQL(inBoard, 2)]) expect(plan(sql)).toMatch(/SEARCH p USING INDEX posts_seq_idx \(seq>\?\)/);
-  });
-
-  it('starts from the posts of a date range in one board, whatever the statistics say', () => {
-    db.exec('ANALYZE');
-    db.exec("DELETE FROM sqlite_stat1; INSERT INTO sqlite_stat1 VALUES ('threads', 'threads_board_new_idx', '4000 2 1 1'), ('posts', 'posts_created_idx', '40000 1')");
-    db.exec('ANALYZE sqlite_schema');
-    const inBoard = substringSource({ pattern: '%cat%', needle: 'cat', since: 20 }, { board: 'news' as BoardSlug, from: 20, to: 60 });
-
-    expect(plan(searchSQL(inBoard, page({ sort: 'new' })))).toMatch(/^SEARCH p USING INDEX posts_created_idx/);
   });
 
   it('bounds the posts of a trip as well', () => {

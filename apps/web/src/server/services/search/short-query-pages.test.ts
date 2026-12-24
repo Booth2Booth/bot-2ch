@@ -28,9 +28,14 @@ let db: DatabaseSync;
 /** One post a second, the first POSTS of them before NOW; every 50th holds the query. */
 const timeOf = (seq: number): number => NOW + (seq - POSTS) * SECOND;
 
+const anyHit = (): boolean => true;
+const ofTrip = (seq: number): boolean => seq % (2 * EVERY) === 0;
+const withURL = (seq: number): boolean => seq % (3 * EVERY) === 0;
+const textOf = (seq: number): string => (seq % EVERY === 0 ? `猫 ${seq}${withURL(seq) ? ' https://example.com/' : ''}` : `犬 ${seq}`);
+
 const write = (from: number, to: number): void => {
   db.exec('BEGIN');
-  for (let seq = from; seq <= to; seq += 1) seedPost(db, { thread: 'T', no: seq, seq, text: seq % EVERY === 0 ? `猫 ${seq} https://example.com/` : `犬 ${seq}`, trip: TRIP, createdAt: timeOf(seq) });
+  for (let seq = from; seq <= to; seq += 1) seedPost(db, { thread: 'T', no: seq, seq, text: textOf(seq), trip: ofTrip(seq) ? TRIP : undefined, createdAt: timeOf(seq) });
   db.exec('COMMIT');
 };
 
@@ -109,16 +114,16 @@ describe('the pages of a short query over more posts than it reads', () => {
     ...sorts,
     ['latest', () => latestPages()],
     ['latest of a board', () => latestPages({ board: NEWS })],
-    ['latest of a trip', () => latestPages({ trip: TRIP })],
-    ['search with a URL', () => searchPages({ query: '猫', sort: 'new', limit: 20, url: { kind: 'any' } })],
-  ] as const)('%s misses and repeats nothing from where it says it searched, whatever is written meanwhile', async (_name, pages) => {
+    ['latest of a trip', () => latestPages({ trip: TRIP }), ofTrip],
+    ['search with a URL', () => searchPages({ query: '猫', sort: 'new', limit: 20, url: { kind: 'any' } }), withURL],
+  ] as const)('%s misses and repeats nothing from where it says it searched, whatever is written meanwhile', async (_name, pages, passes = anyHit) => {
     for (const written of [0, 200]) {
       const { seqs, searchedFrom } = await readAll(pages(), written);
       const old = ascending(seqs.filter((seq) => seq <= POSTS));
 
       expect(new Set(seqs).size).toBe(seqs.length);
       expect(searchedFrom).toBe(timeOf(POSTS - SHORT_QUERY_SCAN_POSTS));
-      expect(old).toEqual(hitsSince(searchedFrom));
+      expect(old).toEqual(hitsSince(searchedFrom).filter(passes));
     }
   });
 
