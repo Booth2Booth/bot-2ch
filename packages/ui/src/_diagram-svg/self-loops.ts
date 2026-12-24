@@ -1,73 +1,123 @@
-import { centreOf, chainOf, clamp, clampInto, overlaps } from './geometry';
+import { centreOf, clampInto } from './geometry';
 import type { Box, GraphInput, GraphLayout, Point } from './graph-layout';
 
-/** Half the distance between the two ends of a self loop. */
-const LOOP_SPREAD = 8;
-/** Kept between a node and a loop brought next to it, the roomier first. The last fits between two neighbours. */
-const LOOP_GAPS = [12, 4];
-/** A loop whose room is this close to its node already is left where it is. */
-const LOOP_REACH = 32;
+type Line = GraphLayout['edges'][number];
+type Edge = GraphInput['edges'][number];
+type Size = { readonly width: number; readonly height: number };
 
-/** From the side of `node` that faces `room`, through `room`, and back. */
-const loopThrough = (node: Box, room: Box): readonly Point[] => {
-  const centre = centreOf(room);
-  const side = clampInto(centre, node);
-  const sideways = Math.abs(centre.x - side.x) >= Math.abs(centre.y - side.y);
-  const axis = sideways ? 'y' : 'x';
-  const size = sideways ? node.height : node.width;
-  const end = (spread: number): Point => ({ ...side, [axis]: clamp(side[axis] + spread, node[axis], node[axis] + size) });
-  const far = (spread: number): Point => ({ ...centre, [axis]: centre[axis] + spread });
+/** The size of a self loop without a label. */
+const BARE_LOOP = { width: 24, height: 24 };
+/** Between a node and its loops; the lines to and from the loops run here. */
+const LOOP_GAP = 12;
+/** Between two loops of one node. */
+const STACK_GAP = 8;
+/** Kept free around a node's loops, so other edges can pass them on their way to the node. */
+const LANE = 8;
+/** Half the distance between the two ends of a self loop, on its node and at its far side. */
+const END_SPREAD = 4;
+const FAR_SPREAD = 8;
 
-  return [end(-LOOP_SPREAD), far(-LOOP_SPREAD), far(LOOP_SPREAD), end(LOOP_SPREAD)];
+type Loop = { readonly index: number; readonly edge: Edge; readonly size: Size };
+
+const loopsOf = ({ edges }: GraphInput, node: number): readonly Loop[] =>
+  edges.flatMap((edge, index) => (edge.from === node && edge.to === node ? [{ index, edge, size: edge.label ?? BARE_LOOP }] : []));
+
+const stackHeight = (loops: readonly Loop[]): number => loops.reduce((sum, { size }) => sum + size.height, STACK_GAP * Math.max(loops.length - 1, 0));
+
+/** A node with self loops takes the room of itself and, to its right, all of them. */
+const footprintOf = <T extends Size>(node: T, loops: readonly Loop[]): T => {
+  if (loops.length === 0) return node;
+
+  const widest = Math.max(...loops.map(({ size }) => size.width));
+  return { ...node, width: node.width + LOOP_GAP + widest + LANE, height: Math.max(node.height, stackHeight(loops)) + 2 * LANE };
 };
 
-const isWithinReach = (a: Box, b: Box): boolean => {
-  const x = Math.max(a.x - b.x - b.width, b.x - a.x - a.width, 0);
-  const y = Math.max(a.y - b.y - b.height, b.y - a.y - a.height, 0);
-  return x * x + y * y <= LOOP_REACH * LOOP_REACH;
+/** The node's own box: at the left of its footprint, halfway down. */
+const nodeIn = (room: Box, { width, height }: Size): Box => ({ x: room.x, y: room.y + (room.height - height) / 2, width, height });
+
+// Loops are stacked in order, and so are their ends on the node, so no two lines cross.
+const loopsBeside = (node: Box, room: Box, loops: readonly Loop[]): readonly (readonly [number, Line])[] => {
+  const x = node.x + node.width + LOOP_GAP;
+  const share = node.height / loops.length;
+  const spread = Math.min(END_SPREAD, share / 4);
+  const top = room.y + (room.height - stackHeight(loops)) / 2;
+
+  return loops.map(({ index, edge, size }, at) => {
+    const label = { x, y: top + stackHeight(loops.slice(0, at)) + (at === 0 ? 0 : STACK_GAP), ...size };
+    const centre = centreOf(label);
+    const port = node.y + share * (at + 0.5);
+    const far = Math.min(FAR_SPREAD, size.height / 4);
+    const points = [
+      { x: node.x + node.width, y: port - spread },
+      { x, y: centre.y - far },
+      { x: centre.x, y: centre.y - far },
+      { x: centre.x, y: centre.y + far },
+      { x, y: centre.y + far },
+      { x: node.x + node.width, y: port + spread },
+    ];
+    return [index, edge.label === undefined ? { points } : { points, label }] as const;
+  });
 };
 
-/** Places around `node` for a room: each side, level with the node's middle and then with either end of the side. */
-const besides = (node: Box, { width, height }: Box): readonly Box[] =>
-  LOOP_GAPS.flatMap((gap) =>
-    [0.5, 0, 1].flatMap((along) => {
-      const x = node.x + (node.width - width) * along;
-      const y = node.y + (node.height - height) * along;
-      return [
-        { x: node.x + node.width + gap, y, width, height },
-        { x: node.x - gap - width, y, width, height },
-        { x, y: node.y + node.height + gap, width, height },
-        { x, y: node.y - gap - height, width, height },
-      ];
-    }),
-  );
+/**
+ * The way from a point where a line meets a footprint on to the node in it, listed from the node outwards.
+ * It keeps to the lane and the borders, so it passes no loop.
+ */
+const wayIn = (at: Point, node: Box, room: Box): readonly Point[] => {
+  const right = node.x + node.width;
+  const enter = right - node.width / 4;
+  const above = at.y < room.y + room.height / 2;
+  const side = above ? node.y : node.y + node.height;
 
-/** What a loop of the node at `from` must not cover when it is moved. */
-const obstaclesFor = (layout: GraphLayout, input: GraphInput, from: number, self: number): readonly Box[] => {
-  const own = chainOf(input.groups, input.nodes[from]?.group);
-  return [
-    ...layout.nodes,
-    ...layout.groups.flatMap((box, index) => (own.includes(index) ? [{ ...box, height: input.groups[index]?.titleHeight ?? 0 }] : [box])),
-    ...layout.edges.flatMap(({ label }, index) => (index === self || label === undefined ? [] : [label])),
-  ];
+  if (at.x >= room.x + room.width) {
+    const lane = above ? room.y : room.y + room.height;
+    return [{ x: enter, y: side }, { x: enter, y: lane }, { x: room.x + room.width, y: lane }, at];
+  }
+  if (at.x > right) return [{ x: enter, y: side }, { x: enter, y: at.y }, at];
+
+  const onNode = clampInto(at, node);
+  return onNode.x === at.x && onNode.y === at.y ? [at] : [onNode, at];
 };
 
-const bringNear = (layout: GraphLayout, input: GraphInput, index: number): GraphLayout => {
-  const edge = input.edges[index];
-  const drawn = layout.edges[index];
-  const node = layout.nodes[edge?.from ?? -1];
-  if (edge === undefined || edge.from !== edge.to || node === undefined || drawn?.label === undefined) return layout;
+type Ends = { readonly node: Box; readonly room: Box } | undefined;
 
-  const room = drawn.label;
-  const obstacles = obstaclesFor(layout, input, edge.from, index);
-  const free = isWithinReach(node, room) ? undefined : besides(node, room).find((box) => !obstacles.some((obstacle) => overlaps(box, obstacle)));
-  const label = free ?? room;
-  return { ...layout, edges: layout.edges.map((line, at) => (at === index ? { points: loopThrough(node, label), label } : line)) };
+/** Carries a line that stops at a footprint on to its node. */
+const reachNodes = ({ points, label }: Line, from: Ends, to: Ends): Line => {
+  const [first] = points;
+  const last = points.at(-1);
+  if (first === undefined || last === undefined) return { points, label };
+
+  const head = from === undefined ? [first] : wayIn(first, from.node, from.room);
+  const tail = to === undefined ? [last] : wayIn(last, to.node, to.room).toReversed();
+  const joined = [...head, ...points.slice(1, -1), ...tail];
+  return label === undefined ? { points: joined } : { points: joined, label };
 };
 
-// dagre's own points for a self loop do not start or end on its node, and its room can be far off.
-export const loopSelfEdges = (layout: GraphLayout, input: GraphInput): GraphLayout => {
-  const looped = input.edges.reduce((current, _, index) => bringNear(current, input, index), layout);
-  // Rooms of unlabelled loops held their place until every loop was set.
-  return { ...looped, edges: looped.edges.map((line, index) => (input.edges[index]?.label === undefined ? { points: line.points } : line)) };
+/**
+ * Self loops are not dagre's to lay out: its points for them miss the node, and it can put them far away.
+ * `reserved` is the graph without them and with each looped node grown to hold them; `carve` turns its layout into the input's.
+ */
+export const reserveLoops = (input: GraphInput) => {
+  const loops = input.nodes.map((_, node) => loopsOf(input, node));
+  const others = input.edges.flatMap((edge, index) => (edge.from === edge.to ? [] : [{ edge, index }]));
+  const reserved: GraphInput = { ...input, nodes: input.nodes.map((node, index) => footprintOf(node, loops[index] ?? [])), edges: others.map(({ edge }) => edge) };
+
+  const carve = (layout: GraphLayout): GraphLayout => {
+    const ends = layout.nodes.map((room, index): Ends => {
+      const node = input.nodes[index];
+      return node === undefined || loops[index]?.length === 0 ? undefined : { node: nodeIn(room, node), room };
+    });
+    const nodes = layout.nodes.map((room, index) => ends[index]?.node ?? room);
+    const drawn = new Map<number, Line>([
+      ...others.flatMap(({ edge, index }, at) => {
+        const line = layout.edges[at];
+        return line === undefined ? [] : [[index, reachNodes(line, ends[edge.from], ends[edge.to])] as const];
+      }),
+      ...ends.flatMap((end, index) => (end === undefined ? [] : loopsBeside(end.node, end.room, loops[index] ?? []))),
+    ]);
+
+    return { ...layout, nodes, edges: input.edges.map((_, index) => drawn.get(index) ?? { points: [] }) };
+  };
+
+  return { reserved, carve };
 };

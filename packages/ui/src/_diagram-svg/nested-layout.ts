@@ -41,13 +41,12 @@ const standInFor = ({ nodes, groups }: GraphInput, level: number | undefined, no
   return child === undefined ? undefined : groupKey(child);
 };
 
-/** An edge belongs to the level where its ends first stand apart; a self loop to its node's own. */
+/** An edge belongs to the level where its ends first stand apart. Self loops are taken out before. */
 const edgesAt = (input: GraphInput, level: number | undefined) =>
   input.edges.flatMap((edge, index) => {
     const from = standInFor(input, level, edge.from);
     const to = standInFor(input, level, edge.to);
-    if (from === undefined || to === undefined) return [];
-    if (from === to && !(edge.from === edge.to && from === nodeKey(edge.from))) return [];
+    if (from === undefined || to === undefined || from === to) return [];
     return [{ edge, index, from, to }];
   });
 

@@ -4,7 +4,7 @@ import { compoundLayout } from './compound-layout';
 import { fitCanvas } from './fit-canvas';
 import { type Box, type GraphInput, type GraphLayout, layoutGraph, type Point } from './graph-layout';
 import { nestedLayout } from './nested-layout';
-import { loopSelfEdges } from './self-loops';
+import { reserveLoops } from './self-loops';
 
 /** mulberry32: the same seed gives the same graphs. */
 const randomFrom = (seed: number) => {
@@ -172,8 +172,97 @@ const lineFaults = (input: GraphInput, layout: GraphLayout): readonly string[] =
     const ends = [
       { name: `edge ${i} start`, point: points[0], box: boxAt(layout.nodes, edge.from) },
       { name: `edge ${i} end`, point: points.at(-1), box: boxAt(layout.nodes, edge.to) },
-    ].flatMap(({ name, point, box }) => (point !== undefined && holds(box, { ...point, width: 0, height: 0 }) ? [] : [name]));
+    ].flatMap(({ name, point, box }) => (point !== undefined && onBorder(box, point) ? [] : [name]));
     return [...off, ...ends];
+  });
+
+// What a node with self loops keeps to its right: a gap, the widest loop and a lane; the loops stacked, with a lane above and below.
+const LOOP_GAP = 12;
+const STACK_GAP = 8;
+const LANE = 8;
+
+const loopsOf = (input: GraphInput, node: number) => input.edges.flatMap((edge, index) => (edge.from === node && edge.to === node ? [{ index, size: edge.label ?? { width: 24, height: 24 } }] : []));
+
+const roomsIn = (input: GraphInput, layout: GraphLayout): readonly Box[] =>
+  layout.nodes.map((box, node) => {
+    const loops = loopsOf(input, node);
+    if (loops.length === 0) return box;
+    const stack = loops.reduce((sum, { size }) => sum + size.height, STACK_GAP * (loops.length - 1));
+    const height = Math.max(box.height, stack) + 2 * LANE;
+    return { x: box.x, y: box.y - (height - box.height) / 2, width: box.width + LOOP_GAP + Math.max(...loops.map(({ size }) => size.width)) + LANE, height };
+  });
+
+/** Checks a property of boxes with each looped node grown to its room, and the loops inside it left out. */
+const withRooms =
+  (check: (input: GraphInput, layout: GraphLayout) => readonly string[]) =>
+  (input: GraphInput, layout: GraphLayout): readonly string[] =>
+    check(input, { ...layout, nodes: roomsIn(input, layout), edges: layout.edges.map((drawn, i) => (input.edges[i]?.from === input.edges[i]?.to ? { points: [] } : drawn)) });
+
+const onBorder = (box: Box, point: Point): boolean =>
+  holds(box, { ...point, width: 0, height: 0 }) && [point.x - box.x, box.x + box.width - point.x, point.y - box.y, box.y + box.height - point.y].some((gap) => Math.abs(gap) <= EPSILON);
+
+/** Whether the segment goes through the inside of the box; running along its border does not count. */
+const enters = (from: Point, to: Point, box: Box): boolean => {
+  const inner = { x: box.x + EPSILON, y: box.y + EPSILON, width: box.width - 2 * EPSILON, height: box.height - 2 * EPSILON };
+  const [start, end] = (['x', 'y'] as const).reduce<readonly [number, number]>(
+    ([low, high], axis) => {
+      const size = axis === 'x' ? inner.width : inner.height;
+      const run = to[axis] - from[axis];
+      if (run === 0) return from[axis] >= inner[axis] && from[axis] <= inner[axis] + size ? [low, high] : [1, 0];
+      const a = (inner[axis] - from[axis]) / run;
+      const b = (inner[axis] + size - from[axis]) / run;
+      return [Math.max(low, Math.min(a, b)), Math.min(high, Math.max(a, b))];
+    },
+    [0, 1],
+  );
+  return start < end;
+};
+
+const segmentsOf = (points: readonly Point[]): readonly (readonly [Point, Point])[] => points.slice(1).map((to, at) => [points[at] ?? to, to]);
+
+const turn = (a: Point, b: Point, c: Point): number => Math.sign((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+const crosses = ([a, b]: readonly [Point, Point], [c, d]: readonly [Point, Point]): boolean => turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
+
+const extentOf = ({ points, label }: GraphLayout['edges'][number]): Box => {
+  const boxes = [...points.map((point) => ({ ...point, width: 0, height: 0 })), ...(label === undefined ? [] : [label])];
+  const x = Math.min(...boxes.map((box) => box.x));
+  const y = Math.min(...boxes.map((box) => box.y));
+  return { x, y, width: Math.max(...boxes.map((box) => box.x + box.width)) - x, height: Math.max(...boxes.map((box) => box.y + box.height)) - y };
+};
+
+const loopFaults = (input: GraphInput, layout: GraphLayout): readonly string[] => {
+  const rooms = roomsIn(input, layout);
+  return input.nodes.flatMap((_, node) => {
+    const box = boxAt(layout.nodes, node);
+    const loops = loopsOf(input, node).map(({ index, size }) => ({ index, size, drawn: layout.edges[index] ?? { points: [] } }));
+    return loops.flatMap(({ index, size, drawn }, at) => {
+      const [first] = drawn.points;
+      const last = drawn.points.at(-1);
+      const extent = extentOf(drawn);
+      const ends = first !== undefined && last !== undefined && onBorder(box, first) && onBorder(box, last) && Math.hypot(first.x - last.x, first.y - last.y) > EPSILON;
+      const kept = holds(boxAt(rooms, node), extent) && extent.x + extent.width <= box.x + box.width + LOOP_GAP + size.width + EPSILON;
+      const clashes = loops.slice(at + 1).flatMap((other) => {
+        const onLine = segmentsOf(drawn.points).some((segment) => segmentsOf(other.drawn.points).some((next) => crosses(segment, next)));
+        const onLabel = [
+          [drawn, other.drawn],
+          [other.drawn, drawn],
+        ].some(([line, labelled]) => labelled?.label !== undefined && segmentsOf(line?.points ?? []).some(([from, to]) => labelled.label !== undefined && enters(from, to, labelled.label)));
+        return onLine || onLabel ? [`loop ${index} on loop ${other.index}`] : [];
+      });
+      return [...(ends ? [] : [`loop ${index} not on its node at two points`]), ...(kept ? [] : [`loop ${index} outside its room`]), ...clashes];
+    });
+  });
+};
+
+/** An edge to another node must not run through a loop of either of its ends. */
+const passFaults = (input: GraphInput, layout: GraphLayout): readonly string[] =>
+  input.edges.flatMap((edge, i) => {
+    if (edge.from === edge.to) return [];
+    const segments = segmentsOf(layout.edges[i]?.points ?? []);
+    return [...loopsOf(input, edge.from), ...loopsOf(input, edge.to)].flatMap(({ index }) => {
+      const extent = extentOf(layout.edges[index] ?? { points: [] });
+      return segments.some(([from, to]) => enters(from, to, extent)) ? [`edge ${i} through loop ${index}`] : [];
+    });
   });
 
 type Check = (input: GraphInput, layout: GraphLayout) => readonly unknown[];
@@ -181,10 +270,12 @@ type Check = (input: GraphInput, layout: GraphLayout) => readonly unknown[];
 const CHECKS: readonly (readonly [string, Check])[] = [
   ['keeps every coordinate finite and inside the canvas', (_, layout) => outOfBounds(layout)],
   ['gives each node and label a box of the size asked for, in order', sizeFaults],
-  ['keeps nodes apart, inside their groups and outside the others', nodeFaults],
-  ['keeps titles free, groups wide enough for them, and unrelated groups apart', groupFaults],
-  ['keeps labels off nodes, each other and group titles', labelFaults],
+  ['keeps nodes and their loop rooms apart, inside their groups and outside the others', withRooms(nodeFaults)],
+  ['keeps titles free, groups wide enough for them, and unrelated groups apart', withRooms(groupFaults)],
+  ['keeps labels off nodes, loop rooms, each other and group titles', withRooms(labelFaults)],
   ['keeps each line on its nodes and each label on its line', lineFaults],
+  ['draws each self loop beside its node, clear of the other loops', loopFaults],
+  ['keeps other edges out of the loops of their ends', passFaults],
 ];
 
 /** The first few faults of each graph that has any, or that cannot be laid out. */
@@ -209,6 +300,11 @@ describe('the generated graphs', () => {
     expect(inputs.some((input) => input.groups.some((_, i) => depthOf(input.groups, i) === 3))).toBe(true);
     expect(inputs.some((input) => input.groups.some((_, i) => input.nodes.every((node) => node.group !== i)))).toBe(true);
     expect(inputs.some((input) => input.edges.length === 0)).toBe(true);
+    const looped = inputs.flatMap((input) => input.nodes.map((node, i) => ({ input, node, i, loops: loopsOf(input, i) })).filter(({ loops }) => loops.length > 0));
+    expect(looped.some(({ node, loops }) => loops.reduce((sum, { size }) => sum + size.height, 0) > node.height)).toBe(true);
+    expect(looped.some(({ input, i }) => input.direction === 'right' && input.edges.some((edge) => edge.from === i && edge.to !== i))).toBe(true);
+    expect(looped.some(({ input, node }) => node.group !== undefined && depthOf(input.groups, node.group) === 3)).toBe(true);
+    expect(looped.some(({ input, loops }) => loops.some(({ index }) => input.edges[index]?.label === undefined) && loops.some(({ index }) => input.edges[index]?.label !== undefined))).toBe(true);
     for (const direction of ['down', 'right']) {
       const those = inputs.filter((input) => input.direction === direction);
       expect(those.some((input) => input.nodes.length === 40 && input.edges.length === 60 && input.groups.length === 8)).toBe(true);
@@ -217,7 +313,10 @@ describe('the generated graphs', () => {
   });
 });
 
-const nested = (input: GraphInput): GraphLayout => fitCanvas(loopSelfEdges(nestedLayout(input), input));
+const nested = (input: GraphInput): GraphLayout => {
+  const { reserved, carve } = reserveLoops(input);
+  return fitCanvas(carve(nestedLayout(reserved)));
+};
 
 describe.each([
   ['layoutGraph over 100 graphs', GRAPHS, layoutGraph],
@@ -235,8 +334,9 @@ describe.each([
 });
 
 const compound = (input: GraphInput): GraphLayout | undefined => {
-  const placed = compoundLayout(input);
-  return placed === undefined ? undefined : fitCanvas(loopSelfEdges(placed, input));
+  const { reserved, carve } = reserveLoops(input);
+  const placed = compoundLayout(reserved);
+  return placed === undefined ? undefined : fitCanvas(carve(placed));
 };
 
 describe('the path layoutGraph takes', () => {
@@ -256,12 +356,12 @@ describe('the path layoutGraph takes', () => {
 
   it('nests when dagre throws', () => {
     const input = graphOf(900, 'down');
-    expect(compoundLayout(input)).toBeUndefined();
+    expect(compoundLayout(reserveLoops(input).reserved)).toBeUndefined();
     expect(layoutGraph(input)).toEqual(nested(input));
   });
 
   it('nests when the compound layout puts a node where it does not belong', () => {
-    expect(compoundLayout(SMALL_CASE)).toBeDefined();
+    expect(compoundLayout(reserveLoops(SMALL_CASE).reserved)).toBeDefined();
     expect(layoutGraph(SMALL_CASE)).toEqual(nested(SMALL_CASE));
   });
 
@@ -305,6 +405,22 @@ describe('layoutGraph', () => {
     for (const end of [points[0], points.at(-1)]) expect(end?.x).toBeCloseTo(box.x + box.width);
     expect(points.some((point) => point.x > box.x + box.width)).toBe(true);
     expect(edge?.label === undefined).toBe(label === undefined);
+  });
+
+  it.each(['down', 'right'] as const)('draws two loops and the edges around them, %s', (direction) => {
+    const input: GraphInput = {
+      direction,
+      nodes: [node, node],
+      groups: [],
+      edges: [
+        { from: 0, to: 0, label: { width: 60, height: 32 } },
+        { from: 0, to: 1 },
+        { from: 0, to: 0, label: { width: 40, height: 16 } },
+        { from: 1, to: 0 },
+      ],
+    };
+    const layout = layoutGraph(input);
+    for (const [, check] of CHECKS) expect(check(input, layout)).toEqual([]);
   });
 
   it('draws three edges between the same pair apart', () => {
