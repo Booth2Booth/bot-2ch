@@ -36,8 +36,8 @@
  * A thread moved to another board is a departure here and an arrival there, numbered by the move. The room keeps the
  * newest move per thread (never cleared by a flush), ignores an older one and, while the thread is away, any upsert
  * without more posts than the departure.
- * Accepted until the periodic pull: an older row, when a post's upsert overtakes `arrived` (ignored as away if the departure was read late enough to count it) or is
- * delivered before a late `departed` (which replaces or removes it).
+ * Accepted until the periodic pull: an older row, when a post's upsert overtakes `arrived` (ignored as away if the
+ * departure was read late enough to count it) or is delivered before a late `departed` (which replaces or removes it).
  * The default step hardly reaches a move's races, so boardMoves narrows it (MOVES_ONLY).
  *
  * module socketLease is how long a socket lives and how one alarm serves two deadlines
@@ -76,7 +76,7 @@
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverCameBack --max-samples 10000 --max-steps 30                # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverIgnoredStaleMove --max-samples 10000 --max-steps 30        # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=boardMoves --invariant=safety --max-samples 100000 --max-steps 20                    # holds
- *   mise exec -- quint run specs/room.qnt --main=boardMoves --invariant=neverStaleAfterMove --max-samples 100000 --max-steps 20       # violated by design (witness: repaired by the pull)
+ *   mise exec -- quint run specs/room.qnt --main=boardMoves --step=staleRowStep --invariant=neverStaleAfterMove --max-samples 100000 --max-steps 45       # violated by design (witness: repaired by the pull)
  *   mise exec -- quint run specs/room.qnt --main=boardLostMoves --invariant=lossySafety --max-samples 100000 --max-steps 25   # holds
  *   mise exec -- quint run specs/room.qnt --main=boardBugNeverLetBack --invariant=shownAfterReturn --max-samples 100000 --max-steps 25   # violated (bug instance)
  *   mise exec -- quint run specs/room.qnt --main=boardBugLetSameBack --invariant=awayStaysAway --max-samples 100000 --max-steps 25   # violated (bug instance)
@@ -660,6 +660,7 @@ module boardBatch {
       inflight.size() > 0,
       c.version == DEPARTED,
       latest.get(c.thread) != DELETED,
+      latest.get(c.thread) > c.count,
       inflight' = inflight.exclude(Set(c)).union(Set({ ...c, count: latest.get(c.thread) })),
       leftWith' = leftWith.set(c.thread, max(leftWith.get(c.thread), latest.get(c.thread))),
       keepRoom,
@@ -722,6 +723,9 @@ module boardBatch {
 
   action step = if (MOVES_ONLY) moveStep else fullStep
 
+  /** Only what neverStaleAfterMove needs: an open page, then posts, moves and their delivery in any order. */
+  action staleRowStep = if (sockets.size() == 0) connect else any { commit, leave, comeBack, deliverNotify, deliverNotify, deliverNotify, fireAlarm }
+
   /** What a board page shows of D1 when it pulls: no row for a thread that is away. */
   val shown = THREADS.mapBy(t => if (isAway(moves.get(t))) DELETED else latest.get(t))
 
@@ -745,7 +749,7 @@ module boardBatch {
     (moves.get(t) == 0 or latest.get(t) == DELETED) implies views.get(s).get(t) == shown.get(t)))
   /** Once quiet, a moved live thread has a row only while it is here, and always then. The row may be older: an upsert
       overtook `arrived`, or came before a late `departed` (accepted in the design). The periodic pull repairs it
-      within 90 s, however busy the room (stream-lifecycle.qnt, module ticker). */
+      within 90 s on a visible page, however busy the room (stream-lifecycle.qnt, module ticker). */
   val placedWhenQuiet = quiet implies sockets.forall(s => THREADS.forall(t =>
     (moves.get(t) > 0 and latest.get(t) != DELETED) implies all {
       hasRow(views.get(s).get(t)) iff not(isAway(moves.get(t))),
