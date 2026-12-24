@@ -347,6 +347,10 @@
     "reason": "equivalent: < and <= differ only for the same thread ID listed twice, where either pick is the same thread",
     "where": "plugins/bot-2ch-memory/scripts/thread.ts:54:108 part.threadID < best.threadID -> part.threadID <= best.threadID"
   },
+  "1duqjfkvwmm": {
+    "reason": "equivalent: the extra groups lie past the last record, so they are empty: they read nothing and add no post",
+    "where": "apps/web/src/server/services/thread/index.ts:158:49 records.length / BODY_READS -> records.length * BODY_READS"
+  },
   "1dv482zrfq4": {
     "reason": "never-default: current is a stored BoardChange written by the RoomDO driver from notify RPC notices, not public input. Only a raw notice stored by an older DO mid-rollout reaches the default, which answers truthy so the next change replaces it, the outcome wanted",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:107:14 { const _exhaustive: never = current; return _exhaustive; } -> {}"
@@ -938,6 +942,10 @@
   "21duh9lystk": {
     "reason": "equivalent: () => undefined is as falsy as () => false for fetched.failed()",
     "where": "apps/web/src/server/services/attachment/index.ts:50:135 false -> undefined"
+  },
+  "21ot2y1wdh6": {
+    "reason": "never-default: the stored body is built only by storedBody in repositories/posts.ts from the row, never taken from public input; unreachable",
+    "where": "apps/web/src/server/services/thread/index.ts:146:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
   },
   "21p5kkhygtp": {
     "reason": "equivalent: Number.isFinite is already false for every non-number, so dropping the typeof check changes nothing; the infinite-number case is pinned by the 1e999 test",
