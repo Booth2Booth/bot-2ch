@@ -301,6 +301,12 @@ const held = () => {
   return { answer, release: (response: Response) => release(response) };
 };
 
+/** Until what the queries last told React is on screen; they tell it in a later task. */
+const painted = async (): Promise<void> => {
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+};
+
 describe('moving the thread', () => {
   afterEach(async () => {
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -470,6 +476,7 @@ describe('moving the thread', () => {
     let reading = async () => json({ error: 'STORAGE_UNAVAILABLE' }, 503);
     const { queryClient, reads } = await setup({ boards: async () => reading() });
     const boardReads = () => reads().filter((path) => path.endsWith('/api/activity/boards')).length;
+    const failures = () => queryClient.getQueryState(BOARD_ACTIVITY_KEY)?.errorUpdateCount;
     await openMoveDialog();
     await expect.element(browser.getByRole('alert')).toBeVisible();
     const alert = browser.getByRole('alert').element();
@@ -477,10 +484,16 @@ describe('moving the thread', () => {
     reading = gate.answer;
     void queryClient.refetchQueries({ queryKey: BOARD_ACTIVITY_KEY });
     await expect.poll(boardReads).toBe(2);
-    await expect.element(destination()).toHaveTextContent('板を選ぶ');
+    await painted();
     expect(browser.getByRole('alert').query()).toBe(alert);
 
-    gate.release(json({ boards: BOARDS }));
+    gate.release(json({ error: 'STORAGE_UNAVAILABLE' }, 503));
+    await expect.poll(failures).toBe(2);
+    await painted();
+    expect(browser.getByRole('alert').query()).toBe(alert);
+
+    reading = async () => json({ boards: BOARDS });
+    void queryClient.refetchQueries({ queryKey: BOARD_ACTIVITY_KEY });
     await expect.element(browser.getByRole('alert')).not.toBeInTheDocument();
   });
 
