@@ -1,4 +1,4 @@
-import { centreOf, clampInto } from './geometry';
+import { centreOf, clampInto, EPSILON } from './geometry';
 import type { Box, GraphInput, GraphLayout, Point } from './graph-layout';
 
 type Line = GraphLayout['edges'][number];
@@ -69,14 +69,15 @@ const wayIn = (at: Point, node: Box, room: Box): readonly Point[] => {
   const above = at.y < room.y + room.height / 2;
   const side = above ? node.y : node.y + node.height;
 
-  if (at.x >= room.x + room.width) {
+  // With fractional sizes a point on a border can be a rounding step off it.
+  if (at.x >= room.x + room.width - EPSILON) {
     const lane = above ? room.y : room.y + room.height;
     return [{ x: enter, y: side }, { x: enter, y: lane }, { x: room.x + room.width, y: lane }, at];
   }
-  if (at.x > right) return [{ x: enter, y: side }, { x: enter, y: at.y }, at];
+  if (at.x > right + EPSILON) return [{ x: enter, y: side }, { x: enter, y: at.y }, at];
 
   const onNode = clampInto(at, node);
-  return onNode.x === at.x && onNode.y === at.y ? [at] : [onNode, at];
+  return Math.abs(onNode.x - at.x) <= EPSILON && Math.abs(onNode.y - at.y) <= EPSILON ? [onNode] : [onNode, at];
 };
 
 type Ends = { readonly node: Box; readonly room: Box } | undefined;

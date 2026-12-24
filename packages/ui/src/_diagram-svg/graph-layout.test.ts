@@ -57,6 +57,21 @@ const graphOf = (seed: number, direction: GraphInput['direction']): GraphInput =
 // The size class follows the last digit of the seed and the direction the one before it, so each class runs both ways.
 const GRAPHS = Array.from({ length: 100 }, (_, seed) => ({ seed, input: graphOf(seed, Math.floor(seed / 10) % 2 === 0 ? 'down' : 'right') }));
 
+type Sized = { readonly width: number; readonly height: number };
+
+/** Measured text gives sizes that are not whole numbers, where rounding shows. */
+const scaled = (input: GraphInput, by: number): GraphInput => {
+  const size = <T extends Sized>(box: T): T => ({ ...box, width: box.width * by, height: box.height * by });
+  return {
+    ...input,
+    nodes: input.nodes.map(size),
+    groups: input.groups.map((group) => ({ ...group, titleWidth: group.titleWidth * by, titleHeight: group.titleHeight * by })),
+    edges: input.edges.map((edge) => (edge.label === undefined ? edge : { ...edge, label: size(edge.label) })),
+  };
+};
+
+const SCALED = GRAPHS.map(({ seed, input }) => ({ seed, input: scaled(input, 1.1) }));
+
 /** Seeds on which the compound layout threw or broke a property. */
 const HARD_SEEDS = [170, 360, 468, 473, 900, 1150, 2070, 2310];
 
@@ -247,7 +262,8 @@ const loopFaults = (input: GraphInput, layout: GraphLayout): readonly string[] =
           [drawn, other.drawn],
           [other.drawn, drawn],
         ].some(([line, labelled]) => labelled?.label !== undefined && segmentsOf(line?.points ?? []).some(([from, to]) => labelled.label !== undefined && enters(from, to, labelled.label)));
-        return onLine || onLabel ? [`loop ${index} on loop ${other.index}`] : [];
+        const stacked = drawn.label !== undefined && other.drawn.label !== undefined && overlaps(drawn.label, other.drawn.label);
+        return onLine || onLabel || stacked ? [`loop ${index} on loop ${other.index}`] : [];
       });
       return [...(ends ? [] : [`loop ${index} not on its node at two points`]), ...(kept ? [] : [`loop ${index} outside its room`]), ...clashes];
     });
@@ -323,6 +339,8 @@ describe.each([
   ['layoutGraph over the pinned graphs', PINNED, layoutGraph],
   ['nestedLayout over 100 graphs', GRAPHS, nested],
   ['nestedLayout over the pinned graphs', PINNED, nested],
+  ['layoutGraph over graphs of fractional sizes', SCALED, layoutGraph],
+  ['nestedLayout over graphs of fractional sizes', SCALED, nested],
 ])('%s', (_name, graphs, layoutOf) => {
   it.each(CHECKS)('%s', (_property, check) => {
     expect(failing(graphs, layoutOf, check)).toEqual([]);

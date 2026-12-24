@@ -1,7 +1,7 @@
 import type { Box, Point } from './graph-layout';
 
 /** How far apart two coordinates may be and still count as the same. */
-const EPSILON = 0.001;
+export const EPSILON = 0.001;
 
 export const centreOf = ({ x, y, width, height }: Box): Point => ({ x: x + width / 2, y: y + height / 2 });
 
