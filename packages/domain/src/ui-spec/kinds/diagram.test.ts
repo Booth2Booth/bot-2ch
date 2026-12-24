@@ -71,6 +71,14 @@ describe('diagramKind props', () => {
     expect(issuesOf(over)).toEqual([{ path, message }]);
   });
 
+  it.each([
+    [{ nodes: [{ id: 'a', label: '   ' }, node('b')] }, 'nodes.0.label'],
+    [{ nodes: [node('a', 'g'), node('b')], groups: [{ id: 'g', label: '\u3000\n' }] }, 'groups.0.label'],
+    [{ edges: [{ from: 'a', to: 'b', label: ' ' }] }, 'edges.0.label'],
+  ])('refuses the blank label of %j', (over, path) => {
+    expect(issuesOf(over)).toEqual([{ path, message: 'a label needs a character other than whitespace' }]);
+  });
+
   it('takes a group whose only nodes are in a group inside it', () => {
     expect(issuesOf(nested(2))).toEqual([]);
   });

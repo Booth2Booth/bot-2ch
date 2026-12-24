@@ -6,7 +6,8 @@ import { diagramIDSchema, UI_LIMITS, VALUES_PER_DIAGRAM_ITEM } from '../ui-spec'
 const { nodesPerDiagram, edgesPerDiagram, groupsPerDiagram, groupDepth } = UI_LIMITS;
 const LISTED_EDGES = 6;
 
-const label = z.string().min(1).max(40);
+// A blank label draws an empty box, or a gap in a line.
+const label = z.string().min(1).max(40).regex(/\S/, 'a label needs a character other than whitespace');
 const node = z.object({
   id: diagramIDSchema,
   label,

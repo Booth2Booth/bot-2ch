@@ -27,7 +27,7 @@ export const UI_LIMITS = {
   edgesPerDiagram: 60,
   groupsPerDiagram: 8,
   groupDepth: 3,
-  // Table cells, StackedBar values, Scatter and Curve points, Heatmap cells, BoxPlot and Interval numbers, over every fence of the post.
+  // Table cells, StackedBar values, Scatter and Curve points, Heatmap cells, BoxPlot and Interval numbers, Diagram nodes, lines and groups, over every fence of the post.
   drawnValuesPerPost: 4000,
 } as const;
 
