@@ -77,8 +77,8 @@ const fileName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 
 const filesLine = (paths: readonly string[]): string | null => listSection('変更', unique(paths.map(fileName)), MAX_PATHS);
 
-/** A code block: the column its lines start at, which past 0 is the content of the list item whose marker it follows. */
-type OpenFence = { readonly marker: string; readonly at: number; readonly column: number };
+/** A code block and its first line: the column its lines start at, which past 0 is the content of the list item whose marker it follows. */
+type OpenFence = { readonly marker: string; readonly line: string; readonly at: number; readonly column: number };
 
 const LIST_MARKERS = /^ {0,3}(?:(?:[-*+]|\d{1,9}[.)]) {1,4})+(?=`{3}|~{3})/;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
@@ -92,7 +92,7 @@ const opens = (line: string, at: number): OpenFence | null => {
   const fence = line.slice(column);
   const marker = FENCE_OPEN.exec(fence)?.[1];
   if (marker === undefined) return null;
-  return marker[0] === '`' && fence.trimStart().slice(marker.length).includes('`') ? null : { marker, at, column };
+  return marker[0] === '`' && fence.trimStart().slice(marker.length).includes('`') ? null : { marker, line, at, column };
 };
 
 const closes = ({ marker: open, column }: OpenFence, line: string): boolean => {
@@ -122,9 +122,9 @@ export const closeOpenFence = (text: string): string => {
   const pieces = text.split(/(\r\n|\n|\r)/);
   const open = pieces.reduce(nextFence, null);
   if (open === null) return text;
-  const line = pieces[open.at] ?? '';
-  const closed = pieces.with(open.at, asPlainCode(line, open.marker)).join('');
-  return `${closed}\n${' '.repeat(line.indexOf(open.marker))}${open.marker}`;
+  const { marker, line, at } = open;
+  const closed = pieces.with(at, asPlainCode(line, marker)).join('');
+  return `${closed}\n${' '.repeat(line.indexOf(marker))}${marker}`;
 };
 
 const pick = <K extends SpoolEvent['kind']>(events: readonly SpoolEvent[], kind: K): readonly Extract<SpoolEvent, { kind: K }>[] =>

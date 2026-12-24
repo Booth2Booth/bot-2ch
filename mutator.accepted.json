@@ -75,6 +75,10 @@
     "reason": "never-default: DetectedKind is built only by detectKind (domain); not reachable from public input",
     "where": "apps/web/src/server/services/attachment/index.ts:96:14 { const _exhaustive: never = detected; return _exhaustive; } -> {}"
   },
+  "12xgeqvtkpz": {
+    "reason": "equivalent: turnsOf asks startsUnprompted only when i > 0 (its condition checks i === 0 first), so events[at - 1] always exists; the ?. is there for noUncheckedIndexedAccess",
+    "where": "plugins/bot-2ch-memory/scripts/digest.ts:137:17 ?. -> ."
+  },
   "13b07ycqhey": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:560:14 { const _exhaustive: never = step; return _exhaustive; } -> {}"
