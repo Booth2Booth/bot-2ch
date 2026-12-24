@@ -28,13 +28,14 @@
  * Pending changes and whether the runtime alarm is set are read from storage on every event. A change is the
  * thread's postCount (its version); the batch keeps the larger one per thread, and so does the client's cache.
  * Opening a socket refetches the list (view = latest). Notify failure is left out here (see threadRoom and
- * realtime-catchup.qnt: the periodic pull recovers it). A lost move signal is not modeled either, and the pull repairs
- * only the page: a lost `arrived` of a thread coming back leaves the room dropping its upserts (known limit, design
- * docs). A deletion is the version DELETED: the client drops the
+ * realtime-catchup.qnt: the periodic pull recovers it), except for a move's signal (LOSSY). When the `arrived` of a
+ * thread coming back is lost, the room lets a later upsert pass: `departed` carries the post count read after the
+ * move, and an upsert with more posts can only follow the return. A deletion is the version DELETED: the client drops the
  * row and forgets it, so the room keeps a stored tombstone per deleted thread (never cleared by a flush) and
  * ignores any later upsert of it; without that a retried upsert brings the row back.
  * A thread moved to another board is a departure here and an arrival there, numbered by the move. The room keeps the
- * newest move per thread (never cleared by a flush), ignores an older one and any upsert of a thread that is away.
+ * newest move per thread (never cleared by a flush), ignores an older one and, while the thread is away, any upsert
+ * without more posts than the departure.
  * Accepted until the periodic pull: an older row, when a post's upsert overtakes `arrived` (ignored as away) or is
  * delivered before a late `departed` (which replaces or removes it).
  * The default step hardly reaches a move's races, so boardMoves narrows it (MOVES_ONLY).
@@ -76,6 +77,10 @@
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverIgnoredStaleMove --max-samples 10000 --max-steps 30        # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=boardMoves --invariant=safety --max-samples 100000 --max-steps 20                    # holds
  *   mise exec -- quint run specs/room.qnt --main=boardMoves --invariant=neverStaleAfterMove --max-samples 100000 --max-steps 20       # violated by design (witness: repaired by the pull)
+ *   mise exec -- quint run specs/room.qnt --main=boardLostMoves --invariant=lossySafety --max-samples 100000 --max-steps 25   # holds
+ *   mise exec -- quint run specs/room.qnt --main=boardBugNeverLetBack --invariant=shownAfterReturn --max-samples 100000 --max-steps 25   # violated (bug instance)
+ *   mise exec -- quint run specs/room.qnt --main=boardBugLetSameBack --invariant=awayStaysAway --max-samples 100000 --max-steps 25   # violated (bug instance)
+ *   mise exec -- quint run specs/room.qnt --main=boardLostMoves --invariant=neverLetBack --max-samples 100000 --max-steps 25   # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=leaseCorrect --invariant=safety --max-samples 10000 --max-steps 30             # holds
  *   mise exec -- quint run specs/room.qnt --main=leaseBugNoSweep --invariant=nothingAfterDeadline --max-samples 10000           # violated (bug instance)
  *   mise exec -- quint run specs/room.qnt --main=leaseBugAnyAlarm --invariant=batchAlarmInTime --max-samples 10000              # violated (bug instance)
@@ -369,6 +374,10 @@ module boardBatch {
   const MOVE_ORDER: bool
   /** true narrows step to writes, moves and their delivery, so the races of a move are reached often. */
   const MOVES_ONLY: bool
+  /** Which upserts pass while the thread is away, by the post count its departure carried: 0 none, 1 a larger one, 2 also the same. */
+  const LET_BACK: int
+  /** true lets a move's signal get lost (the notify, or the read of the row before it). */
+  const LOSSY: bool
 
   pure val THREADS = Set(1, 2)
   pure val MAX_VERSION = 3
@@ -382,14 +391,16 @@ module boardBatch {
 
   type Alarm = AlarmUnset | AlarmSet
   type BState =
-    | BIdle({ pending: int -> int, alarm: Alarm, deleted: Set[int], placements: int -> int })
-    | BQueued({ pending: int -> int, alarm: Alarm, deleted: Set[int], placements: int -> int })
+    | BIdle({ pending: int -> int, alarm: Alarm, deleted: Set[int], placements: int -> Placed })
+    | BQueued({ pending: int -> int, alarm: Alarm, deleted: Set[int], placements: int -> Placed })
     | BFlushing(int -> int)
     | BAnnouncing
-  /** move is 0 for a plain upsert or deletion. */
-  type Notice = { thread: int, version: int, move: int }
+  /** move is 0 for a plain upsert or deletion. count is the post count a departure carries, 0 for the others. */
+  type Notice = { thread: int, version: int, move: int, count: int }
+  /** The last move a room saw of a thread, and the count it carried. */
+  type Placed = { move: int, count: int }
   type BEvent = BNotify(Notice) | BAlarm | BBoardDeleted
-  type BEffect = StorePending(int -> int) | StoreDeleted(Set[int]) | StorePlacements(int -> int) | SetAlarm | ClearPending | BroadcastBatch(int -> int) | BroadcastBoardDeleted
+  type BEffect = StorePending(int -> int) | StoreDeleted(Set[int]) | StorePlacements(int -> Placed) | SetAlarm | ClearPending | BroadcastBatch(int -> int) | BroadcastBoardDeleted
 
   pure def max(a: int, b: int): int = if (a > b) a else b
 
@@ -401,13 +412,20 @@ module boardBatch {
     if (pending.keys().contains(t)) pending.set(t, mergeRow(pending.get(t), v)) else pending.put(t, v)
 
   /** The move a room last saw of a thread, 0 for none. An odd one means the thread is away. */
-  pure def moveOf(placements: int -> int, t: int): int = if (placements.keys().contains(t)) placements.get(t) else 0
+  pure def moveOf(placements: int -> Placed, t: int): int = if (placements.keys().contains(t)) placements.get(t).move else 0
 
   pure def isAway(move: int): bool = move % 2 == 1
 
+  /** The row was read after its commit, so on this board a count above the departure's can only follow a return. */
+  pure def isMuted(placements: int -> Placed, c: Notice): bool =
+    if (c.move > 0 or not(isRow(c.version)) or not(isAway(moveOf(placements, c.thread)))) false
+    else if (LET_BACK == 0) true
+    else if (LET_BACK == 1) c.version <= placements.get(c.thread).count
+    else c.version < placements.get(c.thread).count
+
   pure def isRow(v: int): bool = v != DELETED and v != DEPARTED
 
-  pure def isStaleMove(placements: int -> int, c: Notice): bool = c.move > 0 and c.move <= moveOf(placements, c.thread)
+  pure def isStaleMove(placements: int -> Placed, c: Notice): bool = c.move > 0 and c.move <= moveOf(placements, c.thread)
 
   // --- transition() ---
   pure def bTransition(st: BState, e: BEvent): BState = match st {
@@ -415,11 +433,11 @@ module boardBatch {
       | BNotify(c) =>
         if (i.deleted.contains(c.thread)) st
         else if (isStaleMove(i.placements, c)) st
-        else if (c.move == 0 and isRow(c.version) and isAway(moveOf(i.placements, c.thread))) st
+        else if (isMuted(i.placements, c)) st
         else
           val merged = merge(i.pending, c.thread, c.version)
           val deleted = if (TOMBSTONES and c.version == DELETED) i.deleted.union(Set(c.thread)) else i.deleted
-          val placements = if (MOVE_ORDER and c.move > 0) i.placements.put(c.thread, c.move) else i.placements
+          val placements = if (MOVE_ORDER and c.move > 0) i.placements.put(c.thread, { move: c.move, count: c.count }) else i.placements
           if (merged == i.pending and i.alarm == AlarmSet and placements == i.placements and deleted == i.deleted) st
           else BQueued({ pending: merged, alarm: i.alarm, deleted: deleted, placements: placements })
       | BAlarm => if (i.pending.keys().size() > 0) BFlushing(i.pending) else st
@@ -459,10 +477,15 @@ module boardBatch {
   /** Moves committed in D1 per thread. */
   var moves: int -> int
   /** Placements in storage (the DO's `placements` key). */
-  var placedStored: int -> int
+  var placedStored: int -> Placed
   /** Ghost: the newest move of each thread that has reached the room. */
   var knownMove: int -> int
   var sawBackWhileAway: bool
+  /** Ghost: the largest count a departure of each thread carried, and the newest upsert that reached the room per thread:
+      the moves committed and the newest move the room knew by then. */
+  var leftWith: int -> int
+  var heardUpsert: int -> { version: int, move: int, known: int }
+  var sawLetBack: bool
   var sawCameBack: bool
   var sawIgnoredStaleMove: bool
 
@@ -499,7 +522,9 @@ module boardBatch {
       sawResurrect' = (sawResurrect or (isFlush and flushed.keys().exists(t => knownDeleted.contains(t) and flushed.get(t) != DELETED))),
       placedStored' = effects.foldl(placedStored, (acc, eff) => match eff { | StorePlacements(p) => p | _ => acc }),
       knownMove' = match e { | BNotify(c) => knownMove.set(c.thread, max(knownMove.get(c.thread), c.move)) | _ => knownMove },
-      sawBackWhileAway' = (sawBackWhileAway or (isFlush and flushed.keys().exists(t => isAway(knownMove.get(t)) and isRow(flushed.get(t))))),
+      sawBackWhileAway' = (sawBackWhileAway or (isFlush and flushed.keys().exists(t => isAway(knownMove.get(t)) and moves.get(t) == knownMove.get(t) and isRow(flushed.get(t))))),
+      sawLetBack' = (sawLetBack or (isFlush and flushed.keys().exists(t => isAway(knownMove.get(t)) and isRow(flushed.get(t))))),
+      heardUpsert' = match e { | BNotify(c) => if (c.move == 0 and isRow(c.version) and c.version >= heardUpsert.get(c.thread).version) heardUpsert.set(c.thread, { version: c.version, move: moves.get(c.thread), known: knownMove.get(c.thread) }) else heardUpsert | _ => heardUpsert },
       sawCameBack' = (sawCameBack or (isFlush and flushed.keys().exists(t => knownMove.get(t) > 0 and not(isAway(knownMove.get(t))) and isRow(flushed.get(t))))),
       sawIgnoredStaleMove' = (sawIgnoredStaleMove or (after == before and match e { | BNotify(c) => not(deletedStored.contains(c.thread)) and isStaleMove(placedStored, c) | _ => false })),
       knownDeleted' = match e { | BNotify(c) => if (c.version == DELETED) knownDeleted.union(Set(c.thread)) else knownDeleted | _ => knownDeleted },
@@ -532,6 +557,9 @@ module boardBatch {
     placedStored' = Map(),
     knownMove' = NONE,
     sawBackWhileAway' = false,
+    leftWith' = NONE,
+    heardUpsert' = THREADS.mapBy(_ => { version: 0, move: 0, known: 0 }),
+    sawLetBack' = false,
     sawCameBack' = false,
     sawIgnoredStaleMove' = false,
   }
@@ -541,9 +569,10 @@ module boardBatch {
   action keepRoomMoves = all {
     placedStored' = placedStored, knownMove' = knownMove,
     sawBackWhileAway' = sawBackWhileAway, sawCameBack' = sawCameBack, sawIgnoredStaleMove' = sawIgnoredStaleMove,
+    heardUpsert' = heardUpsert, sawLetBack' = sawLetBack,
   }
 
-  action keepMoves = all { moves' = moves, keepRoomMoves }
+  action keepMoves = all { moves' = moves, leftWith' = leftWith, keepRoomMoves }
 
   /** create_thread / post commits a new version and sends notify through waitUntil (to the thread's board only). */
   action commit = {
@@ -551,7 +580,7 @@ module boardBatch {
     all {
       latest.get(t) < MAX_VERSION,
       latest' = latest.set(t, latest.get(t) + 1),
-      inflight' = if (isAway(moves.get(t))) inflight else inflight.union(Set({ thread: t, version: latest.get(t) + 1, move: 0 })),
+      inflight' = if (isAway(moves.get(t))) inflight else inflight.union(Set({ thread: t, version: latest.get(t) + 1, move: 0, count: 0 })),
       pending' = pending, alarm' = alarm, sockets' = sockets, views' = views, nextSock' = nextSock,
       sawFlush' = sawFlush, sawMerged' = sawMerged, sawRegress' = sawRegress,
       deletedStored' = deletedStored, sawResurrect' = sawResurrect, sawIgnoredStale' = sawIgnoredStale, knownDeleted' = knownDeleted,
@@ -565,7 +594,7 @@ module boardBatch {
     all {
       latest.get(t) != DELETED,
       latest' = latest.set(t, DELETED),
-      inflight' = if (isAway(moves.get(t))) inflight else inflight.union(Set({ thread: t, version: DELETED, move: 0 })),
+      inflight' = if (isAway(moves.get(t))) inflight else inflight.union(Set({ thread: t, version: DELETED, move: 0, count: 0 })),
       pending' = pending, alarm' = alarm, sockets' = sockets, views' = views, nextSock' = nextSock,
       sawFlush' = sawFlush, sawMerged' = sawMerged, sawRegress' = sawRegress,
       deletedStored' = deletedStored, sawResurrect' = sawResurrect, sawIgnoredStale' = sawIgnoredStale, knownDeleted' = knownDeleted,
@@ -576,22 +605,23 @@ module boardBatch {
   /** move_thread commits move n of a live thread of this board and sends departed through waitUntil. */
   action leave = {
     nondet t = THREADS.oneOf()
-    moveThread(t, false, DEPARTED)
+    moveThread(t, false, DEPARTED, latest.get(t))
   }
 
   /** The thread is moved back: arrived carries the row as read after that commit. */
   action comeBack = {
     nondet t = THREADS.oneOf()
-    moveThread(t, true, latest.get(t))
+    moveThread(t, true, latest.get(t), 0)
   }
 
-  action moveThread(t: int, away: bool, version: int): bool = all {
+  action moveThread(t: int, away: bool, version: int, count: int): bool = all {
     latest.get(t) > 0,
     latest.get(t) != DELETED,
     moves.get(t) < MAX_MOVES,
     isAway(moves.get(t)) == away,
     moves' = moves.set(t, moves.get(t) + 1),
-    inflight' = inflight.union(Set({ thread: t, version: version, move: moves.get(t) + 1 })),
+    inflight' = inflight.union(Set({ thread: t, version: version, move: moves.get(t) + 1, count: count })),
+    leftWith' = leftWith.set(t, max(leftWith.get(t), count)),
     latest' = latest, pending' = pending, alarm' = alarm, sockets' = sockets, views' = views, nextSock' = nextSock,
     sawFlush' = sawFlush, sawMerged' = sawMerged, sawRegress' = sawRegress,
     deletedStored' = deletedStored, sawResurrect' = sawResurrect, sawIgnoredStale' = sawIgnoredStale, knownDeleted' = knownDeleted,
@@ -606,7 +636,33 @@ module boardBatch {
       inflight.size() > 0,
       handle(BNotify(c), alarm),
       inflight' = if (keep) inflight else inflight.exclude(Set(c)),
-      latest' = latest, sockets' = sockets, nextSock' = nextSock, keepGone, moves' = moves,
+      latest' = latest, sockets' = sockets, nextSock' = nextSock, keepGone, moves' = moves, leftWith' = leftWith,
+    }
+  }
+
+  action keepRoom = all {
+    latest' = latest, pending' = pending, alarm' = alarm, sockets' = sockets, views' = views, nextSock' = nextSock,
+    sawFlush' = sawFlush, sawMerged' = sawMerged, sawRegress' = sawRegress,
+    deletedStored' = deletedStored, sawResurrect' = sawResurrect, sawIgnoredStale' = sawIgnoredStale, knownDeleted' = knownDeleted,
+    keepGone, heardGone' = heardGone, moves' = moves, keepRoomMoves,
+  }
+
+  /** The runtime gave up on a move's signal, or the read before it failed. */
+  action loseMove = {
+    nondet c = inflight.oneOf()
+    all { LOSSY, inflight.size() > 0, c.move > 0, inflight' = inflight.exclude(Set(c)), leftWith' = leftWith, keepRoom }
+  }
+
+  /** The row of a departure is read some time after the move, so its count can include later posts, wherever they were written. */
+  action readLate = {
+    nondet c = inflight.oneOf()
+    all {
+      inflight.size() > 0,
+      c.version == DEPARTED,
+      latest.get(c.thread) != DELETED,
+      inflight' = inflight.exclude(Set(c)).union(Set({ ...c, count: latest.get(c.thread) })),
+      leftWith' = leftWith.set(c.thread, max(leftWith.get(c.thread), latest.get(c.thread))),
+      keepRoom,
     }
   }
 
@@ -614,7 +670,7 @@ module boardBatch {
   action fireAlarm = all {
     alarm == AlarmSet,
     handle(BAlarm, AlarmUnset),
-    latest' = latest, inflight' = inflight, sockets' = sockets, nextSock' = nextSock, keepGone, moves' = moves,
+    latest' = latest, inflight' = inflight, sockets' = sockets, nextSock' = nextSock, keepGone, moves' = moves, leftWith' = leftWith,
   }
 
   /** Eviction after hibernation: fields are gone; storage and the runtime alarm stay. */
@@ -655,14 +711,14 @@ module boardBatch {
       goneInflight,
       handle(BBoardDeleted, alarm),
       goneInflight' = keep, boardGone' = boardGone,
-      latest' = latest, inflight' = inflight, sockets' = sockets, nextSock' = nextSock, moves' = moves,
+      latest' = latest, inflight' = inflight, sockets' = sockets, nextSock' = nextSock, moves' = moves, leftWith' = leftWith,
     }
   }
 
-  action fullStep = any { commit, leave, comeBack, deleteThread, deliverNotify, fireAlarm, hibernate, connect, deleteBoard, deliverBoardDeleted }
+  action fullStep = any { commit, leave, comeBack, deleteThread, deliverNotify, fireAlarm, hibernate, connect, deleteBoard, deliverBoardDeleted, loseMove, readLate }
 
   /** Repeats are weights: moves and deliveries are picked more often than a deletion. */
-  action moveStep = any { commit, commit, leave, leave, comeBack, comeBack, deliverNotify, deliverNotify, deliverNotify, fireAlarm, fireAlarm, connect, deleteThread }
+  action moveStep = any { commit, commit, leave, leave, comeBack, comeBack, deliverNotify, deliverNotify, deliverNotify, fireAlarm, fireAlarm, connect, deleteThread, loseMove, readLate }
 
   action step = if (MOVES_ONLY) moveStep else fullStep
 
@@ -678,7 +734,7 @@ module boardBatch {
   val viewMonotone = not(sawRegress)
   /** Once the room has the deletion, it never broadcasts that thread again, whatever late retry arrives. */
   val deletedStaysDeleted = not(sawResurrect)
-  /** Once the room has the newest departure, no flush shows the thread until a later arrival. */
+  /** Once the room has the newest departure, no flush shows the thread until it is moved back. */
   val awayStaysAway = not(sawBackWhileAway)
   val quiet = inflight.size() == 0 and pending.keys().size() == 0 and alarm == AlarmUnset
   pure def hasRow(v: int): bool = v != DELETED and v != 0
@@ -694,9 +750,16 @@ module boardBatch {
       hasRow(views.get(s).get(t)) iff not(isAway(moves.get(t))),
       hasRow(views.get(s).get(t)) implies views.get(s).get(t) <= latest.get(t),
     }))
+  /** Even if `arrived` was lost, a post written after the return (more posts than any departure carried) gives the thread its row. */
+  val shownAfterReturn = quiet implies sockets.forall(s => THREADS.forall(t =>
+    (latest.get(t) != DELETED and moves.get(t) > 0 and not(isAway(moves.get(t)))
+      and heardUpsert.get(t).move == moves.get(t) and heardUpsert.get(t).known == knownMove.get(t) and heardUpsert.get(t).version > leftWith.get(t))
+      implies hasRow(views.get(s).get(t))))
   /** boardDeleted is heard only once the board is deleted, and announcing it leaves the batch as it was. */
   val goneOnlyWhenDeleted = heardGone.size() > 0 implies boardGone
-  val safety = noStrandedBatch and viewWithinLatest and viewMonotone and caughtUpWhenQuiet and placedWhenQuiet and deletedStaysDeleted and goneOnlyWhenDeleted and awayStaysAway
+  val safety = noStrandedBatch and viewWithinLatest and viewMonotone and caughtUpWhenQuiet and placedWhenQuiet and deletedStaysDeleted and goneOnlyWhenDeleted and awayStaysAway and shownAfterReturn
+  /** What still holds when a move's signal is lost: the page may lack or keep a row until its pull. */
+  val lossySafety = noStrandedBatch and viewWithinLatest and viewMonotone and deletedStaysDeleted and goneOnlyWhenDeleted and awayStaysAway and shownAfterReturn
 
   // --- reachability witnesses (violated by design) ---
   val neverFlush = not(sawFlush)
@@ -704,6 +767,8 @@ module boardBatch {
   val neverIgnoredStale = not(sawIgnoredStale)
   val neverAnnouncedGone = heardGone.size() == 0
   val neverCameBack = not(sawCameBack)
+  /** An upsert brings back a thread whose arrival the room has not seen. */
+  val neverLetBack = not(sawLetBack)
   val neverIgnoredStaleMove = not(sawIgnoredStaleMove)
   /** The accepted stale row: a moved thread that is here shows an older version until the board's periodic pull. */
   val neverStaleAfterMove = quiet implies sockets.forall(s => THREADS.forall(t =>
@@ -955,27 +1020,39 @@ module threadBugStoreDeleted {
 }
 
 module boardCorrect {
-  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = false).*
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = false, LET_BACK = 1, LOSSY = false).*
 }
 
 module boardMoves {
-  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = true).*
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = true, LET_BACK = 1, LOSSY = false).*
+}
+
+module boardLostMoves {
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = true, LET_BACK = 1, LOSSY = true).*
+}
+
+module boardBugNeverLetBack {
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = true, LET_BACK = 0, LOSSY = true).*
+}
+
+module boardBugLetSameBack {
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = true, LET_BACK = 2, LOSSY = true).*
 }
 
 module boardBugPendingInMemory {
-  import boardBatch(PENDING_IN_MEMORY = true, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = false).*
+  import boardBatch(PENDING_IN_MEMORY = true, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = false, LET_BACK = 1, LOSSY = false).*
 }
 
 module boardBugClientReplaces {
-  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = true, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = false).*
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = true, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = false, LET_BACK = 1, LOSSY = false).*
 }
 
 module boardBugNoTombstone {
-  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = false, MOVE_ORDER = true, MOVES_ONLY = false).*
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = false, MOVE_ORDER = true, MOVES_ONLY = false, LET_BACK = 1, LOSSY = false).*
 }
 
 module boardBugNoMoveOrder {
-  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = false, MOVES_ONLY = false).*
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = false, MOVES_ONLY = false, LET_BACK = 1, LOSSY = false).*
 }
 
 module leaseCorrect {

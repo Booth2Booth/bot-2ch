@@ -13,7 +13,7 @@ export type MoveDeps = {
   readonly realtime: Pick<RealtimeService, 'notify'>;
   readonly admin: AdminGuard;
   readonly now: () => EpochMillis;
-  /** ctx.waitUntil: the signals go after the response; a pull mends a page's list after a lost one, not the Room (specs/room.qnt). */
+  /** ctx.waitUntil: the signals go after the response; after a lost one, a pull mends a page's list and the next post the Room's (specs/room.qnt). */
   readonly defer: (promise: Promise<unknown>) => void;
 };
 

@@ -1,11 +1,11 @@
 import type { ThreadID } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
-import { THREAD_ID } from '../../domain.fixture';
-import { MAX_PLACEMENTS, isAway, place } from './placement';
+import { THREAD_ID, thread } from '../../domain.fixture';
+import { MAX_PLACEMENTS, isMuted, place } from './placement';
 import type { Placement } from './placement';
 
 const OTHER_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4TB' as ThreadID;
-const away = (move: number, threadID: ThreadID = THREAD_ID): Placement => ({ threadID, move, place: 'away' });
+const away = (move: number, threadID: ThreadID = THREAD_ID): Placement => ({ threadID, move, place: 'away', postCount: 3 });
 const here = (move: number, threadID: ThreadID = THREAD_ID): Placement => ({ threadID, move, place: 'here' });
 const numbered = (i: number): ThreadID => `01JFZ8Y3X5K7M9N0P1Q${String(i).padStart(7, '0')}` as ThreadID;
 
@@ -37,13 +37,19 @@ describe('place (the last move a board room saw of a thread)', () => {
   });
 });
 
-describe('isAway', () => {
-  it.each<{ name: string; placements: readonly Placement[]; expected: boolean }>([
-    { name: 'no placement', placements: [], expected: false },
-    { name: 'away', placements: [away(1)], expected: true },
-    { name: 'back here', placements: [here(2)], expected: false },
-    { name: 'another thread is away', placements: [away(1, OTHER_ID)], expected: false },
-  ])('$name → $expected', ({ placements, expected }) => {
-    expect(isAway(placements, THREAD_ID)).toBe(expected);
+describe('isMuted (an upsert that may predate the departure)', () => {
+  // What a room stored before the departure carried its post count.
+  const uncounted = [{ threadID: THREAD_ID, move: 1, place: 'away' }] as unknown as readonly Placement[];
+
+  it.each<{ name: string; placements: readonly Placement[]; postCount: number; expected: boolean }>([
+    { name: 'no placement', placements: [], postCount: 1, expected: false },
+    { name: 'back here', placements: [here(2)], postCount: 1, expected: false },
+    { name: 'another thread is away', placements: [away(1, OTHER_ID)], postCount: 1, expected: false },
+    { name: 'away, fewer posts than it left with', placements: [away(1)], postCount: 2, expected: true },
+    { name: 'away, the posts it left with', placements: [away(1)], postCount: 3, expected: true },
+    { name: 'away, more posts than it left with', placements: [away(1)], postCount: 4, expected: false },
+    { name: 'away since before the count was kept', placements: uncounted, postCount: 1000, expected: true },
+  ])('$name → $expected', ({ placements, postCount, expected }) => {
+    expect(isMuted(placements, { ...thread, postCount })).toBe(expected);
   });
 });

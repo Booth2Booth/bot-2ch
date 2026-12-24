@@ -73,17 +73,17 @@
 
 `RealtimeSignal` に `threadMoved { from, move, thread }` を足す。`thread` は commit の後に読んだ行。配送は 2 つ。
 
-- `board:{from}` へ `departed { threadID, move }`
+- `board:{from}` へ `departed { threadID, move, postCount }`
 - `board:{to}` へ `arrived { thread, move }`
 
-板の Room は `placements`（スレ → `{ move, place: 'here' | 'away' }`）を storage に持つ。
+板の Room は `placements`（スレ → `{ move, place: 'here' }` か `{ move, place: 'away', postCount }`）を storage に持つ。
 
 - `departed` / `arrived` は、覚えている `move` より大きいときだけ効く。
-- 普通の upsert は `away` のスレには効かない。
+- 普通の upsert は、`away` のスレには `postCount` を超えるレス数のときだけ効く。行は commit の後に読むので、元の板に届くそういう行は、戻ってきた後のものしかない（#158）。
 - 削除は最終のまま。墓標のあるスレには何も効かない。
-- 上限は墓標と同じ 500 件で、古いものから落とす。落ちた後の遅れた通知は、ページの一覧については次の周期 pull が直す（最後の合図から 45〜90 秒後。合図が続く間は後ろへ延びる）。落ちた後に古い `departed` が届くと、下の「既知の制限」と同じことが起きる。
+- 上限は墓標と同じ 500 件で、古いものから落とす。落ちた後の遅れた通知は、ページの一覧については次の周期 pull が直す（最後の合図から 45〜90 秒後。合図が続く間は後ろへ延びる）。落ちた後に古い `departed` が届くと、そのスレは次のレスまで一覧から消える（ページの pull でも戻る）。
 - 受け入れる遅れ: スレを戻す移動と書き込みがほぼ同時で、書き込みの upsert が `arrived` か遅れた `departed` を追い越すと、行は正しい板に出るが 1 つ前の版のまま残り、次の pull で直る。全部の upsert に移動の番号を付ければ防げるが、書き込みのたびに読み取りが増えるので採らない。
-- 既知の制限: 合図が失われると、pull で直るのはページの一覧だけで、Room の `placements` は直らない。A→B で A に `departed` が届いたあと、B→A の commit は通ったのに A への `arrived` が失われる（`notify` の失敗や、commit 後の行の読み取りの失敗）と、A の Room はそのスレを `away` のまま覚え、以後の upsert を捨てる。もっと大きい番号の `arrived` が A に届く（もう一度移して戻す）か、別の移動 500 件に押し出されるまで続く。その間、そのスレの新しいレスが A の一覧に出るのは pull のときだけで、合図の多い板では周期 pull が後ろへ延び続ける。データは失われない。`specs/room.qnt` は失われた合図をモデルに入れていない。
+- 移動の合図が失われたとき: ページの一覧は次の pull で直る。`arrived` が失われても、次のレスの upsert でスレは一覧に戻る。`departed` が失われると、元の板の一覧に行が残り、pull で消える。`specs/room.qnt` の `boardLostMoves` で確かめる。
 
 ブラウザへの形は今の `threads { upserted, deleted }` のまま変えない。`departed` は `deleted` に、`arrived` は `upserted` に入る。古い bundle のタブでもそのまま動く。
 
