@@ -17,7 +17,7 @@ When the plan was `skip`, the code is already live, so nothing has to wait: ask 
 
 Do these first, so that a failure leaves production untouched: `pnpm lint && pnpm typecheck && pnpm test` at the root of the deploy worktree, then the build and the `--dry-run` of step 5 in SKILL.md (from `apps/web`).
 
-Then ask the user. Name the files of each group, and say what their comments and SQL warn about: reads and writes that wait during a rebuild, rows that are rewritten or deleted. Name also what the new code does to existing data on its own, such as the hourly sweep erasing old deleted text: step 2 of README's "Update an existing deployment" lists it. When they decline, don't deploy.
+Then ask the user. Name the files of each group, and say what their comments and SQL warn about: reads and writes that wait during a rebuild, rows that are rewritten or deleted. Name also what the new code does to existing data on its own, such as the hourly sweep erasing old deleted text: step 2 of `docs/deploy.md`'s "Update an existing deployment" lists it. When they decline, don't deploy.
 
 ## 3. Bookmark, then apply the first group
 

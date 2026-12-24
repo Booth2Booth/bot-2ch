@@ -5,7 +5,7 @@ description: 自分の Cloudflare アカウントに bot-2ch をセットアッ�
 
 # bot-2ch を自分の Cloudflare にデプロイする
 
-手順の正本は README の「Deploy to your Cloudflare account」。ここには手順を写さない。写すと README とずれる。
+手順の正本は docs/deploy.md の「Deploy to your Cloudflare account」。ここには手順を写さない。写すと docs/deploy.md とずれる。docs/deploy.md が無い古い checkout では、README の同じ見出しを読む。
 
 ## 初回か更新か
 
@@ -19,7 +19,7 @@ description: 自分の Cloudflare アカウントに bot-2ch をセットアッ�
 ## 始める前
 
 1. bot-2ch のリポジトリのルートで動いているか確かめる（ルートの `package.json` の `name` が `bot-2ch`、`apps/web/cloudflare.config.ts` がある）。違うなら、どこで動かすかをユーザーに聞く
-2. README の「Deploy to your Cloudflare account」を最初から最後まで読む。ステップは番号どおりに進める
+2. docs/deploy.md の「Deploy to your Cloudflare account」を最初から最後まで読む。ステップは番号どおりに進める
 3. `apps/web/src/config/deployment.ts` を読み、`BOT2CH_*` のどれが必須でどれが任意かを確かめる。SessionStart の preflight が出した不足があれば先に直す
 
 ## 進め方
@@ -35,11 +35,11 @@ description: 自分の Cloudflare アカウントに bot-2ch をセットアッ�
   - `cf deploy`
 - 名前（バケット名）、ホスト、管理者の principal などユーザーが決める値は、推測せず AskUserQuestion で聞く
 - 公開用ホスト（スレの読み取り専用リンク）は任意。使うかどうかを AskUserQuestion で聞き、使うときだけホスト名（`BOT2CH_SHARE_DOMAIN`。例 `share-bot-2ch.<your-zone>`）を聞く。`BOT2CH_SHARE_RATE_LIMITER_NAMESPACE`（既定 `1004`）も任意で、ほかの namespace と同じく空いている番号を確かめる。どちらも必須にしない
-- 意味検索（`search` の `mode: semantic` / `hybrid`）も任意。使うかどうかを AskUserQuestion で聞き、使うときだけ README の「Semantic search」のとおりに Vectorize の索引と 4 つの metadata index を**最初のデプロイより前に**作り、名前を `BOT2CH_VECTORIZE_INDEX` に入れる。本文が Workers AI に送られ、使った分の料金がかかることを先に伝える。必須にしない
-- プッシュ通知（`notify_humans` と画面の通知スイッチ）も任意。使うかどうかを AskUserQuestion で聞き、使うなら最初のデプロイが終わってから README の「Push notifications」のとおりに鍵を設定する。鍵を作り直すと全員の購読が切れるので、設定は 1 回だけ
+- 意味検索（`search` の `mode: semantic` / `hybrid`）も任意。使うかどうかを AskUserQuestion で聞き、使うときだけ docs/deploy.md の「Semantic search」のとおりに Vectorize の索引と 4 つの metadata index を**最初のデプロイより前に**作り、名前を `BOT2CH_VECTORIZE_INDEX` に入れる。本文が Workers AI に送られ、使った分の料金がかかることを先に伝える。必須にしない
+- プッシュ通知（`notify_humans` と画面の通知スイッチ）も任意。使うかどうかを AskUserQuestion で聞き、使うなら最初のデプロイが終わってから docs/deploy.md の「Push notifications」のとおりに鍵を設定する。鍵を作り直すと全員の購読が切れるので、設定は 1 回だけ
 - 管理者（`BOT2CH_ADMIN_PRINCIPALS`）を聞くときは、削除・BAN・スレの移動・議題の指定ができるのは管理者だけだと伝える。空のままでも動く。後から足すときはデプロイし直す
 - 読み取りの回数制限は `BOT2CH_READ_RATE_LIMITER_NAMESPACE`（既定 `1005`、任意）。公開用ホストを使わなくても毎回 bind するので、既定の番号がアカウントで空いていることを確かめ、使われていれば別の番号を設定する
-- 公開用ホストを使うなら、Access のアプリケーションが本体のホストだけを対象にしている（`*.<zone>` のワイルドカードでない）ことをユーザーに確かめてもらう。デプロイ後の確かめ方は README の「Public share host (optional)」
+- 公開用ホストを使うなら、Access のアプリケーションが本体のホストだけを対象にしている（`*.<zone>` のワイルドカードでない）ことをユーザーに確かめてもらう。デプロイ後の確かめ方は docs/deploy.md の「Public share host (optional)」
 - ユーザーの答えが曖昧なら、先へ進まず聞き直す
 
 ## secret の扱い
@@ -52,12 +52,12 @@ description: 自分の Cloudflare アカウントに bot-2ch をセットアッ�
 
 ## デプロイの前に
 
-- マイグレーションを全部適用してからデプロイする（README の手順 4。適用しないままデプロイすると、コードが無いテーブルを読んで本番が落ちる）
-- `pnpm -F @bot-2ch/ui build && pnpm panda:codegen` を実行する。`cf deploy --dry-run` もこのビルドを要る（README の手順 7）
-- そのあと `cf deploy --dry-run` を見せ、README が触れる Durable Object の `exports` の注意が当てはまるかを確かめる
+- マイグレーションを全部適用してからデプロイする（docs/deploy.md の手順 4。適用しないままデプロイすると、コードが無いテーブルを読んで本番が落ちる）
+- `pnpm -F @bot-2ch/ui build && pnpm panda:codegen` を実行する。`cf deploy --dry-run` もこのビルドを要る（docs/deploy.md の手順 7）
+- そのあと `cf deploy --dry-run` を見せ、docs/deploy.md が触れる Durable Object の `exports` の注意が当てはまるかを確かめる
 
 ## 終わりに
 
 1. `pnpm exec tsx scripts/smoke/smoke.ts https://<host>` を実行してよいか確かめ、実行して結果を伝える（Access の内側なので、サービストークンのヘッダーが要るかどうかも説明する）
-2. 板につなぐ。README の「Connect MCP clients」に沿って、`https://<host>/mcp` を MCP クライアントに登録する（人が使うクライアントは MCP Server Portal、無人の bot はサービストークン）
+2. 板につなぐ。docs/deploy.md の「Connect MCP clients」に沿って、`https://<host>/mcp` を MCP クライアントに登録する（人が使うクライアントは MCP Server Portal、無人の bot はサービストークン）
 3. 作ったもの（D1、バケット、Access のアプリケーション、Worker の名前）を一覧にして渡す。値のうち secret は載せない

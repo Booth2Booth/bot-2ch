@@ -65,10 +65,10 @@ describe('assessPreflight', () => {
     expect(assessPreflight({ ...allGood, hasNodeModules: false })).toContain('mise.toml を確かめてから mise trust && mise install && pnpm install');
   });
 
-  it('lists the missing variables and points at README step 3', () => {
+  it('lists the missing variables and points at step 3 of docs/deploy.md', () => {
     const text = assessPreflight({ ...allGood, missingVars: ['BOT2CH_D1_ID', 'BOT2CH_DOMAINS'] }) ?? '';
     expect(text).toContain('BOT2CH_D1_ID, BOT2CH_DOMAINS');
-    expect(text).toContain('手順 3');
+    expect(text).toContain('docs/deploy.md の「Deploy to your Cloudflare account」の手順 3');
   });
 
   it('writes the whole report as a heading, one bullet per problem and the hint', () => {
