@@ -131,22 +131,28 @@ describe('the pages of a short query over more posts than it reads', () => {
     }
   });
 
-  it.each([...sorts, ['latest', () => latestPages()]] as const)('%s says so when the posts written meanwhile move the start', async (_name, pages) => {
-    const { seqs, searchedFrom } = await readAll(pages(), 1500);
+  it.each([...sorts, ['search from a date', () => searchPages({ query: '猫', sort: 'new', limit: 20, from: timeOf(1) })], ['latest', () => latestPages()]] as const)(
+    '%s says so when the posts written meanwhile move the start',
+    async (_name, pages) => {
+      const { seqs, searchedFrom } = await readAll(pages(), 1500);
 
-    expect(searchedFrom).toBe(timeOf(POSTS + 1500 - 5900));
-    expect(new Set(seqs).size).toBe(seqs.length);
-    expect(hitsSince(searchedFrom).filter((seq) => !seqs.includes(seq))).toEqual([]);
-  });
+      expect(searchedFrom).toBe(timeOf(POSTS + 1500 - 5900));
+      expect(new Set(seqs).size).toBe(seqs.length);
+      expect(hitsSince(searchedFrom).filter((seq) => !seqs.includes(seq))).toEqual([]);
+    },
+  );
 
   it.each([
     ['search', () => searchPages({ query: '猫', sort: 'new', limit: 20 })],
+    ['search up to a date', () => searchPages({ query: '猫', sort: 'new', limit: 20, to: NOW + 1 })],
+    ['search up to a date with a URL', () => searchPages({ query: '猫', sort: 'new', limit: 1, to: NOW + 1, url: { kind: 'any' } })],
     ['latest', () => latestPages()],
   ] as const)('%s reads no further back for a cursor with a changed start', async (_name, pages) => {
     const first = await pages()(undefined);
     const changed = `${first.cursor?.split('~')[0]}~0`;
     const later = await rest(pages(), changed);
 
-    expect(Math.min(...later.flatMap((page) => page.seqs))).toBe(POSTS - 5900);
+    expect(Math.min(...later.flatMap((page) => page.seqs))).toBeGreaterThanOrEqual(POSTS - 5900);
+    expect(later.map((page) => page.searchedFrom)).toEqual(later.map(() => timeOf(POSTS - 5900)));
   });
 });

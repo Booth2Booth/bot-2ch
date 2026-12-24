@@ -131,9 +131,16 @@ const scannedFrom = ({ deps, filter, asked }: Read): ResultAsync<EpochMillis, St
 
 type ExcerptText = Pick<SubstringMatch, 'words' | 'patterns'>;
 
+/** Where a later page starts, from the `start` of its cursor, which the caller could have changed. */
+const laterStart = ({ deps, filter, asked }: Read, start: EpochMillis): ResultAsync<EpochMillis, StorageUnavailableError> => {
+  if (walksBySeq(filter)) return recentStartOf(deps.search, asked, start);
+  if (filter.threadID !== undefined) return okAsync(start);
+  return deps.search.scanStart({ from: filter.from, to: filter.to }, SHORT_QUERY_PAGED_POSTS).map((at) => Math.max(asked, start, at ?? 0));
+};
+
 const shortQueryStart = (read: Read, text: ExcerptText): ResultAsync<EpochMillis, StorageUnavailableError> => {
   const { deps, filter, page, asked } = read;
-  if (page.after?.start !== undefined) return walksBySeq(filter) ? recentStartOf(deps.search, asked, page.after.start) : okAsync(page.after.start);
+  if (page.after?.start !== undefined) return laterStart(read, page.after.start);
   if (filter.threadID !== undefined) return okAsync(asked);
   const scanned = scannedFrom(read);
   if (filter.url === undefined) return scanned;
