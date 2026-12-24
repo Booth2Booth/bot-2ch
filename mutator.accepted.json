@@ -135,6 +135,10 @@
     "reason": "equivalent: execFile always pipes stdin (no stdio option is passed), so child.stdin is never null and ?. never short-circuits",
     "where": "plugins/bot-2ch-memory/scripts/platform-node.ts:70:18 ?. -> ."
   },
+  "15s3zndjnq7": {
+    "reason": "never-default: the batch is built from notify RPC notices and ctx.storage, not public input. A DO of another version mid-rollout can hold an unknown kind: the frame becomes that entry, which clients drop, or the next entry throws after clearPending (up to 1 s of board signals lost, mended by the periodic pull)",
+    "where": "apps/web/src/server/services/realtime/wire.ts:29:14 { const _exhaustive: never = change; return _exhaustive; } -> {}"
+  },
   "160bzc5jbz4": {
     "reason": "equivalent: only tool errors have a code; for http/network/protocol errors code is undefined and is never BOARD_EXISTS",
     "where": "plugins/bot-2ch-memory/scripts/thread.ts:85:33 created.error.kind === 'tool' -> true"
@@ -327,9 +331,17 @@
     "reason": "equivalent: < and <= differ only for the same thread ID listed twice, where either pick is the same thread",
     "where": "plugins/bot-2ch-memory/scripts/thread.ts:54:108 part.threadID < best.threadID -> part.threadID <= best.threadID"
   },
+  "1dv482zrfq4": {
+    "reason": "never-default: current is a stored BoardChange written by the RoomDO driver from notify RPC notices, not public input. Only a raw notice stored by an older DO mid-rollout reaches the default, which answers truthy so the next change replaces it, the outcome wanted",
+    "where": "apps/web/src/server/services/realtime/board-batch.ts:107:14 { const _exhaustive: never = current; return _exhaustive; } -> {}"
+  },
   "1dvp6qxdbie": {
     "reason": "unreachable: never-default of an exhaustive switch over its own union",
     "where": "plugins/bot-2ch-memory/scripts/oauth-callback.ts:59:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1dyk47maj4p": {
+    "reason": "never-default: Notices come only over the RoomDO notify RPC on the internal ROOM binding (route-signal.ts builds them from typed signals), so no public input; they are not parsed at that entry. During a rollout a Worker can call a DO of another version. An older Worker sends only upsert/deleted, which this code knows. A kind added later would pass through here unchanged into placements and the pending batch, and toFrame would garble or throw on that batch (up to 1 s of board signals lost, mended by the periodic pull); no such kind exists",
+    "where": "apps/web/src/server/services/realtime/board-batch.ts:152:14 { const _exhaustive: never = notice; return _exhaustive; } -> {}"
   },
   "1e4m8th6hsm": {
     "reason": "equivalent: unreachable exhaustiveness check (the switch covers every variant of the union)",
@@ -378,6 +390,10 @@
   "1fwmncp778s": {
     "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:124:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "1gan1o6wosg": {
+    "reason": "equivalent: without the label a detached state falls to the never-default, which returns the same state",
+    "where": "apps/web/src/features/moderation/move-control/machine.ts:179:10 'detached' -> ''"
   },
   "1gcjlykoq21": {
     "reason": "equivalent: without the guard index -1 reads head[1], the EBML magic byte 0x45, whose top bit is clear, so the result is '' anyway",
@@ -711,6 +727,10 @@
     "reason": "equivalent: without the done label a done state falls into the never-default branch, which returns the same state the case returns",
     "where": "apps/web/src/server/services/sweep/drain.ts:39:10 'done' -> ''"
   },
+  "1rujr7c8wvk": {
+    "reason": "never-default: Notices come only over the RoomDO notify RPC on the internal ROOM binding (route-signal.ts builds them from typed signals), so no public input; they are not parsed at that entry. During a rollout a Worker can call a DO of another version. An older Worker sends only upsert/deleted, which this code knows. A kind added later would pass through here unchanged into placements and the pending batch, and toFrame would garble or throw on that batch (up to 1 s of board signals lost, mended by the periodic pull); no such kind exists",
+    "where": "apps/web/src/server/services/realtime/board-batch.ts:136:14 { const _exhaustive: never = notice; return _exhaustive; } -> {}"
+  },
   "1rvwtww7vws": {
     "reason": "equivalent: only the open phase has a socket field; for any other phase phase.socket is undefined, so the socket comparison already returns the same state",
     "where": "packages/domain/src/thread-stream.ts:222:7 phase.kind !== 'open' -> false"
@@ -719,9 +739,9 @@
     "reason": "equivalent: an empty catch block returns undefined, which is what the statement returns",
     "where": "apps/web/src/features/thread/share.ts:85:11 { return undefined; } -> {}"
   },
-  "1sl39yojtpi": {
-    "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
-    "where": "apps/web/src/server/services/realtime/board-batch.ts:38:14 { const _exhaustive: never = change; return _exhaustive; } -> {}"
+  "1sdhk1zm81g": {
+    "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/move-control/machine.ts:148:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1smvkg0wujl": {
     "reason": "equivalent: an unparseable endpoint has no origin; signing a made-up origin only yields a failed ResultAsync no recipient looks up, and Map.get(null) is undefined, so the row fails the same way",
@@ -746,6 +766,10 @@
   "1tjo9quc1e5": {
     "reason": "never-default: errors and denial reasons come from service ResultAsync error channels (typed classes), not from MCP or HTTP input",
     "where": "apps/web/src/server/mcp/tool-result.ts:65:14 { const _exhaustive: never = error; return _exhaustive; } -> {}"
+  },
+  "1toea29y4pa": {
+    "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/move-control/machine.ts:69:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "1tr00j34bkp": {
     "reason": "never-default: decision is built only by decideAccess (pure, internal); not reachable from public input",
@@ -790,6 +814,10 @@
   "1w1jlbjiww5": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:257:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1woxs92jwnj": {
+    "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/move-control/machine.ts:88:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1wyztqkqugl": {
     "reason": "never-default: the switched outcome comes from the domain's pushOutcomeOf or the repository's typed insert result, never from public input; the exhaustive default is unreachable",
@@ -907,6 +935,10 @@
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:206:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "2290vb11mrh": {
+    "reason": "equivalent: without the label an upsert falls to the never-default, which returns the same notice",
+    "where": "apps/web/src/server/services/realtime/board-batch.ts:149:10 'upsert' -> ''"
+  },
   "22lny6iogi3": {
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
     "where": "apps/web/src/server/routes/boards.ts:11:8 '/' -> ''"
@@ -946,6 +978,10 @@
   "23iwk3zsouo": {
     "reason": "equivalent: inside pendingDeleteOf's / pendingList's try/catch, the mutant throws where the original does not, and the catch returns the same [] / no-op",
     "where": "apps/web/src/features/push/browser.ts:74:47 '[]' -> ''"
+  },
+  "23p44phcbtz": {
+    "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/move-control/machine.ts:167:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "245tm1k0rxm": {
     "reason": "capture group 4 ([^#]*) always participates in a match, so rest is never undefined; the ?? '' only satisfies noUncheckedIndexedAccess",
@@ -1155,6 +1191,10 @@
     "reason": "equivalent: the prefix is padded with zeros, so [] and [0] are both 0.0.0.0/8",
     "where": "apps/web/src/server/services/attachment/ip-guard.ts:9:4 [0] -> []"
   },
+  "2b5stjqdy5j": {
+    "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/move-control/machine.ts:119:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "2b97q18rfzx": {
     "reason": "equivalent: any non-matching sentinel for a short head is neither ftyp, a brand nor a DocType",
     "where": "packages/domain/src/attachment-kind.ts:70:68 '' -> 'Stryker was here!'"
@@ -1250,6 +1290,10 @@
   "2eqr7hhuzz6": {
     "reason": "equivalent: without the 'announcing' label the state falls to the never-default, which returns the same state, as onHandled does",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:144:10 'announcing' -> ''"
+  },
+  "2evetdzevy6": {
+    "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/move-control/machine.ts:213:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "2ewefqtu9ml": {
     "reason": "equivalent: Hono's route() joins the base path with mergePath, which treats '' and '/' as the same root mount",
@@ -1407,10 +1451,6 @@
     "reason": "equivalent: git check-ref-format forbids spaces and * in branch names, so a for-each-ref line holds a space or * only as its %(HEAD) prefix; removing the first such character anywhere removes the same one",
     "where": "plugins/bot-2ch-memory/scripts/checkout-git.ts:23:99 /^[* ]/ -> /[* ]/"
   },
-  "69ctzzzdwc": {
-    "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
-    "where": "apps/web/src/server/services/realtime/board-batch.ts:52:14 { const _exhaustive: never = current; return _exhaustive; } -> {}"
-  },
   "69zmjl3llq": {
     "reason": "equivalent: cancel's promise only settles the source; the stream reader's cancel resolves the same either way",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:166:7 await reader.cancel(reason) -> reader.cancel(reason)"
@@ -1442,6 +1482,10 @@
   "7bazu2ylth": {
     "reason": "equivalent: a dropped label of the grouped unsupported/needsInstall/denied case falls to the never-default, which returns the probe result itself, the same { kind } object the case builds",
     "where": "apps/web/src/features/push/machine.ts:51:10 'denied' -> ''"
+  },
+  "7gtcwr3i0h": {
+    "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/move-control/machine.ts:234:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "7ua7vc87lf": {
     "reason": "equivalent: a failed read or parse has no value, which decodes and parses to no entries as well",
@@ -1531,6 +1575,10 @@
     "reason": "equivalent: the fallback content type is only tested with includes('text/event-stream'); '' and any other string without it take the same JSON branch",
     "where": "plugins/bot-2ch-memory/scripts/portal-session.ts:94:77 '' -> 'Stryker was here!'"
   },
+  "bpd3e3vbze": {
+    "reason": "equivalent: only a failed state has a reread field; on an editing state reread is undefined, never 'requested', so the kind check only narrows the type",
+    "where": "apps/web/src/features/moderation/move-control/machine.ts:100:55 state.kind === 'failed' -> true"
+  },
   "btja9hzi12": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/thread-stream.ts:81:10 'requested' -> ''"
@@ -1546,6 +1594,10 @@
   "c39i8fione": {
     "reason": "equivalent: with trip null, readSince(…, null) looks up the key 'null', but fetchRecall never sends since without a trip (readMentions returns early) and movedCursor returns null for a null trip, so since is never observed",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:44:17 trip === null -> false"
+  },
+  "c7p6a64jb4": {
+    "reason": "never-default: Notices come only over the RoomDO notify RPC on the internal ROOM binding (route-signal.ts builds them from typed signals), so no public input; they are not parsed at that entry. During a rollout a Worker can call a DO of another version. A DO older than this branch gets departed/arrived here, gets the notice itself back as its id and batches it; its toFrame then sends a frame clients drop or throws after clearPending (up to 1 s of that board's signals lost, mended by the periodic pull). Transient, only for a move made mid-rollout",
+    "where": "apps/web/src/server/services/realtime/board-batch.ts:71:14 { const _exhaustive: never = change; return _exhaustive; } -> {}"
   },
   "c8t68xuji0": {
     "reason": "never-default: the switched value is a union built inside the service, the repository or the domain, and mode / sort are zod-validated before they reach them; unreachable",
@@ -1603,6 +1655,10 @@
     "reason": "never-default: Inspection is built only by inspect in this file",
     "where": "apps/web/src/server/services/attachment/presigned.ts:142:14 { const _exhaustive: never = inspection; return _exhaustive… -> {}"
   },
+  "dq2i72sf9s": {
+    "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/move-control/run.ts:70:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
   "drejjw3wbr": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:493:14 { const _exhaustive: never = life; return _exhaustive; } -> {}"
@@ -1611,9 +1667,17 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:88:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "ee4b9asa2c": {
+    "reason": "equivalent: without the label a deletion falls to the never-default, which returns the same notice",
+    "where": "apps/web/src/server/services/realtime/board-batch.ts:150:10 'deleted' -> ''"
+  },
   "ei7rj5gefn": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:100:10 'queued' -> ''"
+  },
+  "eoud83335d": {
+    "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/move-control/machine.ts:258:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "eq7k8jrdjd": {
     "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
@@ -1887,6 +1951,10 @@
     "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",
     "where": "plugins/bot-2ch-memory/scripts/portal-call.ts:96:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "mxg7k4vgwm": {
+    "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/move-control/words.ts:55:14 { const _exhaustive: never = kind; return _exhaustive; } -> {}"
+  },
   "my1v4cmfx5": {
     "reason": "unreachable: drive() never rejects (every effect catches its own failure), so the fromPromise mapper never runs",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:147:62 new AttachmentDeniedError('fetch-failed') -> undefined"
@@ -2042,10 +2110,6 @@
   "tj5wf009hq": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:409:14 { const _exhaustive: never = step; return _exhaustive; } -> {}"
-  },
-  "tpavwv4kj4": {
-    "reason": "never-default: BoardChange is built by roomDeliveries and stored by the RoomDO driver; not reachable from public input",
-    "where": "apps/web/src/server/services/realtime/wire.ts:22:14 { const _exhaustive: never = change; return _exhaustive; } -> {}"
   },
   "tr6dyxue30": {
     "reason": "equivalent: the dropped case label falls to the never-default, which returns its switched value, i.e. the same state the case returned",
@@ -2222,6 +2286,10 @@
   "zpomaju2us": {
     "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
     "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:122:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "zq2uu5legi": {
+    "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/move-control/machine.ts:186:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "zumq7m7bnv": {
     "reason": "equivalent: the extractable flag of a WebCrypto key used only inside one function (HMAC, ECDH peer, AES-GCM, ES256 signing, ephemeral ECDH) never changes any output; the one key that leaves its function (importServerKeyPair) is pinned non-extractable by a test",
