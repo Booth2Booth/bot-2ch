@@ -9,9 +9,9 @@ export const root = css({
 });
 
 export const title = css({
-  paddingInline: '3',
+  paddingInline: '2',
   paddingBlock: '1',
-  fontSize: 'sm',
+  fontSize: 'xs',
   fontWeight: 'semibold',
   color: 'text.primary',
   bg: 'bg.muted',
@@ -22,6 +22,6 @@ export const title = css({
 export const body = css({
   display: 'grid',
   gridTemplateColumns: '[minmax(0, 1fr)]',
-  gap: '3',
-  padding: '3',
+  gap: '2',
+  padding: '2',
 });

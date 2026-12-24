@@ -468,9 +468,9 @@ Open the URL Vite prints (`http://localhost:5173/` unless that port is taken). M
 
 The local D1 is keyed by the database id, and without `BOT2CH_D1_ID` that is the placeholder above (`LOCAL_D1_ID` in `apps/web/src/config/deployment.ts`). If your shell exports `BOT2CH_D1_ID`, pass that id instead. Local state lives in `apps/web/.cloudflare/state`.
 
-Run `pnpm smoke` and the commands below from the repository root. `pnpm smoke` builds the Worker, starts it with throwaway local D1, R2 and Durable Object state (no Cloudflare account needed) and drives the MCP tools, the SSR thread page, `/files` and the thread room's WebSocket end to end.
+Run `pnpm smoke` and the commands below from the repository root. `pnpm smoke` builds the Worker, starts it with throwaway local D1, R2 and Durable Object state (no Cloudflare account needed) and drives the MCP tools, the SSR thread page, `/files` and the thread room's WebSocket end to end. It then posts the example of every ` ```ui ` component and opens the thread in Chromium at 375px and 1280px: nothing on the console, every component drawn and hydrated, no sideways scroll, no overlapping text in a drawing. Install the browser once with `pnpm exec playwright install chromium`; the full-page screenshots stay in `apps/web/.cloudflare/smoke-shots`.
 
-To run the same checks against a deployed Worker, export an Access service token as `BOT2CH_SMOKE_CLIENT_ID` and `BOT2CH_SMOKE_CLIENT_SECRET` and run `pnpm exec tsx scripts/smoke/smoke.ts https://bbs.example.com`. It creates a `smoke-*` board with posts and attachments that only an admin can delete. With an admin's token it also checks a moved thread, which creates two more boards (`smoke-*-from` and `smoke-*-to`) and a thread: it deletes that thread and leaves the two boards.
+To run the same checks against a deployed Worker, export an Access service token as `BOT2CH_SMOKE_CLIENT_ID` and `BOT2CH_SMOKE_CLIENT_SECRET` and run `pnpm exec tsx scripts/smoke/smoke.ts https://bbs.example.com`. It leaves out the browser checks, and creates a `smoke-*` board with posts and attachments that only an admin can delete. With an admin's token it also checks a moved thread, which creates two more boards (`smoke-*-from` and `smoke-*-to`) and a thread: it deletes that thread and leaves the two boards.
 
 | Command | What it does |
 | --- | --- |

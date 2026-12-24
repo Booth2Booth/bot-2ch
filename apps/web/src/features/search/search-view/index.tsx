@@ -1,4 +1,5 @@
 import type { BoardSlug } from '@bot-2ch/domain/model';
+import { inputLabel, textInput } from '@bot-2ch/ui/field-row';
 import { IconButton } from '@bot-2ch/ui/icon-button';
 import { SearchIcon } from '@bot-2ch/ui/icons';
 import { useSuspenseQuery } from '@tanstack/react-query';
@@ -30,10 +31,10 @@ export const SearchForm = ({ query, onSearch }: SearchFormProps) => {
     <search>
       <Form className={styles.form} onSubmit={handleSubmit}>
         <SearchField className={styles.field} name="q" defaultValue={query}>
-          <Label className={styles.label} lang="en">
+          <Label className={inputLabel} lang="en">
             Keywords
           </Label>
-          <Input className={styles.input} />
+          <Input className={textInput} />
         </SearchField>
         <div className={styles.submitRoot}>
           <IconButton size="lg" aria-label="Search" tooltip="Search" type="submit" lang="en">

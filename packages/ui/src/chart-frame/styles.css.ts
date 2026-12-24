@@ -3,9 +3,9 @@ import { css } from '#styled/css';
 export const root = css({
   display: 'flex',
   flexDirection: 'column',
-  gap: '2',
+  gap: '1',
   margin: '0',
-  padding: '3',
+  padding: '2',
   bg: 'bg.surface',
   borderWidth: '1px',
   borderStyle: 'solid',
@@ -70,7 +70,8 @@ export const details = css({
 
 export const summary = css({
   // Keeps the marker, which a flex box would drop.
-  paddingBlock: '[calc((token(sizes.summary) - 1lh) / 2)]',
+  paddingBlock: '[calc((token(sizes.targetMin) - 1lh) / 2)]',
+  touchReach: '2',
   cursor: 'pointer',
   color: 'text.muted',
   _hover: { color: 'text.secondary' },

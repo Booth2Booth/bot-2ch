@@ -17,6 +17,7 @@ declare module 'vitest/browser' {
 // Icon buttons under a finger, in Chromium and WebKit: the icon and its box stay small, the target is 44 px.
 
 const FLOATING = ['先頭へ', '最新へ', '戻る'];
+const HOT_FILTERS = ['Hot', 'Latest', 'Past hour', 'Past 24 hours', 'Past 7 days'];
 
 const show = async (name: ScreenName, width: number, isAdmin = false): Promise<HTMLElement> => {
   await page.viewport(width, 800);
@@ -47,7 +48,9 @@ describe('icon buttons under a finger', () => {
     const icons = iconControls(root).map(geometryOf);
 
     expect(icons.length).toBeGreaterThanOrEqual(1);
-    expect(icons.filter(({ target, offCentre }) => target[0] !== 44 || target[1] !== 44 || offCentre > 0.5)).toEqual([]);
+    // The five filters of /hot give up 8 px of width each at 320 px, for the slug of the board.
+    const widthOf = (icon: string): number => (name === 'hot' && width === 320 && HOT_FILTERS.includes(icon) ? 36 : 44);
+    expect(icons.filter(({ name: icon, target, offCentre }) => target[0] !== widthOf(icon) || target[1] !== 44 || offCentre > 0.5)).toEqual([]);
     expect(icons.filter(({ box, icon }) => `${box}/${icon}` !== '28/18' && `${box}/${icon}` !== '24/16')).toEqual([]);
     expect(overlapping(root)).toEqual([]);
     expect(pastTheEdge(root)).toEqual([]);
@@ -73,7 +76,7 @@ describe('icon buttons under a finger', () => {
     expect(sideways()).toBe(0);
   });
 
-  it('float with 12 px between their frames and to the edges of the screen, each in a target of its own', async () => {
+  it('float with spacing.3 between their frames and to the edges of the screen, each in a target of its own', async () => {
     await installedPhone();
     await setupThreadPage();
     const frameOf = (name: string) => {
@@ -83,7 +86,7 @@ describe('icon buttons under a finger', () => {
     };
     const [top, latest, back] = [frameOf('先頭へ'), frameOf('最新へ'), frameOf('戻る')];
     expect([latest.right - latest.left, latest.bottom - latest.top]).toEqual([36, 36]);
-    expect([latest.top - top.bottom, window.innerHeight - latest.bottom, document.documentElement.clientWidth - latest.right, back.left]).toEqual([12, 12, 12, 12]);
+    expect([latest.top - top.bottom, window.innerHeight - latest.bottom, document.documentElement.clientWidth - latest.right, back.left]).toEqual([11.25, 11.25, 11.25, 11.25]);
     expect([top.left, back.bottom]).toEqual([latest.left, latest.bottom]);
     // The count stands on the line of the frame, not of the target.
     expect(Math.abs(rectOf(page.getByText(/\/ 40$/).element()).bottom - latest.bottom)).toBeLessThanOrEqual(0.5);

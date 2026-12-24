@@ -1,4 +1,4 @@
-import { css, cva } from '#styled/css';
+import { css } from '#styled/css';
 
 export const overlay = css({
   position: 'fixed',
@@ -22,7 +22,7 @@ export const root = css({
   borderRadius: 'sm',
   padding: '3',
   zIndex: 'modalContent',
-  width: '[240px]',
+  width: 'dialogWidth',
   boxShadow: 'lg',
   display: 'flex',
   flexDirection: 'column',
@@ -33,6 +33,7 @@ export const title = css({
   fontSize: 'sm',
   fontWeight: 'semibold',
   color: 'text.primary',
+  overflowWrap: 'anywhere',
 });
 
 export const actions = css({
@@ -41,38 +42,58 @@ export const actions = css({
   gap: '1',
 });
 
-export const dialogButton = cva({
-  base: {
-    padding: '1',
-    paddingLeft: '2',
-    paddingRight: '2',
-    borderRadius: 'sm',
-    fontSize: 'xs',
-    cursor: 'pointer',
-    borderWidth: '0',
-  },
-  variants: {
-    variant: {
-      cancel: {
-        bg: 'transparent',
-        color: 'text.muted',
-        _hover: {
-          color: 'text.primary',
-          bg: 'bg.muted',
-        },
-      },
-      confirm: {
-        bg: 'accent.base',
-        color: 'text.onAccent',
-        '&:hover:not([data-disabled])': {
-          bg: 'accent.solidHover',
-        },
-        _disabled: {
-          bg: 'bg.muted',
-          color: 'text.muted',
-          cursor: 'not-allowed',
-        },
-      },
-    },
-  },
+// The frame of a react-aria ModalOverlay > Modal > Dialog, which the dialogs with a form share.
+
+/** RAC sets --visual-viewport-height on the overlay: the height left above a phone's software keyboard. */
+export const modalOverlay = css({
+  position: 'fixed',
+  top: '0',
+  left: '0',
+  width: 'full',
+  height: '[var(--visual-viewport-height, 100dvh)]',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  padding: '4',
+  bg: 'bg.scrim',
+  zIndex: 'modal',
+});
+
+export const modal = css({
+  display: 'flex',
+  width: 'full',
+  maxWidth: 'dialogWidth',
+  maxHeight: 'full',
+  outline: 'none',
+});
+
+export const modalDialog = css({
+  flex: '1',
+  minWidth: '[0]',
+  minHeight: '[0]',
+  overflowY: 'auto',
+  overscrollBehavior: 'contain',
+  padding: '3',
+  bg: 'bg.surface',
+  color: 'text.primary',
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'border.default',
+  borderRadius: 'sm',
+  boxShadow: 'lg',
+  outline: 'none',
+});
+
+/** The parts of a dialog under each other. */
+export const stack = css({ display: 'flex', flexDirection: 'column', gap: '2' });
+
+export const description = css({ fontSize: 'xs', color: 'text.secondary' });
+
+export const error = css({
+  paddingBlock: '1',
+  paddingInline: '2',
+  borderRadius: 'sm',
+  bg: 'danger.subtle',
+  color: 'text.primary',
+  fontSize: 'xs',
 });

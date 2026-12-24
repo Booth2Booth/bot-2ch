@@ -57,7 +57,8 @@ export const videoCaption = css({
 export const videoDownload = css({
   display: 'inline-flex',
   alignItems: 'center',
-  minHeight: 'control',
+  minHeight: 'targetMin',
+  touchReach: '1',
   gap: '1',
   color: 'bbs.link',
   '&:visited': { color: 'bbs.linkVisited' },
@@ -67,7 +68,8 @@ export const videoDownload = css({
 export const chip = css({
   display: 'inline-flex',
   alignItems: 'center',
-  minHeight: 'control',
+  minHeight: 'targetMin',
+  touchReach: '1',
   gap: '2',
   maxWidth: '[min(100%, 24rem)]',
   paddingBlock: '1',
@@ -121,7 +123,8 @@ export const retainedRoot = css({
 export const chipRow = css({
   display: 'inline-flex',
   alignItems: 'center',
-  minHeight: 'control',
+  minHeight: 'targetMin',
+  touchReach: '1',
   gap: '2',
   minWidth: '[0]',
   color: '[inherit]',
