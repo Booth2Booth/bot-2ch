@@ -15,17 +15,21 @@ type Option = { readonly id: BoardSlug; readonly label: string };
 /** What the dialog has to choose from, as the read of the board list stands. */
 export type Destinations = { readonly kind: 'loading' } | { readonly kind: 'failed' } | { readonly kind: 'none' } | { readonly kind: 'listed'; readonly options: readonly Option[] };
 
-type BoardsQuery = { readonly status: 'pending' | 'error' | 'success'; readonly data: BoardActivities | undefined };
+type BoardsQuery = {
+  readonly data: BoardActivities | undefined;
+  /** Whether a read ended, well or not, since the dialog opened. */
+  readonly isFetchedAfterMount: boolean;
+};
 
 const offeredOf = (activities: BoardActivities, from: BoardSlug): Destinations => {
   const options = activities.filter(({ board }) => board.slug !== from).map(({ board }) => ({ id: board.slug, label: boardLabel(board) }));
   return options.length === 0 ? { kind: 'none' } : { kind: 'listed', options };
 };
 
-/** Boards already read are offered whatever became of a later read. */
-export const destinationsOf = ({ status, data }: BoardsQuery, from: BoardSlug): Destinations => {
+/** Boards already read are offered whatever became of a later read. A failure stands while the read is tried again. */
+export const destinationsOf = ({ data, isFetchedAfterMount }: BoardsQuery, from: BoardSlug): Destinations => {
   if (data !== undefined) return offeredOf(data, from);
-  return status === 'error' ? { kind: 'failed' } : { kind: 'loading' };
+  return isFetchedAfterMount ? { kind: 'failed' } : { kind: 'loading' };
 };
 
 /** `submit` moves on, and the chosen board is still among those offered. */
