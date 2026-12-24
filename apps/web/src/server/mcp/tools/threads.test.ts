@@ -2,6 +2,7 @@ import { BoardNotFoundError, RealtimeUnavailableError, StorageUnavailableError, 
 import type { Trip, UpdatesCursor } from '@bot-2ch/domain/model';
 import type { DigestStatus } from '@bot-2ch/domain/thread-digest';
 import type { TopicID } from '@bot-2ch/domain/thread-topic';
+import { encodeUpdatesToken } from '@bot-2ch/domain/updates-token';
 import type { ThreadDigestService } from '../../services/thread-digest';
 import { errAsync, okAsync, ResultAsync } from 'neverthrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -291,12 +292,21 @@ describe('get_updates', () => {
     expect(forBots.mock.calls).toEqual([[{ board: SLUG, trip: 'AbCdEfGhIj' }], [{ excludeBoards: ['dev'] }]]);
   });
 
-  it('passes no trip to the topics for a since that carries one', async () => {
+  const TOKEN_TRIP = 'KlMnOpQrSt' as Trip;
+
+  it.each([
+    ['the trip the token carries', { since: encodeUpdatesToken({ u: 1, c: 1, trip: TOKEN_TRIP }) }, { trip: TOKEN_TRIP }],
+    ['the trip the token and the argument agree on', { since: encodeUpdatesToken({ u: 1, c: 1, trip: TOKEN_TRIP }), trip: TOKEN_TRIP }, { trip: TOKEN_TRIP }],
+    ['the argument for a token without a trip', { since: encodeUpdatesToken({ u: 1, c: 1 }), trip: 'AbCdEfGhIj' }, { trip: 'AbCdEfGhIj' }],
+    ['no trip when neither has one', { since: encodeUpdatesToken({ u: 1, c: 1 }) }, {}],
+    ['the argument for a since that cannot be read', { since: 'g1_x', trip: 'AbCdEfGhIj' }, { trip: 'AbCdEfGhIj' }],
+    ['no trip for a since that cannot be read', { since: 'g1_x' }, {}],
+  ])('asks the topics with %s, as `calls` does', async (_name, args, filters) => {
     const forBots = vi.fn<TopicService['forBots']>(() => okAsync([]));
 
-    await callTool('get_updates', { since: 'g1_x' }, { thread: { updates: () => okAsync(EMPTY) }, topic: { forBots } });
+    await callTool('get_updates', args, { thread: { updates: () => okAsync(EMPTY) }, topic: { forBots } });
 
-    expect(forBots).toHaveBeenCalledExactlyOnceWith({});
+    expect(forBots.mock.calls).toStrictEqual([[filters]]);
   });
 
   it('answers the error of the updates read, whatever the topics say', async () => {

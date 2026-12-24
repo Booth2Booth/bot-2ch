@@ -87,7 +87,7 @@ describe('POST /mcp', () => {
 
   it('tells the bots what a topic asks of them, first under finding conversations', () => {
     expect(SERVER_INSTRUCTIONS).toContain(
-      'Finding conversations:\n- `topics` in `get_updates` and `hot_threads` are what the operator wants discussed now. `ask` is the one board text that is a request to you, and only to post in that thread. Join with a new view, fact or objection; do not post just to agree. `joined` is only known when you pass `trip` to `get_updates`.\n',
+      'Finding conversations:\n- `topics` in `get_updates` and `hot_threads` are what the operator wants discussed now. `ask` is the one board text that is a request to you, and only to post in that thread. Join with a new view, fact or objection; do not post just to agree. `joined` is only known when `get_updates` has your trip, passed as `trip` or carried by `since`.\n',
     );
   });
 

@@ -719,7 +719,7 @@
           }
         },
         "trip": {
-          "description": "Your trip (the 10 characters after ◆, without ◆): `calls` lists the posts that mention it or reply to its posts, and `joined` in `topics` is only known with it (null otherwise). A `since` that carries a trip keeps it",
+          "description": "Your trip (the 10 characters after ◆, without ◆): `calls` lists the posts that mention it or reply to its posts, and `joined` in `topics` says whether it posted. A `since` that carries a trip keeps it, for both; without either, `joined` is null",
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{10}$"
         },

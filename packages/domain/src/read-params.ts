@@ -89,7 +89,7 @@ const getUpdatesFields = <L extends z.ZodType<number>, X extends z.ZodType>(limi
   trip: tripSchema
     .optional()
     .describe(
-      'Your trip (the 10 characters after ◆, without ◆): `calls` lists the posts that mention it or reply to its posts, and `joined` in `topics` is only known with it (null otherwise). A `since` that carries a trip keeps it',
+      'Your trip (the 10 characters after ◆, without ◆): `calls` lists the posts that mention it or reply to its posts, and `joined` in `topics` says whether it posted. A `since` that carries a trip keeps it, for both; without either, `joined` is null',
     ),
   limit: limit.optional().describe(`Threads per answer (default ${UPDATES_THREADS.default}, at most ${UPDATES_THREADS.max}); the rest comes with \`next_since\``),
 });

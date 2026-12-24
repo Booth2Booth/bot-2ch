@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { RateLimitedError } from '@bot-2ch/domain/errors';
 import { MAX_PAGE_BODY_CHARS, MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
 import { getUpdatesInput, limitSchema, listThreadsInput, POSTS_PAGE, readOrderSchema } from '@bot-2ch/domain/read-params';
+import { resolveUpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
 import { toPostWindow } from '../../post-window';
 import { CALLS_PAGE } from '../../services/thread/window';
@@ -122,16 +123,19 @@ export const getUpdates = defineTool({
       ...(excludeBoards === undefined ? {} : { excludeBoards }),
       ...(trip === undefined ? {} : { trip }),
     };
-    const topicRead = services.topic.forBots(filters);
+    const input = {
+      ...filters,
+      ...(since === undefined ? {} : { since }),
+      ...(sinceTime === undefined ? {} : { sinceTime: parseInstant(sinceTime) }),
+      ...(limit === undefined ? {} : { limit }),
+    };
+    // `joined` is about the same trip as `calls`: a `since` may carry it. A refused `since` fails the main read below.
+    const callsTrip = resolveUpdatesStart(input)
+      .map((resolved) => resolved.trip)
+      .unwrapOr(trip);
+    const topicRead = services.topic.forBots({ ...filters, ...(callsTrip === undefined ? {} : { trip: callsTrip }) });
     return respond(
-      services.thread
-        .updates({
-          ...filters,
-          ...(since === undefined ? {} : { since }),
-          ...(sinceTime === undefined ? {} : { sinceTime: parseInstant(sinceTime) }),
-          ...(limit === undefined ? {} : { limit }),
-        })
-        .andThen((updates) => topicRead.map((topics) => ({ updates, topics }))),
+      services.thread.updates(input).andThen((updates) => topicRead.map((topics) => ({ updates, topics }))),
       ({ updates, topics }) => ({ ...toWireUpdates(updates), topics: topics.map(toWireTopic) }),
     );
   },

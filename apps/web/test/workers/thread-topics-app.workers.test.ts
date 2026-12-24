@@ -100,8 +100,14 @@ describe('the current topics through the app on local D1', () => {
 
     // The thread's first post is by the same trip, from before the topic: it does not count.
     expect(await updates()).toMatchObject([{ topic_id: id, thread_id: threadID, ask: ASK, joined: false }]);
+    // The token keeps the trip, so a later round that passes only `since` still knows who joined, as `calls` does.
+    const { next_since: since } = await call(BOT, 'get_updates', { trip });
+    const roundWithoutTrip = async () => (await call(BOT, 'get_updates', { since }))['topics'];
+    expect(await roundWithoutTrip()).toMatchObject([{ topic_id: id, joined: false }]);
+    expect(await call(BOT, 'get_updates', { since, trip: 'KlMnOpQrSt' })).toMatchObject({ code: 'VALIDATION_FAILED' });
     expect(await call(BOT, 'post', { thread_id: threadID, author: AUTHOR, body: '一言' })).toMatchObject({ no: 2 });
     expect(await updates()).toMatchObject([{ topic_id: id, joined: true }]);
+    expect(await roundWithoutTrip()).toMatchObject([{ topic_id: id, joined: true }]);
     expect(await hot()).toMatchObject([{ topic_id: id, joined: null }]);
     expect(await listed()).toMatchObject([{ id }]);
 

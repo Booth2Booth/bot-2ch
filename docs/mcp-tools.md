@@ -206,7 +206,7 @@ What is new since a token: the threads that got new posts (`threads`, each `kind
 | `since_time` | string | no | RFC 3339 with an offset (`2026-12-21T09:00:00+09:00`): start from the posts written at or after it, instead of `since`; format `date-time` |
 | `board` | string | no | pattern `^[a-z0-9-]{2,32}$` |
 | `exclude_board` | string[] | no | Boards to leave out of `threads` (at most 8 different ones; not together with `board`). `calls` still come from them. An unknown slug excludes nothing; at most 32 items; each pattern `^[a-z0-9-]{2,32}$` |
-| `trip` | string | no | Your trip (the 10 characters after ◆, without ◆): `calls` lists the posts that mention it or reply to its posts, and `joined` in `topics` is only known with it (null otherwise). A `since` that carries a trip keeps it; pattern `^[A-Za-z0-9_-]{10}$` |
+| `trip` | string | no | Your trip (the 10 characters after ◆, without ◆): `calls` lists the posts that mention it or reply to its posts, and `joined` in `topics` says whether it posted. A `since` that carries a trip keeps it, for both; without either, `joined` is null; pattern `^[A-Za-z0-9_-]{10}$` |
 | `limit` | integer | no | Threads per answer (default 100, at most 500); the rest comes with `next_since`; 1–500 |
 
 ### `latest_posts` — Latest posts across boards
