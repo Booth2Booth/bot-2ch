@@ -4,7 +4,7 @@ import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { BoardActivityRepository, HotRepository, HotRow, LatestRepository, MentionRepository, MentionRow, PostSummaryRow } from '../../repositories/ports';
-import { SHORT_QUERY_WINDOW_MS } from '../search/keyword';
+import { SHORT_QUERY_PAGED_POSTS, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_WINDOW_MS } from '../search/keyword';
 import { fakeBoards, NOW, SLUG } from '../write.fixture';
 import { createSocialService } from './index';
 
@@ -30,7 +30,7 @@ const setup = () => {
   const boards = fakeBoards();
   boards.require.mockImplementation((slug) => (slug === SLUG ? okAsync({ slug, title: '', description: '', createdAt: 0, lastPostedAt: 0 }) : errAsync(new BoardNotFoundError(slug))));
   const mentions = { page: vi.fn<MentionRepository['page']>(() => okAsync([])) };
-  const latest = { latest: vi.fn<LatestRepository['latest']>(() => okAsync([])) };
+  const latest = { latest: vi.fn<LatestRepository['latest']>(() => okAsync([])), recentStart: vi.fn<LatestRepository['recentStart']>(() => okAsync(null)) };
   const hot = { hot: vi.fn<HotRepository['hot']>(() => okAsync([])) };
   const activity = { list: vi.fn<BoardActivityRepository['list']>(() => okAsync([])) };
   return { boards, mentions, latest, hot, activity, service: createSocialService({ boards, mentions, latest, hot, activity, now: () => NOW }) };
@@ -93,12 +93,48 @@ describe('social.latest', () => {
 
   it.each<{ name: string; query: string; text: unknown }>([
     { name: 'full text from 3 characters', query: ' 雑談ス ', text: { kind: 'fullText', phrase: '"雑談ス"' } },
-    { name: 'excerpts of the last 30 days below 3', query: '雑談', text: { kind: 'substring', pattern: '%雑談%', since: NOW - SHORT_QUERY_WINDOW_MS } },
+    { name: 'excerpts of the last 30 days below 3', query: '雑談', text: { kind: 'substring', pattern: '%雑談%', since: NOW - SHORT_QUERY_WINDOW_MS, newest: SHORT_QUERY_SCAN_LIMIT } },
   ])('narrows by text: $name', async ({ query, text }) => {
     const { service, latest } = setup();
 
     expect(await service.latest({ query, board: SLUG, cursor: 'l1_a' })).toEqual(ok({ posts: [], nextCursor: null }));
     expect(latest.latest).toHaveBeenCalledWith({ board: SLUG, text }, 10, 51);
+  });
+
+  it.each([
+    ['30 days hold fewer posts', -1, 0, {}],
+    ['they start with 30 days', 0, 0, {}],
+    ['30 days hold more posts', 7, 7, { searchedFrom: NOW - SHORT_QUERY_WINDOW_MS + 7 }],
+  ])('looks for a short query among the newest posts, and says from when if %s', async (_name, recent, since, said) => {
+    const { service, latest } = setup();
+    latest.recentStart.mockReturnValue(okAsync(NOW - SHORT_QUERY_WINDOW_MS + recent));
+
+    expect(await service.latest({ query: '雑談' })).toEqual(ok({ posts: [], nextCursor: null, ...said }));
+    expect(latest.recentStart).toHaveBeenCalledExactlyOnceWith(SHORT_QUERY_SCAN_POSTS);
+    expect(latest.latest.mock.lastCall?.[0].text).toMatchObject({ since: NOW - SHORT_QUERY_WINDOW_MS + since });
+  });
+
+  it.each([
+    ['keeps the start of the first page', null, 7],
+    ['moves it up when more was written than a page may read', 9, 9],
+    ['keeps it when that is later', 5, 7],
+  ])('%s', async (_name, limit, since) => {
+    const { service, latest } = setup();
+    const start = NOW - SHORT_QUERY_WINDOW_MS;
+    latest.recentStart.mockReturnValue(okAsync(limit === null ? null : start + limit));
+
+    const page = (await service.latest({ query: '雑談', cursor: `l1_5~${(start + 7).toString(36)}` }))._unsafeUnwrap();
+
+    expect(latest.recentStart).toHaveBeenCalledExactlyOnceWith(SHORT_QUERY_PAGED_POSTS);
+    expect(latest.latest).toHaveBeenCalledWith({ text: expect.objectContaining({ since: start + since }) }, 5, expect.any(Number));
+    expect(page.searchedFrom).toBe(start + since);
+  });
+
+  it.each([undefined, 'abc'])('does not look for a start for the query %j', async (query) => {
+    const { service, latest } = setup();
+
+    await service.latest(query === undefined ? {} : { query });
+    expect(latest.recentStart).not.toHaveBeenCalled();
   });
 
   it.each<{ name: string; input: Parameters<ReturnType<typeof setup>['service']['latest']>[0]; error: unknown }>([

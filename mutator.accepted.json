@@ -251,6 +251,10 @@
     "reason": "not reachable under node, not equivalent: the .client() branch (the browser fetch) exists only in the browser bundle the Start compiler builds; vitest runs createIsomorphicFn's .server() branch. Covered only by a browser/E2E run",
     "where": "apps/web/src/features/api/api-fetch.ts:10:27 browserFetch -> undefined"
   },
+  "19ru1xhm6vg": {
+    "reason": "Unreachable: the never default of an exhaustive switch over TextMatch kinds; the type check fails before a new kind could reach it.",
+    "where": "apps/web/src/server/services/social/index.ts:84:14 { const _exhaustive: never = match; return _exhaustive; } -> {}"
+  },
   "19y8zsz3c4r": {
     "reason": "equivalent: the filter on threadID drops the inserted string, which has none",
     "where": "apps/web/src/features/thread/stale-links.ts:12:47 [] -> [\"Stryker was here!\"]"

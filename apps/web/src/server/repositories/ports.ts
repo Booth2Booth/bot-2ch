@@ -286,6 +286,8 @@ export interface SearchRepository {
   substring(match: SubstringMatch, filter: SearchFilter, page: SearchPageQuery): Storage<FoundRows>;
   /** When the first post past the newest `posts` of the range was written, or null when the range holds no more than that. */
   scanStart(range: TimeRange, posts: number): Storage<EpochMillis | null>;
+  /** The same over all posts by seq, without counting them. */
+  recentStart(posts: number): Storage<EpochMillis | null>;
   /** The same over the posts of a full-text search whose URLs are still to be checked. */
   fullTextStart(match: FullTextMatch, filter: SearchFilter, posts: number): Storage<EpochMillis | null>;
   substringStart(match: SubstringMatch, filter: SearchFilter, posts: number): Storage<EpochMillis | null>;
@@ -343,7 +345,8 @@ export interface EmbeddingRepository {
 }
 
 export type FullTextMatch = { readonly phrase: string; readonly needle: string };
-export type SubstringMatch = { readonly pattern: string; readonly needle: string; readonly since: EpochMillis };
+/** `newest`: read only this many posts from the latest seq, since a time alone does not end a walk by seq. */
+export type SubstringMatch = { readonly pattern: string; readonly needle: string; readonly since: EpochMillis; readonly newest?: number };
 
 /** One post written after a cursor, with its thread. */
 export type ChangeRow = {
@@ -529,14 +532,16 @@ export interface ReplyRepository {
 
 // --- latest posts and hot threads ---
 
-/** How latest_posts narrows posts by text: the trigram index from 3 characters, else excerpts since a time. */
-export type LatestTextMatch = Extract<TextMatch, { readonly kind: 'fullText' }> | (Extract<TextMatch, { readonly kind: 'substring' }> & { readonly since: EpochMillis });
+/** How latest_posts narrows posts by text: the trigram index from 3 characters, else excerpts since a time, among the `newest` posts. */
+export type LatestTextMatch = Extract<TextMatch, { readonly kind: 'fullText' }> | (Extract<TextMatch, { readonly kind: 'substring' }> & { readonly since: EpochMillis; readonly newest: number });
 
 export type LatestFilter = { readonly board?: BoardSlug; readonly trip?: Trip; readonly text?: LatestTextMatch };
 
 export interface LatestRepository {
   /** Live posts below `before` (seq), newest first, at most `limit`. */
   latest(filter: LatestFilter, before: number | undefined, limit: number): Storage<readonly PostSummaryRow[]>;
+  /** When the first post past the newest `posts` was written, or null when there are no more than that. */
+  recentStart(posts: number): Storage<EpochMillis | null>;
 }
 
 /** An open thread with its live posts in the window (`count`) and the latest of them (`lastPostedAt`). */

@@ -163,10 +163,10 @@ const toReplies = (rows: readonly ReplyRow[], limit: number): Replies => {
 };
 
 const readReplies = (deps: PostServiceDeps, { threadID, no, limit = REPLIES_PAGE.default, cursor }: RepliesInput): ReturnType<PostService['replies']> =>
-  (cursor === undefined ? ok(undefined) : decodeLatestCursor(cursor)).asyncAndThen((before) =>
+  (cursor === undefined ? ok(undefined) : decodeLatestCursor(cursor)).asyncAndThen((after) =>
     requireVisible(deps, threadID, no)
       .andThen(requireVisibleState)
-      .andThen(() => deps.replies.page(threadID, no, before, limit + 1))
+      .andThen(() => deps.replies.page(threadID, no, after?.seq, limit + 1))
       .map((rows) => toReplies(rows, limit)),
   );
 
