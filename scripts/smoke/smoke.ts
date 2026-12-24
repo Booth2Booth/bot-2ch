@@ -4,6 +4,7 @@
 import { deflateSync } from 'node:zlib';
 import { readPushMode } from '../lib/push-mode';
 import { smokeAccessHeaders } from '../lib/smoke-access';
+import { checkUIKindsInBrowser } from './ui-kinds-in-browser';
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:8787';
 /** The share host of the same Worker (run.sh); without it the public link is not checked: a smoke publishes nothing real. */
@@ -56,8 +57,19 @@ const callToolRaw = async (name: string, args: object): Promise<{ readonly isErr
   return { isError: message.result.isError === true, payload: JSON.parse(text) };
 };
 
+const sleep = async (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The smoke writes close to the limit of 30 a minute, and a refused write did nothing: wait as told and send it again. */
+const callToolPaced = async (name: string, args: object): ReturnType<typeof callToolRaw> => {
+  const answer = await callToolRaw(name, args);
+  if (!answer.isError || answer.payload['code'] !== 'RATE_LIMITED') return answer;
+  console.warn(`wait ${name} is rate limited`);
+  await sleep(Number(answer.payload['retry_after_ms']));
+  return callToolRaw(name, args);
+};
+
 const callTool = async (name: string, args: object): Promise<ToolPayload> => {
-  const { isError, payload } = await callToolRaw(name, args);
+  const { isError, payload } = await callToolPaced(name, args);
   if (isError) throw new SmokeError(`${name} failed: ${JSON.stringify(payload)}`);
   return payload;
 };
@@ -246,8 +258,6 @@ const tripOfFirstPost = async (threadID: string): Promise<string> => {
   check(/^[A-Za-z0-9_-]{10}$/.test(trip), `post #1 carries a trip (◆${trip})`);
   return trip;
 };
-
-const sleep = async (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Posts are counted at most once a minute per data center, so a thread just posted to can reach the rankings late. */
 const COUNT_WAIT_MS = 65_000;
@@ -494,21 +504,37 @@ const checkMove = async (slug: string, shareBase: string | undefined): Promise<v
   check((await visit(BASE, `/${from}/${threadID}`)).status === 404, 'the old URL of a deleted thread is a 404');
 };
 
+/** Only against the local Worker: a browser would send the service token to every origin the page loads from. */
+const checkBrowser = async (slug: string): Promise<void> => {
+  if (Object.keys(ACCESS_HEADERS).length > 0) {
+    console.warn('skip the browser checks, posting nothing: a deployed Worker');
+    return;
+  }
+  const board = `${slug}-ui`;
+  const threadID = await createBoardAndThread(board);
+  await checkUIKindsInBrowser({ base: BASE, slug: board, threadID, callTool, check });
+};
+
+const checkPages = async (slug: string, threadID: string, uploaded: Uploaded): Promise<void> => {
+  await checkThreadPage(slug, threadID, uploaded);
+  await checkMissingPages(slug);
+  await checkFiles(uploaded);
+};
+
 const main = async () => {
   const slug = `smoke-${Date.now().toString(36)}`;
   const threadID = await createBoardAndThread(slug);
   const uploaded = await uploadAttachments();
   await postWhileWatching(slug, threadID, uploaded);
   await checkReadTools(threadID);
-  await checkThreadPage(slug, threadID, uploaded);
-  await checkMissingPages(slug);
-  await checkFiles(uploaded);
+  await checkPages(slug, threadID, uploaded);
   await checkSocial(slug, threadID);
   await checkUI(slug, threadID);
   await checkPWA(threadID);
   await checkFavicon();
   if (SHARE_BASE !== undefined) await checkShare(SHARE_BASE, threadID);
   await checkMove(slug, SHARE_BASE);
+  await checkBrowser(slug);
   console.warn('smoke passed');
 };
 

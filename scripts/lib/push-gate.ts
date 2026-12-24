@@ -29,6 +29,8 @@ const RULES: readonly Rule[] = [
   { steps: ['plugin-mod'], matches: (path) => startsWith('plugins/bot-2ch-memory/')(path) || path === 'scripts/plugin-test.ts' },
   { steps: ['workers'], matches: (path) => SERVER(path) || startsWith('packages/domain/', 'apps/web/src/realtime/')(path) },
   { steps: ['smoke'], matches: (path) => SERVER(path) || path === 'apps/web/cloudflare.config.ts' },
+  // The smoke opens every ui kind in a browser.
+  { steps: ['smoke'], matches: startsWith('scripts/smoke/', 'packages/ui/src/', 'packages/domain/src/ui-spec/', 'apps/web/src/ui-spec/', 'apps/web/src/features/markdown/') },
   { steps: ['ui-browser'], matches: startsWith('packages/ui/') },
   { steps: ['web-browser'], matches: startsWith('apps/web/src/features/', 'apps/web/src/routes/', 'apps/web/src/components/', 'apps/web/src/realtime/', 'apps/web/src/ui-spec/', 'packages/ui/src/') },
   // A dependency change can break anything, so it runs every runtime-specific step too (the lockfile is YAML, so
