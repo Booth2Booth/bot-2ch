@@ -1,7 +1,7 @@
 import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from './errors';
-import { decodeHotCursor, encodeHotCursor, hotPage } from './hot-cursor';
+import { decodeHotCursor, encodeHotCursor, hotCandidates, hotPage } from './hot-cursor';
 import type { HotOrder } from './hot-cursor';
 
 const badCursor = err(new ValidationError([{ path: 'cursor', message: 'invalid cursor' }]));
@@ -105,5 +105,30 @@ describe('hotPage', () => {
   it('uses the order of the page, and none for an empty page', () => {
     expect(hotPage([row('b', 3, 9), row('a', 2, 8)], 1, latest24h, 10)).toEqual({ items: [row('b', 3, 9)], nextCursor: 'h1_ld_a_9_b' });
     expect(hotPage([row('b', 3, 9)], 0, latest24h, 10)).toEqual({ items: [], nextCursor: null });
+  });
+});
+
+describe('hotCandidates', () => {
+  const rows = [
+    { id: 'a', count: 1, lastPostedAt: 9 },
+    { id: 'b', count: 3, lastPostedAt: 5 },
+    { id: 'c', count: 3, lastPostedAt: 5 },
+    { id: 'd', count: 3, lastPostedAt: 7 },
+  ];
+  const ids = (...args: Parameters<typeof hotCandidates>) => hotCandidates(...args).map((row) => row.id);
+
+  it('ranks every counted thread on the first page', () => {
+    expect(ids(rows, 'momentum', undefined)).toEqual(['d', 'c', 'b', 'a']);
+    expect(ids(rows, 'latest', undefined)).toEqual(['a', 'd', 'c', 'b']);
+  });
+
+  it.each([
+    { name: 'momentum, below the count, the time and the id', sort: 'momentum', after: { kind: 'momentum', count: 3, lastPostedAt: 5, id: 'c' }, expected: ['b', 'a'] },
+    { name: 'momentum, a key no thread has any more', sort: 'momentum', after: { kind: 'momentum', count: 2, lastPostedAt: 1, id: 'z' }, expected: ['a'] },
+    { name: 'momentum, the last key', sort: 'momentum', after: { kind: 'momentum', count: 1, lastPostedAt: 9, id: 'a' }, expected: [] },
+    { name: 'latest, whatever the count', sort: 'latest', after: { kind: 'latest', lastPostedAt: 7, id: 'd' }, expected: ['c', 'b'] },
+    { name: 'latest, a tie broken by the id', sort: 'latest', after: { kind: 'latest', lastPostedAt: 5, id: 'c' }, expected: ['b'] },
+  ] as const)('continues strictly after the cursor: $name', ({ sort, after, expected }) => {
+    expect(ids(rows, sort, after)).toEqual(expected);
   });
 });

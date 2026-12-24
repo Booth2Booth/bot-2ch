@@ -1,12 +1,14 @@
 import { env } from 'cloudflare:workers';
+import { rankHot } from '@bot-2ch/domain/hot';
 import type { BoardSlug, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { ok } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BOARD_ACTIVITY_SQL, createBoardActivityRepository } from '../../src/server/repositories/board-activity';
-import { createHotRepository, HOT_LATEST_SQL, HOT_MOMENTUM_SQL } from '../../src/server/repositories/hot';
+import { createCountRepository } from '../../src/server/repositories/counts';
+import { createHotRepository, openThreadsSQL } from '../../src/server/repositories/hot';
 import { createLatestRepository, latestSQL } from '../../src/server/repositories/latest';
 import { MENTIONS_SQL } from '../../src/server/repositories/mentions';
-import type { HotRepository, LatestFilter, LatestRepository, NewPost, PostRepository } from '../../src/server/repositories/ports';
+import type { CountRepository, HotFilter, HotRepository, LatestFilter, LatestRepository, NewPost, PostRepository } from '../../src/server/repositories/ports';
 import { createPostRepository } from '../../src/server/repositories/posts';
 import { createDB } from '../../src/server/repositories/d1';
 import { ALICE, NOW, OTHER_THREAD, resetDB, SLUG, seedBoard, seedThread, THREAD } from './seed';
@@ -34,12 +36,14 @@ const newPost = (text: string, now: number): NewPost => ({
 let posts: PostRepository;
 let latest: LatestRepository;
 let hot: HotRepository;
+let counts: CountRepository;
 
 beforeEach(async () => {
   const db = await resetDB();
   posts = createPostRepository(db);
   latest = createLatestRepository(db);
   hot = createHotRepository(db);
+  counts = createCountRepository(db);
   await seedBoard();
   await seedBoard(OTHER_BOARD);
   await seedThread(THREAD, { title: '雑談スレ' });
@@ -134,129 +138,65 @@ describe('mentions: the query plan of the SQL the repository runs', () => {
 
 describe('hot threads', () => {
   const ids = (rows: readonly { readonly id: string; readonly count: number }[]) => rows.map((row) => [row.id, row.count]);
-  const window = (since: number, until = NOW + 1000) => ({ since, until });
+  const open = async (since: number, filter: HotFilter = {}, until = NOW + 1000) =>
+    (await counts.postsPerThread(since, until)).asyncAndThen((counted) => hot.open(counted, filter)).map((rows) => rankHot(rows, rows.length, 'momentum'));
 
-  it('counts the live posts in the window and ranks momentum by count, latest post in the window, then id', async () => {
+  it('gives the counted threads their live titles and totals, with the count and the latest post of the window', async () => {
     await posts.append(THREAD, newPost('a', NOW + 10));
     await posts.append(THREAD, newPost('b', NOW + 11));
     await posts.append(OTHER_THREAD, newPost('c', NOW + 12));
-    await posts.append(THIRD, newPost('d', NOW + 12));
     await posts.append(THREAD, newPost('old', NOW - 100));
+    await posts.append(OTHER_THREAD, newPost('later', NOW + 21));
 
-    expect((await hot.hot(window(NOW), 'momentum', undefined, 10)).map(ids)).toEqual(
+    expect(await open(NOW, {}, NOW + 20)).toEqual(
       ok([
-        [THREAD, 2],
-        [THIRD, 1],
-        [OTHER_THREAD, 1],
-      ]),
-    );
-    expect(await hot.hot(window(NOW), 'momentum', undefined, 1)).toEqual(ok([{ id: THREAD, board: SLUG, title: '雑談スレ', postCount: 3, lastPostedAt: NOW + 11, count: 2 }]));
-  });
-
-  it('ranks latest by the latest post in the window, then id, whatever the count', async () => {
-    await posts.append(THREAD, newPost('a', NOW + 10));
-    await posts.append(THREAD, newPost('b', NOW + 11));
-    await posts.append(OTHER_THREAD, newPost('c', NOW + 12));
-    await posts.append(THIRD, newPost('d', NOW + 12));
-
-    expect((await hot.hot(window(NOW), 'latest', undefined, 10)).map((rows) => rows.map((row) => [row.id, row.lastPostedAt]))).toEqual(
-      ok([
-        [THIRD, NOW + 12],
-        [OTHER_THREAD, NOW + 12],
-        [THREAD, NOW + 11],
+        { id: THREAD, board: SLUG, title: '雑談スレ', postCount: 3, lastPostedAt: NOW + 11, count: 2 },
+        { id: OTHER_THREAD, board: OTHER_BOARD, title: 'ニュース速報', postCount: 2, lastPostedAt: NOW + 12, count: 1 },
       ]),
     );
   });
 
-  it('leaves out posts after the window end, so a later post neither counts nor moves a thread', async () => {
-    await posts.append(THREAD, newPost('a', NOW + 10));
-    await posts.append(OTHER_THREAD, newPost('b', NOW + 20));
-    await posts.append(THREAD, newPost('later', NOW + 21));
-    await posts.append(THREAD, newPost('later', NOW + 22));
-
-    expect((await hot.hot(window(NOW, NOW + 20), 'momentum', undefined, 10)).map(ids)).toEqual(
-      ok([
-        [OTHER_THREAD, 1],
-        [THREAD, 1],
-      ]),
-    );
-    expect((await hot.hot(window(NOW, NOW + 20), 'latest', undefined, 10)).map((rows) => rows.map((row) => [row.id, row.lastPostedAt]))).toEqual(
-      ok([
-        [OTHER_THREAD, NOW + 20],
-        [THREAD, NOW + 10],
-      ]),
-    );
-  });
-
-  it.each([
-    {
-      sort: 'momentum',
-      after: { kind: 'momentum', count: 2, lastPostedAt: NOW + 11, id: THREAD },
-      expected: [THIRD, OTHER_THREAD],
-    },
-    { sort: 'momentum', after: { kind: 'momentum', count: 1, lastPostedAt: NOW + 12, id: THIRD }, expected: [OTHER_THREAD] },
-    { sort: 'momentum', after: { kind: 'momentum', count: 1, lastPostedAt: NOW + 12, id: OTHER_THREAD }, expected: [] },
-    { sort: 'latest', after: { kind: 'latest', lastPostedAt: NOW + 12, id: THIRD }, expected: [OTHER_THREAD, THREAD] },
-    { sort: 'latest', after: { kind: 'latest', lastPostedAt: NOW + 12, id: OTHER_THREAD }, expected: [THREAD] },
-    { sort: 'latest', after: { kind: 'latest', lastPostedAt: NOW + 11, id: THREAD }, expected: [] },
-  ] as const)('$sort reads strictly beyond the cursor key $after.id', async ({ sort, after, expected }) => {
-    await posts.append(THREAD, newPost('a', NOW + 10));
-    await posts.append(THREAD, newPost('b', NOW + 11));
-    await posts.append(OTHER_THREAD, newPost('c', NOW + 12));
-    await posts.append(THIRD, newPost('d', NOW + 12));
-
-    expect((await hot.hot(window(NOW), sort, after, 10)).map((rows) => rows.map((row) => row.id))).toEqual(ok(expected));
-  });
-
-  it.each(['momentum', 'latest'] as const)('%s narrows by board and by title', async (sort) => {
+  it('narrows by board and by title', async () => {
     await posts.append(THREAD, newPost('a', NOW));
     await posts.append(OTHER_THREAD, newPost('b', NOW));
     await posts.append(THIRD, newPost('c', NOW));
 
-    expect((await hot.hot({ ...window(NOW), board: OTHER_BOARD }, sort, undefined, 10)).map(ids)).toEqual(ok([[OTHER_THREAD, 1]]));
-    expect((await hot.hot({ ...window(NOW), titlePattern: '%雑談%' }, sort, undefined, 10)).map(ids)).toEqual(ok([[THREAD, 1]]));
-    expect((await hot.hot({ ...window(NOW), titlePattern: '%50\\%\\_%' }, sort, undefined, 10)).map(ids)).toEqual(ok([[THIRD, 1]]));
+    expect((await open(NOW, { board: OTHER_BOARD })).map(ids)).toEqual(ok([[OTHER_THREAD, 1]]));
+    expect((await open(NOW, { titlePattern: '%雑談%' })).map(ids)).toEqual(ok([[THREAD, 1]]));
+    expect((await open(NOW, { titlePattern: '%50\\%\\_%' })).map(ids)).toEqual(ok([[THIRD, 1]]));
+    expect((await open(NOW, { board: SLUG, titlePattern: '%ニュース%' })).map(ids)).toEqual(ok([]));
   });
 
-  it('leaves out deleted posts, full, archived and deleted threads, and deleted boards', async () => {
-    await posts.append(THREAD, newPost('a', NOW));
-    await posts.append(THREAD, newPost('b', NOW + 1));
-    await posts.append(OTHER_THREAD, newPost('c', NOW));
-    await posts.append(THIRD, newPost('d', NOW));
-    await env.DB.prepare('UPDATE posts SET deleted_at = 1 WHERE seq = 2').run();
-    expect(await hot.hot(window(NOW), 'latest', undefined, 1)).toEqual(ok([{ id: THIRD, board: SLUG, title: '50%_off', postCount: 1, lastPostedAt: NOW, count: 1 }]));
-    expect((await hot.hot(window(NOW), 'momentum', undefined, 10)).map(ids)).toEqual(
-      ok([
-        [THIRD, 1],
-        [OTHER_THREAD, 1],
-        [THREAD, 1],
-      ]),
-    );
+  it('leaves out full, archived and deleted threads, and deleted boards, even when they were counted before', async () => {
+    const fourth = '01JFZ8Y3X5K7M9N0P1Q2R3S4TD' as ThreadID;
+    await seedThread(fourth);
+    for (const id of [THREAD, OTHER_THREAD, THIRD, fourth]) await posts.append(id, newPost('a', NOW));
+    const counted = (await counts.postsPerThread(NOW, NOW))._unsafeUnwrap();
+    expect((await hot.open(counted, {})).map((rows) => rows.length)).toEqual(ok(4));
 
     await env.DB.prepare('UPDATE threads SET post_count = 1000 WHERE id = ?').bind(THREAD).run();
     await env.DB.prepare('UPDATE threads SET is_archived = 1 WHERE id = ?').bind(THIRD).run();
-    expect((await hot.hot(window(NOW), 'momentum', undefined, 10)).map(ids)).toEqual(ok([[OTHER_THREAD, 1]]));
+    await env.DB.prepare('UPDATE threads SET deleted_at = 1 WHERE id = ?').bind(fourth).run();
+    expect((await hot.open(counted, {})).map(ids)).toEqual(ok([[OTHER_THREAD, 1]]));
 
     await env.DB.prepare('UPDATE boards SET deleted_at = 1 WHERE slug = ?').bind(OTHER_BOARD).run();
-    expect(await hot.hot(window(NOW), 'latest', undefined, 10)).toEqual(ok([]));
+    expect(await hot.open(counted, {})).toEqual(ok([]));
   });
 
-  it.each([
-    ['momentum', HOT_MOMENTUM_SQL],
-    ['latest', HOT_LATEST_SQL],
-  ])('%s ranks the window from the live-post index alone', async (_sort, sql) => {
+  it('looks the counted threads up and reads no posts', async () => {
+    const { sql, binds } = openThreadsSQL([{ id: THREAD, count: 1, lastPostedAt: NOW }], { board: SLUG, titlePattern: '%a%' });
     const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`)
-      .bind(NOW, NOW + 10, null, null, 1, NOW, THREAD, 10)
+      .bind(...binds)
       .all<{ detail: string }>();
     const detail = plan.results.map((row) => row.detail).join('\n');
 
-    expect(detail).toMatch(/SEARCH posts USING COVERING INDEX posts_created_idx \(created_at>\? AND created_at<\?\)/);
-    expect(detail).not.toMatch(/SCAN posts|SCAN t\b|SCAN threads/);
+    expect(detail).toMatch(/SEARCH t USING INDEX \S+ \(id=\?\)/);
+    expect(detail).not.toMatch(/posts|SCAN t\b|SCAN b\b/);
   });
 });
 
 describe('board activity', () => {
-  it('lists live boards by their activity (boards.last_posted_at, as list_boards sort bump), with the live thread count', async () => {
+  it('lists live boards by their activity (boards.last_posted_at, as list_boards sort bump), and counts their live threads', async () => {
     await seedBoard('gone', { deletedAt: 1, lastPostedAt: NOW + 500 });
     await seedBoard('empty', { createdAt: NOW - 5 });
     await env.DB.prepare('UPDATE threads SET last_posted_at = ?1 WHERE id = ?2')
@@ -269,14 +209,20 @@ describe('board activity', () => {
 
     const activity = await createBoardActivityRepository(await currentDB()).list(10);
 
-    expect(activity.map((rows) => rows.map((row) => [row.board.slug, row.threadCount, row.board.lastPostedAt]))).toEqual(
+    expect(activity.map((rows) => rows.map((row) => [row.slug, row.lastPostedAt]))).toEqual(
       ok([
-        [OTHER_BOARD, 1, NOW + 50],
-        [SLUG, 2, NOW + 9],
-        ['empty', 0, NOW - 1],
+        [OTHER_BOARD, NOW + 50],
+        [SLUG, NOW + 9],
+        ['empty', NOW - 1],
       ]),
     );
-    expect(activity.map((rows) => rows[0]?.board)).toEqual(ok({ slug: OTHER_BOARD, title: 'OTHER', description: '', createdAt: NOW, lastPostedAt: NOW + 50 }));
+    expect((await counts.threadsPerBoard()).map((rows) => rows.toSorted((a, b) => a.threads - b.threads))).toEqual(
+      ok([
+        { slug: OTHER_BOARD, threads: 1 },
+        { slug: SLUG, threads: 2 },
+      ]),
+    );
+    expect(activity.map((rows) => rows[0])).toEqual(ok({ slug: OTHER_BOARD, title: 'OTHER', description: '', createdAt: NOW, lastPostedAt: NOW + 50 }));
     expect((await createBoardActivityRepository(await currentDB()).list(1)).map((rows) => rows.length)).toEqual(ok(1));
   });
 

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 // hot_threads (勢い): posts in the window / the window's length, reported per day. Within one window the length is
 // fixed, so the post count orders momentum; ties go to the latest post, then the higher id. latest orders by the
-// latest post, then the higher id. The SQL of each order uses the same keys.
+// latest post, then the higher id.
 
 export const hotWindowSchema = z.enum(['1h', '24h', '7d']);
 export type HotWindow = z.output<typeof hotWindowSchema>;

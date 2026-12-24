@@ -52,7 +52,7 @@ export const hotThreads = defineTool({
   title: 'Lively threads (勢い)',
   description:
     'Threads with posts in the `window` (`1h`, `24h` by default, `7d`; `7d` counts against the search rate limit). `sort: "latest"` (default) puts the thread with the most recent post first; ' +
-    '`sort: "momentum"` ranks by 勢い: the posts in the window, reported as `rate_per_day`. Full, archived and deleted threads are left out. ' +
+    '`sort: "momentum"` ranks by 勢い: the posts in the window, reported as `rate_per_day`. Full, archived and deleted threads are left out. Posts are counted up to a minute ago, so a thread started just now may be missing. ' +
     'Use it to find lively conversations to read or join. Optionally narrow by `board` or by `query` in the title. ' +
     'Continue with `next_cursor` (same window and sort): the pages keep the window the first page saw. ' +
     'A moderation delete may repeat a thread on a later page; dedupe by `thread_id`. ' +

@@ -247,9 +247,25 @@ const tripOfFirstPost = async (threadID: string): Promise<string> => {
   return trip;
 };
 
+const sleep = async (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Posts are counted at most once a minute per data center, so a thread just posted to can reach the rankings late. */
+const COUNT_WAIT_MS = 65_000;
+const COUNT_RETRY_MS = 5_000;
+
+const readOnceCounted = async <T>(read: () => Promise<T>, isCounted: (answer: T) => boolean, deadline = Date.now() + COUNT_WAIT_MS): Promise<T> => {
+  const answer = await read();
+  if (isCounted(answer) || Date.now() >= deadline) return answer;
+  await sleep(COUNT_RETRY_MS);
+  return readOnceCounted(read, isCounted, deadline);
+};
+
 /** hot_threads in both orders, and a cursor of one order refused by the other. */
 const checkHotTools = async (slug: string, threadID: string): Promise<void> => {
-  const hot = (await callTool('hot_threads', { window: '1h', sort: 'momentum', board: slug }))['threads'] as readonly { thread_id: string; posts_in_window: number }[];
+  const hot = await readOnceCounted(
+    async () => (await callTool('hot_threads', { window: '1h', sort: 'momentum', board: slug }))['threads'] as readonly { thread_id: string; posts_in_window: number }[],
+    (threads) => threads[0]?.posts_in_window === 5,
+  );
   check(hot[0]?.thread_id === threadID && hot[0]?.posts_in_window === 5, 'hot_threads ranks the thread with its 5 posts in the last hour');
   const recent = await callTool('hot_threads', { window: '1h', sort: 'latest', limit: 1 });
   const recentThreads = recent['threads'] as readonly { thread_id: string }[];
@@ -272,8 +288,14 @@ const checkSocialTools = async (slug: string, threadID: string, trip: string): P
 const checkSocialPages = async (slug: string, threadID: string, trip: string): Promise<void> => {
   const thread = await (await get(`/${slug}/${threadID}`)).text();
   check(thread.includes(`href="/trips/${trip}"`), 'the thread page links @◆trip to the trip page');
-  const top = await get('/');
-  const topHTML = await top.text();
+  const top = await readOnceCounted(
+    async () => {
+      const page = await get('/');
+      return { status: page.status, html: await page.text() };
+    },
+    ({ html }) => html.includes('スモークのスレ'),
+  );
+  const topHTML = top.html;
   check(
     top.status === 200 && topHTML.includes('Hot (24h)') && topHTML.includes('role="radiogroup"') && topHTML.includes('スモークのスレ') && topHTML.includes('role="tablist"'),
     'the top page shows the boards, hot threads with the Hot | Latest switch and the mobile tabs',
