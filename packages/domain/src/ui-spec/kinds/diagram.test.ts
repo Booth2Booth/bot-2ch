@@ -79,6 +79,21 @@ describe('diagramKind props', () => {
     expect(issuesOf(over)).toEqual([{ path, message: 'a label needs a character other than whitespace' }]);
   });
 
+  it.each([
+    ...['box', 'round', 'decision', 'database', 'queue', 'person', 'external'].map((shape) => ({ nodes: [{ id: 'a', label: 'a', shape }], edges: [] })),
+    ...['solid', 'dashed'].map((line) => ({ edges: [{ from: 'a', to: 'b', line }] })),
+    ...['end', 'both', 'none'].map((arrow) => ({ edges: [{ from: 'a', to: 'b', arrow }] })),
+    { direction: 'down' },
+    { direction: 'right' },
+  ])('takes %j', (over) => {
+    expect(issuesOf(over)).toEqual([]);
+  });
+
+  it('reports its own rules as custom issues', () => {
+    const { error } = diagramKind.props.safeParse({ ...base, edges: [{ from: 'a', to: 'x' }] });
+    expect(error?.issues).toEqual([{ code: 'custom', path: ['edges', 0, 'to'], message: 'unknown node "x"' }]);
+  });
+
   it('takes a group whose only nodes are in a group inside it', () => {
     expect(issuesOf(nested(2))).toEqual([]);
   });

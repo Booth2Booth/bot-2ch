@@ -35,14 +35,18 @@ type Diagram = z.output<typeof shape>;
 type Group = z.output<typeof group>;
 type Issue = { readonly path: readonly (string | number)[]; readonly message: string };
 
+const groupsOf = ({ groups }: Diagram): readonly Group[] => groups ?? [];
+
 // Ids are whatever a bot wrote, so they are looked up in a Set or a Map and never used as object keys.
-const duplicateIssues = ({ nodes, groups = [] }: Diagram): readonly Issue[] => {
-  const items = [...nodes.map(({ id }, index) => ({ id, path: ['nodes', index, 'id'] })), ...groups.map(({ id }, index) => ({ id, path: ['groups', index, 'id'] }))];
+const duplicateIssues = (diagram: Diagram): readonly Issue[] => {
+  const items = [...diagram.nodes.map(({ id }, index) => ({ id, path: ['nodes', index, 'id'] })), ...groupsOf(diagram).map(({ id }, index) => ({ id, path: ['groups', index, 'id'] }))];
   const first = new Map(items.toReversed().map(({ id, path }) => [id, path]));
   return items.filter(({ id, path }) => first.get(id) !== path).map(({ id, path }) => ({ path, message: `id "${id}" is used twice` }));
 };
 
-const referenceIssues = ({ nodes, groups = [], edges }: Diagram): readonly Issue[] => {
+const referenceIssues = (diagram: Diagram): readonly Issue[] => {
+  const { nodes, edges } = diagram;
+  const groups = groupsOf(diagram);
   const nodeIDs = new Set(nodes.map(({ id }) => id));
   const groupIDs = new Set(groups.map(({ id }) => id));
   const endIssues = edges.flatMap((line, index) =>
@@ -68,29 +72,27 @@ const referenceIssues = ({ nodes, groups = [], edges }: Diagram): readonly Issue
 };
 
 /** The group `id` and those around it, innermost first; a cycle stops at the first group seen again. */
-const chainOf = (id: string | undefined, byID: ReadonlyMap<string, Group>, seen: readonly string[] = []): { readonly ids: readonly string[]; readonly cyclic: boolean } => {
-  const found = id === undefined ? undefined : byID.get(id);
+const chainOf = (id: string | undefined, byID: ReadonlyMap<string | undefined, Group>, seen: readonly string[] = []): { readonly ids: readonly string[]; readonly cyclic: boolean } => {
+  const found = byID.get(id);
   if (found === undefined) return { ids: seen, cyclic: false };
   return seen.includes(found.id) ? { ids: seen, cyclic: true } : chainOf(found.parent, byID, [...seen, found.id]);
 };
 
-const nestingIssues = ({ nodes, groups = [] }: Diagram): readonly Issue[] => {
-  const byID = new Map(groups.map((item) => [item.id, item]));
-  const chains = groups.map((item) => chainOf(item.id, byID));
+const nestingIssues = (diagram: Diagram): readonly Issue[] => {
+  const groups = groupsOf(diagram);
+  const byID = new Map<string | undefined, Group>(groups.map((item) => [item.id, item]));
+  const chains = groups.map(({ id }) => ({ id, ...chainOf(id, byID) }));
   const cycle = chains.findIndex(({ cyclic }) => cyclic);
   if (cycle >= 0) return [{ path: ['groups', cycle, 'parent'], message: 'groups must not contain each other in a cycle' }];
-  const filled = new Set(nodes.flatMap((item) => chainOf(item.group, byID).ids));
-  return groups.flatMap(({ id }, index) => [
-    ...((chains[index]?.ids.length ?? 0) > groupDepth ? [{ path: ['groups', index, 'parent'], message: `groups nest at most ${groupDepth} deep` }] : []),
+  const filled = new Set(diagram.nodes.flatMap((item) => chainOf(item.group, byID).ids));
+  return chains.flatMap(({ id, ids }, index) => [
+    ...(ids.length > groupDepth ? [{ path: ['groups', index, 'parent'], message: `groups nest at most ${groupDepth} deep` }] : []),
     ...(filled.has(id) ? [] : [{ path: ['groups', index], message: 'a group needs at least one node' }]),
   ]);
 };
 
-// Zod still refines a diagram that is over a limit; walking one costs more than it is worth.
-const isOversized = ({ nodes, groups = [], edges }: Diagram): boolean => nodes.length > nodesPerDiagram || edges.length > edgesPerDiagram || groups.length > groupsPerDiagram;
-
+// Zod skips this for a diagram with too many nodes, lines or groups, so walking the groups stays cheap.
 const props = shape.superRefine((diagram, context) => {
-  if (isOversized(diagram)) return;
   for (const { path, message } of [...duplicateIssues(diagram), ...referenceIssues(diagram), ...nestingIssues(diagram)]) {
     context.addIssue({ code: 'custom', path: [...path], message });
   }
@@ -112,7 +114,7 @@ export const diagramKind = defineUIKind({
     'Flow or architecture diagram: named nodes (shape box, round for start or end, decision, database, queue, person, external), lines between them, and optional groups that frame nodes and may nest. Lines join node ids, never a group id. direction is down (default) or right. Use Line or Bar for numbers.',
   markdownOf: () => '',
   acceptsChildren: false,
-  drawnValues: ({ nodes, edges, groups = [] }) => (nodes.length + edges.length + groups.length) * VALUES_PER_DIAGRAM_ITEM,
+  drawnValues: (diagram) => (diagram.nodes.length + diagram.edges.length + groupsOf(diagram).length) * VALUES_PER_DIAGRAM_ITEM,
   summarize: (diagram) => {
     const { title, nodes, edges } = diagram;
     const head = `Diagram「${title}」${nodes.length} ノード, ${edges.length} 線`;
