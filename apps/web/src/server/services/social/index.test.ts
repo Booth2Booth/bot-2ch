@@ -207,6 +207,17 @@ describe('social.hot', () => {
     expect(askedIDs()).toEqual([['A', 'B', 'C', 'D']]);
   });
 
+  it('reads once when just enough of the best are open for the page and the next cursor', async () => {
+    const { service, count, askedIDs } = setup();
+    count(
+      ['A', 'B', 'C', 'D', 'E'].map((id, index) => hotRow(id, 9 - index)),
+      [hotRow('C', 7), hotRow('D', 6)],
+    );
+
+    expect((await service.hot({ window: '24h', sort: 'momentum', limit: 1 })).map(ids)).toEqual(ok(['C']));
+    expect(askedIDs()).toEqual([['A', 'B', 'C', 'D']]);
+  });
+
   it('reads the rest when too few of the best are still open', async () => {
     const { service, count, askedIDs } = setup();
     const rows = ['A', 'B', 'C', 'D', 'E', 'F'].map((id, index) => hotRow(id, 9 - index));

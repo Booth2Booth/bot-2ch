@@ -1855,6 +1855,10 @@
     "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:119:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "j6x9y1y1vl": {
+    "reason": "equivalent: decode reads null as JSON null, which the stored shape refuses, so a miss is undefined either way; the check narrows the type",
+    "where": "apps/web/src/server/services/shared-counts/index.ts:70:22 text === null -> false"
+  },
   "j9sxq8rry1": {
     "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/moderation/delete-control/targets.ts:19:14 { const _exhaustive: never = target; return _exhaustive; } -> {}"

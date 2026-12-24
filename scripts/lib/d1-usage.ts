@@ -76,11 +76,13 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 const DEPLOYMENT_VALUE = /^(?:BOT2CH|CLOUDFLARE|ACCESS)_/;
 
+const isDeploymentValue = (entry: readonly [string, string | undefined]): entry is [string, string] => DEPLOYMENT_VALUE.test(entry[0]) && entry[1] !== undefined;
+
 /** For a statement, and for cf's own error text, which may name the account, the database or the profile. */
 export const maskValues = (text: string, env: Env): string =>
   Object.entries(env)
-    .filter(([name]) => DEPLOYMENT_VALUE.test(name))
-    .flatMap(([, value]) => (value ?? '').split(',').map((part) => part.trim()))
+    .filter(isDeploymentValue)
+    .flatMap(([, value]) => value.split(',').map((part) => part.trim()))
     .filter((value) => value !== '')
     .toSorted((a, b) => b.length - a.length)
     .reduce((masked, value) => masked.replaceAll(value, '***'), text)
@@ -119,17 +121,17 @@ export type UsageReport = {
 
 const MIB = 1024 * 1024;
 
-const cell = (value: number | string, width: number): string => (typeof value === 'number' ? value.toLocaleString('en-US') : value).padStart(width);
+const grouped = (value: number): string => value.toLocaleString('en-US');
 
-const rowsPerRun = ({ runs, rowsRead }: Statement): number | string => (runs === 0 ? '-' : Math.round(rowsRead / runs));
+const rowsPerRun = ({ runs, rowsRead }: Statement): string => (runs === 0 ? '-' : grouped(Math.round(rowsRead / runs)));
 
 export const usageLines = ({ bytes, days, statements, since }: UsageReport): readonly string[] => [
   `size: ${(bytes / MIB).toFixed(1)} MiB`,
   '',
-  `day (UTC) ${cell('rows read', 18)}${cell('rows written', 14)}`,
-  ...days.map(({ day, rowsRead, rowsWritten }, index) => `${day}${cell(rowsRead, 18)}${cell(rowsWritten, 14)}${index === days.length - 1 ? '  (so far)' : ''}`),
+  `day (UTC) ${'rows read'.padStart(18)}${'rows written'.padStart(14)}`,
+  ...days.map(({ day, rowsRead, rowsWritten }, index) => `${day}${grouped(rowsRead).padStart(18)}${grouped(rowsWritten).padStart(14)}${index === days.length - 1 ? '  (so far)' : ''}`),
   '',
   `top statements by rows read, ${since === undefined ? 'last 24 hours' : `since ${since}`} (sampled estimates)`,
-  `${cell('rows read', 14)}${cell('runs', 10)}${cell('rows/run', 12)}  statement`,
-  ...statements.map((row) => `${cell(row.rowsRead, 14)}${cell(row.runs, 10)}${cell(rowsPerRun(row), 12)}  ${row.sql}`),
+  `${'rows read'.padStart(14)}${'runs'.padStart(10)}${'rows/run'.padStart(12)}  statement`,
+  ...statements.map((row) => `${grouped(row.rowsRead).padStart(14)}${grouped(row.runs).padStart(10)}${rowsPerRun(row).padStart(12)}  ${row.sql}`),
 ];

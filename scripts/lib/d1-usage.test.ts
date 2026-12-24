@@ -41,9 +41,12 @@ describe('databaseUsageOf', () => {
     expect(databaseUsageOf([usage(OTHER, 9, 9)], DATABASE, 1)).toBe('past the list');
   });
 
-  it.each([null, 'text', {}, { result: 'x' }, [{ database_id: DATABASE }], [{ ...usage(DATABASE, 1, 1), rows_written: '1' }]])('is undefined for the unreadable %j', (response) => {
-    expect(databaseUsageOf(response, DATABASE, 100)).toBeUndefined();
-  });
+  it.each([null, 'text', {}, { result: 'x' }, [{ database_id: DATABASE }], [{ ...usage(DATABASE, 1, 1), rows_written: '1' }], [{ ...usage(DATABASE, 1, 1), rows_read: '1' }]])(
+    'is undefined for the unreadable %j',
+    (response) => {
+      expect(databaseUsageOf(response, DATABASE, 100)).toBeUndefined();
+    },
+  );
 });
 
 describe('isUnused', () => {
@@ -64,12 +67,13 @@ describe('sinceOf', () => {
   it.each([
     ['2026-03-08T04:30:00Z', '2026-03-08T04:30:00.000Z'],
     ['2026-03-08T13:30:00.5+09:00', '2026-03-08T04:30:00.500Z'],
+    ['2026-03-08T04:30:00.25Z', '2026-03-08T04:30:00.250Z'],
     ['2026-03-01T05:35:00Z', '2026-03-01T05:35:00.000Z'],
   ])('reads %s', (text, since) => {
     expect(sinceOf(text, NOW)).toBe(since);
   });
 
-  it.each(['', '1h', '2026-03-08', '2026-03-08T04:30:00', '2026-03-08T25:30:00Z', '2026-03-08T05:30:00Z', '2026-03-01T05:34:59Z', 'at 2026-03-08T04:30:00Z', '2026-03-08T04:30:00Z or so'])(
+  it.each(['', '1h', '2026-03-08', '2026-03-08T04:30:00', '2026-03-08T25:30:00Z', '2026-03-08T05:30:00Z', '2026-03-01T05:34:59Z', '+002026-03-08T04:30:00Z', '2026-03-08T04:30:00Z\u0000'])(
     'does not take %j',
     (text) => {
       expect(sinceOf(text, NOW)).toBeUndefined();
@@ -116,13 +120,26 @@ describe('statementsOf', () => {
     expect(statementsOf([statement(query, 1, 1)], { BOT2CH_CF_PROFILE: 'acme' })?.map((row) => row.sql)).toEqual([sql]);
   });
 
-  it('cuts a long statement', () => {
+  it('keeps a statement of 200 characters whole', () => {
+    const sql = `SELECT ${'x'.repeat(193)}`;
+
+    expect(statementsOf([statement(sql, 1, 1)], {})?.map((row) => row.sql)).toEqual([sql]);
+  });
+
+  it('cuts a longer one', () => {
     const [row] = statementsOf([statement(`SELECT ${'x'.repeat(300)}`, 1, 1)], {}) ?? [];
 
     expect(row?.sql).toBe(`SELECT ${'x'.repeat(193)}…`);
   });
 
-  it.each([null, {}, [{ query: 'SELECT 1' }], [{ ...statement('SELECT 1', 1, 1), query: 3 }]])('is undefined for the unreadable %j', (response) => {
+  it.each([
+    null,
+    {},
+    [{ query: 'SELECT 1' }],
+    [{ ...statement('SELECT 1', 1, 1), query: 3 }],
+    [{ ...statement('SELECT 1', 1, 1), executions: '1' }],
+    [{ ...statement('SELECT 1', 1, 1), rows_read: '1' }],
+  ])('is undefined for the unreadable %j', (response) => {
     expect(statementsOf(response, {})).toBeUndefined();
   });
 });
@@ -132,6 +149,18 @@ describe('maskValues', () => {
     const env = { BOT2CH_CF_PROFILE: 'acme', BOT2CH_DOMAINS: 'bbs.acme.test, www.acme.test', CLOUDFLARE_ACCOUNT_ID: 'account-1', BOT2CH_EMPTY: '', HOME: 'home' };
 
     expect(maskValues(`acme at bbs.acme.test and www.acme.test in account-1, home, ${DATABASE}, ${'ab12'.repeat(8)}, someone@example.com`, env)).toBe('*** at *** and *** in ***, home, ***, ***, ***');
+  });
+
+  it.each([
+    ['a hex run longer than an id', `key ${'ab12'.repeat(9)} end`, 'key *** end'],
+    ['a ULID', 'thread 01JFZ8Y3X5K7M9N0P1Q2R3S4TA end', 'thread *** end'],
+    ['an address on a subdomain', 'to someone@mail.example.com end', 'to *** end'],
+  ])('hides %s', (_name, text, masked) => {
+    expect(maskValues(text, {})).toBe(masked);
+  });
+
+  it('takes only the variables that start with a deployment prefix and have a value', () => {
+    expect(maskValues('blue green', { MY_BOT2CH_COLOR: 'blue', BOT2CH_COLOR: 'green', BOT2CH_UNSET: undefined })).toBe('blue ***');
   });
 });
 
