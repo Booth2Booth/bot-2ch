@@ -243,6 +243,10 @@
     "reason": "never-default: sort is the hook argument the board route takes from validateSearch / threadSortSchema (z.enum); not reachable unvalidated",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:13:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
   },
+  "17v8gk2q8uw": {
+    "reason": "never-default: unreachable, the switch is exhaustive over ThreadState, which toThread builds from our own row",
+    "where": "apps/web/src/server/services/topic/index.ts:38:16 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "17zp6titff7": {
     "reason": "equivalent: a block of exactly 8 bytes has no room for a 12-byte entry, so the answer is undefined either way",
     "where": "packages/domain/src/public-image/orientation.ts:20:31 tiff.length < 8 -> tiff.length <= 8"
@@ -586,6 +590,10 @@
   "1kdczjvqacq": {
     "reason": "equivalent: a dropped label of the grouped unsupported/needsInstall/denied case falls to the never-default, which returns the probe result itself, the same { kind } object the case builds",
     "where": "apps/web/src/features/push/machine.ts:49:10 'unsupported' -> ''"
+  },
+  "1kh1i2crq1g": {
+    "reason": "equivalent: requireLiveThread has refused a deleted thread, so this label is never reached; without it the state would fall to the never-default, which no caller reaches either",
+    "where": "apps/web/src/server/services/topic/index.ts:36:12 'deleted' -> ''"
   },
   "1kh2kx9kcu6": {
     "reason": "never-default: the switched value is a union built inside the service, the repository or the domain, and mode / sort are zod-validated before they reach them; unreachable",
