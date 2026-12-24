@@ -74,7 +74,10 @@ const forBots = (deps: TopicServiceDeps, { board, excludeBoards, trip }: BotTopi
 export const createTopicService = (deps: TopicServiceDeps): TopicService => ({
   list: () => {
     const now = deps.now();
-    return deps.topics.active(now).map((topics) => ({ now, topics: topics.map(toTopic) }));
+    return deps.topics
+      .active(now)
+      .map((topics) => ({ now, topics: topics.map(toTopic) }))
+      .orTee((error) => console.error('[topic] list failed', error));
   },
   forBots: (input) => forBots(deps, input),
   set: (admin, input) => deps.admin(admin, 'set_topic').asyncAndThen(() => setOrAnswer(deps, admin, input)),

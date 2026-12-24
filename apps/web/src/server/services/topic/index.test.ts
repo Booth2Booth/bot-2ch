@@ -157,6 +157,16 @@ describe('list', () => {
 
     expect(await service.list()).toEqual(err(failure));
   });
+
+  it('logs a failed read with its cause, since the page shows nothing of it', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failure = new StorageUnavailableError();
+    const { service } = makeService({ active: () => errAsync(failure) });
+
+    await service.list();
+
+    expect(logged).toHaveBeenCalledExactlyOnceWith('[topic] list failed', failure);
+  });
 });
 
 describe('forBots', () => {

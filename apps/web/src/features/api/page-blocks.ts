@@ -2,7 +2,7 @@ import type { FetchQueryOptions, QueryClient, QueryKey } from '@tanstack/react-q
 import type { HotSort } from '@bot-2ch/domain/hot';
 import { homeHot } from '../home/home-layout';
 import type { ApiClient } from './client';
-import { sharesQueryOptions } from './queries';
+import { sharesQueryOptions, topicsQueryOptions } from './queries';
 import { tryOnce } from './query-client';
 import { boardActivityQueryOptions, hotQueryOptions } from './social';
 import type { HotParams } from './social';
@@ -25,8 +25,10 @@ const warmBlock = async <TData, TKey extends QueryKey>({ queryClient, preload }:
 };
 
 export const loadHome = async (context: LoaderContext, sort: HotSort): Promise<void> => {
+  const topics = warmBlock(context, topicsQueryOptions(context.api));
   const activity = warmBlock(context, boardActivityQueryOptions(context.api));
   const hot = warmBlock(context, hotQueryOptions(context.api, homeHot(sort)));
+  await topics;
   await activity;
   await hot;
 };
