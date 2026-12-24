@@ -19,6 +19,10 @@
     "reason": "equivalent: an empty catch block also makes parseJSON return undefined",
     "where": "apps/web/src/server/middleware/request-log.ts:10:11 { return undefined; } -> {}"
   },
+  "10v8e9odakq": {
+    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
+    "where": "packages/domain/src/body-archive.ts:48:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "110nm2bcarb": {
     "reason": "equivalent: checkOne's default also answers AttachmentNotFoundError (an unknown stored state is not attachable), so dropping the 'swept' label gives the same error",
     "where": "packages/domain/src/attachment-lifecycle.ts:135:10 'swept' -> ''"
@@ -291,6 +295,10 @@
     "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:220:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
+  "1aqkfbksyzx": {
+    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
+    "where": "apps/web/src/server/services/post/archive.ts:28:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
   "1arkk1ov9qq": {
     "reason": "never-default: the drain state is built only by transition() and the driver start, never taken from input; the exhaustive default is unreachable",
     "where": "apps/web/src/server/services/sweep/drain.ts:41:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -559,6 +567,10 @@
     "reason": "equivalent: quoted is read only together with afterText (lazy = afterText && quoted), and the initial afterText is false; the first text line then sets quoted again",
     "where": "packages/domain/src/ui-spec/fences.ts:186:119 false -> true"
   },
+  "1kys9mw1m6e": {
+    "reason": "equivalent: without the label the stored event falls to the never-default, which returns the event itself, and it has the same kind and key as the state the case builds",
+    "where": "packages/domain/src/body-archive.ts:43:10 'stored' -> ''"
+  },
   "1kz7970zlnc": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
     "where": "apps/web/src/server/repositories/threads-sql.ts:26:14 { const _exhaustive: never = title; return _exhaustive; } -> {}"
@@ -650,6 +662,10 @@
   "1nq33m514ud": {
     "reason": "unreachable default: WebCrypto's JWK export of an extractable EC private key always carries d",
     "where": "scripts/lib/vapid-keys.ts:14:15 '' -> 'Stryker was here!'"
+  },
+  "1nr69i5ooz8": {
+    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
+    "where": "packages/domain/src/body-archive.ts:79:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "1nr6w2l3ove": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
@@ -935,6 +951,10 @@
     "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
     "where": "apps/web/src/features/thread/share-control/run.ts:97:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
+  "20twzl8y27p": {
+    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
+    "where": "packages/domain/src/body-archive.ts:95:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "20zgk7d1jnb": {
     "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/moderation/delete-control/machine.ts:219:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -1210,6 +1230,10 @@
   "2aa4fez4m5g": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:103:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "2afrnj9w0xs": {
+    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
+    "where": "packages/domain/src/body-archive.ts:34:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "2ahpr19h073": {
     "reason": "equivalent: the R2_SECRET regex's capture group always participates in a match, so match[1] is never undefined",
@@ -1943,6 +1967,10 @@
     "reason": "equivalent: the data dir is null only when the gate is off, and writeLastFlush with a null dir rejects inside its own fromPromise, so nothing is written either way",
     "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:129:11 dataDir !== null -> true"
   },
+  "l80l850u7n": {
+    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
+    "where": "packages/domain/src/body-archive.ts:62:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "lgmh4wts4h": {
     "reason": "equivalent: the error value of fromPromise is never read, only ok is checked",
     "where": "plugins/bot-2ch-memory/scripts/recall.ts:102:67 null -> undefined"
@@ -2306,6 +2334,10 @@
   "ydqhkrdjlf": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/follow.ts:425:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
+  },
+  "ypy3wqan0p": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/body-archive.ts:77:10 'archived' -> ''"
   },
   "yqqlpenuhd": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",

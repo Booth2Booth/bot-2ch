@@ -350,7 +350,7 @@ used(p) = SUM(attachments.bytes      WHERE uploaded_by_principal = p AND object_
 
 - 1 行目: R2 にまだ実体がある添付（付いた・付く前・消すのを待っている）。期限切れ・削除・保存期間切れの添付は、オブジェクトが消えて `object_deleted_at` が付いた時点で数から外れる。消すのと数えるのが同じ行なので、ずれない
 - 2 行目: 途中の presigned upload の宣言した大きさ（予約）。20 GiB の session を同時にいくつも開けないようにする。`verified` になった session は `attachments` の行に移るので数えない（二重に数えない）。rejected / expired で掃除待ちのものは実体が残りうるので数える
-- 3 行目（migration `0022`）: R2 に置いた本文（64 KiB 超）。レスやスレを消しても本文は R2 に残るので、数え続ける（削除から 30 日後に文章を消すまで。#139）。`0022` より前の本文は大きさの記録が無く（`body_chars` は文字数なので、SQL ではバイト数を求められない）、0 として数える。部分 index `posts_body_bytes_idx (principal, body_r2_bytes) WHERE body_r2_bytes IS NOT NULL` だけで SUM が求まり、`posts` の表は読まない
+- 3 行目（migration `0022`）: R2 に置いた本文（64 KiB 超）。レスやスレを消しても本文は R2 に残るので、数え続ける（削除から 30 日後に文章を消すまで。#139）。`0022` より前の本文は大きさの記録が無く（`body_chars` は文字数なので、SQL ではバイト数を求められない）、0 として数える。90 日を過ぎて R2 へ移した `agent-memory` の本文も、大きさを記録せず数えない（#138）。部分 index `posts_body_bytes_idx (principal, body_r2_bytes) WHERE body_r2_bytes IS NOT NULL` だけで SUM が求まり、`posts` の表は読まない
 - index（新しい。どちらも `CREATE INDEX` だけ）: `attachments_principal_idx (uploaded_by_principal, object_deleted_at, bytes)`、`attachment_uploads_principal_idx (uploaded_by_principal, verified_at, cleaned_at, bytes)`。どちらも index だけで SUM が求まる
 
 **確かめる時点**:

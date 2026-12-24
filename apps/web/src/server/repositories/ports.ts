@@ -16,6 +16,7 @@ import type { AnswerLink, PostFact, PostKey } from '@bot-2ch/domain/question';
 import type { Revisit } from '@bot-2ch/domain/revisit';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { TextErasure } from '@bot-2ch/domain/text-erasure';
+import type { BodyArchive } from '@bot-2ch/domain/body-archive';
 import type { EarlierPost, PurgeMark } from '@bot-2ch/domain/thread-lifecycle';
 import type { ResultAsync } from 'neverthrow';
 
@@ -247,6 +248,19 @@ export interface TextErasureRepository {
   listDigests(deletedBy: EpochMillis, limit: number): Storage<readonly ErasureRecord[]>;
   /** Erases the text and marks it in one batch, only while the target is still deleted since `deletedBy` or before. */
   erase(target: ErasureTarget, deletedBy: EpochMillis, now: EpochMillis): Storage<void>;
+}
+
+// --- moving old bodies to R2 ---
+
+/** A body in D1 to move, and the object that takes its place. */
+export type BodySwitch = { readonly seq: number; readonly text: string; readonly key: string };
+export type ArchivableBody = Pick<BodySwitch, 'seq' | 'text'> & { readonly state: BodyArchive };
+
+export interface BodyArchiveRepository {
+  /** Live posts of ARCHIVED_BOARD written at or before `createdBy` whose body is in D1 and longer than its excerpt. */
+  list(createdBy: EpochMillis, limit: number): Storage<readonly ArchivableBody[]>;
+  /** Points the row at the object and indexes its excerpt, in one batch. False: the text changed or was deleted, and nothing was written. */
+  switchBody(body: BodySwitch): Storage<boolean>;
 }
 
 // --- search and updates ---

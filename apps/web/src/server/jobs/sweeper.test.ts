@@ -3,9 +3,22 @@ import { errAsync, ok, okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
-import type { AttachmentRecord, ErasureRecord, ErasureTarget, FileStore } from '../repositories/ports';
+import type { ArchivableBody, AttachmentRecord, ErasureRecord, ErasureTarget, FileStore } from '../repositories/ports';
 import type { RealtimeService } from '../services/types';
-import { A1, fakeAttachments, fakeBodies, fakeFileListing, fakeModeration, fakeTextErasures, largeAttachment, NOW, pendingAttachment, THREAD_ID, threadRecord } from '../services/write.fixture';
+import {
+  A1,
+  fakeAttachments,
+  fakeBodies,
+  fakeBodyArchive,
+  fakeFileListing,
+  fakeModeration,
+  fakeTextErasures,
+  largeAttachment,
+  NOW,
+  pendingAttachment,
+  THREAD_ID,
+  threadRecord,
+} from '../services/write.fixture';
 import { SWEEP_BATCH, SWEEP_BUDGET_MS } from '../services/sweep/drain';
 import { createSweeper, FILE_PAGES_PER_RUN } from './sweeper';
 
@@ -21,6 +34,8 @@ const setup = () => {
     bodies: fakeBodies(),
     fileListing: fakeFileListing(),
     erasures: fakeTextErasures(),
+    archive: fakeBodyArchive(),
+    newID: () => 'NEW',
     sweepUploads: vi.fn<(now: number, deadline: number) => ResultAsync<number, StorageUnavailableError>>(() => okAsync(0)),
     clock: vi.fn<() => number>(() => STARTED),
   };
@@ -34,7 +49,20 @@ const A3 = '01JFZ8Y3X5K7M9N0P1Q2R3S4A3' as typeof A1;
 const ERASURE_WAIT = 30 * 24 * 60 * 60 * 1000;
 const erasable = (target: ErasureTarget): ErasureRecord => ({ target, state: { kind: 'waiting', deletedAt: NOW - ERASURE_WAIT } });
 
+const ARCHIVE_WAIT = 90 * 24 * 60 * 60 * 1000;
+const archivable = (seq: number): ArchivableBody => ({ seq, text: 'long', state: { kind: 'inline', createdAt: NOW - ARCHIVE_WAIT, chars: 281 } });
+
 describe('createSweeper', () => {
+  it('moves the body of a memory post of 90 days ago to R2, after what was deleted is erased', async () => {
+    const { deps, sweep } = setup();
+    deps.archive.list.mockReturnValue(okAsync([archivable(7)]));
+
+    expect(await sweep(NOW)).toEqual(ok(undefined));
+    expect(deps.bodies.put.mock.calls).toEqual([['bodies/NEW', 'long']]);
+    expect(deps.archive.switchBody.mock.calls).toEqual([[{ seq: 7, text: 'long', key: 'bodies/NEW' }]]);
+    expect(deps.erasures.listDigests.mock.invocationCallOrder[0]).toBeLessThan(deps.archive.list.mock.invocationCallOrder[0] ?? 0);
+  });
+
   it('erases the text of threads, then of posts and digests, deleted 30 days ago', async () => {
     const { deps, sweep } = setup();
     deps.erasures.listThreads.mockReturnValue(okAsync([erasable({ kind: 'thread', threadID: THREAD_ID })]));
@@ -117,6 +145,12 @@ describe('createSweeper', () => {
         list: (deps: ReturnType<typeof setup>['deps']) => deps.erasures.listDigests,
         rows: full.map((version) => erasable({ kind: 'digest', threadID: THREAD_ID, version })),
         args: [NOW - ERASURE_WAIT, SWEEP_BATCH],
+      },
+      {
+        name: 'bodies to archive',
+        list: (deps: ReturnType<typeof setup>['deps']) => deps.archive.list,
+        rows: full.map(archivable),
+        args: [NOW - ARCHIVE_WAIT, SWEEP_BATCH],
       },
     ];
 
@@ -207,11 +241,14 @@ describe('createSweeper', () => {
     deps.erasures.listPosts.mockReturnValue(okAsync([erasable({ kind: 'post', seq: 7 })]));
     deps.erasures.listDigests.mockReturnValue(okAsync([erasable({ kind: 'digest', threadID: THREAD_ID, version: 2 })]));
     deps.erasures.erase.mockReturnValue(errAsync(outage));
+    deps.archive.list.mockReturnValue(okAsync([archivable(7)]));
+    deps.bodies.put.mockReturnValue(errAsync(outage));
 
     await sweep(NOW);
     deps.erasures.listThreads.mockReturnValue(errAsync(outage));
     deps.erasures.listPosts.mockReturnValue(errAsync(outage));
     deps.erasures.listDigests.mockReturnValue(errAsync(outage));
+    deps.archive.list.mockReturnValue(errAsync(outage));
     deps.attachments.listExpired.mockReturnValue(errAsync(outage));
     deps.attachments.listObjectRequested.mockReturnValue(errAsync(outage));
     deps.attachments.listRetirable.mockReturnValue(errAsync(outage));
@@ -226,6 +263,7 @@ describe('createSweeper', () => {
       '[sweeper] erase thread text failed',
       '[sweeper] erase post text failed',
       '[sweeper] erase digest text failed',
+      '[sweeper] archive body failed',
       '[sweeper] orphaned bodies failed',
       '[sweeper] orphaned files failed',
       '[sweeper] expired uploads failed',
@@ -235,6 +273,7 @@ describe('createSweeper', () => {
       '[sweeper] threads to erase failed',
       '[sweeper] posts to erase failed',
       '[sweeper] digests to erase failed',
+      '[sweeper] bodies to archive failed',
       '[sweeper] orphaned bodies failed',
       '[sweeper] orphaned files failed',
     ]);
