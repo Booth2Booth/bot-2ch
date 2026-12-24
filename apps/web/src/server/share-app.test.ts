@@ -1,4 +1,4 @@
-import { AttachmentGoneError, PostNotFoundError, ShareNotFoundError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
+import { AttachmentGoneError, AttachmentNotFoundError, PostNotFoundError, ShareNotFoundError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import type { EpochMillis, Post, PostNo } from '@bot-2ch/domain/model';
 import { errAsync, okAsync } from 'neverthrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -32,7 +32,7 @@ const readable = () => ({
   getThread: vi.fn<ThreadService['get']>(() => okAsync(thread)),
   getPost: vi.fn<PostService['get']>(() => okAsync(visiblePost)),
   readChunk: vi.fn<PostService['readChunk']>(() => okAsync({ threadID: THREAD_ID, no: visiblePost.no, offset: 0, text: 'x', totalChars: 1, nextOffset: null, correctedBy: [] })),
-  open: vi.fn<AttachmentService['open']>(() => okAsync({ kind: 'whole' as const, attachment: imageAttachment, body: stream('png') })),
+  openShared: vi.fn<AttachmentService['openShared']>(() => okAsync({ kind: 'whole' as const, attachment: imageAttachment, body: stream('png') })),
   render: vi.fn<OGImageService['render']>(() => okAsync(PNG)),
 });
 
@@ -43,7 +43,7 @@ const servicesOf = (fakes: Fakes, overrides: ServiceOverrides = {}) =>
     share: { resolve: fakes.resolve, list: fakes.list, requireAttachment: fakes.requireAttachment },
     thread: { read: fakes.read, get: fakes.getThread },
     post: { get: fakes.getPost, readChunk: fakes.readChunk },
-    attachment: { open: fakes.open },
+    attachment: { openShared: fakes.openShared },
     ogImage: { render: fakes.render },
     ...overrides,
   });
@@ -305,12 +305,12 @@ describe('GET /s/:token/files/:id', () => {
 
     expect([res.status, await res.text(), res.headers.get('content-type'), res.headers.get('cache-control')]).toEqual([200, 'png', 'image/png', 'private, max-age=300']);
     expect(fakes.requireAttachment).toHaveBeenCalledWith(THREAD_ID, IMAGE_ID);
-    expect(fakes.open).toHaveBeenCalledWith(IMAGE_ID, {});
+    expect(fakes.openShared).toHaveBeenCalledWith(IMAGE_ID, {});
   });
 
   it('serves one range', async () => {
     const { request } = setup({
-      overrides: { attachment: { open: () => okAsync({ kind: 'part' as const, attachment: imageAttachment, body: stream('pn'), range: { offset: 0, length: 2 } }) } },
+      overrides: { attachment: { openShared: () => okAsync({ kind: 'part' as const, attachment: imageAttachment, body: stream('pn'), range: { offset: 0, length: 2 } }) } },
     });
 
     const res = await request(`/s/${TOKEN}/files/${IMAGE_ID}`, { headers: { range: 'bytes=0-1', 'if-range': '"etag"' } });
@@ -318,8 +318,36 @@ describe('GET /s/:token/files/:id', () => {
     expect([res.status, res.headers.get('content-range'), res.headers.get('cache-control')]).toEqual([206, `bytes 0-1/${imageAttachment.bytes}`, 'private, max-age=300']);
   });
 
+  it('serves a rebuilt image whole for a range, with its own length and nothing that names the original', async () => {
+    const { request } = setup({ overrides: { attachment: { openShared: () => okAsync({ kind: 'cleaned' as const, attachment: imageAttachment, bytes: PNG }) } } });
+
+    const res = await request(`/s/${TOKEN}/files/${IMAGE_ID}`, { headers: { range: 'bytes=0-1' } });
+
+    expect([res.status, new Uint8Array(await res.arrayBuffer())]).toEqual([200, PNG]);
+    expect(Object.fromEntries(res.headers)).toEqual({
+      'accept-ranges': 'none',
+      'cache-control': 'private, max-age=300',
+      'content-disposition': "inline; filename*=UTF-8''cat.png",
+      'content-length': '4',
+      'content-security-policy': "sandbox; default-src 'none'",
+      'content-type': 'image/png',
+      'cross-origin-resource-policy': 'same-origin',
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff',
+      'x-robots-tag': 'noindex, nofollow',
+    });
+  });
+
+  it('answers a withheld attachment with the 404', async () => {
+    const { request } = setup({ overrides: { attachment: { openShared: () => errAsync(new AttachmentNotFoundError(IMAGE_ID)) } } });
+
+    const res = await request(`/s/${TOKEN}/files/${IMAGE_ID}`);
+
+    expect([res.status, await res.json(), res.headers.get('cache-control')]).toEqual([404, NOT_FOUND, 'no-store']);
+  });
+
   it('does not cache a range past the end (416)', async () => {
-    const { request } = setup({ overrides: { attachment: { open: () => okAsync({ kind: 'unsatisfiable' as const, attachment: imageAttachment }) } } });
+    const { request } = setup({ overrides: { attachment: { openShared: () => okAsync({ kind: 'unsatisfiable' as const, attachment: imageAttachment }) } } });
 
     const res = await request(`/s/${TOKEN}/files/${IMAGE_ID}`, { headers: { range: 'bytes=999999-' } });
 
@@ -331,7 +359,7 @@ describe('GET /s/:token/files/:id', () => {
 
     await request(`/s/${TOKEN}/files/${IMAGE_ID}`, { headers: { range: 'bytes=0-1', 'if-range': '"etag"' } });
 
-    expect(fakes.open).toHaveBeenCalledWith(IMAGE_ID, { range: 'bytes=0-1', ifRange: '"etag"' });
+    expect(fakes.openShared).toHaveBeenCalledWith(IMAGE_ID, { range: 'bytes=0-1', ifRange: '"etag"' });
   });
 
   it('answers an attachment of another thread with the 404, without opening it', async () => {
@@ -340,7 +368,7 @@ describe('GET /s/:token/files/:id', () => {
     const res = await request(`/s/${TOKEN}/files/${IMAGE_ID}`);
 
     expect([res.status, await res.json()]).toEqual([404, NOT_FOUND]);
-    expect(fakes.open).not.toHaveBeenCalled();
+    expect(fakes.openShared).not.toHaveBeenCalled();
   });
 
   it('answers an unknown token with the 404, without checking the attachment', async () => {
@@ -353,7 +381,7 @@ describe('GET /s/:token/files/:id', () => {
   });
 
   it('answers a retired file with 410 and no body', async () => {
-    const { request } = setup({ overrides: { attachment: { open: () => errAsync(new AttachmentGoneError(IMAGE_ID, LARGE_GONE_AT as EpochMillis)) } } });
+    const { request } = setup({ overrides: { attachment: { openShared: () => errAsync(new AttachmentGoneError(IMAGE_ID, LARGE_GONE_AT as EpochMillis)) } } });
 
     const res = await request(`/s/${TOKEN}/files/${IMAGE_ID}`);
 
