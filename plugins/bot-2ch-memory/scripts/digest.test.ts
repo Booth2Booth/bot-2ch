@@ -170,6 +170,13 @@ describe('renderDigest: the checkout in the footer', () => {
     expect(footerOf([prompt('x'), checkout('main', 'abcdef1'), last('a'), edit('b.ts'), last('b')])).toBe(FOOTER);
   });
 
+  it.each([
+    ['at the end', []],
+    ['before the next turn', [prompt('y'), checkout('main', 'aaaaaaa'), last('b')]],
+  ])('keeps the checkout when a tool call is recorded after the answer, %s', (_where, rest) => {
+    expect(footerOf([prompt('x'), checkout('main', 'aaaaaaa'), last('a'), edit('b.ts'), ...rest])).toBe('<sub>session 34567890 · claude-code · opus · main@aaaaaaa</sub>');
+  });
+
   it('keeps the checkout when a turn without a prompt ran on it too', () => {
     expect(footerOf([prompt('x'), checkout('main', 'aaaaaaa'), last('a'), checkout('main', 'aaaaaaa'), last('b')])).toBe('<sub>session 34567890 · claude-code · opus · main@aaaaaaa</sub>');
   });
@@ -266,6 +273,16 @@ describe('closeOpenFence', () => {
     ['  ~~~ ui \r\n{', '  ~~~\r\n{\n  ~~~'],
     ['```ui', '```\n```'],
     ['```ui\n{}\n```\n```ui\n{', '```ui\n{}\n```\n```\n{\n```'],
+    ['- ```sh\n  ls\n  ```\n\nend', '- ```sh\n  ls\n  ```\n\nend'],
+    ['1. ```bash\n   ls\n   ```\n2. b', '1. ```bash\n   ls\n   ```\n2. b'],
+    ['- ```sh\n  ls', '- ```sh\n  ls\n  ```'],
+    ['  10) ~~~\n      ls', '  10) ~~~\n      ls\n      ~~~'],
+    ['- ```ui\n  {', '- ```\n  {\n  ```'],
+    ['* + ```sh\n    ls', '* + ```sh\n    ls\n    ```'],
+    ['- ```sh\n  ls\n\nend', '- ```sh\n  ls\n\nend'],
+    ['- ```sh\n  ls\n```ts\na', '- ```sh\n  ls\n```ts\na\n```'],
+    ['- ```sh\n  ls\n- ```ts\n  a', '- ```sh\n  ls\n- ```ts\n  a\n  ```'],
+    ['-```sh\nls', '-```sh\nls'],
     ['```ui x\n{', '```ui x\n{\n```'],
     ['```uix\n{', '```uix\n{\n```'],
     ['    ```\nx', '    ```\nx'],

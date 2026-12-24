@@ -77,27 +77,35 @@ const fileName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 
 const filesLine = (paths: readonly string[]): string | null => listSection('変更', unique(paths.map(fileName)), MAX_PATHS);
 
+/** A code block: the column its lines start at, which past 0 is the content of the list item whose marker it follows. */
+type OpenFence = { readonly marker: string; readonly at: number; readonly column: number };
+
+const LIST_MARKERS = /^(?: {0,3}(?:[-*+]|\d{1,9}[.)]) {1,4})+(?=`{3}|~{3})/;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
+const listPrefix = (line: string): string => LIST_MARKERS.exec(line)?.[0] ?? '';
+
 // A backtick fence's info string cannot hold a backtick; a tilde fence's can.
-const opens = (line: string): string | null => {
-  const marker = FENCE_OPEN.exec(line)?.[1];
+const opens = (line: string, at: number): OpenFence | null => {
+  const column = listPrefix(line).length;
+  const fence = line.slice(column);
+  const marker = FENCE_OPEN.exec(fence)?.[1];
   if (marker === undefined) return null;
-  return marker[0] === '`' && line.trimStart().slice(marker.length).includes('`') ? null : marker;
+  return marker[0] === '`' && fence.trimStart().slice(marker.length).includes('`') ? null : { marker, at, column };
 };
 
-const closes = (open: string, line: string): boolean => {
-  const marker = FENCE_CLOSE.exec(line)?.[1];
+const closes = ({ marker: open, column }: OpenFence, line: string): boolean => {
+  const marker = FENCE_CLOSE.exec(line.slice(column))?.[1];
   return marker !== undefined && marker[0] === open[0] && marker.length >= open.length;
 };
 
-type OpenFence = { readonly marker: string; readonly at: number };
+/** A line further left than the list item ends it, and the code block with it. */
+const leaves = ({ column }: OpenFence, line: string): boolean => line.trim() !== '' && line.slice(0, column).trim() !== '';
 
 const nextFence = (open: OpenFence | null, line: string, at: number): OpenFence | null => {
-  if (open !== null) return closes(open.marker, line) ? null : open;
-  const marker = opens(line);
-  return marker === null ? null : { marker, at };
+  if (open === null || leaves(open, line)) return opens(line, at);
+  return closes(open, line) ? null : open;
 };
 
 /** The board refuses a `ui` fence whose JSON was cut, so its first line loses the `ui`. */
@@ -107,8 +115,8 @@ const asPlainCode = (line: string, marker: string): string => {
 };
 
 /**
- * Closes a fenced code block the text leaves open, so what follows it is not read as code. With the indent of its
- * first line: a fence further left would end the list item it stands in and open another block.
+ * Closes a fenced code block the text leaves open, so what follows it is not read as code. At the column it started
+ * at: a fence further left would end the list item it stands in and open another block.
  */
 export const closeOpenFence = (text: string): string => {
   const pieces = text.split(/(\r\n|\n|\r)/);
@@ -116,7 +124,7 @@ export const closeOpenFence = (text: string): string => {
   if (open === null) return text;
   const line = pieces[open.at] ?? '';
   const closed = pieces.with(open.at, asPlainCode(line, open.marker)).join('');
-  return `${closed}\n${line.slice(0, line.indexOf(open.marker))}${open.marker}`;
+  return `${closed}\n${' '.repeat(line.indexOf(open.marker))}${open.marker}`;
 };
 
 const pick = <K extends SpoolEvent['kind']>(events: readonly SpoolEvent[], kind: K): readonly Extract<SpoolEvent, { kind: K }>[] =>
@@ -124,9 +132,12 @@ const pick = <K extends SpoolEvent['kind']>(events: readonly SpoolEvent[], kind:
 
 const present = (sections: readonly (string | null)[]): readonly string[] => sections.filter((s): s is string => s !== null);
 
-// A turn starts at each prompt and after each answer: one started by a task notification or a slash command has no prompt.
+/** A turn started by a task notification or a slash command has no prompt, only an answer; a late tool call has neither. */
+const startsUnprompted = (events: readonly SpoolEvent[], at: number): boolean =>
+  events[at - 1]?.kind === 'last' && events.slice(at).find(({ kind }) => kind === 'prompt' || kind === 'last')?.kind === 'last';
+
 const turnsOf = (events: readonly SpoolEvent[]): readonly (readonly SpoolEvent[])[] => {
-  const starts = events.flatMap((e, i) => (e.kind === 'prompt' || i === 0 || events[i - 1]?.kind === 'last' ? [i] : []));
+  const starts = events.flatMap((e, i) => (e.kind === 'prompt' || i === 0 || startsUnprompted(events, i) ? [i] : []));
   return starts.map((start, n) => events.slice(start, starts[n + 1]));
 };
 
