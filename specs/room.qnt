@@ -28,7 +28,9 @@
  * Pending changes and whether the runtime alarm is set are read from storage on every event. A change is the
  * thread's postCount (its version); the batch keeps the larger one per thread, and so does the client's cache.
  * Opening a socket refetches the list (view = latest). Notify failure is left out here (see threadRoom and
- * realtime-catchup.qnt: the periodic pull recovers it). A deletion is the version DELETED: the client drops the
+ * realtime-catchup.qnt: the periodic pull recovers it). A lost move signal is not modeled either, and the pull repairs
+ * only the page: a lost `arrived` of a thread coming back leaves the room dropping its upserts (known limit, design
+ * docs). A deletion is the version DELETED: the client drops the
  * row and forgets it, so the room keeps a stored tombstone per deleted thread (never cleared by a flush) and
  * ignores any later upsert of it; without that a retried upsert brings the row back.
  * A thread moved to another board is a departure here and an arrival there, numbered by the move. The room keeps the
@@ -684,8 +686,9 @@ module boardBatch {
       moved, and no row of a deleted one, wherever it was deleted. */
   val caughtUpWhenQuiet = quiet implies sockets.forall(s => THREADS.forall(t =>
     (moves.get(t) == 0 or latest.get(t) == DELETED) implies views.get(s).get(t) == shown.get(t)))
-  /** Once quiet, a moved live thread has a row only while it is here, and always then. The row may be older, which
-      the 45 s pull repairs: an upsert overtook `arrived`, or came before a late `departed` (accepted in the design). */
+  /** Once quiet, a moved live thread has a row only while it is here, and always then. The row may be older: an upsert
+      overtook `arrived`, or came before a late `departed` (accepted in the design). The periodic pull repairs it,
+      45-90 s after the last signal, later while signals keep coming. */
   val placedWhenQuiet = quiet implies sockets.forall(s => THREADS.forall(t =>
     (moves.get(t) > 0 and latest.get(t) != DELETED) implies all {
       hasRow(views.get(s).get(t)) iff not(isAway(moves.get(t))),

@@ -81,8 +81,9 @@
 - `departed` / `arrived` は、覚えている `move` より大きいときだけ効く。
 - 普通の upsert は `away` のスレには効かない。
 - 削除は最終のまま。墓標のあるスレには何も効かない。
-- 上限は墓標と同じ 500 件で、古いものから落とす。落ちた後の遅れた通知は次の周期 pull が直す（最後の合図から 45〜90 秒後）。
+- 上限は墓標と同じ 500 件で、古いものから落とす。落ちた後の遅れた通知は、ページの一覧については次の周期 pull が直す（最後の合図から 45〜90 秒後。合図が続く間は後ろへ延びる）。落ちた後に古い `departed` が届くと、下の「既知の制限」と同じことが起きる。
 - 受け入れる遅れ: スレを戻す移動と書き込みがほぼ同時で、書き込みの upsert が `arrived` か遅れた `departed` を追い越すと、行は正しい板に出るが 1 つ前の版のまま残り、次の pull で直る。全部の upsert に移動の番号を付ければ防げるが、書き込みのたびに読み取りが増えるので採らない。
+- 既知の制限: 合図が失われると、pull で直るのはページの一覧だけで、Room の `placements` は直らない。A→B で A に `departed` が届いたあと、B→A の commit は通ったのに A への `arrived` が失われる（`notify` の失敗や、commit 後の行の読み取りの失敗）と、A の Room はそのスレを `away` のまま覚え、以後の upsert を捨てる。もっと大きい番号の `arrived` が A に届く（もう一度移して戻す）か、別の移動 500 件に押し出されるまで続く。その間、そのスレの新しいレスが A の一覧に出るのは pull のときだけで、合図の多い板では周期 pull が後ろへ延び続ける。データは失われない。`specs/room.qnt` は失われた合図をモデルに入れていない。
 
 ブラウザへの形は今の `threads { upserted, deleted }` のまま変えない。`departed` は `deleted` に、`arrived` は `upserted` に入る。古い bundle のタブでもそのまま動く。
 
@@ -95,7 +96,7 @@
 
 ### サービス・MCP・REST
 
-- `ModerationService.moveThread(admin, { threadID, board, reason })` → `{ from, to }`。`write-guard` の管理者判定を通す。合図は commit の後に送り、失敗はログだけにする（pull が直す）。
+- `ModerationService.moveThread(admin, { threadID, board, reason })` → `{ from, to }`。`write-guard` の管理者判定を通す。合図は commit の後に送り、失敗はログだけにする（ページの一覧は pull が直す。Room の記憶は直らない。上の「既知の制限」）。
 - MCP `move_thread { thread_id, board, reason }` → `{ moved: { thread_id, from, to } }`。元に戻せるので `destructiveHint: false`、同じ引数の 2 回目は状態を変えないので `idempotentHint: true`。
 - `POST /api/threads/:id/move { board, reason }`。`requireSameOriginJSON` を通す。server functions の計画が先に入ったら、そちらの形で足す。
 

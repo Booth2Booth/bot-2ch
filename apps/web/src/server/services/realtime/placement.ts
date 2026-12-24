@@ -5,7 +5,7 @@ import type { ThreadID } from '@bot-2ch/domain/model';
 
 export type Placement = { readonly threadID: ThreadID; readonly move: number; readonly place: 'here' | 'away' };
 
-/** Moved threads the room remembers, oldest dropped first; the pages' periodic pull covers a dropped one. */
+/** Moved threads the room remembers, oldest dropped first; the pages' periodic pull mends their lists after a dropped one. */
 export const MAX_PLACEMENTS = 500;
 
 export const isAway = (placements: readonly Placement[], threadID: ThreadID): boolean => placements.some((entry) => entry.threadID === threadID && entry.place === 'away');

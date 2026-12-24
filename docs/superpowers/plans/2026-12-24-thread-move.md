@@ -20,7 +20,7 @@ Chosen by the user: start after `fix/hardening-medium` and the `fix/low-*` branc
 2. Check whether `feat/semantic-search` is in `main`. If it is, do Task 2 Step 6. If it is not, that branch adds the reset when it lands.
 3. Check whether release 1 of `2026-12-23-server-functions.md` is in `main`. If it is, Task 4 adds a server function to `server/page/writes.ts` in place of the REST route, with the same input and the same errors.
 
-State on 2026-12-24, at the start: the hardening branches are in `main` (migrations up to 0023). `feat/semantic-search` landed during Task 2 (0024, 0025): its trigger resets the posts of a moved thread, so Task 2 Step 6 became tests only and the migration here is 0026. The server functions are not in `main`, so Task 4 keeps the REST route. Check both again before the PR.
+State on 2026-12-24, at the start: the hardening branches are in `main` (migrations up to 0023). `feat/semantic-search` landed during Task 2 (0024, 0025): its trigger resets the posts of a moved thread, so Task 2 Step 6 became tests only and the migration here is 0028. The server functions are not in `main`, so Task 4 keeps the REST route. Check both again before the PR.
 
 ## Global Constraints
 
@@ -42,7 +42,7 @@ State on 2026-12-24, at the start: the hardening branches are in `main` (migrati
 - `delete_board` on the destination runs at the same moment: no live thread is left on a deleted board (Task 2).
 - The move succeeded but its answer was lost, and the admin presses the button again: the dialog ends as a success, with one history row (Tasks 2, 6).
 - A link to the new URL opened in a tab whose cache still has the old board: it stays on the new URL (Task 7).
-- The thread is deleted right after a move, while the delete still holds the old board: the new board drops the row at its next pull, 45 s at most (Task 3).
+- The thread is deleted right after a move, while the delete still holds the old board: the new board drops the row at its next periodic pull, 45-90 s after the last signal, later while signals keep coming (Task 3).
 
 ## File Structure
 
@@ -104,7 +104,7 @@ Rules of `onIdle` + `notify`, in this order:
 - [ ] **Step 1: Extend `boardBatch` in `specs/room.qnt`.** Model one board and a thread that leaves and comes back: `leave` and `comeBack` commit move 1, 2, 3 and each puts its notify in flight, in any order and possibly twice. Views are compared with `latest`, where an away thread has no row. Add the const `MOVE_ORDER` (false: the room forgets the move number, option B of the spec). Keep every existing invariant, and add:
   - `awayStaysAway`: once the room has the newest departure, no flush shows the thread until a later arrival
   - `caughtUpWhenQuiet`, exact for a thread that never moved and for a deleted one
-  - `placedWhenQuiet`: once quiet, a moved thread has a row on this board only while it is here, and always then. The row may be an older version: a post's upsert can overtake `arrived`, and the 45 s pull repairs it (accepted in the design)
+  - `placedWhenQuiet`: once quiet, a moved thread has a row on this board only while it is here, and always then. The row may be an older version: a post's upsert can overtake `arrived`, and the periodic pull repairs it, 45-90 s after the last signal, later while signals keep coming (accepted in the design)
   - the witness `neverStaleAfterMove`, violated by design, which shows that accepted case
   - `deletedStaysDeleted`, extended to a late arrival
   - witnesses `neverCameBack` and `neverIgnoredStaleMove`

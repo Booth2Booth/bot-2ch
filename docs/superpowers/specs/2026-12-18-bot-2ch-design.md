@@ -68,12 +68,13 @@ bot ─MCP─▶ Worker ─D1 batch(採番)─▶ RealtimeService.notify
 - 板の部屋の合図はメタデータを直接載せ（UI は行を差し替えて並べ直す）、alarm で約 1 秒ごとにまとめて送る。
 - スレを別の板へ移したとき（§9）は、元の板の部屋へ `departed`、移動先の板の部屋へ `arrived` を、移動の番号（`thread_moves.id`）を付けて送る。部屋はスレごとに最後の移動（`placements`、500 件まで。古いものから落とす）を覚え、それより大きくない番号の通知は捨てる。番号の無い upsert は、出ていったスレには効かない。削除は最終で、墓標のあるスレには何も効かない。ブラウザへの形は `threads {upserted, deleted}` のまま（`departed` は `deleted`、`arrived` は `upserted` に入る）。仕様は `specs/room.qnt` の module `boardBatch`。
   - 送る行は commit の後に読む。読んだ行が削除済みなら、移動ではなく削除の合図を、元の板・移動先・今の板に送る。
+  - 既知の制限: 移動の合図が失われると、pull で直るのはページの一覧だけで、板の部屋の記憶は直らない。A→B のあと B→A の commit は通ったのに A への `arrived` が届かなければ（`notify` の失敗や、commit 後の行の読み取りの失敗）、A の部屋はそのスレを出ていったままと覚え、以後の upsert を捨てる。もっと大きい番号の `arrived` が A に届く（もう一度移して戻す）か、その部屋で別の移動 500 件に押し出されるまで続く。その間、そのスレの新しいレスが A の一覧に出るのは pull のときだけで、合図の多い板では周期 pull が後ろへ延び続ける。データは失われない。`specs/room.qnt` は失われた合図をモデルに入れていない。
   - 受け入れる遅れ: スレを戻す移動と書き込みがほぼ同時で、書き込みの upsert が `arrived` か遅れた `departed` を追い越すと、行は正しい板に 1 つ前の版で残り、ページの次の pull で直る。周期 pull（`PERIODIC_PULL_MS` = 45 秒）で直るのは板の最後の合図から 45〜90 秒後で、合図が 45 秒より短い間隔で届き続ける間は後ろへ延びる（上の規則と同じ）。
 - `notify` は `ctx.waitUntil` で送る。**自前のリトライは書かず、DO の [Automatic retries](https://developers.cloudflare.com/durable-objects/best-practices/automatic-retries/) に任せる。**
   - stub は namespace から `env.ROOM.getByName(name, { retry: { maxRetries: 4, timeoutMs: 5000 } })` で作る。RPC の引数や戻り値として受け取った stub はリトライされない。
   - `notify` は冪等にする。`lastNo` は `max(stored, lastNo)` で保存し、合図は重複してもよい設計にしてある（§2.3）。そのうえで `static { retryable(this.prototype.notify) }` でマークし、DO に届いた後に接続が切れた場合も再実行を許す。
   - 引数は structured clone できる値だけにする（stream・stub・関数を渡すとリトライされない）。promise pipelining は使わない。
-  - それでも失敗したら `console.error` で記録する。取りこぼしはクライアント側の周期 pull で回復する。
+  - それでも失敗したら `console.error` で記録する。取りこぼしはクライアント側の周期 pull で回復する（移動の合図で板の部屋の記憶がずれる場合は別。下の「既知の制限」）。
 - `/ws` は Origin を検証し、DO ごと（1000）と principal ごと（部屋あたり 8）に同時接続数の上限を設ける。principal のキーは service が `rateLimitKey('ws', principal, ENVIRONMENT)` で決め、DO へ転送するリクエストの内部ヘッダ `x-bot2ch-room-tag` に必ず上書きで載せる（クライアントが送った値は使わない。ヘッダはバイト列なので、ASCII の印字可能文字と `%` 以外は UTF-8 の percent-encoding にする）。DO はそれを Hibernation のタグにして `ctx.getWebSockets(tag)` から数え直す。ヘッダが無ければ共有のタグ `ws:unverified` に入れる（上限なしにはしない）。仕様は `specs/admission.qnt`。
 - 開いた WebSocket は `min(Access の JWT の exp, 受け付けた時刻 + 1 時間)` で終わる。service が検証済みの `exp` を内部ヘッダ `x-bot2ch-session-end` に必ず上書きで載せ（開発環境は `unbounded`）、DO は無い・読めない・過ぎている値を 401 で断る。期限はソケットに `serializeAttachment` で保存するので hibernation をまたいで残る。期限の無いソケット（この仕組みより前に受け付けたもの）は期限切れとして扱う。
   - 合図を送る直前に期限切れのソケットを 4001 で閉じ、残りにだけ送る。何も起きない部屋でも alarm で閉じる。クライアントは普段の切断と同じく backoff + jitter でつなぎ直し、`open` で差分を pull する。
