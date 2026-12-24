@@ -3,25 +3,28 @@ import { z } from 'zod';
 import { defineUIKind, exampleElement } from '../define-ui-kind';
 import { UI_LIMITS, VALUES_PER_DIAGRAM_ITEM } from '../ui-spec';
 
-const name = z.string().min(1).max(40);
+const id = z.string().min(1).max(40);
+// A blank text draws an empty box or row, or a gap in a line.
+const name = id.regex(/\S/, 'a name needs a character other than whitespace');
 const count = z.enum(['one', 'zeroOrOne', 'oneOrMore', 'zeroOrMore']);
 const column = z.object({ name, type: name.optional(), key: z.enum(['primary', 'foreign', 'both']).optional() });
-const entity = z.object({ id: name, label: name, columns: z.array(column).min(1).max(UI_LIMITS.columnsPerEntity) });
-const relation = z.object({ from: name, to: name, fromCount: count, toCount: count, label: name.optional() });
+const entity = z.object({ id, label: name, columns: z.array(column).min(1).max(UI_LIMITS.columnsPerEntity) });
+const relation = z.object({ from: id, to: id, fromCount: count, toCount: count, label: name.optional() });
 
 type Entity = z.output<typeof entity>;
 type Relation = z.output<typeof relation>;
 type Issue = { readonly path: readonly (string | number)[]; readonly message: string };
 
-/** The positions in `values` that repeat an earlier one. */
-const repeatsIn = (values: readonly string[]): readonly number[] => values.flatMap((value, index) => (values.indexOf(value) < index ? [index] : []));
+/** The values that repeat an earlier one, with their positions. */
+const repeatsIn = (values: readonly string[]): readonly { readonly value: string; readonly index: number }[] =>
+  values.flatMap((value, index) => (values.indexOf(value) < index ? [{ value, index }] : []));
 
 const idIssues = (entities: readonly Entity[]): readonly Issue[] =>
-  repeatsIn(entities.map(({ id }) => id)).map((index) => ({ path: ['entities', index, 'id'], message: `id "${entities[index]?.id}" is used twice` }));
+  repeatsIn(entities.map(({ id }) => id)).map(({ value, index }) => ({ path: ['entities', index, 'id'], message: `id "${value}" is used twice` }));
 
 const columnIssues = (entities: readonly Entity[]): readonly Issue[] =>
   entities.flatMap(({ columns }, index) =>
-    repeatsIn(columns.map((one) => one.name)).map((at) => ({ path: ['entities', index, 'columns', at, 'name'], message: `column "${columns[at]?.name}" is used twice` })),
+    repeatsIn(columns.map((one) => one.name)).map(({ value, index: at }) => ({ path: ['entities', index, 'columns', at, 'name'], message: `column "${value}" is used twice` })),
   );
 
 const endIssues = (entities: readonly Entity[], relations: readonly Relation[]): readonly Issue[] => {

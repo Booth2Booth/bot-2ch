@@ -81,6 +81,15 @@ describe('ER props', () => {
     expect(pathsOf(props)).toEqual([path]);
   });
 
+  it.each([
+    ['entities.0.label', er({ entities: [{ ...table('a'), label: ' ' }], relations: [] })],
+    ['entities.0.columns.0.name', er({ entities: [table('a', [{ name: '\u3000\n' }])], relations: [] })],
+    ['entities.0.columns.0.type', er({ entities: [table('a', [{ name: 'a', type: ' ' }])], relations: [] })],
+    ['relations.0.label', er({ relations: [{ ...relation('threads', 'posts'), label: ' ' }] })],
+  ])('refuses a blank text at %s', (path, props) => {
+    expect(issuesOf(props)).toEqual([{ path, message: 'a name needs a character other than whitespace' }]);
+  });
+
   it('refuses the same id twice, at the second table', () => {
     expect(issuesOf(er({ entities: [table('a'), table('b'), table('a')], relations: [] }))).toEqual([{ path: 'entities.2.id', message: 'id "a" is used twice' }]);
   });

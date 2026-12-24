@@ -100,7 +100,7 @@ const drawTable = ({ relations, count }: Sideways, routes: readonly Route[], tab
 const drawRoute = ({ rooms }: Place, { from, to, isForward, via, room }: Route, columns: readonly Box[], start: LineEnd, end: LineEnd): DrawnRelation => {
   const pastColumn = (table: number, { points }: LineEnd): readonly Point[] => {
     const own = rooms[table];
-    return own === undefined ? [] : throughColumn(rooms, { x: centreOf(own).x, y: points[2].y }, isForward);
+    return own === undefined ? [] : throughColumn(columns, { x: centreOf(own).x, y: points[2].y }, isForward);
   };
   return {
     points: [...start.points, ...pastColumn(from, start).slice(1), ...via.flatMap((point) => throughColumn(columns, point, isForward)), ...pastColumn(to, end).slice(0, 1), ...end.points.toReversed()],

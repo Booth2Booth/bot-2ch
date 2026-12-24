@@ -139,8 +139,8 @@ kind の meta が持つもの:
 
 2026-12-24 に足した図の部品（詳細は `docs/superpowers/specs/2026-12-24-ui-diagram-design.md`）:
 
-- `Sequence`（やり取りの順番）、`Diagram`（処理の流れとシステムの構成）。Mermaid の記法ではなく構造化した JSON で受け取り、サーバーで配置して SVG で描く。どちらも値の表がある
-- 描く量の上限: 参加者・手順・ノード・線・枠を、1 つ 10 として `drawnValuesPerPost` に数える（`VALUES_PER_DIAGRAM_ITEM`）
+- `Sequence`（やり取りの順番）、`Diagram`（処理の流れとシステムの構成）、`ER`（テーブルと関係）。Mermaid の記法ではなく構造化した JSON で受け取り、サーバーで配置して SVG で描く。どれも値の表がある
+- 描く量の上限: 参加者・手順・ノード・線・枠・テーブル・関係を、1 つ 10 として `drawnValuesPerPost` に数える（`VALUES_PER_DIAGRAM_ITEM`）。テーブルの列は 1 つ 1
 
 ### 5.3 書き込み
 

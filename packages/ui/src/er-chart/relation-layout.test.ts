@@ -29,6 +29,14 @@ const randomInput = (seed: number, direction: 'down' | 'right'): RelationLayoutI
   return { direction, tables, relations };
 };
 
+/** Small tables and wide labels: a label stands out of the column of tables that it is placed in. */
+const narrowInput = (seed: number, direction: 'down' | 'right'): RelationLayoutInput => {
+  const below = randomFrom(seed);
+  const tables = Array.from({ length: 4 + below(17) }, () => ({ width: 40 + below(40), height: 52 }));
+  const relations = Array.from({ length: 4 + below(27) }, () => ({ from: below(tables.length), to: below(tables.length), label: below(3) === 0 ? undefined : { width: 176, height: 56 } }));
+  return { direction, tables, relations };
+};
+
 const segmentsOf = (points: readonly Point[]): readonly (readonly [Point, Point])[] => points.slice(1).map((to, index) => [points[index] ?? to, to]);
 
 /** Whether a line runs through the inside of a box; along its edge does not count. */
@@ -75,6 +83,11 @@ const faultsOf = (input: RelationLayoutInput, layout: RelationLayout): readonly 
     'text on a table': texts.some((text) => layout.tables.some((box) => overlaps(text, box))),
     'text on text': texts.some((a, i) => texts.some((b, j) => i < j && overlaps(a, b))),
     'line through a table': layout.relations.some((relation) => segmentsOf(relation.points).some((segment) => layout.tables.some((box) => cutsInto(segment, box)))),
+    'line behind a text of another': layout.relations.some((relation, i) =>
+      layout.relations.some(
+        (other, j) => i !== j && [...other.counts, ...(other.label === undefined ? [] : [other.label])].some((text) => segmentsOf(relation.points).some((segment) => cutsInto(segment, text))),
+      ),
+    ),
     'end off its table': layout.relations.some(({ points: line }, index) => {
       const { from, to } = input.relations[index] ?? { from: -1, to: -1 };
       const [start, end] = [line[0], line.at(-1)];
@@ -102,9 +115,12 @@ describe.each(DIRECTIONS)('layoutRelations, %s', (direction) => {
     expect(faultsOf(input, layoutRelations(input))).toEqual([]);
   });
 
-  it('keeps to it for random tables up to the limits', () => {
+  it.each([
+    ['tables of any size', randomInput],
+    ['small tables with wide labels', narrowInput],
+  ])('keeps to it for random %s up to the limits', (_name, inputOf) => {
     const faults = Array.from({ length: 150 }, (_, seed) => {
-      const input = randomInput(seed, direction);
+      const input = inputOf(seed, direction);
       return { seed, faults: faultsOf(input, layoutRelations(input)) };
     });
     expect(faults.filter((one) => one.faults.length > 0)).toEqual([]);
