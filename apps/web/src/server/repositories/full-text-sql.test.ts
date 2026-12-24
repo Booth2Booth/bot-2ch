@@ -169,6 +169,14 @@ describe('holdsText', () => {
     expect(holdsText('t', 'ÉÉÈé')).toEqual(fragment("(instr(lower(replace(replace(t, 'É', 'é'), 'È', 'è')), ?) > 0 OR instr(t, char(0)) > 0)", 'ééèé'));
   });
 
+  it.each(['', 'ո'])('checks a query with 50 letters to replace whole, and leaves out the next: %j', (next) => {
+    const letters = [...ALPHABET, ...Array.from('աբգդեզէըթժիլխծկհձղ')].join('');
+    const { sql = '', binds = [] } = holdsText('t', letters + next) ?? {};
+
+    expect(sql.split('replace(').length - 1).toBe(50);
+    expect(binds).toEqual([letters]);
+  });
+
   it('checks only the start of a query with more letters than D1 nests calls for', () => {
     const { sql = '', binds = [] } = holdsText('t', MANY_LETTERS) ?? {};
 

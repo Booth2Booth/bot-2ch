@@ -11,8 +11,8 @@ export const phraseOf = (query: string): string => `"${query.replaceAll('"', '""
 /** A query too short for a trigram stays as it is, which the index finds nowhere. */
 const trigramListOf = (query: string): readonly string[] => {
   const chars = Array.from(query);
-  if (chars.length < 3) return [query];
-  return [...new Set(chars.slice(2).map((_, start) => chars.slice(start, start + 3).join('')))];
+  const trigrams = chars.slice(2).map((_, start) => chars.slice(start, start + 3).join(''));
+  return trigrams.length === 0 ? [query] : [...new Set(trigrams)];
 };
 
 /**
