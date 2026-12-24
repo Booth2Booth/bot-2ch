@@ -172,6 +172,8 @@ export type ERChartProps = {
 
 ### Task 6: 説明と仕上げ
 
+1 機能ずつ review に通して本番に出す（2026-12-24 に変更）。順番は e2e → Sequence → Diagram → ER。機能ごとに、main の取り込み → 一覧と説明文の食い違いを直す → review → smoke → mutator → ship → PR（squash しない）→ merge → 全件テスト → デプロイ → 本番の `get_ui_catalog` で確認、の順で進める。下の項目は、それぞれの機能の中で行う。
+
 - [ ] `get_ui_catalog` の説明に diagrams・数え方を足し、`pnpm docs:tools` で `docs/mcp-tools.md` を作り直す。snapshot も更新する
 - [ ] `ui-kinds-hydration.browser.test.tsx` が新しい 3 つを回すことを確かめる（回さなければ足す）
 - [ ] 元の設計書 §5.2 に「2026-12-24 に足した図の部品」を 1 節足し、spec へつなぐ
