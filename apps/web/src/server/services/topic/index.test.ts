@@ -152,6 +152,7 @@ describe('list', () => {
   });
 
   it('fails when the topics cannot be read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const failure = new StorageUnavailableError();
     const { service } = makeService({ active: () => errAsync(failure) });
 

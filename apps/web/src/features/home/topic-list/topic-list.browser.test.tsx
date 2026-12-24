@@ -13,6 +13,8 @@ import { HomeLayout } from '../home-layout';
 
 // The current topics at the head of the top page, in Chromium and WebKit.
 
+vi.mock('../../realtime-port', () => ({ useBoardStream: () => undefined }));
+
 const HOUR = 60 * 60 * 1000;
 /** Long past by the browser's clock: what is left of a topic is counted from the answer. */
 const NOW = 1000;
@@ -176,5 +178,3 @@ describe('the current topics', () => {
     expect(second.textContent).toBe(THREE[1]?.title);
   });
 });
-
-vi.mock('../../realtime-port', () => ({ useBoardStream: () => undefined }));
