@@ -2208,7 +2208,7 @@
     "where": "packages/domain/src/thread-stream.ts:409:14 { const _exhaustive: never = step; return _exhaustive; } -> {}"
   },
   "togm8fyp33": {
-    "reason": "equivalent: query-core pauses only for networkMode 'online' (or unset) and otherwise looks at 'offlineFirst'; any other string behaves as 'always'",
+    "reason": "equivalent: query-core pauses only for networkMode 'online' (or unset) and otherwise looks at 'offlineFirst'; any other string starts as 'always' does, and canContinue, which tells them apart, is asked only before a retry (retry: false)",
     "where": "apps/web/src/features/thread/share-control/writes.ts:24:20 'always' -> ''"
   },
   "tr6dyxue30": {

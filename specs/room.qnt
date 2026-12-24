@@ -38,7 +38,7 @@
  * without more posts than the departure.
  * Accepted until the periodic pull: an older row, when a post's upsert overtakes `arrived` (ignored as away if the
  * departure was read late enough to count it) or is delivered before a late `departed` (which replaces or removes it).
- * The default step hardly reaches a move's races, so boardMoves narrows it (MOVES_ONLY).
+ * The default step hardly reaches a move's races, so boardMoves narrows it (MOVES_ONLY), and boardStaleRow further.
  *
  * module socketLease is how long a socket lives and how one alarm serves two deadlines
  * (apps/web/src/server/services/realtime/socket-lease.ts, driven by room.ts):
@@ -76,7 +76,7 @@
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverCameBack --max-samples 10000 --max-steps 30                # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverIgnoredStaleMove --max-samples 10000 --max-steps 30        # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=boardMoves --invariant=safety --max-samples 100000 --max-steps 20                    # holds
- *   mise exec -- quint run specs/room.qnt --main=boardMoves --step=staleRowStep --invariant=neverStaleAfterMove --max-samples 100000 --max-steps 45       # violated by design (witness: repaired by the pull)
+ *   mise exec -- quint run specs/room.qnt --main=boardStaleRow --invariant=neverStaleAfterMove --max-samples 100000 --max-steps 45       # violated by design (witness: repaired by the pull)
  *   mise exec -- quint run specs/room.qnt --main=boardLostMoves --invariant=lossySafety --max-samples 100000 --max-steps 25   # holds
  *   mise exec -- quint run specs/room.qnt --main=boardBugNeverLetBack --invariant=shownAfterReturn --max-samples 100000 --max-steps 25   # violated (bug instance)
  *   mise exec -- quint run specs/room.qnt --main=boardBugLetSameBack --invariant=awayStaysAway --max-samples 100000 --max-steps 25   # violated (bug instance)
@@ -374,6 +374,8 @@ module boardBatch {
   const MOVE_ORDER: bool
   /** true narrows step to writes, moves and their delivery, so the races of a move are reached often. */
   const MOVES_ONLY: bool
+  /** true narrows it further, to the overtaken upsert that neverStaleAfterMove looks for. */
+  const STALE_ROW_ONLY: bool
   /** Which upserts pass while the thread is away, by the post count its departure carried: 0 none, 1 a larger one, 2 also the same. */
   const LET_BACK: int
   /** true lets a move's signal get lost (the notify, or the read of the row before it). */
@@ -721,10 +723,10 @@ module boardBatch {
   /** Repeats are weights: moves and deliveries are picked more often than a deletion. */
   action moveStep = any { commit, commit, leave, leave, comeBack, comeBack, deliverNotify, deliverNotify, deliverNotify, fireAlarm, fireAlarm, connect, deleteThread, loseMove, readLate }
 
-  action step = if (MOVES_ONLY) moveStep else fullStep
-
-  /** Only what neverStaleAfterMove needs: an open page, then posts, moves and their delivery in any order. */
+  /** Part of moveStep: an open page, then posts, moves and their delivery in any order. */
   action staleRowStep = if (sockets.size() == 0) connect else any { commit, leave, comeBack, deliverNotify, deliverNotify, deliverNotify, fireAlarm }
+
+  action step = if (STALE_ROW_ONLY) staleRowStep else if (MOVES_ONLY) moveStep else fullStep
 
   /** What a board page shows of D1 when it pulls: no row for a thread that is away. */
   val shown = THREADS.mapBy(t => if (isAway(moves.get(t))) DELETED else latest.get(t))
@@ -1025,39 +1027,43 @@ module threadBugStoreDeleted {
 }
 
 module boardCorrect {
-  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = false, LET_BACK = 1, LOSSY = false).*
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = false, STALE_ROW_ONLY = false, LET_BACK = 1, LOSSY = false).*
 }
 
 module boardMoves {
-  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = true, LET_BACK = 1, LOSSY = false).*
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = true, STALE_ROW_ONLY = false, LET_BACK = 1, LOSSY = false).*
+}
+
+module boardStaleRow {
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = true, STALE_ROW_ONLY = true, LET_BACK = 1, LOSSY = false).*
 }
 
 module boardLostMoves {
-  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = true, LET_BACK = 1, LOSSY = true).*
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = true, STALE_ROW_ONLY = false, LET_BACK = 1, LOSSY = true).*
 }
 
 module boardBugNeverLetBack {
-  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = true, LET_BACK = 0, LOSSY = true).*
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = true, STALE_ROW_ONLY = false, LET_BACK = 0, LOSSY = true).*
 }
 
 module boardBugLetSameBack {
-  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = true, LET_BACK = 2, LOSSY = true).*
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = true, STALE_ROW_ONLY = false, LET_BACK = 2, LOSSY = true).*
 }
 
 module boardBugPendingInMemory {
-  import boardBatch(PENDING_IN_MEMORY = true, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = false, LET_BACK = 1, LOSSY = false).*
+  import boardBatch(PENDING_IN_MEMORY = true, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = false, STALE_ROW_ONLY = false, LET_BACK = 1, LOSSY = false).*
 }
 
 module boardBugClientReplaces {
-  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = true, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = false, LET_BACK = 1, LOSSY = false).*
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = true, TOMBSTONES = true, MOVE_ORDER = true, MOVES_ONLY = false, STALE_ROW_ONLY = false, LET_BACK = 1, LOSSY = false).*
 }
 
 module boardBugNoTombstone {
-  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = false, MOVE_ORDER = true, MOVES_ONLY = false, LET_BACK = 1, LOSSY = false).*
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = false, MOVE_ORDER = true, MOVES_ONLY = false, STALE_ROW_ONLY = false, LET_BACK = 1, LOSSY = false).*
 }
 
 module boardBugNoMoveOrder {
-  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = false, MOVES_ONLY = false, LET_BACK = 1, LOSSY = false).*
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true, MOVE_ORDER = false, MOVES_ONLY = false, STALE_ROW_ONLY = false, LET_BACK = 1, LOSSY = false).*
 }
 
 module leaseCorrect {
