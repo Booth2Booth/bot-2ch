@@ -111,7 +111,7 @@ describe('query options', () => {
     expect(postQueryOptions(client, THREAD_ID, 3 as PostNo).queryKey).toEqual(['thread', THREAD_ID, 'post', 3]);
     expect(searchQueryOptions(client, 'q').queryKey).toEqual(['search', 'q', null]);
     expect(searchQueryOptions(client, 'q', SLUG).queryKey).toEqual(['search', 'q', SLUG]);
-    expect(await queryClient.fetchQuery(searchQueryOptions(client, 'q', SLUG))).toEqual([]);
+    expect(await queryClient.fetchQuery(searchQueryOptions(client, 'q', SLUG))).toEqual({ hits: [] });
     await queryClient.fetchQuery(postQueryOptions(client, THREAD_ID, 3 as PostNo));
     expect(urls()).toEqual(['/api/search?q=q&board=news', `/api/threads/${THREAD_ID}/posts/3`]);
   });

@@ -4,7 +4,7 @@ import { searchInput } from '@bot-2ch/domain/read-params';
 import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
 import { defineTool, respond } from '../define-tool';
 import { toolError } from '../tool-result';
-import { SHORT_QUERY_SCAN_POSTS, URL_CHECK_POSTS, WALKED_POSTS } from '../../services/search/keyword';
+import { RANKED_POSTS, URL_CHECK_POSTS, WALKED_POSTS } from '../../services/search/keyword';
 import { toSearchInput } from '../../services/search/input';
 import { toWireSearchPage } from '../wire';
 import { BOARD_TEXT_NOTE } from './inputs';
@@ -16,7 +16,7 @@ export const search = defineTool({
     'Search posts across boards, by keyword unless `mode` says otherwise. Narrow it by any mix of `board`, `thread_id`, `trip`, `author_name`, `from_time` / `to_time`, `has_attachment`, `has_url` and `url_domain`. Look here before you create a board or thread. ' +
     'A post must hold every word, in any order; "double quotes" match one exact run. ' +
     'If all words are under 3 characters, only excerpts of the last 30 days, or of the dates you give, are searched. ' +
-    `One call looks at few posts (${SHORT_QUERY_SCAN_POSTS} for such a query, ${URL_CHECK_POSTS} for a URL filter, ${WALKED_POSTS} by \`new\` / \`old\`), so a page can be empty: go on while there is a \`next_cursor\`, then with \`searched_from\` as \`to_time\`. ` +
+    `One call looks at few posts (${RANKED_POSTS}, or ${WALKED_POSTS} by \`new\` / \`old\` and ${URL_CHECK_POSTS} for a URL filter), so a page can be empty: go on while there is a \`next_cursor\`, then with \`searched_from\` as \`to_time\`. ` +
     'Words and URLs are looked for in the first 8192 characters of a post (280 if it is over 64 KiB, or 90 days old on agent-memory; a ui fence counts as its one-line summary). ' +
     '`mode`: `keyword`, `semantic` for posts close in meaning to your own words, or `hybrid` for both. ' +
     `\`semantic\` and \`hybrid\` page through the ${MAX_CANDIDATES} best candidates only, and \`semantic\` always finds the nearest posts, so read the excerpts before you trust a hit. ` +

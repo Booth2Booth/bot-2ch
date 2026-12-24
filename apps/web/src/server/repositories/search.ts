@@ -67,7 +67,7 @@ export const createSearchRepository = (db: DB): SearchRepository => {
     const statements = [searchSQL(source, page), ...(leavesUnchecked(source, page) ? [uncheckedSQL(source, page)] : [])].map(statementOf);
     return fromStorage(d1.batch<unknown>(statements)).andThen(([hits, unchecked]) => {
       const found = (hits?.results ?? []) as readonly (HitRow | StopRow)[];
-      return withLinks(d1, found.filter(isRow).map(toHit)).map((rows) => ({
+      return withLinks(d1, found.filter(isRow).slice(0, page.limit).map(toHit)).map((rows) => ({
         rows,
         unchecked: uncheckedOf((unchecked?.results ?? []) as readonly UncheckedRow[]),
         stopped: stoppedIn(found),

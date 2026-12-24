@@ -17,6 +17,7 @@ import {
   SHORT_QUERY_SCAN_POSTS,
   SHORT_QUERY_WINDOW_MS,
   postTextMatchOf,
+  RANKED_POSTS,
   textMatchOf,
   toLikePattern,
   URL_CHECK_LIMIT,
@@ -95,7 +96,11 @@ describe('search.search', () => {
     search.fullText.mockReturnValue(okAsync(found([row(4, 9)])));
 
     expect(await service.search({ query: ' 雑談ス ', ...relevance })).toEqual(ok({ hits: [hitOf(row(4, 9))], nextCursor: null }));
-    expect(search.fullText).toHaveBeenCalledWith({ words: ['雑談ス'] }, {}, { sort: 'relevance', limit: SEARCH_PAGE.default + 1, window: RELEVANCE_WINDOW, checked: URL_CHECK_LIMIT });
+    expect(search.fullText).toHaveBeenCalledWith(
+      { words: ['雑談ス'] },
+      {},
+      { sort: 'relevance', limit: SEARCH_PAGE.default + 1, window: RELEVANCE_WINDOW, checked: URL_CHECK_LIMIT, walked: RANKED_POSTS },
+    );
     expect(search.substring).not.toHaveBeenCalled();
   });
 
@@ -429,11 +434,46 @@ describe('search.search', () => {
       expect(page.nextCursor !== null).toBe(isLeft);
     });
 
-    it('is not asked of relevance, which ranks matches however old', async () => {
+    it('ranks the newest 5000 by relevance, and keeps from when in the cursor', async () => {
       const { service, search } = setup();
+      search.fullText.mockReturnValue(okAsync(found([row(12, 5), row(11, 4)], null, { seq: 9, createdAt: 90 })));
 
-      await service.search({ query: 'abc', ...relevance });
-      expect(search.fullText.mock.lastCall?.[2]).not.toHaveProperty('walked');
+      const page = (await service.search({ query: 'abc', limit: 1, ...relevance }))._unsafeUnwrap();
+
+      expect(search.fullText.mock.lastCall?.[2]).toMatchObject({ walked: RANKED_POSTS });
+      expect(RANKED_POSTS).toBe(5000);
+      expect(page).toMatchObject({ nextCursor: encodeSearchCursor('relevance', { score: 5, seq: 12, ceiling: row(12, 5).ceiling, start: 91 }), searchedFrom: 91 });
+      expect(page).not.toHaveProperty('searchedTo');
+    });
+
+    it.each([
+      [undefined, 91],
+      [100, 100],
+    ])('reads the later pages of a ranking from there, or from the later start %s asked for', async (from, expected) => {
+      const { service, search } = setup();
+      const cursor = encodeSearchCursor('relevance', { score: 5, seq: 9, ceiling: 12, start: 91 });
+
+      const page = await service.search({ query: 'abc', ...relevance, cursor, from });
+
+      expect(search.fullText.mock.lastCall?.[1]).toEqual({ from: expected });
+      expect(page).toEqual(ok({ hits: [], nextCursor: null, ...(from === undefined ? { searchedFrom: 91 } : {}) }));
+    });
+
+    it('ends a ranking that has no more hits, and says from when it looked', async () => {
+      const { service, search } = setup();
+      search.fullText.mockReturnValue(okAsync(found([row(12)], null, { seq: 9, createdAt: 90 })));
+
+      expect(await service.search({ query: 'abc', ...relevance })).toEqual(ok({ hits: [hitOf(row(12))], nextCursor: null, searchedFrom: 91 }));
+    });
+
+    it.each([
+      [{ seq: 15, createdAt: 150 }, 151],
+      [{ seq: 15, createdAt: 80 }, 91],
+    ])('says the later of the two when a URL was left unchecked too: %j', async (unchecked, searchedFrom) => {
+      const { service, search } = setup();
+      search.fullText.mockReturnValue(okAsync(found([], unchecked, { seq: 9, createdAt: 90 })));
+
+      expect((await service.search({ query: 'abc', url: { kind: 'any' }, ...relevance }))._unsafeUnwrap().searchedFrom).toBe(searchedFrom);
     });
   });
 
@@ -470,6 +510,10 @@ describe('search.search', () => {
       await service.search({ query: 'abc', url, ...relevance });
       await service.search({ query: '猫', url, ...relevance });
 
+      // No more than URL_CHECK_POSTS pass, so all of them are checked and none is looked for past them.
+      expect(search.fullText.mock.lastCall?.[2]).toMatchObject({ window: URL_CHECK_LIMIT, checked: RANKED_POSTS });
+      search.fullTextStart.mockReturnValue(okAsync(7));
+      await service.search({ query: 'abc', url, ...relevance });
       expect(search.fullText.mock.lastCall?.[2]).toMatchObject({ window: URL_CHECK_LIMIT, checked: URL_CHECK_LIMIT });
       expect(search.substring.mock.lastCall?.[2]).toMatchObject({ window: URL_CHECK_LIMIT, checked: URL_CHECK_LIMIT });
       expect(URL_CHECK_LIMIT).toBeGreaterThan(URL_CHECK_POSTS);

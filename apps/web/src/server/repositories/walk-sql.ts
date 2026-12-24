@@ -1,5 +1,6 @@
 import type { SortOrder } from '@bot-2ch/domain/read-params';
-import { matchOf } from './full-text-sql';
+import { checksOfNamed, checksOfOthers, INDEXED_TEXT, matchOf } from './full-text-sql';
+import type { Wanted } from './full-text-sql';
 import type { SearchFilter, StoppedAt } from './ports';
 import { allOf, fragment, sqlDirection } from './sql';
 import type { Fragment } from './sql';
@@ -8,7 +9,7 @@ import type { Fragment } from './sql';
 // The LIMIT of the walk bounds what a call reads, however few of the candidates pass the rest.
 
 export type WalkQuery = {
-  readonly words: readonly string[];
+  readonly wanted: Wanted;
   readonly filter: Pick<SearchFilter, 'threadID' | 'trip' | 'from' | 'to'>;
   readonly direction: SortOrder;
   /** Where the page may read, on the column given. */
@@ -20,7 +21,8 @@ export type WalkQuery = {
 export type Walk = {
   /** FROM, with the candidate `w`, its post `p`, thread `t` and board `b`. */
   readonly from: Fragment;
-  readonly where: Fragment | undefined;
+  /** Whether the candidate holds what is wanted. */
+  readonly where: readonly (Fragment | undefined)[];
   /** The first candidate past the bound, as `seq` and `stopped_at`; undefined when the walk has none. */
   readonly stop: Fragment | undefined;
 };
@@ -28,7 +30,8 @@ export type Walk = {
 /** The seq of a candidate, for the order of the rows. */
 export const WALK_SEQ = 'w.seq';
 
-const JOINS = 'CROSS JOIN posts p ON p.seq = w.seq CROSS JOIN threads t ON t.id = p.thread_id CROSS JOIN boards b ON b.slug = t.board_slug';
+/** The unique index: by the one of a trip, SQLite reads another entry for each post to see that it ends there. */
+const JOINS = 'CROSS JOIN posts p INDEXED BY posts_seq_idx ON p.seq = w.seq CROSS JOIN threads t ON t.id = p.thread_id CROSS JOIN boards b ON b.slug = t.board_slug';
 
 /** Posts that may stand between two whose times and seqs disagree on the order: written at once, they take their seq a little later. */
 const TIME_MARGIN = 100;
@@ -39,13 +42,14 @@ const timeReach = (column: string, { from, to }: WalkQuery['filter']): readonly 
   to === undefined ? undefined : fragment(`${column} <= (SELECT seq FROM posts INDEXED BY posts_created_idx WHERE created_at < ? ORDER BY created_at DESC LIMIT 1) + ${TIME_MARGIN}`, to),
 ];
 
-type Driver = { readonly table: string; readonly column: string; readonly where: Fragment; readonly isBounded: boolean };
+type Driver = { readonly table: string; readonly column: string; readonly where: Fragment; readonly isBounded: boolean; readonly checks: Walk['where'] };
 
 /** What names the candidates: a thread (at most 1000 posts; `+` keeps SQLite off the index on seq), a trip by its index, else the words. */
-const driverOf = ({ words, filter }: WalkQuery): Driver => {
-  if (filter.threadID !== undefined) return { table: 'posts', column: '+seq', where: fragment('thread_id = ?', filter.threadID), isBounded: true };
-  if (filter.trip !== undefined) return { table: 'posts INDEXED BY posts_author_trip_idx', column: 'seq', where: fragment('author_trip = ?', filter.trip), isBounded: false };
-  return { table: 'posts_fts', column: 'rowid', where: fragment('posts_fts MATCH ?', matchOf(words)), isBounded: false };
+const driverOf = ({ wanted, filter }: WalkQuery): Driver => {
+  const checks = checksOfOthers(INDEXED_TEXT, wanted);
+  if (filter.threadID !== undefined) return { table: 'posts', column: '+seq', where: fragment('thread_id = ?', filter.threadID), isBounded: true, checks };
+  if (filter.trip !== undefined) return { table: 'posts INDEXED BY posts_author_trip_idx', column: 'seq', where: fragment('author_trip = ?', filter.trip), isBounded: false, checks };
+  return { table: 'posts_fts', column: 'rowid', where: fragment('posts_fts MATCH ?', matchOf([...wanted.words, ...wanted.inURL])), isBounded: false, checks: checksOfNamed(INDEXED_TEXT, wanted) };
 };
 
 const candidatesOf = ({ table, column, where }: Driver, { filter, direction, reach }: WalkQuery): Fragment => {
@@ -63,11 +67,10 @@ export const walkOf = (query: WalkQuery): Walk => {
   const driver = driverOf(query);
   const { sql, binds } = candidatesOf(driver, query);
   const posts = driver.isBounded ? undefined : query.posts;
-  const isByWords = driver.table === 'posts_fts';
   return {
     // The LIMIT also keeps SQLite from merging the walk into the query around it, which would reorder the joins.
-    from: { sql: `FROM (${sql} LIMIT ?) w ${isByWords ? '' : 'CROSS JOIN posts_fts f ON f.rowid = w.seq '}${JOINS}`, binds: [...binds, posts ?? -1] },
-    where: isByWords ? undefined : fragment('posts_fts MATCH ?', matchOf(query.words)),
+    from: { sql: `FROM (${sql} LIMIT ?) w ${JOINS}`, binds: [...binds, posts ?? -1] },
+    where: driver.checks,
     stop: posts === undefined ? undefined : { sql: `SELECT s.seq AS seq, ${leftFrom(query.direction)} AS stopped_at FROM (${sql} LIMIT 1 OFFSET ?) s`, binds: [...binds, posts] },
   };
 };

@@ -1,7 +1,7 @@
 import type { ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { SearchFilter } from './ports';
+import type { SearchFilter, SearchPageQuery } from './ports';
 import { candidateStartSQL, fullTextSource, leavesUnchecked, searchSQL, substringSource } from './search-sql';
 import { fragment } from './sql';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedThread } from './sqlite.fixture';
@@ -71,15 +71,50 @@ describe('a walk', () => {
   });
 
   it.each([
-    [{}, /SCAN posts_fts VIRTUAL TABLE/, false],
-    [{ trip: TRIP }, /SEARCH posts USING (COVERING )?INDEX posts_author_trip_idx \(author_trip=\?/, true],
-    [{ threadID: 'U' as ThreadID }, /SEARCH posts USING INDEX sqlite_autoindex_posts_1 \(thread_id=\?\)/, true],
-  ])('takes its candidates for %j from their own index, and looks each up in the words only when that is another: %s, %s', (filter, expected, looksUp) => {
+    [{}, /SCAN posts_fts VIRTUAL TABLE/],
+    [{ trip: TRIP }, /SEARCH posts USING (COVERING )?INDEX posts_author_trip_idx \(author_trip=\?/],
+    [{ threadID: 'U' as ThreadID }, /SEARCH posts USING INDEX sqlite_autoindex_posts_1 \(thread_id=\?\)/],
+  ])('takes its candidates for %j from their own index', (filter, expected) => {
     const { sql, binds } = sqlOf({ sort: 'new', filter });
     const plan = rowsOf<{ readonly detail: string }>(db, fragment(`EXPLAIN QUERY PLAN ${sql}`, ...binds)).map(({ detail }) => detail);
 
     expect(plan.join('\n')).toMatch(expected);
-    expect(/SCAN f VIRTUAL TABLE/.test(plan.join('\n'))).toBe(looksUp);
+  });
+});
+
+describe('a ranking by relevance', () => {
+  const rank = (filter: SearchFilter, query: Partial<SearchPageQuery> = {}): readonly Row[] =>
+    rowsOf<Row>(db, searchSQL(fullTextSource({ words: ['migration'] }, filter), { sort: 'relevance', limit: 1000, window: 1000, checked: 2000, walked: 100, ...query }));
+
+  it('ranks the posts it walked, and says where it stopped on every page', () => {
+    const rows = rank({ trip: TRIP }, { limit: 2, walked: 10 });
+
+    expect(
+      rows
+        .filter(({ stopped_at }) => stopped_at === null)
+        .slice(0, 2)
+        .map(({ seq }) => seq),
+    ).toEqual([400, 398]);
+    expect(rows.find(({ stopped_at }) => stopped_at !== null)).toMatchObject({ seq: 380, stopped_at: 3800 });
+    expect(rank({ authorName: 'b' })).toMatchObject([{ seq: 300, stopped_at: 3000 }]);
+  });
+
+  it('keeps the stop on a later page, whose hits all come after the cursor', () => {
+    const [first] = rowsOf<Row & { readonly score: number }>(
+      db,
+      searchSQL(fullTextSource({ words: ['migration'] }, {}), { sort: 'relevance', limit: 1, window: 1000, checked: 2000, walked: 3 }),
+    ).filter(({ stopped_at }) => stopped_at === null);
+    const rows = rank({}, { walked: 3, after: { kind: 'score', score: first?.score ?? 0, seq: 400, ceiling: 400 } });
+
+    expect(rows.map(({ seq }) => seq).toSorted((a, b) => a - b)).toEqual([397, 398, 399]);
+    expect(rows.find(({ stopped_at }) => stopped_at !== null)?.seq).toBe(397);
+  });
+
+  it('does not say where it stopped once the window is full, or every post was looked at', () => {
+    expect(rank({}, { window: 100 })).toHaveLength(100);
+    expect(rank({}, { window: 100 }).every(({ stopped_at }) => stopped_at === null)).toBe(true);
+    expect(rank({ authorName: 'b' }, { walked: POSTS })).toEqual([]);
+    expect(rank({ authorName: 'b' }, { walked: POSTS - 1 })).toHaveLength(1);
   });
 });
 

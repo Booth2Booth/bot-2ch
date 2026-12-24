@@ -175,11 +175,11 @@ describe('requests', () => {
 
   it('searches, on every board or one', async () => {
     const hit = { threadID: THREAD_ID, board: SLUG, no: 1, title: 't', excerpt: 'e', score: 1 };
-    const all = setup(json({ hits: [hit] }));
-    expect(await search(all.client, 'cats')).toEqual([hit]);
+    const all = setup(json({ hits: [hit], nextCursor: null, searchedFrom: 7 }));
+    expect(await search(all.client, 'cats')).toEqual({ hits: [hit], nextCursor: null, searchedFrom: 7 });
     expect(all.url()).toBe('/api/search?q=cats');
     const one = setup(json({ hits: [] }));
-    expect(await search(one.client, 'cats', SLUG)).toEqual([]);
+    expect(await search(one.client, 'cats', SLUG)).toEqual({ hits: [] });
     expect(one.url()).toBe('/api/search?q=cats&board=news');
   });
 });

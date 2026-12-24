@@ -194,6 +194,50 @@ describe('a full-text query of several words', () => {
   });
 });
 
+describe('a full-text query among the posts of a trip or a thread', () => {
+  const SHORTER = Array.from({ length: 12 }, (_, index) => `w${index + 10}`);
+  const LONG_WORD = [...ALPHABET, ...GREEK].join('');
+  /** What the index decides and the text alone does not: a NUL, a word past the 12, letters past the 50 replaced. */
+  const ONLY_THE_INDEX_KNOWS: readonly (readonly [text: string, words: readonly string[]])[] = [
+    ['a stat\0ion with a NUL', ['station', 'zz']],
+    ['only sta\0 here', ['station']],
+    [`${SHORTER.join(' ')} thirteen`, [...SHORTER, 'thirteen']],
+    [`${SHORTER.join(' ')} thirt een`, [...SHORTER, 'thirteen']],
+    [`${LONG_WORD.slice(0, 54)}!`, [LONG_WORD]],
+    [`${LONG_WORD}?`, [LONG_WORD]],
+  ];
+  const SCOPES: readonly (readonly [string, SearchFilter])[] = [
+    ['trip', { trip: TRIP }],
+    ['thread', { threadID: OTHER }],
+  ];
+  const URLS: readonly SearchFilter['url'][] = [undefined, { kind: 'any' }, { kind: 'domain', domain: 'example.com' }];
+
+  beforeEach(() => {
+    ONLY_THE_INDEX_KNOWS.forEach(([text], index) => seedExcerpt(101 + index, text));
+    db.exec(`UPDATE posts SET author_trip = '${TRIP}'`);
+  });
+
+  it.each([...QUERIES.map((query) => [query]), ...WORD_QUERIES.map(([query]) => queryWordsOf(query)), ...ONLY_THE_INDEX_KNOWS.map(([, words]) => words), ['cat']])(
+    'finds what it finds among them all: %s, %s',
+    (...words) => {
+      const read = (filter: SearchFilter, sort: SearchSort) => rowsOf<{ readonly seq: number }>(db, searchSQL(fullTextSource({ words }, filter), page(sort))).map(({ seq }) => seq);
+
+      for (const url of URLS) for (const sort of ['new', 'old', 'relevance'] as const) for (const [, scope] of SCOPES) expect(read({ ...scope, url }, sort)).toEqual(read({ url }, sort));
+      const ofTrip = latestSQL({ trip: TRIP, text: { kind: 'fullText', words } }, undefined, 100, 2000);
+      expect(rowsOf<{ readonly seq: number }>(db, ofTrip).map(({ seq }) => seq)).toEqual(latestOf(words));
+    },
+  );
+
+  it.each(SCOPES)('asks the index about no post whose text tells: %s', (_name, scope) => {
+    // FTS5 starts the whole expression anew for each post it is asked about, which rows_read does not show.
+    db.exec("INSERT INTO posts_fts (posts_fts) VALUES ('delete-all')");
+
+    expect(search('station')).toEqual([]);
+    expect(search('station', 'new', scope)).toEqual([3, 1]);
+    expect(search('sta', 'relevance', scope).toSorted((a, b) => b - a)).toEqual([3, 2, 1]);
+  });
+});
+
 describe('the queries above', () => {
   it('find something, nothing, and candidates that are no hit', () => {
     const candidates = (query: string) => rowsOf(db, fragment('SELECT rowid FROM posts_fts WHERE posts_fts MATCH ?', trigramsOf(query))).length;

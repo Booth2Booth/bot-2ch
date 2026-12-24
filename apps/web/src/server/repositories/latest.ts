@@ -1,7 +1,6 @@
 import type { Author, BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
-import { checkedWordsOf, holdsText, INDEXED_TEXT } from './full-text-sql';
 import { AMONG_NEWEST, excerptHolds, POSTS_FIRST, recentStartSQL } from './search-sql';
 import { allOf, fragment } from './sql';
 import type { Fragment } from './sql';
@@ -50,8 +49,8 @@ const textPart = ({ text, trip }: LatestFilter, before: number | undefined, walk
     case undefined:
       return { seq: 'p.seq', from: fragment(`FROM posts p ${JOINS}`), where: [below('p.seq', before)], stop: undefined };
     case 'fullText': {
-      const { from, where, stop } = walkOf({ words: text.words, filter: { trip }, direction: 'desc', reach: (column) => below(column, before), posts: walked });
-      return { seq: WALK_SEQ, from, where: [where, ...checkedWordsOf(text.words).map((word) => holdsText(INDEXED_TEXT, word))], stop };
+      const { from, where, stop } = walkOf({ wanted: { words: text.words, inURL: [] }, filter: { trip }, direction: 'desc', reach: (column) => below(column, before), posts: walked });
+      return { seq: WALK_SEQ, from, where, stop };
     }
     case 'substring':
       return {

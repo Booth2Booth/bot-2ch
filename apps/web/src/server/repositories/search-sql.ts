@@ -1,6 +1,6 @@
 import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
-import { checkedWordsOf, holdsText, INDEXED_TEXT } from './full-text-sql';
+import { checkedWordsOf, INDEXED_TEXT } from './full-text-sql';
 import type { CandidatePosts, FullTextMatch, SearchFilter, SearchPageQuery, SubstringMatch, TimeRange, URLFilter } from './ports';
 import { allOf, beyond, fragment, sqlDirection } from './sql';
 import type { Fragment } from './sql';
@@ -173,7 +173,9 @@ const scanOf = (source: Source, page: SearchPageQuery): Scan => {
 };
 
 const COLUMNS = 'p.seq AS seq, p.thread_id AS thread_id, t.board_slug AS board_slug, p.no AS no, t.title AS title, p.excerpt AS excerpt';
-const HIT_COLUMNS = ['seq', 'thread_id', 'board_slug', 'no', 'title', 'excerpt', 'score', 'ceiling', 'stopped_at'] as const;
+const FOUND_COLUMNS = ['seq', 'thread_id', 'board_slug', 'no', 'title', 'excerpt'] as const;
+const HIT_COLUMNS = [...FOUND_COLUMNS, 'score', 'ceiling', 'stopped_at'] as const;
+const MATCH_COLUMNS = [...FOUND_COLUMNS, 'body', 'newest', 'stopped_at'] as const;
 
 /** new / old: the keyset on the indexed seq column inside the scan; only the returned rows are scored. A row with `stopped_at` is no hit but where the walk stopped. */
 const byDate = (source: Source, page: SearchPageQuery): Fragment => {
@@ -188,18 +190,21 @@ const byDate = (source: Source, page: SearchPageQuery): Fragment => {
 
 /**
  * relevance: score only the newest `window` matches (up to the cursor's ceiling), then page them on (score, seq)
- * outside, since the score exists only once computed. The newest seq read rides along for the next cursor.
+ * outside, since the score exists only once computed. The newest seq read rides along for the next cursor. Where the walk
+ * stopped comes first on every page, on top of `limit`; a full window never looks for it.
  */
 const byRelevance = (source: Source, page: SearchPageQuery): Fragment => {
   const { from, where, seqColumn } = scanOf(source, page);
   const score = scoresOf('body', source.words);
   const keyset = keysetOf(page.after, page.sort, source.seqColumn);
   const newest = source.textCheck === undefined ? 'p.seq' : 'c.newest';
-  const matches = `SELECT ${COLUMNS}, ${source.text} AS body, ${newest} AS newest ${from.sql} WHERE ${where.sql} ORDER BY ${seqColumn} DESC LIMIT ?`;
-  const scored = `SELECT seq, thread_id, board_slug, no, title, excerpt, ${score.sql} AS score, MAX(newest) OVER () AS ceiling, NULL AS stopped_at FROM (${matches})`;
+  const matches = `SELECT ${COLUMNS}, ${source.text} AS body, ${newest} AS newest, NULL AS stopped_at ${from.sql} WHERE ${where.sql} ORDER BY ${seqColumn} DESC LIMIT ?`;
+  const { stop } = source.select(page);
+  const read = withStop({ sql: matches, binds: [...from.binds, ...where.binds, page.window] }, stop, MATCH_COLUMNS, page.window);
+  const scored = `SELECT seq, thread_id, board_slug, no, title, excerpt, ${score.sql} AS score, MAX(newest) OVER () AS ceiling, stopped_at FROM (${read.sql})`;
   return {
-    sql: `SELECT * FROM (${scored})${keyset === undefined ? '' : ` WHERE ${keyset.sql}`} ORDER BY score DESC, seq DESC LIMIT ?`,
-    binds: [...score.binds, ...from.binds, ...where.binds, page.window, ...(keyset?.binds ?? []), page.limit],
+    sql: `SELECT * FROM (${scored})${keyset === undefined ? '' : ` WHERE stopped_at IS NOT NULL OR ${keyset.sql}`} ORDER BY stopped_at IS NULL, score DESC, seq DESC LIMIT ?`,
+    binds: [...score.binds, ...read.binds, ...(keyset?.binds ?? []), stop === undefined ? page.limit : page.limit + 1],
   };
 };
 
@@ -227,9 +232,8 @@ const textsOfURL = (url: URLFilter | undefined): readonly string[] => {
 export const fullTextSource = (match: FullTextMatch, filter: SearchFilter): Source => ({
   select: (place) => {
     const reach = (column: string) => reachOf(place, column);
-    const { from, where, stop } = walkOf({ words: [...match.words, ...textsOfURL(filter.url)], filter, direction: directionOf(place.sort), reach, posts: place.walked });
-    const holds = [...checkedWordsOf(match.words), ...textsOfURL(filter.url)].map((word) => holdsText(INDEXED_TEXT, word));
-    return { from, where: [where, ...filterOf(filter, 't.board_slug'), fragment(LIVE), ...holds], stop };
+    const { from, where, stop } = walkOf({ wanted: { words: match.words, inURL: textsOfURL(filter.url) }, filter, direction: directionOf(place.sort), reach, posts: place.walked });
+    return { from, where: [...filterOf(filter, 't.board_slug'), fragment(LIVE), ...where], stop };
   },
   text: INDEXED_TEXT,
   words: match.words,

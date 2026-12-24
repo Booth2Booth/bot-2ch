@@ -53,13 +53,34 @@ const checkedPartOf = (query: string): string => {
   return chars.slice(0, chars.findLastIndex((_, index) => fits(index + 1)) + 1).join('');
 };
 
-/**
- * Whether the text holds the query as the index compares them, for the posts `trigramsOf` finds. Nothing to check for
- * a single trigram, or in a text with a NUL, which the index skips. The letters are not bound: D1 takes 100 values.
- */
-export const holdsText = (text: string, query: string): Fragment | undefined => {
-  if (charsOf(query) === TRIGRAM_CHARS) return undefined;
+const hasNUL = (text: string): string => `instr(${text}, char(0)) > 0`;
+
+/** Whether the text holds the query as the index compares them, or a NUL, which the index skips. The letters are not bound: D1 takes 100 values. */
+const readsText = (text: string, query: string): Fragment => {
   const part = checkedPartOf(query);
   const folded = foldPairsOf(part).reduce((sql, { from, to }) => `replace(${sql}, '${from}', '${to}')`, text);
-  return fragment(`(instr(lower(${folded}), ?) > 0 OR instr(${text}, char(0)) > 0)`, foldOf(part));
+  return fragment(`(instr(lower(${folded}), ?) > 0 OR ${hasNUL(text)})`, foldOf(part));
+};
+
+/** What is left to check of a post `trigramsOf` finds: nothing for a single trigram. */
+export const holdsText = (text: string, query: string): Fragment | undefined => (charsOf(query) === TRIGRAM_CHARS ? undefined : readsText(text, query));
+
+/** The words of a query, and the text every URL its filter lets through contains. */
+export type Wanted = { readonly words: readonly string[]; readonly inURL: readonly string[] };
+
+const checkedOf = ({ words, inURL }: Wanted): readonly string[] => [...checkedWordsOf(words), ...inURL];
+
+/** The candidates the index named, checked in their text. */
+export const checksOfNamed = (text: string, wanted: Wanted): readonly (Fragment | undefined)[] => checkedOf(wanted).map((word) => holdsText(text, word));
+
+/** Whether a check of the text leaves part of the words to the index. */
+const isCutShort = ({ words }: Wanted): boolean => words.length > MAX_CHECKED_WORDS || words.some((word) => checkedPartOf(word) !== word);
+
+/**
+ * The same hits among posts that something else named (`p`), by their text. The index is asked about a post only when
+ * its text cannot tell, and last: FTS5 starts the whole expression anew for each, which rows_read does not show.
+ */
+export const checksOfOthers = (text: string, wanted: Wanted): readonly Fragment[] => {
+  const asked = fragment('EXISTS (SELECT 1 FROM posts_fts WHERE posts_fts MATCH ? AND rowid = p.seq) = 1', matchOf([...wanted.words, ...wanted.inURL]));
+  return [...checkedOf(wanted).map((word) => readsText(text, word)), isCutShort(wanted) ? asked : { ...asked, sql: `(NOT ${hasNUL(text)} OR ${asked.sql})` }];
 };

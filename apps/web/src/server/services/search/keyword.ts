@@ -47,6 +47,8 @@ export const URL_CHECK_LIMIT = 2000;
  * the search for the stop a third: 6,000 rows, what a short query reads at most.
  */
 export const WALKED_POSTS = 2000;
+/** The posts of the index a ranking by relevance looks at: more, since it does not go on by cursor to the older ones. */
+export const RANKED_POSTS = 5000;
 
 // The keyword search: FTS5, or LIKE on excerpts for a query too short for it.
 
@@ -94,16 +96,22 @@ const askedFrom = (deps: SearchServiceDeps, kind: PostTextMatch['kind'], { from,
 export type Found = FoundRows & { readonly start?: EpochMillis };
 type Read = { readonly deps: SearchServiceDeps; readonly filter: SearchFilter; readonly page: SearchPageQuery; readonly asked: EpochMillis };
 
-/** relevance ranks the newest matches, however far back they are: to stop short would leave out hits it finds. */
-const walkedBy = (sort: SearchSort): Pick<SearchPageQuery, 'walked'> => (sort === 'relevance' ? {} : { walked: WALKED_POSTS });
+type FirstCheck = { readonly from: EpochMillis; readonly checked: number };
 
-/** Only a URL filter reads whole texts, so only it needs a start. A thread holds at most 1000 posts: all are read. */
-const runFullText = ({ deps, filter, page: asPaged, asked }: Read, match: FullTextMatch): ResultAsync<Found, StorageUnavailableError> => {
-  const page = { ...asPaged, ...walkedBy(asPaged.sort) };
-  if (filter.url === undefined) return deps.search.fullText(match, filter, page);
-  const bounded = page.after?.start !== undefined || filter.threadID !== undefined;
-  const start = bounded ? okAsync(page.after?.start ?? asked) : deps.search.fullTextStart(match, { ...filter, from: asked }, URL_CHECK_POSTS, page.walked).map((at) => at ?? asked);
-  return start.andThen((from) => deps.search.fullText(match, { ...filter, from }, page).map((found) => ({ ...found, start: from })));
+/** Where a URL filter starts to read whole texts. When too few posts pass the rest to need a start, it reads them all. */
+const firstCheck = ({ deps, filter, page, asked }: Read, match: FullTextMatch, walked: number): ResultAsync<FirstCheck, StorageUnavailableError> =>
+  deps.search.fullTextStart(match, { ...filter, from: asked }, URL_CHECK_POSTS, walked).map((start) => (start === null ? { from: asked, checked: walked } : { from: start, checked: page.checked }));
+
+/** A cursor keeps where its first page started. Without one only a URL filter needs a start, and not in a thread: that holds at most 1000 posts. */
+const runFullText = (read: Read, match: FullTextMatch): ResultAsync<Found, StorageUnavailableError> => {
+  const { deps, filter, asked } = read;
+  const walked = read.page.sort === 'relevance' ? RANKED_POSTS : WALKED_POSTS;
+  const page = { ...read.page, walked };
+  const kept = page.after?.start;
+  if (kept === undefined && filter.url === undefined) return deps.search.fullText(match, filter, page);
+  const isKnown = kept !== undefined || filter.threadID !== undefined;
+  const first = isKnown ? okAsync({ from: Math.max(asked, kept ?? asked), checked: page.checked }) : firstCheck(read, match, walked);
+  return first.andThen(({ from, checked }) => deps.search.fullText(match, { ...filter, from }, { ...page, checked }).map((found) => ({ ...found, start: from })));
 };
 
 type RecentStart = Pick<SearchServiceDeps['search'], 'recentStart'>;
@@ -155,8 +163,13 @@ export const toHit = ({ seq: _seq, ceiling: _ceiling, ...hit }: SearchRow): Sear
 /** Just before the first post left, so that the next page starts with it. */
 const beforeLeft = (seq: number, sort: 'new' | 'old'): number => (sort === 'new' ? seq + 1 : seq - 1);
 
+/** Where the walk of a ranking stopped: its later pages keep to it, or a delete would let them walk further than the first. */
+const rankedFrom = ({ stopped }: Found, sort: SearchSort): EpochMillis | undefined => (sort === 'relevance' && stopped !== null ? stopped.createdAt + 1 : undefined);
+
 /** `rows` holds up to limit + 1 hits: the extra one only says that another page follows. So does a post left unread. */
-const nextCursorOf = ({ rows, unchecked, stopped, start }: Found, limit: number, sort: SearchSort): SearchCursor | null => {
+const nextCursorOf = (found: Found, limit: number, sort: SearchSort): SearchCursor | null => {
+  const { rows, unchecked, stopped } = found;
+  const start = rankedFrom(found, sort) ?? found.start;
   const last = rows.length > limit ? rows[limit - 1] : undefined;
   if (last !== undefined) return encodeSearchCursor(sort, { ...last, start });
   // A URL left unchecked lies within the walk, before the place where that stopped.
@@ -175,13 +188,15 @@ type Searched = Pick<SearchPage, 'searchedFrom' | 'searchedTo'>;
 
 /** What a page that stopped looked at: `new` down to a time, `old` up to one. */
 const stoppedPart = ({ stopped, unchecked }: Found, sort: SearchSort): Searched => {
-  if (stopped === null || unchecked !== null) return {};
+  if (stopped === null || unchecked !== null || sort === 'relevance') return {};
   return sort === 'old' ? { searchedTo: stopped.createdAt } : { searchedFrom: stopped.createdAt + 1 };
 };
 
-/** relevance cannot page on to the posts it left unchecked, so it searched only from after the latest of them. */
-export const searchedFromOf = ({ unchecked, start }: Found, sort: SearchSort, asked: EpochMillis): EpochMillis =>
-  sort === 'relevance' && unchecked !== null ? unchecked.createdAt + 1 : (start ?? asked);
+/** relevance does not page on to the posts it left, so it searched only from after the latest of them. */
+export const searchedFromOf = (found: Found, sort: SearchSort, asked: EpochMillis): EpochMillis => {
+  const start = rankedFrom(found, sort) ?? found.start ?? asked;
+  return sort === 'relevance' && found.unchecked !== null ? Math.max(found.unchecked.createdAt + 1, start) : start;
+};
 
 const searchPageOf = (found: Found, limit: number, sort: SearchSort, asked: EpochMillis): SearchPage => {
   const searchedFrom = searchedFromOf(found, sort, asked);

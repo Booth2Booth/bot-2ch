@@ -5,7 +5,7 @@
  * The index names candidates in the order of seq; only some are hits (a filter or a check refuses the others). One call
  * walks at most SCAN candidates and returns up to LIMIT hits. When the page is not full and a candidate is left, the
  * answer says where the walk stopped, and the client goes on from there (services/search/keyword.ts, repositories/walk-sql.ts).
- * This is `new`, `old` and latest_posts; relevance never stops.
+ * This is `new`, `old` and latest_posts; stopped-ranking.qnt is relevance.
  *   BY_CURSOR = true   `next_cursor` stands just before the first candidate left
  *   BY_CURSOR = false  `new` with pages as long as the walk, whose caller passes `searched_from` as `to_time` instead
  * keyset-paging.qnt covers the pages inside one walk, the order and the relevance ceiling; this spec only adds the stop.

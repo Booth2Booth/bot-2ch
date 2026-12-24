@@ -220,3 +220,61 @@ describe('a search few posts pass', () => {
     expect(page).not.toHaveProperty('searchedFrom');
   });
 });
+
+describe('a search by relevance over more posts than it looks at', () => {
+  const RANKED = 5000;
+  const NEWEST = POSTS + 1500;
+  const STOP = NEWEST - RANKED;
+  const FROM = timeOf(STOP) + 1;
+  const LATER = Array.from({ length: Math.floor(NEWEST / EVERY) }, (_, index) => (index + 1) * EVERY);
+  const byBob = { query: 'migration', authorName: BOB, sort: 'relevance' } as const;
+  const sorted = (pages: readonly Page[]) => pages.flatMap(({ seqs }) => seqs).toSorted((a, b) => a - b);
+
+  beforeEach(() => {
+    write(POSTS + 1, NEWEST);
+    db.exec(`UPDATE posts SET author_name = 'bob', thread_id = 'Q' WHERE seq = ${STOP}`);
+  });
+
+  it.each([
+    ['an author', byBob],
+    ['a quiet board', { query: 'migration', board: QUIET, sort: 'relevance' }],
+    ['a trip and an author', { ...byBob, trip: TRIP }],
+    ['a URL and an author', { ...byBob, url: { kind: 'any' } }],
+  ] as const)('ranks the newest posts, says from when on every page, and finds the rest before that time: %s', async (_name, input) => {
+    const newer = await pagesFrom(searchPages(input), nothing);
+
+    expect(sorted(newer)).toEqual(LATER.filter((seq) => seq > STOP));
+    expect(newer.length).toBeGreaterThan(2);
+    expect(newer.map(({ searchedFrom }) => searchedFrom)).toEqual(newer.map(() => FROM));
+
+    const older = await pagesFrom(searchPages({ ...input, to: FROM }), nothing);
+
+    expect(sorted(older)).toEqual([700, 1400, STOP]);
+    expect(older.map(({ searchedFrom }) => searchedFrom)).toEqual(older.map(() => undefined));
+  });
+
+  it('keeps the posts of its first page, whatever is written and deleted before the next', async () => {
+    const newer = await pagesFrom(searchPages(byBob), (count) => {
+      write(NEWEST + (count - 1) * 100 + 1, NEWEST + count * 100);
+      db.exec(`UPDATE posts SET deleted_at = 1 WHERE author_name = 'a' AND seq BETWEEN ${4000 + count * 200} AND ${4199 + count * 200}`);
+    });
+
+    expect(sorted(newer)).toEqual(LATER.filter((seq) => seq > STOP));
+    expect(newer.map(({ searchedFrom }) => searchedFrom)).toEqual(newer.map(() => FROM));
+  });
+
+  it('says nothing when enough posts pass to fill what it ranks', async () => {
+    const page = await searchPages({ query: 'migration', sort: 'relevance' })(undefined);
+
+    expect(page).toEqual({ seqs: expect.any(Array), cursor: expect.any(String) });
+    expect(page.seqs).toHaveLength(3);
+  });
+
+  it('looks at every post again when there are no more than it may', async () => {
+    db.exec(`UPDATE posts SET deleted_at = 1 WHERE seq <= ${STOP}`);
+    const pages = await pagesFrom(searchPages(byBob), nothing);
+
+    expect(sorted(pages)).toEqual(LATER.filter((seq) => seq > STOP));
+    expect(pages.map(({ searchedFrom }) => searchedFrom)).toEqual(pages.map(() => undefined));
+  });
+});

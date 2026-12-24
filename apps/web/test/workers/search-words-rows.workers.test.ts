@@ -3,7 +3,7 @@ import type { BoardSlug, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { RELEVANCE_WINDOW } from '@bot-2ch/domain/read-params';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DB } from '../../src/server/repositories/d1';
-import { SHORT_QUERY_SCAN_LIMIT, WALKED_POSTS } from '../../src/server/services/search/keyword';
+import { RANKED_POSTS, SHORT_QUERY_SCAN_LIMIT, WALKED_POSTS } from '../../src/server/services/search/keyword';
 import { request } from './counting-services';
 import { NOW, resetDB, seedBoard } from './seed';
 
@@ -105,6 +105,21 @@ describe('rows read for several words', () => {
     const { answer, rowsRead } = await request({ db, cacheName: 'rows-words' }, async (services) => services.search.search({ query: 'everywhere', sort, limit: PAGE, ...filter }));
 
     expect(answer._unsafeUnwrap().hits.length).toBeGreaterThanOrEqual(hits);
+    expect(rowsRead).toBeLessThanOrEqual(limit + FEW);
+  });
+
+  const RANKED = RANKED_POSTS * (PER_CANDIDATE + 1) + 100;
+
+  it.each([
+    ['an author no post has', { authorName: 'nobody' }, RANKED],
+    ['attachments no post has', { hasAttachment: true }, RANKED],
+    ['a board of few posts', { board: 'quiet' as BoardSlug }, RANKED + RANKED_POSTS + 100 * PER_SCORED + PAGE * PER_HIT],
+    ['a trip and an author no post has', { trip: TRIP, authorName: 'nobody' }, (POSTS / 3) * (PER_CANDIDATE + 1)],
+    ['no filter', {}, RELEVANCE_WINDOW * PER_SCORED + PAGE * PER_HIT],
+  ] as const)('by relevance with %s: a bounded walk', async (_name, filter, limit) => {
+    const { answer, rowsRead } = await request({ db, cacheName: 'rows-words' }, async (services) => services.search.search({ query: 'everywhere', sort: 'relevance', limit: PAGE, ...filter }));
+
+    expect(answer.isOk()).toBe(true);
     expect(rowsRead).toBeLessThanOrEqual(limit + FEW);
   });
 
