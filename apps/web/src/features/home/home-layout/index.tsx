@@ -29,7 +29,7 @@ const HotBlock = ({ sort, onSortChange }: HotBlockProps) => {
         <h2 className={styles.heading} id={headingID} lang="en">
           Hot (24h)
         </h2>
-        <HotSortSwitch sort={sort} onSort={onSortChange} edge="end" />
+        <HotSortSwitch sort={sort} onSort={onSortChange} place="heading" />
       </div>
       <QueryBoundary fallback={<HotListSkeleton />} resetKeys={resetKeys}>
         <HotList params={params} label={hotListLabel(sort, '24h')} />

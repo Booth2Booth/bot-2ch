@@ -1,3 +1,4 @@
+import { button } from '@bot-2ch/ui/button';
 import { css } from '#styled/css';
 
 export const root = css({
@@ -29,7 +30,8 @@ export const item = css({
 export const link = css({
   display: 'inline-flex',
   alignItems: 'center',
-  minHeight: 'control',
+  minHeight: 'targetMin',
+  touchReach: '2',
   color: 'bbs.link',
   overflowWrap: 'anywhere',
   '&:visited': { color: 'bbs.linkVisited' },
@@ -50,19 +52,7 @@ export const excerpt = css({
   whiteSpace: 'pre-wrap',
 });
 
-export const more = css({
-  alignSelf: 'center',
-  minHeight: 'control',
-  paddingInline: '4',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.default',
-  bg: 'bg.surface',
-  color: 'bbs.link',
-  cursor: 'pointer',
-  '&[data-hovered]': { bg: 'bg.hover' },
-  '&[data-pending]': { color: 'text.muted', cursor: 'progress' },
-});
+export const more = css(button.raw({ variant: 'link' }), { alignSelf: 'center', touchReach: '3' });
 
 export const empty = css({
   color: 'text.muted',

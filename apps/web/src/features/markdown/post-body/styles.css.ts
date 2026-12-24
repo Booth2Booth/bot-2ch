@@ -1,3 +1,4 @@
+import { button } from '@bot-2ch/ui/button';
 import { css } from '#styled/css';
 
 export const root = css({
@@ -10,17 +11,4 @@ export const root = css({
   maxWidth: 'full',
 });
 
-export const more = css({
-  minHeight: 'control',
-  paddingInline: '3',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.default',
-  bg: 'bg.surface',
-  color: 'bbs.link',
-  fontSize: 'sm',
-  cursor: 'pointer',
-  '&[data-hovered]': { bg: 'bg.hover' },
-  '&[data-pending]': { color: 'text.muted', cursor: 'progress' },
-  '&[data-failed]': { color: 'danger.base' },
-});
+export const more = css(button.raw({ variant: 'link' }), { '&[data-failed]': { color: 'danger.base' } });

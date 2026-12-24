@@ -9,7 +9,7 @@
 
 - 揃える: `text.muted` / `text.tertiary` 0.710、`danger.base` 0.710 0.165 25、`bg.scrim`（dialog の生の色を置き換え）、`sizes.tap` 2.75rem、`sizes.targetMin` 24px。
 - 残す: `bbs` `chart` `zIndex` `checker` `lineHeights` aa / code フォント、`postMeasure` `pageMax`。
-- 揃えない: 元の `html { font-size: 15px }`。rem がすべて縮み、レス本文が小さくなり、`2.75rem` が 41px になって 44px を割る。
+- 揃えない（2026-12-24 に変更: 揃えた。大きさの決まりは設計書 §9。下の `sizes.control` と `sizes.summary` は無くなった）: 元の `html { font-size: 15px }`。rem がすべて縮み、レス本文が小さくなり、`2.75rem` が 41px になって 44px を割る。
 - 揃えない: `fonts.mono`。こちらは LINE Seed を使う。
 
 ### 部品（domain の props）

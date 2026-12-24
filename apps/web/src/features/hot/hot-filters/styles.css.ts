@@ -1,4 +1,5 @@
 import { iconButtonRow } from '@bot-2ch/ui/icon-button';
+import { triggerStyle } from '@bot-2ch/ui/select-field';
 import { css, cx } from '#styled/css';
 
 export const root = css({
@@ -15,8 +16,8 @@ export const form = css({
   gap: { base: '0', _finePointer: '2' },
 });
 
-/** As tall as the input, with the button in its middle. */
-export const submitRoot = cx(iconButtonRow({ size: 'lg', edge: 'end' }), css({ alignItems: 'center', height: 'tap' }));
+/** As tall as the input, with the button in its middle: the rest of its target is over and under the row. */
+export const submitRoot = cx(iconButtonRow({ size: 'lg', edge: 'end' }), css({ alignItems: 'center', height: 'targetMin' }));
 
 export const field = css({
   display: 'flex',
@@ -26,103 +27,59 @@ export const field = css({
   minWidth: '[0]',
 });
 
-export const label = css({
-  fontSize: 'sm',
-  color: 'text.secondary',
-});
-
-export const input = css({
-  minHeight: 'tap',
-  paddingInline: '3',
-  bg: 'bg.subtle',
-  color: 'text.primary',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.default',
-  ringInset: 'field',
-});
-
+/** One line: the board gives way first. Only what is not a control (a failed read) goes to a line of its own. */
 export const row = css({
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '2',
-  '@container (min-width: 32rem)': { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-});
-
-export const switches = css({
   display: 'flex',
   flexWrap: 'wrap',
   alignItems: 'center',
-  gap: '3',
+  gap: { base: '0', _finePointer: '2' },
 });
 
-export const windows = css({
-  display: 'flex',
-  gap: '1',
+export const divider = css({
+  flexShrink: '0',
+  width: '[1px]',
+  height: '[20px]',
+  bg: 'border.default',
 });
 
-export const window = css({
-  display: 'inline-flex',
-  alignItems: 'center',
-  minHeight: 'control',
-  paddingInline: '3',
-  fontSize: 'sm',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.default',
-  color: 'bbs.link',
-  '&[aria-current="page"]': { bg: 'accent.base', color: 'text.onAccent', borderColor: 'accent.base', fontWeight: 'semibold' },
-});
-
-export const status = css({
-  color: 'text.muted',
-  fontSize: 'sm',
-});
+export const windows = iconButtonRow({ size: 'lg' });
 
 export const select = css({
+  position: 'relative',
   display: 'flex',
-  alignItems: 'center',
-  gap: '2',
+  flex: '[1 1 0]',
+  justifyContent: 'flex-end',
+  // The icon and the arrow; a long slug is cut before the row breaks.
+  minWidth: '[4rem]',
   // RAC marks the Select root focus-visible with its trigger: only the trigger shows the ring.
   '&[data-focus-visible]::after': { content: 'none' },
 });
 
-export const selectTrigger = css({
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '2',
-  minWidth: '[10rem]',
-  minHeight: 'control',
-  paddingInline: '2',
-  bg: 'bg.canvas',
-  color: 'text.primary',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.default',
-  fontSize: 'sm',
-  cursor: 'pointer',
-  '&[data-hovered]': { bg: 'bg.muted' },
-});
-
-export const popover = css({
-  bg: 'bg.surface',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.subtle',
-  padding: '1',
-  maxHeight: '[16rem]',
-  overflowY: 'auto',
-});
-
-export const option = css({
-  display: 'flex',
-  alignItems: 'center',
-  minHeight: 'control',
-  paddingInline: '2',
-  fontSize: 'sm',
+export const trigger = css(triggerStyle, {
+  width: 'auto',
+  minWidth: '[0]',
+  maxWidth: '[min(100%, 16rem)]',
+  height: 'gridButton',
+  gap: '1',
+  touchReach: '3',
   color: 'text.secondary',
-  cursor: 'pointer',
-  '&[data-focused]': { bg: 'bg.muted', color: 'text.primary' },
-  '&[data-selected]': { color: 'accent.base', fontWeight: 'semibold' },
+  '&[data-loading]': { opacity: '0.5' },
 });
+
+export const boardIcon = css({ '--icon-size': { base: '18px', _finePointer: '16px' }, flexShrink: '0' });
+
+/** What is chosen lies in the trigger's own line, beside the icon. */
+export const value = css({ display: 'contents' });
+
+export const slug = css({
+  minWidth: '[0]',
+  paddingBlock: '[2px]',
+  lineHeight: '[1.4]',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+  color: 'text.primary',
+});
+
+/** Read out and not drawn: the icon stands for it. At the start of its box, as its margin would widen the page at the end. */
+export const spoken = css({ srOnly: true, insetInlineStart: '0' });

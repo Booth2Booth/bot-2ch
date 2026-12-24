@@ -1,7 +1,13 @@
 import { memo, useCallback } from 'react';
 import type { FormEvent } from 'react';
-import { Button, Dialog, Form, Heading, Label, ListBox, ListBoxItem, Modal, ModalOverlay, Popover, Select, SelectValue, Text, TextArea, TextField } from 'react-aria-components';
+import { Button as AriaButton, Dialog, Form, Heading, Label, ListBox, ListBoxItem, Modal, ModalOverlay, Popover, Select, SelectValue, Text, TextArea, TextField } from 'react-aria-components';
 import type { Key } from 'react-aria-components';
+import { Button } from '../button';
+import * as frame from '../dialog/styles.css';
+import { textArea } from '../field-row/styles.css';
+import { SelectArrow } from '../select-field';
+import { listBox, value } from '../select-field/styles.css';
+import { cx } from '#styled/css';
 import * as styles from './styles.css';
 
 export type MoveDialogProps = {
@@ -35,12 +41,6 @@ type FieldsProps = Omit<MoveDialogProps, 'isOpen' | 'onOpenChange'> & { readonly
 
 type DestinationProps = Pick<MoveDialogProps, 'destinationLabel' | 'placeholder' | 'requiredText' | 'options' | 'destination' | 'onDestinationChange' | 'isPending'>;
 
-const ChevronDownIcon = () => (
-  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className={styles.chevron}>
-    <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-  </svg>
-);
-
 /** A pending trigger keeps the focus but takes no press or key, so the list neither opens nor changes. */
 const DestinationSelect = ({ destinationLabel, placeholder, requiredText, options, destination, onDestinationChange, isPending }: DestinationProps) => {
   const handleChange = useCallback(
@@ -54,15 +54,15 @@ const DestinationSelect = ({ destinationLabel, placeholder, requiredText, option
     // oxlint-disable-next-line jsx-a11y/no-autofocus -- a modal dialog moves focus to its first field when it opens (WAI-ARIA APG dialog)
     <Select className={styles.field} value={destination ?? null} onChange={handleChange} placeholder={placeholder} isRequired validationBehavior="aria" autoFocus>
       <Label className={styles.label}>{destinationLabel}</Label>
-      <Button className={styles.trigger} isPending={isPending}>
-        <SelectValue className={styles.value} />
-        <ChevronDownIcon />
-      </Button>
+      <AriaButton className={styles.trigger} isPending={isPending}>
+        <SelectValue className={value} />
+        <SelectArrow />
+      </AriaButton>
       <Text slot="description" className={styles.requiredText}>
         {requiredText}
       </Text>
       <Popover className={styles.popover}>
-        <ListBox className={styles.listBox}>
+        <ListBox className={listBox}>
           {options.map((option) => (
             <ListBoxItem key={option.id} id={option.id} className={styles.option}>
               {option.label}
@@ -88,7 +88,7 @@ const Fields = (props: FieldsProps) => {
   );
   return (
     <Form className={styles.form} onSubmit={handleSubmit}>
-      <Heading slot="title" className={styles.title}>
+      <Heading slot="title" className={cx(frame.title, styles.wide)}>
         {title}
       </Heading>
       <dl className={styles.currentRow}>
@@ -107,18 +107,18 @@ const Fields = (props: FieldsProps) => {
       {/* "aria": whether the input is ready is the app's call (isSubmitDisabled), not the browser's. */}
       <TextField className={styles.reasonField} value={reason} onChange={onReasonChange} maxLength={reasonMaxLength} isRequired isReadOnly={isPending} validationBehavior="aria">
         <Label className={styles.reasonLabel}>{reasonLabel}</Label>
-        <TextArea className={styles.textArea} rows={3} />
+        <TextArea className={textArea} rows={3} />
       </TextField>
       {errorMessage === undefined ? null : (
-        <p role="alert" className={styles.error}>
+        <p role="alert" className={cx(frame.error, styles.wide)}>
           {errorMessage}
         </p>
       )}
-      <div className={styles.actions}>
-        <Button className={styles.cancel} onPress={onCancel} isDisabled={isPending}>
+      <div className={cx(frame.actions, styles.wide)}>
+        <Button variant="ghost" onPress={onCancel} isDisabled={isPending}>
           {cancelLabel}
         </Button>
-        <Button type="submit" className={styles.submit} isDisabled={blocked && !isPending} isPending={isPending}>
+        <Button type="submit" variant="primary" isDisabled={blocked && !isPending} isPending={isPending}>
           {submitLabel}
         </Button>
       </div>
@@ -130,9 +130,9 @@ const Fields = (props: FieldsProps) => {
 export const MoveDialog = memo(({ isOpen, onOpenChange, ...fields }: MoveDialogProps) => {
   const handleCancel = useCallback(() => onOpenChange(false), [onOpenChange]);
   return (
-    <ModalOverlay className={styles.overlay} isOpen={isOpen} onOpenChange={onOpenChange} isDismissable={!fields.isPending} isKeyboardDismissDisabled={fields.isPending}>
-      <Modal className={styles.modal}>
-        <Dialog className={styles.root}>
+    <ModalOverlay className={frame.modalOverlay} isOpen={isOpen} onOpenChange={onOpenChange} isDismissable={!fields.isPending} isKeyboardDismissDisabled={fields.isPending}>
+      <Modal className={frame.modal}>
+        <Dialog className={frame.modalDialog}>
           <Fields {...fields} onCancel={handleCancel} />
         </Dialog>
       </Modal>

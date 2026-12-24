@@ -27,16 +27,16 @@ afterEach(async () => {
 describe.runIf(server.browser === 'chromium')('under a finger on a 375 px phone', () => {
   afterEach(async () => touch(false));
 
-  it.each(SCREEN_NAMES)('%s has no control lower than 44 px, and does not scroll sideways', async (name) => {
+  it.each(SCREEN_NAMES)('%s has no control drawn lower than 24 px, and does not scroll sideways', async (name) => {
     await page.viewport(375, 800);
     await touch(true);
     const root = await show(name);
 
-    expect(lowerThan(44, drawn(root))).toEqual([]);
+    expect(lowerThan(24, drawn(root))).toEqual([]);
     expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
   });
 
-  it('the notification notes open with targets of at least 44 px', async () => {
+  it('the notification notes open with buttons of at least 24 px', async () => {
     await page.viewport(375, 800);
     await touch(true);
     await show('attachments');
@@ -46,12 +46,12 @@ describe.runIf(server.browser === 'chromium')('under a finger on a 375 px phone'
     await expect.element(page.getByRole('dialog')).toBeVisible();
     const notes = [...page.getByRole('dialog').element().querySelectorAll('button')];
     expect(notes).toHaveLength(3);
-    expect(lowerThan(44, notes)).toEqual([]);
+    expect(lowerThan(24, notes)).toEqual([]);
   });
 
   it.each([
     ['the menu', 'attachments', 'メニュー（通知: 要確認）', '[role="menuitem"]', 36],
-    ['the board options', 'hot', 'Board', '[role="option"]', 44],
+    ['the board options', 'hot', 'Board', '[role="option"]', 24],
   ] as const)('%s open with targets of the right height', async (_what, screen, opener, targets, least) => {
     await page.viewport(375, 800);
     await touch(true);
@@ -77,10 +77,10 @@ describe.runIf(server.browser === 'chromium')('the sort switch under a finger', 
 });
 
 describe('under a mouse', () => {
-  it('keeps the rows of a list as dense as 32 px', async () => {
+  it('keeps the rows of a list as dense as 30 px', async () => {
     const root = await show('board');
     const row = root.querySelector('ol > li');
-    expect(row?.getBoundingClientRect().height).toBeLessThanOrEqual(34);
+    expect(row?.getBoundingClientRect().height).toBeLessThanOrEqual(32);
   });
 
   it('keeps the summaries and disclosure headings inside a post at 24 px', async () => {
@@ -132,6 +132,6 @@ describe('the search forms', () => {
       buttonPastForm: (button?.right ?? Number.NaN) - (area?.right ?? Number.NaN),
       buttonWidth: button?.width,
       gap: (button?.left ?? Number.NaN) - (input?.right ?? Number.NaN),
-    }).toEqual({ sideways: 0, buttonPastForm: 0, buttonWidth: 28, gap: 8 });
+    }).toEqual({ sideways: 0, buttonPastForm: 0, buttonWidth: 28, gap: 7.5 });
   });
 });

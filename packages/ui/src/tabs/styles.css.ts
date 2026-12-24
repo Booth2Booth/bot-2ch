@@ -12,17 +12,22 @@ export const tabList = css({
   maxWidth: 'full',
   overflowX: 'auto',
   overflowY: 'hidden',
+  // It clips the tabs' touchReach too: under a finger its padding makes room over them, in the space before the list.
+  paddingBlockStart: { base: '2', _finePointer: '0' },
+  marginBlockStart: { base: '-2', _finePointer: '0' },
 });
 
-export const tab = css({
+/** For a tab list of the app's own (home), which merges it. */
+export const tabStyle = css.raw({
   display: 'flex',
   alignItems: 'center',
   flexShrink: '0',
-  minHeight: 'control',
-  minWidth: 'tap',
+  minHeight: 'targetMin',
   justifyContent: 'center',
-  paddingInline: '3',
-  fontSize: 'sm',
+  paddingInline: '2',
+  fontSize: 'xs',
+  lineHeight: '[1]',
+  touchReach: '2',
   whiteSpace: 'nowrap',
   color: 'text.muted',
   cursor: 'pointer',
@@ -35,4 +40,6 @@ export const tab = css({
   '&[data-selected]': { color: 'text.primary', fontWeight: 'semibold', borderBottomColor: 'accent.base' },
 });
 
-export const tabPanel = css({ paddingBlockStart: '3', minWidth: '[0]', ringInset: 'accent' });
+export const tab = css(tabStyle);
+
+export const tabPanel = css({ paddingBlock: '2', fontSize: 'xs', minWidth: '[0]', ringInset: 'accent' });

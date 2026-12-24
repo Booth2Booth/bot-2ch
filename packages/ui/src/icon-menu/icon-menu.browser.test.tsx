@@ -132,10 +132,10 @@ describe('IconMenu', () => {
     };
   };
 
-  it('has the 24 px rows and 4 px padding of the design system under a mouse, with nothing but a line between groups', async () => {
+  it('has the 24 px rows and padding of the design system under a mouse, with nothing but a line between groups', async () => {
     await renderMenu();
     await open();
-    await expect.poll(layout).toEqual({ heights: [24, 24, 24, 24], between: [0, 0, 1], around: [4, 4, 4, 4] });
+    await expect.poll(layout).toEqual({ heights: [24, 24, 24, 24], between: [0, 0, 1], around: [3.75, 3.75, 3.75, 3.75] });
   });
 
   it('has 36 px rows under a finger, as wide as the menu and touching each other', async () => {
@@ -143,7 +143,7 @@ describe('IconMenu', () => {
     await renderMenu();
     await open();
     await expect.poll(layout).toEqual({ heights: [36, 36, 36, 36], between: [0, 0, 1], around: [2, 2, 0, 0] });
-    expect(styleOf('Hot').fontSize).toBe('13px');
+    expect(styleOf('Hot').fontSize).toBe('12.1875px');
   });
 
   it('scrolls inside a screen lower than it is', async () => {

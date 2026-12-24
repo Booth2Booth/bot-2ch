@@ -18,6 +18,7 @@ export const root = css({
   display: 'grid',
   gridTemplateColumns: 'auto minmax(0, 1fr) auto',
   gridTemplateRows: 'auto minmax(0, 1fr) auto',
+  alignItems: 'center',
   gap: '2',
   width: 'full',
   height: '[100dvh]',
@@ -30,47 +31,22 @@ export const root = css({
   color: 'text.primary',
 });
 
-export const topBar = css({
+export const bar = css({
   gridColumn: '1 / -1',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
-  gap: '2',
-});
-
-export const counter = css({
-  fontSize: 'sm',
+  gap: '3',
+  fontSize: 'xs',
   color: 'text.secondary',
-  fontVariantNumeric: 'tabular-nums',
 });
 
-const control = css.raw({
-  display: 'grid',
-  placeItems: 'center',
-  minWidth: 'tap',
-  minHeight: 'tap',
-  borderRadius: 'sm',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.subtle',
-  bg: 'bg.surface',
-  color: 'text.primary',
-  fontSize: 'lg',
-  cursor: 'pointer',
-  '&[data-hovered]': { bg: 'bg.muted', borderColor: 'border.emphasis' },
-});
-
-export const close = css(control);
-
-// At an end the button stays in its column (dimmed, still focusable), so the stage never shifts.
-export const step = css(control, {
-  alignSelf: 'center',
-  '&[data-end]': { opacity: '0.3', cursor: 'default' },
-});
+export const counter = css({ fontVariantNumeric: 'tabular-nums' });
 
 // A size container: the image box is computed from the stage, never the other way round.
 export const stage = css({
   gridColumn: '2',
+  alignSelf: 'stretch',
   containerType: 'size',
   display: 'grid',
   placeItems: 'center',
@@ -90,24 +66,19 @@ export const image = css({
   '&:not([width])': { width: '[100cqw]', height: '[100cqh]' },
 });
 
-export const bottomBar = css({
-  gridColumn: '1 / -1',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '3',
-  fontSize: 'sm',
-});
-
 export const filename = css({
   minWidth: '[0]',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
-  color: 'text.secondary',
 });
 
 export const original = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '1',
+  minHeight: 'targetMin',
+  touchReach: '2',
   flexShrink: '0',
   color: 'accent.base',
   textDecoration: 'underline',

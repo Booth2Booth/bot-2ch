@@ -1,8 +1,12 @@
 import { memo } from 'react';
 import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
-import { Button, Dialog as AriaDialog } from 'react-aria-components';
+import { Dialog as AriaDialog } from 'react-aria-components';
+import { Button } from '../button';
 import * as styles from './styles.css';
+
+// For a dialog on react-aria's Modal (confirm-delete-dialog, move-dialog, the app's own).
+export { actions, description, error, modal, modalDialog, modalOverlay, stack, title } from './styles.css';
 
 type DialogProps = {
   readonly isOpen: boolean;
@@ -37,9 +41,11 @@ type DialogButtonProps = {
   readonly children: ReactNode;
 };
 
+const VARIANT = { confirm: 'primary', cancel: 'ghost' } as const;
+
 export const DialogButton = memo(
   ({ variant, onPress, isDisabled = false, children }: DialogButtonProps): React.JSX.Element => (
-    <Button className={styles.dialogButton({ variant })} onPress={onPress} isDisabled={isDisabled}>
+    <Button variant={VARIANT[variant]} onPress={onPress} isDisabled={isDisabled}>
       {children}
     </Button>
   ),

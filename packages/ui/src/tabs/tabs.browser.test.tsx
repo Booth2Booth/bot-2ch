@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-react';
-import { cdp, page, userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { Tab, TabList, TabPanel, Tabs } from './index';
 import { tokenColor } from '../_test/token-color';
 import '../_test/styles.css';
@@ -54,14 +54,5 @@ describe('Tabs', () => {
     expect(list.scrollWidth).toBeGreaterThan(list.clientWidth);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(375);
     await page.viewport(1280, 800);
-  });
-
-  it('is 44px high under a finger and 32px under a mouse', async () => {
-    await renderTabs(['今日', '今週']);
-    const height = (): number => tab('今日').element().getBoundingClientRect().height;
-    expect(height()).toBe(32);
-    await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true });
-    await expect.poll(() => [matchMedia('(pointer: coarse)').matches, height()]).toEqual([true, 44]);
-    await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false });
   });
 });

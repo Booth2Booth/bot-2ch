@@ -22,7 +22,7 @@ export const menu = css({
   borderColor: 'border.subtle',
   borderRadius: 'sm',
   padding: '1',
-  minWidth: '[120px]',
+  minWidth: 'menuMinWidth',
   boxShadow: 'md',
   outline: 'none',
 });
@@ -30,9 +30,8 @@ export const menu = css({
 export const item = css({
   display: 'flex',
   alignItems: 'center',
-  padding: '1',
-  paddingLeft: '2',
-  paddingRight: '3',
+  minHeight: 'targetMin',
+  paddingInline: '2',
   fontSize: 'xs',
   color: 'text.secondary',
   borderRadius: 'sm',

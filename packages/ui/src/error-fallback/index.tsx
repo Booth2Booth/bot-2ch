@@ -1,3 +1,4 @@
+import { Button } from '../button';
 import * as styles from './styles.css';
 
 export type ErrorFallbackProps = { readonly error: unknown; readonly resetErrorBoundary: () => void };
@@ -16,9 +17,7 @@ export const ErrorFallback = ({ error, resetErrorBoundary }: ErrorFallbackProps)
   return (
     <div className={styles.root}>
       <pre className={styles.detail}>{detail}</pre>
-      <button type="button" className={styles.retryButton} onClick={resetErrorBoundary}>
-        Retry
-      </button>
+      <Button onPress={resetErrorBoundary}>Retry</Button>
     </div>
   );
 };
