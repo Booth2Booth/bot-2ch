@@ -9,8 +9,8 @@ export const form = css({
   marginBlockEnd: '4',
 });
 
-/** As tall as the input, with the button in its middle. */
-export const submitRoot = cx(iconButtonRow({ size: 'lg', edge: 'end' }), css({ alignItems: 'center', height: 'tap' }));
+/** As tall as the input, with the button in its middle: the rest of its target is over and under the row. */
+export const submitRoot = cx(iconButtonRow({ size: 'lg', edge: 'end' }), css({ alignItems: 'center', height: 'targetMin' }));
 
 export const field = css({
   display: 'flex',
@@ -18,22 +18,6 @@ export const field = css({
   gap: '1',
   flex: '1',
   minWidth: '[0]',
-});
-
-export const label = css({
-  fontSize: 'sm',
-  color: 'text.secondary',
-});
-
-export const input = css({
-  minHeight: 'tap',
-  paddingInline: '3',
-  bg: 'bg.subtle',
-  color: 'text.primary',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.default',
-  ringInset: 'field',
 });
 
 export const results = css({
@@ -70,7 +54,8 @@ export const hitTitle = css({
 export const hitLink = css({
   display: 'inline-flex',
   alignItems: 'center',
-  minHeight: 'control',
+  minHeight: 'targetMin',
+  touchReach: '2',
   color: 'bbs.link',
   '&:visited': { color: 'bbs.linkVisited' },
 });

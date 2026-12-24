@@ -12,8 +12,8 @@ export const root = css({
 });
 
 export const title = css({
-  paddingInline: '3',
-  paddingBlock: '2',
+  paddingInline: '2',
+  paddingBlock: '1',
   fontSize: 'sm',
   fontWeight: 'semibold',
   color: 'text.primary',
@@ -37,8 +37,8 @@ export const table = css({
 });
 
 export const headCell = css({
-  paddingInline: '3',
-  paddingBlock: '1',
+  paddingInline: '2',
+  paddingBlock: '[2px]',
   textAlign: 'start',
   fontWeight: 'semibold',
   color: 'text.secondary',
@@ -47,8 +47,8 @@ export const headCell = css({
 });
 
 export const cell = css({
-  paddingInline: '3',
-  paddingBlock: '1',
+  paddingInline: '2',
+  paddingBlock: '[2px]',
   textAlign: 'start',
   borderBlockStartWidth: '1px',
   borderBlockStartStyle: 'solid',

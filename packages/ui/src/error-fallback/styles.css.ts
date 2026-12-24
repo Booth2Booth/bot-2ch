@@ -25,20 +25,3 @@ export const detail = css({
   borderRadius: 'sm',
   width: 'full',
 });
-
-export const retryButton = css({
-  padding: '2',
-  paddingInline: '4',
-  bg: 'bg.surface',
-  color: 'text.primary',
-  fontSize: 'sm',
-  borderRadius: 'sm',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.default',
-  cursor: 'pointer',
-  _hover: {
-    bg: 'bg.elevated',
-    borderColor: 'border.emphasis',
-  },
-});

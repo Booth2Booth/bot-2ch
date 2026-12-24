@@ -1,3 +1,4 @@
+import { button } from '@bot-2ch/ui/button';
 import { css } from '#styled/css';
 
 export const root = css({
@@ -26,7 +27,8 @@ export const trigger = css({
   alignItems: 'center',
   columnGap: '2',
   width: 'full',
-  minHeight: 'control',
+  minHeight: 'targetMin',
+  touchReach: '3',
   paddingBlock: '1',
   paddingInline: '3',
   bg: 'transparent',
@@ -141,23 +143,14 @@ export const failure = css({
   alignItems: 'flex-start',
 });
 
-export const retry = css({
-  minHeight: 'control',
-  paddingInline: '3',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.default',
-  color: 'bbs.link',
-  fontSize: 'sm',
-  cursor: 'pointer',
-  '&[data-hovered]': { bg: 'bg.hover' },
-});
+export const retry = button({ variant: 'link' });
 
 export const readOn = css({
   display: 'inline-flex',
   alignItems: 'center',
   alignSelf: 'flex-start',
-  minHeight: 'control',
+  minHeight: 'targetMin',
+  touchReach: '2',
   color: 'bbs.link',
   fontSize: 'sm',
 });
@@ -165,7 +158,7 @@ export const readOn = css({
 export const upToDate = css({
   display: 'flex',
   alignItems: 'center',
-  minHeight: 'control',
+  minHeight: 'targetMin',
   color: 'text.muted',
   fontSize: 'sm',
 });

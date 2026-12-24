@@ -49,12 +49,12 @@ describe('QuestionNote under a finger', () => {
   it.each([
     ['here', here(3)],
     ['elsewhere', elsewhere(12, LONG_TITLE)],
-  ])('puts への回答 8 px after a link that leads %s, on its line', async (_name, post) => {
+  ])('puts への回答 spacing.2 after a link that leads %s, on its line', async (_name, post) => {
     await page.viewport(375, 800);
     await render(<PostWith links={{ answers: [post] }} />);
     await expect.element(page.getByText('への回答', { exact: true })).toBeVisible();
 
-    expect(tailGap()).toBeCloseTo(8, 0);
+    expect(tailGap()).toBeCloseTo(7.5, 0);
   });
 
   it.each(MARKS)('keeps %s as far from the date and the body as any other mark', async (_name, marks) => {

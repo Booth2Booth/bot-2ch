@@ -4,8 +4,8 @@ export const root = css({
   display: 'flex',
   flexDirection: 'column',
   gap: '1',
-  padding: '3',
-  fontSize: 'sm',
+  padding: '2',
+  fontSize: 'xs',
   color: 'text.primary',
   overflowWrap: 'anywhere',
   borderWidth: '1px',
@@ -20,7 +20,7 @@ export const root = css({
 export const heading = css({
   display: 'flex',
   alignItems: 'flex-start',
-  gap: '2',
+  gap: '1',
   fontWeight: 'semibold',
 });
 
@@ -30,8 +30,9 @@ export const headingText = css({ minWidth: '[0]' });
 export const toneLabel = css({ whiteSpace: 'nowrap' });
 
 export const icon = css({
-  width: '[1.25rem]',
-  height: '[1.25rem]',
+  // As high as the title's line, which it is centred in.
+  width: '[16px]',
+  height: '[1lh]',
   flexShrink: '0',
 });
 

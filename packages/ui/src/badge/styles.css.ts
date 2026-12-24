@@ -6,7 +6,7 @@ export const root = css({
   alignSelf: 'start',
   justifySelf: 'start',
   paddingInline: '2',
-  fontSize: 'xs',
+  fontSize: '2xs',
   fontWeight: 'semibold',
   // A long label wraps rather than widening a phone's page.
   maxWidth: 'full',

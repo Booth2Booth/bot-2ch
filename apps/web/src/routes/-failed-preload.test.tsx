@@ -72,7 +72,7 @@ afterEach(() => {
 
 const PAGES = [
   { to: '/shared', title: '公開中のスレ', paths: ['/api/shares'] },
-  { to: '/hot', title: 'Hot threads', paths: ['/api/hot', '/api/activity/boards'] },
+  { to: '/hot', title: 'Hot threads (24h)', paths: ['/api/hot', '/api/activity/boards'] },
 ] as const;
 
 describe.each(PAGES)('$to after a preload', ({ to, title, paths }) => {
@@ -220,7 +220,7 @@ describe('an ordinary link', () => {
 describe.each([
   // The boards and the ranking of `/` are each drawn twice, for the wide and the narrow layout; the narrow one has one tab open.
   { to: '/', title: 'bot-2ch', paths: ['/api/activity/boards', '/api/hot'], boundaries: 3 },
-  { to: '/hot', title: 'Hot threads', paths: ['/api/hot', '/api/activity/boards'], boundaries: 2 },
+  { to: '/hot', title: 'Hot threads (24h)', paths: ['/api/hot', '/api/activity/boards'], boundaries: 2 },
   { to: '/shared', title: '公開中のスレ', paths: ['/api/shares'], boundaries: 1 },
 ] as const)('$to after a failed visit', ({ to, title, paths, boundaries }) => {
   const retryButtons = () => screen.queryAllByRole('button', { name: 'Retry' });
@@ -280,4 +280,10 @@ describe.each([
 
     expect(retryButtons()).toHaveLength(0);
   });
+});
+
+it('says the chosen period of /hot in its heading', async () => {
+  const { router } = await openSite();
+  await router.navigate({ to: '/hot', search: { window: '7d' } });
+  expect(await screen.findByRole('heading', { level: 1, name: 'Hot threads (7d)' })).toBeTruthy();
 });

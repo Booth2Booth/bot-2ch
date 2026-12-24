@@ -1,3 +1,4 @@
+import { tabStyle } from '@bot-2ch/ui/tabs';
 import { css } from '#styled/css';
 
 // The page layout switches on the viewport (responsive-queries): two columns from md, tabs below it.
@@ -34,7 +35,8 @@ export const heading = css({
 export const more = css({
   display: 'inline-flex',
   alignItems: 'center',
-  minHeight: 'control',
+  minHeight: 'targetMin',
+  touchReach: '2',
   alignSelf: 'flex-end',
   color: 'bbs.link',
   '&:visited': { color: 'bbs.linkVisited' },
@@ -44,24 +46,12 @@ export const tabList = css({
   display: 'flex',
   borderBlockEndWidth: '1px',
   borderBlockEndStyle: 'solid',
-  borderBlockEndColor: 'border.default',
+  borderBlockEndColor: 'border.subtle',
   marginBlockEnd: '3',
 });
 
-export const tab = css({
-  flex: '1',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  minHeight: 'tap',
-  color: 'text.secondary',
-  cursor: 'pointer',
-  borderBlockEndWidth: '2px',
-  borderBlockEndStyle: 'solid',
-  borderBlockEndColor: 'transparent',
-  '&[data-hovered]': { bg: 'bg.hover' },
-  '&[data-selected]': { color: 'text.primary', fontWeight: 'semibold', borderBlockEndColor: 'accent.base' },
-});
+/** Two across the whole width. */
+export const tab = css(tabStyle, { flex: '1', touchReach: '3' });
 
 /** RAC marks the Tabs root focus-visible while a tab is: only the tab itself shows the ring. */
 export const tabs = css({

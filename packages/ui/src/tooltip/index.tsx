@@ -2,6 +2,9 @@ import type { ReactNode } from 'react';
 import { Tooltip as AriaTooltip, TooltipTrigger, type TooltipProps as AriaTooltipProps } from 'react-aria-components';
 import * as styles from './styles.css';
 
+// For a tooltip that something else opens (the notification notes).
+export { tooltip } from './styles.css';
+
 export type TooltipProps = {
   readonly content: ReactNode;
   readonly placement?: AriaTooltipProps['placement'];

@@ -6,9 +6,9 @@ export const tooltip = css({
   paddingInline: '2',
   bg: 'bg.elevated',
   color: 'text.primary',
-  fontSize: 'xs',
+  fontSize: '2xs',
   borderWidth: '1px',
   borderStyle: 'solid',
-  borderColor: 'border.emphasis',
+  borderColor: 'border.default',
   boxShadow: 'md',
 });
