@@ -29,6 +29,8 @@ export const botUiPreset: Preset = definePreset({
 
   // Design-system rules shared by every screen (dark only).
   globalCss: {
+    // naporin0624/ui's 15px, as a share of the browser's 16px: a reader who set a larger font size still gets a larger one.
+    html: { fontSize: '93.75%', lineHeight: '1.6' },
     // Elements that cannot host ::after (replaced / form controls) keep a static dashed outline.
     '*:focus-visible': {
       outlineStyle: 'dashed',
@@ -67,8 +69,25 @@ export const botUiPreset: Preset = definePreset({
   // `ringInset` swaps the global outer ring for an inside one (controls in an overflow:hidden box).
   // `twoTone*` is a dark + light pair for thumbnail / swatch fills; `Inside` sits 2px in, clear of the control's
   // inner selection outline. `field` is for text inputs and, unlike the rest, is not hidden by pointer modality.
+  // `touchReach` lets a finger press a small control up to that far over and under its box, as far as the 44px target
+  // needs; give it no more than the free space there. It takes `::before`, as `::after` is the focus ring.
   utilities: {
     extend: {
+      touchReach: {
+        className: 'touch-reach',
+        values: 'spacing',
+        transform: (value: string) => ({
+          position: 'relative',
+          '@media (pointer: coarse)': {
+            '&::before': {
+              content: '""',
+              position: 'absolute',
+              insetInline: '0',
+              insetBlock: `max(calc(${value} * -1), min(0px, (100% - var(--sizes-tap)) / 2))`,
+            },
+          },
+        }),
+      },
       ringInset: {
         className: 'ring-inset',
         values: ['accent', 'onAccent', 'twoTone', 'twoToneInside', 'field'],
@@ -111,12 +130,17 @@ export const botUiPreset: Preset = definePreset({
         // Layout dimensions
         sidebarWidth: { value: '64px' },
         bottomBarHeight: { value: '48px' },
-        // Smallest target for a dense control under a mouse (WCAG 2.5.8).
+        // Control heights are px, so the 15px root does not shrink them. A dense control, and the smallest target (WCAG 2.5.8).
         targetMin: { value: '24px' },
         // Drawn box of an icon button in a header or toolbar.
         gridButton: { value: '28px' },
-        // Touch target: 44px at the 16px root, which this preset keeps (upstream sets 15px, where it would be 41px).
-        tap: { value: '2.75rem' },
+        // What a finger should reach of a control, drawn or not (see touchReach).
+        tap: { value: '44px' },
+        // Overlay / popup extents.
+        dialogWidth: { value: '240px' },
+        menuMinWidth: { value: '120px' },
+        popoverMaxHeight: { value: '16rem' },
+        fieldMinWidth: { value: '4rem' },
         // Readable line length of a post body.
         postMeasure: { value: '72ch' },
         // Width of the BBS page column.
@@ -197,12 +221,10 @@ export const botUiPreset: Preset = definePreset({
     },
     semanticTokens: {
       sizes: {
-        // Height of a control in a dense list or toolbar: a full touch target under a finger, compact under a mouse.
-        control: { value: { base: '{sizes.tap}', _finePointer: '2rem' } },
-        // The same for a one-line summary inside a post.
-        summary: { value: { base: '{sizes.tap}', _finePointer: '{sizes.targetMin}' } },
+        // Least height of a link that is a whole row of a list (threads, boards): the rows touch, so none can reach past its own.
+        listRow: { value: { base: '{sizes.tap}', _finePointer: '2rem' } },
         // Frame of a button that floats over the page; what else floats beside it measures from this.
-        floatingButton: { value: { base: '2.25rem', _finePointer: '{sizes.gridButton}' } },
+        floatingButton: { value: { base: '36px', _finePointer: '{sizes.gridButton}' } },
       },
       colors: {
         bg: {

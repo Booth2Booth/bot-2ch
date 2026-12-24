@@ -42,6 +42,7 @@ const line = (children: ReactNode) => createIcon({ line: children });
 const solid = (children: ReactNode) => createIcon({ fill: children });
 
 // Navigation
+export const ChevronLeftIcon = line(<path d="M15 6L9 12L15 18" />);
 export const ChevronRightIcon = line(<path d="M9 6L15 12L9 18" />);
 export const MenuIcon = line(<path d="M4 6H20 M4 12H20 M4 18H20" />);
 
@@ -74,9 +75,17 @@ export const TopIcon = line(
     <path d="M5 4h14" />
   </>,
 );
+export const ExternalLinkIcon = line(
+  <>
+    <path d="M14 4h6v6" />
+    <path d="M20 4l-9 9" />
+    <path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" />
+  </>,
+);
 export const BackIcon = line(<path d="M20 12H5 M11 6L5 12L11 18" />);
 
 // Actions
+export const CloseIcon = line(<path d="M6 6L18 18 M18 6L6 18" />);
 export const SearchIcon = line(
   <>
     <circle cx="10" cy="10" r="6" />

@@ -233,10 +233,10 @@ describe('iconButtonRow', () => {
     );
   const boxes = () => NAMES.map((name) => button(name).element().getBoundingClientRect());
 
-  it('packs the buttons 4 px apart under a mouse', async () => {
+  it('packs the buttons spacing.1 apart under a mouse', async () => {
     await renderRow();
     const [first, second, third] = boxes();
-    expect([(second?.left ?? 0) - (first?.right ?? 0), (third?.left ?? 0) - (second?.right ?? 0)]).toEqual([4, 4]);
+    expect([(second?.left ?? 0) - (first?.right ?? 0), (third?.left ?? 0) - (second?.right ?? 0)]).toEqual([3.75, 3.75]);
   });
 
   it('lets the targets meet without overlapping under a finger, and keeps the last box on the edge', async () => {

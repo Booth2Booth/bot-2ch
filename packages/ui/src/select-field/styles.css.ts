@@ -6,49 +6,75 @@ export const root = css({
   gap: '0',
 });
 
-export const trigger = css({
+export const triggerStyle = css.raw({
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
+  gap: '2',
   width: 'full',
-  padding: '2',
+  minWidth: 'fieldMinWidth',
+  minHeight: 'targetMin',
+  paddingInline: '1',
+  lineHeight: '[1]',
+  textAlign: 'start',
+  touchReach: '1',
   bg: 'bg.canvas',
   color: 'text.primary',
   borderWidth: '1px',
   borderStyle: 'solid',
   borderColor: 'border.default',
   borderRadius: 'sm',
-  fontSize: 'sm',
+  fontSize: 'xs',
   cursor: 'pointer',
-  '&[data-hovered]:not([data-pressed])': { bg: 'bg.muted' },
+  '&[data-hovered]:not([data-pressed])': { bg: 'bg.muted', borderColor: 'border.emphasis' },
   '&[data-pressed]': { bg: 'bg.subtle' },
-  '&[data-focused]': { borderColor: 'accent.base' },
 });
 
-export const popover = css({
+export const trigger = css(triggerStyle);
+
+/** A long name wraps, and the trigger grows with it. */
+export const value = css({
+  minWidth: '[0]',
+  paddingBlock: '[2px]',
+  lineHeight: '[1.5]',
+  overflowWrap: 'anywhere',
+  '&[data-placeholder]': { color: 'text.muted' },
+});
+
+export const arrow = css({ flexShrink: '0' });
+
+export const popoverStyle = css.raw({
   bg: 'bg.surface',
   borderWidth: '1px',
   borderStyle: 'solid',
   borderColor: 'border.subtle',
   borderRadius: 'sm',
   padding: '1',
+  minWidth: '[var(--trigger-width)]',
   zIndex: 'popover',
-  maxHeight: '[200px]',
+  maxHeight: 'popoverMaxHeight',
   overflowY: 'auto',
 });
+
+export const popover = css(popoverStyle);
 
 export const listBox = css({
   outline: 'none',
 });
 
-export const listBoxItem = css({
-  padding: '2',
-  fontSize: 'sm',
+export const option = css({
+  display: 'flex',
+  alignItems: 'center',
+  minHeight: 'targetMin',
+  paddingInline: '2',
+  lineHeight: '[1.2]',
+  overflowWrap: 'anywhere',
+  fontSize: 'xs',
   color: 'text.secondary',
   borderRadius: 'sm',
   cursor: 'pointer',
   outline: 'none',
   '&[data-focused]:not([data-selected])': { bg: 'bg.muted', color: 'text.primary' },
-  '&[data-selected]': { color: 'accent.base', fontWeight: 'medium' },
+  '&[data-selected]': { color: 'accent.base', fontWeight: 'semibold' },
   '&[data-hovered]:not([data-selected])': { bg: 'bg.muted', color: 'text.primary' },
 });

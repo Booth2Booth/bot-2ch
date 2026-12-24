@@ -1,6 +1,6 @@
 import { memo, useCallback } from 'react';
 import type { ChangeEvent } from 'react';
-import { FieldRow } from '../_field-row/field-row';
+import { FieldRow } from '../field-row';
 import * as styles from './styles.css';
 
 export type NumberFieldProps = {

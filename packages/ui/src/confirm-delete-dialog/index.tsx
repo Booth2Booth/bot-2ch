@@ -1,6 +1,9 @@
 import { memo, useCallback } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { Button, Dialog, DialogTrigger, Form, Heading, Input, Label, Modal, ModalOverlay, Text, TextArea, TextField } from 'react-aria-components';
+import { Dialog, DialogTrigger, Form, Heading, Input, Label, Modal, ModalOverlay, Text, TextArea, TextField } from 'react-aria-components';
+import { Button } from '../button';
+import * as frame from '../dialog/styles.css';
+import { inputLabel, textArea, textInput } from '../field-row/styles.css';
 import * as styles from './styles.css';
 
 /** What the admin must type to confirm (a board's slug); the delete button stays disabled until it matches. */
@@ -41,8 +44,8 @@ const isConfirmed = (confirmation: TypedConfirmation | undefined): boolean => co
 
 const ConfirmationField = ({ text, label, typed, onTypedChange, isPending }: TypedConfirmation & { readonly isPending: boolean }) => (
   <TextField className={styles.field} value={typed} onChange={onTypedChange} isRequired isReadOnly={isPending} autoComplete="off" spellCheck="false">
-    <Label className={styles.label}>{label}</Label>
-    <Input className={styles.input} />
+    <Label className={inputLabel}>{label}</Label>
+    <Input className={textInput} />
     <Text slot="description" className={styles.hint}>
       {text}
     </Text>
@@ -62,27 +65,27 @@ const Fields = (props: FieldsProps) => {
     [blocked, onSubmit],
   );
   return (
-    <Form className={styles.form} onSubmit={handleSubmit}>
-      <Heading slot="title" className={styles.title}>
+    <Form className={frame.stack} onSubmit={handleSubmit}>
+      <Heading slot="title" className={frame.title}>
         {title}
       </Heading>
-      <p className={styles.description}>{description}</p>
+      <p className={frame.description}>{description}</p>
       {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- a modal dialog moves focus to its first field when it opens (WAI-ARIA APG dialog) */}
       <TextField className={styles.field} value={reason} onChange={onReasonChange} maxLength={reasonMaxLength} isRequired isReadOnly={isPending} autoFocus>
-        <Label className={styles.label}>{reasonLabel}</Label>
-        <TextArea className={styles.textArea} rows={3} />
+        <Label className={inputLabel}>{reasonLabel}</Label>
+        <TextArea className={textArea} rows={3} />
       </TextField>
       {confirmation === undefined ? null : <ConfirmationField {...confirmation} isPending={isPending} />}
       {errorMessage === undefined ? null : (
-        <p role="alert" className={styles.error}>
+        <p role="alert" className={frame.error}>
           {errorMessage}
         </p>
       )}
-      <div className={styles.actions}>
-        <Button className={styles.cancel} onPress={onCancel} isDisabled={isPending}>
+      <div className={frame.actions}>
+        <Button variant="ghost" onPress={onCancel} isDisabled={isPending}>
           {cancelLabel}
         </Button>
-        <Button type="submit" className={styles.submit} isDisabled={blocked && !isPending} isPending={isPending}>
+        <Button type="submit" variant="danger" isDisabled={blocked && !isPending} isPending={isPending}>
           {submitLabel}
         </Button>
       </div>
@@ -96,9 +99,9 @@ export const ConfirmDeleteDialog = memo(({ trigger, isOpen, onOpenChange, ...fie
   // Under a DialogTrigger the overlay takes its open state from the trigger; alone, from these props.
   const own = trigger === undefined ? { isOpen, onOpenChange } : {};
   const overlay = (
-    <ModalOverlay {...own} className={styles.overlay} isDismissable={!fields.isPending} isKeyboardDismissDisabled={fields.isPending}>
-      <Modal className={styles.modal}>
-        <Dialog role="alertdialog" className={styles.root}>
+    <ModalOverlay {...own} className={frame.modalOverlay} isDismissable={!fields.isPending} isKeyboardDismissDisabled={fields.isPending}>
+      <Modal className={frame.modal}>
+        <Dialog role="alertdialog" className={frame.modalDialog}>
           <Fields {...fields} onCancel={handleCancel} />
         </Dialog>
       </Modal>

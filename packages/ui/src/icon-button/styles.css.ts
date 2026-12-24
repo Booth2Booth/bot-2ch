@@ -52,6 +52,23 @@ export const iconButton = cva({
         boxSize: { base: 'tap', _finePointer: 'floatingButton' },
       },
     },
+    variant: {
+      ghost: {},
+      /** A line around the drawn box, not around the target. */
+      outline: {
+        '&::before': {
+          content: '""',
+          position: 'absolute',
+          inset: '[var(--icon-button-pad)]',
+          borderWidth: '1px',
+          borderStyle: 'solid',
+          borderColor: 'border.default',
+          pointerEvents: 'none',
+        },
+        '&[data-hovered]:not([aria-disabled="true"])::before': { borderColor: 'border.emphasis' },
+        '&[aria-disabled="true"]': { opacity: '0.5', cursor: 'not-allowed' },
+      },
+    },
     /** How a toggle shows that it is on: in colour (its icon changes shape too), or as the filled segment of a switch. */
     selected: {
       tint: {
@@ -76,11 +93,11 @@ export const iconButton = cva({
       },
     },
   },
-  defaultVariants: { size: 'md', selected: 'tint' },
+  defaultVariants: { size: 'md', selected: 'tint', variant: 'ghost' },
 });
 
 /**
- * Icon buttons side by side: 4 px apart under a mouse, their targets touching under a finger. `edge` pulls the row out
+ * Icon buttons side by side: spacing.1 apart under a mouse, their targets touching under a finger. `edge` pulls the row out
  * by the invisible part of its first or last target, so that the drawn box sits on the edge of the column.
  */
 export const iconButtonRow = cva({
