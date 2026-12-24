@@ -487,7 +487,7 @@ export interface ModerationService {
   isAdmin(principal: Principal): boolean;
 }
 
-// --- bundle and Hono env (design spec §3.2) ---
+// --- topics: set_topic, end_topic, get_updates and hot_threads (docs/superpowers/specs/2026-12-24-current-topic-design.md) ---
 
 export type SetTopicInput = { readonly threadID: ThreadID; readonly ask: string; readonly days: TopicDays };
 export type BotTopicsInput = { readonly board?: BoardSlug; readonly excludeBoards?: readonly BoardSlug[]; readonly trip?: Trip };
@@ -501,6 +501,8 @@ export interface TopicService {
   /** A topic that is no longer active is left as it is. */
   end(admin: Principal, id: TopicID): ResultAsync<void, TopicNotFoundError | AdminGuardError>;
 }
+
+// --- bundle and Hono env (design spec §3.2) ---
 
 export interface Services {
   board: BoardService;

@@ -84,9 +84,9 @@ module threadTopic {
     else { ...st, rows: refusedRows, refusedWrote: st.refusedWrote or refusedRows != st.rows, refusedActive: st.refusedActive or ownActive }
   }
 
-  /** UPDATE … WHERE id = ? AND ended_at IS NULL; the row that has the id always exists. */
+  /** UPDATE … WHERE id = ? of a topic that is active; the row that has the id always exists. */
   pure def afterEnd(st: State, named: Row, byID: bool): State = {
-    val hit = st.rows.filter(r => r.end == "none" and (if (byID) r.id == named.id else r.thread == named.thread))
+    val hit = st.rows.filter(r => isActive(st, r) and (if (byID) r.id == named.id else r.thread == named.thread))
     {
       ...st,
       rows: st.rows.map(r => if (hit.contains(r)) { ...r, end: "stopped" } else r),

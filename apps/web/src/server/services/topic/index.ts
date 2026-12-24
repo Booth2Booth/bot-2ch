@@ -50,7 +50,10 @@ const write = (deps: TopicServiceDeps, admin: Principal, input: SetTopicInput, t
     .andThen((id) => (id === null ? refusalOf(deps, input) : okAsync({ id, threadID, board: thread.board, title: thread.title, ask, startedAt: now, endsAt, postCount: thread.postCount })));
 };
 
-/** A set sent again (the answer was lost) finds its topic and writes nothing. */
+/**
+ * A set sent again (the answer was lost) finds its topic and writes nothing.
+ * Two identical sets in flight can replace each other; one stays active.
+ */
 const setOrAnswer = (deps: TopicServiceDeps, admin: Principal, input: SetTopicInput) => {
   const now = deps.now();
   return deps.topics.active(now).andThen((topics) => {
