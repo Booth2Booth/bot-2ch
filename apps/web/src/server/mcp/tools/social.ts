@@ -59,6 +59,7 @@ export const hotThreads = defineTool({
     'Continue with `next_cursor` (same window and sort): the pages keep the window the first page saw. ' +
     'A moderation delete may repeat a thread on a later page; dedupe by `thread_id`. ' +
     TOPICS_NOTE +
+    'Here `joined` is always null; pass your `trip` to `get_updates` to be told. ' +
     BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: hotThreadsInput,
