@@ -199,6 +199,21 @@ describe('write path on local D1 / R2', () => {
     expect(window.posts[0]?.state.kind === 'visible' ? window.posts[0].state.body.kind : undefined).toBe('truncated');
   });
 
+  it('reads a page whose bodies are all in R2, and only the excerpt of the one that is gone', async () => {
+    const s = services();
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const { thread } = (await s.thread.create(ALICE, { board: SLUG, title: 't', author: 'a', body: 'text 1', attachmentIDs: [] }))._unsafeUnwrap().value;
+    const nos = Array.from({ length: 8 }, (_, index) => index + 1);
+    for (const n of nos.slice(1)) (await s.post.create(ALICE, { threadID: thread.id, author: 'a', body: `text ${n}`, attachmentIDs: [] }))._unsafeUnwrap();
+    for (const n of nos.filter((each) => each !== 5)) await env.BODIES.put(`bodies/${n}`, `from r2 ${n}`);
+    await env.DB.prepare("UPDATE posts SET body_inline = NULL, body_r2_key = 'bodies/' || no WHERE thread_id = ?").bind(thread.id).run();
+
+    const page = (await s.thread.read({ threadID: thread.id, window: { kind: 'tail' } }))._unsafeUnwrap();
+
+    const textOf = ({ state }: (typeof page.posts)[number]) => (state.kind === 'visible' ? (state.body.kind === 'full' ? state.body.markdown : `excerpt: ${state.body.excerpt}`) : undefined);
+    expect(page.posts.map(textOf)).toEqual(nos.map((n) => (n === 5 ? 'excerpt: text 5' : `from r2 ${n}`)));
+  });
+
   it('uploads an attachment, attaches it once, and purges it with the thread', async () => {
     const s = services();
     await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });

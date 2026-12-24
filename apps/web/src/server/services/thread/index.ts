@@ -10,12 +10,11 @@ import { encodeUpdatesToken } from '@bot-2ch/domain/updates-token';
 import { decideCreateThread } from '@bot-2ch/domain/thread-lifecycle';
 import type { CreateThreadDecision } from '@bot-2ch/domain/thread-lifecycle';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
-import { errAsync, ok, okAsync, Result } from 'neverthrow';
-import type { ResultAsync } from 'neverthrow';
-import type { BoardRepository, CreateThreadOutcome, PostRecord, TextMatch, ThreadRecord, UpdatesFrom, UpdatesRepository, WhatsNew } from '../../repositories/ports';
+import { errAsync, ok, okAsync, Result, ResultAsync } from 'neverthrow';
+import type { BoardRepository, CreateThreadOutcome, PostRecord, StoredBody, TextMatch, ThreadRecord, UpdatesFrom, UpdatesRepository, WhatsNew } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
 import { pageOf, readCursor } from '../page';
-import { loadText, prepareContent, stageBody, toNewPost } from '../post/content';
+import { prepareContent, stageBody, toNewPost } from '../post/content';
 import type { PreparedContent } from '../post/content';
 import { fitBody, toPost } from '../post/post-view';
 import { checkAttachments, created, duplicate, lookupKey, mayBeOwnResend, notAgain, readWholePost, rejectAttachments, settleBody } from '../post/writer';
@@ -131,17 +130,34 @@ const createThread = (deps: ThreadServiceDeps, principal: Principal, input: Crea
       }),
     );
 
-/** Loads the whole text of the posts the plan keeps whole, one at a time. */
+/** A Worker waits for the headers of at most six outgoing requests at once. */
+const BODY_READS = 6;
+
+/** The text of one post of a page; a body gone from R2 costs only that post its text, while an outage still fails. */
+const loadPageText = (deps: ThreadServiceDeps, { threadID, no }: PostRecord, body: StoredBody): ResultAsync<string | undefined, StorageUnavailableError> => {
+  switch (body.kind) {
+    case 'inline':
+      return okAsync(body.text);
+    case 'r2':
+      return deps.bodies.find(body.key).map((text) => {
+        if (text === undefined) console.error('[thread] body object is missing', threadID, no, body.key);
+        return text;
+      });
+    default: {
+      const _exhaustive: never = body;
+      return _exhaustive;
+    }
+  }
+};
+
+/** Loads the whole text of the posts the plan keeps whole, BODY_READS at a time. */
 const loadPlanned = (deps: ThreadServiceDeps, records: readonly PostRecord[], maxChars: number): ResultAsync<readonly Post[], StorageUnavailableError> => {
   const whole = planBodies(records, maxChars);
-  return records.reduce<ResultAsync<readonly Post[], StorageUnavailableError>>(
-    (acc, record) =>
-      acc.andThen((posts) =>
-        toPost(record, (state) => (whole.has(record.no) ? loadText(state.body, deps.bodies) : okAsync(undefined)).map((loaded) => fitBody(state, loaded, Number.POSITIVE_INFINITY))).map((post) => [
-          ...posts,
-          post,
-        ]),
-      ),
+  const load = (record: PostRecord): ResultAsync<Post, StorageUnavailableError> =>
+    toPost(record, (state) => (whole.has(record.no) ? loadPageText(deps, record, state.body) : okAsync(undefined)).map((loaded) => fitBody(state, loaded, Number.POSITIVE_INFINITY)));
+  const groups = Array.from({ length: Math.ceil(records.length / BODY_READS) }, (_, index) => records.slice(index * BODY_READS, (index + 1) * BODY_READS));
+  return groups.reduce<ResultAsync<readonly Post[], StorageUnavailableError>>(
+    (acc, group) => acc.andThen((posts) => ResultAsync.combine(group.map(load)).map((loaded) => [...posts, ...loaded])),
     okAsync([]),
   );
 };
