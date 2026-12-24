@@ -1,7 +1,9 @@
 import type { HotWindow } from '@bot-2ch/domain/hot';
 import type { BoardSlug } from '@bot-2ch/domain/model';
+import { inputLabel, textInput } from '@bot-2ch/ui/field-row';
 import { IconButton } from '@bot-2ch/ui/icon-button';
 import { FilterIcon } from '@bot-2ch/ui/icons';
+import { SelectArrow, listBox, option, popover, value } from '@bot-2ch/ui/select-field';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type FormEvent, useCallback, useMemo } from 'react';
@@ -27,10 +29,10 @@ export const HotQueryForm = ({ query, onQuery }: { readonly query: string; reado
     <search>
       <Form className={styles.form} onSubmit={handleSubmit}>
         <SearchField className={styles.field} name="q" defaultValue={query}>
-          <Label className={styles.label} lang="en">
+          <Label className={inputLabel} lang="en">
             Thread title
           </Label>
-          <Input className={styles.input} />
+          <Input className={textInput} />
         </SearchField>
         <div className={styles.submitRoot}>
           <IconButton size="lg" aria-label="Filter" tooltip="Filter" type="submit" lang="en">
@@ -78,21 +80,21 @@ export const HotBoardFilter = ({ board, onBoard }: { readonly board?: BoardSlug;
   const handleChange = useCallback((key: Key | null) => onBoard(key === null || key === ALL_BOARDS ? undefined : (String(key) as BoardSlug)), [onBoard]);
   return (
     <Select className={styles.select} selectedKey={board ?? ALL_BOARDS} onSelectionChange={handleChange}>
-      <Label className={styles.label} lang="en">
+      <Label className={styles.selectLabel} lang="en">
         Board
       </Label>
-      <Button className={styles.selectTrigger}>
-        <SelectValue />
-        <span aria-hidden="true">▾</span>
+      <Button className={styles.trigger}>
+        <SelectValue className={value} />
+        <SelectArrow />
       </Button>
-      <Popover className={styles.popover}>
-        <ListBox>
-          <ListBoxItem className={styles.option} id={ALL_BOARDS} lang="en">
+      <Popover className={popover}>
+        <ListBox className={listBox}>
+          <ListBoxItem className={option} id={ALL_BOARDS} lang="en">
             All boards
           </ListBoxItem>
-          {options.map((option) => (
-            <ListBoxItem key={option.slug} className={styles.option} id={option.slug}>
-              {option.title}
+          {options.map((one) => (
+            <ListBoxItem key={one.slug} className={option} id={one.slug}>
+              {one.title}
             </ListBoxItem>
           ))}
         </ListBox>

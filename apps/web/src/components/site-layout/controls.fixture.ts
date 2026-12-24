@@ -49,8 +49,9 @@ const CONTROLS = 'a, button, input, summary, [role="tab"], [role="radio"]';
 export const drawnControls = (root: Document | Element): readonly HTMLElement[] =>
   [...root.querySelectorAll<HTMLElement>(CONTROLS)].filter((element) => element.checkVisibility({ visibilityProperty: true }));
 
-/** Those that show only an icon: the svg is their own child, and any words beside it are for screen readers. */
-export const iconControls = (root: Document | Element): readonly HTMLElement[] => drawnControls(root).filter((element) => element.querySelector(':scope > svg') !== null);
+/** Those that show only an icon: the svg is their own child, and any words beside it are for screen readers. A select's arrow is not one. */
+export const iconControls = (root: Document | Element): readonly HTMLElement[] =>
+  drawnControls(root).filter((element) => element.querySelector(':scope > svg') !== null && element.getAttribute('aria-haspopup') !== 'listbox');
 
 type IconGeometry = {
   readonly name: string;
@@ -80,6 +81,22 @@ export const geometryOf = (element: Element): IconGeometry => {
 const isFloating = (element: Element): boolean => element.closest('div') !== null && getComputedStyle(element.closest('div') ?? element).position === 'fixed';
 
 const meet = (a: DOMRect, b: DOMRect): boolean => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.1;
+
+/** The box a finger presses: what is drawn, and the preset's touchReach over and under it. */
+export const pressBox = (element: Element): DOMRect => {
+  const [box, reach] = [element.getBoundingClientRect(), getComputedStyle(element, '::before')];
+  if (reach.content === 'none' || reach.position !== 'absolute') return box;
+  const [over, under] = [reach.top, reach.bottom].map((inset) => Math.max(0, -Number.parseFloat(inset)));
+  return new DOMRect(box.left, box.top - (over ?? 0), box.width, box.height + (over ?? 0) + (under ?? 0));
+};
+
+/** The controls whose press box covers a part of what another one draws. The floating ones lie over the page. */
+export const coveringAnother = (controls: readonly Element[]): readonly string[] =>
+  controls.flatMap((one) =>
+    controls
+      .filter((other) => other !== one && !other.contains(one) && !one.contains(other) && isFloating(one) === isFloating(other) && meet(pressBox(one), other.getBoundingClientRect()))
+      .map((other) => `${nameOf(one)} × ${nameOf(other)}`),
+  );
 
 /** The icon controls whose target runs into another control's. The floating ones lie over the page, so only each other count. */
 export const overlapping = (root: Document | Element): readonly string[] => {

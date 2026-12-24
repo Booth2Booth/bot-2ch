@@ -1,4 +1,6 @@
+import { button } from '@bot-2ch/ui/button';
 import { iconButtonRow } from '@bot-2ch/ui/icon-button';
+import { triggerStyle } from '@bot-2ch/ui/select-field';
 import { css, cx } from '#styled/css';
 
 export const root = css({
@@ -15,8 +17,8 @@ export const form = css({
   gap: { base: '0', _finePointer: '2' },
 });
 
-/** As tall as the input, with the button in its middle. */
-export const submitRoot = cx(iconButtonRow({ size: 'lg', edge: 'end' }), css({ alignItems: 'center', height: 'tap' }));
+/** As tall as the input, with the button in its middle: the rest of its target is over and under the row. */
+export const submitRoot = cx(iconButtonRow({ size: 'lg', edge: 'end' }), css({ alignItems: 'center', height: 'targetMin' }));
 
 export const field = css({
   display: 'flex',
@@ -24,22 +26,6 @@ export const field = css({
   gap: '1',
   flex: '1',
   minWidth: '[0]',
-});
-
-export const label = css({
-  fontSize: 'sm',
-  color: 'text.secondary',
-});
-
-export const input = css({
-  minHeight: 'tap',
-  paddingInline: '3',
-  bg: 'bg.subtle',
-  color: 'text.primary',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.default',
-  ringInset: 'field',
 });
 
 export const row = css({
@@ -61,20 +47,14 @@ export const windows = css({
   gap: '1',
 });
 
-export const window = css({
-  display: 'inline-flex',
-  alignItems: 'center',
-  minHeight: 'control',
-  paddingInline: '3',
-  fontSize: 'sm',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.default',
-  color: 'bbs.link',
+export const window = css(button.raw({ variant: 'link' }), {
+  touchReach: '1',
   '&[aria-current="page"]': { bg: 'accent.base', color: 'text.onAccent', borderColor: 'accent.base', fontWeight: 'semibold' },
 });
 
+/** As high as the select it stands in for. */
 export const status = css({
+  minHeight: 'targetMin',
   color: 'text.muted',
   fontSize: 'sm',
 });
@@ -87,42 +67,7 @@ export const select = css({
   '&[data-focus-visible]::after': { content: 'none' },
 });
 
-export const selectTrigger = css({
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '2',
-  minWidth: '[10rem]',
-  minHeight: 'control',
-  paddingInline: '2',
-  bg: 'bg.canvas',
-  color: 'text.primary',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.default',
-  fontSize: 'sm',
-  cursor: 'pointer',
-  '&[data-hovered]': { bg: 'bg.muted' },
-});
+export const selectLabel = css({ fontSize: 'xs', color: 'text.secondary' });
 
-export const popover = css({
-  bg: 'bg.surface',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.subtle',
-  padding: '1',
-  maxHeight: '[16rem]',
-  overflowY: 'auto',
-});
-
-export const option = css({
-  display: 'flex',
-  alignItems: 'center',
-  minHeight: 'control',
-  paddingInline: '2',
-  fontSize: 'sm',
-  color: 'text.secondary',
-  cursor: 'pointer',
-  '&[data-focused]': { bg: 'bg.muted', color: 'text.primary' },
-  '&[data-selected]': { color: 'accent.base', fontWeight: 'semibold' },
-});
+/** One width for every board. */
+export const trigger = css(triggerStyle, { width: '[10rem]' });

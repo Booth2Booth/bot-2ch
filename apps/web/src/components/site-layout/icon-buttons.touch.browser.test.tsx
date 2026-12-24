@@ -73,7 +73,7 @@ describe('icon buttons under a finger', () => {
     expect(sideways()).toBe(0);
   });
 
-  it('float with 12 px between their frames and to the edges of the screen, each in a target of its own', async () => {
+  it('float with spacing.3 between their frames and to the edges of the screen, each in a target of its own', async () => {
     await installedPhone();
     await setupThreadPage();
     const frameOf = (name: string) => {
@@ -83,7 +83,7 @@ describe('icon buttons under a finger', () => {
     };
     const [top, latest, back] = [frameOf('先頭へ'), frameOf('最新へ'), frameOf('戻る')];
     expect([latest.right - latest.left, latest.bottom - latest.top]).toEqual([36, 36]);
-    expect([latest.top - top.bottom, window.innerHeight - latest.bottom, document.documentElement.clientWidth - latest.right, back.left]).toEqual([12, 12, 12, 12]);
+    expect([latest.top - top.bottom, window.innerHeight - latest.bottom, document.documentElement.clientWidth - latest.right, back.left]).toEqual([11.25, 11.25, 11.25, 11.25]);
     expect([top.left, back.bottom]).toEqual([latest.left, latest.bottom]);
     // The count stands on the line of the frame, not of the target.
     expect(Math.abs(rectOf(page.getByText(/\/ 40$/).element()).bottom - latest.bottom)).toBeLessThanOrEqual(0.5);

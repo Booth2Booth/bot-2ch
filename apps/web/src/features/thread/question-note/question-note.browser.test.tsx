@@ -55,7 +55,7 @@ describe('QuestionNote', () => {
 
     expect(bracketGaps()).toHaveLength(2);
     expect(bracketGaps().filter((gap) => Math.abs(gap) > 0.5)).toEqual([]);
-    expect(tailGap()).toBeCloseTo(8, 0);
+    expect(tailGap()).toBeCloseTo(7.5, 0);
   });
 
   it('opens the preview of an answer in this thread', async () => {

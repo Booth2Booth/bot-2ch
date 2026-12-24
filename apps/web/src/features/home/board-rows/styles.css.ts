@@ -21,7 +21,7 @@ export const row = css({
 export const title = css({
   display: 'inline-flex',
   alignItems: 'center',
-  minHeight: 'control',
+  minHeight: 'listRow',
   paddingBlock: '1',
   color: 'bbs.link',
   fontWeight: 'semibold',

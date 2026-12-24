@@ -1,10 +1,12 @@
 import type { ThreadID } from '@bot-2ch/domain/model';
+import { Button } from '@bot-2ch/ui/button';
+import * as dialog from '@bot-2ch/ui/dialog';
 import { IconButton, iconButtonRow } from '@bot-2ch/ui/icon-button';
 import { IconMenu, IconMenuItem } from '@bot-2ch/ui/icon-menu';
 import { GlobeIcon, GlobeOffIcon, LinkIcon } from '@bot-2ch/ui/icons';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useApiClient } from '../../api/api-context';
 import type { ApiClient } from '../../api/client';
 import { publishThreadShare, revokeThreadShare } from '../../api/client';
@@ -17,6 +19,7 @@ import { initialShareControl, shareControlFrom } from './machine';
 import type { ShareControlEvent, ShareControlState, WriteLeft } from './machine';
 import { createShareControl } from './run';
 import type { ShareControlDeps } from './run';
+import { cx } from '#styled/css';
 import * as styles from './styles.css';
 import { publishFailureWords, revokeFailureWords } from './words';
 import { onShareWritten, writeShare } from './writes';
@@ -260,24 +263,24 @@ export const RevokeDialog = ({ state, dispatch, thread }: ShareControl & { reado
   const handleOpenChange = useCallback((isOpen: boolean) => !isOpen && handleCancel(), [handleCancel]);
   const handleConfirm = useCallback(() => dispatch({ kind: 'pressed', button: 'confirm' }), [dispatch]);
   return (
-    <ModalOverlay className={styles.overlay} isOpen={isDialogOpen(state)} onOpenChange={handleOpenChange} isDismissable={!isPending} isKeyboardDismissDisabled={isPending}>
-      <Modal className={styles.modal}>
-        <Dialog role="alertdialog" className={styles.dialog}>
-          <Heading slot="title" className={styles.dialogTitle}>
+    <ModalOverlay className={dialog.modalOverlay} isOpen={isDialogOpen(state)} onOpenChange={handleOpenChange} isDismissable={!isPending} isKeyboardDismissDisabled={isPending}>
+      <Modal className={dialog.modal}>
+        <Dialog role="alertdialog" className={cx(dialog.modalDialog, dialog.stack)}>
+          <Heading slot="title" className={dialog.title}>
             {thread === undefined ? '公開をやめますか' : `「${thread.title}」の公開をやめますか`}
           </Heading>
-          <p className={styles.description}>公開をやめると、この URL は二度と開けなくなります。もう一度公開すると新しい URL になります。</p>
+          <p className={dialog.description}>公開をやめると、この URL は二度と開けなくなります。もう一度公開すると新しい URL になります。</p>
           {state.kind === 'failed' ? (
-            <p role="alert" className={styles.dialogError}>
+            <p role="alert" className={dialog.error}>
               {revokeFailureWords(state.reason)}
             </p>
           ) : null}
-          <div className={styles.dialogActions}>
+          <div className={dialog.actions}>
             {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- an irreversible confirmation focuses the least destructive action (WAI-ARIA APG alertdialog) */}
-            <Button className={styles.cancel} onPress={handleCancel} isDisabled={isPending} autoFocus>
+            <Button variant="ghost" onPress={handleCancel} isDisabled={isPending} autoFocus>
               キャンセル
             </Button>
-            <Button className={styles.confirm} onPress={handleConfirm} isPending={isPending}>
+            <Button variant="danger" onPress={handleConfirm} isPending={isPending}>
               公開をやめる
             </Button>
           </div>
