@@ -221,10 +221,13 @@ export const AMONG_NEWEST = 'p.seq > (SELECT MAX(seq) FROM posts) - ?';
 export const POSTS_FIRST = 'CROSS JOIN threads t ON t.id = p.thread_id CROSS JOIN boards b ON b.slug = t.board_slug';
 
 /**
- * The posts of a short query. With a date range, the time index bounds the rows read to the range (walking seq would
- * read every newer post first); a thread holds at most 1000 posts, so its own index does.
+ * The posts of a short query, by an index that bounds the rows read: a thread (at most 1000 posts) by the primary key,
+ * a date range by the time index. Left to its statistics, SQLite may walk every post in the order of the page.
  */
-const scannedPosts = (filter: SearchFilter): string => (filter.threadID === undefined && (filter.from !== undefined || filter.to !== undefined) ? 'posts p INDEXED BY posts_created_idx' : 'posts p');
+const scannedPosts = ({ threadID, from, to }: SearchFilter): string => {
+  if (threadID !== undefined) return 'posts p INDEXED BY sqlite_autoindex_posts_1';
+  return from !== undefined || to !== undefined ? 'posts p INDEXED BY posts_created_idx' : 'posts p';
+};
 
 export const substringSource = (match: SubstringMatch, filter: SearchFilter): Source => ({
   select: `FROM ${scannedPosts(filter)} ${POSTS_FIRST}`,
