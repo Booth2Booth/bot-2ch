@@ -80,7 +80,7 @@ export const decodePageCursor = (raw: string, order: PageOrder): Result<PageKey,
 /**
  * Where a search page stopped: the post's seq, and for relevance its score before it and the window's `ceiling`
  * (relevance ranks the newest matches up to that seq, so a post written later never joins the pages).
- * `start` is the time a search that reads a bounded part began at; every page keeps the first page's.
+ * `start` is the time a search that reads a bounded part began at; a later page keeps it, or moves it up to its limit.
  */
 export type SearchAfter = ({ readonly kind: 'seq'; readonly seq: number } | { readonly kind: 'score'; readonly score: number; readonly seq: number; readonly ceiling: number }) & {
   readonly start?: EpochMillis;
