@@ -7,6 +7,7 @@ import { Link } from 'react-aria-components';
 import Markdown, { type Components } from 'react-markdown';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
+import { remarkBareURLEnd } from '../bare-url-end';
 import { remarkLinearBrackets } from '../linear-brackets';
 import { remarkDepthCap } from '../depth-cap';
 import { MAX_POST_CHARS } from '../highlight/budget';
@@ -42,11 +43,22 @@ export type PostMarkdownProps = {
 
 type PluggableList = NonNullable<ComponentProps<typeof Markdown>['remarkPlugins']>;
 
-const REMARK_PLUGINS: PluggableList = [remarkGfm, remarkLinearBrackets, remarkTableFillCap, remarkFootnotesAsText, remarkRawHTMLAsText, remarkDepthCap, remarkReplyAnchors, remarkMentions];
+const REMARK_PLUGINS: PluggableList = [
+  remarkGfm,
+  remarkLinearBrackets,
+  remarkBareURLEnd,
+  remarkTableFillCap,
+  remarkFootnotesAsText,
+  remarkRawHTMLAsText,
+  remarkDepthCap,
+  remarkReplyAnchors,
+  remarkMentions,
+];
 /** The remark plugins of a post body that draws its ui fences, for the body as written (exported for the fence differential test). */
 export const remarkPluginsWithUI = (markdown: string): PluggableList => [
   remarkGfm,
   remarkLinearBrackets,
+  remarkBareURLEnd,
   remarkTableFillCap,
   [remarkUIFence, { writtenLines: uiFenceLines(markdown) }],
   remarkFootnotesAsText,
