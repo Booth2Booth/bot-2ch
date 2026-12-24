@@ -22,8 +22,11 @@ export type GraphLayout = {
   readonly edges: readonly { readonly points: readonly Point[]; readonly label?: Box | undefined }[];
 };
 
-/** The compound layout routes lines around a group's members, but dagre gets some graphs wrong; those are laid out group by group. */
-const placeGraph = (input: GraphInput): GraphLayout => {
+/**
+ * Boxes and lines as dagre places them, before `layoutGraph` reroutes any line.
+ * The compound layout routes lines around a group's members, but dagre gets some graphs wrong; those are laid out group by group.
+ */
+export const placeGraph = (input: GraphInput): GraphLayout => {
   const compound = compoundLayout(input);
   return compound !== undefined && isSound(input, compound) ? compound : nestedLayout(input);
 };

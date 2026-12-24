@@ -104,6 +104,11 @@ const DRAWN: { readonly [T in UIType]: () => Promise<void> } = {
     await expect.element(page.getByRole('img', { name: '構成' })).toBeVisible();
     expect(page.getByRole('region', { name: '構成' }).element().textContent).toContain('Cloudflare');
   },
+  ER: async () => {
+    await expect.element(page.getByRole('img', { name: '板' })).toBeVisible();
+    await expect.element(page.getByText('thread_id', { exact: true }).first()).toBeVisible();
+    await expect.element(page.getByText('0..*', { exact: true })).toBeVisible();
+  },
   Grid: async () => {
     await expect.element(page.getByText('今日のレス')).toBeVisible();
     await expect.element(page.getByText('今週のレス')).toBeVisible();

@@ -5,6 +5,7 @@ import { calloutKind } from './kinds/callout';
 import { curveKind } from './kinds/curve';
 import { diagramKind } from './kinds/diagram';
 import { disclosureKind } from './kinds/disclosure';
+import { erKind } from './kinds/er';
 import { gridKind } from './kinds/grid';
 import { groupKind } from './kinds/group';
 import { heatmapKind } from './kinds/heatmap';
@@ -46,6 +47,7 @@ export const UI_KIND_BY_TYPE = {
   Interval: intervalKind,
   Sequence: sequenceKind,
   Diagram: diagramKind,
+  ER: erKind,
 } as const;
 
 export type UIType = keyof typeof UI_KIND_BY_TYPE;

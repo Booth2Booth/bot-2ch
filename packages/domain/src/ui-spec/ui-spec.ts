@@ -29,6 +29,9 @@ export const UI_LIMITS = {
   edgesPerDiagram: 60,
   groupsPerDiagram: 8,
   groupDepth: 3,
+  entitiesPerER: 20,
+  columnsPerEntity: 20,
+  relationsPerER: 30,
   // Table cells, StackedBar values, Scatter and Curve points, Heatmap cells, BoxPlot and Interval numbers, over every fence of the post.
   // An item of a diagram takes VALUES_PER_DIAGRAM_ITEM.
   drawnValuesPerPost: 4000,
@@ -38,7 +41,7 @@ export const UI_LIMITS = {
  * column and series limit, so that a row a little too long is still compared with the columns. */
 export const MAX_ROW_VALUES = 50;
 
-/** What one item of a diagram (a participant or step of a Sequence, a node, line or group of a Diagram) takes of drawnValuesPerPost: it costs more to lay out than a number. */
+/** What one item of a diagram (a participant or step of a Sequence, a node, line or group of a Diagram, a table or relation of an ER) takes of drawnValuesPerPost: it costs more to lay out than a number. */
 export const VALUES_PER_DIAGRAM_ITEM = 10;
 
 export type UIElement = {

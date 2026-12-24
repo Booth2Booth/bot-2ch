@@ -42,9 +42,12 @@ describe('get_ui_catalog', () => {
       edges_per_diagram: 60,
       groups_per_diagram: 8,
       group_depth: 3,
+      entities_per_er: 20,
+      columns_per_entity: 20,
+      relations_per_er: 30,
       drawn_values_per_post: 4000,
     });
-    expect(payload.limits).toEqual(Object.fromEntries(Object.entries(UI_LIMITS).map(([name, value]) => [name.replace(/[A-Z]/g, (upper) => `_${upper.toLowerCase()}`), value])));
+    expect(payload.limits).toEqual(Object.fromEntries(Object.entries(UI_LIMITS).map(([name, value]) => [name.replace(/[A-Z]+/g, (upper) => `_${upper.toLowerCase()}`), value])));
     expect(payload.examples).toEqual(Object.fromEntries(Object.values(UI_KIND_BY_TYPE).map((kind) => [kind.type, kind.example])));
   });
 });
