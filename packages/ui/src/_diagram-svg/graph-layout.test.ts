@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { compoundLayout } from './compound-layout';
+import { fitCanvas } from './fit-canvas';
 import { type Box, type GraphInput, type GraphLayout, layoutGraph, type Point } from './graph-layout';
+import { nestedLayout } from './nested-layout';
+import { loopSelfEdges } from './self-loops';
 
 /** mulberry32: the same seed gives the same graphs. */
 const randomFrom = (seed: number) => {
@@ -24,7 +28,7 @@ const depthOf = (groups: readonly Group[], index: number): number => {
 /** `index` and every group around it. */
 const chainOf = (groups: readonly Group[], index: number | undefined): readonly number[] => (index === undefined ? [] : [index, ...chainOf(groups, groups[index]?.parent)]);
 
-const graphOf = (seed: number): GraphInput => {
+const graphOf = (seed: number, direction: GraphInput['direction']): GraphInput => {
   const { next, int } = randomFrom(seed);
   const max = seed % 10 === 0;
   const nodeCount = max ? 40 : int(1, 40);
@@ -47,10 +51,35 @@ const graphOf = (seed: number): GraphInput => {
     const to = next() < 0.1 ? from : int(0, nodeCount - 1);
     return { from, to, label: next() < 0.7 ? { width: int(10, 168), height: 16 * int(1, 3) } : undefined };
   });
-  return { direction: seed % 2 === 0 ? 'down' : 'right', nodes, groups, edges };
+  return { direction, nodes, groups, edges };
 };
 
-const GRAPHS = Array.from({ length: 100 }, (_, seed) => ({ seed, input: graphOf(seed) }));
+// The size class follows the last digit of the seed and the direction the one before it, so each class runs both ways.
+const GRAPHS = Array.from({ length: 100 }, (_, seed) => ({ seed, input: graphOf(seed, Math.floor(seed / 10) % 2 === 0 ? 'down' : 'right') }));
+
+/** Seeds on which the compound layout threw or broke a property. */
+const HARD_SEEDS = [170, 360, 468, 473, 900, 1150, 2070, 2310];
+
+/** The smallest graph seen to break it, with sizes picked for the test. */
+const SMALL_CASE: GraphInput = {
+  direction: 'down',
+  nodes: [0, 1, 2, undefined, 1, undefined, undefined, undefined].map((group) => ({ width: 80, height: 40, group })),
+  groups: [undefined, 0, undefined].map((parent) => ({ titleWidth: 100, titleHeight: 24, parent })),
+  edges: [
+    [0, 0, 0],
+    [1, 2, 1],
+    [2, 0, 0],
+    [0, 4, 0],
+    [7, 0, 0],
+    [7, 7, 1],
+    [0, 0, 0],
+    [2, 4, 0],
+    [5, 6, 1],
+    [5, 6, 1],
+    [3, 0, 0],
+    [4, 7, 0],
+  ].map(([from = 0, to = 0, labelled]) => ({ from, to, label: labelled === 1 ? { width: 60, height: 16 } : undefined })),
+};
 
 const EPSILON = 0.001;
 const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width - EPSILON && b.x < a.x + a.width - EPSILON && a.y < b.y + b.height - EPSILON && b.y < a.y + a.height - EPSILON;
@@ -101,11 +130,16 @@ const groupFaults = (input: GraphInput, layout: GraphLayout): readonly string[] 
     return [...inTitle, ...narrow, ...onGroups];
   });
 
-const labelFaults = (layout: GraphLayout): readonly string[] => {
+const titlesOf = (input: GraphInput, layout: GraphLayout): readonly Box[] =>
+  input.groups.map(({ titleWidth, titleHeight }, index) => ({ ...boxAt(layout.groups, index), width: titleWidth, height: titleHeight }));
+
+const labelFaults = (input: GraphInput, layout: GraphLayout): readonly string[] => {
   const labels = labelsOf(layout);
+  const titles = titlesOf(input, layout);
   return labels.flatMap((label, index) => [
     ...layout.nodes.flatMap((node, at) => (overlaps(label, node) ? [`label ${index} on node ${at}`] : [])),
     ...labels.flatMap((other, at) => (at > index && overlaps(label, other) ? [`label ${index} on label ${at}`] : [])),
+    ...titles.flatMap((title, at) => (overlaps(label, title) ? [`label ${index} on title ${at}`] : [])),
   ]);
 };
 
@@ -122,12 +156,49 @@ const carries = (points: readonly Point[], label: Box): boolean => {
   return points.slice(1).some((to, at) => distanceTo(centre, points[at] ?? to, to) <= EPSILON);
 };
 
-/** The first few faults of each graph that has any. */
-const failing = (check: (input: GraphInput, layout: GraphLayout) => readonly unknown[]): readonly unknown[] =>
-  GRAPHS.flatMap(({ seed, input }) => {
-    const faults = check(input, layoutGraph(input));
-    return faults.length === 0 ? [] : [{ seed, count: faults.length, first: faults.slice(0, 3) }];
+const sizeFaults = (input: GraphInput, layout: GraphLayout): readonly string[] => [
+  ...input.nodes.flatMap((node, i) => (Math.abs(boxAt(layout.nodes, i).width - node.width) > EPSILON || Math.abs(boxAt(layout.nodes, i).height - node.height) > EPSILON ? [`node ${i} resized`] : [])),
+  ...input.edges.flatMap((edge, i) => {
+    const label = layout.edges[i]?.label;
+    return label?.width !== edge.label?.width || label?.height !== edge.label?.height ? [`label ${i} resized`] : [];
+  }),
+];
+
+const lineFaults = (input: GraphInput, layout: GraphLayout): readonly string[] =>
+  input.edges.flatMap((edge, i) => {
+    const drawn = layout.edges[i];
+    const points = drawn?.points ?? [];
+    const off = drawn?.label === undefined || carries(points, drawn.label) ? [] : [`label ${i} off its line`];
+    const ends = [
+      { name: `edge ${i} start`, point: points[0], box: boxAt(layout.nodes, edge.from) },
+      { name: `edge ${i} end`, point: points.at(-1), box: boxAt(layout.nodes, edge.to) },
+    ].flatMap(({ name, point, box }) => (point !== undefined && holds(box, { ...point, width: 0, height: 0 }) ? [] : [name]));
+    return [...off, ...ends];
   });
+
+type Check = (input: GraphInput, layout: GraphLayout) => readonly unknown[];
+
+const CHECKS: readonly (readonly [string, Check])[] = [
+  ['keeps every coordinate finite and inside the canvas', (_, layout) => outOfBounds(layout)],
+  ['gives each node and label a box of the size asked for, in order', sizeFaults],
+  ['keeps nodes apart, inside their groups and outside the others', nodeFaults],
+  ['keeps titles free, groups wide enough for them, and unrelated groups apart', groupFaults],
+  ['keeps labels off nodes, each other and group titles', labelFaults],
+  ['keeps each line on its nodes and each label on its line', lineFaults],
+];
+
+/** The first few faults of each graph that has any, or that cannot be laid out. */
+const failing = (graphs: readonly { readonly seed: number; readonly input: GraphInput }[], layoutOf: (input: GraphInput) => GraphLayout, check: Check): readonly unknown[] =>
+  graphs.flatMap(({ seed, input }): readonly unknown[] => {
+    try {
+      const faults = check(input, layoutOf(input));
+      return faults.length === 0 ? [] : [{ seed, direction: input.direction, count: faults.length, first: faults.slice(0, 3) }];
+    } catch (error) {
+      return [{ seed, direction: input.direction, thrown: String(error) }];
+    }
+  });
+
+const PINNED = [...HARD_SEEDS.flatMap((seed) => (['down', 'right'] as const).map((direction) => ({ seed, input: graphOf(seed, direction) }))), { seed: -1, input: SMALL_CASE }];
 
 describe('the generated graphs', () => {
   it('cover the shapes the properties are about', () => {
@@ -138,59 +209,65 @@ describe('the generated graphs', () => {
     expect(inputs.some((input) => input.groups.some((_, i) => depthOf(input.groups, i) === 3))).toBe(true);
     expect(inputs.some((input) => input.groups.some((_, i) => input.nodes.every((node) => node.group !== i)))).toBe(true);
     expect(inputs.some((input) => input.edges.length === 0)).toBe(true);
-    expect(inputs.some((input) => input.nodes.length === 40 && input.edges.length === 60 && input.groups.length === 8)).toBe(true);
+    for (const direction of ['down', 'right']) {
+      const those = inputs.filter((input) => input.direction === direction);
+      expect(those.some((input) => input.nodes.length === 40 && input.edges.length === 60 && input.groups.length === 8)).toBe(true);
+      expect(those.some((input) => input.edges.length === 0)).toBe(true);
+    }
   });
 });
 
-describe('layoutGraph over 100 graphs', () => {
-  it('keeps every coordinate finite and inside the canvas', () => {
-    expect(failing((_, layout) => outOfBounds(layout))).toEqual([]);
-  });
+const nested = (input: GraphInput): GraphLayout => fitCanvas(loopSelfEdges(nestedLayout(input), input));
 
-  it('gives each node and group a box of the size asked for, in order', () => {
-    expect(
-      failing((input, layout) => [
-        ...input.nodes.filter((node, i) => Math.abs(boxAt(layout.nodes, i).width - node.width) > EPSILON || Math.abs(boxAt(layout.nodes, i).height - node.height) > EPSILON),
-        ...input.edges.filter((edge, i) => {
-          const label = layout.edges[i]?.label;
-          return label?.width !== edge.label?.width || label?.height !== edge.label?.height;
-        }),
-      ]),
-    ).toEqual([]);
-  });
-
-  it('keeps nodes apart, inside their groups and outside the others', () => {
-    expect(failing(nodeFaults)).toEqual([]);
-  });
-
-  it('keeps titles free, groups wide enough for them, and unrelated groups apart', () => {
-    expect(failing(groupFaults)).toEqual([]);
-  });
-
-  it('keeps labels off nodes and off each other', () => {
-    expect(failing((_, layout) => labelFaults(layout))).toEqual([]);
-  });
-
-  it('keeps each label on its own line', () => {
-    expect(failing((_, layout) => layout.edges.flatMap(({ points, label }, i) => (label === undefined || carries(points, label) ? [] : [`label ${i} off its line`])))).toEqual([]);
-  });
-
-  it('starts and ends every edge on its own nodes', () => {
-    expect(
-      failing((input, layout) =>
-        input.edges.flatMap((edge, i) => {
-          const points = layout.edges[i]?.points ?? [];
-          return [
-            { name: `edge ${i} start`, point: points[0], box: boxAt(layout.nodes, edge.from) },
-            { name: `edge ${i} end`, point: points.at(-1), box: boxAt(layout.nodes, edge.to) },
-          ].flatMap(({ name, point, box }) => (point !== undefined && holds(box, { ...point, width: 0, height: 0 }) ? [] : [name]));
-        }),
-      ),
-    ).toEqual([]);
+describe.each([
+  ['layoutGraph over 100 graphs', GRAPHS, layoutGraph],
+  ['layoutGraph over the pinned graphs', PINNED, layoutGraph],
+  ['nestedLayout over 100 graphs', GRAPHS, nested],
+  ['nestedLayout over the pinned graphs', PINNED, nested],
+])('%s', (_name, graphs, layoutOf) => {
+  it.each(CHECKS)('%s', (_property, check) => {
+    expect(failing(graphs, layoutOf, check)).toEqual([]);
   });
 
   it('lays the same input out the same way', () => {
-    for (const { input } of GRAPHS) expect(layoutGraph(input)).toEqual(layoutGraph(input));
+    for (const { input } of graphs) expect(layoutOf(input)).toEqual(layoutOf(input));
+  });
+});
+
+const compound = (input: GraphInput): GraphLayout | undefined => {
+  const placed = compoundLayout(input);
+  return placed === undefined ? undefined : fitCanvas(loopSelfEdges(placed, input));
+};
+
+describe('the path layoutGraph takes', () => {
+  it('keeps the compound layout when it is sound', () => {
+    const input: GraphInput = {
+      direction: 'down',
+      nodes: [
+        { width: 80, height: 40, group: 0 },
+        { width: 80, height: 40 },
+      ],
+      groups: [{ titleWidth: 40, titleHeight: 24 }],
+      edges: [{ from: 0, to: 1, label: { width: 40, height: 16 } }],
+    };
+    expect(layoutGraph(input)).toEqual(compound(input));
+    expect(layoutGraph(input)).not.toEqual(nested(input));
+  });
+
+  it('nests when dagre throws', () => {
+    const input = graphOf(900, 'down');
+    expect(compoundLayout(input)).toBeUndefined();
+    expect(layoutGraph(input)).toEqual(nested(input));
+  });
+
+  it('nests when the compound layout puts a node where it does not belong', () => {
+    expect(compoundLayout(SMALL_CASE)).toBeDefined();
+    expect(layoutGraph(SMALL_CASE)).toEqual(nested(SMALL_CASE));
+  });
+
+  it('uses the compound layout for a good share of the graphs', () => {
+    const kept = GRAPHS.filter(({ input }) => JSON.stringify(layoutGraph(input)) === JSON.stringify(compound(input)));
+    expect(kept.length).toBeGreaterThan(30);
   });
 });
 
