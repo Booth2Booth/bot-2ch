@@ -5,6 +5,7 @@ import type { AttachmentID, IdempotencyKey, PostNo, ThreadID } from '@bot-2ch/do
 import { err, ok } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { NewPost, PostRecord, PostRepository, ThreadRepository } from '../../src/server/repositories/ports';
+import { trigramsOf } from '../../src/server/repositories/full-text-sql';
 import { createPostRepository } from '../../src/server/repositories/posts';
 import { createThreadRepository } from '../../src/server/repositories/threads';
 import { ALICE, BOB, NOW, OTHER_THREAD, resetDB, SLUG, seedAttachment, seedBoard, seedThread, THREAD } from './seed';
@@ -235,7 +236,7 @@ describe('append (numbering batch)', () => {
 
 describe('full text index of ui fences', () => {
   const match = async (query: string) =>
-    (await env.DB.prepare('SELECT p.no FROM posts_fts f JOIN posts p ON p.seq = f.rowid WHERE posts_fts MATCH ?').bind(query).all<{ no: number }>()).results.map((row) => row.no);
+    (await env.DB.prepare('SELECT p.no FROM posts_fts f JOIN posts p ON p.seq = f.rowid WHERE posts_fts MATCH ?').bind(trigramsOf(query)).all<{ no: number }>()).results.map((row) => row.no);
   const fenced = '```ui\n{"root":"t","elements":{"t":{"type":"Stat","props":{"label":"売上高","value":1}}}}\n```';
 
   it('indexes the summary of a post with a ui fence and not the JSON keys', async () => {

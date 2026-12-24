@@ -204,6 +204,13 @@
       "when": 1798069073386,
       "tag": "0028_thread_moves",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1798082203548,
+      "tag": "0029_fts_detail_none",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bodyRewriteSQL } from './body-rewrite-sql';
+import { trigramsOf } from './full-text-sql';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedThread } from './sqlite.fixture';
 import { fragment } from './sql';
 import { toBatches, toD1Statement } from './d1-batch';
@@ -21,7 +22,7 @@ describe('toD1Statement', () => {
     const statements = bodyRewriteSQL({ seq: 1, body: 'after?', bodyChars: 6, textChars: 6, searchText: null, excerpt: 'after?' }).map(toD1Statement);
     for (const { sql, params } of statements) db.prepare(sql).run(...params);
     expect(rowsOf(db, fragment('SELECT body_inline, search_text FROM posts'))).toEqual([{ body_inline: 'after?', search_text: null }]);
-    expect(rowsOf(db, fragment('SELECT rowid FROM posts_fts WHERE posts_fts MATCH ?', 'after'))).toEqual([{ rowid: 1 }]);
+    expect(rowsOf(db, fragment('SELECT rowid FROM posts_fts WHERE posts_fts MATCH ?', trigramsOf('after')))).toEqual([{ rowid: 1 }]);
   });
 });
 
