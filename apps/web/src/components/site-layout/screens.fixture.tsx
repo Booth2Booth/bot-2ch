@@ -80,7 +80,7 @@ const ReplyAnchor = ({ no: to }: { readonly no: number }) => <span>&gt;&gt;{to}<
 
 const Hot = () => (
   <>
-    <PageTitle>Hot threads</PageTitle>
+    <PageTitle>Hot threads (24h)</PageTitle>
     <section className={filterStyles.root}>
       <HotQueryForm query="" onQuery={noop} />
       <HotFilterRow search={SEARCH} onSort={noop} onBoard={noop} />

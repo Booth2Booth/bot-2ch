@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import '../../../styles.css';
-import { coveringAnother, drawnControls, pressBox, smallerThan } from '../../../components/site-layout/controls.fixture';
+import type { BoardSlug } from '@bot-2ch/domain/model';
+import { coveringAnother, drawnControls, geometryOf, iconControls, pressBox, smallerThan } from '../../../components/site-layout/controls.fixture';
 import { DEV, Filters, LONG } from './hot-filters.fixture';
 
 // The filters of /hot under a finger, in Chromium and WebKit: one line at every width, whatever is chosen.
@@ -42,10 +43,24 @@ describe.each([320, 390])('the filters of /hot on a %i px phone', (width) => {
     expect(smallerThan(12, root)).toEqual([]);
   });
 
-  it('show a short slug whole', async () => {
-    await show(width, { search: { ...SEARCH, board: DEV } });
-    const slug = page.getByText('/dev', { exact: true }).element();
-    expect(slug.scrollWidth).toBeLessThanOrEqual(slug.clientWidth);
+  it('show a slug of eight letters whole', async () => {
+    await show(width, { search: { ...SEARCH, board: 'zatsudan' as BoardSlug } });
+    const slug = page.getByText('/zatsudan', { exact: true }).element();
+    const drawn = document.createRange();
+    drawn.selectNodeContents(slug);
+    expect(drawn.getBoundingClientRect().width).toBeLessThanOrEqual(slug.getBoundingClientRect().width);
+  });
+
+  it('put the order and the periods at one distance, in one size', async () => {
+    const icons = iconControls(await show(width, { search: SEARCH })).map((one) => ({ ...geometryOf(one), left: one.getBoundingClientRect().left }));
+    const [hot, latest, hour, day, week] = icons.map(({ left }) => left);
+    const step = (latest ?? 0) - (hot ?? 0);
+
+    expect(new Set(icons.map(({ target, box, icon }) => `${target.join('x')} ${box} ${icon}`)).size).toBe(1);
+    expect(icons.map(({ box, icon }) => [box, icon])).toEqual(icons.map(() => [28, 18]));
+    expect([(day ?? 0) - (hour ?? 0), (week ?? 0) - (day ?? 0)]).toEqual([step, step]);
+    // The first is drawn at the edge of the column.
+    expect((hot ?? 0) + (icons[0]?.target[0] ?? 0) / 2 - 14).toBeCloseTo(0, 1);
   });
 
   it.each([

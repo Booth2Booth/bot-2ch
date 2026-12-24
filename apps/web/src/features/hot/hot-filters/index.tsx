@@ -2,12 +2,12 @@ import type { HotSort, HotWindow } from '@bot-2ch/domain/hot';
 import type { BoardSlug } from '@bot-2ch/domain/model';
 import { inputLabel, textInput } from '@bot-2ch/ui/field-row';
 import { IconButton } from '@bot-2ch/ui/icon-button';
-import { FilterIcon, GridIcon } from '@bot-2ch/ui/icons';
+import { CalendarIcon, FilterIcon, GridIcon, HourglassIcon, type IconProps, SunIcon } from '@bot-2ch/ui/icons';
 import { SelectArrow, listBox, option, popover } from '@bot-2ch/ui/select-field';
 import { Tooltip } from '@bot-2ch/ui/tooltip';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { type FormEvent, useCallback, useMemo } from 'react';
+import { type FormEvent, type ReactElement, useCallback, useMemo } from 'react';
 import { Button, Focusable, Form, Input, type Key, Label, ListBox, ListBoxItem, Popover, SearchField, Select, SelectValue } from 'react-aria-components';
 import { QueryBoundary } from '../../../components/query-boundary';
 import { useApiClient } from '../../api/api-context';
@@ -16,6 +16,7 @@ import { HOT_WINDOW_LABELS } from '../format-rate';
 import { boardOptions, sortSearch } from '../hot-search';
 import type { HotSearch } from '../hot-search';
 import { HotSortSwitch } from '../hot-sort-switch';
+import { filterOption } from '../hot-sort-switch/styles.css';
 import * as styles from './styles.css';
 
 /** Title keyword; submitting changes the URL, which runs the ranking again. */
@@ -47,21 +48,25 @@ export const HotQueryForm = ({ query, onQuery }: { readonly query: string; reado
   );
 };
 
+/** An hour runs out, a day has one sun, a week is on the calendar. */
+const WINDOW_ICONS: Readonly<Record<HotWindow, (props: IconProps) => ReactElement>> = { '1h': HourglassIcon, '24h': SunIcon, '7d': CalendarIcon };
+
 const WindowLink = ({ search, window, label }: { readonly search: HotSearch; readonly window: HotWindow; readonly label: string }) => {
   const next = useMemo(() => ({ ...search, window, sort: sortSearch(search.sort) }), [search, window]);
   const isCurrent = search.window === window;
+  const Icon = WINDOW_ICONS[window];
   return (
     <Tooltip content={label}>
       <Focusable>
-        <Link className={styles.window} to="/hot" search={next} aria-label={label} aria-current={isCurrent ? 'page' : undefined} data-selected={isCurrent ? '' : undefined}>
-          {window}
+        <Link className={filterOption} to="/hot" search={next} aria-label={label} aria-current={isCurrent ? 'page' : undefined} data-selected={isCurrent ? '' : undefined}>
+          <Icon />
         </Link>
       </Focusable>
     </Tooltip>
   );
 };
 
-/** 1h / 24h / 7d as links in the box of an icon: each is a shareable URL and keeps the other filters. */
+/** The periods as icons, named in a tooltip: each is a shareable URL and keeps the other filters. */
 export const HotWindowSwitch = ({ search }: { readonly search: HotSearch }) => (
   <nav className={styles.windows} lang="en" aria-label="Time window">
     {HOT_WINDOW_LABELS.map(({ window, label }) => (
@@ -145,7 +150,7 @@ type RowProps = { readonly search: HotSearch; readonly onSort: (sort: HotSort) =
 /** The order, the time window and the board on one line, whatever the width. */
 export const HotFilterRow = ({ search, onSort, onBoard }: RowProps) => (
   <div className={styles.row}>
-    <HotSortSwitch sort={search.sort} onSort={onSort} />
+    <HotSortSwitch place="filters" sort={search.sort} onSort={onSort} />
     <span className={styles.divider} aria-hidden="true" />
     <HotWindowSwitch search={search} />
     <QueryBoundary fallback={<HotBoardFilterSkeleton board={search.board} />} resetKeys={NO_KEYS}>

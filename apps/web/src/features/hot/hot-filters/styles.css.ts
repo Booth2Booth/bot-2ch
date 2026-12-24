@@ -1,4 +1,4 @@
-import { iconButton, iconButtonRow } from '@bot-2ch/ui/icon-button';
+import { iconButtonRow } from '@bot-2ch/ui/icon-button';
 import { triggerStyle } from '@bot-2ch/ui/select-field';
 import { css, cx } from '#styled/css';
 
@@ -43,20 +43,6 @@ export const divider = css({
 });
 
 export const windows = iconButtonRow({ size: 'lg' });
-
-/** The period is the glyph of an icon button. On the narrowest phones its target is 36 px wide, to leave the board room. */
-export const window = css(iconButton.raw({ size: 'lg', selected: 'fill' }), {
-  fontSize: 'sm',
-  fontWeight: 'semibold',
-  lineHeight: '[1]',
-  letterSpacing: '[-0.02em]',
-  '&:hover:not([data-selected])': { backgroundColor: 'bg.muted', color: 'text.primary' },
-  '@container (max-width: 22.5rem)': {
-    width: { base: '[36px]', _finePointer: 'gridButton' },
-    paddingInline: { base: '[4px]', _finePointer: '0' },
-    '&::after': { insetInline: { base: '[1px]', _finePointer: '[-3px]' } },
-  },
-});
 
 export const select = css({
   position: 'relative',

@@ -3,7 +3,7 @@ import { cx } from '#styled/css';
 import * as styles from './styles.css';
 
 // The icon set of naporin0624/ui: a 24 grid, a 2-unit line, square caps and mitred joins. Only the icons in use are here;
-// 先頭へ, 戻る, the funnel, the bells and the home-screen steps are not in that set and are drawn to match it.
+// 先頭へ, 戻る, the funnel, the periods, the bells and the home-screen steps are not in that set and are drawn to match it.
 
 export type IconProps = Omit<SVGProps<SVGSVGElement>, 'children' | 'width' | 'height'> & {
   /** Rendered size in px, 16 for a callout. Left out, it is what the icon button around it sets, or 12. */
@@ -166,6 +166,15 @@ export const HistoryIcon = line(
     <path d="M12 7V12L16 14" />
   </>,
 );
+// The periods of /hot.
+export const HourglassIcon = line(<path d="M6 3H18 M6 21H18 M7 3V7L17 17V21 M17 3V7L7 17V21" />);
+export const SunIcon = line(
+  <>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2.5V5 M12 19V21.5 M2.5 12H5 M19 12H21.5 M5.3 5.3L7 7 M17 17L18.7 18.7 M5.3 18.7L7 17 M17 7L18.7 5.3" />
+  </>,
+);
+export const CalendarIcon = line(<path d="M4 5H20V20H4Z M4 10H20 M8 3V6 M16 3V6" />);
 export const HotIcon = line(<path d="M12 22c4 0 7-2.7 7-6.8 0-4.2-3.3-7-4.5-10.2-.4 2.2-1.6 3.6-3 4.3.2-2.6-.8-5.5-3-7.3.2 3.3-3.5 6.1-3.5 10.9C5 19.3 8 22 12 22z" />);
 
 // Home-screen steps (iOS)

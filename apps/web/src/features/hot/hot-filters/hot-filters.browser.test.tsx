@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import '../../../styles.css';
+import { geometryOf } from '../../../components/site-layout/controls.fixture';
 import { DEV, Filters } from './hot-filters.fixture';
 
 const SEARCH = { q: '大きさ', window: '24h', sort: 'latest' } as const;
@@ -11,18 +12,15 @@ const board = () => page.getByRole('button', { name: /Board$/ });
 afterEach(async () => page.viewport(1280, 800));
 
 describe('the periods of /hot', () => {
-  it('show 1h, 24h and 7d in the box of an icon, named in full', async () => {
+  it('are three different icons in the box and at the size of those of the order, named in full', async () => {
     await render(<Filters search={SEARCH} />);
     await expect.element(period('Past 24 hours')).toBeVisible();
     const links = ['Past hour', 'Past 24 hours', 'Past 7 days'].map((name) => period(name).element());
 
-    expect(links.map((link) => link.textContent)).toEqual(['1h', '24h', '7d']);
-    expect(links.map((link) => [link.getBoundingClientRect().width, link.getBoundingClientRect().height])).toEqual([
-      [28, 28],
-      [28, 28],
-      [28, 28],
-    ]);
-    expect(links.filter((link) => link.scrollWidth > link.clientWidth)).toEqual([]);
+    expect(links.map((link) => link.textContent)).toEqual(['', '', '']);
+    expect(new Set(links.map((link) => link.querySelector('svg')?.innerHTML)).size).toBe(3);
+    const { target, box, icon } = geometryOf(page.getByRole('radio', { name: 'Hot' }).element());
+    expect(links.map(geometryOf).map((one) => ({ target: one.target, box: one.box, icon: one.icon }))).toEqual(links.map(() => ({ target, box, icon })));
   });
 
   it('are links that keep the other filters, and only the current one says so', async () => {

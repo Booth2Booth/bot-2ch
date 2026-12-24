@@ -29,7 +29,8 @@ const HotPage = () => {
   const listKeys = useMemo(() => [search.window, search.sort, search.q, search.board], [search]);
   return (
     <PageMain>
-      <PageTitle>Hot threads</PageTitle>
+      {/* In words, for a finger, which gets no tooltip on the icons below. */}
+      <PageTitle>Hot threads ({search.window})</PageTitle>
       <section className={filterStyles.root} aria-label="Filters">
         <HotQueryForm key={search.q ?? ''} query={search.q ?? ''} onQuery={handleQuery} />
         <HotFilterRow search={search} onSort={handleSort} onBoard={handleBoard} />
