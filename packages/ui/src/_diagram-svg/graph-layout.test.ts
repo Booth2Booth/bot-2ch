@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { clearLines } from './clear-lines';
 import { compoundLayout } from './compound-layout';
 import { fitCanvas } from './fit-canvas';
 import { type Box, type GraphInput, type GraphLayout, layoutGraph, type Point } from './graph-layout';
@@ -331,7 +332,7 @@ describe('the generated graphs', () => {
 
 const nested = (input: GraphInput): GraphLayout => {
   const { reserved, carve } = reserveLoops(input);
-  return fitCanvas(carve(nestedLayout(reserved)));
+  return fitCanvas(carve(clearLines(reserved, nestedLayout(reserved))));
 };
 
 describe.each([
@@ -354,7 +355,7 @@ describe.each([
 const compound = (input: GraphInput): GraphLayout | undefined => {
   const { reserved, carve } = reserveLoops(input);
   const placed = compoundLayout(reserved);
-  return placed === undefined ? undefined : fitCanvas(carve(placed));
+  return placed === undefined ? undefined : fitCanvas(carve(clearLines(reserved, placed)));
 };
 
 describe('the path layoutGraph takes', () => {

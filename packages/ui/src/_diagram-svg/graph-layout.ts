@@ -1,3 +1,4 @@
+import { clearLines } from './clear-lines';
 import { compoundLayout } from './compound-layout';
 import { fitCanvas } from './fit-canvas';
 import { isSound } from './layout-faults';
@@ -29,5 +30,5 @@ const placeGraph = (input: GraphInput): GraphLayout => {
 /** Places boxes and lines; indices in the result match the input. Groups must not be empty, and edges join nodes only. */
 export const layoutGraph = (input: GraphInput): GraphLayout => {
   const { reserved, carve } = reserveLoops(input);
-  return fitCanvas(carve(placeGraph(reserved)));
+  return fitCanvas(carve(clearLines(reserved, placeGraph(reserved))));
 };
