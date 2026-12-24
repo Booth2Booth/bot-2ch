@@ -190,6 +190,18 @@ describe('hybrid', () => {
     expect(search.fullText).toHaveBeenCalledExactlyOnceWith(expect.anything(), {}, { sort: 'relevance', limit: 100, window: 1000, checked: 2000 });
   });
 
+  it.each([
+    [hybrid, [{ words: ['夜中の', '猫 集会'] }]],
+    [semantic, []],
+  ])('asks the model for the query as it is written, and the keyword half for its words: $mode', async (input, keyword) => {
+    const { service, search, index } = setup([], []);
+
+    await service.search({ ...input, query: '夜中の "猫 集会"' });
+
+    expect(index.embed).toHaveBeenCalledExactlyOnceWith(['夜中の "猫 集会"']);
+    expect(search.fullText.mock.calls.map(([match]) => match)).toEqual(keyword);
+  });
+
   it('gives the place of a deleted post to the next one, as if the index had not named it', async () => {
     const { service } = setup([row(1)], [match(9, 0.95), match(1, 0.9), match(8, 0.5)]);
 

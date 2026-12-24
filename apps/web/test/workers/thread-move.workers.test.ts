@@ -209,7 +209,7 @@ describe('moveThread', () => {
 
   it('lets search and list_threads find the thread under dev and not under news', async () => {
     const hits = async (board: BoardSlug) =>
-      (await search.fullText({ needle: '雑談ス' }, { board }, { sort: 'relevance', limit: 10, window: 1000, checked: 2000 })).map(({ rows }) => rows.map((row) => row.threadID));
+      (await search.fullText({ words: ['雑談ス'] }, { board }, { sort: 'relevance', limit: 10, window: 1000, checked: 2000 })).map(({ rows }) => rows.map((row) => row.threadID));
     const listed = async (board: BoardSlug) => (await threads.list(board, { order: { sort: 'bump', direction: 'desc' }, limit: 10 })).map((rows) => rows.map((row) => row.id));
     expect([await hits(SLUG), await hits(DEV)]).toEqual([ok([THREAD]), ok([])]);
 

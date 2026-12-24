@@ -223,7 +223,7 @@ describe('search order, cursors and filters', () => {
   const fullText =
     (sort: 'relevance' | 'new' | 'old', filter = {}) =>
     async (after: SearchRow | undefined) =>
-      (await search.fullText({ needle: 'cat' }, filter, { sort, ...afterOf(sort, after), limit: 3, window: 1000, checked: 2000 }))._unsafeUnwrap().rows;
+      (await search.fullText({ words: ['cat'] }, filter, { sort, ...afterOf(sort, after), limit: 3, window: 1000, checked: 2000 }))._unsafeUnwrap().rows;
 
   it.each([
     ['new', [5, 3, 2, 1]],
@@ -268,7 +268,7 @@ describe('search order, cursors and filters', () => {
 
   it('ranks only the newest `window` matches and keeps that window for the next pages', async () => {
     const page = async (after?: SearchAfter) =>
-      (await search.fullText({ needle: 'cat' }, {}, { sort: 'relevance', ...(after === undefined ? {} : { after }), limit: 1, window: 2, checked: 2000 }))._unsafeUnwrap().rows;
+      (await search.fullText({ words: ['cat'] }, {}, { sort: 'relevance', ...(after === undefined ? {} : { after }), limit: 1, window: 2, checked: 2000 }))._unsafeUnwrap().rows;
 
     const first = await page();
     await posts.append(THREAD, newPost('cat cat cat cat cat cat'));
@@ -281,7 +281,7 @@ describe('search order, cursors and filters', () => {
   it('filters by thread and by trip on both paths', async () => {
     const seqs = async (filter: object) => (await fullText('new', filter)(undefined)).map((row) => row.seq);
     const short = async (filter: object) =>
-      (await search.substring({ pattern: '%ca%', needle: 'ca', since: 0 }, filter, { sort: 'new', limit: 10, window: 1000, checked: 2000 }))._unsafeUnwrap().rows.map((row) => row.seq);
+      (await search.substring({ patterns: ['%ca%'], words: ['ca'], since: 0 }, filter, { sort: 'new', limit: 10, window: 1000, checked: 2000 }))._unsafeUnwrap().rows.map((row) => row.seq);
 
     expect(await seqs({ threadID: OTHER_THREAD })).toEqual([2]);
     expect(await seqs({ trip: TRIP })).toEqual([2]);
@@ -292,7 +292,7 @@ describe('search order, cursors and filters', () => {
 
   it('scores the short-query path the same way and pages it by (score, seq)', async () => {
     const run = async (after: SearchRow | undefined) =>
-      (await search.substring({ pattern: '%ca%', needle: 'ca', since: 0 }, {}, { sort: 'relevance', ...afterOf('relevance', after), limit: 3, window: 1000, checked: 2000 }))._unsafeUnwrap().rows;
+      (await search.substring({ patterns: ['%ca%'], words: ['ca'], since: 0 }, {}, { sort: 'relevance', ...afterOf('relevance', after), limit: 3, window: 1000, checked: 2000 }))._unsafeUnwrap().rows;
 
     const rows = await all(run);
 
@@ -301,8 +301,8 @@ describe('search order, cursors and filters', () => {
   });
 
   it('uses the FTS rowid order for new / old and the trip index on the LIKE path', async () => {
-    const newest = await plan(searchSQL(fullTextSource({ needle: 'cat' }, {}), { sort: 'new', after: { kind: 'seq', seq: 9 }, limit: 3, window: 1000, checked: 2000 }));
-    const byTrip = await plan(searchSQL(substringSource({ pattern: '%ca%', needle: 'ca', since: 0 }, { trip: TRIP }), { sort: 'new', limit: 3, window: 1000, checked: 2000 }));
+    const newest = await plan(searchSQL(fullTextSource({ words: ['cat'] }, {}), { sort: 'new', after: { kind: 'seq', seq: 9 }, limit: 3, window: 1000, checked: 2000 }));
+    const byTrip = await plan(searchSQL(substringSource({ patterns: ['%ca%'], words: ['ca'], since: 0 }, { trip: TRIP }), { sort: 'new', limit: 3, window: 1000, checked: 2000 }));
 
     expect(newest).toContain('VIRTUAL TABLE INDEX');
     expect(newest).not.toContain('TEMP B-TREE');
@@ -311,14 +311,14 @@ describe('search order, cursors and filters', () => {
   });
 
   it.each(['new', 'old'] as const)('walks the trip index in seq order for a full-text %s search by trip', async (sort) => {
-    const detail = await plan(searchSQL(fullTextSource({ needle: 'cat' }, { trip: TRIP }), { sort, after: { kind: 'seq', seq: 9 }, limit: 3, window: 1000, checked: 2000 }));
+    const detail = await plan(searchSQL(fullTextSource({ words: ['cat'] }, { trip: TRIP }), { sort, after: { kind: 'seq', seq: 9 }, limit: 3, window: 1000, checked: 2000 }));
 
     expect(detail).toContain('posts_author_trip_idx');
     expect(detail).not.toContain('TEMP B-TREE');
   });
 
   it('sorts a thread-filtered short search on the thread index (a thread holds at most 1000 posts)', async () => {
-    const detail = await plan(searchSQL(substringSource({ pattern: '%ca%', needle: 'ca', since: 0 }, { threadID: THREAD }), { sort: 'new', limit: 3, window: 1000, checked: 2000 }));
+    const detail = await plan(searchSQL(substringSource({ patterns: ['%ca%'], words: ['ca'], since: 0 }, { threadID: THREAD }), { sort: 'new', limit: 3, window: 1000, checked: 2000 }));
 
     expect(detail).toMatch(/USING INDEX sqlite_autoindex_posts_1 \(thread_id=\?\)/);
   });

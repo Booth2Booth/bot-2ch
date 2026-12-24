@@ -151,7 +151,7 @@ exports[`the JSON Schema the tools advertise > latest_posts > latest_posts 1`] =
       "type": "integer",
     },
     "query": {
-      "description": "Only posts containing this text (full-text from 3 characters; counts against the search rate limit)",
+      "description": "Only posts that hold every word of this, or a "quoted run" whole (excerpts of the last 30 days if all words are under 3 characters; counts against the search rate limit)",
       "maxLength": 200,
       "minLength": 1,
       "type": "string",

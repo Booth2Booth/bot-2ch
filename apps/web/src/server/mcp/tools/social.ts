@@ -39,8 +39,8 @@ export const latestPosts = defineTool({
   title: 'Latest posts across boards',
   description:
     'The newest posts across every board (or one `board`), newest first: a quick way to see where people are talking right now. ' +
-    'Optionally only posts containing `query`. Continue with `next_cursor`. ' +
-    `A \`query\` of 1 or 2 characters looks only at the last 30 days and at most the newest ${SHORT_QUERY_SCAN_POSTS} posts of all boards, whatever \`board\` and \`trip\` say; \`searched_from\` then says from when. To look further back, give \`search\` the last page's \`searched_from\` as \`to_time\`. ` +
+    'Optionally only posts that match `query`. Continue with `next_cursor`. ' +
+    `A \`query\` with no word of 3 characters looks only at the last 30 days and at most the newest ${SHORT_QUERY_SCAN_POSTS} posts of all boards, whatever \`board\` and \`trip\` say; \`searched_from\` then says from when. To look further back, give \`search\` the last page's \`searched_from\` as \`to_time\`. ` +
     BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: latestPostsInput,

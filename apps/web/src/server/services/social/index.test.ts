@@ -107,8 +107,13 @@ describe('social.latest', () => {
   });
 
   it.each<{ name: string; query: string; text: unknown }>([
-    { name: 'full text from 3 characters', query: ' 雑談ス ', text: { kind: 'fullText', needle: '雑談ス' } },
-    { name: 'excerpts of the last 30 days below 3', query: '雑談', text: { kind: 'substring', pattern: '%雑談%', since: NOW - SHORT_QUERY_WINDOW_MS, newest: SHORT_QUERY_SCAN_LIMIT } },
+    { name: 'full text from 3 characters', query: ' 雑談ス ', text: { kind: 'fullText', words: ['雑談ス'] } },
+    { name: 'every word when one has 3', query: '雑談ス v2', text: { kind: 'fullText', words: ['雑談ス', 'v2'] } },
+    {
+      name: 'excerpts of the last 30 days below 3',
+      query: '雑談',
+      text: { kind: 'substring', words: ['雑談'], patterns: ['%雑談%'], since: NOW - SHORT_QUERY_WINDOW_MS, newest: SHORT_QUERY_SCAN_LIMIT },
+    },
   ])('narrows by text: $name', async ({ query, text }) => {
     const { service, latest } = setup();
 

@@ -170,8 +170,8 @@ describe('search repository', () => {
   const relevance = { sort: 'relevance', limit: 10, window: 1000, checked: 2000 } as const;
   const newest = { sort: 'new', limit: 10, window: 1000, checked: 2000 } as const;
   const NOTHING = { rows: [], unchecked: null };
-  const fts = { needle: '雑談ス' };
-  const like = (pattern: string, since = 0) => ({ pattern, needle: '雑談', since });
+  const fts = { words: ['雑談ス'] };
+  const like = (pattern: string, since = 0) => ({ patterns: [pattern], words: ['雑談'], since });
 
   it('matches a phrase with FTS5 across boards or in one board, best first', async () => {
     const hits = (await search.fullText(fts, {}, relevance)).map(({ rows }) => rows);
@@ -194,8 +194,8 @@ describe('search repository', () => {
   });
 
   it('honours the LIKE escape character', async () => {
-    expect((await search.substring({ pattern: '%0\\%\\_%', needle: '0%_', since: 0 }, {}, newest)).map(({ rows }) => rows.map((row) => row.no))).toEqual(ok([2]));
-    expect(await search.substring({ pattern: '%0\\_\\%%', needle: '0_%', since: 0 }, {}, newest)).toEqual(ok(NOTHING));
+    expect((await search.substring({ patterns: ['%0\\%\\_%'], words: ['0%_'], since: 0 }, {}, newest)).map(({ rows }) => rows.map((row) => row.no))).toEqual(ok([2]));
+    expect(await search.substring({ patterns: ['%0\\_\\%%'], words: ['0_%'], since: 0 }, {}, newest)).toEqual(ok(NOTHING));
   });
 
   it('leaves out deleted posts, threads and boards on both paths', async () => {

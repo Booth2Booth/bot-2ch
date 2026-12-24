@@ -1,0 +1,75 @@
+import { env } from 'cloudflare:workers';
+import { RELEVANCE_WINDOW } from '@bot-2ch/domain/read-params';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { DB } from '../../src/server/repositories/d1';
+import { SHORT_QUERY_SCAN_LIMIT } from '../../src/server/services/search/keyword';
+import { request } from './counting-services';
+import { NOW, resetDB, seedBoard } from './seed';
+
+// The rows D1 bills for a search of several words. The index brings together the words it knows, so only the posts
+// that hold all of them are read; a shorter word is looked for in each of those.
+
+const THREADS = 60;
+const POSTS = 6000;
+const PAGE = 20;
+const FEW = 20;
+
+/** Rows read for each post the index names: its entry and the post. */
+const PER_CANDIDATE = 2;
+/** For each hit on the page: also its thread, its board and the links to it. */
+const PER_HIT = 9;
+/** Relevance reads each match with its thread and board, and again to score and to sort them all. */
+const PER_SCORED = 7;
+
+/** Posts that hold each word: every second, third, 400th, 600th and fifth one, and a single post. */
+const WORDS = [
+  [2, 'migration done'],
+  [3, 'deploying now'],
+  [400, 'zebra'],
+  [600, 'quokka'],
+  [5, 'DB'],
+  [3000, 'QQ'],
+] as const;
+
+const seedPosts = async (): Promise<void> => {
+  const text = WORDS.map(([every, word]) => `CASE WHEN i % ${every} = 0 THEN ' / ${word}' ELSE '' END`).join(' || ');
+  await env.DB.prepare(
+    `WITH RECURSIVE s(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM s WHERE i < ?1 - 1)
+     INSERT INTO threads (id, board_slug, title, created_by_principal, created_at, last_posted_at, post_count)
+     SELECT printf('thread-%03d', i), 'news', 'title ' || i, 'a', ?2, ?2, 100 FROM s`,
+  )
+    .bind(THREADS, NOW)
+    .run();
+  await env.DB.prepare(
+    `WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < ?1), b(i, t) AS (SELECT i, 'n' || i || ${text} FROM s)
+     INSERT INTO posts (thread_id, no, seq, author_name, principal, body_inline, body_chars, text_chars, excerpt, created_at)
+     SELECT printf('thread-%03d', i % ?2), i / ?2 + 1, i, 'a', 'a', t, length(t), length(t), t, ?3 - ?1 + i FROM b`,
+  )
+    .bind(POSTS, THREADS, NOW)
+    .run();
+};
+
+let db: DB;
+beforeAll(async () => {
+  db = await resetDB();
+  await seedBoard('news');
+  await seedPosts();
+});
+
+describe('rows read for several words', () => {
+  it.each([
+    ['one word', 'migration', 'new', PAGE, (PAGE + 1) * PER_HIT],
+    ['two common words', 'deploying migration', 'new', PAGE, (PAGE + 1) * PER_HIT],
+    ['two common words', 'deploying migration', 'relevance', PAGE, RELEVANCE_WINDOW * PER_SCORED + PAGE * PER_HIT],
+    ['two rare words', 'quokka zebra', 'new', 5, 5 * PER_HIT],
+    ['two rare words', 'quokka zebra', 'relevance', 5, 5 * (PER_HIT + PER_SCORED)],
+    ['a rare and a short word', 'DB zebra', 'new', 15, 15 * PER_HIT],
+    ['a common and a short word no post holds', 'migration ZZ', 'new', 0, (POSTS / 2) * PER_CANDIDATE],
+    ['two short words no post holds', 'DB ZZ', 'new', 0, SHORT_QUERY_SCAN_LIMIT],
+  ] as const)('%s: %s by %s, %i hits', async (_name, query, sort, hits, limit) => {
+    const { answer, rowsRead } = await request({ db, cacheName: 'rows-words' }, async (services) => services.search.search({ query, sort, limit: PAGE }));
+
+    expect(answer._unsafeUnwrap().hits).toHaveLength(hits);
+    expect(rowsRead).toBeLessThanOrEqual(limit + FEW);
+  });
+});

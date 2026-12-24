@@ -1,9 +1,22 @@
 import { ValidationError } from '@bot-2ch/domain/errors';
+import { queryWordsOf } from '@bot-2ch/domain/query-words';
 import { MAX_QUERY_CHARS } from '@bot-2ch/domain/schemas';
 import type { BoardSlug, EpochMillis } from '@bot-2ch/domain/model';
 import { err, ok, okAsync, Result } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
-import type { BoardRepository, SearchFilter, FoundRows, SearchPageQuery, SearchRepository, SearchRow, SemanticIndex, SubstringMatch, TextMatch } from '../../repositories/ports';
+import type {
+  BoardRepository,
+  FullTextMatch,
+  SearchFilter,
+  FoundRows,
+  PostTextMatch,
+  SearchPageQuery,
+  SearchRepository,
+  SearchRow,
+  SemanticIndex,
+  SubstringMatch,
+  TextMatch,
+} from '../../repositories/ports';
 import { decodeSearchCursor, encodeSearchCursor } from '@bot-2ch/domain/cursor';
 import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { SearchCursor } from '@bot-2ch/domain/model';
@@ -54,23 +67,30 @@ export const checkQuery = (raw: string): Result<string, ValidationError> => {
 /** A LIKE pattern matching the query anywhere, with \ % _ escaped (ESCAPE '\'). */
 export const toLikePattern = (query: string): string => `%${query.replaceAll(/[\\%_]/g, (char) => `\\${char}`)}%`;
 
-/** A checked query → itself for the trigram index (≥ 3 characters), or the LIKE pattern of a shorter one. */
-export const textMatchOf = (query: string): TextMatch => (Array.from(query).length >= MIN_FULL_TEXT_CHARS ? { kind: 'fullText', needle: query } : { kind: 'substring', pattern: toLikePattern(query) });
+const isFullText = (word: string): boolean => Array.from(word).length >= MIN_FULL_TEXT_CHARS;
+
+/** A checked query on titles → itself for the trigram index (≥ 3 characters), or the LIKE pattern of a shorter one. */
+export const textMatchOf = (query: string): TextMatch => (isFullText(query) ? { kind: 'fullText', needle: query } : { kind: 'substring', pattern: toLikePattern(query) });
+
+/** A checked query on posts → its words: by the index when one is long enough for it, else by the excerpts. */
+export const postTextMatchOf = (query: string): PostTextMatch => {
+  const words = queryWordsOf(query);
+  return words.some(isFullText) ? { kind: 'fullText', words } : { kind: 'substring', words, patterns: words.map(toLikePattern) };
+};
 
 export const requireBoardIfGiven = (deps: SearchServiceDeps, board: BoardSlug | undefined) => (board === undefined ? okAsync(undefined) : deps.boards.require(board).map(() => undefined));
 
 const readAfter = (cursor: SearchCursor | undefined, sort: SearchSort): Result<SearchAfter | undefined, ValidationError> => (cursor === undefined ? ok(undefined) : decodeSearchCursor(cursor, sort));
 
 /** The earliest time the caller asked for; a short query without a date range asks for the last 30 days. */
-const askedFrom = (deps: SearchServiceDeps, kind: TextMatch['kind'], { from, to }: SearchFilter): EpochMillis =>
+const askedFrom = (deps: SearchServiceDeps, kind: PostTextMatch['kind'], { from, to }: SearchFilter): EpochMillis =>
   Math.max(0, kind === 'substring' && from === undefined && to === undefined ? deps.now() - SHORT_QUERY_WINDOW_MS : (from ?? 0));
 
 export type Found = FoundRows & { readonly start?: EpochMillis };
-type Read = { readonly deps: SearchServiceDeps; readonly needle: string; readonly filter: SearchFilter; readonly page: SearchPageQuery; readonly asked: EpochMillis };
+type Read = { readonly deps: SearchServiceDeps; readonly filter: SearchFilter; readonly page: SearchPageQuery; readonly asked: EpochMillis };
 
 /** Only a URL filter reads whole texts, so only it needs a start. A thread holds at most 1000 posts: all are read. */
-const runFullText = ({ deps, needle, filter, page, asked }: Read): ResultAsync<Found, StorageUnavailableError> => {
-  const match = { needle };
+const runFullText = ({ deps, filter, page, asked }: Read, match: FullTextMatch): ResultAsync<Found, StorageUnavailableError> => {
   if (filter.url === undefined) return deps.search.fullText(match, filter, page);
   const bounded = page.after?.start !== undefined || filter.threadID !== undefined;
   const start = bounded ? okAsync(page.after?.start ?? asked) : deps.search.fullTextStart(match, { ...filter, from: asked }, URL_CHECK_POSTS).map((at) => at ?? asked);
@@ -92,26 +112,26 @@ const newestOf = (filter: SearchFilter): Pick<SubstringMatch, 'newest'> => (walk
 const scannedFrom = ({ deps, filter, asked }: Read): ResultAsync<EpochMillis, StorageUnavailableError> =>
   walksBySeq(filter) ? recentStartOf(deps.search, asked, undefined) : deps.search.scanStart({ from: filter.from, to: filter.to }, SHORT_QUERY_SCAN_POSTS).map((at) => at ?? asked);
 
-const shortQueryStart = (read: Read, pattern: string): ResultAsync<EpochMillis, StorageUnavailableError> => {
-  const { deps, needle, filter, page, asked } = read;
+type ExcerptText = Pick<SubstringMatch, 'words' | 'patterns'>;
+
+const shortQueryStart = (read: Read, text: ExcerptText): ResultAsync<EpochMillis, StorageUnavailableError> => {
+  const { deps, filter, page, asked } = read;
   if (page.after?.start !== undefined) return walksBySeq(filter) ? recentStartOf(deps.search, asked, page.after.start) : okAsync(page.after.start);
   if (filter.threadID !== undefined) return okAsync(asked);
   const scanned = scannedFrom(read);
   if (filter.url === undefined) return scanned;
-  return scanned.andThen((since) => deps.search.substringStart({ pattern, needle, since, ...newestOf(filter) }, filter, URL_CHECK_POSTS).map((at) => at ?? since));
+  return scanned.andThen((since) => deps.search.substringStart({ ...text, since, ...newestOf(filter) }, filter, URL_CHECK_POSTS).map((at) => at ?? since));
 };
 
-const runSubstring = (read: Read, pattern: string): ResultAsync<Found, StorageUnavailableError> =>
-  shortQueryStart(read, pattern).andThen((since) =>
-    read.deps.search.substring({ pattern, needle: read.needle, since, ...newestOf(read.filter) }, read.filter, read.page).map((found) => ({ ...found, start: since })),
-  );
+const runSubstring = (read: Read, text: ExcerptText): ResultAsync<Found, StorageUnavailableError> =>
+  shortQueryStart(read, text).andThen((since) => read.deps.search.substring({ ...text, since, ...newestOf(read.filter) }, read.filter, read.page).map((found) => ({ ...found, start: since })));
 
-const run = (read: Read, match: TextMatch): ResultAsync<Found, StorageUnavailableError> => {
+const run = (read: Read, match: PostTextMatch): ResultAsync<Found, StorageUnavailableError> => {
   switch (match.kind) {
     case 'fullText':
-      return runFullText(read);
+      return runFullText(read, { words: match.words });
     case 'substring':
-      return runSubstring(read, match.pattern);
+      return runSubstring(read, { words: match.words, patterns: match.patterns });
     default: {
       const _exhaustive: never = match;
       return _exhaustive;
@@ -148,14 +168,14 @@ type KeywordPage = Pick<SearchPageQuery, 'sort' | 'after' | 'limit'>;
 /** The keyword hits of a checked query, and the time the caller asked to search from. */
 export const findKeyword = (
   deps: SearchServiceDeps,
-  needle: string,
+  query: string,
   filter: SearchFilter,
   page: KeywordPage,
 ): { readonly asked: EpochMillis; readonly found: ResultAsync<Found, StorageUnavailableError> } => {
-  const match = textMatchOf(needle);
+  const match = postTextMatchOf(query);
   const asked = askedFrom(deps, match.kind, filter);
   const window = filter.url === undefined ? RELEVANCE_WINDOW : URL_CHECK_LIMIT;
-  return { asked, found: run({ deps, needle, filter, page: { ...page, window, checked: URL_CHECK_LIMIT }, asked }, match) };
+  return { asked, found: run({ deps, filter, page: { ...page, window, checked: URL_CHECK_LIMIT }, asked }, match) };
 };
 
 export type SearchResult = ReturnType<SearchService['search']>;
