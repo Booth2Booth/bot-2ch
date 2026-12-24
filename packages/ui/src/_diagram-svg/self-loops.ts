@@ -21,7 +21,11 @@ const loopThrough = (node: Box, room: Box): readonly Point[] => {
   return [end(-LOOP_SPREAD), far(-LOOP_SPREAD), far(LOOP_SPREAD), end(LOOP_SPREAD)];
 };
 
-const gapBetween = (a: Box, b: Box): number => Math.hypot(Math.max(a.x - b.x - b.width, b.x - a.x - a.width, 0), Math.max(a.y - b.y - b.height, b.y - a.y - a.height, 0));
+const isWithinReach = (a: Box, b: Box): boolean => {
+  const x = Math.max(a.x - b.x - b.width, b.x - a.x - a.width, 0);
+  const y = Math.max(a.y - b.y - b.height, b.y - a.y - a.height, 0);
+  return x * x + y * y <= LOOP_REACH * LOOP_REACH;
+};
 
 /** Places around `node` for a room: each side, level with the node's middle and then with either end of the side. */
 const besides = (node: Box, { width, height }: Box): readonly Box[] =>
@@ -56,7 +60,7 @@ const bringNear = (layout: GraphLayout, input: GraphInput, index: number): Graph
 
   const room = drawn.label;
   const obstacles = obstaclesFor(layout, input, edge.from, index);
-  const free = gapBetween(node, room) <= LOOP_REACH ? undefined : besides(node, room).find((box) => !obstacles.some((obstacle) => overlaps(box, obstacle)));
+  const free = isWithinReach(node, room) ? undefined : besides(node, room).find((box) => !obstacles.some((obstacle) => overlaps(box, obstacle)));
   const label = free ?? room;
   return { ...layout, edges: layout.edges.map((line, at) => (at === index ? { points: loopThrough(node, label), label } : line)) };
 };

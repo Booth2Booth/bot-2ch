@@ -8,6 +8,7 @@ const input: GraphInput = {
   nodes: [
     { width: 40, height: 20, group: 1 },
     { width: 40, height: 20 },
+    { width: 40, height: 20 },
   ],
   groups: [
     { titleWidth: 50, titleHeight: 20 },
@@ -27,12 +28,13 @@ const inner = box(10, 30, 60, 60);
 const apart = box(200, 0, 60, 60);
 const first = box(20, 60, 40, 20);
 const second = box(120, 120, 40, 20);
+const third = box(120, 160, 40, 20);
 const labelA = box(120, 60, 20, 10);
 const labelB = box(150, 80, 20, 10);
 
 type Parts = { readonly nodes?: readonly Box[]; readonly groups?: readonly Box[]; readonly labels?: readonly Box[] };
 
-const layoutOf = ({ nodes = [first, second], groups = [outer, inner, apart], labels = [labelA, labelB] }: Parts): GraphLayout => ({
+const layoutOf = ({ nodes = [first, second, third], groups = [outer, inner, apart], labels = [labelA, labelB] }: Parts): GraphLayout => ({
   width: 300,
   height: 200,
   nodes,
@@ -46,13 +48,13 @@ describe('isSound', () => {
   });
 
   it.each<readonly [string, Parts]>([
-    ['a coordinate is not finite', { nodes: [first, { ...second, x: Number.NaN }] }],
-    ['two nodes overlap', { groups: [outer, inner, apart], nodes: [first, box(50, 70, 40, 20)] }],
-    ['a node is outside its group', { nodes: [box(60, 60, 40, 20), second] }],
-    ['a node is on a foreign group', { nodes: [first, box(230, 30, 40, 20)] }],
+    ['a coordinate is not finite', { nodes: [first, { ...second, x: Number.NaN }, third] }],
+    ['two nodes overlap', { nodes: [first, second, box(140, 130, 40, 20)] }],
+    ['a node is outside its group', { nodes: [box(60, 60, 40, 20), second, third] }],
+    ['a node is on a foreign group', { nodes: [first, box(230, 30, 40, 20), third] }],
     ['a child group leaves its parent', { groups: [outer, { ...inner, width: 95 }, apart] }],
     ['unrelated groups overlap', { groups: [outer, inner, box(90, 0, 60, 60)] }],
-    ['a node is in a title band', { nodes: [{ ...first, y: 40 }, second] }],
+    ['a node is in a title band', { nodes: [{ ...first, y: 40 }, second, third] }],
     ['a child group is in a title band', { groups: [outer, { ...inner, y: 10 }, apart] }],
     ['a group is narrower than its title', { groups: [outer, inner, { ...apart, width: 20 }] }],
     ['a label is on a node', { labels: [box(130, 125, 20, 10), labelB] }],

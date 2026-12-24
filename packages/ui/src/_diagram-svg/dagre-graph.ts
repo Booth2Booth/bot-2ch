@@ -37,11 +37,13 @@ export const boxOf = (graph: DagreGraph, key: string, size?: Size): Box => {
   return { x: x - wide / 2, y: y - high / 2, width: wide, height: high };
 };
 
-const distanceTo = (point: Point, from: Point, to: Point): number => {
+// Squared, with no Math.hypot: engines may round that differently, and the server and the browser must agree.
+const squaredDistanceTo = (point: Point, from: Point, to: Point): number => {
   const run = { x: to.x - from.x, y: to.y - from.y };
-  const length = run.x ** 2 + run.y ** 2;
+  const length = run.x * run.x + run.y * run.y;
   const along = length === 0 ? 0 : Math.min(Math.max(((point.x - from.x) * run.x + (point.y - from.y) * run.y) / length, 0), 1);
-  return Math.hypot(point.x - from.x - along * run.x, point.y - from.y - along * run.y);
+  const off = { x: point.x - from.x - along * run.x, y: point.y - from.y - along * run.y };
+  return off.x * off.x + off.y * off.y;
 };
 
 // dagre can set a label beside its line. A point of its own at the label's centre also moves with the label later.
@@ -49,7 +51,7 @@ const throughLabel = (points: readonly Point[], label: Box): readonly Point[] =>
   const centre = centreOf(label);
   if (points.some((point) => point.x === centre.x && point.y === centre.y)) return points;
 
-  const distances = points.slice(1).map((to, at) => distanceTo(centre, points[at] ?? to, to));
+  const distances = points.slice(1).map((to, at) => squaredDistanceTo(centre, points[at] ?? to, to));
   const after = distances.indexOf(Math.min(...distances)) + 1;
   return [...points.slice(0, after), centre, ...points.slice(after)];
 };
