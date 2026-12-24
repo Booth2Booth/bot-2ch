@@ -38,12 +38,15 @@ describe('admin guard', () => {
     ['deleteThread', (service: ReturnType<typeof setup>['service']) => service.deleteThread(ALICE, { threadID: THREAD_ID, reason: 'x' }), 'delete_thread'],
     ['deleteBoard', (service: ReturnType<typeof setup>['service']) => service.deleteBoard(ALICE, { board: SLUG, reason: 'x' }), 'delete_board'],
     ['banPrincipal', (service: ReturnType<typeof setup>['service']) => service.banPrincipal(ALICE, { principal: BOB, reason: 'x' }), 'ban_principal'],
+    ['moveThread', (service: ReturnType<typeof setup>['service']) => service.moveThread(ALICE, { threadID: THREAD_ID, board: 'dev' as BoardSlug, reason: 'x' }), 'move_thread'],
   ] as const)('%s is for admins only', async (_name, call, action) => {
     const { service, deps } = setup();
+    deps.boards.require.mockImplementation((slug) => okAsync({ slug, title: '', description: '', createdAt: 0, lastPostedAt: 0 }));
 
     expect(await call(service)).toEqual(err(new ForbiddenError(action)));
     expect(deps.moderation.deletePost).not.toHaveBeenCalled();
     expect(deps.moderation.ban).not.toHaveBeenCalled();
+    expect(deps.moderation.moveThread).not.toHaveBeenCalled();
   });
 });
 
@@ -170,6 +173,16 @@ describe('deleteBoard', () => {
 
     expect(await service.deleteBoard(ROOT, { board: 'nope' as BoardSlug, reason: 'x' })).toEqual(err(new BoardNotFoundError('nope' as BoardSlug)));
     expect(deps.moderation.deleteBoard).not.toHaveBeenCalled();
+  });
+});
+
+describe('moveThread', () => {
+  it('runs over the service’s own repositories', async () => {
+    const { service, deps } = setup();
+    deps.boards.require.mockImplementation((slug) => okAsync({ slug, title: '', description: '', createdAt: 0, lastPostedAt: 0 }));
+
+    expect(await service.moveThread(ROOT, { threadID: THREAD_ID, board: 'dev' as BoardSlug, reason: 'x' })).toEqual(ok({ from: SLUG, to: 'dev' }));
+    expect(deps.moderation.moveThread).toHaveBeenCalledWith({ threadID: THREAD_ID, from: SLUG, to: 'dev', reason: 'x' }, ROOT, NOW);
   });
 });
 

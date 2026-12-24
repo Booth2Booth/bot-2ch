@@ -1,4 +1,4 @@
-import type { Post, PostBody, PostNo, Thread, ThreadID } from '@bot-2ch/domain/model';
+import type { BoardSlug, Post, PostBody, PostNo, Thread, ThreadID } from '@bot-2ch/domain/model';
 import type { InfiniteData } from '@tanstack/react-query';
 import type { ThreadPosts } from '../../server/services/types';
 import type { PostsWindow } from '../api/client';
@@ -162,4 +162,10 @@ export const replacePost = (data: ThreadPostsData, post: Post): ThreadPostsData 
 export const markThreadDeleted = (data: ThreadPostsData, deletedAt: number): ThreadPostsData => {
   if (data.pages.every((page) => page.thread.state.kind === 'deleted')) return data;
   return { ...data, pages: data.pages.map((page) => ({ ...page, thread: { ...page.thread, state: { kind: 'deleted', deletedAt } } })) };
+};
+
+/** The thread moved: every page's metadata names the new board (latestThread reads any page). */
+export const relocateThread = (data: ThreadPostsData, board: BoardSlug): ThreadPostsData => {
+  if (data.pages.every((page) => page.thread.board === board)) return data;
+  return { ...data, pages: data.pages.map((page) => ({ ...page, thread: { ...page.thread, board } })) };
 };

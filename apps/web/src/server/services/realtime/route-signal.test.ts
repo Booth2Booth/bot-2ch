@@ -1,9 +1,11 @@
-import type { PostNo } from '@bot-2ch/domain/model';
+import type { BoardSlug, PostNo } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
 import { SLUG, THREAD_ID, thread } from '../../domain.fixture';
 import type { RealtimeSignal, RoomRef } from '../types';
 import { roomDeliveries, roomName } from './route-signal';
 import type { RoomDelivery } from './route-signal';
+
+const moved = { ...thread, board: 'dev' as BoardSlug };
 
 describe('roomName', () => {
   it.each<{ room: RoomRef; expected: string }>([
@@ -45,6 +47,14 @@ describe('roomDeliveries (which room hears which signal)', () => {
       name: 'postDeleted goes to the thread room as a deletion',
       signal: { kind: 'postDeleted', threadID: THREAD_ID, no: 2 as PostNo },
       expected: [{ room: { kind: 'thread', threadID: THREAD_ID }, call: { kind: 'deleted', no: 2 } }],
+    },
+    {
+      name: 'threadMoved goes to both board rooms: a departure from the old one, an arrival at the new one',
+      signal: { kind: 'threadMoved', from: SLUG, move: 7, thread: moved },
+      expected: [
+        { room: { kind: 'board', board: SLUG }, call: { kind: 'board', change: { kind: 'departed', threadID: THREAD_ID, move: 7 } } },
+        { room: { kind: 'board', board: moved.board }, call: { kind: 'board', change: { kind: 'arrived', thread: moved, move: 7 } } },
+      ],
     },
     {
       name: 'postRelinked goes to the thread room as the call that makes a page read the post again',
