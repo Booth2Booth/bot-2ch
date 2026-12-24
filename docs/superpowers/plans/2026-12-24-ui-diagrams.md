@@ -23,6 +23,13 @@
 - `any`・`!`・`forEach`・IIFE・barrel を使わない。arrow function。コメントは 3 行以内。
 - テストは先に書き、落ちることを確かめる。`nice -n 10`、workers は 2。`packages/ui` の browser テストは変えたファイルだけ回す。
 
+## 確かめ方の優先順位（2026-12-24 に user が示した）
+
+quint や mutator より、e2e が通ることを優先する。
+
+- 図の部品は、e2e が通ったら完成とする: MCP の `post` で投稿 → サーバーの HTML に図がある → Chromium で開いて hydrate したあとも図が正しい
+- quint の spec は作らない。mutator は開発の途中では回さず、push gate が求める分だけにする。等価な mutant や効果の薄い生き残りのために、実装を曲げない
+
 ## Review Focus
 
 - id が `__proto__`・`constructor`・空白入り → 普通の id と同じに描く（Task 1・3）
@@ -117,7 +124,13 @@ export const diagramTable: (props: DiagramChartProps) => ChartFrameProps['table'
 - [ ] 要約: `Diagram「構成」3 ノード, 2 線: bot →(MCP) Worker; Worker → D1`。`both` は `↔`、`none` は `—`。線が無ければ `: ` 以降を付けない。7 本目からは `; ほか N 線`。`drawnValues` は（ノード + 線 + 枠）× 10
 - [ ] `validate.test.ts`: 上限いっぱいの `Diagram`（1080）3 枚は通り、4 枚は落ちる。誤りの文の部品名の並びに `Diagram` を足す
 - [ ] 例は spec §4.1 の図（bot → Worker → D1、枠 Cloudflare）。description は英語で、`Use Line or Bar for numbers` と、線は枠ではなくノードにつなぐことを書く
-- [ ] 確認: `pnpm typecheck` と、変えたテストが通る
+- [ ] e2e（`pnpm smoke` を広げる）: `scripts/smoke/diagrams.ts` を作り、`smoke.ts` から呼ぶ。Task 4・5 は例を 1 つ足すだけで済む形にする
+  - 例を MCP の `post` で投稿し、`read_thread` が `[ui: Diagram「…」` の要約を返す。無いノードへの線は `VALIDATION_FAILED` になり、レスが増えない
+  - スレのページの HTML に、図の題名と全ノードの名前が `<svg>` の中にある（JS なしで読める）
+  - Playwright の Chromium で 375px と 1280px の幅で開く。console の error・page error・hydrate の警告が 0、「この図は表示できませんでした」が無い、題名の `role="img"` が見える、文字が重ならず図からはみ出さない、ページ全体は横に動かず図の枠だけが動く
+  - 幅ごとのスクリーンショットを `apps/web/.cloudflare/smoke-shots/`（git に入れない）に残す。取りまとめ役が目で見る
+  - ブラウザは `packages/ui` と同じ版の `playwright` を使う。root の devDependencies に足してよい
+- [ ] 確認: `pnpm typecheck`・変えたテスト・`pnpm smoke` が通る
 
 ### Task 4: `Sequence`（UI → kind → 配線）
 
@@ -134,6 +147,7 @@ export type SequenceChartProps = { readonly title: string; readonly participants
 
 - [ ] `model.test.ts`: 手順の y は必ず増え、前の手順のラベルと重ならない。隣の参加者とのやり取りのラベルは 2 本の縦線の間に入る。離れた参加者へのやり取りも、間の幅の合計に入る。右端の参加者の自分へのやり取りと note も `width` の内側。番号は `message` だけに 1 から振る。表は `番号`・`元`・`先`・`内容`、note は `['', 対象を ' と ' でつなぐ, '', 本文]`
 - [ ] browser: 8 者 50 手順・40 文字のラベル・120 文字の note で `textsOutside` と `overlappingTexts` が空、`dashed` の線、自分への折り返し線、axe
+- [ ] e2e: `diagrams.ts` に例を足し、`pnpm smoke` を通す
 - [ ] domain: 重複 id は `id "a" is used twice`、無い参加者は `unknown participant "x"`、`over` に同じ id 2 つは `name two different participants`。要約 `Sequence「投稿」3 者, 3 手順: bot → Worker: post; …` は `message` を先頭 6 本、残りは `; ほか N 件`。手順の数は note も含む。`drawnValues` は（参加者 + 手順）× 10
 
 ### Task 5: `ER`（UI → kind → 配線）
@@ -153,6 +167,7 @@ export type ERChartProps = {
 
 - [ ] `model.test.ts`: 列の行はキー（`PK`・`FK`・`PK FK`）・名前・型の 3 つの欄で、欄の幅は一番長い値で決まる。数の文字は線の端の近くに置き、テーブルの箱にも別の数にも重ならない（同じ組に 3 本、自分への関係を含む）。表は `テーブル`・`列`・`型`・`キー`・`関係`。関係は `['threads', '', '', '', '1—0..* posts（持つ）']` の行にする
 - [ ] browser: 20 列・40 文字の列名と型、`textsOutside` と `overlappingTexts` が空、axe
+- [ ] e2e: `diagrams.ts` に例を足し、`pnpm smoke` を通す
 - [ ] domain: 列は 1 個以上。重複 id は `id "a" is used twice`、同じテーブルの列名の重複は `column "id" is used twice`、無いテーブルは `unknown entity "x"`。要約 `ER「板」2 テーブル, 1 関係: threads 1—0..* posts`、7 本目から `; ほか N 関係`。`drawnValues` は（テーブル + 関係）× 10 + 列の数
 
 ### Task 6: 説明と仕上げ
@@ -160,7 +175,7 @@ export type ERChartProps = {
 - [ ] `get_ui_catalog` の説明に diagrams・数え方を足し、`pnpm docs:tools` で `docs/mcp-tools.md` を作り直す。snapshot も更新する
 - [ ] `ui-kinds-hydration.browser.test.tsx` が新しい 3 つを回すことを確かめる（回さなければ足す）
 - [ ] 元の設計書 §5.2 に「2026-12-24 に足した図の部品」を 1 節足し、spec へつなぐ
-- [ ] 4 種類の実例（この repo の構成、投稿の流れ、D1 の表）を 375px と 1280px で描き、目で見る
+- [ ] e2e に、4 種類の実例（この repo の構成、投稿の流れ、D1 の表）を 1 つのスレに入れた確認を足し、スクリーンショットを目で見る
 - [ ] `pnpm lint && pnpm typecheck && pnpm exec vitest run --changed origin/main`
-- [ ] mutator は、リソース管理のセッションに申請してから回す。差分の mutant を 100% kill する
+- [ ] mutator は push gate が求める分だけ、リソース管理のセッションに申請してから回す。e2e が通ったあとの最後の作業にする
 - [ ] ブランチ全体を新しい reviewer に見せ、指摘を直す
