@@ -18,8 +18,8 @@ const setup = (rows: readonly SearchRow[], matches: readonly VectorMatch[], keyw
   const boards = fakeBoards();
   boards.require.mockImplementation((slug) => (slug === SLUG ? okAsync({ slug, title: '', description: '', createdAt: 0, lastPostedAt: 0 }) : errAsync(new BoardNotFoundError(slug))));
   const search = {
-    fullText: vi.fn<SearchRepository['fullText']>(() => okAsync({ rows: keyword, unchecked: null })),
-    substring: vi.fn<SearchRepository['substring']>(() => okAsync({ rows: keyword, unchecked: null })),
+    fullText: vi.fn<SearchRepository['fullText']>(() => okAsync({ rows: keyword, unchecked: null, stopped: null })),
+    substring: vi.fn<SearchRepository['substring']>(() => okAsync({ rows: keyword, unchecked: null, stopped: null })),
     scanStart: vi.fn<SearchRepository['scanStart']>(() => okAsync(null)),
     recentStart: vi.fn<SearchRepository['recentStart']>(() => okAsync(null)),
     fullTextStart: vi.fn<SearchRepository['fullTextStart']>(() => okAsync(null)),
@@ -187,7 +187,7 @@ describe('hybrid', () => {
       [1, 500],
     ]);
     expect(page).not.toHaveProperty('searchedFrom');
-    expect(search.fullText).toHaveBeenCalledExactlyOnceWith(expect.anything(), {}, { sort: 'relevance', limit: 100, window: 1000, checked: 2000 });
+    expect(search.fullText).toHaveBeenCalledExactlyOnceWith(expect.anything(), {}, { sort: 'relevance', limit: 100, window: 1000, checked: 2000, walked: 5000 });
   });
 
   it.each([
@@ -228,9 +228,18 @@ describe('hybrid', () => {
 
   it('says so when the keyword half left posts unchecked for a URL', async () => {
     const { service, search } = setup([], []);
-    search.fullText.mockReturnValue(okAsync({ rows: [row(3)], unchecked: { seq: 2, createdAt: 40 } }));
+    search.fullText.mockReturnValue(okAsync({ rows: [row(3)], unchecked: { seq: 2, createdAt: 40 }, stopped: null }));
 
     expect((await service.search({ ...hybrid, url: { kind: 'any' } }))._unsafeUnwrap().searchedFrom).toBe(41);
+  });
+
+  it('says so when the keyword half stopped before the oldest post, on every page', async () => {
+    const { service, search } = setup([row(1), row(2)], [match(1, 0.9), match(2, 0.8)]);
+    search.fullText.mockReturnValue(okAsync({ rows: [], unchecked: null, stopped: { seq: 2, createdAt: 40 } }));
+    const first = (await service.search({ ...hybrid, limit: 1 }))._unsafeUnwrap();
+    const second = (await service.search({ ...hybrid, limit: 1, cursor: first.nextCursor ?? undefined }))._unsafeUnwrap();
+
+    expect([first.searchedFrom, second.searchedFrom]).toEqual([41, 41]);
   });
 
   it('fails when the keyword half fails', async () => {

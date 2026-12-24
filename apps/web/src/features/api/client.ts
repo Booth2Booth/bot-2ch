@@ -3,7 +3,7 @@ import { hc } from 'hono/client';
 import { z } from 'zod';
 import type { AppType } from '../../server/app';
 import { CSRF_HEADER } from '../../server/csrf-header';
-import type { PostChunk, PublishedThreads, SearchHit, ShareLink, ThreadPosts } from '../../server/services/types';
+import type { PostChunk, PublishedThreads, SearchPage, ShareLink, ThreadPosts } from '../../server/services/types';
 
 // Typed REST client for the UI (design spec §3.1 /api/*). The fetch is injected: the browser's
 // fetch, or during SSR the in-process one that server.ts passes through the Start request context.
@@ -259,11 +259,11 @@ export const readChunk = async (client: ApiClient, threadID: ThreadID, no: PostN
   }
 };
 
-export const search = async (client: ApiClient, query: string, board?: BoardSlug): Promise<readonly SearchHit[]> => {
+export const search = async (client: ApiClient, query: string, board?: BoardSlug): Promise<Pick<SearchPage, 'hits' | 'searchedFrom'>> => {
   const response = await client.api.search.$get({ query: { q: query, board } });
   switch (response.status) {
     case 200:
-      return (await response.json()).hits;
+      return response.json();
     default:
       throw await failure(response);
   }

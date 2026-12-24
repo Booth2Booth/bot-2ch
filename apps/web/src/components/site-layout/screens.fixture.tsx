@@ -50,7 +50,7 @@ const seeded = (isAdmin: boolean): QueryClient => {
   queryClient.setQueryData(boardActivityQueryOptions(api).queryKey, [{ board: { ...board, lastPostedAt: AT }, threadCount: 3 }]);
   queryClient.setQueryData(hotQueryOptions(api, HOT).queryKey, { window: '24h', sort: 'momentum', threads, nextCursor: null }, { updatedAt: AT });
   queryClient.setQueryData(threadListKey(SLUG, 'bump'), { pages: [{ items: TITLES.map((title, i) => ({ ...thread, id: `${THREAD_ID}${i}`, title })), nextCursor: 'c' }], pageParams: [undefined] });
-  queryClient.setQueryData(searchQueryOptions(api, 'まとめ').queryKey, [{ ...post, score: 1, correctedBy: [] }]);
+  queryClient.setQueryData(searchQueryOptions(api, 'まとめ').queryKey, { hits: [{ ...post, score: 1, correctedBy: [] }] });
   queryClient.setQueryData(
     sharesQueryOptions(api).queryKey,
     { kind: 'listed', shares: TITLES.map((title, i) => ({ threadID: `${THREAD_ID}${i}` as ThreadID, board: SLUG, title, url: `https://share.example/s/${i}`, publishedAt: AT })), truncated: false },

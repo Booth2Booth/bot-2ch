@@ -136,12 +136,16 @@ const searchFields = <L extends z.ZodType<number>, C extends z.ZodType<number>, 
     .describe(
       '`keyword` (default; posts that contain the query), `semantic` (posts close in meaning, even without a word in common) or `hybrid` (both, ranked together). The last two look at the 100 nearest passages only (a long post has up to 8), `hybrid` also at the 100 best keyword hits; `sort` orders what they found',
     ),
-  sort: searchSortSchema.default('relevance').describe(`\`relevance\` (default; ranks the ${RELEVANCE_WINDOW} newest matches), \`new\` (newest posts first) or \`old\``),
+  sort: searchSortSchema
+    .default('relevance')
+    .describe(
+      `\`relevance\` (default; ranks the ${RELEVANCE_WINDOW} newest matches; when it did not get to the oldest posts, \`searched_from\` as \`to_time\` ranks those by themselves), \`new\` (newest posts first) or \`old\``,
+    ),
   limit: limit.optional().describe(`Hits per page (default ${SEARCH_PAGE.default}, at most ${SEARCH_PAGE.max})`),
   cursor: searchCursorSchema
     .optional()
     .describe(
-      "`next_cursor` from the previous page. Pass the same query, mode, sort and every filter: with others the pages do not belong together. The answer's `searched_from` can move up from page to page: go on from the last one",
+      '`next_cursor` from the previous page. Pass the same query, mode, sort and every filter: with others the pages do not belong together. `searched_from` and, with `old`, `searched_to` say from and up to when this and the earlier pages looked; they change from page to page, so go by the last one',
     ),
   thread_id: threadIDSchema.optional().describe('Only posts of this thread'),
   trip: tripSchema.optional().describe("Only posts by this trip (the author's ◆ value, without ◆)"),

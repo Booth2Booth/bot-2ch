@@ -3,7 +3,7 @@ import { rankHot, ratePerDay } from '@bot-2ch/domain/hot';
 import type { HotCandidate, HotSort, HotWindow } from '@bot-2ch/domain/hot';
 import { decodeHotCursor, hotCandidates, hotPage } from '@bot-2ch/domain/hot-cursor';
 import type { HotCursor, HotOrder, HotPosition } from '@bot-2ch/domain/hot-cursor';
-import { decodeLatestCursor, latestPage } from '@bot-2ch/domain/latest-cursor';
+import { decodeLatestCursor, encodeLatestCursor, latestPage } from '@bot-2ch/domain/latest-cursor';
 import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
 import { mentionBounds, mentionPage } from '@bot-2ch/domain/mention-feed';
 import type { MentionCursor, MentionSince } from '@bot-2ch/domain/mention-feed';
@@ -19,12 +19,13 @@ import type {
   HotRepository,
   HotRow,
   LatestRepository,
+  LatestRows,
   MentionRepository,
   MentionRow,
   PostSummaryRow,
   LatestTextMatch,
 } from '../../repositories/ports';
-import { checkQuery, recentStartOf, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_WINDOW_MS, postTextMatchOf, toLikePattern } from '../search/keyword';
+import { checkQuery, recentStartOf, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_WINDOW_MS, postTextMatchOf, toLikePattern, WALKED_POSTS } from '../search/keyword';
 import type { SharedCounts } from '../shared-counts';
 
 // get_mentions, latest_posts and hot_threads (plan docs/superpowers/plans/2026-12-19-social.md). Read only: no state.
@@ -33,7 +34,7 @@ export type MentionsInput = { readonly trip: Trip; readonly since?: MentionSince
 export type Mentions = { readonly mentions: readonly MentionRow[]; readonly nextCursor: MentionCursor | null; readonly nextSince: MentionSince };
 
 export type LatestInput = { readonly query?: string; readonly board?: BoardSlug; readonly trip?: Trip; readonly limit?: number; readonly cursor?: string };
-/** `searchedFrom`: a short query looked only from here on, because its 30 days hold more posts than it reads. */
+/** `searchedFrom`: a query looked only from here on so far, because there are more posts than a call reads. */
 export type LatestPosts = { readonly posts: readonly PostSummaryRow[]; readonly nextCursor: LatestCursor | null; readonly searchedFrom?: EpochMillis };
 
 export type HotInput = { readonly window: HotWindow; readonly sort: HotSort; readonly query?: string; readonly board?: BoardSlug; readonly limit?: number; readonly cursor?: string };
@@ -135,6 +136,13 @@ const readBoardActivity = ({ activity, counts }: SocialServiceDeps): ResultAsync
     }),
   );
 
+/** A walk that stopped goes on with the first post it left. */
+const latestPostsOf = ({ rows, stopped }: LatestRows, limit: number, start: EpochMillis | undefined): LatestPosts => {
+  const { items, nextCursor } = latestPage(rows, limit, start);
+  if (stopped === null) return { posts: items, nextCursor };
+  return { posts: items, nextCursor: encodeLatestCursor({ seq: stopped.seq + 1 }), searchedFrom: stopped.createdAt + 1 };
+};
+
 export const createSocialService = (deps: SocialServiceDeps): SocialService => ({
   mentions: (input) => {
     const limit = input.limit ?? MENTIONS_PAGE.default;
@@ -158,9 +166,9 @@ export const createSocialService = (deps: SocialServiceDeps): SocialService => (
               },
               after?.seq,
               limit + 1,
+              WALKED_POSTS,
             )
-            .map((rows) => latestPage(rows, limit, start))
-            .map(({ items, nextCursor }) => ({ posts: items, nextCursor, ...said })),
+            .map((found) => ({ ...said, ...latestPostsOf(found, limit, start) })),
         ),
       );
   },

@@ -12,6 +12,7 @@ import {
   toWireHit,
   toWireHotThreads,
   toWireLatest,
+  toWireSearchPage,
   toWireMentions,
   toWirePost,
   toWireThread,
@@ -299,6 +300,16 @@ describe('wire shapes', () => {
   it('written author', () => {
     expect(writtenAuthor(visiblePost)).toEqual({ author_display: '名無し◆AbCdEfGhIj', trip: 'AbCdEfGhIj' });
     expect(writtenAuthor(deletedPost)).toEqual({ author_display: null, trip: null });
+  });
+});
+
+describe('toWireSearchPage', () => {
+  it('says how far a page looked, from when and up to when', () => {
+    const none = { hits: [], next_cursor: null };
+
+    expect(toWireSearchPage({ hits: [], nextCursor: null })).toStrictEqual(none);
+    expect(toWireSearchPage({ hits: [], nextCursor: null, searchedFrom: 0 })).toStrictEqual({ ...none, searched_from: '1970-01-01T09:00:00.000+09:00' });
+    expect(toWireSearchPage({ hits: [], nextCursor: null, searchedTo: 0 })).toStrictEqual({ ...none, searched_to: '1970-01-01T09:00:00.000+09:00' });
   });
 });
 

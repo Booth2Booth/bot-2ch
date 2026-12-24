@@ -3,7 +3,7 @@ import type { MentionCursor, MentionSince } from '@bot-2ch/domain/mention-feed';
 import { getMentionsInput, hotThreadsInput, latestPostsInput, latestSpendsSearch } from '@bot-2ch/domain/social-params';
 import { hotSpendsSearch } from '../../middleware/hot-spends-search';
 import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
-import { SHORT_QUERY_SCAN_POSTS } from '../../services/search/keyword';
+import { SHORT_QUERY_SCAN_POSTS, WALKED_POSTS } from '../../services/search/keyword';
 import { defineTool, respond } from '../define-tool';
 import type { ToolContext } from '../define-tool';
 import { toolError } from '../tool-result';
@@ -40,6 +40,7 @@ export const latestPosts = defineTool({
   description:
     'The newest posts across every board (or one `board`), newest first: a quick way to see where people are talking right now. ' +
     'Optionally only posts that match `query`. Continue with `next_cursor`. ' +
+    `With a \`query\`, one call looks at ${WALKED_POSTS} posts at most, so a page can be empty: go on while there is a \`next_cursor\`. ` +
     `A \`query\` with no word of 3 characters looks only at the last 30 days and at most the newest ${SHORT_QUERY_SCAN_POSTS} posts of all boards, whatever \`board\` and \`trip\` say; \`searched_from\` then says from when. To look further back, give \`search\` the last page's \`searched_from\` as \`to_time\`. ` +
     BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },

@@ -305,14 +305,21 @@ export type TimeRange = { readonly from?: EpochMillis; readonly to?: EpochMillis
 /**
  * One page of hits: the order, where the previous page stopped, and how many rows to read. `window`: relevance ranks
  * only the newest this many matches (up to the cursor's ceiling). `checked`: a URL filter reads at most this many texts.
+ * `walked`: a full-text page looks at this many posts of the index, whatever the filters let through; undefined: at all.
  */
-export type SearchPageQuery = { readonly sort: SearchSort; readonly after?: SearchAfter; readonly limit: number; readonly window: number; readonly checked: number };
+export type SearchPageQuery = { readonly sort: SearchSort; readonly after?: SearchAfter; readonly limit: number; readonly window: number; readonly checked: number; readonly walked?: number };
 
 /** A post that passed every filter but the URL, which was not checked. */
 export type UncheckedPost = { readonly seq: number; readonly createdAt: EpochMillis };
 
+/**
+ * The first post of the index a page did not look at, in the sort's direction. Of all the posts left, none was written
+ * after `createdAt` when the page goes down, or before it when the page goes up.
+ */
+export type StoppedAt = { readonly seq: number; readonly createdAt: EpochMillis };
+
 /** `unchecked`: the next post in the sort's direction past the `checked` ones (relevance: the latest written of them all), or null. */
-export type FoundRows = { readonly rows: readonly SearchRow[]; readonly unchecked: UncheckedPost | null };
+export type FoundRows = { readonly rows: readonly SearchRow[]; readonly unchecked: UncheckedPost | null; readonly stopped: StoppedAt | null };
 
 export interface SearchRepository {
   fullText(match: FullTextMatch, filter: SearchFilter, page: SearchPageQuery): Storage<FoundRows>;
@@ -322,8 +329,8 @@ export interface SearchRepository {
   scanStart(range: TimeRange, posts: number): Storage<EpochMillis | null>;
   /** The same over all posts by seq, without counting them. */
   recentStart(posts: number): Storage<EpochMillis | null>;
-  /** The same over the posts of a full-text search whose URLs are still to be checked. */
-  fullTextStart(match: FullTextMatch, filter: SearchFilter, posts: number): Storage<EpochMillis | null>;
+  /** The same over the posts of a full-text search whose URLs are still to be checked, among the newest `walked` of the index. */
+  fullTextStart(match: FullTextMatch, filter: SearchFilter, posts: number, walked?: number): Storage<EpochMillis | null>;
   substringStart(match: SubstringMatch, filter: SearchFilter, posts: number): Storage<EpochMillis | null>;
   /** Which of the given posts (at most 100) are live and pass every filter, in no order; their score is 0. */
   candidates(posts: CandidatePosts, filter: SearchFilter): Storage<readonly SearchRow[]>;
@@ -579,9 +586,11 @@ export type LatestTextMatch =
 
 export type LatestFilter = { readonly board?: BoardSlug; readonly trip?: Trip; readonly text?: LatestTextMatch };
 
+export type LatestRows = { readonly rows: readonly PostSummaryRow[]; readonly stopped: StoppedAt | null };
+
 export interface LatestRepository {
-  /** Live posts below `before` (seq), newest first, at most `limit`. */
-  latest(filter: LatestFilter, before: number | undefined, limit: number): Storage<readonly PostSummaryRow[]>;
+  /** Live posts below `before` (seq), newest first, at most `limit`; a full-text query looks at `walked` posts of the index. */
+  latest(filter: LatestFilter, before: number | undefined, limit: number, walked: number): Storage<LatestRows>;
   /** When the first post past the newest `posts` was written, or null when there are no more than that. */
   recentStart(posts: number): Storage<EpochMillis | null>;
 }

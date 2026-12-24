@@ -17,13 +17,15 @@ import {
   SHORT_QUERY_SCAN_POSTS,
   SHORT_QUERY_WINDOW_MS,
   postTextMatchOf,
+  RANKED_POSTS,
   textMatchOf,
   toLikePattern,
   URL_CHECK_LIMIT,
   URL_CHECK_POSTS,
+  WALKED_POSTS,
 } from './keyword';
 
-const found = (rows: readonly SearchRow[], unchecked: FoundRows['unchecked'] = null): FoundRows => ({ rows, unchecked });
+const found = (rows: readonly SearchRow[], unchecked: FoundRows['unchecked'] = null, stopped: FoundRows['stopped'] = null): FoundRows => ({ rows, unchecked, stopped });
 
 const setup = () => {
   const boards = fakeBoards();
@@ -94,7 +96,11 @@ describe('search.search', () => {
     search.fullText.mockReturnValue(okAsync(found([row(4, 9)])));
 
     expect(await service.search({ query: ' 雑談ス ', ...relevance })).toEqual(ok({ hits: [hitOf(row(4, 9))], nextCursor: null }));
-    expect(search.fullText).toHaveBeenCalledWith({ words: ['雑談ス'] }, {}, { sort: 'relevance', limit: SEARCH_PAGE.default + 1, window: RELEVANCE_WINDOW, checked: URL_CHECK_LIMIT });
+    expect(search.fullText).toHaveBeenCalledWith(
+      { words: ['雑談ス'] },
+      {},
+      { sort: 'relevance', limit: SEARCH_PAGE.default + 1, window: RELEVANCE_WINDOW, checked: URL_CHECK_LIMIT, walked: RANKED_POSTS },
+    );
     expect(search.substring).not.toHaveBeenCalled();
   });
 
@@ -142,6 +148,7 @@ describe('search.search', () => {
       limit: 3,
       window: RELEVANCE_WINDOW,
       checked: URL_CHECK_LIMIT,
+      walked: WALKED_POSTS,
     });
     expect(search.scanStart).not.toHaveBeenCalled();
   });
@@ -374,6 +381,102 @@ describe('search.search', () => {
     expect(page.nextCursor).toBe(encodeSearchCursor('new', { score: 0, seq: 4, ceiling: 0, start: 0 }));
   });
 
+  describe('when the walk over the index stopped', () => {
+    const answer = async (
+      sort: 'new' | 'old',
+      stopped: FoundRows['stopped'],
+      input: { readonly from?: number; readonly to?: number } = {},
+      rows: readonly SearchRow[] = [],
+      unchecked: FoundRows['unchecked'] = null,
+    ) => {
+      const { service, search } = setup();
+      search.fullText.mockReturnValue(okAsync(found(rows, unchecked, stopped)));
+      return (await service.search({ query: 'abc', sort, limit: 1, ...input }))._unsafeUnwrap();
+    };
+
+    it.each([
+      ['new', { nextCursor: 's1_n_a', searchedFrom: 91 }],
+      ['old', { nextCursor: 's1_o_8', searchedTo: 90 }],
+    ] as const)('goes on by %s with the first post left, and says how far it looked', async (sort, said) => {
+      expect(await answer(sort, { seq: 9, createdAt: 90 })).toEqual({ hits: [], ...said });
+    });
+
+    it.each(['new', 'old'] as const)('goes on by %s from the last hit when one more was found', async (sort) => {
+      const page = await answer(sort, { seq: 9, createdAt: 90 }, {}, [row(12), row(11)]);
+
+      expect(page.nextCursor).toBe(encodeSearchCursor(sort, { score: 0, seq: 12, ceiling: 0 }));
+    });
+
+    it.each([
+      ['new', { from: 90 }, true],
+      ['new', { from: 91 }, false],
+      ['new', { to: 5 }, true],
+      ['old', { to: 91 }, true],
+      ['old', { to: 90 }, false],
+      ['old', { from: 200 }, true],
+    ] as const)('by %s in the range %j has posts left: %s', async (sort, range, isLeft) => {
+      expect((await answer(sort, { seq: 9, createdAt: 90 }, range)).nextCursor !== null).toBe(isLeft);
+    });
+
+    it('goes on with an unchecked URL before the stop', async () => {
+      expect(await answer('new', { seq: 9, createdAt: 90 }, {}, [], { seq: 15, createdAt: 150 })).toEqual({ hits: [], nextCursor: 's1_n_g' });
+    });
+
+    it.each([
+      [90, true],
+      [91, false],
+    ])('has no posts left before the start %i of a URL filter: %s', async (start, isLeft) => {
+      const { service, search } = setup();
+      search.fullTextStart.mockReturnValue(okAsync(start));
+      search.fullText.mockReturnValue(okAsync(found([], null, { seq: 9, createdAt: 90 })));
+
+      const page = (await service.search({ query: 'abc', url: { kind: 'any' }, sort: 'new' }))._unsafeUnwrap();
+      expect(page.nextCursor !== null).toBe(isLeft);
+    });
+
+    it('ranks the newest 5000 by relevance, and keeps from when in the cursor', async () => {
+      const { service, search } = setup();
+      search.fullText.mockReturnValue(okAsync(found([row(12, 5), row(11, 4)], null, { seq: 9, createdAt: 90 })));
+
+      const page = (await service.search({ query: 'abc', limit: 1, ...relevance }))._unsafeUnwrap();
+
+      expect(search.fullText.mock.lastCall?.[2]).toMatchObject({ walked: RANKED_POSTS });
+      expect(RANKED_POSTS).toBe(5000);
+      expect(page).toMatchObject({ nextCursor: encodeSearchCursor('relevance', { score: 5, seq: 12, ceiling: row(12, 5).ceiling, start: 91 }), searchedFrom: 91 });
+      expect(page).not.toHaveProperty('searchedTo');
+    });
+
+    it.each([
+      [undefined, 91],
+      [100, 100],
+    ])('reads the later pages of a ranking from there, or from the later start %s asked for', async (from, expected) => {
+      const { service, search } = setup();
+      const cursor = encodeSearchCursor('relevance', { score: 5, seq: 9, ceiling: 12, start: 91 });
+
+      const page = await service.search({ query: 'abc', ...relevance, cursor, from });
+
+      expect(search.fullText.mock.lastCall?.[1]).toEqual({ from: expected });
+      expect(page).toEqual(ok({ hits: [], nextCursor: null, ...(from === undefined ? { searchedFrom: 91 } : {}) }));
+    });
+
+    it('ends a ranking that has no more hits, and says from when it looked', async () => {
+      const { service, search } = setup();
+      search.fullText.mockReturnValue(okAsync(found([row(12)], null, { seq: 9, createdAt: 90 })));
+
+      expect(await service.search({ query: 'abc', ...relevance })).toEqual(ok({ hits: [hitOf(row(12))], nextCursor: null, searchedFrom: 91 }));
+    });
+
+    it.each([
+      [{ seq: 15, createdAt: 150 }, 151],
+      [{ seq: 15, createdAt: 80 }, 91],
+    ])('says the later of the two when a URL was left unchecked too: %j', async (unchecked, searchedFrom) => {
+      const { service, search } = setup();
+      search.fullText.mockReturnValue(okAsync(found([], unchecked, { seq: 9, createdAt: 90 })));
+
+      expect((await service.search({ query: 'abc', url: { kind: 'any' }, ...relevance }))._unsafeUnwrap().searchedFrom).toBe(searchedFrom);
+    });
+  });
+
   describe('with a URL filter', () => {
     const url = { kind: 'domain', domain: 'example.com' } as const;
 
@@ -385,7 +488,7 @@ describe('search.search', () => {
       const page = (await service.search({ query: 'abc', board: SLUG, url, sort: 'new', limit: 1 }))._unsafeUnwrap();
 
       expect(page).toEqual({ hits: [hitOf(row(4))], nextCursor: encodeSearchCursor('new', { score: 0, seq: 4, ceiling: 0, start: 70 }), searchedFrom: 70 });
-      expect(search.fullTextStart).toHaveBeenCalledExactlyOnceWith({ words: ['abc'] }, { board: SLUG, url, from: 0 }, URL_CHECK_POSTS);
+      expect(search.fullTextStart).toHaveBeenCalledExactlyOnceWith({ words: ['abc'] }, { board: SLUG, url, from: 0 }, URL_CHECK_POSTS, WALKED_POSTS);
       expect(search.fullText.mock.lastCall?.[1]).toEqual({ board: SLUG, url, from: 70 });
 
       await service.search({ query: 'abc', board: SLUG, url, sort: 'new', limit: 1, cursor: page.nextCursor ?? undefined });
@@ -407,6 +510,10 @@ describe('search.search', () => {
       await service.search({ query: 'abc', url, ...relevance });
       await service.search({ query: '猫', url, ...relevance });
 
+      // No more than URL_CHECK_POSTS pass, so all of them are checked and none is looked for past them.
+      expect(search.fullText.mock.lastCall?.[2]).toMatchObject({ window: URL_CHECK_LIMIT, checked: RANKED_POSTS });
+      search.fullTextStart.mockReturnValue(okAsync(7));
+      await service.search({ query: 'abc', url, ...relevance });
       expect(search.fullText.mock.lastCall?.[2]).toMatchObject({ window: URL_CHECK_LIMIT, checked: URL_CHECK_LIMIT });
       expect(search.substring.mock.lastCall?.[2]).toMatchObject({ window: URL_CHECK_LIMIT, checked: URL_CHECK_LIMIT });
       expect(URL_CHECK_LIMIT).toBeGreaterThan(URL_CHECK_POSTS);

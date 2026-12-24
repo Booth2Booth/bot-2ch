@@ -4,7 +4,7 @@ import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { BoardActivityRepository, HotRepository, HotRow, LatestRepository, MentionRepository, MentionRow, PostSummaryRow } from '../../repositories/ports';
-import { SHORT_QUERY_PAGED_POSTS, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_WINDOW_MS } from '../search/keyword';
+import { SHORT_QUERY_PAGED_POSTS, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_WINDOW_MS, WALKED_POSTS } from '../search/keyword';
 import type { SharedCounts } from '../shared-counts';
 import { fakeBoards, NOW, SLUG } from '../write.fixture';
 import { createSocialService } from './index';
@@ -32,7 +32,7 @@ const setup = () => {
   const boards = fakeBoards();
   boards.require.mockImplementation((slug) => (slug === SLUG ? okAsync({ slug, title: '', description: '', createdAt: 0, lastPostedAt: 0 }) : errAsync(new BoardNotFoundError(slug))));
   const mentions = { page: vi.fn<MentionRepository['page']>(() => okAsync([])) };
-  const latest = { latest: vi.fn<LatestRepository['latest']>(() => okAsync([])), recentStart: vi.fn<LatestRepository['recentStart']>(() => okAsync(null)) };
+  const latest = { latest: vi.fn<LatestRepository['latest']>(() => okAsync({ rows: [], stopped: null })), recentStart: vi.fn<LatestRepository['recentStart']>(() => okAsync(null)) };
   const hot = { open: vi.fn<HotRepository['open']>(() => okAsync([])) };
   const activity = { list: vi.fn<BoardActivityRepository['list']>(() => okAsync([])) };
   const counts = {
@@ -93,17 +93,17 @@ describe('social.mentions', () => {
 describe('social.latest', () => {
   it('reads the newest posts across boards with one extra row', async () => {
     const { service, latest } = setup();
-    latest.latest.mockReturnValue(okAsync([summary(9), summary(8)]));
+    latest.latest.mockReturnValue(okAsync({ rows: [summary(9), summary(8)], stopped: null }));
 
     expect(await service.latest({ limit: 1 })).toEqual(ok({ posts: [summary(9)], nextCursor: 'l1_9' }));
-    expect(latest.latest.mock.calls).toStrictEqual([[{}, undefined, 2]]);
+    expect(latest.latest.mock.calls).toStrictEqual([[{}, undefined, 2, WALKED_POSTS]]);
   });
 
   it('narrows by trip', async () => {
     const { service, latest } = setup();
 
     await service.latest({ trip: TRIP });
-    expect(latest.latest.mock.calls).toStrictEqual([[{ trip: TRIP }, undefined, 51]]);
+    expect(latest.latest.mock.calls).toStrictEqual([[{ trip: TRIP }, undefined, 51, WALKED_POSTS]]);
   });
 
   it.each<{ name: string; query: string; text: unknown }>([
@@ -118,7 +118,7 @@ describe('social.latest', () => {
     const { service, latest } = setup();
 
     expect(await service.latest({ query, board: SLUG, cursor: 'l1_a' })).toEqual(ok({ posts: [], nextCursor: null }));
-    expect(latest.latest).toHaveBeenCalledWith({ board: SLUG, text }, 10, 51);
+    expect(latest.latest).toHaveBeenCalledWith({ board: SLUG, text }, 10, 51, WALKED_POSTS);
   });
 
   it.each([
@@ -146,8 +146,15 @@ describe('social.latest', () => {
     const page = (await service.latest({ query: '雑談', cursor: `l1_5~${(start + 7).toString(36)}` }))._unsafeUnwrap();
 
     expect(latest.recentStart).toHaveBeenCalledExactlyOnceWith(SHORT_QUERY_PAGED_POSTS);
-    expect(latest.latest).toHaveBeenCalledWith({ text: expect.objectContaining({ since: start + since }) }, 5, expect.any(Number));
+    expect(latest.latest).toHaveBeenCalledWith({ text: expect.objectContaining({ since: start + since }) }, 5, expect.any(Number), WALKED_POSTS);
     expect(page.searchedFrom).toBe(start + since);
+  });
+
+  it('goes on with the first post a full-text query did not look at, and says from when', async () => {
+    const { service, latest } = setup();
+    latest.latest.mockReturnValue(okAsync({ rows: [summary(12)], stopped: { seq: 9, createdAt: 90 } }));
+
+    expect(await service.latest({ query: 'abc', limit: 1 })).toEqual(ok({ posts: [summary(12)], nextCursor: 'l1_a', searchedFrom: 91 }));
   });
 
   it.each([undefined, 'abc'])('does not look for a start for the query %j', async (query) => {

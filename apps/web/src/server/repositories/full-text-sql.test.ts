@@ -4,7 +4,7 @@ import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { queryWordsOf } from '@bot-2ch/domain/query-words';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { foldOf } from './case-fold';
-import { checkedWordsOf, holdsText, matchOf, phraseOf, trigramsOf } from './full-text-sql';
+import { checkedWordsOf, checksOfOthers, holdsText, matchOf, phraseOf, trigramsOf } from './full-text-sql';
 import { latestSQL } from './latest';
 import type { LatestFilter, SearchFilter, SearchPageQuery } from './ports';
 import { repliesSQL } from './replies-sql';
@@ -76,10 +76,7 @@ const phraseHits = (query: string): readonly number[] =>
 const page = (sort: SearchSort) => ({ sort, limit: 100, window: 1000, checked: 2000 });
 const search = (needle: string, sort: SearchSort = 'new', filter: SearchFilter = {}) =>
   rowsOf<{ readonly seq: number }>(db, searchSQL(fullTextSource({ words: [needle] }, filter), page(sort))).map(({ seq }) => seq);
-const latestOf = (words: readonly string[]) => {
-  const { sql, params } = latestSQL({ text: { kind: 'fullText', words } }, undefined, 100);
-  return rowsOf<{ readonly seq: number }>(db, fragment(sql, ...params)).map(({ seq }) => seq);
-};
+const latestOf = (words: readonly string[]) => rowsOf<{ readonly seq: number }>(db, latestSQL({ text: { kind: 'fullText', words } }, undefined, 100, 2000)).map(({ seq }) => seq);
 
 const latest = (needle: string) => latestOf([needle]);
 
@@ -115,17 +112,17 @@ describe('a full-text query', () => {
     ['a trip', { trip: TRIP }, undefined],
     ['a trip and a cursor', { trip: TRIP }, 20],
   ])('reads the latest hits in the order of the index, a page at a time, with %s', (_filter, filter, before) => {
-    const { sql, params } = latestSQL({ ...filter, text: { kind: 'fullText', words: ['station'] } }, before, 1);
-    const plan = rowsOf<{ readonly detail: string }>(db, fragment(`EXPLAIN QUERY PLAN ${sql}`, ...params)).map(({ detail }) => detail);
+    const { sql, binds } = latestSQL({ ...filter, text: { kind: 'fullText', words: ['station'] } }, before, 1, 2000);
+    const plan = rowsOf<{ readonly detail: string }>(db, fragment(`EXPLAIN QUERY PLAN ${sql}`, ...binds)).map(({ detail }) => detail);
 
-    expect(plan.join('\n')).toMatch(/SCAN f VIRTUAL TABLE INDEX/);
+    expect(plan.join('\n')).toMatch(filter.trip === undefined ? /SCAN posts_fts VIRTUAL TABLE INDEX/ : /SEARCH posts USING (COVERING )?INDEX posts_author_trip_idx/);
     expect(plan.join('\n')).not.toContain('TEMP B-TREE');
   });
 
   it('counts the posts of a URL check by hits, not by candidates', () => {
     const source = fullTextSource({ words: ['cat'] }, { url: { kind: 'domain', domain: 'example.com' } });
 
-    expect(rowsOf(db, candidateStartSQL(source, 0))).toEqual([{ created_at: 27 }]);
+    expect(rowsOf(db, candidateStartSQL(source, 0))).toEqual([{ seq: 27, created_at: 27 }]);
     expect(rowsOf(db, candidateStartSQL(source, 1))).toEqual([]);
   });
 
@@ -194,6 +191,75 @@ describe('a full-text query of several words', () => {
 
     expect(new Set(seqs).size).toBe(seqs.length);
     expect(seqs.filter((seq) => seq <= 140).toSorted((a, b) => a - b)).toEqual(Array.from({ length: 40 }, (_, index) => index + 101).filter((seq) => seq % 2 === 0));
+  });
+});
+
+describe('a full-text query among the posts of a trip or a thread', () => {
+  const SHORTER = Array.from({ length: 12 }, (_, index) => `w${index + 10}`);
+  const LONG_WORD = [...ALPHABET, ...GREEK].join('');
+  /** What the index decides and the text alone does not: a NUL, a word past the 12, letters past the 50 replaced. */
+  const ONLY_THE_INDEX_KNOWS: readonly (readonly [text: string, words: readonly string[]])[] = [
+    ['a stat\0ion with a NUL', ['station', 'zz']],
+    ['only sta\0 here', ['station']],
+    [`${SHORTER.join(' ')} thirteen`, [...SHORTER, 'thirteen']],
+    [`${SHORTER.join(' ')} thirt een`, [...SHORTER, 'thirteen']],
+    [`${SHORTER.join(' ')} thirteen ÉCOLE xy`, [...SHORTER, 'école', 'thirteen', 'xy']],
+    // The 13th short word is known neither to the index nor to the 12 checks: it asks for nothing.
+    ['a1 a2 a3 a4 a5 a6 a7 a8 a9 b1 b2 b3 thirteen', [...'a1 a2 a3 a4 a5 a6 a7 a8 a9 b1 b2 b3 zz'.split(' '), 'thirteen']],
+    [`${SHORTER.join(' ')} ${LONG_WORD}`, [...SHORTER, LONG_WORD]],
+    [`${SHORTER.join(' ')} ${LONG_WORD.slice(0, 54)}`, [...SHORTER, LONG_WORD]],
+    [`${LONG_WORD.slice(0, 54)}!`, [LONG_WORD]],
+    [`${LONG_WORD}?`, [LONG_WORD]],
+  ];
+  const SCOPES: readonly (readonly [string, SearchFilter])[] = [
+    ['trip', { trip: TRIP }],
+    ['thread', { threadID: OTHER }],
+  ];
+  const URLS: readonly SearchFilter['url'][] = [undefined, { kind: 'any' }, { kind: 'domain', domain: 'example.com' }];
+
+  beforeEach(() => {
+    ONLY_THE_INDEX_KNOWS.forEach(([text], index) => seedExcerpt(101 + index, text));
+    db.exec(`UPDATE posts SET author_trip = '${TRIP}'`);
+  });
+
+  it.each([...QUERIES.map((query) => [query]), ...WORD_QUERIES.map(([query]) => queryWordsOf(query)), ...ONLY_THE_INDEX_KNOWS.map(([, words]) => words), ['cat']])(
+    'finds what it finds among them all: %s, %s',
+    (...words) => {
+      const read = (filter: SearchFilter, sort: SearchSort) => rowsOf<{ readonly seq: number }>(db, searchSQL(fullTextSource({ words }, filter), page(sort))).map(({ seq }) => seq);
+
+      for (const url of URLS) for (const sort of ['new', 'old', 'relevance'] as const) for (const [, scope] of SCOPES) expect(read({ ...scope, url }, sort)).toEqual(read({ url }, sort));
+      const ofTrip = latestSQL({ trip: TRIP, text: { kind: 'fullText', words } }, undefined, 100, 2000);
+      expect(rowsOf<{ readonly seq: number }>(db, ofTrip).map(({ seq }) => seq)).toEqual(latestOf(words));
+    },
+  );
+
+  it('adds a check of the rest only past 12 words, with no letters replaced but theirs', () => {
+    const sqlOf = (words: readonly string[]) => checksOfOthers('t', { words, inURL: [] }).flatMap((check) => (check === undefined ? [] : [check.sql]));
+    const letters = [...ALPHABET, ...Array.from('աբգդեզէըթժիլխծկհձղ')].join('');
+
+    expect(sqlOf(SHORTER).join(' ')).not.toContain('json_each');
+    expect(sqlOf([...SHORTER, 'banana', 'bonobo']).filter((sql) => sql.includes('json_each'))).toEqual([
+      '(instr(t, char(0)) > 0 OR NOT EXISTS (SELECT 1 FROM json_each(?) WHERE instr(lower(t), value) = 0))',
+    ]);
+    expect(sqlOf([...SHORTER, letters.slice(0, 25), letters.slice(25)]).join(' ')).toContain('json_each');
+    expect(sqlOf([...SHORTER, letters.slice(0, 25), `${letters.slice(25)}ո`]).join(' ')).not.toContain('json_each');
+  });
+
+  it('reads the words past the 12 in the text as well', () => {
+    db.exec("INSERT INTO posts_fts (posts_fts) VALUES ('delete-all')");
+    const read = (words: readonly string[]) => rowsOf<{ readonly seq: number }>(db, searchSQL(fullTextSource({ words }, { trip: TRIP }), page('new'))).map(({ seq }) => seq);
+
+    expect(read([...SHORTER, 'thirteen'])).toEqual([105, 103]);
+    expect(read([...SHORTER, 'école', 'thirteen', 'xy'])).toEqual([105]);
+  });
+
+  it.each(SCOPES)('asks the index about no post whose text tells: %s', (_name, scope) => {
+    // FTS5 starts the whole expression anew for each post it is asked about, which rows_read does not show.
+    db.exec("INSERT INTO posts_fts (posts_fts) VALUES ('delete-all')");
+
+    expect(search('station')).toEqual([]);
+    expect(search('station', 'new', scope)).toEqual([3, 1]);
+    expect(search('sta', 'relevance', scope).toSorted((a, b) => b - a)).toEqual([3, 2, 1]);
   });
 });
 

@@ -128,8 +128,8 @@ describe('search plans on D1', () => {
   it.each<SearchFilter>([range, { ...range, authorName: 'a', hasAttachment: true, url: { kind: 'domain', domain: 'example.com' } }])('walks the FTS rowid for %j', async (filter) => {
     const detail = await plan(searchSQL(fullTextSource({ words: ['cat'] }, filter), page));
 
-    expect(detail).toContain('SCAN f VIRTUAL TABLE');
-    expect(detail).not.toContain('posts_created_idx');
+    expect(detail).toContain('SCAN posts_fts VIRTUAL TABLE');
+    expect(detail).not.toMatch(/SEARCH p USING (COVERING )?INDEX posts_created_idx/);
     expect(detail).not.toContain('TEMP B-TREE');
   });
 

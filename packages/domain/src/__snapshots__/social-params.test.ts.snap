@@ -139,7 +139,7 @@ exports[`the JSON Schema the tools advertise > latest_posts > latest_posts 1`] =
       "type": "string",
     },
     "cursor": {
-      "description": "\`next_cursor\` from the previous page (same query and board)",
+      "description": "\`next_cursor\` from the previous page (same query, board and trip)",
       "maxLength": 512,
       "minLength": 1,
       "type": "string",

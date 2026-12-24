@@ -65,19 +65,26 @@ HitItem.displayName = 'HitItem';
 /** Results of `/search?q=…` (keyword search; `mode` is for bots). */
 export const SearchResults = ({ query, board }: { readonly query: string; readonly board?: BoardSlug }) => {
   const client = useApiClient();
-  const { data } = useSuspenseQuery(searchQueryOptions(client, query, board));
+  const {
+    data: { hits, searchedFrom },
+  } = useSuspenseQuery(searchQueryOptions(client, query, board));
   return (
     <section className={styles.results} aria-label="Search results">
-      {data.length === 0 ? (
+      {hits.length === 0 ? (
         <p className={styles.status} lang="en">
           No results.
         </p>
       ) : null}
       <ol className={styles.hits}>
-        {data.map((hit) => (
+        {hits.map((hit) => (
           <HitItem key={`${hit.threadID}-${hit.no}`} hit={hit} />
         ))}
       </ol>
+      {searchedFrom === undefined ? null : (
+        <p className={styles.status} lang="en">
+          Older posts were not searched.
+        </p>
+      )}
     </section>
   );
 };

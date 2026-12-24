@@ -8,7 +8,7 @@ import { createCountRepository } from '../../src/server/repositories/counts';
 import { createHotRepository, openThreadsSQL } from '../../src/server/repositories/hot';
 import { createLatestRepository, latestSQL } from '../../src/server/repositories/latest';
 import { MENTIONS_SQL } from '../../src/server/repositories/mentions';
-import type { CountRepository, HotFilter, HotRepository, LatestFilter, LatestRepository, NewPost, PostRepository } from '../../src/server/repositories/ports';
+import type { CountRepository, HotFilter, HotRepository, LatestFilter, LatestRepository, LatestRows, NewPost, PostRepository } from '../../src/server/repositories/ports';
 import { createPostRepository } from '../../src/server/repositories/posts';
 import { createDB } from '../../src/server/repositories/d1';
 import { ALICE, NOW, OTHER_THREAD, resetDB, SLUG, seedBoard, seedThread, THREAD } from './seed';
@@ -51,7 +51,7 @@ beforeEach(async () => {
   await seedThread(THIRD, { title: '50%_off' });
 });
 
-const seqs = (rows: readonly { readonly seq: number }[]) => rows.map((row) => row.seq);
+const seqs = ({ rows }: LatestRows) => rows.map((row) => row.seq);
 
 describe('latest posts', () => {
   beforeEach(async () => {
@@ -62,44 +62,44 @@ describe('latest posts', () => {
   });
 
   it('reads posts across boards newest first, below the cursor', async () => {
-    expect((await latest.latest({}, undefined, 10)).map(seqs)).toEqual(ok([4, 3, 2, 1]));
-    expect((await latest.latest({}, 3, 2)).map(seqs)).toEqual(ok([2, 1]));
-    expect(await latest.latest({}, undefined, 1)).toEqual(
-      ok([{ seq: 4, threadID: THIRD, board: SLUG, title: '50%_off', no: 1, author: { name: '名無し', trip: null }, excerpt: 'hello', createdAt: NOW + 3 }]),
+    expect((await latest.latest({}, undefined, 10, 2000)).map(seqs)).toEqual(ok([4, 3, 2, 1]));
+    expect((await latest.latest({}, 3, 2, 2000)).map(seqs)).toEqual(ok([2, 1]));
+    expect(await latest.latest({}, undefined, 1, 2000)).toEqual(
+      ok({ rows: [{ seq: 4, threadID: THIRD, board: SLUG, title: '50%_off', no: 1, author: { name: '名無し', trip: null }, excerpt: 'hello', createdAt: NOW + 3 }], stopped: null }),
     );
   });
 
   it('narrows by board, by full text and by excerpt substring', async () => {
-    expect((await latest.latest({ board: OTHER_BOARD }, undefined, 10)).map(seqs)).toEqual(ok([2]));
-    expect((await latest.latest({ text: { kind: 'fullText', words: ['雑談ス'] } }, undefined, 10)).map(seqs)).toEqual(ok([1]));
-    expect((await latest.latest({ text: { kind: 'fullText', words: ['雑談'] } }, 3, 10)).map(seqs)).toEqual(ok([]));
-    expect((await latest.latest({ text: { kind: 'substring', words: ['雑談'], patterns: ['%雑談%'], since: NOW, newest: 1000 } }, undefined, 10)).map(seqs)).toEqual(ok([3, 1]));
-    expect((await latest.latest({ text: { kind: 'substring', words: ['雑談'], patterns: ['%雑談%'], since: NOW + 1, newest: 1000 } }, undefined, 10)).map(seqs)).toEqual(ok([3]));
-    expect((await latest.latest({ board: SLUG, text: { kind: 'substring', words: ['雑談'], patterns: ['%雑談%'], since: NOW, newest: 1000 } }, 3, 10)).map(seqs)).toEqual(ok([1]));
+    expect((await latest.latest({ board: OTHER_BOARD }, undefined, 10, 2000)).map(seqs)).toEqual(ok([2]));
+    expect((await latest.latest({ text: { kind: 'fullText', words: ['雑談ス'] } }, undefined, 10, 2000)).map(seqs)).toEqual(ok([1]));
+    expect((await latest.latest({ text: { kind: 'fullText', words: ['雑談'] } }, 3, 10, 2000)).map(seqs)).toEqual(ok([]));
+    expect((await latest.latest({ text: { kind: 'substring', words: ['雑談'], patterns: ['%雑談%'], since: NOW, newest: 1000 } }, undefined, 10, 2000)).map(seqs)).toEqual(ok([3, 1]));
+    expect((await latest.latest({ text: { kind: 'substring', words: ['雑談'], patterns: ['%雑談%'], since: NOW + 1, newest: 1000 } }, undefined, 10, 2000)).map(seqs)).toEqual(ok([3]));
+    expect((await latest.latest({ board: SLUG, text: { kind: 'substring', words: ['雑談'], patterns: ['%雑談%'], since: NOW, newest: 1000 } }, 3, 10, 2000)).map(seqs)).toEqual(ok([1]));
   });
 
   it('narrows by trip', async () => {
     await env.DB.prepare("UPDATE posts SET author_trip = 'AbCdEfGhIj' WHERE seq IN (1, 3)").run();
 
-    expect((await latest.latest({ trip: 'AbCdEfGhIj' as Trip }, undefined, 10)).map(seqs)).toEqual(ok([3, 1]));
-    expect((await latest.latest({ trip: 'AbCdEfGhIj' as Trip }, 3, 10)).map(seqs)).toEqual(ok([1]));
+    expect((await latest.latest({ trip: 'AbCdEfGhIj' as Trip }, undefined, 10, 2000)).map(seqs)).toEqual(ok([3, 1]));
+    expect((await latest.latest({ trip: 'AbCdEfGhIj' as Trip }, 3, 10, 2000)).map(seqs)).toEqual(ok([1]));
   });
 
   it('leaves out deleted posts, threads and boards', async () => {
     await env.DB.prepare('UPDATE posts SET deleted_at = 1 WHERE seq = 4').run();
     await env.DB.prepare('UPDATE threads SET deleted_at = 1 WHERE id = ?').bind(OTHER_THREAD).run();
-    expect((await latest.latest({}, undefined, 10)).map(seqs)).toEqual(ok([3, 1]));
+    expect((await latest.latest({}, undefined, 10, 2000)).map(seqs)).toEqual(ok([3, 1]));
 
     await env.DB.prepare('UPDATE boards SET deleted_at = 1 WHERE slug = ?').bind(SLUG).run();
-    expect((await latest.latest({}, undefined, 10)).map(seqs)).toEqual(ok([]));
+    expect((await latest.latest({}, undefined, 10, 2000)).map(seqs)).toEqual(ok([]));
   });
 });
 
 describe('latest posts: the query plans of the SQL the repository runs', () => {
   const planOf = async (filter: LatestFilter) => {
-    const { sql, params } = latestSQL(filter, 10, 10);
+    const { sql, binds } = latestSQL(filter, 10, 10, 2000);
     const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`)
-      .bind(...params)
+      .bind(...binds)
       .all<{ detail: string }>();
     return plan.results.map((row) => row.detail).join('\n');
   };
@@ -122,7 +122,7 @@ describe('latest posts: the query plans of the SQL the repository runs', () => {
       /SEARCH p USING INDEX posts_seq_idx \(seq>\? AND seq<\?\)/,
       false,
     ],
-    ['full text walks the index newest first', { text: { kind: 'fullText', words: ['雑談ス'] } }, /SCAN f VIRTUAL TABLE INDEX/, false],
+    ['full text walks the index newest first', { text: { kind: 'fullText', words: ['雑談ス'] } }, /SCAN posts_fts VIRTUAL TABLE INDEX/, false],
   ])('%s', async (_name, filter, expected, sorts) => {
     const plan = await planOf(filter);
 

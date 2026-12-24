@@ -16,6 +16,7 @@ type Hit = {
   readonly excerpt: string;
   readonly score: number;
   readonly ceiling: number;
+  readonly stopped_at: null;
 };
 
 const TRIP = 'AbCdEfGh_-' as Trip;
@@ -71,7 +72,7 @@ describe.each([
 
   it('returns the hit, its score and no ceiling for a date sort', () => {
     expect(rowsOf<Hit>(db, searchSQL(source(), page({ sort: 'new', limit: 1 })))).toEqual([
-      { seq: 5, thread_id: 'T', board_slug: 'news', no: 3, title: 'tt', excerpt: 'cat', score: expectedScore('cat', 'cat'), ceiling: 0 },
+      { seq: 5, thread_id: 'T', board_slug: 'news', no: 3, title: 'tt', excerpt: 'cat', score: expectedScore('cat', 'cat'), ceiling: 0, stopped_at: null },
     ]);
   });
 
@@ -222,7 +223,7 @@ describe('date range query plans of a short query', () => {
     [{}, false],
     [{ from: 20, threadID: 'T' as ThreadID }, false],
   ])('fixes the time index for %j: %s', (filter, fixed) => {
-    expect(substring(filter).select.includes('INDEXED BY posts_created_idx')).toBe(fixed);
+    expect(substring(filter).select({ sort: 'new' }).from.sql.includes('INDEXED BY posts_created_idx')).toBe(fixed);
   });
 
   it('starts from the posts of a date range in one board, whatever the statistics say', () => {
@@ -494,11 +495,10 @@ describe('URL filters', () => {
   });
 
   it('narrows the full-text match by the domain before any text is read', () => {
-    expect(fullText({ url: EXAMPLE }).where[0]).toEqual({
-      sql: 'posts_fts MATCH ?',
-      binds: ['"cat" AND "://" AND "exa" AND "xam" AND "amp" AND "mpl" AND "ple" AND "le." AND "e.c" AND ".co" AND "com"'],
-    });
-    expect(fullText({ url: ANY }).where[0]).toEqual({ sql: 'posts_fts MATCH ?', binds: ['"cat" AND "://"'] });
+    const matched = (url: SearchFilter['url']) => fullText({ url }).select({ sort: 'new' }).from.binds[0];
+
+    expect(matched(EXAMPLE)).toBe('"cat" AND "://" AND "exa" AND "xam" AND "amp" AND "mpl" AND "ple" AND "le." AND "e.c" AND ".co" AND "com"');
+    expect(matched(ANY)).toBe('"cat" AND "://"');
   });
 
   it.each(['\\', '"', '\\"http://a","', '\\u0001', '\\\\u0001example.com', '\u0001example.com', 'u0001example.com', ']","http://', '\n\t\u001f\u0000 x', "'); --"])(

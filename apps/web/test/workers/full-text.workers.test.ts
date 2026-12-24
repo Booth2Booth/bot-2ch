@@ -57,7 +57,7 @@ const FOLDED = Array.from({ length: 12 }, (_, index) => LETTERS.slice(3 * index,
 const DEEP = [LETTERS, Array.from(LETTERS).toReversed().join('')];
 
 describe('a query of several words on D1', () => {
-  const page = { limit: 10, window: 1000, checked: 2000 } as const;
+  const page = { limit: 10, window: 1000, checked: 2000, walked: 2000 } as const;
   /** 200 characters hold no more than these: many words, most letters in two cases, one word past 50 of them. */
   const MOST = [LETTERS, ...Array.from({ length: 40 }, (_, index) => `щ${LETTERS[index]}ю`)];
 
@@ -72,7 +72,7 @@ describe('a query of several words on D1', () => {
 
     expect((await search.fullText({ words }, {}, { ...page, sort: 'new' }))._unsafeUnwrap().rows.map(({ no }) => no)).toEqual(expected);
     expect((await search.fullText({ words }, {}, { ...page, sort: 'relevance' }))._unsafeUnwrap().rows.map(({ no }) => no)).toEqual(expected);
-    expect((await latest.latest({ text: { kind: 'fullText', words } }, undefined, 10))._unsafeUnwrap().map(({ no }) => no)).toEqual(expected);
+    expect((await latest.latest({ text: { kind: 'fullText', words } }, undefined, 10, 2000))._unsafeUnwrap().rows.map(({ no }) => no)).toEqual(expected);
   });
 
   const AFTER = [
@@ -91,7 +91,18 @@ describe('a query of several words on D1', () => {
 
     expect((await search.fullText({ words }, ALL_FILTERS, { ...page, sort, after })).map(({ rows }) => rows)).toEqual(ok([]));
     expect(await search.fullTextStart({ words }, ALL_FILTERS, 1000)).toEqual(ok(null));
-    expect(await latest.latest({ board: ALL_FILTERS.board, trip: ALL_FILTERS.trip, text: { kind: 'fullText', words } }, 9, 10)).toEqual(ok([]));
+    expect(await latest.latest({ board: ALL_FILTERS.board, trip: ALL_FILTERS.trip, text: { kind: 'fullText', words } }, 9, 10, 2000)).toEqual(ok({ rows: [], stopped: null }));
+  });
+
+  it('stays within them where the walk looks for its stop too', async () => {
+    const { search, latest } = repositories;
+    const filter = { ...ALL_FILTERS, threadID: undefined, trip: undefined };
+
+    for (const sort of ['new', 'old'] as const) {
+      const found = await search.fullText({ words: FOLDED }, filter, { ...page, sort, after: { kind: 'seq', seq: 3 } });
+      expect(found.map(({ rows }) => rows)).toEqual(ok([]));
+    }
+    expect((await latest.latest({ board: ALL_FILTERS.board, text: { kind: 'fullText', words: FOLDED } }, 9, 10, 2000)).isOk()).toBe(true);
   });
 
   it.each(AFTER)('stays within the values of a statement by $sort for many short words', async ({ sort, after }) => {
@@ -115,6 +126,6 @@ describe('a full-text query without positions on D1', () => {
 
     expect((await search.fullText({ words: [needle] }, {}, { ...page, sort: 'new' }))._unsafeUnwrap().rows.map(({ no }) => no)).toEqual(expected);
     expect((await search.fullText({ words: [needle] }, {}, { ...page, sort: 'relevance' }))._unsafeUnwrap().rows.map(({ no }) => no)).toEqual(expected);
-    expect((await latest.latest({ text: { kind: 'fullText', words: [needle] } }, undefined, 10))._unsafeUnwrap().map(({ no }) => no)).toEqual(expected);
+    expect((await latest.latest({ text: { kind: 'fullText', words: [needle] } }, undefined, 10, 2000))._unsafeUnwrap().rows.map(({ no }) => no)).toEqual(expected);
   });
 });

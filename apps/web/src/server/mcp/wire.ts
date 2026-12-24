@@ -175,10 +175,11 @@ export const toWireHit = (hit: SearchHit) => ({
   ...(hit.context === undefined ? {} : { context: hit.context.map(toWireNeighbour) }),
 });
 
-export const toWireSearchPage = ({ hits, nextCursor, searchedFrom, fallback }: SearchPage) => ({
+export const toWireSearchPage = ({ hits, nextCursor, searchedFrom, searchedTo, fallback }: SearchPage) => ({
   hits: hits.map(toWireHit),
   next_cursor: nextCursor,
   ...(searchedFrom === undefined ? {} : { searched_from: toWireTime(searchedFrom) }),
+  ...(searchedTo === undefined ? {} : { searched_to: toWireTime(searchedTo) }),
   ...(fallback === undefined ? {} : { fallback }),
 });
 
