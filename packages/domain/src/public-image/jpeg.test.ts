@@ -25,7 +25,7 @@ describe('publicJPEG', () => {
     ['the last application segment', segment(0xef, ascii(MARK))],
     ['a comment', segment(0xfe, ascii(MARK))],
     ['a JFIF with a thumbnail', segment(0xe0, join(ascii('JFIF\0'), [1, 1, 0, 0, 72, 0, 72, 1, 1], ascii(MARK)))],
-    ['a JFIF extension', segment(0xe0, ascii('JFXX\0 thumbna'))],
+    ['a JFIF extension', segment(0xe0, ascii('JFXX\0 thumbnai'))],
     ['a reserved marker below the frames', segment(0xbf, ascii(MARK))],
     ['EXIF under another marker', segment(0xe3, join(ascii('Exif\0\0'), tiff('MM', [{ tag: 0x0112, value: 6 }])))],
     ['a colour profile under another marker', segment(0xe5, ascii(`ICC_PROFILE\0${MARK}`))],
@@ -52,14 +52,14 @@ describe('publicJPEG', () => {
     expect(publicJPEG(join(PLAIN, trailer))).toEqual(PLAIN);
   });
 
-  it('drops a segment between two scans', () => {
+  it.each([0xfe, 0xbf])('drops the segment %i between two scans', (marker) => {
     const second = join(SOS, [0x9a, 0xff, 0x00], EOI);
 
-    expect(publicJPEG(join(SOI, PIXELS, segment(0xfe, ascii(MARK)), second))).toEqual(join(SOI, PIXELS, second));
+    expect(publicJPEG(join(SOI, PIXELS, segment(marker, ascii(MARK)), second))).toEqual(join(SOI, PIXELS, second));
   });
 
   it('drops fill bytes before a marker, and keeps those in a scan', () => {
-    expect(publicJPEG(join(SOI, [0xff, 0xff], PIXELS, [0xff], EOI))).toEqual(join(SOI, PIXELS, [0xff], EOI));
+    expect(publicJPEG(join(SOI, [0xff, 0xff], PIXELS, [0xff], EOI, ascii(MARK)))).toEqual(join(SOI, PIXELS, [0xff], EOI));
   });
 
   it.each([
@@ -82,6 +82,10 @@ describe('publicJPEG', () => {
     ['a segment one byte too long', join(SOI, [0xff, 0xfe, 0x00, 0x04, 1])],
     ['a length that is cut', join(SOI, [0xff, 0xfe, 0x00])],
     ['a length below two', join(SOI, [0xff, 0xfe, 0x00, 0x01], EOI)],
+    ['a cut scan header', join(SOI, DQT, SOS.subarray(0, 6))],
+    ['a scan header with a length below two', join(SOI, DQT, [0xff, 0xda, 0x00, 0x00], EOI)],
+    // Read as a segment, the start marker would reach exactly to the end marker.
+    ['a scan header without a length in a large file', join(SOI, [0xff, 0xda, 0x00, 0x00], new Uint8Array(0xffda + 2 - 6), EOI)],
   ])('refuses %s', (_name, image) => {
     expect(publicJPEG(image)).toBeUndefined();
   });

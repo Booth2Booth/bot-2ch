@@ -51,6 +51,7 @@ describe('openShared', () => {
   it('withholds a photo too large to hold, without reading it', async () => {
     const { get, open } = setup(PHOTO);
 
+    expect(MAX_CLEANED_BYTES).toBe(33_554_432);
     expect((await open(photo(MAX_CLEANED_BYTES))).isOk()).toBe(true);
     expect(await open(photo(MAX_CLEANED_BYTES + 1))).toEqual(err(new AttachmentNotFoundError(imageAttachment.id)));
     expect(get).toHaveBeenCalledTimes(1);

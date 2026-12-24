@@ -35,6 +35,9 @@ describe('publicWebP', () => {
   });
 
   it.each([
+    ['nothing', new Uint8Array()],
+    ['a header without its form type', join(ascii('RIFF'), [0, 0, 0, 0], ascii('WEB'))],
+    ['a chunk header cut by the end of the file', webp(PIXELS, ascii('VP8'))],
     ['a cut header', webp(PIXELS).subarray(0, 11)],
     ['a declared size past the end', webp(PIXELS).subarray(0, webp(PIXELS).length - 1)],
     ['a chunk past the declared size', join(ascii('RIFF'), [16, 0, 0, 0], ascii('WEBPVP8 '), [5, 0, 0, 0, 1, 2, 3, 4], ascii(MARK))],
@@ -42,6 +45,12 @@ describe('publicWebP', () => {
     ['a VP8X of another size', webp(riffChunk('VP8X', [0x0c, 0]), PIXELS)],
   ])('refuses %s', (_name, image) => {
     expect(publicWebP(image)).toBeUndefined();
+  });
+
+  it('accepts an empty last chunk', () => {
+    const image = webp(PIXELS, riffChunk('ALPH', []));
+
+    expect(publicWebP(image)).toEqual(image);
   });
 
   it('keeps a header with no chunks', () => {

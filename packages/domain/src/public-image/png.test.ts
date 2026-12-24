@@ -25,6 +25,7 @@ describe('publicPNG', () => {
   it.each([
     ['no end chunk', join(PNG_SIGNATURE, IHDR, IDAT)],
     ['a chunk past the end', join(PNG_SIGNATURE, IHDR, IDAT.subarray(0, IDAT.length - 1))],
+    ['an end chunk past the end', join(PNG_SIGNATURE, IHDR, IDAT, [0, 0, 0, 1], IEND.subarray(4))],
     ['a cut chunk header', join(PNG_SIGNATURE, IHDR, IDAT, IEND.subarray(0, 11))],
   ])('refuses %s', (_name, image) => {
     expect(publicPNG(image)).toBeUndefined();

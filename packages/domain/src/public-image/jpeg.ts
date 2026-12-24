@@ -47,7 +47,7 @@ const scanEnd = (bytes: Uint8Array, from: number): number => {
     const next = bytes[at + 1];
     if (next === undefined) return bytes.length;
     if (next !== 0x00 && next !== 0xff && !isRestart(next)) return at;
-    at = bytes.indexOf(0xff, next === 0xff ? at + 1 : at + 2);
+    at = bytes.indexOf(0xff, at + 1);
   }
   return bytes.length;
 };
