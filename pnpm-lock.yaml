@@ -11,6 +11,14 @@ overrides:
   postcss-selector-parser@>=7.0.0 <7.1.8: ^7.1.8
   tinypool@>=2.0.0 <2.1.2: ^2.1.2
 
+patchedDependencies:
+  micromark-util-subtokenize@2.1.0:
+    hash: afffc355a92a3ff08d4ab390969f9678745cd91bafe7d7c7fc314af630e2a134
+    path: patches/micromark-util-subtokenize.patch
+  micromark@4.0.3:
+    hash: 9d0fc6f02380515b87fa9b51d10ed7735b83f2a9c8a267ec3f26996c6f1c48d8
+    path: patches/micromark.patch
+
 importers:
 
   .:
@@ -117,6 +125,9 @@ importers:
       jose:
         specifier: ^6.3.1
         version: 6.3.1
+      mdast-util-to-hast:
+        specifier: ^13.2.2
+        version: 13.2.2
       neverthrow:
         specifier: ^8.2.0
         version: 8.2.0
@@ -7540,7 +7551,7 @@ snapshots:
       decode-named-character-reference: 1.3.0
       devlop: 1.1.0
       mdast-util-to-string: 4.0.0
-      micromark: 4.0.3
+      micromark: 4.0.3(patch_hash=9d0fc6f02380515b87fa9b51d10ed7735b83f2a9c8a267ec3f26996c6f1c48d8)
       micromark-util-decode-numeric-character-reference: 2.0.2
       micromark-util-decode-string: 2.0.1
       micromark-util-normalize-identifier: 2.0.1
@@ -7705,7 +7716,7 @@ snapshots:
       micromark-util-html-tag-name: 2.0.1
       micromark-util-normalize-identifier: 2.0.1
       micromark-util-resolve-all: 2.0.1
-      micromark-util-subtokenize: 2.1.0
+      micromark-util-subtokenize: 2.1.0(patch_hash=afffc355a92a3ff08d4ab390969f9678745cd91bafe7d7c7fc314af630e2a134)
       micromark-util-symbol: 2.0.1
       micromark-util-types: 2.0.3
 
@@ -7852,7 +7863,7 @@ snapshots:
       micromark-util-encode: 2.0.1
       micromark-util-symbol: 2.0.1
 
-  micromark-util-subtokenize@2.1.0:
+  micromark-util-subtokenize@2.1.0(patch_hash=afffc355a92a3ff08d4ab390969f9678745cd91bafe7d7c7fc314af630e2a134):
     dependencies:
       devlop: 1.1.0
       micromark-util-chunked: 2.0.1
@@ -7863,7 +7874,7 @@ snapshots:
 
   micromark-util-types@2.0.3: {}
 
-  micromark@4.0.3:
+  micromark@4.0.3(patch_hash=9d0fc6f02380515b87fa9b51d10ed7735b83f2a9c8a267ec3f26996c6f1c48d8):
     dependencies:
       '@types/debug': 4.1.13
       debug: 4.4.3
@@ -7880,7 +7891,7 @@ snapshots:
       micromark-util-normalize-identifier: 2.0.1
       micromark-util-resolve-all: 2.0.1
       micromark-util-sanitize-uri: 2.0.1
-      micromark-util-subtokenize: 2.1.0
+      micromark-util-subtokenize: 2.1.0(patch_hash=afffc355a92a3ff08d4ab390969f9678745cd91bafe7d7c7fc314af630e2a134)
       micromark-util-symbol: 2.0.1
       micromark-util-types: 2.0.3
     transitivePeerDependencies:

@@ -10,6 +10,7 @@ import remarkGfm from 'remark-gfm';
 import { remarkBareURLEnd } from '../bare-url-end';
 import { remarkLinearBrackets } from '../linear-brackets';
 import { remarkLinearConstructs } from '../linear-constructs';
+import { linearListItem } from '../linear-list-item';
 import { remarkDepthCap } from '../depth-cap';
 import { MAX_POST_CHARS } from '../highlight/budget';
 import type { CodeHighlighter } from '../highlight/highlighter';
@@ -71,6 +72,8 @@ export const remarkPluginsWithUI = (markdown: string): PluggableList => [
   remarkMentions,
 ];
 type RehypePlugins = NonNullable<ComponentProps<typeof Markdown>['rehypePlugins']>;
+
+const REMARK_REHYPE_OPTIONS: ComponentProps<typeof Markdown>['remarkRehypeOptions'] = { handlers: { listItem: linearListItem } };
 
 const REHYPE_PLUGINS: RehypePlugins = [[rehypeSanitize, sanitizeSchema]];
 
@@ -212,7 +215,7 @@ const RenderedMarkdown = ({ markdown, attachments, anchor, highlightChars = MAX_
   const rehypePlugins = useMemo(() => rehypePluginsFor(highlighter, highlightChars), [highlighter, highlightChars]);
   return (
     <UIPostProvider anchor={anchor}>
-      <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} urlTransform={urlTransform} components={components}>
+      <Markdown remarkPlugins={remarkPlugins} remarkRehypeOptions={REMARK_REHYPE_OPTIONS} rehypePlugins={rehypePlugins} urlTransform={urlTransform} components={components}>
         {source}
       </Markdown>
     </UIPostProvider>

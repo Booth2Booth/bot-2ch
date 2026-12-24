@@ -9,7 +9,7 @@ import type { PluggableList, Processor } from 'unified';
 import { describe, expect, it } from 'vitest';
 import { remarkBareURLEnd } from './bare-url-end';
 import { remarkLinearBrackets } from './linear-brackets';
-import { linearHeading, remarkLinearConstructs } from './linear-constructs';
+import { linearFootnote, linearHeading, remarkLinearConstructs } from './linear-constructs';
 import { MAX_IMAGE_DEPTH } from './linear-label-end';
 import { MAX_DELIMITERS, prepareMarkdown } from './pre-parse';
 
@@ -298,11 +298,11 @@ describe('remarkLinearConstructs', () => {
   // Found by name: an upgrade that renames one would undo part of this without any other sign.
   it('finds the constructs in the installed parser', () => {
     let names: readonly (string | undefined)[] = [];
-    const look = ({ constructs: { flow, text } }: Parser): void => {
-      names = [flow, text].flatMap((record) => Object.values(record).flat() as Construct[]).map(({ name }) => name);
+    const look = ({ constructs: { document, flow, text } }: Parser): void => {
+      names = [document, flow, text].flatMap((record) => Object.values(record).flat() as Construct[]).map(({ name }) => name);
     };
     parseWith([remarkGfm, onParser(look)], 'a');
-    expect(names).toEqual(expect.arrayContaining(['htmlText', 'codeText', 'labelEnd', 'attention', 'strikethrough', 'setextUnderline']));
+    expect(names).toEqual(expect.arrayContaining(['gfmFootnoteDefinition', 'htmlText', 'codeText', 'labelEnd', 'attention', 'strikethrough', 'setextUnderline']));
   });
 });
 
@@ -396,5 +396,35 @@ describe('linearHeading', () => {
     const events = [event('enter', 'content'), event('exit', 'content')];
     const before = [...events];
     expect(linearHeading({ tokenize: (_effects, ok) => ok }).resolveTo?.(events, context)).toEqual(before);
+  });
+});
+
+describe('linearFootnote', () => {
+  it('marks the continuation for the patched tokenizer and changes nothing else', () => {
+    const footnote: Construct = { name: 'a', tokenize: (_effects, ok) => ok, continuation: { partial: true, tokenize: (_effects, _ok, nok) => nok } };
+    expect(linearFootnote(footnote)).toEqual({ ...footnote, continuation: { ...footnote.continuation, _repeatable: true } });
+  });
+
+  it('lets definitions inside each other go on together', () => {
+    let asked = 0;
+    const counting = (construct: Construct): Construct => ({
+      ...construct,
+      continuation: {
+        tokenize(effects, ok, nok) {
+          asked = asked + 1;
+          return (construct.continuation as Construct).tokenize.call(this, effects, ok, nok);
+        },
+      },
+    });
+    const look = ({ constructs: { document } }: Parser): void => {
+      Object.assign(document, { 91: [document[91] ?? []].flat().map(counting) });
+    };
+    const markdown = `a\n\n${'[^a]: b\n\n\n\t'.repeat(100)}`;
+
+    parseWith([...LINEAR, onParser(look)], markdown);
+
+    expect(asked).toBeGreaterThan(0);
+    // At each line: the outermost, which takes the indent, and the one after it.
+    expect(asked).toBeLessThanOrEqual(markdown.split('\n').length * 2);
   });
 });
