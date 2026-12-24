@@ -20,8 +20,11 @@ export const retryUnlessFinal =
 /** For a loader: the page waits for it, so a failed read shows at once instead of after its retries. */
 export const tryOnce = <T extends object>(options: T): T & { readonly retry: false } => ({ ...options, retry: false });
 
+/** The wait of a refusal that names none. */
+const DEFAULT_WAIT_SECONDS = 60;
+
 /** The milliseconds a refused reader still has to wait from the refusal; 0 for any other failure. */
-export const refusalMs = (error: unknown): number => (isRefused(error) ? (error.retryAfterSeconds ?? 0) * 1000 : 0);
+export const refusalMs = (error: unknown): number => (isRefused(error) ? (error.retryAfterSeconds ?? DEFAULT_WAIT_SECONDS) * 1000 : 0);
 
 type FailedQuery = { readonly state: { readonly error: unknown; readonly errorUpdatedAt: number } };
 

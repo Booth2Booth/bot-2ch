@@ -51,7 +51,9 @@ describe('isWaitingOut', () => {
   it.each<[string, unknown, number, boolean]>([
     ['until the wait is over', refusal, 40_001, true],
     ['not once it is over', refusal, 40_000, false],
-    ['not when no wait was named', new ApiError(429, 'RATE_LIMITED'), 100_000, false],
+    ['for a minute when no wait was named', new ApiError(429, 'RATE_LIMITED'), 40_001, true],
+    ['not after that minute', new ApiError(429, 'RATE_LIMITED'), 40_000, false],
+    ['not when the wait named is none', new ApiError(429, 'RATE_LIMITED', 0), 100_000, false],
     ['not for another failure', new ApiError(503, 'STORAGE_UNAVAILABLE', 60), 100_000, false],
     ['not when the clock was set back past the refusal', refusal, 100_001, false],
     ['from the moment of the refusal', refusal, 100_000, true],

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../features/api/client';
 import { NotFound, RouteError } from './index';
@@ -50,5 +50,19 @@ describe('route fallbacks', () => {
     expect(screen.getByText('読み込みが多すぎます。1 分ほど待ってから、もう一度読み込んでください。').getAttribute('lang')).toBe('ja');
     expect(screen.queryByText('Wait a moment and try again.')).toBeNull();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('handles a retry that rejects', async () => {
+    const failure = new Error('navigation failed');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const rootRoute = createRootRoute({ component: () => <RouteError error={new Error('x')} reset={vi.fn<() => void>()} /> });
+    const router = createRouter({ routeTree: rootRoute, history: createMemoryHistory({ initialEntries: ['/'] }) });
+    vi.spyOn(router, 'invalidate').mockRejectedValue(failure);
+    render(<RouterProvider router={router} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+
+    await waitFor(() => expect(log).toHaveBeenCalledWith('[route] try again', failure));
+    log.mockRestore();
   });
 });

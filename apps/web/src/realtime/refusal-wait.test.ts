@@ -37,7 +37,7 @@ describe('RefusalWait', () => {
     await expect(wait.read(answering())).rejects.toBe(refusal);
   });
 
-  it.each([new ApiError(503, 'STORAGE_UNAVAILABLE', 60), new ApiError(429, 'RATE_LIMITED'), new TypeError('offline')])('waits for nothing after %s', async (error) => {
+  it.each([new ApiError(503, 'STORAGE_UNAVAILABLE', 60), new ApiError(429, 'RATE_LIMITED', 0), new TypeError('offline')])('waits for nothing after %s', async (error) => {
     const wait = new RefusalWait();
     await expect(wait.read(failing(error))).rejects.toBe(error);
 

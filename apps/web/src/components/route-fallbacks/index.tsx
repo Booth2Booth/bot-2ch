@@ -21,7 +21,13 @@ export const NotFound = () => (
 /** `reset` alone would throw the failed loader's error again; invalidating runs the loader and resets the boundary too. */
 export const RouteError = ({ error }: ErrorComponentProps) => {
   const router = useRouter();
-  const handleRetry = useCallback(() => void router.invalidate(), [router]);
+  const handleRetry = useCallback(async () => {
+    try {
+      await router.invalidate();
+    } catch (failure) {
+      console.error('[route] try again', failure);
+    }
+  }, [router]);
   const refused = refusedWords(error);
   return (
     <PageMain>
