@@ -483,6 +483,10 @@
     "reason": "equivalent: undefined > maxBytes is false, so an unknown length is never refused here either way",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:31:14 response.length !== undefined -> true"
   },
+  "1gst0fr5kyn": {
+    "reason": "equivalent: a state of these constructs always returns the next state until ok or nok was called, and then left is true; the check is there for the State type",
+    "where": "apps/web/src/features/markdown/bare-url-end.ts:45:24 next === undefined -> false"
+  },
   "1gxtq4mxdgu": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:117:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -1407,6 +1411,10 @@
     "reason": "equivalent: an empty catch block returns undefined, which the only caller reads as the same not-missing answer",
     "where": "apps/web/src/features/attachments/attachment-list/use-withheld.ts:10:11 { return false; } -> {}"
   },
+  "2e34rsnb32x": {
+    "reason": "equivalent: a check at the very offset where the last one failed fails again, so asking it once more gives the same answer as recalling it",
+    "where": "apps/web/src/features/markdown/linear-url-checks.ts:51:18 from <= at -> from < at"
+  },
   "2eqr7hhuzz6": {
     "reason": "equivalent: without the 'announcing' label the state falls to the never-default, which returns the same state, as onHandled does",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:144:10 'announcing' -> ''"
@@ -2106,6 +2114,10 @@
   "msldnaifah": {
     "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",
     "where": "plugins/bot-2ch-memory/scripts/portal-call.ts:96:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "mwsxi1o3ly": {
+    "reason": "equivalent: remark-gfm passes a state for nok to every check it makes; the parameter is optional only in the Effects type",
+    "where": "apps/web/src/features/markdown/linear-url-checks.ts:49:25 ?. -> "
   },
   "mxg7k4vgwm": {
     "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",

@@ -34,6 +34,19 @@ describe('PostMarkdown on the server', () => {
     expect(spent).toBeLessThan(RENDER_MS);
   });
 
+  it.each([true, false])('ends a bare URL before Japanese punctuation (ui fences: %s)', (allowUIFences) => {
+    const html = renderToString(
+      <PostMarkdown markdown="「https://e.test/a」と https://e.test/b（**期限**: 12-30）、[x https://e.test/c。" attachments={NO_ATTACHMENTS} anchor={PlainAnchor} allowUIFences={allowUIFences} />,
+    );
+
+    expect(Array.from(html.matchAll(/href="([^"]*)"[^>]*>([^<]*)</g), ([, href, text]) => [href, text])).toEqual([
+      ['https://e.test/a', 'https://e.test/a'],
+      ['https://e.test/b', 'https://e.test/b'],
+      ['https://e.test/c', 'https://e.test/c'],
+    ]);
+    expect(html).toContain('</a>（<strong>期限</strong>: 12-30）、[x ');
+  });
+
   it('falls back to the source text of a post that throws and keeps the other posts', async () => {
     const onError = vi.fn<(error: unknown) => void>();
 
