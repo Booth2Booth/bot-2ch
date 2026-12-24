@@ -1,8 +1,9 @@
 import type { Author, BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
-import { holdsText, INDEXED_TEXT, trigramsOf } from './full-text-sql';
-import { AMONG_NEWEST, fullTextSeqColumn, POSTS_FIRST, recentStartSQL } from './search-sql';
+import { checkedWordsOf, holdsText, INDEXED_TEXT, matchOf } from './full-text-sql';
+import { AMONG_NEWEST, excerptHolds, fullTextSeqColumn, POSTS_FIRST, recentStartSQL } from './search-sql';
+import { allOf, fragment } from './sql';
 import type { LatestFilter, LatestRepository, PostSummaryRow } from './ports';
 
 export type PostSummaryDBRow = {
@@ -44,16 +45,18 @@ const textPart = (filter: LatestFilter): { readonly seq: string; readonly from: 
     case undefined:
       return { seq: 'p.seq', from: `posts p ${JOINS}`, where: [], params: [] };
     case 'fullText': {
-      const holds = holdsText(INDEXED_TEXT, text.needle);
+      const where = allOf([fragment('posts_fts MATCH ?', matchOf(text.words)), ...checkedWordsOf(text.words).map((word) => holdsText(INDEXED_TEXT, word))]);
       return {
         seq: fullTextSeqColumn(filter),
         from: `posts_fts f JOIN posts p ON p.seq = f.rowid ${JOINS}`,
-        where: ['posts_fts MATCH ?', ...(holds === undefined ? [] : [holds.sql])],
-        params: [trigramsOf(text.needle), ...(holds?.binds ?? [])],
+        where: [where.sql],
+        params: where.binds,
       };
     }
-    case 'substring':
-      return { seq: 'p.seq', from: `posts p ${POSTS_FIRST}`, where: ["p.excerpt LIKE ? ESCAPE '\\'", 'p.created_at >= ?', AMONG_NEWEST], params: [text.pattern, text.since, text.newest] };
+    case 'substring': {
+      const where = allOf([...excerptHolds(text.patterns), fragment('p.created_at >= ?', text.since), fragment(AMONG_NEWEST, text.newest)]);
+      return { seq: 'p.seq', from: `posts p ${POSTS_FIRST}`, where: [where.sql], params: where.binds };
+    }
     default: {
       const _exhaustive: never = text;
       return _exhaustive;

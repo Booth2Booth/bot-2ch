@@ -45,8 +45,8 @@ beforeEach(() => {
   seedPostAttachment(db, { thread: 'U', no: 1, id: 'A2' });
 });
 
-const fullText = (filter: SearchFilter = {}) => fullTextSource({ needle: 'cat' }, filter);
-const substring = (filter: SearchFilter = {}, since = 0) => substringSource({ pattern: '%cat%', needle: 'cat', since }, filter);
+const fullText = (filter: SearchFilter = {}) => fullTextSource({ words: ['cat'] }, filter);
+const substring = (filter: SearchFilter = {}, since = 0) => substringSource({ patterns: ['%cat%'], words: ['cat'], since }, filter);
 const page = (query: Partial<SearchPageQuery> & Pick<SearchPageQuery, 'sort'>): SearchPageQuery => ({ limit: 10, window: 1000, checked: 2000, ...query });
 const seqs = (source: ReturnType<typeof fullText>, query: SearchPageQuery) => rowsOf<Hit>(db, searchSQL(source, query)).map((hit) => hit.seq);
 
@@ -80,6 +80,13 @@ describe.each([
 
     expect(hits.map((hit) => [hit.seq, hit.score])).toEqual([2, 5, 1, 3].map((seq) => [seq, expectedScore(TEXTS[seq] ?? '', 'cat')]));
     expect(hits.every((hit) => hit.ceiling === 5)).toBe(true);
+  });
+
+  it('scores several words by the sum of what each scores alone', () => {
+    const scoreOf = (words: readonly string[]) => rowsOf<Hit>(db, searchSQL(fullTextSource({ words }, {}), { sort: 'new', limit: 9, window: 9, checked: 9 })).map(({ seq, score }) => [seq, score]);
+    const text = TEXTS[3] ?? '';
+
+    expect(scoreOf(['filler', 'cat', 'on'])).toEqual([[3, expectedScore(text, 'filler') + expectedScore(text, 'cat') + expectedScore(text, 'on')]]);
   });
 
   it('pages relevance strictly after (score, seq) inside the ceiling', () => {
@@ -222,7 +229,7 @@ describe('date range query plans of a short query', () => {
     db.exec('ANALYZE');
     db.exec("DELETE FROM sqlite_stat1; INSERT INTO sqlite_stat1 VALUES ('threads', 'threads_board_new_idx', '4000 2 1 1'), ('posts', 'posts_created_idx', '40000 1')");
     db.exec('ANALYZE sqlite_schema');
-    const inBoard = substringSource({ pattern: '%cat%', needle: 'cat', since: 20 }, { board: 'news' as BoardSlug, from: 20, to: 60 });
+    const inBoard = substringSource({ patterns: ['%cat%'], words: ['cat'], since: 20 }, { board: 'news' as BoardSlug, from: 20, to: 60 });
 
     expect(plan(searchSQL(inBoard, page({ sort: 'new' })))).toMatch(/^SEARCH p USING INDEX posts_created_idx/);
   });
@@ -281,7 +288,7 @@ describe('continuing before a scan start', () => {
 });
 
 describe('a short query without dates', () => {
-  const newest = (posts: number, filter: SearchFilter = {}) => substringSource({ pattern: '%cat%', needle: 'cat', since: 0, newest: posts }, filter);
+  const newest = (posts: number, filter: SearchFilter = {}) => substringSource({ patterns: ['%cat%'], words: ['cat'], since: 0, newest: posts }, filter);
   const plan = (sql: { readonly sql: string; readonly binds: readonly (string | number | null)[] }): string =>
     (db.prepare(`EXPLAIN QUERY PLAN ${sql.sql}`).all(...sql.binds) as { detail: string }[]).map((row) => row.detail).join('\n');
 
@@ -329,6 +336,14 @@ describe('a short query without dates', () => {
 
   it('seeks that post instead of counting up to it', () => {
     expect(plan(recentStartSQL(2))).toMatch(/SEARCH posts USING INDEX posts_seq_idx \(seq<\?\)/);
+  });
+});
+
+describe('several short words', () => {
+  it('finds the excerpts that hold each of them, in any order', () => {
+    const source = substringSource({ words: ['on', 'ca'], patterns: ['%on%', '%ca%'], since: 0 }, {});
+
+    expect(rowsOf<Hit>(db, searchSQL(source, { sort: 'new', limit: 9, window: 9, checked: 9 })).map(({ seq }) => seq)).toEqual([3]);
   });
 });
 

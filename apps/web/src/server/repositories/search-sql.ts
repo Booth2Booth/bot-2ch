@@ -1,6 +1,6 @@
 import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { SearchSort } from '@bot-2ch/domain/read-params';
-import { holdsText, INDEXED_TEXT, trigramsOf } from './full-text-sql';
+import { checkedWordsOf, holdsText, INDEXED_TEXT, matchOf } from './full-text-sql';
 import type { CandidatePosts, FullTextMatch, SearchFilter, SearchPageQuery, SubstringMatch, TimeRange, URLFilter } from './ports';
 import { allOf, beyond, fragment } from './sql';
 import type { Fragment } from './sql';
@@ -16,6 +16,12 @@ const LIVE = 'p.deleted_at IS NULL AND t.deleted_at IS NULL AND b.deleted_at IS 
 const scoreOf = (text: string, needle: string): Fragment => {
   const occurrences = `((length(lower(${text})) - length(replace(lower(${text}), lower(?), ''))) / length(?))`;
   return fragment(`CAST(1000000.0 * ${occurrences} * 2.2 / (${occurrences} + 1.2 * (0.25 + 0.75 * length(${text}) / 1000.0)) AS INTEGER)`, needle, needle, needle, needle);
+};
+
+/** The sum over the words, so a post dense in all of them comes before one that repeats a single word. */
+const scoresOf = (text: string, words: readonly string[]): Fragment => {
+  const scores = checkedWordsOf(words).map((word) => scoreOf(text, word));
+  return { sql: scores.map(({ sql }) => sql).join(' + '), binds: scores.flatMap(({ binds }) => binds) };
 };
 
 const HAS_ATTACHMENT = 'EXISTS (SELECT 1 FROM post_attachments pa WHERE pa.thread_id = p.thread_id AND pa.no = p.no)';
@@ -110,7 +116,7 @@ const ceilingOf = (after: SearchAfter | undefined, seqColumn: string): Fragment 
 export type Source = {
   readonly select: string;
   readonly text: string;
-  readonly needle: string;
+  readonly words: readonly string[];
   readonly where: readonly (Fragment | undefined)[];
   readonly textCheck: Fragment | undefined;
   readonly seqColumn: string;
@@ -156,7 +162,7 @@ const COLUMNS = 'p.seq AS seq, p.thread_id AS thread_id, t.board_slug AS board_s
 
 /** new / old: the keyset on the indexed seq column inside the scan; only the returned rows are scored. */
 const byDate = (source: Source, page: SearchPageQuery): Fragment => {
-  const score = scoreOf(source.text, source.needle);
+  const score = scoresOf(source.text, source.words);
   const { from, where, seqColumn } = scanOf(source, page);
   return {
     sql: `SELECT ${COLUMNS}, ${score.sql} AS score, 0 AS ceiling ${from.sql} WHERE ${where.sql} ORDER BY ${seqColumn} ${seqOrderOf(page.sort)} LIMIT ?`,
@@ -170,7 +176,7 @@ const byDate = (source: Source, page: SearchPageQuery): Fragment => {
  */
 const byRelevance = (source: Source, page: SearchPageQuery): Fragment => {
   const { from, where, seqColumn } = scanOf(source, page);
-  const score = scoreOf('body', source.needle);
+  const score = scoresOf('body', source.words);
   const keyset = keysetOf(page.after, page.sort, source.seqColumn);
   const newest = source.textCheck === undefined ? 'p.seq' : 'c.newest';
   const matches = `SELECT ${COLUMNS}, ${source.text} AS body, ${newest} AS newest ${from.sql} WHERE ${where.sql} ORDER BY ${seqColumn} DESC LIMIT ?`;
@@ -198,21 +204,21 @@ const JOINS = 'JOIN threads t ON t.id = p.thread_id JOIN boards b ON b.slug = t.
 /** The FTS rowid is the seq: walk it, or the trip index (author_trip, seq) when a trip narrows the posts first. */
 export const fullTextSeqColumn = (filter: Pick<SearchFilter, 'trip'>): string => (filter.trip === undefined ? 'f.rowid' : 'p.seq');
 
-/** What a post must hold: the query, and what every URL of the filter contains, so that few texts are read for one. */
-const wordsOf = ({ needle }: FullTextMatch, url: URLFilter | undefined): readonly string[] => {
-  if (url === undefined) return [needle];
-  return [needle, '://', ...(url.kind === 'domain' ? [url.domain] : [])];
+/** What every URL of the filter contains, so that few texts are read for one. */
+const textsOfURL = (url: URLFilter | undefined): readonly string[] => {
+  if (url === undefined) return [];
+  return ['://', ...(url.kind === 'domain' ? [url.domain] : [])];
 };
 
 export const fullTextSource = (match: FullTextMatch, filter: SearchFilter): Source => ({
   select: `FROM posts_fts f JOIN posts p ON p.seq = f.rowid ${JOINS}`,
   text: INDEXED_TEXT,
-  needle: match.needle,
+  words: match.words,
   where: [
-    fragment('posts_fts MATCH ?', wordsOf(match, filter.url).map(trigramsOf).join(' AND ')),
+    fragment('posts_fts MATCH ?', matchOf([...match.words, ...textsOfURL(filter.url)])),
     ...filterOf(filter, 't.board_slug'),
     fragment(LIVE),
-    ...wordsOf(match, filter.url).map((word) => holdsText(INDEXED_TEXT, word)),
+    ...[...checkedWordsOf(match.words), ...textsOfURL(filter.url)].map((word) => holdsText(INDEXED_TEXT, word)),
   ],
   textCheck: textCheckOf(filter),
   seqColumn: fullTextSeqColumn(filter),
@@ -232,12 +238,15 @@ const scannedPosts = ({ threadID, from, to }: SearchFilter): string => {
   return from !== undefined || to !== undefined ? 'posts p INDEXED BY posts_created_idx' : 'posts p';
 };
 
+/** For words too short for the index. */
+export const excerptHolds = (patterns: readonly string[]): readonly Fragment[] => checkedWordsOf(patterns).map((pattern) => fragment("p.excerpt LIKE ? ESCAPE '\\'", pattern));
+
 export const substringSource = (match: SubstringMatch, filter: SearchFilter): Source => ({
   select: `FROM ${scannedPosts(filter)} ${POSTS_FIRST}`,
   text: 'p.excerpt',
-  needle: match.needle,
+  words: match.words,
   where: [
-    fragment("p.excerpt LIKE ? ESCAPE '\\'", match.pattern),
+    ...excerptHolds(match.patterns),
     match.newest === undefined ? undefined : fragment(AMONG_NEWEST, match.newest),
     // One lower bound: with two, SQLite may seek the index with the earlier one.
     ...filterOf({ ...filter, from: Math.max(match.since, filter.from ?? match.since) }, 't.board_slug'),

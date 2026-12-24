@@ -71,11 +71,11 @@ describe('latest posts', () => {
 
   it('narrows by board, by full text and by excerpt substring', async () => {
     expect((await latest.latest({ board: OTHER_BOARD }, undefined, 10)).map(seqs)).toEqual(ok([2]));
-    expect((await latest.latest({ text: { kind: 'fullText', needle: '雑談ス' } }, undefined, 10)).map(seqs)).toEqual(ok([1]));
-    expect((await latest.latest({ text: { kind: 'fullText', needle: '雑談' } }, 3, 10)).map(seqs)).toEqual(ok([]));
-    expect((await latest.latest({ text: { kind: 'substring', pattern: '%雑談%', since: NOW, newest: 1000 } }, undefined, 10)).map(seqs)).toEqual(ok([3, 1]));
-    expect((await latest.latest({ text: { kind: 'substring', pattern: '%雑談%', since: NOW + 1, newest: 1000 } }, undefined, 10)).map(seqs)).toEqual(ok([3]));
-    expect((await latest.latest({ board: SLUG, text: { kind: 'substring', pattern: '%雑談%', since: NOW, newest: 1000 } }, 3, 10)).map(seqs)).toEqual(ok([1]));
+    expect((await latest.latest({ text: { kind: 'fullText', words: ['雑談ス'] } }, undefined, 10)).map(seqs)).toEqual(ok([1]));
+    expect((await latest.latest({ text: { kind: 'fullText', words: ['雑談'] } }, 3, 10)).map(seqs)).toEqual(ok([]));
+    expect((await latest.latest({ text: { kind: 'substring', words: ['雑談'], patterns: ['%雑談%'], since: NOW, newest: 1000 } }, undefined, 10)).map(seqs)).toEqual(ok([3, 1]));
+    expect((await latest.latest({ text: { kind: 'substring', words: ['雑談'], patterns: ['%雑談%'], since: NOW + 1, newest: 1000 } }, undefined, 10)).map(seqs)).toEqual(ok([3]));
+    expect((await latest.latest({ board: SLUG, text: { kind: 'substring', words: ['雑談'], patterns: ['%雑談%'], since: NOW, newest: 1000 } }, 3, 10)).map(seqs)).toEqual(ok([1]));
   });
 
   it('narrows by trip', async () => {
@@ -110,14 +110,19 @@ describe('latest posts: the query plans of the SQL the repository runs', () => {
     ['a trip and a board still seek the trip', { trip: 'AbCdEfGhIj' as Trip, board: SLUG }, /SEARCH p USING INDEX posts_author_trip_idx \(author_trip=\? AND seq<\?\)/, false],
     // No index orders a board's posts by seq: the board's posts are sorted, so a board alone spends a search.
     ['a board alone sorts the board posts', { board: SLUG }, /SEARCH t USING (COVERING )?INDEX threads_board_\w+ \(board_slug=\?\)/, true],
-    ['a short text reads the newest posts only', { text: { kind: 'substring', pattern: '%雑%', since: 0, newest: 5 } }, /SEARCH p USING INDEX posts_seq_idx \(seq>\? AND seq<\?\)/, false],
     [
-      'a short text in one board reads the newest posts only',
-      { board: SLUG, text: { kind: 'substring', pattern: '%雑%', since: 0, newest: 5 } },
+      'a short text reads the newest posts only',
+      { text: { kind: 'substring', words: ['雑'], patterns: ['%雑%'], since: 0, newest: 5 } },
       /SEARCH p USING INDEX posts_seq_idx \(seq>\? AND seq<\?\)/,
       false,
     ],
-    ['full text walks the index newest first', { text: { kind: 'fullText', needle: '雑談ス' } }, /SCAN f VIRTUAL TABLE INDEX/, false],
+    [
+      'a short text in one board reads the newest posts only',
+      { board: SLUG, text: { kind: 'substring', words: ['雑'], patterns: ['%雑%'], since: 0, newest: 5 } },
+      /SEARCH p USING INDEX posts_seq_idx \(seq>\? AND seq<\?\)/,
+      false,
+    ],
+    ['full text walks the index newest first', { text: { kind: 'fullText', words: ['雑談ス'] } }, /SCAN f VIRTUAL TABLE INDEX/, false],
   ])('%s', async (_name, filter, expected, sorts) => {
     const plan = await planOf(filter);
 

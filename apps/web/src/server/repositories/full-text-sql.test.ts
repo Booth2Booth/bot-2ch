@@ -1,10 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { SearchSort } from '@bot-2ch/domain/read-params';
 import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
+import { queryWordsOf } from '@bot-2ch/domain/query-words';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { holdsText, phraseOf, trigramsOf } from './full-text-sql';
+import { foldOf } from './case-fold';
+import { checkedWordsOf, holdsText, matchOf, phraseOf, trigramsOf } from './full-text-sql';
 import { latestSQL } from './latest';
-import type { LatestFilter, SearchFilter } from './ports';
+import type { LatestFilter, SearchFilter, SearchPageQuery } from './ports';
 import { repliesSQL } from './replies-sql';
 import { candidateStartSQL, fullTextSource, searchSQL } from './search-sql';
 import { fragment } from './sql';
@@ -73,11 +75,13 @@ const phraseHits = (query: string): readonly number[] =>
 
 const page = (sort: SearchSort) => ({ sort, limit: 100, window: 1000, checked: 2000 });
 const search = (needle: string, sort: SearchSort = 'new', filter: SearchFilter = {}) =>
-  rowsOf<{ readonly seq: number }>(db, searchSQL(fullTextSource({ needle }, filter), page(sort))).map(({ seq }) => seq);
-const latest = (needle: string) => {
-  const { sql, params } = latestSQL({ text: { kind: 'fullText', needle } }, undefined, 100);
+  rowsOf<{ readonly seq: number }>(db, searchSQL(fullTextSource({ words: [needle] }, filter), page(sort))).map(({ seq }) => seq);
+const latestOf = (words: readonly string[]) => {
+  const { sql, params } = latestSQL({ text: { kind: 'fullText', words } }, undefined, 100);
   return rowsOf<{ readonly seq: number }>(db, fragment(sql, ...params)).map(({ seq }) => seq);
 };
+
+const latest = (needle: string) => latestOf([needle]);
 
 /** A long body is indexed by its excerpt, which can hold a NUL; the tokenizer skips it. */
 const seedExcerpt = (seq: number, excerpt: string): void => {
@@ -111,7 +115,7 @@ describe('a full-text query', () => {
     ['a trip', { trip: TRIP }, undefined],
     ['a trip and a cursor', { trip: TRIP }, 20],
   ])('reads the latest hits in the order of the index, a page at a time, with %s', (_filter, filter, before) => {
-    const { sql, params } = latestSQL({ ...filter, text: { kind: 'fullText', needle: 'station' } }, before, 1);
+    const { sql, params } = latestSQL({ ...filter, text: { kind: 'fullText', words: ['station'] } }, before, 1);
     const plan = rowsOf<{ readonly detail: string }>(db, fragment(`EXPLAIN QUERY PLAN ${sql}`, ...params)).map(({ detail }) => detail);
 
     expect(plan.join('\n')).toMatch(/SCAN f VIRTUAL TABLE INDEX/);
@@ -119,7 +123,7 @@ describe('a full-text query', () => {
   });
 
   it('counts the posts of a URL check by hits, not by candidates', () => {
-    const source = fullTextSource({ needle: 'cat' }, { url: { kind: 'domain', domain: 'example.com' } });
+    const source = fullTextSource({ words: ['cat'] }, { url: { kind: 'domain', domain: 'example.com' } });
 
     expect(rowsOf(db, candidateStartSQL(source, 0))).toEqual([{ created_at: 27 }]);
     expect(rowsOf(db, candidateStartSQL(source, 1))).toEqual([]);
@@ -133,6 +137,63 @@ describe('a full-text query', () => {
       [24, 0],
       [23, 1],
     ]);
+  });
+});
+
+/** Words apart, in another order or case, too short for the index; a quoted run; a word no post holds. */
+const WORD_QUERIES: readonly (readonly [query: string, seqs: readonly number[]])[] = [
+  ['far station', [1]],
+  ['far xxx', [22]],
+  ['station  STATION\u3000far', [1]],
+  ['索引 作り直す', [4]],
+  ['作り直す 検索の', [4]],
+  ['の 検索の索', [5, 4]],
+  ['hello bye', [15, 14]],
+  ['"hello OR" bye', [15]],
+  ['bye "hello OR bye" x*', []],
+  ['"hello" bye', [15, 14]],
+  ['say "hello bye', [14]],
+  ['lait CAFÉ', [10]],
+  ['é cafe lait', [10]],
+  ['É cafe', [10]],
+  ['cat o', [28, 27]],
+  ['cat zz', []],
+  ['nothing station', []],
+];
+
+describe('a full-text query of several words', () => {
+  it.each(WORD_QUERIES)('finds for %j the posts %j, which hold every word somewhere', (query, expected) => {
+    const words = queryWordsOf(query);
+    const holding = TEXTS.flatMap((text, index) => (words.every((word) => foldOf(text.slice(0, 8192)).includes(foldOf(word))) ? [index + 1] : [])).toReversed();
+    const read = (sort: SearchSort) => rowsOf<{ readonly seq: number }>(db, searchSQL(fullTextSource({ words }, {}), page(sort))).map(({ seq }) => seq);
+
+    expect(holding).toEqual(expected);
+    expect(read('new')).toEqual(expected);
+    expect(read('old')).toEqual(expected.toReversed());
+    expect(read('relevance').toSorted((a, b) => b - a)).toEqual(expected);
+    expect(latestOf(words)).toEqual(expected);
+  });
+
+  it.each(['new', 'old', 'relevance'] as const)('misses and repeats nothing by %s, whatever is written between its pages', (sort) => {
+    const source = fullTextSource({ words: ['migration', 'v2', 'deploy'] }, {});
+    const texts = ['deploy v2, then the migration', 'migration and deploy', 'V2 migration: deploy, deploy, deploy', 'v2 deploy'];
+    const write = (from: number, to: number) => {
+      for (let seq = from; seq <= to; seq += 1) seedPost(db, { thread: OTHER, no: seq, seq, text: `${texts[seq % 4]} ${seq}`, createdAt: seq });
+    };
+    type Row = { readonly seq: number; readonly score: number; readonly ceiling: number };
+    const read = (last: Row | undefined): readonly number[] => {
+      const after = sort === 'relevance' ? ({ kind: 'score', ...last } as SearchPageQuery['after']) : ({ kind: 'seq', ...last } as SearchPageQuery['after']);
+      const rows = rowsOf<Row>(db, searchSQL(source, { ...page(sort), limit: 3, ...(last === undefined ? {} : { after }) }));
+      const next = rows.at(-1);
+      write(last === undefined ? 201 : 1000, last === undefined ? 220 : 0);
+      return [...rows.map(({ seq }) => seq), ...(next === undefined ? [] : read(next))];
+    };
+    write(101, 140);
+
+    const seqs = read(undefined);
+
+    expect(new Set(seqs).size).toBe(seqs.length);
+    expect(seqs.filter((seq) => seq <= 140).toSorted((a, b) => a - b)).toEqual(Array.from({ length: 40 }, (_, index) => index + 101).filter((seq) => seq % 2 === 0));
   });
 });
 
@@ -156,6 +217,32 @@ describe('trigramsOf', () => {
     ['😀😃😄x', '"😀😃😄" AND "😃😄x"'],
   ])('asks for each three characters of %s once: %s', (query, expected) => {
     expect(trigramsOf(query)).toBe(expected);
+  });
+});
+
+describe('matchOf', () => {
+  it('asks for the trigrams of the words that have any', () => {
+    expect(matchOf(['abcd', 'xy', 'def'])).toBe('"abc" AND "bcd" AND "def"');
+    expect(matchOf(['😀😃'])).toBe('"😀😃"');
+  });
+});
+
+describe('checkedWordsOf', () => {
+  const words = Array.from({ length: 12 }, (_, index) => 'x'.repeat(20 - index));
+
+  it('takes 12 words, the short ones first', () => {
+    expect(checkedWordsOf(words)).toEqual(words.toReversed());
+    expect(checkedWordsOf([...words, 'ab'])).toEqual(['ab', ...words.toReversed().slice(0, 11)]);
+  });
+
+  it('counts characters, not UTF-16 units, so a short word of emoji keeps its place', () => {
+    expect(checkedWordsOf(['abc', '😀😃'])).toEqual(['😀😃', 'abc']);
+  });
+
+  it('leaves the words past them to their trigrams, so a hit stays one', () => {
+    const many = ['the', 'station', 'is', 'far', 't', 'h', 'e', 's', 'a', 'i', 'o', 'n', 'f', 'r'];
+
+    expect(rowsOf<{ readonly seq: number }>(db, searchSQL(fullTextSource({ words: many }, {}), page('new'))).map(({ seq }) => seq)).toEqual([1]);
   });
 });
 

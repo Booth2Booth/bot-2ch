@@ -46,8 +46,8 @@ const rankSemantic = (deps: SearchServiceDeps, matches: readonly VectorMatch[], 
 };
 
 /** The semantic list and the most relevant keyword hits, fused; a post found by both counts for both. */
-const rankHybrid = (deps: SearchServiceDeps, matches: readonly VectorMatch[], needle: string, filter: SearchFilter): Storage<Ranking> => {
-  const { asked, found } = findKeyword(deps, needle, filter, { sort: 'relevance', limit: MAX_CANDIDATES });
+const rankHybrid = (deps: SearchServiceDeps, matches: readonly VectorMatch[], query: string, filter: SearchFilter): Storage<Ranking> => {
+  const { asked, found } = findKeyword(deps, query, filter, { sort: 'relevance', limit: MAX_CANDIDATES });
   return ResultAsync.combine([rankSemantic(deps, matches, filter), found]).map(([semantic, keyword]) => {
     const searchedFrom = searchedFromOf(keyword, 'relevance', asked);
     return {
@@ -58,12 +58,12 @@ const rankHybrid = (deps: SearchServiceDeps, matches: readonly VectorMatch[], ne
   });
 };
 
-const rank = (deps: SearchServiceDeps, mode: CandidateMode, matches: readonly VectorMatch[], needle: string, filter: SearchFilter): Storage<Ranking> => {
+const rank = (deps: SearchServiceDeps, mode: CandidateMode, matches: readonly VectorMatch[], query: string, filter: SearchFilter): Storage<Ranking> => {
   switch (mode) {
     case 'semantic':
       return rankSemantic(deps, matches, filter);
     case 'hybrid':
-      return rankHybrid(deps, matches, needle, filter);
+      return rankHybrid(deps, matches, query, filter);
     default: {
       const _exhaustive: never = mode;
       return _exhaustive;

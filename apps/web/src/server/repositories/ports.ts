@@ -50,7 +50,7 @@ export interface BoardRepository {
 /** A thread row as the lifecycle needs it: the wire Thread plus the purge mark. */
 export type ThreadRecord = { readonly thread: Thread; readonly purge: PurgeMark };
 
-/** A text filter: the query itself for the trigram index (≥ 3 characters), or an escaped LIKE pattern. */
+/** A text filter on a title: the query itself for the trigram index (≥ 3 characters), or an escaped LIKE pattern. */
 export type TextMatch = { readonly kind: 'fullText'; readonly needle: string } | { readonly kind: 'substring'; readonly pattern: string };
 
 export interface ThreadRepository {
@@ -314,10 +314,6 @@ export type UncheckedPost = { readonly seq: number; readonly createdAt: EpochMil
 /** `unchecked`: the next post in the sort's direction past the `checked` ones (relevance: the latest written of them all), or null. */
 export type FoundRows = { readonly rows: readonly SearchRow[]; readonly unchecked: UncheckedPost | null };
 
-/**
- * The text to look for. `needle` is the query itself (scores count its occurrences), at least 3 characters for the
- * trigram index; `pattern` is the escaped LIKE pattern of a shorter one.
- */
 export interface SearchRepository {
   fullText(match: FullTextMatch, filter: SearchFilter, page: SearchPageQuery): Storage<FoundRows>;
   /** Substring match on excerpts of live posts, written at or after `since`. */
@@ -382,9 +378,15 @@ export interface EmbeddingRepository {
   mark(marks: readonly EmbeddingMark[]): Storage<void>;
 }
 
-export type FullTextMatch = { readonly needle: string };
-/** `newest`: read only this many posts from the latest seq, since a time alone does not end a walk by seq. */
-export type SubstringMatch = { readonly pattern: string; readonly needle: string; readonly since: EpochMillis; readonly newest?: number };
+/** A post must hold every word, in any order (scores count each). One at least has the 3 characters the trigram index needs. */
+export type FullTextMatch = { readonly words: readonly string[] };
+/**
+ * Words that are all too short for the index: `patterns` are their escaped LIKE patterns. `newest`: read only this many
+ * posts from the latest seq, since a time alone does not end a walk by seq.
+ */
+export type SubstringMatch = { readonly patterns: readonly string[]; readonly words: readonly string[]; readonly since: EpochMillis; readonly newest?: number };
+/** The words of a query on posts, by how they are found. */
+export type PostTextMatch = ({ readonly kind: 'fullText' } & FullTextMatch) | ({ readonly kind: 'substring' } & Pick<SubstringMatch, 'words' | 'patterns'>);
 
 /** One post written after a cursor, with its thread. */
 export type ChangeRow = {
@@ -570,8 +572,10 @@ export interface ReplyRepository {
 
 // --- latest posts and hot threads ---
 
-/** How latest_posts narrows posts by text: the trigram index from 3 characters, else excerpts since a time, among the `newest` posts. */
-export type LatestTextMatch = Extract<TextMatch, { readonly kind: 'fullText' }> | (Extract<TextMatch, { readonly kind: 'substring' }> & { readonly since: EpochMillis; readonly newest: number });
+/** How latest_posts narrows posts by text: the trigram index when a word has 3 characters, else excerpts since a time, among the `newest` posts. */
+export type LatestTextMatch =
+  | Extract<PostTextMatch, { readonly kind: 'fullText' }>
+  | (Extract<PostTextMatch, { readonly kind: 'substring' }> & { readonly since: EpochMillis; readonly newest: number });
 
 export type LatestFilter = { readonly board?: BoardSlug; readonly trip?: Trip; readonly text?: LatestTextMatch };
 

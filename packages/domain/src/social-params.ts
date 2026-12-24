@@ -32,7 +32,9 @@ export const getRepliesInput = z.object({
 });
 
 const latestFields = <L extends z.ZodType<number>>(limit: L) => ({
-  query: searchQuerySchema.optional().describe('Only posts containing this text (full-text from 3 characters; counts against the search rate limit)'),
+  query: searchQuerySchema
+    .optional()
+    .describe('Only posts that hold every word of this, or a "quoted run" whole (excerpts of the last 30 days if all words are under 3 characters; counts against the search rate limit)'),
   board: boardSlugSchema.optional().describe('Only posts on this board (without `trip`, counts against the search rate limit)'),
   trip: tripSchema.optional().describe('Only posts by this trip (the 10 characters after ◆)'),
   limit: limit.optional().describe(`Posts per page (default ${LATEST_PAGE.default}, at most ${LATEST_PAGE.max})`),

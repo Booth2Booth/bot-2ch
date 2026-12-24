@@ -24,7 +24,7 @@ import type {
   PostSummaryRow,
   LatestTextMatch,
 } from '../../repositories/ports';
-import { checkQuery, recentStartOf, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_WINDOW_MS, textMatchOf, toLikePattern } from '../search/keyword';
+import { checkQuery, recentStartOf, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_WINDOW_MS, postTextMatchOf, toLikePattern } from '../search/keyword';
 import type { SharedCounts } from '../shared-counts';
 
 // get_mentions, latest_posts and hot_threads (plan docs/superpowers/plans/2026-12-19-social.md). Read only: no state.
@@ -72,7 +72,7 @@ type LatestText = { readonly text?: LatestTextMatch; readonly start?: EpochMilli
 /** The text filter of a checked query, and where it starts to look if that is later than 30 days ago. */
 const latestText = ({ latest, now }: SocialServiceDeps, query: string | undefined, start: EpochMillis | undefined): ResultAsync<LatestText, StorageUnavailableError> => {
   if (query === undefined) return okAsync({});
-  const match = textMatchOf(query);
+  const match = postTextMatchOf(query);
   switch (match.kind) {
     case 'fullText':
       return okAsync({ text: match });

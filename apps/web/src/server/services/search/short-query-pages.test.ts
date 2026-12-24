@@ -73,7 +73,7 @@ const searchPages =
   };
 
 const latestPages =
-  (input: { readonly board?: BoardSlug; readonly trip?: Trip } = {}): ReadPage =>
+  (input: { readonly board?: BoardSlug; readonly trip?: Trip; readonly query?: string } = {}): ReadPage =>
   async (cursor) => {
     const page = (await services().social.latest({ query: '猫', limit: 20, ...input, cursor }))._unsafeUnwrap();
     return { seqs: page.posts.map((post) => seqOf(post.excerpt)), cursor: page.nextCursor, searchedFrom: page.searchedFrom };
@@ -108,11 +108,15 @@ beforeEach(() => {
 });
 
 describe('the pages of a short query over more posts than it reads', () => {
-  const sorts = (['new', 'old', 'relevance'] as const).map((sort) => [`search by ${sort}`, () => searchPages({ query: '猫', sort, limit: 20 })] as const);
+  const sorts = (['new', 'old', 'relevance'] as const).flatMap((sort) =>
+    // Every hit holds a 0; so do posts that are none.
+    ['猫', '0 猫'].map((query) => [`search for ${query} by ${sort}`, () => searchPages({ query, sort, limit: 20 })] as const),
+  );
 
   it.each([
     ...sorts,
     ['latest', () => latestPages()],
+    ['latest for two words', () => latestPages({ query: '0 猫' })],
     ['latest of a board', () => latestPages({ board: NEWS })],
     ['latest of a trip', () => latestPages({ trip: TRIP }), ofTrip],
     ['search with a URL', () => searchPages({ query: '猫', sort: 'new', limit: 20, url: { kind: 'any' } }), withURL],
