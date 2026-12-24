@@ -4,6 +4,8 @@ import type { Box, Point } from './graph-layout';
 const CLEARANCE = 4;
 /** How much dearer a pixel is across another line's label. */
 const OVER_LABEL = 4;
+/** How much dearer a pixel is on top of another line: two lines in one lane read as one. */
+const OVER_LINE = 4;
 
 /** Right, down, left, up; the opposite of a heading is two further on. */
 export const HEADINGS = [
@@ -53,3 +55,24 @@ export const createGrid = (lines: { readonly xs: readonly number[]; readonly ys:
 };
 
 export const pointAt = ({ xs, ys }: Grid, { column, row }: { readonly column: number; readonly row: number }): Point => ({ x: xs[column] ?? 0, y: ys[row] ?? 0 });
+
+/** Raises the cost of the steps between `a` and `b` along one of the grid's lines, `stride` apart in `weights`. */
+const tollAlong = (weights: Float64Array, offsets: readonly number[], [a, b]: readonly [number, number], first: number, stride: number): void => {
+  for (const [step, offset] of offsets.entries()) {
+    if (offset < Math.min(a, b) || offset >= Math.max(a, b)) continue;
+    const at = first + step * stride;
+    weights.set([(weights[at] ?? 0) * OVER_LINE], at);
+  }
+};
+
+/** A grid on which running along the line through `points` costs more. */
+export const withLine = ({ xs, ys, across, down }: Grid, points: readonly Point[]): Grid => {
+  const grid = { xs, ys, across: across.slice(), down: down.slice() };
+  for (const [at, to] of points.slice(1).entries()) {
+    const from = points[at] ?? to;
+    const [row, column] = [ys.indexOf(from.y), xs.indexOf(from.x)];
+    if (from.y === to.y && row >= 0) tollAlong(grid.across, xs, [from.x, to.x], row * xs.length, 1);
+    if (from.x === to.x && column >= 0) tollAlong(grid.down, ys, [from.y, to.y], column, xs.length);
+  }
+  return grid;
+};

@@ -1,5 +1,5 @@
 import { findRoute } from './find-route';
-import { createGrid, type Grid, HEADINGS, pointAt, type Spot } from './route-grid';
+import { createGrid, type Grid, HEADINGS, pointAt, type Spot, withLine } from './route-grid';
 import { centreOf, EPSILON } from './geometry';
 import type { Box, GraphInput, GraphLayout, Point } from './graph-layout';
 
@@ -8,6 +8,8 @@ type Edge = GraphInput['edges'][number];
 
 /** How far a detour leaves a node, or passes a title, before it may turn. */
 const STUB = 10;
+/** Two ends on one side of a node closer than this read as one. */
+const PORT_SPACE = 8;
 
 /** Whether the segment goes through the inside of `box`, a pixel in from its border. */
 const enters = (from: Point, to: Point, box: Box): boolean => {
@@ -88,6 +90,14 @@ const routeThrough = (grid: Grid, from: readonly Port[], to: readonly Port[], ce
   return straighten([start, ...back.toReversed().map((spot) => pointAt(grid, spot)), ...on.slice(1).map((spot) => pointAt(grid, spot)), end], centre);
 };
 
+/** A line must not set out from where another's arrow lands, nor land where another sets out. */
+const freeOf = (ports: readonly Port[], taken: readonly Point[]): readonly Port[] => {
+  const free = ports.filter(({ on }) => taken.every((point) => Math.abs(point.x - on.x) + Math.abs(point.y - on.y) >= PORT_SPACE));
+  return free.length === 0 ? ports : free;
+};
+
+const besides = (near: number, far: number): readonly number[] => [near - STUB, far + STUB];
+
 /**
  * Routes again, at right angles, every line that runs through a node it does not join or through a group's title:
  * such a line reads as starting at what it comes out of. Labels stay where they are, and on their lines.
@@ -103,27 +113,41 @@ export const clearLines = (input: GraphInput, layout: GraphLayout): GraphLayout 
     box === undefined ? [] : [centreOf(box)],
   );
   const lines = {
-    xs: [...obstacles.flatMap(({ x, width }) => [x - STUB, x + width + STUB]), ...centres.map(({ x }) => x)],
-    ys: [...obstacles.flatMap(({ y, height }) => [y - STUB, y + height + STUB]), ...centres.map(({ y }) => y)],
+    xs: [...obstacles.flatMap(({ x, width }) => besides(x, x + width)), ...centres.map(({ x }) => x)],
+    ys: [...obstacles.flatMap(({ y, height }) => besides(y, y + height)), ...centres.map(({ y }) => y)],
   };
   const grid = createGrid(
     lines,
     obstacles,
     layout.edges.flatMap(({ label }) => (label === undefined ? [] : [label])),
   );
+  const kept = new Map(layout.edges.map((line, index) => [index, line]));
+  for (const { index } of blocked) kept.delete(index);
 
-  const rerouted = new Map(
-    blocked.flatMap(({ edge, index }): readonly (readonly [number, Line])[] => {
+  // One at a time, so that each sees the lanes and ports the ones before it took.
+  const rerouted = blocked.reduce<{ readonly grid: Grid; readonly lines: ReadonlyMap<number, Line> }>(
+    (done, { edge, index }) => {
       const source = layout.nodes[edge.from];
       const target = layout.nodes[edge.to];
-      const label = layout.edges[index]?.label;
-      if (source === undefined || target === undefined) return [];
-      const [from, to] = [openPorts(source, obstacles), openPorts(target, obstacles)];
-      const points = label === undefined ? directRoute(grid, from, to) : routeThrough(grid, from, to, centreOf(label));
+      const before = layout.edges[index];
+      if (source === undefined || target === undefined || before === undefined) return done;
+
+      const others = [...done.lines.values()];
+      const from = freeOf(
+        openPorts(source, obstacles),
+        others.flatMap(({ points }) => points.slice(-1)),
+      );
+      const to = freeOf(
+        openPorts(target, obstacles),
+        others.flatMap(({ points }) => points.slice(0, 1)),
+      );
+      const { label } = before;
+      const points = label === undefined ? directRoute(done.grid, from, to) : routeThrough(done.grid, from, to, centreOf(label));
       // A line with no clear way keeps the one it has.
-      if (points === undefined || goesThrough(points, inTheWay(edge))) return [];
-      return [[index, label === undefined ? { points } : { points, label }]];
-    }),
+      const line = points === undefined || goesThrough(points, inTheWay(edge)) ? before : { ...before, points };
+      return { grid: withLine(done.grid, line.points), lines: new Map([...done.lines, [index, line]]) };
+    },
+    { grid, lines: kept },
   );
-  return { ...layout, edges: layout.edges.map((line, index) => rerouted.get(index) ?? line) };
+  return { ...layout, edges: layout.edges.map((line, index) => rerouted.lines.get(index) ?? line) };
 };

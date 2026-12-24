@@ -108,3 +108,20 @@ describe.each([
     expect(crossings(input, layoutGraph(input))).toEqual([]);
   });
 });
+
+/** Whether an arrow lands on a node where another line sets out. */
+const sharesAPort = (input: GraphInput, layout: GraphLayout): boolean =>
+  input.edges.some((edge, i) =>
+    input.edges.some((other, j) => {
+      const end = layout.edges[i]?.points.at(-1);
+      const start = layout.edges[j]?.points[0];
+      return edge.to === other.from && end !== undefined && start !== undefined && Math.abs(end.x - start.x) + Math.abs(end.y - start.y) < 6;
+    }),
+  );
+
+describe('a line that was routed again', () => {
+  it.each(['down', 'right'] as const)('does not set out from where an arrow lands, %s', (direction) => {
+    const input: GraphInput = { direction, ...ARCHITECTURE };
+    expect(sharesAPort(input, layoutGraph(input))).toBe(false);
+  });
+});
