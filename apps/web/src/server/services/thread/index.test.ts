@@ -77,8 +77,8 @@ describe('thread.list', () => {
   });
 
   it.each([
-    ['猫の集会', { kind: 'fullText', phrase: '"猫の集会"' }],
-    ['abc', { kind: 'fullText', phrase: '"abc"' }],
+    ['猫の集会', { kind: 'fullText', needle: '猫の集会' }],
+    ['abc', { kind: 'fullText', needle: 'abc' }],
     ['  ab ', { kind: 'substring', pattern: '%ab%' }],
     ['5%', { kind: 'substring', pattern: '%5\\%%' }],
   ])('filters by the title %j', async (query, title) => {

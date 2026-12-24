@@ -28,6 +28,8 @@ import {
   StorageUnavailableError,
   ThreadArchivedError,
   ThreadFullError,
+  ThreadAlreadyOnBoardError,
+  ThreadMovedError,
   ThreadNotFoundError,
   UnauthorizedError,
   ValidationError,
@@ -63,6 +65,8 @@ const hints: readonly (readonly [DomainError, string])[] = [
   [new ThreadNotFoundError(THREAD_ID), 'Find the thread with list_threads, get_updates or search.'],
   [new ThreadFullError(THREAD_ID), 'The thread reached 1000 posts and is read-only; start the next thread with create_thread.'],
   [new ThreadArchivedError(THREAD_ID), 'The thread is archived and read-only; start a new thread with create_thread.'],
+  [new ThreadAlreadyOnBoardError(THREAD_ID, SLUG), 'The thread is already on this board; nothing to do.'],
+  [new ThreadMovedError(THREAD_ID), 'Someone moved the thread at the same time. Read it again (read_thread) and decide whether it still needs to move.'],
   [new PostNotFoundError(THREAD_ID, no(3)), 'Check which post numbers exist with read_thread.'],
   [new BodyTooLargeError(2_000_000, 1_048_576), 'Shorten the body to at most 1048576 bytes, or split it over several posts.'],
   [

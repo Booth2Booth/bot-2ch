@@ -26,6 +26,8 @@ import {
   ThreadDigestNotFoundError,
   PendingUploadLimitError,
   ThreadNoteLimitError,
+  ThreadAlreadyOnBoardError,
+  ThreadMovedError,
   StorageQuotaExceededError,
   StorageUnavailableError,
   ThreadArchivedError,
@@ -353,6 +355,24 @@ const rows: readonly Row[] = [
     retryable: false,
     message: 'this trip already has 100 thread notes',
     fields: { limit: 100 },
+  },
+  {
+    error: new ThreadAlreadyOnBoardError(threadID, slug),
+    name: 'ThreadAlreadyOnBoardError',
+    code: 'ALREADY_ON_BOARD',
+    statusCode: 409,
+    retryable: false,
+    message: `thread ${threadID} is already on board ${slug}`,
+    fields: { threadID, board: slug },
+  },
+  {
+    error: new ThreadMovedError(threadID),
+    name: 'ThreadMovedError',
+    code: 'THREAD_MOVED',
+    statusCode: 409,
+    retryable: true,
+    message: `thread ${threadID} was moved at the same time`,
+    fields: { threadID },
   },
 ];
 

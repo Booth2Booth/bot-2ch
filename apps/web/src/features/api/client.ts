@@ -140,6 +140,17 @@ export const deleteThread = async (client: ApiClient, threadID: ThreadID, reason
   }
 };
 
+/** Admins only, like deleteBoard. A resend of a move that was done answers 409 ALREADY_ON_BOARD. */
+export const moveThread = async (client: ApiClient, threadID: ThreadID, board: BoardSlug, reason: string): Promise<void> => {
+  const response = await client.api.threads[':id'].move.$post({ param: { id: threadID }, json: { board, reason } }, { headers: { [CSRF_HEADER]: '1' } });
+  switch (response.status) {
+    case 200:
+      return;
+    default:
+      throw await failure(response);
+  }
+};
+
 /** Admins only, like deleteBoard: one post, which stays as a deleted placeholder. */
 export const deletePost = async (client: ApiClient, threadID: ThreadID, no: PostNo, reason: string): Promise<void> => {
   const response = await client.api.threads[':id'].posts[':no'].$delete({ param: { id: threadID, no: String(no) }, json: { reason } }, { headers: { [CSRF_HEADER]: '1' } });

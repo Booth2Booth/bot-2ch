@@ -1,4 +1,4 @@
-import type { Post, PostNo, Thread } from '@bot-2ch/domain/model';
+import type { BoardSlug, Post, PostNo, Thread } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
 import { THREAD_ID, deletedPost, thread, visiblePost } from '../../server/domain.fixture';
 import type { ThreadPosts } from '../../server/services/types';
@@ -19,6 +19,7 @@ import {
   markThreadDeleted,
   postPlace,
   rangeWindow,
+  relocateThread,
   replacePost,
   threadItems,
   threadPostsKey,
@@ -264,5 +265,23 @@ describe('highlightAllowances', () => {
     const allowances = highlightAllowances(data(pageOf(full(1), full(2), full(3)), pageOf(full(4))));
     expect(allowances.get(4 as PostNo)).toBe(MAX_POST_CHARS);
     expect(allowances.get(3 as PostNo)).toBe(MAX_POST_CHARS);
+  });
+});
+
+describe('relocateThread', () => {
+  const on = (board: string, ...nos: number[]): ThreadPosts => ({ ...page(...nos), thread: { ...thread, board: board as BoardSlug } });
+
+  it('puts every page on the new board, so whichever metadata is read says so', () => {
+    const moved = relocateThread(data(on('news', 1), on('tech', 9)), 'tech' as BoardSlug);
+
+    expect(moved.pages.map((p) => p.thread.board)).toEqual(['tech', 'tech']);
+    expect(moved.pages.map((p) => p.posts.map((one) => one.no))).toEqual([[1], [9]]);
+    expect(moved.pageParams).toEqual([{ kind: 'head' }, { kind: 'head' }]);
+  });
+
+  it('keeps the same reference when every page is already there', () => {
+    const before = data(on('tech', 1), on('tech', 2));
+
+    expect(relocateThread(before, 'tech' as BoardSlug)).toBe(before);
   });
 });

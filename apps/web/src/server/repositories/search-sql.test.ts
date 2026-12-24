@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { SearchFilter, SearchPageQuery } from './ports';
-import { candidatesSQL, candidateStartSQL, fullTextSource, hasURL, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
+import { candidatesSQL, candidateStartSQL, fullTextSource, hasURL, recentStartSQL, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedPostAttachment, seedThread } from './sqlite.fixture';
 import type { PostSeed } from './sqlite.fixture';
 
@@ -45,7 +45,7 @@ beforeEach(() => {
   seedPostAttachment(db, { thread: 'U', no: 1, id: 'A2' });
 });
 
-const fullText = (filter: SearchFilter = {}) => fullTextSource({ phrase: '"cat"', needle: 'cat' }, filter);
+const fullText = (filter: SearchFilter = {}) => fullTextSource({ needle: 'cat' }, filter);
 const substring = (filter: SearchFilter = {}, since = 0) => substringSource({ pattern: '%cat%', needle: 'cat', since }, filter);
 const page = (query: Partial<SearchPageQuery> & Pick<SearchPageQuery, 'sort'>): SearchPageQuery => ({ limit: 10, window: 1000, checked: 2000, ...query });
 const seqs = (source: ReturnType<typeof fullText>, query: SearchPageQuery) => rowsOf<Hit>(db, searchSQL(source, query)).map((hit) => hit.seq);
@@ -218,9 +218,33 @@ describe('date range query plans of a short query', () => {
     expect(substring(filter).select.includes('INDEXED BY posts_created_idx')).toBe(fixed);
   });
 
-  it('reads the thread for a thread', () => {
-    expect(plan(searchSQL(substring({ from: 20, threadID: 'T' as ThreadID }), page({ sort: 'new' })))).toContain('(thread_id=?)');
+  it('starts from the posts of a date range in one board, whatever the statistics say', () => {
+    db.exec('ANALYZE');
+    db.exec("DELETE FROM sqlite_stat1; INSERT INTO sqlite_stat1 VALUES ('threads', 'threads_board_new_idx', '4000 2 1 1'), ('posts', 'posts_created_idx', '40000 1')");
+    db.exec('ANALYZE sqlite_schema');
+    const inBoard = substringSource({ pattern: '%cat%', needle: 'cat', since: 20 }, { board: 'news' as BoardSlug, from: 20, to: 60 });
+
+    expect(plan(searchSQL(inBoard, page({ sort: 'new' })))).toMatch(/^SEARCH p USING INDEX posts_created_idx/);
   });
+
+  // One row per thread and time, but 1000 per thread: the statistics that make every other index look better.
+  const misleadingStats = (): void => {
+    db.exec('ANALYZE');
+    db.exec(
+      "DELETE FROM sqlite_stat1; INSERT INTO sqlite_stat1 VALUES ('posts', 'sqlite_autoindex_posts_1', '40000 40000 1'), ('posts', 'posts_created_idx', '40000 1 1 1'), ('posts', 'posts_author_trip_idx', '40000 1 1'), ('posts', 'posts_seq_idx', '40000 1')",
+    );
+    db.exec('ANALYZE sqlite_schema');
+  };
+
+  it.each([{ from: 20 }, { from: 20, to: 60 }, { from: 20, trip: TRIP }, { trip: TRIP }, {}, { from: 20, board: 'news' as BoardSlug }] satisfies readonly SearchFilter[])(
+    'reads only the posts of a thread for %j, whatever the statistics say',
+    (filter) => {
+      misleadingStats();
+      const inThread = substring({ ...filter, threadID: 'T' as ThreadID });
+
+      for (const sort of ['new', 'old', 'relevance'] as const) expect(plan(searchSQL(inThread, page({ sort })))).toMatch(/SEARCH p USING INDEX sqlite_autoindex_posts_1 \(thread_id=\?/);
+    },
+  );
 
   it('keeps the plan of a search without a range', () => {
     expect(plan(searchSQL(substring({ trip: TRIP }), page({ sort: 'new' })))).toContain('posts_author_trip_idx');
@@ -253,6 +277,58 @@ describe('continuing before a scan start', () => {
 
     expect(seqs(substring({ to: 60 }, start), page({ sort: 'new' }))).toEqual([5, 3]);
     expect(seqs(substring({ to: start }), page({ sort: 'new' }))).toEqual([2, 1]);
+  });
+});
+
+describe('a short query without dates', () => {
+  const newest = (posts: number, filter: SearchFilter = {}) => substringSource({ pattern: '%cat%', needle: 'cat', since: 0, newest: posts }, filter);
+  const plan = (sql: { readonly sql: string; readonly binds: readonly (string | number | null)[] }): string =>
+    (db.prepare(`EXPLAIN QUERY PLAN ${sql.sql}`).all(...sql.binds) as { detail: string }[]).map((row) => row.detail).join('\n');
+
+  // Six posts by seq; the sixth is deleted, but counts as read.
+  it.each([
+    [3, [5]],
+    [4, [5, 3]],
+    [6, [5, 3, 2, 1]],
+    [9, [5, 3, 2, 1]],
+  ])('looks at the newest %d posts only', (posts, expected) => {
+    expect(seqs(newest(posts), page({ sort: 'new' }))).toEqual(expected);
+    expect(seqs(newest(posts), page({ sort: 'old' }))).toEqual(expected.toReversed());
+  });
+
+  it.each([
+    ['new', {}],
+    ['old', {}],
+    ['new', { board: 'news' as BoardSlug }],
+    ['old', { board: 'news' as BoardSlug, authorName: 'bot' }],
+  ] as const)('reads %s in seq order from that bound with %j, so that a full page ends it', (sort, filter) => {
+    const steps = plan(searchSQL(newest(3, filter), page({ sort })));
+
+    expect(steps).toMatch(/SEARCH p USING INDEX posts_seq_idx \(seq>\?\)/);
+    expect(steps).not.toContain('TEMP B-TREE');
+  });
+
+  it('reads no more for relevance or a URL check in one board', () => {
+    const inBoard = newest(3, { board: 'news' as BoardSlug, url: { kind: 'any' } });
+
+    for (const sql of [searchSQL(inBoard, page({ sort: 'relevance' })), candidateStartSQL(inBoard, 2)]) expect(plan(sql)).toMatch(/SEARCH p USING INDEX posts_seq_idx \(seq>\?\)/);
+  });
+
+  it('bounds the posts of a trip as well', () => {
+    expect(plan(searchSQL(newest(3, { trip: TRIP }), page({ sort: 'new' })))).toMatch(/posts_author_trip_idx \(author_trip=\? AND seq>\?\)/);
+  });
+
+  it.each([
+    [2, [40]],
+    [5, [10]],
+    [6, []],
+    [7, []],
+  ])('finds when the first post past the newest %d was written: %j', (posts, expected) => {
+    expect(rowsOf<{ created_at: number }>(db, recentStartSQL(posts)).map((row) => row.created_at)).toEqual(expected);
+  });
+
+  it('seeks that post instead of counting up to it', () => {
+    expect(plan(recentStartSQL(2))).toMatch(/SEARCH posts USING INDEX posts_seq_idx \(seq<\?\)/);
   });
 });
 
@@ -403,7 +479,10 @@ describe('URL filters', () => {
   });
 
   it('narrows the full-text match by the domain before any text is read', () => {
-    expect(fullText({ url: EXAMPLE }).where[0]).toEqual({ sql: 'posts_fts MATCH ?', binds: ['"cat" AND "://" AND "example.com"'] });
+    expect(fullText({ url: EXAMPLE }).where[0]).toEqual({
+      sql: 'posts_fts MATCH ?',
+      binds: ['"cat" AND "://" AND "exa" AND "xam" AND "amp" AND "mpl" AND "ple" AND "le." AND "e.c" AND ".co" AND "com"'],
+    });
     expect(fullText({ url: ANY }).where[0]).toEqual({ sql: 'posts_fts MATCH ?', binds: ['"cat" AND "://"'] });
   });
 

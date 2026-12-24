@@ -29,7 +29,7 @@
 | `title` | string | 1〜60 文字（通知の 1 行目に収まる長さ） |
 | `message` | string | 1〜200 文字 |
 | `thread_id` | string | 必須。この板に実在し、削除されていないスレ |
-| `no` | number | 任意。そのスレの、削除されていないレスの番号。指定すると `#post-N` に飛ぶ |
+| `no` | number | 任意。そのスレの、削除されていないレスの番号。指定すると `#res-N` に飛ぶ |
 | `idempotency_key` | string | 任意。ほかの書き込み tool と同じ。同じ key・同じ中身（`title`・`message`・`thread_id`・`no`）の再送は同じ通知を返し、二重に配らない。同じ key で中身が違うと `NOTIFICATION_KEY_IN_USE`（409、`notification_id` 付き）。post の tool の `IDEMPOTENCY_KEY_IN_USE` と同じ考え方（review の指摘） |
 
 - 返り値: `{ notification_id, recipients, duplicate }`。`recipients` は配信を始めた端末の数（届いた数ではない）

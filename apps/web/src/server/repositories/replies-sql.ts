@@ -1,14 +1,13 @@
 import type { PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { postLinkOf } from '@bot-2ch/domain/post-link';
+import { holdsText, INDEXED_TEXT, trigramsOf } from './full-text-sql';
+import { allOf, fragment } from './sql';
 import type { Fragment } from './sql';
 
 export type RepliesQuery = { readonly threadID: ThreadID; readonly no: PostNo; readonly before: number | undefined; readonly limit: number };
 
 const JOINS = 'JOIN threads t ON t.id = p.thread_id JOIN boards b ON b.slug = t.board_slug';
 const LIVE = 'p.deleted_at IS NULL AND t.deleted_at IS NULL AND b.deleted_at IS NULL';
-
-/** The text posts_fts indexed for a post (the expression of its triggers); the contentless index keeps no copy. */
-const INDEXED_TEXT = 'COALESCE(p.search_text, substr(p.body_inline, 1, 8192), p.excerpt)';
 
 /** Characters of the whole plain text; a post older than text_chars has 0 there and no ui fence, so its body counts. */
 const WHOLE_CHARS = 'COALESCE(NULLIF(p.text_chars, 0), p.body_chars)';
@@ -21,10 +20,16 @@ const IN_THREAD = `SELECT p.seq AS seq, 1 AS exact FROM post_replies r INDEXED B
   WHERE r.thread_id = ? AND r.to_no = ? AND p.seq < ? AND ${LIVE} ORDER BY p.seq DESC LIMIT ?`;
 
 /** The index finds `…#res-3` inside `…#res-30` too: `exact` says whether a link ends at the number. */
-const LINKED = `SELECT f.rowid AS seq, (${INDEXED_TEXT} || ${END_OF_TEXT}) GLOB ? AS exact FROM posts_fts f JOIN posts p ON p.seq = f.rowid ${JOINS}
-  WHERE posts_fts MATCH ? AND f.rowid < ? AND ${LIVE} ORDER BY f.rowid DESC LIMIT ?`;
+const linkedSQL = (link: string, before: number, limit: number): Fragment => {
+  const where = allOf([fragment('posts_fts MATCH ?', trigramsOf(link)), fragment('f.rowid < ?', before), fragment(LIVE), holdsText(INDEXED_TEXT, link)]);
+  return {
+    sql: `SELECT f.rowid AS seq, (${INDEXED_TEXT} || ${END_OF_TEXT}) GLOB ? AS exact FROM posts_fts f JOIN posts p ON p.seq = f.rowid ${JOINS}
+  WHERE ${where.sql} ORDER BY f.rowid DESC LIMIT ?`,
+    binds: [`*${link}[^0-9]*`, ...where.binds, limit],
+  };
+};
 
-const REPLIES_SQL = `WITH found AS (SELECT * FROM (${IN_THREAD}) UNION ALL SELECT * FROM (${LINKED}))
+const repliesFrom = (linked: string): string => `WITH found AS (SELECT * FROM (${IN_THREAD}) UNION ALL SELECT * FROM (${linked}))
   SELECT p.seq, p.thread_id, t.board_slug, t.title, p.no, p.author_name, p.author_trip, p.excerpt, p.created_at, MAX(found.exact) AS exact
   FROM found JOIN posts p ON p.seq = found.seq ${JOINS} GROUP BY found.seq ORDER BY found.seq DESC LIMIT ?`;
 
@@ -33,6 +38,6 @@ const REPLIES_SQL = `WITH found AS (SELECT * FROM (${IN_THREAD}) UNION ALL SELEC
  * goes on by the rows read, so the ones that are not `exact` cost a page some of its length and never a reply.
  */
 export const repliesSQL = ({ threadID, no, before = Number.MAX_SAFE_INTEGER, limit }: RepliesQuery): Fragment => {
-  const link = postLinkOf(threadID, no);
-  return { sql: REPLIES_SQL, binds: [threadID, no, before, limit, `*${link}[^0-9]*`, `"${link}"`, before, limit, limit] };
+  const linked = linkedSQL(postLinkOf(threadID, no), before, limit);
+  return { sql: repliesFrom(linked.sql), binds: [threadID, no, before, limit, ...linked.binds, limit] };
 };

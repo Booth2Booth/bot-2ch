@@ -49,8 +49,8 @@ export interface BoardRepository {
 /** A thread row as the lifecycle needs it: the wire Thread plus the purge mark. */
 export type ThreadRecord = { readonly thread: Thread; readonly purge: PurgeMark };
 
-/** A text filter: an FTS5 trigram phrase (≥ 3 characters) or an escaped LIKE pattern. */
-export type TextMatch = { readonly kind: 'fullText'; readonly phrase: string } | { readonly kind: 'substring'; readonly pattern: string };
+/** A text filter: the query itself for the trigram index (≥ 3 characters), or an escaped LIKE pattern. */
+export type TextMatch = { readonly kind: 'fullText'; readonly needle: string } | { readonly kind: 'substring'; readonly pattern: string };
 
 export interface ThreadRepository {
   /** Live threads of a live board, by bump (last_posted_at) or new (created_at), strictly after the keyset position. */
@@ -210,6 +210,8 @@ export interface AttachmentRepository {
 
 // --- moderation ---
 
+export type ThreadMove = { readonly threadID: ThreadID; readonly from: BoardSlug; readonly to: BoardSlug; readonly reason: string };
+
 export interface ModerationRepository {
   isBanned(principal: Principal): Storage<boolean>;
   /** Also revokes every live public link the principal published and deletes their push subscriptions, in one batch. */
@@ -223,6 +225,8 @@ export interface ModerationRepository {
   markPurged(threadID: ThreadID, now: EpochMillis): Storage<void>;
   /** Deleted threads whose attachments are not purged yet. */
   listUnpurged(limit: number): Storage<readonly ThreadRecord[]>;
+  /** Moves a live thread that is on `from` to the live board `to`, in one batch; the move's number, or null when nothing moved. */
+  moveThread(move: ThreadMove, by: Principal, now: EpochMillis): Storage<number | null>;
 }
 
 // --- search and updates ---
@@ -277,8 +281,8 @@ export type UncheckedPost = { readonly seq: number; readonly createdAt: EpochMil
 export type FoundRows = { readonly rows: readonly SearchRow[]; readonly unchecked: UncheckedPost | null };
 
 /**
- * The text to look for. `needle` is the query itself (scores count its occurrences); `phrase` is the FTS5 phrase
- * (≥ 3 characters) and `pattern` the escaped LIKE pattern of a shorter query.
+ * The text to look for. `needle` is the query itself (scores count its occurrences), at least 3 characters for the
+ * trigram index; `pattern` is the escaped LIKE pattern of a shorter one.
  */
 export interface SearchRepository {
   fullText(match: FullTextMatch, filter: SearchFilter, page: SearchPageQuery): Storage<FoundRows>;
@@ -286,6 +290,8 @@ export interface SearchRepository {
   substring(match: SubstringMatch, filter: SearchFilter, page: SearchPageQuery): Storage<FoundRows>;
   /** When the first post past the newest `posts` of the range was written, or null when the range holds no more than that. */
   scanStart(range: TimeRange, posts: number): Storage<EpochMillis | null>;
+  /** The same over all posts by seq, without counting them. */
+  recentStart(posts: number): Storage<EpochMillis | null>;
   /** The same over the posts of a full-text search whose URLs are still to be checked. */
   fullTextStart(match: FullTextMatch, filter: SearchFilter, posts: number): Storage<EpochMillis | null>;
   substringStart(match: SubstringMatch, filter: SearchFilter, posts: number): Storage<EpochMillis | null>;
@@ -342,8 +348,9 @@ export interface EmbeddingRepository {
   mark(marks: readonly EmbeddingMark[]): Storage<void>;
 }
 
-export type FullTextMatch = { readonly phrase: string; readonly needle: string };
-export type SubstringMatch = { readonly pattern: string; readonly needle: string; readonly since: EpochMillis };
+export type FullTextMatch = { readonly needle: string };
+/** `newest`: read only this many posts from the latest seq, since a time alone does not end a walk by seq. */
+export type SubstringMatch = { readonly pattern: string; readonly needle: string; readonly since: EpochMillis; readonly newest?: number };
 
 /** One post written after a cursor, with its thread. */
 export type ChangeRow = {
@@ -529,14 +536,16 @@ export interface ReplyRepository {
 
 // --- latest posts and hot threads ---
 
-/** How latest_posts narrows posts by text: the trigram index from 3 characters, else excerpts since a time. */
-export type LatestTextMatch = Extract<TextMatch, { readonly kind: 'fullText' }> | (Extract<TextMatch, { readonly kind: 'substring' }> & { readonly since: EpochMillis });
+/** How latest_posts narrows posts by text: the trigram index from 3 characters, else excerpts since a time, among the `newest` posts. */
+export type LatestTextMatch = Extract<TextMatch, { readonly kind: 'fullText' }> | (Extract<TextMatch, { readonly kind: 'substring' }> & { readonly since: EpochMillis; readonly newest: number });
 
 export type LatestFilter = { readonly board?: BoardSlug; readonly trip?: Trip; readonly text?: LatestTextMatch };
 
 export interface LatestRepository {
   /** Live posts below `before` (seq), newest first, at most `limit`. */
   latest(filter: LatestFilter, before: number | undefined, limit: number): Storage<readonly PostSummaryRow[]>;
+  /** When the first post past the newest `posts` was written, or null when there are no more than that. */
+  recentStart(posts: number): Storage<EpochMillis | null>;
 }
 
 /** An open thread with its live posts in the window (`count`) and the latest of them (`lastPostedAt`). */

@@ -10,7 +10,7 @@ import type { PostNo, SearchCursor, ThreadID, Trip } from '@bot-2ch/domain/model
 import { RELEVANCE_WINDOW, SEARCH_PAGE } from '@bot-2ch/domain/read-params';
 import type { FoundRows, Neighbour, SearchRow } from '../../repositories/ports';
 import { createSearchService } from './index';
-import { checkQuery, SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_WINDOW_MS, textMatchOf, toLikePattern, toPhrase, URL_CHECK_LIMIT, URL_CHECK_POSTS } from './keyword';
+import { checkQuery, SHORT_QUERY_PAGED_POSTS, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_WINDOW_MS, textMatchOf, toLikePattern, URL_CHECK_LIMIT, URL_CHECK_POSTS } from './keyword';
 
 const found = (rows: readonly SearchRow[], unchecked: FoundRows['unchecked'] = null): FoundRows => ({ rows, unchecked });
 
@@ -21,6 +21,7 @@ const setup = () => {
     fullText: vi.fn<SearchRepository['fullText']>(() => okAsync(found([]))),
     substring: vi.fn<SearchRepository['substring']>(() => okAsync(found([]))),
     scanStart: vi.fn<SearchRepository['scanStart']>(() => okAsync(null)),
+    recentStart: vi.fn<SearchRepository['recentStart']>(() => okAsync(null)),
     fullTextStart: vi.fn<SearchRepository['fullTextStart']>(() => okAsync(null)),
     substringStart: vi.fn<SearchRepository['substringStart']>(() => okAsync(null)),
     candidates: vi.fn<SearchRepository['candidates']>(() => okAsync([])),
@@ -41,11 +42,7 @@ describe('checkQuery', () => {
   });
 });
 
-describe('toPhrase / toLikePattern', () => {
-  it('quotes the query as one FTS5 phrase', () => {
-    expect(toPhrase('a "b" OR c')).toBe('"a ""b"" OR c"');
-  });
-
+describe('toLikePattern', () => {
   it('escapes LIKE wildcards and the escape character', () => {
     expect(toLikePattern('5%_\\x')).toBe('%5\\%\\_\\\\x%');
   });
@@ -57,8 +54,8 @@ const relevance = { sort: 'relevance' } as const;
 
 describe('textMatchOf', () => {
   it.each([
-    ['abc', { kind: 'fullText', phrase: '"abc"' }],
-    ['😀😀😀', { kind: 'fullText', phrase: '"😀😀😀"' }],
+    ['abc', { kind: 'fullText', needle: 'abc' }],
+    ['😀😀😀', { kind: 'fullText', needle: '😀😀😀' }],
     ['😀x', { kind: 'substring', pattern: '%😀x%' }],
     ['a', { kind: 'substring', pattern: '%a%' }],
   ])('%j', (query, match) => {
@@ -72,11 +69,7 @@ describe('search.search', () => {
     search.fullText.mockReturnValue(okAsync(found([row(4, 9)])));
 
     expect(await service.search({ query: ' 雑談ス ', ...relevance })).toEqual(ok({ hits: [hitOf(row(4, 9))], nextCursor: null }));
-    expect(search.fullText).toHaveBeenCalledWith(
-      { phrase: '"雑談ス"', needle: '雑談ス' },
-      {},
-      { sort: 'relevance', limit: SEARCH_PAGE.default + 1, window: RELEVANCE_WINDOW, checked: URL_CHECK_LIMIT },
-    );
+    expect(search.fullText).toHaveBeenCalledWith({ needle: '雑談ス' }, {}, { sort: 'relevance', limit: SEARCH_PAGE.default + 1, window: RELEVANCE_WINDOW, checked: URL_CHECK_LIMIT });
     expect(search.substring).not.toHaveBeenCalled();
   });
 
@@ -86,7 +79,7 @@ describe('search.search', () => {
     await service.search({ query: '😀x', board: SLUG, sort: 'new' });
 
     expect(search.substring).toHaveBeenCalledWith(
-      { pattern: '%😀x%', needle: '😀x', since: NOW - SHORT_QUERY_WINDOW_MS },
+      { pattern: '%😀x%', needle: '😀x', since: NOW - SHORT_QUERY_WINDOW_MS, newest: SHORT_QUERY_SCAN_LIMIT },
       { board: SLUG },
       { sort: 'new', limit: SEARCH_PAGE.default + 1, window: RELEVANCE_WINDOW, checked: URL_CHECK_LIMIT },
     );
@@ -100,7 +93,7 @@ describe('search.search', () => {
 
     await service.search({ query: 'abc', ...filter, sort: 'old', limit: 2, cursor: encodeSearchCursor('old', { score: 0, seq: 7, ceiling: 0 }) });
 
-    expect(search.fullText).toHaveBeenCalledWith({ phrase: '"abc"', needle: 'abc' }, filter, {
+    expect(search.fullText).toHaveBeenCalledWith({ needle: 'abc' }, filter, {
       sort: 'old',
       after: { kind: 'seq', seq: 7 },
       limit: 3,
@@ -194,9 +187,11 @@ describe('search.search', () => {
     expect(search.fullText).not.toHaveBeenCalled();
   });
 
-  it('searches 30 days back for short queries, or 10,000 posts of a date range', () => {
+  it('searches a short query in 30 days or the date range, and at most 5,000 posts of it', () => {
     expect(SHORT_QUERY_WINDOW_MS).toBe(2_592_000_000);
-    expect(SHORT_QUERY_SCAN_POSTS).toBe(10_000);
+    expect(SHORT_QUERY_SCAN_POSTS).toBe(5000);
+    expect(SHORT_QUERY_PAGED_POSTS).toBe(5900);
+    expect(SHORT_QUERY_SCAN_LIMIT).toBe(6000);
     expect(URL_CHECK_POSTS).toBe(1000);
   });
 
@@ -214,6 +209,57 @@ describe('search.search', () => {
     expect(search.scanStart).toHaveBeenCalledExactlyOnceWith(range, SHORT_QUERY_SCAN_POSTS);
     expect(search.substringStart).not.toHaveBeenCalled();
     expect(search.substring).toHaveBeenCalledWith({ pattern: '%猫%', needle: '猫', since }, range, { sort: 'new', limit: SEARCH_PAGE.default + 1, window: RELEVANCE_WINDOW, checked: URL_CHECK_LIMIT });
+  });
+
+  const MONTH_AGO = NOW - SHORT_QUERY_WINDOW_MS;
+
+  it.each([
+    ['the board is younger than the scan', null, MONTH_AGO, {}],
+    ['30 days hold fewer posts', MONTH_AGO - 1, MONTH_AGO, {}],
+    ['30 days hold more posts', MONTH_AGO + 7, MONTH_AGO + 7, { searchedFrom: MONTH_AGO + 7 }],
+  ])('looks for a short query without dates among the newest posts of 30 days when %s', async (_name, recent, since, said) => {
+    const { service, search } = setup();
+    search.recentStart.mockReturnValue(okAsync(recent));
+
+    expect(await service.search({ query: '猫', ...relevance })).toEqual(ok({ hits: [], nextCursor: null, ...said }));
+    expect(search.recentStart).toHaveBeenCalledExactlyOnceWith(SHORT_QUERY_SCAN_POSTS);
+    expect(search.scanStart).not.toHaveBeenCalled();
+    expect(search.substring.mock.lastCall?.[0]).toEqual({ pattern: '%猫%', needle: '猫', since, newest: SHORT_QUERY_SCAN_LIMIT });
+  });
+
+  it('keeps the start of the first page of a short query without dates, until a page would read too many posts', async () => {
+    const { service, search } = setup();
+    search.recentStart
+      .mockReturnValueOnce(okAsync(MONTH_AGO + 7))
+      .mockReturnValueOnce(okAsync(MONTH_AGO + 6))
+      .mockReturnValue(okAsync(MONTH_AGO + 500));
+    search.substring.mockReturnValue(okAsync(found([row(4), row(3)])));
+    const input = { query: '猫', sort: 'new', limit: 1 } as const;
+
+    const first = (await service.search(input))._unsafeUnwrap();
+    const second = (await service.search({ ...input, cursor: first.nextCursor ?? undefined }))._unsafeUnwrap();
+
+    const third = (await service.search({ ...input, cursor: second.nextCursor ?? undefined }))._unsafeUnwrap();
+
+    expect([first.searchedFrom, second.searchedFrom, third.searchedFrom]).toEqual([MONTH_AGO + 7, MONTH_AGO + 7, MONTH_AGO + 500]);
+    expect(search.recentStart.mock.calls).toEqual([[SHORT_QUERY_SCAN_POSTS], [SHORT_QUERY_PAGED_POSTS], [SHORT_QUERY_PAGED_POSTS]]);
+    expect(search.substring.mock.lastCall?.[0]).toMatchObject({ since: MONTH_AGO + 500, newest: SHORT_QUERY_SCAN_LIMIT });
+  });
+
+  it.each([{ to: NOW }, { threadID: 'T' as ThreadID }])('goes on from the start in the cursor for a short query with %j, without looking a start up again', async (filter) => {
+    const { service, search } = setup();
+
+    await service.search({ query: '猫', sort: 'new', ...filter, cursor: encodeSearchCursor('new', { score: 0, seq: 5, ceiling: 0, start: 7 }) });
+    expect([search.recentStart.mock.calls, search.scanStart.mock.calls]).toEqual([[], []]);
+    expect(search.substring.mock.lastCall?.[0]).toEqual({ pattern: '%猫%', needle: '猫', since: 7 });
+  });
+
+  it('reads one thread whole for a short query without dates, up to 30 days back', async () => {
+    const { service, search } = setup();
+
+    await service.search({ query: '猫', threadID: 'T' as ThreadID, ...relevance });
+    expect(search.recentStart).not.toHaveBeenCalled();
+    expect(search.substring.mock.lastCall?.[0]).toEqual({ pattern: '%猫%', needle: '猫', since: MONTH_AGO });
   });
 
   it('says where a short query started when the range holds more posts than it reads, even without a hit', async () => {
@@ -291,7 +337,7 @@ describe('search.search', () => {
       const page = (await service.search({ query: 'abc', board: SLUG, url, sort: 'new', limit: 1 }))._unsafeUnwrap();
 
       expect(page).toEqual({ hits: [hitOf(row(4))], nextCursor: encodeSearchCursor('new', { score: 0, seq: 4, ceiling: 0, start: 70 }), searchedFrom: 70 });
-      expect(search.fullTextStart).toHaveBeenCalledExactlyOnceWith({ phrase: '"abc"', needle: 'abc' }, { board: SLUG, url, from: 0 }, URL_CHECK_POSTS);
+      expect(search.fullTextStart).toHaveBeenCalledExactlyOnceWith({ needle: 'abc' }, { board: SLUG, url, from: 0 }, URL_CHECK_POSTS);
       expect(search.fullText.mock.lastCall?.[1]).toEqual({ board: SLUG, url, from: 70 });
 
       await service.search({ query: 'abc', board: SLUG, url, sort: 'new', limit: 1, cursor: page.nextCursor ?? undefined });
@@ -366,7 +412,7 @@ describe('search.search', () => {
 
       expect(await service.search({ query: '猫', url, ...relevance })).toEqual(ok({ hits: [], nextCursor: null }));
       expect(search.scanStart).not.toHaveBeenCalled();
-      expect(search.substringStart.mock.lastCall?.[0]).toMatchObject({ since: NOW - SHORT_QUERY_WINDOW_MS });
+      expect(search.substringStart.mock.lastCall?.[0]).toEqual({ pattern: '%猫%', needle: '猫', since: MONTH_AGO, newest: SHORT_QUERY_SCAN_LIMIT });
     });
 
     it.each(['abc', '猫'])('reads all of one thread for %s, which holds at most 1000 posts', async (query) => {

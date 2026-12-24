@@ -4,7 +4,7 @@ import { okAsync } from 'neverthrow';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
 import type { EmbeddableRow, EmbeddingMark, EmbeddingRepository, EmbeddingRow } from './ports';
-import { INDEXED_TEXT } from './search-sql';
+import { INDEXED_TEXT } from './full-text-sql';
 
 type StateRow = { readonly thread_id: string; readonly no: number; readonly embed_attempts: number; readonly embed_after: number };
 type PendingRow = StateRow & { readonly board_slug: string; readonly author_trip: string | null; readonly created_at: number; readonly text: string; readonly body_key: string | null };

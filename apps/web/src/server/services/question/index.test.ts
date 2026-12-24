@@ -102,7 +102,7 @@ describe('question.listOpen', () => {
     const { service, questions, boards, threads } = setup();
     questions.listOpen.mockReturnValue(okAsync([row(9), row(7), row(5)]));
 
-    expect(await service.listOpen({ limit: 2 })).toEqual(ok({ questions: [row(9), row(7)], nextCursor: encodeLatestCursor(7) }));
+    expect(await service.listOpen({ limit: 2 })).toEqual(ok({ questions: [row(9), row(7)], nextCursor: encodeLatestCursor({ seq: 7 }) }));
     expect(questions.listOpen).toHaveBeenCalledExactlyOnceWith({}, undefined, 3);
     expect([boards.require.mock.calls, threads.require.mock.calls]).toEqual([[], []]);
   });
@@ -110,7 +110,7 @@ describe('question.listOpen', () => {
   it('goes on below the cursor, 50 at a time unless asked', async () => {
     const { service, questions } = setup();
 
-    expect(await service.listOpen({ board: SLUG, cursor: encodeLatestCursor(7) })).toEqual(ok({ questions: [], nextCursor: null }));
+    expect(await service.listOpen({ board: SLUG, cursor: encodeLatestCursor({ seq: 7 }) })).toEqual(ok({ questions: [], nextCursor: null }));
     expect(questions.listOpen).toHaveBeenCalledExactlyOnceWith({ board: SLUG }, 7, 51);
   });
 

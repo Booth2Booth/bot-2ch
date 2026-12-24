@@ -21,6 +21,10 @@ describe('encodeBoardBatch', () => {
     expect(JSON.parse(frame)).toEqual({ type: 'threads', upserted: [thread], deleted: [OTHER_ID] });
   });
 
+  it('tells the browser a departed thread as a deleted row', () => {
+    expect(JSON.parse(encodeBoardBatch([{ kind: 'departed', threadID: THREAD_ID }]))).toEqual({ type: 'threads', upserted: [], deleted: [THREAD_ID] });
+  });
+
   it('sends empty lists for an empty batch', () => {
     expect(JSON.parse(encodeBoardBatch([]))).toEqual({ type: 'threads', upserted: [], deleted: [] });
   });

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { codexSessionStart, codexUserPromptSubmit } from './codex-hooks.fixture.ts';
 import { checkoutOfBody } from './checkout.ts';
+import { cpuTime, LINEAR_MS } from './cpu-time.fixture.ts';
 import { bodyOf, closeOpenFence, digestOf, isEmptyTurn, renderDigest } from './digest.ts';
 
 import type { DigestMeta } from './digest.ts';
@@ -166,6 +167,21 @@ describe('renderDigest: the checkout in the footer', () => {
     expect(footerOf([prompt('x'), checkout('feat/b', 'bbbbbbb'), last('a'), prompt('y')])).toBe(FOOTER);
   });
 
+  it('leaves the checkout out when a turn without a prompt recorded none', () => {
+    expect(footerOf([prompt('x'), checkout('main', 'abcdef1'), last('a'), edit('b.ts'), last('b')])).toBe(FOOTER);
+  });
+
+  it.each([
+    ['at the end', []],
+    ['before the next turn', [prompt('y'), checkout('main', 'aaaaaaa'), last('b')]],
+  ])('keeps the checkout when a tool call is recorded after the answer, %s', (_where, rest) => {
+    expect(footerOf([prompt('x'), checkout('main', 'aaaaaaa'), last('a'), edit('b.ts'), ...rest])).toBe('<sub>session 34567890 · claude-code · opus · main@aaaaaaa</sub>');
+  });
+
+  it('keeps the checkout when a turn without a prompt ran on it too', () => {
+    expect(footerOf([prompt('x'), checkout('main', 'aaaaaaa'), last('a'), checkout('main', 'aaaaaaa'), last('b')])).toBe('<sub>session 34567890 · claude-code · opus · main@aaaaaaa</sub>');
+  });
+
   it('leaves the checkout out when a turn without a prompt precedes the first one', () => {
     expect(footerOf([last('a'), prompt('y'), checkout('main', 'aaaaaaa')])).toBe(FOOTER);
   });
@@ -252,7 +268,29 @@ describe('closeOpenFence', () => {
     ['```ts\ncode', '```ts\ncode\n```'],
     ['~~~\ncode\n```', '~~~\ncode\n```\n~~~'],
     ['````\n```\n', '````\n```\n\n````'],
-    ['   ```\nx', '   ```\nx\n```'],
+    ['   ```\nx', '   ```\nx\n   ```'],
+    ['1. x\n\n   ```ts\n   a', '1. x\n\n   ```ts\n   a\n   ```'],
+    ['a\n```ui\n{"root":"a","elem', 'a\n```\n{"root":"a","elem\n```'],
+    ['  ~~~ ui \r\n{', '  ~~~\r\n{\n  ~~~'],
+    ['```ui', '```\n```'],
+    ['```ui\n{}\n```\n```ui\n{', '```ui\n{}\n```\n```\n{\n```'],
+    ['- ```sh\n  ls\n  ```\n\nend', '- ```sh\n  ls\n  ```\n\nend'],
+    ['1. ```bash\n   ls\n   ```\n2. b', '1. ```bash\n   ls\n   ```\n2. b'],
+    ['- ```sh\n  ls', '- ```sh\n  ls\n  ```'],
+    ['  10) ~~~\n      ls', '  10) ~~~\n      ls\n      ~~~'],
+    ['- ```ui\n  {', '- ```\n  {\n  ```'],
+    ['* + ```sh\n    ls', '* + ```sh\n    ls\n    ```'],
+    ['- ```sh\n  ls\n\nend', '- ```sh\n  ls\n\nend'],
+    ['- ```sh\n  ls\n```ts\na', '- ```sh\n  ls\n```ts\na\n```'],
+    ['- ```sh\n  ls\n- ```ts\n  a', '- ```sh\n  ls\n- ```ts\n  a\n  ```'],
+    ['-```sh\nls', '-```sh\nls'],
+    ['x- ```sh\n  ls', 'x- ```sh\n  ls'],
+    ['-   ```sh\n    ls', '-   ```sh\n    ls\n    ```'],
+    ['10. ```sh\n    ls\n    ```', '10. ```sh\n    ls\n    ```'],
+    ['1. ```sh\n\u3000\u3000\u3000ls', '1. ```sh\n\u3000\u3000\u3000ls'],
+    ['- ```sh\r\n\r\n  ls\r\n  ```\r\nend', '- ```sh\r\n\r\n  ls\r\n  ```\r\nend'],
+    ['```ui x\n{', '```ui x\n{\n```'],
+    ['```uix\n{', '```uix\n{\n```'],
     ['    ```\nx', '    ```\nx'],
     ['```\nx\n```  ', '```\nx\n```  '],
     ['```\nx\n``` y', '```\nx\n``` y\n```'],
@@ -265,6 +303,12 @@ describe('closeOpenFence', () => {
     ['```\nx\na ```', '```\nx\na ```\n```'],
   ])('closes %j as %j', (text, closed) => {
     expect(closeOpenFence(text)).toBe(closed);
+  });
+
+  it.each(['-    ', '-   ', '1.    '])('reads a line of %j without a fence in linear time', (marker) => {
+    const lines = [14, 18, 300].map((count) => `${marker.repeat(count)}x`);
+
+    lines.forEach((line) => expect(cpuTime(() => closeOpenFence(line))).toBeLessThan(LINEAR_MS));
   });
 });
 

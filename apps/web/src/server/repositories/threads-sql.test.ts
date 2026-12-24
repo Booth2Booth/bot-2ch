@@ -48,8 +48,8 @@ describe('listThreadsSQL', () => {
   });
 
   it.each([
-    [{ kind: 'fullText', phrase: '"猫の集"' }, ['A']],
-    [{ kind: 'fullText', phrase: '"の散歩"' }, ['B']],
+    [{ kind: 'fullText', needle: '猫の集' }, ['A']],
+    [{ kind: 'fullText', needle: 'の散歩' }, ['B']],
     [{ kind: 'substring', pattern: '%猫%' }, ['A', 'C']],
     [{ kind: 'substring', pattern: '%犬%' }, ['B']],
   ] as const)('filters titles by %j', (title, expected) => {
@@ -60,6 +60,6 @@ describe('listThreadsSQL', () => {
 it('matches titles, never the thread ids the index also holds', () => {
   seedThread(db, { id: 'XYZ99', board: 'news', title: '鳥', createdAt: 5, lastPostedAt: 5 });
 
-  expect(ids(NEWS, { order: { sort: 'new', direction: 'asc' }, limit: 10, title: { kind: 'fullText', phrase: '"XYZ"' } })).toEqual([]);
+  expect(ids(NEWS, { order: { sort: 'new', direction: 'asc' }, limit: 10, title: { kind: 'fullText', needle: 'XYZ' } })).toEqual([]);
   expect(ids(NEWS, { order: { sort: 'new', direction: 'asc' }, limit: 10, title: { kind: 'substring', pattern: '%鳥%' } })).toEqual(['XYZ99']);
 });

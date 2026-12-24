@@ -1,14 +1,17 @@
 // pre-push gate: runs the steps the pushed change can break (scripts/lib/push-gate.ts), cheapest first, and stops at
 // the first failure. GATE_BASE overrides the base (default origin/main; every step runs while it does not exist).
-// GATE_SKIP=1 skips it. The mutation gate (scripts/pre-push-mutate.ts) runs after it.
+// GATE_SKIP=1 skips it, and so does the GATE_PASSED receipt of `pnpm ship` (scripts/lib/ship.ts). The mutation gate (scripts/pre-push-mutate.ts) runs after it.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { classifyPush } from './lib/pre-push';
 import { GATE_STEPS, failureHint, gatePlan, gateSteps, stepCommand, toolchainOf, type GateStep } from './lib/push-gate';
+import { alreadyPassed } from './lib/ship';
 import { specsToRun, type SpecSource } from './lib/spec-selection';
 
 const base = process.env['GATE_BASE'] ?? 'origin/main';
 const baseExists = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]).status === 0;
+/** Where HEAD left the base: the start of the diff the gates check, unmoved when only the base goes on. */
+const forkPoint = baseExists ? spawnSync('git', ['merge-base', base, 'HEAD'], { encoding: 'utf8' }).stdout.trim() : '';
 const changed = baseExists
   ? execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', `${base}...HEAD`], { encoding: 'utf8' })
       .split('\0')
@@ -43,9 +46,12 @@ const runSteps = (): void => {
   process.exit(1);
 };
 
-switch (gatePlan(classifyPush(pushStdin(), head), process.env['GATE_SKIP'] === '1')) {
+switch (gatePlan(classifyPush(pushStdin(), head), process.env['GATE_SKIP'] === '1', alreadyPassed(process.env['GATE_PASSED'], head, forkPoint))) {
   case 'run':
     runSteps();
+    break;
+  case 'passed':
+    console.warn('push gate: already checked by pnpm ship.');
     break;
   case 'skip':
     console.warn('push gate skipped: GATE_SKIP=1, or the push only deletes refs.');
