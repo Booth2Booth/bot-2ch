@@ -62,6 +62,25 @@ describe('the board of /hot', () => {
     expect(page.getByText('Board', { exact: true }).element().getBoundingClientRect().width).toBeLessThanOrEqual(1);
   });
 
+  it('marks All boards as English, on the trigger and in the tooltip, and the title of a board not', async () => {
+    const english = (root: Element) => [...root.querySelectorAll('[lang="en"]')].map((one) => one.textContent);
+    const { unmount } = await render(<Filters search={SEARCH} />);
+    await userEvent.hover(period('Past hour'));
+    await userEvent.hover(board());
+    await expect.element(page.getByRole('tooltip')).toHaveTextContent('All boards');
+    expect([board(), page.getByRole('tooltip')].map((one) => english(one.element()))).toEqual([['All boards'], ['All boards']]);
+    await unmount();
+
+    await render(<Filters search={{ ...SEARCH, board: DEV }} />);
+    await expect.element(board()).toHaveTextContent('/dev 開発メモ');
+    expect(english(board().element())).toEqual([]);
+  });
+
+  it('marks what it says while the boards are read as English', async () => {
+    await render(<Filters search={SEARCH} hasBoards={false} />);
+    await expect.element(page.getByText('Loading boards…')).toHaveAttribute('lang', 'en');
+  });
+
   it('shows the slug once a board is chosen, and moves nothing else', async () => {
     await render(<Filters search={SEARCH} />);
     await expect.element(board()).toBeVisible();

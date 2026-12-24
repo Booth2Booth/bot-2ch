@@ -25,7 +25,7 @@ const middles = (root: Element): readonly number[] =>
 
 afterEach(async () => page.viewport(1280, 800));
 
-describe.each([320, 390])('the filters of /hot on a %i px phone', (width) => {
+describe.each([320, 360, 390])('the filters of /hot on a %i px phone', (width) => {
   it.each([
     ['all boards', undefined],
     ['a short slug', DEV],
@@ -57,6 +57,8 @@ describe.each([320, 390])('the filters of /hot on a %i px phone', (width) => {
     const step = (latest ?? 0) - (hot ?? 0);
 
     expect(new Set(icons.map(({ target, box, icon }) => `${target.join('x')} ${box} ${icon}`)).size).toBe(1);
+    // Only the narrowest phones give up width for the board.
+    expect(icons[0]?.target).toEqual([width < 360 ? 36 : 44, 44]);
     expect(icons.map(({ box, icon }) => [box, icon])).toEqual(icons.map(() => [28, 18]));
     expect([(day ?? 0) - (hour ?? 0), (week ?? 0) - (day ?? 0)]).toEqual([step, step]);
     // The first is drawn at the edge of the column.

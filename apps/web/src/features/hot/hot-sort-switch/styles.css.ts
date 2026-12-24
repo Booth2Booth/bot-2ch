@@ -3,9 +3,9 @@ import { css } from '#styled/css';
 
 export const option = iconButton({ size: 'lg', selected: 'fill' });
 
-/** In the filters of /hot, the container: on the narrowest phones a target is 36 px wide, to leave the board room. */
+/** In the filters of /hot, the container: on phones narrower than 360 px a target is 36 px wide, to leave the board room. */
 export const filterOption = css(iconButton.raw({ size: 'lg', selected: 'fill' }), {
-  '@container (max-width: 22.5rem)': {
+  '@container (max-width: 22rem)': {
     width: { base: '[36px]', _finePointer: 'gridButton' },
     paddingInline: { base: '[4px]', _finePointer: '0' },
     '&::after': { insetInline: { base: '[1px]', _finePointer: '[-3px]' } },
@@ -14,5 +14,5 @@ export const filterOption = css(iconButton.raw({ size: 'lg', selected: 'fill' })
 
 /** The first box stays on the edge of the column, whatever the width of its target. */
 export const filterOptions = css(iconButtonRow.raw({ size: 'lg', edge: 'start' }), {
-  '@container (max-width: 22.5rem)': { marginInlineStart: { base: '[-4px]', _finePointer: '0' } },
+  '@container (max-width: 22rem)': { marginInlineStart: { base: '[-4px]', _finePointer: '0' } },
 });

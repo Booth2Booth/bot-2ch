@@ -7,7 +7,7 @@ import { SelectArrow, listBox, option, popover } from '@bot-2ch/ui/select-field'
 import { Tooltip } from '@bot-2ch/ui/tooltip';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { type FormEvent, type ReactElement, useCallback, useMemo } from 'react';
+import { type FormEvent, type ReactElement, type ReactNode, useCallback, useMemo } from 'react';
 import { Button, Focusable, Form, Input, type Key, Label, ListBox, ListBoxItem, Popover, SearchField, Select, SelectValue } from 'react-aria-components';
 import { QueryBoundary } from '../../../components/query-boundary';
 import { useApiClient } from '../../api/api-context';
@@ -77,9 +77,11 @@ export const HotWindowSwitch = ({ search }: { readonly search: HotSearch }) => (
 
 /** The option for every board; `*` is never a board slug. */
 const ALL_BOARDS = '*';
+const ALL_BOARDS_LABEL = <span lang="en">All boards</span>;
+const LOADING_LABEL = <span lang="en">Loading boards…</span>;
 
 /** The slug is drawn; `said` is what a screen reader hears of the choice as well. */
-const BoardMark = ({ board, said }: { readonly board: BoardSlug | undefined; readonly said: string }) => (
+const BoardMark = ({ board, said }: { readonly board: BoardSlug | undefined; readonly said: ReactNode }) => (
   <>
     {board === undefined ? null : <span className={styles.slug}>/{board}</span>}
     <span className={styles.spoken}> {said}</span>
@@ -101,7 +103,7 @@ export const HotBoardFilter = ({ board, onBoard }: BoardFilterProps) => {
     [data, board],
   );
   const handleChange = useCallback((key: Key | null) => onBoard(key === null || key === ALL_BOARDS ? undefined : (String(key) as BoardSlug)), [onBoard]);
-  const chosen = options.find(({ slug }) => slug === board)?.title ?? 'All boards';
+  const chosen = options.find(({ slug }) => slug === board)?.title ?? ALL_BOARDS_LABEL;
   return (
     <Select className={styles.select} selectedKey={board ?? ALL_BOARDS} onSelectionChange={handleChange}>
       <Label className={styles.spoken} lang="en">
@@ -137,7 +139,7 @@ export const HotBoardFilterSkeleton = ({ board }: { readonly board: BoardSlug | 
   <div className={styles.select}>
     <p className={styles.trigger} data-loading="">
       <GridIcon className={styles.boardIcon} />
-      <BoardMark board={board} said="Loading boards…" />
+      <BoardMark board={board} said={LOADING_LABEL} />
       <SelectArrow />
     </p>
   </div>
