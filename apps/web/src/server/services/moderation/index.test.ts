@@ -124,9 +124,18 @@ describe('deleteThread', () => {
     expect(deps.moderation.markPurged).toHaveBeenCalledWith(THREAD_ID, NOW);
   });
 
+  it('tells the board the thread was on when it was deleted, not the one read before', async () => {
+    const { service, deps, settle } = setup();
+    deps.moderation.deleteThread.mockReturnValue(okAsync('dev' as BoardSlug));
+
+    expect(await service.deleteThread(ROOT, { threadID: THREAD_ID, reason: 'spam' })).toEqual(ok(undefined));
+    await settle();
+    expect(deps.realtime.notify).toHaveBeenCalledExactlyOnceWith({ kind: 'threadDeleted', board: 'dev', threadID: THREAD_ID });
+  });
+
   it('reports a thread deleted by someone else in between', async () => {
     const { service, deps } = setup();
-    deps.moderation.deleteThread.mockReturnValue(okAsync(false));
+    deps.moderation.deleteThread.mockReturnValue(okAsync(null));
 
     expect(await service.deleteThread(ROOT, { threadID: THREAD_ID, reason: 'x' })).toEqual(err(new ThreadNotFoundError(THREAD_ID)));
     expect(deps.realtime.notify).not.toHaveBeenCalled();

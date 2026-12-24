@@ -112,6 +112,12 @@ describe('moveThread', () => {
     expect(await boardActivity()).toEqual({ dev: 50, news: 1 });
   });
 
+  it('lets a delete that follows name the board the thread went to', async () => {
+    await move();
+
+    expect(await moderation.deleteThread(THREAD, 'spam', ALICE, AT)).toEqual(ok(DEV));
+  });
+
   it('gives a later move a larger number', async () => {
     const first = await moved();
     const second = await moved(BACK);

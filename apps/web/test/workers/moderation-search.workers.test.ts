@@ -103,8 +103,8 @@ describe('moderation repository', () => {
   });
 
   it('soft-deletes a thread once and lists it until purged', async () => {
-    expect(await moderation.deleteThread(THREAD, 'spam', ALICE, 9)).toEqual(ok(true));
-    expect(await moderation.deleteThread(THREAD, 'spam', ALICE, 9)).toEqual(ok(false));
+    expect(await moderation.deleteThread(THREAD, 'spam', ALICE, 9)).toEqual(ok(SLUG));
+    expect(await moderation.deleteThread(THREAD, 'spam', ALICE, 9)).toEqual(ok(null));
     expect((await moderation.listUnpurged(10)).map((records) => records.map((record) => [record.thread.id, record.purge]))).toEqual(ok([[THREAD, 'requested']]));
 
     await moderation.markPurged(THREAD, 10);
@@ -136,13 +136,13 @@ describe('moderation repository: attachments of deleted threads stop being serve
   it('deleteThread marks every live attachment of the thread deleted in the same batch, once', async () => {
     await env.DB.prepare('UPDATE attachments SET swept_at = 1 WHERE id = ?').bind(ids[1]).run();
 
-    expect(await moderation.deleteThread(THREAD, 'spam', ALICE, 9)).toEqual(ok(true));
+    expect(await moderation.deleteThread(THREAD, 'spam', ALICE, 9)).toEqual(ok(SLUG));
     expect(await marks()).toEqual([
       { id: ids[0], deleted_at: 9 },
       { id: ids[1], deleted_at: null },
       { id: ids[2], deleted_at: null },
     ]);
-    expect(await moderation.deleteThread(THREAD, 'spam', ALICE, 10)).toEqual(ok(false));
+    expect(await moderation.deleteThread(THREAD, 'spam', ALICE, 10)).toEqual(ok(null));
     expect((await marks())[0]).toEqual({ id: ids[0], deleted_at: 9 });
   });
 
