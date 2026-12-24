@@ -293,8 +293,10 @@ export type SearchHit = QuestionLinks & {
 export type SearchPage = {
   readonly hits: readonly SearchHit[];
   readonly nextCursor: SearchCursor | null;
-  /** Set when there were more posts than a short query or a URL filter reads: nothing written before this time was searched. The same on every page. */
+  /** Set when there were more posts than a call reads: nothing written before this time was searched yet. It can change from page to page. */
   readonly searchedFrom?: EpochMillis;
+  /** Set when `old` stopped before the end: nothing written at or after this time was searched yet. */
+  readonly searchedTo?: EpochMillis;
   /** Set when a semantic or hybrid search was answered with the keyword results instead. */
   readonly fallback?: SearchFallback;
 };

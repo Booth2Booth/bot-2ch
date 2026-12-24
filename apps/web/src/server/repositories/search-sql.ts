@@ -1,9 +1,10 @@
 import type { SearchAfter } from '@bot-2ch/domain/cursor';
-import type { SearchSort } from '@bot-2ch/domain/read-params';
-import { checkedWordsOf, holdsText, INDEXED_TEXT, matchOf } from './full-text-sql';
+import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
+import { checkedWordsOf, holdsText, INDEXED_TEXT } from './full-text-sql';
 import type { CandidatePosts, FullTextMatch, SearchFilter, SearchPageQuery, SubstringMatch, TimeRange, URLFilter } from './ports';
-import { allOf, beyond, fragment } from './sql';
+import { allOf, beyond, fragment, sqlDirection } from './sql';
 import type { Fragment } from './sql';
+import { WALK_SEQ, walkOf, withStop } from './walk-sql';
 
 /** Live post, thread and board (FTS drops deleted rows through triggers; LIKE has to check itself). */
 const LIVE = 'p.deleted_at IS NULL AND t.deleted_at IS NULL AND b.deleted_at IS NULL';
@@ -24,7 +25,8 @@ const scoresOf = (text: string, words: readonly string[]): Fragment => {
   return { sql: scores.map(({ sql }) => sql).join(' + '), binds: scores.flatMap(({ binds }) => binds) };
 };
 
-const HAS_ATTACHMENT = 'EXISTS (SELECT 1 FROM post_attachments pa WHERE pa.thread_id = p.thread_id AND pa.no = p.no)';
+/** Compared, so that SQLite tests it on the post: a bare EXISTS becomes a join, which runs after the threads are read. */
+const HAS_ATTACHMENT = 'EXISTS (SELECT 1 FROM post_attachments pa WHERE pa.thread_id = p.thread_id AND pa.no = p.no) = 1';
 
 const withinRange = (column: string, { from, to }: TimeRange): readonly (Fragment | undefined)[] => [
   from === undefined ? undefined : fragment(`${column} >= ?`, from),
@@ -92,7 +94,7 @@ const filterOf = (filter: SearchFilter, boardColumn: string): readonly (Fragment
   filter.hasAttachment === true ? fragment(HAS_ATTACHMENT) : undefined,
 ];
 
-/** The filter that reads whole texts; `Source.where` holds the cheap ones, which decide who its candidates are. */
+/** The filter that reads whole texts; `Source.select` holds the cheap ones, which decide who its candidates are. */
 const textCheckOf = ({ url }: SearchFilter): Fragment | undefined => (url === undefined ? undefined : hasURL(url));
 
 /** The keyset of each sort: seq for new / old (the FTS rowid), (score, seq) for relevance. */
@@ -113,27 +115,36 @@ const keysetOf = (after: SearchAfter | undefined, sort: SearchSort, seqColumn: s
 /** The relevance window stays where the first page put it: up to its newest seq. */
 const ceilingOf = (after: SearchAfter | undefined, seqColumn: string): Fragment | undefined => (after?.kind === 'score' ? fragment(`${seqColumn} <= ?`, after.ceiling) : undefined);
 
+type Place = Pick<SearchPageQuery, 'sort' | 'after' | 'walked'>;
+
+/** What a page reads its rows from; `stop` as in Walk. */
+type Selection = { readonly from: Fragment; readonly where: readonly (Fragment | undefined)[]; readonly stop: Fragment | undefined };
+
 export type Source = {
-  readonly select: string;
+  readonly select: (place: Place) => Selection;
   readonly text: string;
   readonly words: readonly string[];
-  readonly where: readonly (Fragment | undefined)[];
   readonly textCheck: Fragment | undefined;
   readonly seqColumn: string;
 };
 
-const seqOrderOf = (sort: SearchSort): 'ASC' | 'DESC' => (sort === 'old' ? 'ASC' : 'DESC');
+const directionOf = (sort: SearchSort): SortOrder => (sort === 'old' ? 'asc' : 'desc');
+const seqOrderOf = (sort: SearchSort): 'ASC' | 'DESC' => sqlDirection(directionOf(sort));
 
 /** Where a page may read, on the seq column: past the cursor for new / old, up to its ceiling for relevance. */
-const reachOf = ({ after, sort }: SearchPageQuery, seqColumn: string): Fragment | undefined => (sort === 'relevance' ? ceilingOf(after, seqColumn) : keysetOf(after, sort, seqColumn));
+const reachOf = ({ after, sort }: Place, seqColumn: string): Fragment | undefined => (sort === 'relevance' ? ceilingOf(after, seqColumn) : keysetOf(after, sort, seqColumn));
 
 /**
  * The posts a text check may read, in the order of the page: they passed every other filter. The column selected is
  * the one ordered by, so that SQLite knows the rows are in order and new / old stop at a full page.
  */
-const candidatesOf = (source: Source, page: SearchPageQuery): Fragment => {
-  const where = allOf([...source.where, reachOf(page, source.seqColumn)]);
-  return { sql: `SELECT ${source.seqColumn} AS seq, p.created_at AS created_at ${source.select} WHERE ${where.sql} ORDER BY ${source.seqColumn} ${seqOrderOf(page.sort)}`, binds: where.binds };
+const candidatesOf = (source: Source, page: Place): Fragment => {
+  const selection = source.select(page);
+  const where = allOf(selection.where);
+  return {
+    sql: `SELECT ${source.seqColumn} AS seq, p.created_at AS created_at ${selection.from.sql} WHERE ${where.sql} ORDER BY ${source.seqColumn} ${seqOrderOf(page.sort)}`,
+    binds: [...selection.from.binds, ...where.binds],
+  };
 };
 
 type Scan = { readonly from: Fragment; readonly where: Fragment; readonly seqColumn: string };
@@ -143,7 +154,10 @@ type Scan = { readonly from: Fragment; readonly where: Fragment; readonly seqCol
  * CROSS JOIN keeps them first: otherwise a text is checked before its board, thread or attachments are.
  */
 const scanOf = (source: Source, page: SearchPageQuery): Scan => {
-  if (source.textCheck === undefined) return { from: fragment(source.select), where: allOf([...source.where, reachOf(page, source.seqColumn)]), seqColumn: source.seqColumn };
+  if (source.textCheck === undefined) {
+    const { from, where } = source.select(page);
+    return { from, where: allOf(where), seqColumn: source.seqColumn };
+  }
   const candidates = candidatesOf(source, page);
   const checked = `${candidates.sql} LIMIT ?`;
   // Only relevance needs the newest seq: MAX() OVER () loses the order that lets new / old stop at a full page.
@@ -159,15 +173,17 @@ const scanOf = (source: Source, page: SearchPageQuery): Scan => {
 };
 
 const COLUMNS = 'p.seq AS seq, p.thread_id AS thread_id, t.board_slug AS board_slug, p.no AS no, t.title AS title, p.excerpt AS excerpt';
+const HIT_COLUMNS = ['seq', 'thread_id', 'board_slug', 'no', 'title', 'excerpt', 'score', 'ceiling', 'stopped_at'] as const;
 
-/** new / old: the keyset on the indexed seq column inside the scan; only the returned rows are scored. */
+/** new / old: the keyset on the indexed seq column inside the scan; only the returned rows are scored. A row with `stopped_at` is no hit but where the walk stopped. */
 const byDate = (source: Source, page: SearchPageQuery): Fragment => {
   const score = scoresOf(source.text, source.words);
   const { from, where, seqColumn } = scanOf(source, page);
-  return {
-    sql: `SELECT ${COLUMNS}, ${score.sql} AS score, 0 AS ceiling ${from.sql} WHERE ${where.sql} ORDER BY ${seqColumn} ${seqOrderOf(page.sort)} LIMIT ?`,
+  const hits = {
+    sql: `SELECT ${COLUMNS}, ${score.sql} AS score, 0 AS ceiling, NULL AS stopped_at ${from.sql} WHERE ${where.sql} ORDER BY ${seqColumn} ${seqOrderOf(page.sort)} LIMIT ?`,
     binds: [...score.binds, ...from.binds, ...where.binds, page.limit],
   };
+  return withStop(hits, source.select(page).stop, HIT_COLUMNS, page.limit);
 };
 
 /**
@@ -180,12 +196,15 @@ const byRelevance = (source: Source, page: SearchPageQuery): Fragment => {
   const keyset = keysetOf(page.after, page.sort, source.seqColumn);
   const newest = source.textCheck === undefined ? 'p.seq' : 'c.newest';
   const matches = `SELECT ${COLUMNS}, ${source.text} AS body, ${newest} AS newest ${from.sql} WHERE ${where.sql} ORDER BY ${seqColumn} DESC LIMIT ?`;
-  const scored = `SELECT seq, thread_id, board_slug, no, title, excerpt, ${score.sql} AS score, MAX(newest) OVER () AS ceiling FROM (${matches})`;
+  const scored = `SELECT seq, thread_id, board_slug, no, title, excerpt, ${score.sql} AS score, MAX(newest) OVER () AS ceiling, NULL AS stopped_at FROM (${matches})`;
   return {
     sql: `SELECT * FROM (${scored})${keyset === undefined ? '' : ` WHERE ${keyset.sql}`} ORDER BY score DESC, seq DESC LIMIT ?`,
     binds: [...score.binds, ...from.binds, ...where.binds, page.window, ...(keyset?.binds ?? []), page.limit],
   };
 };
+
+/** Whether a page may leave a text unchecked: a walk that stops within `checked` posts has none past them. */
+export const leavesUnchecked = (source: Source, page: SearchPageQuery): boolean => source.textCheck !== undefined && (source.select(page).stop === undefined || (page.walked ?? 0) > page.checked);
 
 export const searchSQL = (source: Source, page: SearchPageQuery): Fragment => (page.sort === 'relevance' ? byRelevance(source, page) : byDate(source, page));
 
@@ -199,11 +218,6 @@ export const uncheckedSQL = (source: Source, page: SearchPageQuery): Fragment =>
   return { sql: `SELECT seq, created_at FROM (${sql} LIMIT -1 OFFSET ?) ORDER BY created_at DESC LIMIT 1`, binds: [...binds, page.checked] };
 };
 
-const JOINS = 'JOIN threads t ON t.id = p.thread_id JOIN boards b ON b.slug = t.board_slug';
-
-/** The FTS rowid is the seq: walk it, or the trip index (author_trip, seq) when a trip narrows the posts first. */
-export const fullTextSeqColumn = (filter: Pick<SearchFilter, 'trip'>): string => (filter.trip === undefined ? 'f.rowid' : 'p.seq');
-
 /** What every URL of the filter contains, so that few texts are read for one. */
 const textsOfURL = (url: URLFilter | undefined): readonly string[] => {
   if (url === undefined) return [];
@@ -211,17 +225,16 @@ const textsOfURL = (url: URLFilter | undefined): readonly string[] => {
 };
 
 export const fullTextSource = (match: FullTextMatch, filter: SearchFilter): Source => ({
-  select: `FROM posts_fts f JOIN posts p ON p.seq = f.rowid ${JOINS}`,
+  select: (place) => {
+    const reach = (column: string) => reachOf(place, column);
+    const { from, where, stop } = walkOf({ words: [...match.words, ...textsOfURL(filter.url)], filter, direction: directionOf(place.sort), reach, posts: place.walked });
+    const holds = [...checkedWordsOf(match.words), ...textsOfURL(filter.url)].map((word) => holdsText(INDEXED_TEXT, word));
+    return { from, where: [where, ...filterOf(filter, 't.board_slug'), fragment(LIVE), ...holds], stop };
+  },
   text: INDEXED_TEXT,
   words: match.words,
-  where: [
-    fragment('posts_fts MATCH ?', matchOf([...match.words, ...textsOfURL(filter.url)])),
-    ...filterOf(filter, 't.board_slug'),
-    fragment(LIVE),
-    ...[...checkedWordsOf(match.words), ...textsOfURL(filter.url)].map((word) => holdsText(INDEXED_TEXT, word)),
-  ],
   textCheck: textCheckOf(filter),
-  seqColumn: fullTextSeqColumn(filter),
+  seqColumn: WALK_SEQ,
 });
 
 /** The newest `?` posts of the board. seq counts up by one per post, so they are found without reading any. */
@@ -242,16 +255,20 @@ const scannedPosts = ({ threadID, from, to }: SearchFilter): string => {
 export const excerptHolds = (patterns: readonly string[]): readonly Fragment[] => checkedWordsOf(patterns).map((pattern) => fragment("p.excerpt LIKE ? ESCAPE '\\'", pattern));
 
 export const substringSource = (match: SubstringMatch, filter: SearchFilter): Source => ({
-  select: `FROM ${scannedPosts(filter)} ${POSTS_FIRST}`,
+  select: (place) => ({
+    from: fragment(`FROM ${scannedPosts(filter)} ${POSTS_FIRST}`),
+    where: [
+      ...excerptHolds(match.patterns),
+      match.newest === undefined ? undefined : fragment(AMONG_NEWEST, match.newest),
+      // One lower bound: with two, SQLite may seek the index with the earlier one.
+      ...filterOf({ ...filter, from: Math.max(match.since, filter.from ?? match.since) }, 't.board_slug'),
+      fragment(LIVE),
+      reachOf(place, 'p.seq'),
+    ],
+    stop: undefined,
+  }),
   text: 'p.excerpt',
   words: match.words,
-  where: [
-    ...excerptHolds(match.patterns),
-    match.newest === undefined ? undefined : fragment(AMONG_NEWEST, match.newest),
-    // One lower bound: with two, SQLite may seek the index with the earlier one.
-    ...filterOf({ ...filter, from: Math.max(match.since, filter.from ?? match.since) }, 't.board_slug'),
-    fragment(LIVE),
-  ],
   textCheck: textCheckOf(filter),
   seqColumn: 'p.seq',
 });
@@ -283,9 +300,9 @@ export const candidatesSQL = (posts: CandidatePosts, filter: SearchFilter): Frag
  * The time of the first candidate of a text check past the newest `posts`; no row when there are no more. Read before
  * the search: a post that fails the check fills no page, so a LIMIT alone would let the search read every candidate.
  */
-export const candidateStartSQL = (source: Source, posts: number): Fragment => {
-  const where = allOf(source.where);
-  return { sql: `SELECT p.created_at AS created_at ${source.select} WHERE ${where.sql} ORDER BY ${source.seqColumn} DESC LIMIT 1 OFFSET ?`, binds: [...where.binds, posts] };
+export const candidateStartSQL = (source: Source, posts: number, walked?: number): Fragment => {
+  const { sql, binds } = candidatesOf(source, { sort: 'new', walked });
+  return { sql: `${sql} LIMIT 1 OFFSET ?`, binds: [...binds, posts] };
 };
 
 /** The time of the first post past the newest `posts` of the range, from the time index alone; no row when the range holds no more. */

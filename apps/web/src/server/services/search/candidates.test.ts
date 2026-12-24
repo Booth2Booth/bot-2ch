@@ -18,8 +18,8 @@ const setup = (rows: readonly SearchRow[], matches: readonly VectorMatch[], keyw
   const boards = fakeBoards();
   boards.require.mockImplementation((slug) => (slug === SLUG ? okAsync({ slug, title: '', description: '', createdAt: 0, lastPostedAt: 0 }) : errAsync(new BoardNotFoundError(slug))));
   const search = {
-    fullText: vi.fn<SearchRepository['fullText']>(() => okAsync({ rows: keyword, unchecked: null })),
-    substring: vi.fn<SearchRepository['substring']>(() => okAsync({ rows: keyword, unchecked: null })),
+    fullText: vi.fn<SearchRepository['fullText']>(() => okAsync({ rows: keyword, unchecked: null, stopped: null })),
+    substring: vi.fn<SearchRepository['substring']>(() => okAsync({ rows: keyword, unchecked: null, stopped: null })),
     scanStart: vi.fn<SearchRepository['scanStart']>(() => okAsync(null)),
     recentStart: vi.fn<SearchRepository['recentStart']>(() => okAsync(null)),
     fullTextStart: vi.fn<SearchRepository['fullTextStart']>(() => okAsync(null)),
@@ -228,7 +228,7 @@ describe('hybrid', () => {
 
   it('says so when the keyword half left posts unchecked for a URL', async () => {
     const { service, search } = setup([], []);
-    search.fullText.mockReturnValue(okAsync({ rows: [row(3)], unchecked: { seq: 2, createdAt: 40 } }));
+    search.fullText.mockReturnValue(okAsync({ rows: [row(3)], unchecked: { seq: 2, createdAt: 40 }, stopped: null }));
 
     expect((await service.search({ ...hybrid, url: { kind: 'any' } }))._unsafeUnwrap().searchedFrom).toBe(41);
   });

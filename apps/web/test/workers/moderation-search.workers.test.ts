@@ -169,7 +169,7 @@ describe('search repository', () => {
 
   const relevance = { sort: 'relevance', limit: 10, window: 1000, checked: 2000 } as const;
   const newest = { sort: 'new', limit: 10, window: 1000, checked: 2000 } as const;
-  const NOTHING = { rows: [], unchecked: null };
+  const NOTHING = { rows: [], unchecked: null, stopped: null };
   const fts = { words: ['雑談ス'] };
   const like = (pattern: string, since = 0) => ({ patterns: [pattern], words: ['雑談'], since });
 

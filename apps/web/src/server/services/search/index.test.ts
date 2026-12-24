@@ -21,9 +21,10 @@ import {
   toLikePattern,
   URL_CHECK_LIMIT,
   URL_CHECK_POSTS,
+  WALKED_POSTS,
 } from './keyword';
 
-const found = (rows: readonly SearchRow[], unchecked: FoundRows['unchecked'] = null): FoundRows => ({ rows, unchecked });
+const found = (rows: readonly SearchRow[], unchecked: FoundRows['unchecked'] = null, stopped: FoundRows['stopped'] = null): FoundRows => ({ rows, unchecked, stopped });
 
 const setup = () => {
   const boards = fakeBoards();
@@ -142,6 +143,7 @@ describe('search.search', () => {
       limit: 3,
       window: RELEVANCE_WINDOW,
       checked: URL_CHECK_LIMIT,
+      walked: WALKED_POSTS,
     });
     expect(search.scanStart).not.toHaveBeenCalled();
   });
@@ -374,6 +376,67 @@ describe('search.search', () => {
     expect(page.nextCursor).toBe(encodeSearchCursor('new', { score: 0, seq: 4, ceiling: 0, start: 0 }));
   });
 
+  describe('when the walk over the index stopped', () => {
+    const answer = async (
+      sort: 'new' | 'old',
+      stopped: FoundRows['stopped'],
+      input: { readonly from?: number; readonly to?: number } = {},
+      rows: readonly SearchRow[] = [],
+      unchecked: FoundRows['unchecked'] = null,
+    ) => {
+      const { service, search } = setup();
+      search.fullText.mockReturnValue(okAsync(found(rows, unchecked, stopped)));
+      return (await service.search({ query: 'abc', sort, limit: 1, ...input }))._unsafeUnwrap();
+    };
+
+    it.each([
+      ['new', { nextCursor: 's1_n_a', searchedFrom: 91 }],
+      ['old', { nextCursor: 's1_o_8', searchedTo: 90 }],
+    ] as const)('goes on by %s with the first post left, and says how far it looked', async (sort, said) => {
+      expect(await answer(sort, { seq: 9, createdAt: 90 })).toEqual({ hits: [], ...said });
+    });
+
+    it.each(['new', 'old'] as const)('goes on by %s from the last hit when one more was found', async (sort) => {
+      const page = await answer(sort, { seq: 9, createdAt: 90 }, {}, [row(12), row(11)]);
+
+      expect(page.nextCursor).toBe(encodeSearchCursor(sort, { score: 0, seq: 12, ceiling: 0 }));
+    });
+
+    it.each([
+      ['new', { from: 90 }, true],
+      ['new', { from: 91 }, false],
+      ['new', { to: 5 }, true],
+      ['old', { to: 91 }, true],
+      ['old', { to: 90 }, false],
+      ['old', { from: 200 }, true],
+    ] as const)('by %s in the range %j has posts left: %s', async (sort, range, isLeft) => {
+      expect((await answer(sort, { seq: 9, createdAt: 90 }, range)).nextCursor !== null).toBe(isLeft);
+    });
+
+    it('goes on with an unchecked URL before the stop', async () => {
+      expect(await answer('new', { seq: 9, createdAt: 90 }, {}, [], { seq: 15, createdAt: 150 })).toEqual({ hits: [], nextCursor: 's1_n_g' });
+    });
+
+    it.each([
+      [90, true],
+      [91, false],
+    ])('has no posts left before the start %i of a URL filter: %s', async (start, isLeft) => {
+      const { service, search } = setup();
+      search.fullTextStart.mockReturnValue(okAsync(start));
+      search.fullText.mockReturnValue(okAsync(found([], null, { seq: 9, createdAt: 90 })));
+
+      const page = (await service.search({ query: 'abc', url: { kind: 'any' }, sort: 'new' }))._unsafeUnwrap();
+      expect(page.nextCursor !== null).toBe(isLeft);
+    });
+
+    it('is not asked of relevance, which ranks matches however old', async () => {
+      const { service, search } = setup();
+
+      await service.search({ query: 'abc', ...relevance });
+      expect(search.fullText.mock.lastCall?.[2]).not.toHaveProperty('walked');
+    });
+  });
+
   describe('with a URL filter', () => {
     const url = { kind: 'domain', domain: 'example.com' } as const;
 
@@ -385,7 +448,7 @@ describe('search.search', () => {
       const page = (await service.search({ query: 'abc', board: SLUG, url, sort: 'new', limit: 1 }))._unsafeUnwrap();
 
       expect(page).toEqual({ hits: [hitOf(row(4))], nextCursor: encodeSearchCursor('new', { score: 0, seq: 4, ceiling: 0, start: 70 }), searchedFrom: 70 });
-      expect(search.fullTextStart).toHaveBeenCalledExactlyOnceWith({ words: ['abc'] }, { board: SLUG, url, from: 0 }, URL_CHECK_POSTS);
+      expect(search.fullTextStart).toHaveBeenCalledExactlyOnceWith({ words: ['abc'] }, { board: SLUG, url, from: 0 }, URL_CHECK_POSTS, WALKED_POSTS);
       expect(search.fullText.mock.lastCall?.[1]).toEqual({ board: SLUG, url, from: 70 });
 
       await service.search({ query: 'abc', board: SLUG, url, sort: 'new', limit: 1, cursor: page.nextCursor ?? undefined });

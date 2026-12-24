@@ -76,10 +76,7 @@ const phraseHits = (query: string): readonly number[] =>
 const page = (sort: SearchSort) => ({ sort, limit: 100, window: 1000, checked: 2000 });
 const search = (needle: string, sort: SearchSort = 'new', filter: SearchFilter = {}) =>
   rowsOf<{ readonly seq: number }>(db, searchSQL(fullTextSource({ words: [needle] }, filter), page(sort))).map(({ seq }) => seq);
-const latestOf = (words: readonly string[]) => {
-  const { sql, params } = latestSQL({ text: { kind: 'fullText', words } }, undefined, 100);
-  return rowsOf<{ readonly seq: number }>(db, fragment(sql, ...params)).map(({ seq }) => seq);
-};
+const latestOf = (words: readonly string[]) => rowsOf<{ readonly seq: number }>(db, latestSQL({ text: { kind: 'fullText', words } }, undefined, 100, 2000)).map(({ seq }) => seq);
 
 const latest = (needle: string) => latestOf([needle]);
 
@@ -115,17 +112,17 @@ describe('a full-text query', () => {
     ['a trip', { trip: TRIP }, undefined],
     ['a trip and a cursor', { trip: TRIP }, 20],
   ])('reads the latest hits in the order of the index, a page at a time, with %s', (_filter, filter, before) => {
-    const { sql, params } = latestSQL({ ...filter, text: { kind: 'fullText', words: ['station'] } }, before, 1);
-    const plan = rowsOf<{ readonly detail: string }>(db, fragment(`EXPLAIN QUERY PLAN ${sql}`, ...params)).map(({ detail }) => detail);
+    const { sql, binds } = latestSQL({ ...filter, text: { kind: 'fullText', words: ['station'] } }, before, 1, 2000);
+    const plan = rowsOf<{ readonly detail: string }>(db, fragment(`EXPLAIN QUERY PLAN ${sql}`, ...binds)).map(({ detail }) => detail);
 
-    expect(plan.join('\n')).toMatch(/SCAN f VIRTUAL TABLE INDEX/);
+    expect(plan.join('\n')).toMatch(filter.trip === undefined ? /SCAN posts_fts VIRTUAL TABLE INDEX/ : /SEARCH posts USING (COVERING )?INDEX posts_author_trip_idx/);
     expect(plan.join('\n')).not.toContain('TEMP B-TREE');
   });
 
   it('counts the posts of a URL check by hits, not by candidates', () => {
     const source = fullTextSource({ words: ['cat'] }, { url: { kind: 'domain', domain: 'example.com' } });
 
-    expect(rowsOf(db, candidateStartSQL(source, 0))).toEqual([{ created_at: 27 }]);
+    expect(rowsOf(db, candidateStartSQL(source, 0))).toEqual([{ seq: 27, created_at: 27 }]);
     expect(rowsOf(db, candidateStartSQL(source, 1))).toEqual([]);
   });
 

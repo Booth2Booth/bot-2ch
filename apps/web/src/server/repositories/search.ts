@@ -10,9 +10,11 @@ import { toMentionRow } from './mentions';
 import type { MentionDBRow } from './mentions';
 import { neighboursSQL } from './neighbours-sql';
 import { questionLinksIn, questionLinksStatement } from './questions';
-import { candidatesSQL, candidateStartSQL, fullTextSource, recentStartSQL, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
+import { candidatesSQL, candidateStartSQL, fullTextSource, recentStartSQL, scanStartSQL, searchSQL, substringSource, leavesUnchecked, uncheckedSQL } from './search-sql';
 import type { Source } from './search-sql';
 import type { Fragment } from './sql';
+import { isRow, stoppedIn } from './walk-sql';
+import type { StopRow } from './walk-sql';
 
 type HitRow = {
   readonly seq: number;
@@ -23,6 +25,7 @@ type HitRow = {
   readonly excerpt: string;
   readonly score: number;
   readonly ceiling: number;
+  readonly stopped_at?: null;
 };
 
 const toHit = (row: HitRow): Omit<SearchRow, 'correctedBy'> => ({
@@ -61,16 +64,21 @@ export const createSearchRepository = (db: DB): SearchRepository => {
   const statementOf = ({ sql, binds }: Fragment) => prepare(d1, sql, binds);
   /** With a text check, one batch: a write between the two reads would move the post they part at. */
   const run = (source: Source, page: SearchPageQuery): ResultAsync<FoundRows, StorageUnavailableError> => {
-    const statements = [searchSQL(source, page), ...(source.textCheck === undefined ? [] : [uncheckedSQL(source, page)])].map(statementOf);
-    return fromStorage(d1.batch<unknown>(statements)).andThen(([hits, unchecked]) =>
-      withLinks(d1, ((hits?.results ?? []) as readonly HitRow[]).map(toHit)).map((rows) => ({ rows, unchecked: uncheckedOf((unchecked?.results ?? []) as readonly UncheckedRow[]) })),
-    );
+    const statements = [searchSQL(source, page), ...(leavesUnchecked(source, page) ? [uncheckedSQL(source, page)] : [])].map(statementOf);
+    return fromStorage(d1.batch<unknown>(statements)).andThen(([hits, unchecked]) => {
+      const found = (hits?.results ?? []) as readonly (HitRow | StopRow)[];
+      return withLinks(d1, found.filter(isRow).map(toHit)).map((rows) => ({
+        rows,
+        unchecked: uncheckedOf((unchecked?.results ?? []) as readonly UncheckedRow[]),
+        stopped: stoppedIn(found),
+      }));
+    });
   };
   const startOf = ({ sql, binds }: Fragment) => fromStorage(prepare(d1, sql, binds).first<{ readonly created_at: number }>()).map((row) => row?.created_at ?? null);
   return {
     scanStart: (range, posts) => startOf(scanStartSQL(range, posts)),
     recentStart: (posts) => startOf(recentStartSQL(posts)),
-    fullTextStart: (match, filter, posts) => startOf(candidateStartSQL(fullTextSource(match, filter), posts)),
+    fullTextStart: (match, filter, posts, walked) => startOf(candidateStartSQL(fullTextSource(match, filter), posts, walked)),
     substringStart: (match, filter, posts) => startOf(candidateStartSQL(substringSource(match, filter), posts)),
     fullText: (match, filter, page) => run(fullTextSource(match, filter), page),
     substring: (match, filter, page) => run(substringSource(match, filter), page),

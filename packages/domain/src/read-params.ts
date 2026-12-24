@@ -141,7 +141,7 @@ const searchFields = <L extends z.ZodType<number>, C extends z.ZodType<number>, 
   cursor: searchCursorSchema
     .optional()
     .describe(
-      "`next_cursor` from the previous page. Pass the same query, mode, sort and every filter: with others the pages do not belong together. The answer's `searched_from` can move up from page to page: go on from the last one",
+      '`next_cursor` from the previous page. Pass the same query, mode, sort and every filter: with others the pages do not belong together. `searched_from` and, with `old`, `searched_to` say from and up to when this and the earlier pages looked; they change from page to page, so go by the last one',
     ),
   thread_id: threadIDSchema.optional().describe('Only posts of this thread'),
   trip: tripSchema.optional().describe("Only posts by this trip (the author's ◆ value, without ◆)"),
