@@ -1,4 +1,5 @@
 import type { AttachmentDenialReason, AttachmentID, Board, BoardSlug, EpochMillis, ExecutableFormat, PostNo, Principal, ThreadID } from './model';
+import type { TopicID } from './thread-topic';
 
 // Frozen contract (Phase 1). One class per MCP error code (design spec §8.1).
 // `statusCode` is a literal so route handlers can `satisfies ContentfulStatusCode`; hints live at the MCP boundary.
@@ -425,6 +426,28 @@ export class ThreadDigestNotFoundError extends Error {
   }
 }
 
+/** set_topic when the most topics that may be active already are; none is ended to make room. */
+export class TopicLimitError extends Error {
+  override readonly name = 'TopicLimitError';
+  readonly code = 'TOPIC_LIMIT';
+  readonly statusCode = 409;
+  readonly retryable = false;
+  constructor(readonly limit: number) {
+    super(`there are already ${limit} active topics`);
+  }
+}
+
+/** end_topic on an id no topic has; a topic that has ended is not this. */
+export class TopicNotFoundError extends Error {
+  override readonly name = 'TopicNotFoundError';
+  readonly code = 'TOPIC_NOT_FOUND';
+  readonly statusCode = 404;
+  readonly retryable = false;
+  constructor(readonly topicID: TopicID) {
+    super(`topic ${topicID} not found`);
+  }
+}
+
 export type DomainError =
   | ValidationError
   | IdempotencyKeyInUseError
@@ -460,6 +483,8 @@ export type DomainError =
   | ShareUnavailableError
   | ThreadNoteLimitError
   | ThreadDigestConflictError
-  | ThreadDigestNotFoundError;
+  | ThreadDigestNotFoundError
+  | TopicLimitError
+  | TopicNotFoundError;
 
 export type DomainErrorCode = DomainError['code'];
