@@ -2,15 +2,16 @@ import { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import type { EpochMillis } from '@bot-2ch/domain/model';
 import { errAsync, okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
-import type { BodyStore, FileListing } from '../repositories/ports';
+import type { BodyStore, FileListing, TextErasureRepository } from '../repositories/ports';
 import { sweepFiles } from '../services/attachment/file-sweep';
+import { erasableSince, sweepText } from '../services/moderation/erase';
 import { dispatchAttachment, lifecycleOf, runAttachmentFx, runThreadFx } from '../services/moderation/purge';
 import type { PurgeDeps } from '../services/moderation/purge';
 import { sweepBodies } from '../services/post/body-sweep';
 import { drain, SWEEP_BATCH, SWEEP_BUDGET_MS, sweepRows } from '../services/sweep/drain';
 
 // The hourly Cron (design spec §5): rebuild every row whose lifecycle still owes an effect and run its fx again,
-// retire large attachments past their retain_until, then walk bodies/ and files/ for objects nothing references.
+// retire large attachments past their retain_until, erase the text of what was deleted 30 days ago, then walk bodies/ and files/ for objects nothing references.
 // Each list is swept batch by batch (services/sweep/drain.ts); what the budget leaves waits for the next run.
 // One failing row does not stop the others; the run fails (and is logged by runScheduled) if any did.
 
@@ -20,6 +21,7 @@ export const FILE_PAGES_PER_RUN = 10;
 export type SweeperDeps = PurgeDeps & {
   readonly bodies: BodyStore;
   readonly fileListing: FileListing;
+  readonly erasures: TextErasureRepository;
   /** Presigned upload sessions: expire, abort and delete (services/attachment/presigned.ts); resolves to its failures. */
   readonly sweepUploads: (now: EpochMillis, deadline: EpochMillis) => Storage<number>;
   /** The time now; `now` of a run is when it was scheduled. */
@@ -40,16 +42,36 @@ const counted = (label: string, step: Storage<number>): Storage<number> =>
     return okAsync(1);
   });
 
+type Drained = <Row>(label: string, step: string, list: () => Storage<readonly Row[]>, sweepRow: (row: Row) => Storage<void>) => Storage<number>;
+
+/** Threads first: one takes its posts with it. */
+const erasureSteps = (erasures: TextErasureRepository, drained: Drained, now: EpochMillis): readonly (() => Storage<number>)[] => [
+  () =>
+    drained(
+      'threads to erase',
+      'erase thread text',
+      () => erasures.listThreads(erasableSince(now), SWEEP_BATCH),
+      (record) => sweepText(erasures, record, now),
+    ),
+  () =>
+    drained(
+      'posts to erase',
+      'erase post text',
+      () => erasures.listPosts(erasableSince(now), SWEEP_BATCH),
+      (record) => sweepText(erasures, record, now),
+    ),
+];
+
 export const createSweeper =
   (deps: SweeperDeps) =>
   (now: EpochMillis): Storage<void> => {
     const budget = { deadline: deps.clock() + SWEEP_BUDGET_MS, now: deps.clock };
-    const drained = <Row>(label: string, step: string, list: () => Storage<readonly Row[]>, sweepRow: (row: Row) => Storage<void>): Storage<number> =>
+    const drained: Drained = (label, step, list, sweepRow) =>
       counted(
         label,
         drain(budget, () => sweepRows(list(), sweepRow, logFailure(step))),
       );
-    const { attachments, moderation } = deps;
+    const { attachments, erasures, moderation } = deps;
     const steps: readonly (() => Storage<number>)[] = [
       () => counted('presigned uploads', deps.sweepUploads(now, budget.deadline)),
       () =>
@@ -80,6 +102,7 @@ export const createSweeper =
           () => moderation.listUnpurged(SWEEP_BATCH),
           (record) => runThreadFx(deps, record, lifecycleOf(record), now),
         ),
+      ...erasureSteps(erasures, drained, now),
       () => counted('orphaned bodies', sweepBodies(deps.bodies, now, { pageSize: SWEEP_BATCH, maxPages: BODY_PAGES_PER_RUN })),
       () => counted('orphaned files', sweepFiles(deps.fileListing, deps.files, now, { pageSize: SWEEP_BATCH, maxPages: FILE_PAGES_PER_RUN })),
     ];

@@ -13,6 +13,7 @@ import type {
   PostRepository,
   ThreadRecord,
   ThreadRepository,
+  TextErasureRepository,
 } from '../repositories/ports';
 import type { WriteDeps } from './post/writer';
 
@@ -153,6 +154,12 @@ export const fakeModeration = () => ({
   markPurged: vi.fn<ModerationRepository['markPurged']>(() => okAsync(undefined)),
   listUnpurged: vi.fn<ModerationRepository['listUnpurged']>(() => okAsync([])),
   moveThread: vi.fn<ModerationRepository['moveThread']>(() => okAsync(1)),
+});
+
+export const fakeTextErasures = () => ({
+  listThreads: vi.fn<TextErasureRepository['listThreads']>(() => okAsync([])),
+  listPosts: vi.fn<TextErasureRepository['listPosts']>(() => okAsync([])),
+  erase: vi.fn<TextErasureRepository['erase']>(() => okAsync(undefined)),
 });
 
 export const missingPost = (threadID: ThreadID, n: number) => errAsync(new PostNotFoundError(threadID, no(n)));

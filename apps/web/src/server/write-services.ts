@@ -30,6 +30,7 @@ import { createShareRepository } from './repositories/shares';
 import { createThreadDigestRepository } from './repositories/thread-digests';
 import { createQuestionRepository } from './repositories/questions';
 import { createThreadNoteRepository } from './repositories/thread-notes';
+import { createTextErasureRepository } from './repositories/text-erasure';
 import { createThreadRepository } from './repositories/threads';
 import { createAttachmentService } from './services/attachment';
 import { FETCH_TIMEOUT_MS } from './services/attachment/fetcher';
@@ -200,7 +201,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
       defer,
       presigned,
       deliver: makeDelivery(env, { attachments, files }, now, defer),
-      sweep: createSweeper({ ...purge, bodies, fileListing, sweepUploads: (at, deadline) => presigned.sweep(at, deadline), clock: now }),
+      sweep: createSweeper({ ...purge, bodies, fileListing, erasures: createTextErasureRepository(db), sweepUploads: (at, deadline) => presigned.sweep(at, deadline), clock: now }),
     }),
     moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),
     social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), activity: createBoardActivityRepository(db), now }),
