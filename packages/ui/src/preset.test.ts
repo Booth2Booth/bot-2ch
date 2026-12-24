@@ -208,24 +208,38 @@ describe('an icon button', () => {
 });
 
 describe('sizes', () => {
-  it('has the 44px touch target and the 24px dense one', () => {
+  it('has the px sizes of naporin0624/ui, which its smaller root font size does not shrink', () => {
     const sizes = botUiPreset.theme?.tokens?.sizes ?? {};
-    expect(sizes['tap']?.value).toBe('2.75rem');
+    expect(sizes['tap']?.value).toBe('44px');
     expect(sizes['targetMin']?.value).toBe('24px');
     expect(sizes['gridButton']?.value).toBe('28px');
+    expect(sizes['dialogWidth']?.value).toBe('240px');
   });
 
-  it('gives a dense control the touch target under a finger, and 32px (a summary 24px) under a mouse', () => {
+  it('keeps only the rows of a list and the floating buttons larger under a finger', () => {
     expect(botUiPreset.theme?.semanticTokens?.sizes).toEqual({
-      control: { value: { base: '{sizes.tap}', _finePointer: '2rem' } },
-      summary: { value: { base: '{sizes.tap}', _finePointer: '{sizes.targetMin}' } },
-      floatingButton: { value: { base: '2.25rem', _finePointer: '{sizes.gridButton}' } },
+      listRow: { value: { base: '{sizes.tap}', _finePointer: '2rem' } },
+      floatingButton: { value: { base: '36px', _finePointer: '{sizes.gridButton}' } },
     });
     expect(botUiPreset.conditions?.extend).toEqual({ finePointer: '@media (pointer: fine)' });
   });
 
-  it('leaves the root font size alone, so tap stays 44px and post text keeps its size', () => {
-    expect(botUiPreset.globalCss).not.toHaveProperty('html');
+  it('has no text under 12px but under a mouse, where the two smallest are those of naporin0624/ui', () => {
+    expect(botUiPreset.theme?.semanticTokens?.fontSizes).toEqual({
+      '2xs': { value: { base: '{fontSizes.sm}', _finePointer: '0.625rem' } },
+      xs: { value: { base: '{fontSizes.sm}', _finePointer: '0.6875rem' } },
+    });
+    // The smallest of the others is 12.2px at the 15px root.
+    expect(botUiPreset.theme?.tokens?.fontSizes).toEqual({
+      sm: { value: '0.8125rem' },
+      base: { value: '0.9375rem' },
+      lg: { value: '1.125rem' },
+      xl: { value: '1.5rem' },
+    });
+  });
+
+  it('sets the root to 15px of the browser default of 16px, as a share of it: a reader who set a larger one keeps it', () => {
+    expect(botUiPreset.globalCss).toHaveProperty('html', { fontSize: '93.75%', lineHeight: '1.6' });
   });
 });
 

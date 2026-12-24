@@ -1,11 +1,14 @@
 import { memo, useCallback } from 'react';
 import { Select, SelectValue, Button, Popover, ListBox, ListBoxItem } from 'react-aria-components';
 import type { Key } from 'react-aria-components';
-import { FieldRow } from '../_field-row/field-row';
+import { FieldRow } from '../field-row';
 import * as styles from './styles.css';
 
-const ChevronDownIcon = () => (
-  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+// For a select whose label or place is its own (hot, move-dialog).
+export { listBox, option, popover, triggerStyle, value } from './styles.css';
+
+export const SelectArrow = (): React.JSX.Element => (
+  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className={styles.arrow}>
     <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
   </svg>
 );
@@ -39,13 +42,13 @@ export const SelectField = memo(({ label, modified, onReset, hideLabel, selected
     <FieldRow label={label} modified={modified} onReset={onReset} hideLabel={hideLabel} labelElement="span">
       <Select selectedKey={selectedKey} onSelectionChange={handleChange} className={className !== undefined ? `${styles.root} ${className}` : styles.root}>
         <Button className={styles.trigger}>
-          <SelectValue />
-          <ChevronDownIcon />
+          <SelectValue className={styles.value} />
+          <SelectArrow />
         </Button>
         <Popover className={styles.popover}>
           <ListBox className={styles.listBox}>
             {options.map((option) => (
-              <ListBoxItem key={option.id} id={option.id} className={styles.listBoxItem}>
+              <ListBoxItem key={option.id} id={option.id} className={styles.option}>
                 {option.label}
               </ListBoxItem>
             ))}

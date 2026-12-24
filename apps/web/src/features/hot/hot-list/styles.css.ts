@@ -37,7 +37,7 @@ export const main = css({
 export const title = css({
   display: 'inline-flex',
   alignItems: 'center',
-  minHeight: 'control',
+  minHeight: 'listRow',
   paddingBlock: '1',
   color: 'bbs.link',
   wordBreak: '[auto-phrase]',

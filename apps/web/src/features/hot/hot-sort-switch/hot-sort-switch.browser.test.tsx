@@ -9,7 +9,7 @@ import { HotSortSwitch } from './index';
 describe('HotSortSwitch in a browser', () => {
   it('is one radio group: Tab focuses Hot, ArrowRight moves to Latest and Space selects it', async () => {
     const onSort = vi.fn<(sort: HotSort) => void>();
-    await render(<HotSortSwitch sort="momentum" onSort={onSort} />);
+    await render(<HotSortSwitch place="filters" sort="momentum" onSort={onSort} />);
 
     await userEvent.tab();
     await expect.element(page.getByRole('radio', { name: 'Hot' })).toHaveFocus();
@@ -23,7 +23,7 @@ describe('HotSortSwitch in a browser', () => {
 
   it('keeps the selected order selected when it is pressed again', async () => {
     const onSort = vi.fn<(sort: HotSort) => void>();
-    await render(<HotSortSwitch sort="latest" onSort={onSort} />);
+    await render(<HotSortSwitch place="filters" sort="latest" onSort={onSort} />);
     const latest = page.getByRole('radio', { name: 'Latest' });
     const keyups = vi.fn<() => void>();
     latest.element().addEventListener('keyup', () => keyups());
@@ -41,7 +41,7 @@ describe('HotSortSwitch in a browser', () => {
   });
 
   it('marks the selected order with the accent colour', async () => {
-    await render(<HotSortSwitch sort="latest" onSort={vi.fn<(sort: HotSort) => void>()} />);
+    await render(<HotSortSwitch place="filters" sort="latest" onSort={vi.fn<(sort: HotSort) => void>()} />);
 
     const selected = getComputedStyle(page.getByRole('radio', { name: 'Latest' }).element()).backgroundColor;
     const other = getComputedStyle(page.getByRole('radio', { name: 'Hot' }).element()).backgroundColor;
@@ -54,7 +54,7 @@ const renderSwitch = (sort: HotSort) =>
   render(
     <>
       <button type="button">前</button>
-      <HotSortSwitch sort={sort} onSort={vi.fn<(sort: HotSort) => void>()} />
+      <HotSortSwitch place="filters" sort={sort} onSort={vi.fn<(sort: HotSort) => void>()} />
     </>,
   );
 

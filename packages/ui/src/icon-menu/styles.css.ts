@@ -12,7 +12,7 @@ export const popover = css({
 
 /** Under a finger the rows reach the menu's edges and each other: 36 px each, with no dead strip beside them. */
 export const menu = css({
-  minWidth: '[120px]',
+  minWidth: 'menuMinWidth',
   paddingInline: { base: '0', _finePointer: '1' },
   paddingBlock: { base: '[2px]', _finePointer: '1' },
   overflowY: 'auto',
@@ -25,7 +25,7 @@ export const item = css({
   display: 'flex',
   alignItems: 'center',
   gap: '2',
-  minHeight: { base: '[2.25rem]', _finePointer: 'targetMin' },
+  minHeight: { base: '[36px]', _finePointer: 'targetMin' },
   paddingInlineStart: { base: '3', _finePointer: '2' },
   paddingInlineEnd: '3',
   borderRadius: 'sm',

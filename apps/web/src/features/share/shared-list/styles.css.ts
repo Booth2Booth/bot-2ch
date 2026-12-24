@@ -18,8 +18,8 @@ export const row = css({
   borderBlockEndColor: 'border.subtle',
 });
 
-/** Level with the title's first line, which is `control` high. */
-export const actions = cx(iconButtonRow({ edge: 'end' }), css({ marginBlockStart: { base: '0', _finePointer: '[calc((token(sizes.control) - token(sizes.targetMin)) / 2)]' } }));
+/** Level with the title's first line, which is `listRow` high. */
+export const actions = cx(iconButtonRow({ edge: 'end' }), css({ marginBlockStart: { base: '0', _finePointer: '[calc((token(sizes.listRow) - token(sizes.targetMin)) / 2)]' } }));
 
 export const main = css({
   display: 'flex',
@@ -31,7 +31,7 @@ export const main = css({
 export const title = css({
   display: 'inline-flex',
   alignItems: 'center',
-  minHeight: 'control',
+  minHeight: 'listRow',
   paddingBlock: '1',
   color: 'bbs.link',
   wordBreak: '[auto-phrase]',

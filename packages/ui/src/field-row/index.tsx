@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import * as styles from './styles.css';
 
+export { inputLabel, textArea, textInput } from './styles.css';
+
 // Label row shared by the form fields; inlined from Genovese's param-row without its VJ readout.
 export type FieldRowProps = {
   readonly label: string;

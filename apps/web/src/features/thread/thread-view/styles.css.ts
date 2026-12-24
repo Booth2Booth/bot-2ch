@@ -1,4 +1,5 @@
 import { iconButtonRow } from '@bot-2ch/ui/icon-button';
+import { button } from '@bot-2ch/ui/button';
 import { css, cx } from '#styled/css';
 
 /** The bottom padding keeps the last post clear of the buttons stacked in the corner (floating-actions). */
@@ -116,18 +117,7 @@ export const gapActions = css({
   gap: '2',
 });
 
-export const gapButton = css({
-  minHeight: 'control',
-  paddingInline: '4',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border.default',
-  bg: 'bg.canvas',
-  color: 'bbs.link',
-  cursor: 'pointer',
-  '&[data-hovered]': { bg: 'bg.hover' },
-  '&[data-pending]': { color: 'text.muted', cursor: 'progress' },
-});
+export const gapButton = button({ variant: 'link' });
 
 export const gapStatus = css({
   color: 'text.secondary',

@@ -144,7 +144,7 @@ afterEach(async () => {
 });
 
 describe('先頭へ and 最新へ', () => {
-  it('stacks 先頭へ over 最新へ, both 28 px under a mouse and 12 px from each other and from the edges, once the page is scrolled past 200 px', async () => {
+  it('stacks 先頭へ over 最新へ, both 28 px under a mouse and spacing.3 from each other and from the edges, once the page is scrolled past 200 px', async () => {
     await setup();
     await expect.element(button('最新へ')).toBeVisible();
     expect(button('先頭へ').query()).toBeNull();
@@ -157,8 +157,8 @@ describe('先頭へ and 最新へ', () => {
     const top = boxOf(button('先頭へ').element());
     const latest = boxOf(button('最新へ').element());
     expect([top.width, top.height, latest.width, latest.height]).toEqual([28, 28, 28, 28]);
-    expect([latest.top - top.bottom, latest.left - top.left]).toEqual([12, 0]);
-    expect([window.innerHeight - latest.bottom, document.documentElement.clientWidth - latest.right]).toEqual([12, 12]);
+    expect([latest.top - top.bottom, latest.left - top.left]).toEqual([11.25, 0]);
+    expect([window.innerHeight - latest.bottom, document.documentElement.clientWidth - latest.right]).toEqual([11.25, 11.25]);
     expect([button('先頭へ'), button('最新へ')].map((one) => getComputedStyle(one.element()).borderRadius)).toEqual(['0px', '0px']);
   });
 
@@ -193,7 +193,7 @@ describe('先頭へ and 最新へ', () => {
     expect(Math.abs(window.scrollY - before)).toBeLessThanOrEqual(1);
   });
 
-  it('draws the badge as high as the buttons beside it, and the copy notice 8 px above', async () => {
+  it('draws the badge as high as the buttons beside it, and the copy notice spacing.2 above', async () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => undefined } });
     const { queryClient } = await setup();
     await scrollToY(1200);
@@ -206,7 +206,7 @@ describe('先頭へ and 最新へ', () => {
 
     const [badgeBox, top] = [badge, button('先頭へ')].map((one) => boxOf(one.element()));
     expect([badgeBox?.top, badgeBox?.height]).toEqual([top?.top, 28]);
-    expect((badgeBox?.top ?? Number.NaN) - boxOf(notice.element()).bottom).toBeCloseTo(8, 0);
+    expect((badgeBox?.top ?? Number.NaN) - boxOf(notice.element()).bottom).toBeCloseTo(7.5, 0);
     Reflect.deleteProperty(navigator, 'clipboard');
   });
 
@@ -309,8 +309,8 @@ describe('戻る', () => {
     await expect.element(button('戻る')).toBeVisible();
     const box = boxOf(button('戻る').element());
 
-    expect([box.left, box.width, box.height]).toEqual([12, 28, 28]);
-    expect(box.bottom).toBe(boxOf(button('最新へ').element()).bottom);
+    expect([box.left, box.width, box.height]).toEqual([11.25, 28, 28]);
+    expect(Math.abs(box.bottom - boxOf(button('最新へ').element()).bottom)).toBeLessThanOrEqual(0.5);
     expect(getComputedStyle(button('戻る').element()).borderRadius).toBe('0px');
   });
 

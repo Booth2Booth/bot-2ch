@@ -43,13 +43,13 @@ describe.runIf(server.browser === 'chromium')('under a finger', () => {
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(375);
   });
 
-  it.each(DIALOGS)('opens %s with buttons of at least 44 px', async (_name, open) => {
+  it.each(DIALOGS)('opens %s with buttons of at least 24 px', async (_name, open) => {
     await setup();
     await open();
     await expect.element(browser.getByRole('alertdialog')).toBeVisible();
     const inside = buttons(browser.getByRole('alertdialog').element());
     expect(inside).toHaveLength(2);
-    expect(lowerThan(44, inside)).toEqual([]);
+    expect(lowerThan(24, inside)).toEqual([]);
   });
 
   it('opens a post’s menu with items of at least 36 px', async () => {

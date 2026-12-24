@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import { page, userEvent } from 'vitest/browser';
-import { FieldRow } from './field-row';
+import { FieldRow } from './index';
 import '../_test/styles.css';
 
 describe('FieldRow', () => {

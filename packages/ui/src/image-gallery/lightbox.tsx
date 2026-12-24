@@ -1,6 +1,8 @@
 import { memo, useCallback, useEffect } from 'react';
 import type { CSSProperties, MouseEvent } from 'react';
-import { Button, Dialog, Link, Modal, ModalOverlay } from 'react-aria-components';
+import { Dialog, Link, Modal, ModalOverlay } from 'react-aria-components';
+import { IconButton } from '../icon-button';
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon } from '../icons';
 import type { GalleryImage } from './image';
 import * as styles from './styles.css';
 
@@ -38,15 +40,6 @@ const ratioOf = (image: GalleryImage): CSSProperties | undefined => {
   return { '--gallery-ratio': image.width / image.height } as CSSProperties;
 };
 
-type StepButtonProps = { readonly label: string; readonly isAvailable: boolean; readonly onPress: () => void; readonly children: string };
-
-// An end stays focusable (aria-disabled, not disabled): disabling the focused button would drop focus out of the modal.
-const StepButton = ({ label, isAvailable, onPress, children }: StepButtonProps) => (
-  <Button className={styles.step} aria-label={label} aria-disabled={isAvailable ? undefined : 'true'} data-end={isAvailable ? undefined : ''} onPress={onPress}>
-    {children}
-  </Button>
-);
-
 /** The image in a stage that closes the gallery when its empty area is clicked. */
 const Stage = ({ image, onClose }: { readonly image: GalleryImage; readonly onClose: () => void }) => {
   const handleClick = useCallback(
@@ -74,19 +67,20 @@ const Stage = ({ image, onClose }: { readonly image: GalleryImage; readonly onCl
 };
 
 const TopBar = ({ index, count }: { readonly index: number; readonly count: number }) => (
-  <div className={styles.topBar}>
+  <div className={styles.bar}>
     <span className={styles.counter} aria-live="polite">{`${index + 1} / ${count}`}</span>
-    <Button className={styles.close} slot="close" aria-label="Close">
-      ×
-    </Button>
+    <IconButton slot="close" aria-label="Close" size="lg" variant="outline">
+      <CloseIcon />
+    </IconButton>
   </div>
 );
 
 const BottomBar = ({ image }: { readonly image: GalleryImage }) => (
-  <div className={styles.bottomBar}>
+  <div className={styles.bar}>
     <span className={styles.filename}>{image.filename}</span>
     <Link className={styles.original} href={image.originalHref} target="_blank" rel="noopener">
-      Open original ↗
+      Open original
+      <ExternalLinkIcon />
     </Link>
   </div>
 );
@@ -108,13 +102,14 @@ export const Lightbox = memo(({ image, index, count, hasPrevious, hasNext, onMov
       <Modal className={styles.modal}>
         <Dialog className={styles.root} aria-label={image.filename}>
           <TopBar index={index} count={count} />
-          <StepButton label="Previous image" isAvailable={hasPrevious} onPress={handlePrevious}>
-            ←
-          </StepButton>
+          {/* An end stays focusable (aria-disabled, not disabled): disabling the focused button would drop focus out of the modal. */}
+          <IconButton aria-label="Previous image" size="lg" variant="outline" aria-disabled={hasPrevious ? undefined : 'true'} onPress={handlePrevious}>
+            <ChevronLeftIcon />
+          </IconButton>
           <Stage image={image} onClose={onClose} />
-          <StepButton label="Next image" isAvailable={hasNext} onPress={handleNext}>
-            →
-          </StepButton>
+          <IconButton aria-label="Next image" size="lg" variant="outline" aria-disabled={hasNext ? undefined : 'true'} onPress={handleNext}>
+            <ChevronRightIcon />
+          </IconButton>
           <BottomBar image={image} />
         </Dialog>
       </Modal>
