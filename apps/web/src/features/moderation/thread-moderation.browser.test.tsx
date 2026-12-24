@@ -1,4 +1,4 @@
-import type { Post, PostNo, Thread } from '@bot-2ch/domain/model';
+import type { BoardSlug, Post, PostNo, Thread } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
 import { Suspense } from 'react';
@@ -11,10 +11,10 @@ import '../../styles.css';
 import { ApiClientProvider } from '../api/api-context';
 import { createApiClient } from '../api/client';
 import { DEFAULT_VIEW_POLICY, type ViewPolicy, ViewPolicyProvider } from '../share/view-policy';
-import { type ThreadPostsData, markThreadDeleted, threadPostsKey } from '../thread/cache';
+import { type ThreadPostsData, latestThread, markThreadDeleted, relocateThread, threadPostsKey } from '../thread/cache';
 import { ThreadView } from '../thread/thread-view';
 
-// An admin deletes the thread or one of its posts from the thread page, in Chromium and WebKit: who sees the controls,
+// An admin deletes or moves the thread, or deletes a post, from the thread page, in Chromium and WebKit: who sees the controls,
 // what is sent, where the reader ends up, and where the focus goes.
 
 const post = (no: number): Post => ({
@@ -28,18 +28,34 @@ const cached: ThreadPostsData = { pages: [{ thread: current, posts: [1, 2, 3, 4,
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 type Sent = { readonly path: string; readonly body: unknown };
-type Options = { readonly admin?: boolean; readonly policy?: ViewPolicy; readonly answer?: () => Promise<Response> };
+type Options = {
+  readonly admin?: boolean;
+  readonly policy?: ViewPolicy;
+  readonly answer?: () => Promise<Response>;
+  readonly entry?: string;
+  readonly boards?: () => Promise<Response>;
+};
 
-const setup = async ({ admin = true, policy = DEFAULT_VIEW_POLICY, answer = async () => json({ deleted: {} }) }: Options = {}) => {
+const boardOf = (slug: string, title: string) => ({ board: { slug, title, description: '', createdAt: 1, lastPostedAt: 1 }, threadCount: 1 });
+const BOARDS = [boardOf(thread.board, 'ニュース'), boardOf('dev', '開発'), boardOf('chat', '雑談')];
+
+const setup = async ({
+  admin = true,
+  policy = DEFAULT_VIEW_POLICY,
+  answer = async () => json({ deleted: {} }),
+  entry = `/${thread.board}/${THREAD_ID}`,
+  boards = async () => json({ boards: BOARDS }),
+}: Options = {}) => {
   let sent: readonly Sent[] = [];
   let reads: readonly string[] = [];
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const path = input instanceof Request ? input.url : input.toString();
-    if (init?.method === 'DELETE') {
+    if (init?.method === 'DELETE' || init?.method === 'POST') {
       sent = [...sent, { path, body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined }];
       return answer();
     }
     reads = [...reads, path];
+    if (path.endsWith('/api/activity/boards')) return boards();
     return path.endsWith('/api/viewer') ? json({ admin }) : json({ error: 'SHARE_UNAVAILABLE' }, 503);
   };
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -55,7 +71,7 @@ const setup = async ({ admin = true, policy = DEFAULT_VIEW_POLICY, answer = asyn
     ),
   });
   const board = createRoute({ getParentRoute: () => root, path: '/$board', component: () => <p>板のページ</p> });
-  const router = createRouter({ routeTree: root.addChildren([view, board]), history: createMemoryHistory({ initialEntries: [`/${thread.board}/${THREAD_ID}`] }) });
+  const router = createRouter({ routeTree: root.addChildren([view, board]), history: createMemoryHistory({ initialEntries: [entry] }), scrollRestoration: true });
   await render(
     <QueryClientProvider client={queryClient}>
       <ApiClientProvider client={createApiClient(fetch)}>
@@ -241,5 +257,165 @@ describe('deleting the thread', () => {
     answer(json({ deleted: {} }));
 
     await expect.poll(() => router.state.location.pathname).toBe(`/${thread.board}`);
+  });
+});
+
+const moveItem = () => browser.getByRole('menuitem', { name: '板を移動' });
+const moveDialog = () => browser.getByRole('dialog', { name: `スレ「${thread.title}」を移動` });
+const destination = () => browser.getByRole('button', { name: '移動先' });
+const moveSubmit = () => browser.getByRole('button', { name: '移動する' });
+const optionNames = () =>
+  browser
+    .getByRole('option')
+    .elements()
+    .map((one) => one.textContent);
+const boardInCache = (queryClient: QueryClient) => {
+  const data = queryClient.getQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID));
+  return data === undefined ? undefined : latestThread(data)?.board;
+};
+
+const openMoveDialog = async (): Promise<void> => {
+  await expect.element(threadMenu()).toBeVisible();
+  threadMenu().element().focus({ preventScroll: true });
+  await userEvent.keyboard('{Enter}');
+  await press(moveItem());
+  await expect.element(moveDialog()).toBeVisible();
+};
+
+const choose = async (name: string): Promise<void> => {
+  await press(destination());
+  await press(browser.getByRole('option', { name }));
+  await expect.element(browser.getByRole('listbox')).not.toBeInTheDocument();
+};
+
+const fillMove = async (): Promise<void> => {
+  await openMoveDialog();
+  await choose('開発 /dev/');
+  await browser.getByRole('textbox', { name: '移動の理由' }).fill(' 板違い ');
+};
+
+const held = () => {
+  let release: (response: Response) => void = () => undefined;
+  const answer = async () => new Promise<Response>((resolve) => (release = resolve));
+  return { answer, release: (response: Response) => release(response) };
+};
+
+describe('moving the thread', () => {
+  afterEach(async () => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    await browser.viewport(1280, 800);
+  });
+
+  it('asks for another board and a reason, and reads the boards only then', async () => {
+    const { reads } = await setup();
+    await expect.element(threadMenu()).toBeVisible();
+    expect(reads().filter((path) => path.endsWith('/api/activity/boards'))).toEqual([]);
+
+    await openMoveDialog();
+
+    await expect.element(moveDialog().getByText('ニュース /news/')).toBeVisible();
+    await expect.element(moveSubmit()).toBeDisabled();
+    await press(destination());
+    await expect.poll(optionNames).toEqual(['開発 /dev/', '雑談 /chat/']);
+  });
+
+  // The router treats a URL with a hash and one without in different ways.
+  it.each([
+    ['a link to a post', 'res-4'],
+    ['the thread itself', ''],
+  ])('opened from %s: takes the URL to the new board without moving the page, and is ready to move again', async (_from, hash) => {
+    await browser.viewport(1280, 360);
+    const { sent, router, queryClient } = await setup({ entry: `/${thread.board}/${THREAD_ID}?q=kept${hash === '' ? '' : `#${hash}`}` });
+    await expect.element(threadMenu()).toBeVisible();
+    // The jump to the linked post comes first: the reader scrolls on from there.
+    await expect.poll(() => window.scrollY > 0).toBe(hash !== '');
+    await fillMove();
+    window.scrollTo({ top: 30, behavior: 'instant' });
+    const heading = browser.getByRole('heading', { level: 1 }).element();
+    const places = () => [heading, threadMenu().element()].map((element) => JSON.stringify(element.getBoundingClientRect()));
+    const before = places();
+
+    await press(moveSubmit());
+
+    await expect.poll(() => router.state.location.pathname).toBe(`/dev/${THREAD_ID}`);
+    await expect.element(moveDialog()).not.toBeInTheDocument();
+    await expect.poll(() => router.state.status).toBe('idle');
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect(window.scrollY).toBe(30);
+    expect(router.state.location.searchStr).toBe('?q=kept');
+    expect(router.state.location.hash).toBe(hash);
+    expect(browser.getByRole('heading', { level: 1 }).element()).toBe(heading);
+    expect(places()).toEqual(before);
+    expect(boardInCache(queryClient)).toBe('dev');
+    expect(sent()).toEqual([{ path: `/api/threads/${THREAD_ID}/move`, body: { board: 'dev', reason: '板違い' } }]);
+    await expect.poll(() => document.activeElement).toBe(threadMenu().element());
+
+    await openMoveDialog();
+    await expect.element(moveDialog().getByText('開発 /dev/')).toBeVisible();
+    await press(destination());
+    await expect.poll(optionNames).toEqual(['ニュース /news/', '雑談 /chat/']);
+  });
+
+  it('replaces the old URL in the history', async () => {
+    const { router } = await setup();
+    const length = router.history.length;
+    await fillMove();
+
+    await press(moveSubmit());
+
+    await expect.poll(() => router.state.location.pathname).toBe(`/dev/${THREAD_ID}`);
+    expect(router.history.length).toBe(length);
+  });
+
+  it('ends the same way when a pull shows the new board before our own answer', async () => {
+    const { answer, release } = held();
+    const { queryClient, router } = await setup({ answer });
+    await fillMove();
+    await press(moveSubmit());
+    queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) => (data === undefined ? data : relocateThread(data, 'dev' as BoardSlug)));
+    await expect.element(moveDialog().getByText('ニュース /news/')).toBeVisible();
+
+    release(json({ moved: {} }));
+
+    await expect.poll(() => router.state.location.pathname).toBe(`/dev/${THREAD_ID}`);
+    await expect.element(moveDialog()).not.toBeInTheDocument();
+    expect(boardInCache(queryClient)).toBe('dev');
+  });
+
+  it('takes "already on that board" as done: an earlier answer was lost', async () => {
+    const { router } = await setup({ answer: async () => json({ error: 'ALREADY_ON_BOARD' }, 409) });
+    await fillMove();
+
+    await press(moveSubmit());
+
+    await expect.poll(() => router.state.location.pathname).toBe(`/dev/${THREAD_ID}`);
+    await expect.element(moveDialog()).not.toBeInTheDocument();
+  });
+
+  it('says why it failed, keeping what was written and the URL', async () => {
+    const { router } = await setup({ answer: async () => json({ error: 'BOARD_NOT_FOUND' }, 404) });
+    await fillMove();
+
+    await press(moveSubmit());
+
+    await expect.element(browser.getByRole('alert')).toHaveTextContent('移動先の板は削除されています。別の板を選んでください。');
+    await expect.element(browser.getByRole('textbox', { name: '移動の理由' })).toHaveValue('板違い');
+    expect(router.state.location.pathname).toBe(`/${thread.board}/${THREAD_ID}`);
+  });
+
+  it('cannot be sent when the boards cannot be read, and leaves the page as it was', async () => {
+    const { reads, sent } = await setup({ boards: async () => json({ error: 'STORAGE_UNAVAILABLE' }, 503) });
+    await openMoveDialog();
+    await expect.poll(() => reads().some((path) => path.endsWith('/api/activity/boards'))).toBe(true);
+    await browser.getByRole('textbox', { name: '移動の理由' }).fill('板違い');
+
+    await expect.element(moveSubmit()).toBeDisabled();
+    await expect.element(moveDialog().getByText('/news/')).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+
+    await expect.element(moveDialog()).not.toBeInTheDocument();
+    await expect.element(browser.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect.poll(() => document.activeElement).toBe(threadMenu().element());
+    expect(sent()).toEqual([]);
   });
 });

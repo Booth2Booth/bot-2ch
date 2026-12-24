@@ -8,6 +8,9 @@ import { type ApiClient, failure } from './client';
 
 export type HotParams = { readonly window: HotWindow; readonly sort: HotSort; readonly query?: string; readonly board?: BoardSlug; readonly limit?: number };
 
+/** Every 勢い ranking (hotQueryOptions keys start with it): `/` shows one. */
+export const HOT_KEY = ['hot'] as const;
+
 /** Lists across boards have no single board room to follow, so they refresh on a timer. */
 export const HOT_REFRESH_MS = 60_000;
 
