@@ -22,7 +22,7 @@ describe('plugin skills', () => {
 
   it.each([
     ['bot-2ch-memory/skills/recall', ['前に', 'なぜ']],
-    ['bot-2ch-deploy/skills/setup', ['デプロイ', 'セットアップ', 'Cloudflare']],
+    ['bot-2ch-deploy/skills/setup', ['デプロイ', 'セットアップ', 'Cloudflare', '更新', 'マイグレーション']],
   ])('%s: a short description that still carries the Japanese requests', (skill, triggers) => {
     const description = descriptionOf(read(join(ROOT, 'plugins', skill, 'SKILL.md')));
 
