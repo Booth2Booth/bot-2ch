@@ -51,6 +51,11 @@ const ALL_FILTERS: SearchFilter = {
   url: { kind: 'domain', domain: 'example.com' },
 };
 
+/** Twelve words that each need their letters replaced, all in the post of LETTERS. */
+const FOLDED = Array.from({ length: 12 }, (_, index) => LETTERS.slice(3 * index, 3 * index + 15));
+/** Two words with more letters to replace than one check nests. */
+const DEEP = [LETTERS, Array.from(LETTERS).toReversed().join('')];
+
 describe('a query of several words on D1', () => {
   const page = { limit: 10, window: 1000, checked: 2000 } as const;
   /** 200 characters hold no more than these: many words, most letters in two cases, one word past 50 of them. */
@@ -61,6 +66,7 @@ describe('a query of several words on D1', () => {
     [['ａｕ', 'ｃａｆé'], [3]],
     [['OR bye', 'say'], [5]],
     [['station', 'zz'], []],
+    [FOLDED, [4]],
   ])('finds for %j the posts %j', async (words, expected) => {
     const { search, latest } = repositories;
 
@@ -69,17 +75,30 @@ describe('a query of several words on D1', () => {
     expect((await latest.latest({ text: { kind: 'fullText', words } }, undefined, 10))._unsafeUnwrap().map(({ no }) => no)).toEqual(expected);
   });
 
-  it.each([
-    ['new', { kind: 'seq', seq: 9 }],
-    ['relevance', { kind: 'score', score: 9, seq: 9, ceiling: 9 }],
-  ] as const)('stays within the values and the depth of a statement by %s, whatever it is asked', async (sort, after) => {
-    const { search, latest } = repositories;
-    const patterns = MOST.map((word) => `%${word}%`);
+  const AFTER = [
+    { sort: 'new', after: { kind: 'seq', seq: 9 } },
+    { sort: 'relevance', after: { kind: 'score', score: 9, seq: 9, ceiling: 9 } },
+  ] as const;
 
-    expect((await search.fullText({ words: MOST }, ALL_FILTERS, { ...page, sort, after })).map(({ rows }) => rows)).toEqual(ok([]));
-    expect(await search.fullTextStart({ words: MOST }, ALL_FILTERS, 1000)).toEqual(ok(null));
-    expect((await search.substring({ words: MOST, patterns, since: 1, newest: 6000 }, ALL_FILTERS, { ...page, sort, after })).map(({ rows }) => rows)).toEqual(ok([]));
-    expect(await latest.latest({ board: ALL_FILTERS.board, trip: ALL_FILTERS.trip, text: { kind: 'fullText', words: MOST } }, 9, 10)).toEqual(ok([]));
+  it.each(
+    AFTER.flatMap((place) => [
+      { ...place, name: 'many words', words: MOST },
+      { ...place, name: '12 words to fold', words: FOLDED },
+      { ...place, name: 'two words of many letters', words: DEEP },
+    ]),
+  )('stays within the values and the depth of a statement by $sort with every filter: $name', async ({ sort, after, words }) => {
+    const { search, latest } = repositories;
+
+    expect((await search.fullText({ words }, ALL_FILTERS, { ...page, sort, after })).map(({ rows }) => rows)).toEqual(ok([]));
+    expect(await search.fullTextStart({ words }, ALL_FILTERS, 1000)).toEqual(ok(null));
+    expect(await latest.latest({ board: ALL_FILTERS.board, trip: ALL_FILTERS.trip, text: { kind: 'fullText', words } }, 9, 10)).toEqual(ok([]));
+  });
+
+  it.each(AFTER)('stays within the values of a statement by $sort for many short words', async ({ sort, after }) => {
+    const words = Array.from({ length: 60 }, (_, index) => `щ${LETTERS[index] ?? index}`);
+    const match = { words, patterns: words.map((word) => `%${word}%`), since: 1, newest: 6000 };
+
+    expect((await repositories.search.substring(match, ALL_FILTERS, { ...page, sort, after })).map(({ rows }) => rows)).toEqual(ok([]));
   });
 });
 

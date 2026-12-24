@@ -36,6 +36,8 @@ D1 は 1 文で 100 個の値、式の深さ 100 まで。
 
 語ごとのスコアの和。1 語なら今の値と同じ。投稿と query だけで決まるので、カーソルの前提は変わらない。
 
+relevance の時間（node:sqlite、約 2,000 文字の 1,000 件）は、1 語 66 ms、2 語 90 ms、4 語 155 ms、12 語 407 ms。本番の D1 では測っていない。
+
 ## 読む行（手元の D1、6,000 件、1 ページ 20 件）
 
 `migration` は 2 件に 1 件、`deploying` は 3 件に 1 件、`zebra` は 400 件に 1 件、`quokka` は 600 件に 1 件、`DB` は 5 件に 1 件にある。`ZZ` はどこにも無い。
@@ -49,6 +51,7 @@ D1 は 1 文で 100 個の値、式の深さ 100 まで。
 | `migration deploying` | new | 0 / 2,000 | 20 / 171 |
 | `quokka zebra` | new | 0 / 0 | 5 / 44 |
 | `quokka zebra` | relevance | 0 / 2 | 5 / 60 |
+| `migration DB` | relevance | 0 / 1,202 | 20 / 9,089 |
 | `migration ZZ` | new | 0 / 0 | 0 / 6,000 |
 | `DB ZZ` | new | 0 / 0 | 0 / 6,003 |
 

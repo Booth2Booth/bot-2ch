@@ -24,6 +24,8 @@ const trigramListOf = (query: string): readonly string[] => {
  */
 export const trigramsOf = (query: string): string => trigramListOf(query).map(phraseOf).join(' AND ');
 
+const charsOf = (text: string): number => Array.from(text).length;
+
 /** D1 binds 100 values: a word takes five (four to score it), and every filter, a cursor and the limits up to 19. */
 const MAX_CHECKED_WORDS = 12;
 
@@ -31,9 +33,9 @@ const MAX_CHECKED_WORDS = 12;
  * The words (or their LIKE patterns) to look for in the text itself, the short ones first: the index does not know
  * them. The words past the limit only let more through, never a hit out; MATCH asks for the trigrams of every long one.
  */
-export const checkedWordsOf = (words: readonly string[]): readonly string[] => words.toSorted((a, b) => a.length - b.length).slice(0, MAX_CHECKED_WORDS);
+export const checkedWordsOf = (words: readonly string[]): readonly string[] => words.toSorted((a, b) => charsOf(a) - charsOf(b)).slice(0, MAX_CHECKED_WORDS);
 
-const isIndexed = (word: string): boolean => Array.from(word).length >= TRIGRAM_CHARS;
+const isIndexed = (word: string): boolean => charsOf(word) >= TRIGRAM_CHARS;
 
 /** The MATCH that finds the candidates: the trigrams of every word that has any. Without one it finds nothing. */
 export const matchOf = (words: readonly string[]): string => {
@@ -56,7 +58,7 @@ const checkedPartOf = (query: string): string => {
  * a single trigram, or in a text with a NUL, which the index skips. The letters are not bound: D1 takes 100 values.
  */
 export const holdsText = (text: string, query: string): Fragment | undefined => {
-  if (Array.from(query).length === TRIGRAM_CHARS) return undefined;
+  if (charsOf(query) === TRIGRAM_CHARS) return undefined;
   const part = checkedPartOf(query);
   const folded = foldPairsOf(part).reduce((sql, { from, to }) => `replace(${sql}, '${from}', '${to}')`, text);
   return fragment(`(instr(lower(${folded}), ?) > 0 OR instr(${text}, char(0)) > 0)`, foldOf(part));

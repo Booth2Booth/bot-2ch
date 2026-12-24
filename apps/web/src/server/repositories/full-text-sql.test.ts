@@ -235,6 +235,10 @@ describe('checkedWordsOf', () => {
     expect(checkedWordsOf([...words, 'ab'])).toEqual(['ab', ...words.toReversed().slice(0, 11)]);
   });
 
+  it('counts characters, not UTF-16 units, so a short word of emoji keeps its place', () => {
+    expect(checkedWordsOf(['abc', '😀😃'])).toEqual(['😀😃', 'abc']);
+  });
+
   it('leaves the words past them to their trigrams, so a hit stays one', () => {
     const many = ['the', 'station', 'is', 'far', 't', 'h', 'e', 's', 'a', 'i', 'o', 'n', 'f', 'r'];
 
