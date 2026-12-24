@@ -3,6 +3,7 @@
 # fixed principal), applies the D1 migrations to a throwaway local state, serves the build with `vite preview`
 # (local D1 / R2 / DO, no Cloudflare account needed) and runs smoke.ts.
 #   pnpm smoke [port]     (default: a free port, so smokes of several worktrees can run at once)
+# The last step opens a page in Chromium (once per machine: pnpm exec playwright install chromium).
 # The state lives in apps/web/.cloudflare/smoke and is wiped on every run.
 set -euo pipefail
 
@@ -16,6 +17,8 @@ OUTPUT="$WEB/.cloudflare/output"
 # Deployment values from the caller's shell would change the local D1 id and the bindings; the smoke uses the generic
 # config. The pepper is a throwaway value for local trips only (a developer's .dev.vars takes precedence over it).
 unset BOT2CH_D1_ID BOT2CH_FILES_BUCKET BOT2CH_BODIES_BUCKET BOT2CH_DOMAINS BOT2CH_SHARE_DOMAIN BOT2CH_SHARE_RATE_LIMITER_NAMESPACE BOT2CH_READ_RATE_LIMITER_NAMESPACE BOT2CH_ADMIN_PRINCIPALS BOT2CH_R2_ACCOUNT_ID CLOUDFLARE_ACCOUNT_ID BOT2CH_MAX_ATTACHMENT_BYTES BOT2CH_STORAGE_QUOTA_BYTES BOT2CH_VECTORIZE_INDEX
+# A service token would make the smoke take this Worker for a deployed one and leave out the browser checks.
+unset BOT2CH_SMOKE_CLIENT_ID BOT2CH_SMOKE_CLIENT_SECRET
 # `localhost` is the share host and 127.0.0.1 the board: two hosts of one Worker, as deployed.
 export BOT2CH_SHARE_DOMAIN=localhost
 # The principal of the development bypass (access-decision.ts) is the admin, so the smoke can move a thread.

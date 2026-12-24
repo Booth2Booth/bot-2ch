@@ -29,8 +29,19 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
     {
       name: 'a ui fence renderer',
       changed: ['apps/web/src/ui-spec/registry.tsx'],
-      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'web-browser'],
+      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'smoke', 'web-browser'],
     },
+    {
+      name: 'a ui kind',
+      changed: ['packages/domain/src/ui-spec/kinds/line.ts'],
+      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'workers', 'smoke'],
+    },
+    {
+      name: 'the markdown a ui fence is drawn in',
+      changed: ['apps/web/src/features/markdown/post-markdown/index.tsx'],
+      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'smoke', 'web-browser'],
+    },
+    { name: 'the smoke itself', changed: ['scripts/smoke/run.sh'], expected: ['lint', 'deployment-values', 'smoke'] },
     {
       name: 'the realtime client (server and browser both read it)',
       changed: ['apps/web/src/realtime/stream-driver.ts'],
@@ -39,7 +50,7 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
     {
       name: 'a design-system component',
       changed: ['packages/ui/src/dialog/index.tsx'],
-      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'ui-browser', 'web-browser'],
+      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'smoke', 'ui-browser', 'web-browser'],
     },
     { name: 'the script that runs the specs', changed: ['scripts/spec-run.ts'], expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'spec'] },
     { name: 'the tool versions', changed: ['mise.toml'], expected: ['lint', 'deployment-values', 'spec'] },
