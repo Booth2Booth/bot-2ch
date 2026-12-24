@@ -45,7 +45,7 @@ description: 自分の Cloudflare アカウントに bot-2ch をセットアッ�
 - secret の値（`TRIP_PEPPER`、R2 のキー、サービストークンの secret）を会話に出さない。表示・要約・コマンドの echo もしない。`TRIP_PEPPER` はシェルの中で生成して、そのままファイルへ書く
 - ユーザーだけが持つ値を聞かない・チャットに貼らせない。ユーザー自身にファイルへ書いてもらう
 - secret を作る・ファイルに置く・後から変える前に [references/secret-generation.md](references/secret-generation.md) を読み、そのとおりに進める（リポジトリの外の一時ファイル、終わったら必ず消す）
-- `.env` と `.dev.vars` には書かない。デプロイ用の変数は、gitignore 済みの `apps/web/.env.deploy` に置く。コマンドごとに新しいシェルで動くときは export が次へ残らないので、`$BOT2CH_*` や `cf` を使うコマンドのたびに、先頭で `set -a; . ./.env.deploy; set +a` を実行する（`apps/web` から）
+- `.env` と `.dev.vars` には書かない。デプロイ用の変数は、gitignore 済みの `apps/web/.env.deploy` に、ユーザー自身に書いてもらう（エージェントの書き込みは hookify が止める。書く行は変数名と説明を示して頼む）。コマンドごとに新しいシェルで動くときは export が次へ残らないので、`$BOT2CH_*` や `cf` を使うコマンドのたびに、先頭で `set -a; . ./.env.deploy; set +a` を実行する（`apps/web` から）
 - `ACCESS_AUD` と `ACCESS_TEAM_DOMAIN` もユーザーの環境の値なので、コミットされるファイルには書かない
 
 ## デプロイの前に

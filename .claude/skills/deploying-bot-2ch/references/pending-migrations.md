@@ -17,7 +17,7 @@ When the plan was `skip`, the code is already live, so nothing has to wait: ask 
 
 Do these first, so that a failure leaves production untouched: `pnpm lint && pnpm typecheck && pnpm test` at the root of the deploy worktree, then the build and the `--dry-run` of step 5 in SKILL.md (from `apps/web`).
 
-Then ask the user. Name the files of each group, and say what their comments and SQL warn about: reads and writes that wait during a rebuild, rows that are rewritten or deleted. When they decline, don't deploy.
+Then ask the user. Name the files of each group, and say what their comments and SQL warn about: reads and writes that wait during a rebuild, rows that are rewritten or deleted. Name also what the new code does to existing data on its own, such as the hourly sweep erasing old deleted text: step 2 of README's "Update an existing deployment" lists it. When they decline, don't deploy.
 
 ## 3. Bookmark, then apply the first group
 
@@ -35,13 +35,13 @@ grep -L '^-- Apply after the deploy' src/db/migrations/*.sql | while read -r fil
 pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir "$BEFORE" --profile "${BOT2CH_CF_PROFILE:?}" && rm -r "$BEFORE"
 ```
 
-If it fails, stop and don't deploy: `migrations list` shows how far it came. `cf d1 time-travel restore` to the bookmark also loses every post written since, so that is the user's decision.
+If it fails, stop and don't deploy: `migrations list` shows how far it came. `cf d1 time-travel restore` to the bookmark also loses every post written since and takes the schema back, so that code already deployed for the new schema breaks. That is the user's decision.
 
 Now go on with step 5 of SKILL.md without a pause: until the deploy, the old code runs on the new schema. If the deploy fails, the site stays on the old code: don't run section 4, fix the cause and deploy again.
 
 ## 4. After the deploy: apply the rest
 
-Only when the new code is live. The second command must print `[]`:
+Only when the new code is live, and then at once: what these files repair stays broken until they run. The second command must print `[]`:
 
 ```sh
 pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profile "${BOT2CH_CF_PROFILE:?}"

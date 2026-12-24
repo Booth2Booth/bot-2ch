@@ -59,7 +59,7 @@ pnpm -s -w deploy:plan    # read-only; -w finds the script from apps/web too
 | `plan: skip (…)` | Do step 4, then stop without deploying, even though the user said 「デプロイして」, and report that production is current. Add that a changed env value or a forced redeploy is not detected, and deploy if the user answers that they want one |
 | `plan: hold (…)` | Don't deploy. Uncommitted changes or HEAD not at `origin/main`: fix the checkout (step 1) and plan again. Split traffic: ask the user which version should win |
 
-When the plan names the live commit, read what the new code needs from the environment before going on:
+When the plan names the live commit, read what the new code needs from the environment before going on. When it prints `records no commit` (a secret update leaves such a version too), take the newest older version whose message is `commit:<sha>` (`pnpm exec cf workers versions list --worker bot-2ch --profile "${BOT2CH_CF_PROFILE:?}"`, from `apps/web`):
 
 ```sh
 git diff <live sha> HEAD -- apps/web/src/config/deployment.ts apps/web/cloudflare.config.ts   # from the worktree root
