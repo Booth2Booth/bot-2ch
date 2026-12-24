@@ -203,6 +203,9 @@ describe('a full-text query among the posts of a trip or a thread', () => {
     ['only sta\0 here', ['station']],
     [`${SHORTER.join(' ')} thirteen`, [...SHORTER, 'thirteen']],
     [`${SHORTER.join(' ')} thirt een`, [...SHORTER, 'thirteen']],
+    [`${SHORTER.join(' ')} thirteen ÉCOLE xy`, [...SHORTER, 'école', 'thirteen', 'xy']],
+    [`${SHORTER.join(' ')} ${LONG_WORD}`, [...SHORTER, LONG_WORD]],
+    [`${SHORTER.join(' ')} ${LONG_WORD.slice(0, 54)}`, [...SHORTER, LONG_WORD]],
     [`${LONG_WORD.slice(0, 54)}!`, [LONG_WORD]],
     [`${LONG_WORD}?`, [LONG_WORD]],
   ];
@@ -227,6 +230,14 @@ describe('a full-text query among the posts of a trip or a thread', () => {
       expect(rowsOf<{ readonly seq: number }>(db, ofTrip).map(({ seq }) => seq)).toEqual(latestOf(words));
     },
   );
+
+  it('reads the words past the 12 in the text as well', () => {
+    db.exec("INSERT INTO posts_fts (posts_fts) VALUES ('delete-all')");
+    const read = (words: readonly string[]) => rowsOf<{ readonly seq: number }>(db, searchSQL(fullTextSource({ words }, { trip: TRIP }), page('new'))).map(({ seq }) => seq);
+
+    expect(read([...SHORTER, 'thirteen'])).toEqual([105, 103]);
+    expect(read([...SHORTER, 'école', 'thirteen', 'xy'])).toEqual([105]);
+  });
 
   it.each(SCOPES)('asks the index about no post whose text tells: %s', (_name, scope) => {
     // FTS5 starts the whole expression anew for each post it is asked about, which rows_read does not show.
