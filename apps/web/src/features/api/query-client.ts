@@ -38,14 +38,18 @@ export const isWaitingOut = ({ state }: FailedQuery): boolean => {
 export const refetchUnlessWaiting = (query: FailedQuery): boolean => !isWaitingOut(query);
 
 /** Writes into an entry from outside its read. A plain write clears the failure, and with it the wait of a refused read. */
-export const writeKeepingWait = <T>(queryClient: QueryClient, queryKey: QueryKey, update: (cached: T | undefined) => T | undefined): void =>
-  notifyManager.batch(() => {
-    const query = queryClient.getQueryCache().find({ queryKey });
-    const before = query?.state;
+export const writeKeepingWait = <T>(queryClient: QueryClient, queryKey: QueryKey, update: (cached: T | undefined) => T | undefined): void => {
+  const query = queryClient.getQueryCache().find({ queryKey });
+  if (query === undefined || !isWaitingOut(query)) {
     queryClient.setQueryData<T>(queryKey, update);
-    if (query === undefined || before === undefined || !isWaitingOut({ state: before })) return;
-    query.setState({ status: before.status, error: before.error, errorUpdatedAt: before.errorUpdatedAt });
+    return;
+  }
+  const { status, error, errorUpdatedAt } = query.state;
+  notifyManager.batch(() => {
+    queryClient.setQueryData<T>(queryKey, update);
+    query.setState({ status, error, errorUpdatedAt });
   });
+};
 
 export const createQueryClient = (): QueryClient =>
   new QueryClient({

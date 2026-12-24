@@ -22,12 +22,11 @@ export const forgetShare = async (queryClient: QueryClient, url: string): Promis
   void queryClient.invalidateQueries({ queryKey: sharesKey });
 };
 
-/** The failure stays in the query's state, and goes to whoever waits for the read. */
 const readAgain = async (query: Query): Promise<void> => {
   try {
     await query.fetch();
   } catch {
-    return;
+    // The failure stays in the query's state, and goes to whoever waits for the read.
   }
 };
 
@@ -41,7 +40,7 @@ export const outdateShares = (queryClient: QueryClient): void => {
     void queryClient.invalidateQueries({ queryKey: sharesKey });
     return;
   }
-  void query.cancel({ revert: true, silent: true });
+  void query.cancel({ silent: true });
   void readAgain(query);
 };
 

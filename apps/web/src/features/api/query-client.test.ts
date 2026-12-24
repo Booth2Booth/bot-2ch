@@ -66,6 +66,7 @@ describe('isWaitingOut', () => {
 describe('writeKeepingWait', () => {
   const failed = async (error: Error) => {
     const queryClient = new QueryClient();
+    queryClient.setQueryData(['another entry, cached first'], 'other');
     queryClient.setQueryData(['list'], 'old');
     await queryClient.prefetchQuery({ queryKey: ['list'], queryFn: async () => Promise.reject(error), retry: false });
     return queryClient;

@@ -142,6 +142,7 @@ describe('outdateShares', () => {
     ['a later read', listed(['a', 'b'])],
   ])('replaces %s already out, which may be older, and gives the new answer to the loader waiting for it', async (_name, cached) => {
     const queryClient = new QueryClient();
+    queryClient.setQueryData(['another entry, cached first'], 'other');
     if (cached !== undefined) queryClient.setQueryData(sharesKey, cached);
     let answerOlder: (answer: SharesAnswer) => void = () => undefined;
     const queryFn = vi
@@ -156,6 +157,14 @@ describe('outdateShares', () => {
     expect(await loading).toEqual(listed(['a']));
     expect(queryClient.getQueryData(sharesKey)).toEqual(listed(['a']));
     expect(queryFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads nothing when the list was never read', () => {
+    const queryClient = new QueryClient();
+
+    outdateShares(queryClient);
+
+    expect(queryClient.getQueryState(sharesKey)).toBeUndefined();
   });
 
   it('leaves a failure of the new read to whoever waits for it', async () => {
