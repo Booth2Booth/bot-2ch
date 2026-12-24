@@ -148,7 +148,7 @@ export const fakeModeration = () => ({
   isBanned: vi.fn<ModerationRepository['isBanned']>(() => okAsync(false)),
   ban: vi.fn<ModerationRepository['ban']>(() => okAsync(undefined)),
   deletePost: vi.fn<ModerationRepository['deletePost']>(() => okAsync(true)),
-  deleteThread: vi.fn<ModerationRepository['deleteThread']>(() => okAsync(true)),
+  deleteThread: vi.fn<ModerationRepository['deleteThread']>(() => okAsync(SLUG)),
   deleteBoard: vi.fn<ModerationRepository['deleteBoard']>(() => okAsync([])),
   markPurged: vi.fn<ModerationRepository['markPurged']>(() => okAsync(undefined)),
   listUnpurged: vi.fn<ModerationRepository['listUnpurged']>(() => okAsync([])),

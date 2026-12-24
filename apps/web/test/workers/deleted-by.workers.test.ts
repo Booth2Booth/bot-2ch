@@ -50,8 +50,8 @@ describe('the moderation repository records who deleted', () => {
   });
 
   it('on the thread, and a repeated delete keeps the first record', async () => {
-    expect(await moderation.deleteThread(THREAD, 'spam', ALICE, 9)).toEqual(ok(true));
-    expect(await moderation.deleteThread(THREAD, 'again', BOB, 10)).toEqual(ok(false));
+    expect(await moderation.deleteThread(THREAD, 'spam', ALICE, 9)).toEqual(ok(SLUG));
+    expect(await moderation.deleteThread(THREAD, 'again', BOB, 10)).toEqual(ok(null));
 
     expect(await markOf('threads', THREAD)).toEqual({ deleted_at: 9, deleted_reason: 'spam', deleted_by: ALICE });
     expect(await markOf('threads', OTHER_THREAD)).toEqual(LIVE);

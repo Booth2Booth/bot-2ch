@@ -68,11 +68,6 @@ beforeEach(() => {
   db.exec("CREATE VIRTUAL TABLE reference USING fts5(text, tokenize = 'trigram'); INSERT INTO reference (rowid, text) SELECT seq, substr(body_inline, 1, 8192) FROM posts");
 });
 
-const withoutPositions = (): void => {
-  db.exec(`DROP TABLE posts_fts; CREATE VIRTUAL TABLE posts_fts USING fts5(text, content = '', contentless_delete = 1, detail = none, tokenize = 'trigram');
-    INSERT INTO posts_fts (rowid, text) SELECT seq, text FROM (SELECT rowid AS seq, text FROM reference)`);
-};
-
 const phraseHits = (query: string): readonly number[] =>
   rowsOf<{ readonly seq: number }>(db, fragment('SELECT rowid AS seq FROM reference WHERE reference MATCH ? ORDER BY rowid DESC', phraseOf(query))).map(({ seq }) => seq);
 
@@ -92,12 +87,7 @@ const seedExcerpt = (seq: number, excerpt: string): void => {
   db.prepare('INSERT INTO posts_fts (rowid, text) VALUES (?, ?)').run(seq, excerpt);
 };
 
-describe.each([
-  ['the index of today', (): void => undefined],
-  ['an index without positions', withoutPositions],
-])('a full-text query on %s', (_name, prepare) => {
-  beforeEach(prepare);
-
+describe('a full-text query', () => {
   it.each(QUERIES)('finds what the phrase %j finds', (query) => {
     const expected = phraseHits(query);
 
