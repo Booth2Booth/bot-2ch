@@ -3,6 +3,7 @@
 # fixed principal), applies the D1 migrations to a throwaway local state, serves the build with `vite preview`
 # (local D1 / R2 / DO, no Cloudflare account needed) and runs smoke.ts.
 #   pnpm smoke [port]     (default: a free port, so smokes of several worktrees can run at once)
+# The last step opens a page in Chromium (once per machine: pnpm exec playwright install chromium).
 # The state lives in apps/web/.cloudflare/smoke and is wiped on every run.
 set -euo pipefail
 
