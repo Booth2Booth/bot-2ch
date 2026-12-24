@@ -406,6 +406,17 @@ describe('fx', () => {
   });
 });
 
+describe('written, naming the link shown as live', () => {
+  const left: ShareControlEvent = { kind: 'written', left: { kind: 'live', url } };
+  it.each<[string, ShareControlState, ShareControlState]>([
+    ['confirming', confirming, confirmingUnchecked],
+    ['revoking', revokeSent, revokeSent],
+    ['a failed revoke', revokeFailed, revokeFailed],
+  ])('does not take it for one that ended: %s', (_name, state, expected) => {
+    expect(transition(state, left)).toEqual(expected);
+  });
+});
+
 describe('a failed publish', () => {
   it.each(['banned', 'limited', 'failed'] as const)('keeps its words (%s) through a read that finds no link', (reason) => {
     const state: ShareControlState = { kind: 'failed', reason, retry: { kind: 'publish', read: 'sent' } };
