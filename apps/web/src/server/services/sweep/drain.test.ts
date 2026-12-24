@@ -27,7 +27,7 @@ describe('transition (specs/sweep-drain.qnt)', () => {
   });
 
   it('keeps one run within the subrequests and the wall time of a Worker', () => {
-    // Six lists of one run, about 6 subrequests a row, inside the 10 000 of an invocation.
+    // Six lists of about 6 subrequests a row and two of one, inside the 10 000 of an invocation.
     expect((6 * 6 + 2) * MAX_SWEEP_BATCHES * SWEEP_BATCH).toBeLessThan(10_000);
     expect([SWEEP_BATCH, MAX_SWEEP_BATCHES, SWEEP_BUDGET_MS]).toEqual([100, 2, 300_000]);
   });

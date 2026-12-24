@@ -133,6 +133,20 @@ describe('eraseThreadSQL', () => {
     expect(everything()).toEqual(before);
   });
 
+  it.each([
+    ['put back', 'NULL'],
+    ['put back and deleted again', `${DUE + 1}`],
+  ])('leaves the new posts of an erased thread that was %s', (_name, deletedAt) => {
+    run(eraseThreadSQL(GONE, DUE, NOW));
+    db.exec(`UPDATE threads SET deleted_at = ${deletedAt} WHERE id = 'gone'`);
+    seedPost(db, { thread: GONE, no: 3, seq: 5, text: 'new words' });
+    db.exec("UPDATE thread_digests SET body = 'new' WHERE thread_id = 'gone' AND version = 2; UPDATE thread_notes SET reason = 'new' WHERE thread_id = 'gone'");
+    const before = everything();
+
+    expect(run(eraseThreadSQL(GONE, DUE, NOW + 1))).toBe(0);
+    expect(everything()).toEqual(before);
+  });
+
   it('writes nothing the second time', () => {
     run(eraseThreadSQL(GONE, DUE, NOW));
     const once = everything();

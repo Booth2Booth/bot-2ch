@@ -14,6 +14,7 @@ export type BodyRewrite = {
 /**
  * The statements that replace an inline body, to run as one batch. posts_fts has no update trigger, so the post is
  * indexed again as its insert trigger would. The body comes last: a rerun finds a post by it, whatever failed before.
+ * A text erased since it was read is not written back.
  */
 export const bodyRewriteSQL = ({ seq, body, bodyChars, textChars, searchText, excerpt }: BodyRewrite): readonly Fragment[] => [
   fragment('DELETE FROM posts_fts WHERE rowid = (SELECT seq FROM posts WHERE seq = ? AND body_inline IS NOT NULL)', seq),
@@ -25,7 +26,7 @@ export const bodyRewriteSQL = ({ seq, body, bodyChars, textChars, searchText, ex
     seq,
   ),
   fragment(
-    'UPDATE posts SET body_inline = ?, body_chars = ?, text_chars = ?, search_text = ?, excerpt = ? WHERE seq = ? AND body_inline IS NOT NULL',
+    'UPDATE posts SET body_inline = ?, body_chars = ?, text_chars = ?, search_text = ?, excerpt = ? WHERE seq = ? AND body_inline IS NOT NULL AND text_erased_at IS NULL',
     body,
     bodyChars,
     textChars,

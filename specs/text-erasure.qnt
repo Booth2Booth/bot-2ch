@@ -7,7 +7,8 @@
  * lists what is due and erases it later, so an operator can restore a row by hand in between: the UPDATE asks again
  * whether the row is still deleted and due (RECHECK).
  *
- * Mirrors text-erasure.ts 1:1 (one automaton per row: the thread, and each post):
+ * Mirrors text-erasure.ts (one automaton per row: the thread, and each post). `restore` is an operator's own SQL, so the
+ * code has no event for it; the text and its mark are one here, as one batch writes both:
  *   Text variants      <-> TextErasure (live / waiting{deletedAt} / erasing{deletedAt} / erased)
  *   transitionDeleted  <-> transition() case deleted
  *   transitionSweep    <-> transition() case sweep
@@ -139,7 +140,7 @@ module textErasure {
         | ThreadRow => all {
             threadErased' = (threadErased or writes),
             postErased' = POSTS.mapBy(p => postErased.get(p) or writes),
-            wrongly' = (wrongly or (writes and POSTS.exists(p => not(postErased.get(p)) and not(overdue(p))))),
+            wrongly' = (wrongly or (writes and not(threadErased) and (threadDeletedAt < 0 or clock < threadDeletedAt + WAIT)) or (writes and POSTS.exists(p => not(postErased.get(p)) and not(overdue(p))))),
             byThread' = (byThread or writes),
             byPost' = byPost,
           }

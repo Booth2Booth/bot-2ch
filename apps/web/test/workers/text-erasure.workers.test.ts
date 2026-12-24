@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createBodyStore } from '../../src/server/repositories/bodies';
 import type { DB } from '../../src/server/repositories/d1';
 import { createModerationRepository } from '../../src/server/repositories/moderation';
+import { createPostRepository } from '../../src/server/repositories/posts';
 import { createTextErasureRepository } from '../../src/server/repositories/text-erasure';
 import { ALICE, OTHER_THREAD, resetDB, SLUG, seedBoard, seedThread, THREAD } from './seed';
 
@@ -64,6 +65,24 @@ describe('text erasure on D1', () => {
       { seq: 4, no: 2, ...ERASED },
     ]);
     expect(await erasures.listPosts(AT, 10)).toEqual(ok([]));
+  });
+
+  it('leaves the numbers, the order and the post after it as they were', async () => {
+    const erasures = createTextErasureRepository(db);
+    const read = async () =>
+      (await createPostRepository(db).range(OTHER_THREAD, { from: 1, to: 9, limit: 10, fromEnd: false, order: 'asc' })).map((records) => records.map(({ no, state }) => [no, state.kind]));
+    await createModerationRepository(db).deletePost(OTHER_THREAD, 1 as PostNo, 'spam', ALICE, AT);
+    const before = await read();
+
+    await erasures.erase({ kind: 'post', seq: 3 }, AT, NOW);
+
+    expect(before).toEqual(
+      ok([
+        [1, 'deleted'],
+        [2, 'visible'],
+      ]),
+    );
+    expect(await read()).toEqual(before);
   });
 
   it('erases every thread a deleted board took with it', async () => {
