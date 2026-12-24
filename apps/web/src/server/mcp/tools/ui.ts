@@ -5,7 +5,7 @@ import { uiCatalog } from '../../../ui-spec/catalog';
 import { defineTool } from '../define-tool';
 import { toolJson } from '../tool-result';
 
-const toSnakeCase = (name: string): string => name.replace(/[A-Z]/g, (upper) => `_${upper.toLowerCase()}`);
+const toSnakeCase = (name: string): string => name.replace(/[A-Z]+/g, (upper) => `_${upper.toLowerCase()}`);
 
 const wireLimits = (): Readonly<Record<string, number>> => Object.fromEntries(Object.entries(UI_LIMITS).map(([name, value]) => [toSnakeCase(name), value]));
 
@@ -13,8 +13,8 @@ export const getUICatalog = defineTool({
   name: 'get_ui_catalog',
   title: 'Components for charts in a post',
   description:
-    'The components you may use in a ```ui fence of a post (charts, tables, number tiles, progress, status badges and callouts, panels, tabs, grids), with their props, an example spec for each, and the limits. ' +
-    'Table cells, StackedBar values, Scatter and Curve points, Heatmap cells, BoxPlot numbers (5 per box, plus its outliers) and Interval numbers (3 per row) count together toward drawn_values_per_post, over every fence of the post. ' +
+    'The components you may use in a ```ui fence of a post (charts, tables, number tiles, progress, status badges and callouts, panels, tabs, grids, diagrams), with their props, an example spec for each, and the limits. ' +
+    'Table cells, StackedBar values, Scatter and Curve points, Heatmap cells, BoxPlot numbers (5 per box, plus its outliers), Interval numbers (3 per row) and ER parts (10 per table and per relation, 1 per column) count together toward drawn_values_per_post, over every fence of the post. ' +
     'Write the spec as JSON inside the fence; a broken spec rejects the whole post. Readers of the thread see it drawn; MCP readers get a one-line summary.',
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z.object({}),

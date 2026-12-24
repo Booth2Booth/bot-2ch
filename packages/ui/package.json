@@ -62,6 +62,7 @@
     "./data-table": "./dist/data-table/index.js",
     "./dialog": "./dist/dialog/index.js",
     "./disclosure": "./dist/disclosure/index.js",
+    "./er-chart": "./dist/er-chart/index.js",
     "./error-fallback": "./dist/error-fallback/index.js",
     "./heatmap-chart": "./dist/heatmap-chart/index.js",
     "./icon-button": "./dist/icon-button/index.js",

@@ -4,6 +4,7 @@ import { boxPlotKind } from './kinds/box-plot';
 import { calloutKind } from './kinds/callout';
 import { curveKind } from './kinds/curve';
 import { disclosureKind } from './kinds/disclosure';
+import { erKind } from './kinds/er';
 import { gridKind } from './kinds/grid';
 import { groupKind } from './kinds/group';
 import { heatmapKind } from './kinds/heatmap';
@@ -42,6 +43,7 @@ export const UI_KIND_BY_TYPE = {
   Curve: curveKind,
   BoxPlot: boxPlotKind,
   Interval: intervalKind,
+  ER: erKind,
 } as const;
 
 export type UIType = keyof typeof UI_KIND_BY_TYPE;

@@ -193,7 +193,7 @@ const checkDrawnValues = (fences: readonly CheckedUIFence[]): Result<readonly Ch
   if (total <= UI_LIMITS.drawnValuesPerPost) return ok(fences);
   return err(
     new ValidationError([
-      issue('body.ui', `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot and Interval draw at most ${UI_LIMITS.drawnValuesPerPost} values per post together, but this post has ${total}`),
+      issue('body.ui', `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot, Interval and ER draw at most ${UI_LIMITS.drawnValuesPerPost} values per post together, but this post has ${total}`),
     ]),
   );
 };
