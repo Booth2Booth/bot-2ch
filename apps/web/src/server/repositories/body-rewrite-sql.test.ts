@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { bodyRewriteSQL, type BodyRewrite } from './body-rewrite-sql';
+import { trigramsOf } from './full-text-sql';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedThread } from './sqlite.fixture';
 import { fragment } from './sql';
 
@@ -10,8 +11,8 @@ const run = (db: DatabaseSync, next: BodyRewrite): void => {
   for (const { sql, binds } of bodyRewriteSQL(next)) db.prepare(sql).run(...binds);
 };
 
-const hits = (db: DatabaseSync, phrase: string): readonly number[] =>
-  rowsOf<{ rowid: number }>(db, fragment('SELECT rowid FROM posts_fts WHERE posts_fts MATCH ? ORDER BY rowid', `"${phrase}"`)).map(({ rowid }) => rowid);
+const hits = (db: DatabaseSync, words: string): readonly number[] =>
+  rowsOf<{ rowid: number }>(db, fragment('SELECT rowid FROM posts_fts WHERE posts_fts MATCH ? ORDER BY rowid', trigramsOf(words))).map(({ rowid }) => rowid);
 
 type Deleted = { readonly board?: number; readonly thread?: number; readonly post?: number };
 

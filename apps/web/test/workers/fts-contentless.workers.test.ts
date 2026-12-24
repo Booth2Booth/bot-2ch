@@ -1,6 +1,7 @@
 import { applyD1Migrations } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
+import { trigramsOf } from '../../src/server/repositories/full-text-sql';
 import { resetDB } from './seed';
 
 const LIVE = 'T0000000000000000000000001';
@@ -14,6 +15,7 @@ const matches = async (db: D1Database, query: string): Promise<readonly number[]
   (await db.prepare('SELECT rowid AS seq FROM posts_fts WHERE posts_fts MATCH ? ORDER BY rowid').bind(query).all<{ seq: number }>()).results.map((row) => row.seq);
 
 const QUERIES = ['"雑談ス"', '"MEMORY"', '"ent"', '"雑談"'];
+const TRIGRAMS = ['雑談ス', 'MEMORY', '雑談スレの'].map(trigramsOf);
 
 /** Rows written while 0012 is the newest migration, deleted the way the app deletes them (an UPDATE after the insert). */
 const seedBefore = async (db: D1Database): Promise<void> => {
@@ -44,8 +46,8 @@ const seedBefore = async (db: D1Database): Promise<void> => {
   ]);
 };
 
-describe('the contentless posts_fts migration on existing data', () => {
-  it('keeps every match the old index had, without the copy of the text', async () => {
+describe('the posts_fts migrations on existing data', () => {
+  it('contentless: keeps every match the old index had, without the copy of the text', async () => {
     const db = env.MIGRATION_DB;
     const migrations = env.TEST_MIGRATIONS;
     const cut = migrations.findIndex((migration) => migration.name.includes('fts_contentless'));
@@ -55,11 +57,26 @@ describe('the contentless posts_fts migration on existing data', () => {
     const before = await Promise.all(QUERIES.map((query) => matches(db, query)));
     expect(await tableNames(db)).toContain('posts_fts_content');
 
-    await applyD1Migrations(db, migrations);
+    await applyD1Migrations(db, migrations.slice(0, cut + 1));
 
     expect(await tableNames(db)).not.toContain('posts_fts_content');
     expect(await Promise.all(QUERIES.map((query) => matches(db, query)))).toEqual(before);
     expect(before).toEqual([[1, 3, 4], [6], [6], []]);
+    await db.prepare("INSERT INTO posts_fts (posts_fts) VALUES ('integrity-check')").run();
+  });
+
+  it('without positions: keeps every match, and the triggers go on', async () => {
+    const db = env.MIGRATION_DB;
+    const before = await Promise.all(TRIGRAMS.map((query) => matches(db, query)));
+    await expect(matches(db, '"MEMORY"')).resolves.toEqual([6]);
+
+    await applyD1Migrations(db, env.TEST_MIGRATIONS);
+
+    expect(await Promise.all(TRIGRAMS.map((query) => matches(db, query)))).toEqual(before);
+    expect(before).toEqual([[1, 3, 4], [6], [3, 4]]);
+    await expect(matches(db, '"MEMORY"')).rejects.toThrow('phrase');
+    await db.prepare('UPDATE posts SET deleted_at = 3 WHERE seq = 4').run();
+    expect(await matches(db, trigramsOf('雑談スレの'))).toEqual([3]);
     await db.prepare("INSERT INTO posts_fts (posts_fts) VALUES ('integrity-check')").run();
   });
 });
