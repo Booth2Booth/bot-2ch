@@ -1,6 +1,7 @@
 import type { Author, BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
+import { AMONG_NEWEST, POSTS_FIRST, recentStartSQL } from './search-sql';
 import type { LatestFilter, LatestRepository, PostSummaryRow, LatestTextMatch } from './ports';
 
 export type PostSummaryDBRow = {
@@ -43,7 +44,7 @@ const textPart = (text: LatestTextMatch | undefined): { readonly from: string; r
     case 'fullText':
       return { from: `posts_fts f JOIN posts p ON p.seq = f.rowid ${JOINS}`, where: ['posts_fts MATCH ?'], params: [text.phrase] };
     case 'substring':
-      return { from: `posts p ${JOINS}`, where: ["p.excerpt LIKE ? ESCAPE '\\'", 'p.created_at >= ?'], params: [text.pattern, text.since] };
+      return { from: `posts p ${POSTS_FIRST}`, where: ["p.excerpt LIKE ? ESCAPE '\\'", 'p.created_at >= ?', AMONG_NEWEST], params: [text.pattern, text.since, text.newest] };
     default: {
       const _exhaustive: never = text;
       return _exhaustive;
@@ -81,6 +82,15 @@ export const createLatestRepository = (db: DB): LatestRepository => {
           .bind(...params)
           .all<PostSummaryDBRow>(),
       ).map(({ results }) => results.map(toPostSummary));
+    },
+    recentStart: (posts) => {
+      const { sql, binds } = recentStartSQL(posts);
+      return fromStorage(
+        d1
+          .prepare(sql)
+          .bind(...binds)
+          .first<{ readonly created_at: number }>(),
+      ).map((row) => row?.created_at ?? null);
     },
   };
 };

@@ -215,6 +215,11 @@ export const fullTextSource = (match: FullTextMatch, filter: SearchFilter): Sour
   seqColumn: fullTextSeqColumn(filter),
 });
 
+/** The newest `?` posts of the board. seq counts up by one per post, so they are found without reading any. */
+export const AMONG_NEWEST = 'p.seq > (SELECT MAX(seq) FROM posts) - ?';
+/** Joins that keep the posts first. With a board, SQLite would else start from its threads and read every post of them. */
+export const POSTS_FIRST = 'CROSS JOIN threads t ON t.id = p.thread_id CROSS JOIN boards b ON b.slug = t.board_slug';
+
 /**
  * The posts of a short query. With a date range, the time index bounds the rows read to the range (walking seq would
  * read every newer post first); a thread holds at most 1000 posts, so its own index does.
@@ -222,11 +227,12 @@ export const fullTextSource = (match: FullTextMatch, filter: SearchFilter): Sour
 const scannedPosts = (filter: SearchFilter): string => (filter.threadID === undefined && (filter.from !== undefined || filter.to !== undefined) ? 'posts p INDEXED BY posts_created_idx' : 'posts p');
 
 export const substringSource = (match: SubstringMatch, filter: SearchFilter): Source => ({
-  select: `FROM ${scannedPosts(filter)} ${JOINS}`,
+  select: `FROM ${scannedPosts(filter)} ${POSTS_FIRST}`,
   text: 'p.excerpt',
   needle: match.needle,
   where: [
     fragment("p.excerpt LIKE ? ESCAPE '\\'", match.pattern),
+    match.newest === undefined ? undefined : fragment(AMONG_NEWEST, match.newest),
     // One lower bound: with two, SQLite may seek the index with the earlier one.
     ...filterOf({ ...filter, from: Math.max(match.since, filter.from ?? match.since) }, 't.board_slug'),
     fragment(LIVE),
@@ -272,3 +278,6 @@ export const scanStartSQL = (range: TimeRange, posts: number): Fragment => {
   const where = allOf(withinRange('created_at', { ...range, from: range.from ?? 0 }));
   return { sql: `SELECT created_at FROM posts INDEXED BY posts_created_idx WHERE ${where.sql} ORDER BY created_at DESC LIMIT 1 OFFSET ?`, binds: [...where.binds, posts] };
 };
+
+/** The time of the first post past the newest `posts` by seq; no row when there are no more. */
+export const recentStartSQL = (posts: number): Fragment => fragment('SELECT created_at FROM posts WHERE seq <= (SELECT MAX(seq) FROM posts) - ? ORDER BY seq DESC LIMIT 1', posts);
