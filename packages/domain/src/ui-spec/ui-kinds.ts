@@ -13,6 +13,7 @@ import { panelKind } from './kinds/panel';
 import { pieKind } from './kinds/pie';
 import { progressKind } from './kinds/progress';
 import { scatterKind } from './kinds/scatter';
+import { sequenceKind } from './kinds/sequence';
 import { stackedBarKind } from './kinds/stacked-bar';
 import { statKind } from './kinds/stat';
 import { tableKind } from './kinds/table';
@@ -42,6 +43,7 @@ export const UI_KIND_BY_TYPE = {
   Curve: curveKind,
   BoxPlot: boxPlotKind,
   Interval: intervalKind,
+  Sequence: sequenceKind,
 } as const;
 
 export type UIType = keyof typeof UI_KIND_BY_TYPE;
