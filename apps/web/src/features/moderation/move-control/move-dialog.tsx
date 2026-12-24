@@ -80,9 +80,9 @@ const optionsIn = (destinations: Destinations) => (destinations.kind === 'listed
 /** Mounted while open, so the boards are read only then, and again each time it is opened after a failure. */
 const OpenMoveDialog = ({ control: { state, dispatch }, title, view }: OpenProps) => {
   const client = useApiClient();
-  const { data, status } = useQuery(boardActivityQueryOptions(client));
+  const { data, isFetchedAfterMount } = useQuery(boardActivityQueryOptions(client));
   const { from } = view.target;
-  const destinations = useMemo(() => destinationsOf({ status, data }, from), [status, data, from]);
+  const destinations = useMemo(() => destinationsOf({ data, isFetchedAfterMount }, from), [data, isFetchedAfterMount, from]);
   const words = useMemo(() => moveWords(title), [title]);
   const handleOpenChange = useCallback(
     (isOpen: boolean) => {
