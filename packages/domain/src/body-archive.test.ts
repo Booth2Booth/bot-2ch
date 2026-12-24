@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BODY_ARCHIVE_WAIT_MS, fx, transition } from './body-archive';
+import { ARCHIVED_BOARD, BODY_ARCHIVE_WAIT_MS, fx, transition } from './body-archive';
 import type { BodyArchive, BodyArchiveEvent } from './body-archive';
 
 const DUE = 1_000 + BODY_ARCHIVE_WAIT_MS;
@@ -12,6 +12,10 @@ const archived: BodyArchive = { kind: 'archived' };
 const sweep: BodyArchiveEvent = { kind: 'sweep', now: DUE };
 const put: BodyArchiveEvent = { kind: 'stored', key: 'bodies/B' };
 const switched: BodyArchiveEvent = { kind: 'switched' };
+
+it('archives the board the memory plugin records on by default', () => {
+  expect(ARCHIVED_BOARD).toBe('agent-memory');
+});
 
 describe('transition', () => {
   it.each<[string, BodyArchive, BodyArchiveEvent, BodyArchive]>([
