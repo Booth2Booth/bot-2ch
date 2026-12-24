@@ -1,5 +1,6 @@
-import { assemble } from './assemble';
-import type { Pieces } from './assemble';
+import type { Need, Scan } from '../byte-scan';
+import { bytes, copy, layoutOf } from './layout';
+import type { Layout, Piece, PieceScan } from './layout';
 import { orientationOf, orientationSegment } from './orientation';
 import { textAt, viewOf } from './read-bytes';
 
@@ -31,61 +32,86 @@ const isRendering = (marker: number, segment: Uint8Array): boolean => {
   }
 };
 
-const keptOf = (marker: number, segment: Uint8Array): Uint8Array | undefined => {
-  if (isCoding(marker) || isRendering(marker, segment)) return segment;
-  if (marker !== APP1 || !startsWith(segment, EXIF)) return undefined;
-  const orientation = orientationOf(segment.subarray(PAYLOAD + EXIF.length));
-  return orientation === undefined ? undefined : orientationSegment(orientation);
+type KeptOf = (marker: number, segment: Uint8Array, at: number) => readonly Piece[];
+
+/** What to send for each segment of one image. Of several orientations only the first goes out: browsers turn the image by that one. */
+const createKeptOf = (): KeptOf => {
+  let isTurned = false;
+  return (marker, segment, at) => {
+    if (isCoding(marker) || isRendering(marker, segment)) return [copy(at, at + segment.length)];
+    if (isTurned || marker !== APP1 || !startsWith(segment, EXIF)) return [];
+    const orientation = orientationOf(segment.subarray(PAYLOAD + EXIF.length));
+    isTurned = orientation !== undefined;
+    return orientation === undefined ? [] : [bytes(orientationSegment(orientation))];
+  };
 };
 
 const isRestart = (marker: number): boolean => marker >= 0xd0 && marker <= 0xd7;
 
-/** Where the entropy-coded data after a scan header ends: the next marker, or the end of a cut image. */
-const scanEnd = (bytes: Uint8Array, from: number): number => {
-  let at = bytes.indexOf(0xff, from);
+/** The index of the first marker that ends entropy-coded data; -1 without one, or when the byte after it is not here yet. */
+const markerIn = (window: Uint8Array): number => {
+  let at = window.indexOf(0xff);
   while (at >= 0) {
-    const next = bytes[at + 1];
-    if (next === undefined) return bytes.length;
+    const next = window[at + 1] ?? 0x00;
     if (next !== 0x00 && next !== 0xff && !isRestart(next)) return at;
-    at = bytes.indexOf(0xff, at + 1);
+    at = window.indexOf(0xff, at + 1);
   }
-  return bytes.length;
+  return -1;
 };
 
-const segmentEnd = (bytes: Uint8Array, at: number): number | undefined => {
-  if (at + PAYLOAD > bytes.length) return undefined;
-  const length = viewOf(bytes).getUint16(at + 2);
+/** Where the entropy-coded data after a scan header ends: the next marker, or the end of a cut image. */
+const scanEnd = function* (from: number, size: number): Scan<number> {
+  let at = from;
+  while (at + 1 < size) {
+    const window = yield { at, length: 2 };
+    const marker = markerIn(window);
+    if (marker >= 0) return at + marker;
+    // Only a last 0xFF, the first half of a marker, is asked for again: overlapping reads would copy the whole image.
+    at = at + window.length - (window.at(-1) === 0xff ? 1 : 0);
+  }
+  return size;
+};
+
+const segmentEnd = (head: Uint8Array, at: number, size: number): number | undefined => {
+  if (head.length < PAYLOAD) return undefined;
+  const length = viewOf(head).getUint16(2);
   const end = at + 2 + length;
-  return length < 2 || end > bytes.length ? undefined : end;
+  return length < 2 || end > size ? undefined : end;
 };
 
-/** The parts to keep of one segment and of the scan data after it; returns where the next marker is. */
-const segmentPieces = function* (bytes: Uint8Array, at: number, end: number): Generator<Uint8Array, number> {
-  const marker = bytes[at + 1] ?? 0;
-  const kept = keptOf(marker, bytes.subarray(at, end));
-  if (kept !== undefined) yield kept;
+/** The pieces of the segment at `at` and of the scan data after it; returns where the next marker is. */
+const segmentPieces = function* (keptOf: KeptOf, head: Uint8Array, at: number, size: number): Generator<Need | Piece, number | undefined, Uint8Array> {
+  const marker = head[1] ?? 0;
+  // Fill bytes may stand before a marker.
+  if (marker === 0xff) return at + 1;
+  const end = segmentEnd(head, at, size);
+  if (end === undefined) return undefined;
+  yield* keptOf(marker, (yield { at, length: end - at }).subarray(0, end - at), at);
   if (marker !== SOS) return end;
-  const next = scanEnd(bytes, end);
-  yield bytes.subarray(end, next);
+  const next = yield* scanEnd(end, size);
+  yield copy(end, next);
   return next;
 };
 
-const piecesOf = function* (bytes: Uint8Array): Pieces {
-  yield bytes.subarray(0, 2);
+const piecesOf = function* (size: number): PieceScan {
+  const keptOf = createKeptOf();
+  yield copy(0, Math.min(2, size));
   let at = 2;
-  while (bytes[at] === 0xff) {
-    const marker = bytes[at + 1] ?? 0;
-    if (marker === EOI) {
+  while (at < size) {
+    const head = yield { at, length: PAYLOAD };
+    if (head[0] !== 0xff) return false;
+    if (head[1] === EOI) {
       // What follows the end marker (a second image, a motion photo) is dropped.
-      yield bytes.subarray(at, at + 2);
+      yield copy(at, at + 2);
       return true;
     }
-    const end = marker === 0xff ? at + 1 : segmentEnd(bytes, at);
-    if (end === undefined) return false;
-    at = yield* segmentPieces(bytes, at, end);
-    if (marker === SOS && at === bytes.length) return true;
+    const next = yield* segmentPieces(keptOf, head, at, size);
+    if (next === undefined) return false;
+    // A scan that runs to the end of the file: some writers leave out the end marker.
+    if (head[1] === SOS && next === size) return true;
+    at = next;
   }
   return false;
 };
 
-export const publicJPEG = (bytes: Uint8Array): Uint8Array<ArrayBuffer> | undefined => assemble(piecesOf, bytes);
+export const jpegLayout = (size: number): Scan<Layout | undefined> => layoutOf(piecesOf(size));

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { publicGIF } from './gif';
+import { cleanWith } from './clean-with.fixture';
+import { gifLayout } from './gif';
 import { ascii, join, MARK, subBlocks } from './image.fixture';
 
 const screen = (packed: number, table: readonly number[]) => join(ascii('GIF89a'), [4, 0, 3, 0, packed, 0, 0], table);
@@ -13,7 +14,9 @@ const PLAIN = join(HEADER, IMAGE, TRAILER);
 
 const application = (id: string, data: Uint8Array | readonly number[]) => join([0x21, 0xff, 11], ascii(id), subBlocks(data));
 
-describe('publicGIF', () => {
+const publicGIF = cleanWith(gifLayout);
+
+describe('gifLayout', () => {
   it.each([
     ['timing', join([0x21, 0xf9], subBlocks([4, 0, 0, 0]))],
     ['a loop count', application('NETSCAPE2.0', [1, 0, 0])],
@@ -31,6 +34,14 @@ describe('publicGIF', () => {
     ['plain text', join([0x21, 0x01], subBlocks(ascii(MARK)))],
   ])('drops %s', (_name, block) => {
     expect(publicGIF(join(HEADER, block, IMAGE, TRAILER))).toEqual(PLAIN);
+  });
+
+  it('follows the blocks of data wherever the chunks end', () => {
+    const comment = join([0x21, 0xfe], subBlocks(ascii(MARK)));
+    const blocks = join([0x2c, 0, 0, 0, 0, 4, 0, 3, 0, 0, 2], [1, 9], [2, 8, 8], [3, 7, 7, 7], [0]);
+    const image = join(HEADER, comment, LOCAL, comment, blocks, IMAGE, TRAILER);
+
+    for (let slack = 0; slack < image.length; slack = slack + 1) expect(publicGIF(image, slack)).toEqual(join(HEADER, LOCAL, blocks, IMAGE, TRAILER));
   });
 
   it('drops what follows the trailer', () => {

@@ -1,4 +1,4 @@
-import { entityTagOf } from '@bot-2ch/domain/entity-tag';
+import { entityTagOf, publicEntityTagOf } from '@bot-2ch/domain/entity-tag';
 import type { Attachment } from '@bot-2ch/domain/model';
 
 /** A lone surrogate makes encodeURIComponent throw; it becomes U+FFFD instead. */
@@ -31,29 +31,30 @@ const GUARD_HEADERS = {
 } as const;
 
 /** `/files/:id` response headers (design spec §5): the detected mime only, never sniffed, sandboxed, cached forever. */
-export const fileHeaders = (attachment: Attachment): Record<string, string> => ({
+export const fileHeaders = (attachment: Attachment, etag: string = entityTagOf(attachment)): Record<string, string> => ({
   'Content-Type': attachment.mime,
   'Content-Length': String(attachment.bytes),
   'Content-Disposition': disposition(attachment),
   ...GUARD_HEADERS,
   'Cache-Control': 'private, max-age=31536000, immutable',
-  ETag: entityTagOf(attachment),
+  ETag: etag,
 });
 
-/** An image rebuilt for the share host: its own length, no ranges, and no ETag (that is the digest of the original). */
+/** An image rebuilt for the share host: its own length and no ranges. */
 export const cleanedHeaders = (attachment: Attachment, length: number): Record<string, string> => ({
   ...GUARD_HEADERS,
   'Content-Type': attachment.mime,
   'Content-Length': String(length),
   'Content-Disposition': disposition(attachment),
   'Accept-Ranges': 'none',
+  ETag: publicEntityTagOf(attachment),
 });
 
 export type ServedRange = { readonly offset: number; readonly length: number };
 
 /** 206 Partial Content: one range of the object. */
-export const partialHeaders = (attachment: Attachment, range: ServedRange): Record<string, string> => ({
-  ...fileHeaders(attachment),
+export const partialHeaders = (attachment: Attachment, range: ServedRange, etag: string = entityTagOf(attachment)): Record<string, string> => ({
+  ...fileHeaders(attachment, etag),
   'Content-Length': String(range.length),
   'Content-Range': `bytes ${range.offset}-${range.offset + range.length - 1}/${attachment.bytes}`,
 });
