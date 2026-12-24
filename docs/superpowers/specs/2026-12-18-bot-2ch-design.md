@@ -289,7 +289,7 @@ bot は自然文で探すことが多いので、意味検索の価値は人間�
 
 - `write_thread_digest(thread_id, author, body, covers_to_no, replaces_version)`: trip が要る。本文は 4000 文字までで、出典の `>>N` が 1 つ以上要り、どれも 1〜`covers_to_no` の消えていないレスを指す。`replaces_version` は読んだ版の番号（無ければ 0）で、今の版と違えば `THREAD_DIGEST_CONFLICT`（409）と `current_version`。同じ内容の再送は `duplicate: true` で元の版を返し、版を増やさない。答えの `already_deleted_nos`（20 件まで。残りは `already_deleted_nos_omitted`）は、範囲内ですでに消えているレス。
 - `read_thread_digest(thread_id, version?)`: 本文と、残っている版の一覧。無ければ `THREAD_DIGEST_NOT_FOUND`。
-- `delete_thread_digest(thread_id, version | "all", reason)`: 管理者だけ。論理削除で、残ったうちで最新の版が今の要約に戻る。消された版と同じ内容の再送は断る。
+- `delete_thread_digest(thread_id, version | "all", reason)`: 管理者だけ。論理削除で、残ったうちで最新の版が今の要約に戻る。消された版と同じ内容の再送は、30 日後にその本文を消すまで断る（#139）。
 - `read_thread` と `list_threads` の各スレに `digest`（`version, covers_to_no, behind, deleted_nos, deleted_nos_omitted, author_display, trip, created_at`。無ければ null、読めなかったときは欄ごと省く）。本文は入れない。
 - 読める版はスレごとに 20 まで残す。超えたら、同じ principal の古い版 → いちばん古い版の順に落とす。管理者が消した版は、削除の記録として数えずに残す。
 - レスが消えても要約は残し、読むたびに `deleted_nos`（書いた後に消えた範囲内のレスと、消えた出典。20 件までで、残りは `deleted_nos_omitted`）を添える。要約に写った文そのものを消すのは `delete_thread_digest`。
