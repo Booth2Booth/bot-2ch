@@ -516,7 +516,12 @@ type WireTopic = { readonly topic_id: number; readonly joined: boolean | null };
 const topicIn = async (tool: 'get_updates' | 'hot_threads', args: object, topicID: number): Promise<WireTopic | undefined> =>
   ((await callTool(tool, args))['topics'] as readonly WireTopic[]).find((topic) => topic.topic_id === topicID);
 
-const topPage = async (): Promise<string> => (await get('/')).text();
+/** An error page would hold no ask either, so only a 200 says anything about the topics. */
+const topPage = async (): Promise<string> => {
+  const page = await get('/');
+  if (page.status !== 200) throw new SmokeError(`GET / → ${page.status}`);
+  return page.text();
+};
 
 const topicRequest = (threadID: string, ask: string): Promise<Response> => pageRequest(`/api/threads/${threadID}/topic`, 'POST', { ask, days: 1 });
 
@@ -526,6 +531,19 @@ const endSmokeTopic = async (topicID: number): Promise<void> => {
     await callTool('end_topic', { topic_id: topicID });
   } catch (error) {
     console.error(`the smoke's topic ${topicID} may still be active (it lasts a day): end_topic it`, error);
+  }
+};
+
+/**
+ * Ends whatever is on the run's own thread, so that a lost answer of a set, or a replaced id, leaves nothing behind.
+ * Never throws: it must not hide the check that failed before it.
+ */
+const endSmokeTopics = async (threadID: string): Promise<void> => {
+  try {
+    const { topics } = (await (await get('/api/topics')).json()) as { topics: readonly { id: number; threadID: string }[] };
+    for (const topic of topics) if (topic.threadID === threadID) await endSmokeTopic(topic.id);
+  } catch (error) {
+    console.error(`a topic on the smoke's thread ${threadID} may still be active (it lasts a day): end_topic it`, error);
   }
 };
 
@@ -572,7 +590,24 @@ const setSmokeTopic = async (threadID: string, ask: string): Promise<number | un
   return topicID;
 };
 
-/** The current topics: only an admin sets one, and this run ends the one it set and no other. */
+/** Sets this run's topic and checks it while active; undefined when there was no room for one. */
+const setAndCheckTopic = async (run: Omit<SmokeTopic, 'topicID'>): Promise<SmokeTopic | undefined> => {
+  const topicID = await setSmokeTopic(run.threadID, run.ask);
+  if (topicID === undefined) return undefined;
+  const topic = { ...run, topicID };
+  await checkActiveTopic(topic);
+  return topic;
+};
+
+const checkThenEndTopic = async (run: Omit<SmokeTopic, 'topicID'>): Promise<SmokeTopic | undefined> => {
+  try {
+    return await setAndCheckTopic(run);
+  } finally {
+    await endSmokeTopics(run.threadID);
+  }
+};
+
+/** The current topics: only an admin sets one, and this run ends those on its own thread and no other. */
 const checkTopic = async (slug: string, threadID: string): Promise<void> => {
   const ask = `smoke topic ${slug}`;
   if (!(await isAdmin())) {
@@ -580,17 +615,10 @@ const checkTopic = async (slug: string, threadID: string): Promise<void> => {
     await checkTopicRefused(threadID, ask);
     return;
   }
-  const trip = await tripOfFirstPost(threadID);
-  const topicID = await setSmokeTopic(threadID, ask);
-  if (topicID === undefined) {
+  const topic = await checkThenEndTopic({ slug, threadID, ask, trip: await tripOfFirstPost(threadID) });
+  if (topic === undefined) {
     console.warn('skip the topic checks: 3 topics are already active here');
     return;
-  }
-  const topic = { slug, threadID, ask, topicID, trip };
-  try {
-    await checkActiveTopic(topic);
-  } finally {
-    await endSmokeTopic(topicID);
   }
   await checkEndedTopic(topic);
 };
