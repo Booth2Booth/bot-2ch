@@ -100,6 +100,10 @@ const DRAWN: { readonly [T in UIType]: () => Promise<void> } = {
     await userEvent.click(page.getByText('値を表で見る'));
     await expect.element(page.getByRole('cell', { name: '本文を検証' })).toBeVisible();
   },
+  Diagram: async () => {
+    await expect.element(page.getByRole('img', { name: '構成' })).toBeVisible();
+    expect(page.getByRole('region', { name: '構成' }).element().textContent).toContain('Cloudflare');
+  },
   Grid: async () => {
     await expect.element(page.getByText('今日のレス')).toBeVisible();
     await expect.element(page.getByText('今週のレス')).toBeVisible();

@@ -61,6 +61,7 @@
     "./context-menu": "./dist/context-menu/index.js",
     "./curve-chart": "./dist/curve-chart/index.js",
     "./data-table": "./dist/data-table/index.js",
+    "./diagram-chart": "./dist/diagram-chart/index.js",
     "./dialog": "./dist/dialog/index.js",
     "./disclosure": "./dist/disclosure/index.js",
     "./error-fallback": "./dist/error-fallback/index.js",

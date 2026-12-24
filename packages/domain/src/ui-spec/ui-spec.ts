@@ -25,6 +25,10 @@ export const UI_LIMITS = {
   outliersPerBox: 50,
   participantsPerSequence: 8,
   stepsPerSequence: 50,
+  nodesPerDiagram: 40,
+  edgesPerDiagram: 60,
+  groupsPerDiagram: 8,
+  groupDepth: 3,
   // Table cells, StackedBar values, Scatter and Curve points, Heatmap cells, BoxPlot and Interval numbers, over every fence of the post.
   // An item of a diagram takes VALUES_PER_DIAGRAM_ITEM.
   drawnValuesPerPost: 4000,
@@ -34,7 +38,7 @@ export const UI_LIMITS = {
  * column and series limit, so that a row a little too long is still compared with the columns. */
 export const MAX_ROW_VALUES = 50;
 
-/** What one item of a diagram (a participant or a step) takes of drawnValuesPerPost: it costs more to lay out than a number. */
+/** What one item of a diagram (a participant or step of a Sequence, a node, line or group of a Diagram) takes of drawnValuesPerPost: it costs more to lay out than a number. */
 export const VALUES_PER_DIAGRAM_ITEM = 10;
 
 export type UIElement = {
@@ -61,5 +65,6 @@ export const uiSpecShapeSchema: z.ZodType<UISpec> = z.object({
 
 export const instantSchema = z.string().refine(isRFC3339, { message: 'must be an RFC 3339 date-time with seconds and an offset, e.g. 2026-12-20T09:00:00+09:00' });
 export const finiteNumberSchema = z.number().finite();
+export const diagramIDSchema = z.string().min(1).max(40);
 /** A part of a total: not negative, and small enough that a sum of them stays finite. */
 export const amountSchema = finiteNumberSchema.min(0).max(1e15);

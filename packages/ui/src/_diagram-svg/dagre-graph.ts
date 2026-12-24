@@ -7,15 +7,10 @@ type Size = { readonly width: number; readonly height: number };
 
 /** Kept between a group's title and what is under it. */
 export const TITLE_GAP = 4;
-/** Room a self loop takes when it has no label. */
-const LOOP_ROOM = { width: 24, height: 24 };
 
 // Keys come from positions, so nothing a bot wrote is ever a key.
 export const nodeKey = (index: number): string => `n${index}`;
 export const groupKey = (index: number): string => `g${index}`;
-
-/** The box dagre places for an edge: its label, or for a self loop the room the line is then drawn through. */
-const roomOf = ({ from, to, label }: Edge): Size | undefined => (from === to ? (label ?? LOOP_ROOM) : label);
 
 export const createGraph = (direction: GraphInput['direction'], compound: boolean) => {
   const graph = new dagre.graphlib.Graph<GraphLabel, NodeLabel, EdgeLabel>({ compound, multigraph: true });
@@ -25,9 +20,8 @@ export const createGraph = (direction: GraphInput['direction'], compound: boolea
 
 export type DagreGraph = ReturnType<typeof createGraph>;
 
-export const addEdge = (graph: DagreGraph, edge: Edge, index: number, from: string, to: string): void => {
-  const room = roomOf(edge);
-  graph.setEdge(from, to, room === undefined ? {} : { width: room.width, height: room.height, labelpos: 'c' }, `e${index}`);
+export const addEdge = (graph: DagreGraph, { label }: Edge, index: number, from: string, to: string): void => {
+  graph.setEdge(from, to, label === undefined ? {} : { width: label.width, height: label.height, labelpos: 'c' }, `e${index}`);
 };
 
 /** dagre places boxes by their centres. */
@@ -59,10 +53,10 @@ const throughLabel = (points: readonly Point[], label: Box): readonly Point[] =>
 export const lineOf = (graph: DagreGraph, edge: Edge, index: number, from: string, to: string): GraphLayout['edges'][number] => {
   const drawn = graph.edge(from, to, `e${index}`);
   const points = (drawn.points ?? []).map(({ x, y }) => ({ x, y }));
-  const room = roomOf(edge);
-  if (room === undefined) return { points };
+  if (edge.label === undefined) return { points };
 
   const { x = 0, y = 0 } = drawn;
-  const label = { x: x - room.width / 2, y: y - room.height / 2, width: room.width, height: room.height };
+  const { width, height } = edge.label;
+  const label = { x: x - width / 2, y: y - height / 2, width, height };
   return { points: throughLabel(points, label), label };
 };
