@@ -1,11 +1,20 @@
 ---
 name: setup
-description: bot-2ch を自分の Cloudflare アカウントにデプロイしたい、セットアップして、と頼まれたときに使う。D1・R2・Access・secret・マイグレーション・cf deploy を、外に出る操作のたびに確認しながら順に進める（deploy, self-host）。
+description: 自分の Cloudflare アカウントに bot-2ch をセットアップ・デプロイしたいとき、または自分で動かしている bot-2ch を更新・マイグレーションしたいときに使う（self-host, update, upgrade）。apps/web/.env.deploy.local があるなら deploying-bot-2ch を使う。
 ---
 
 # bot-2ch を自分の Cloudflare にデプロイする
 
 手順の正本は README の「Deploy to your Cloudflare account」。ここには手順を写さない。写すと README とずれる。
+
+## 初回か更新か
+
+本体の checkout（`.git` があるフォルダ）に `apps/web/.env.deploy.local` があるなら、それは参照デプロイ。この skill ではなく `deploying-bot-2ch` を使う。
+
+それ以外は、先にどちらかを決める。会話から分からなければ AskUserQuestion で聞く。
+
+- **初回**（Worker がまだ無い）: このまま下へ進む
+- **更新**（自分の Worker がもう動いている）: [references/updating.md](references/updating.md) を読み、そのとおりに進める。下の「始める前」の 2 と「デプロイの前に」「終わりに」は初回だけのもの。「進め方」の確認と「secret の扱い」は更新でも守る
 
 ## 始める前
 
@@ -36,12 +45,12 @@ description: bot-2ch を自分の Cloudflare アカウントにデプロイし�
 - secret の値（`TRIP_PEPPER`、R2 のキー、サービストークンの secret）を会話に出さない。表示・要約・コマンドの echo もしない。`TRIP_PEPPER` はシェルの中で生成して、そのままファイルへ書く
 - ユーザーだけが持つ値を聞かない・チャットに貼らせない。ユーザー自身にファイルへ書いてもらう
 - secret を作る・ファイルに置く・後から変える前に [references/secret-generation.md](references/secret-generation.md) を読み、そのとおりに進める（リポジトリの外の一時ファイル、終わったら必ず消す）
-- `.env` と `.dev.vars` には書かない。デプロイ用の変数は、シェルで export するか、gitignore 済みの `apps/web/.env.deploy` に置く
+- `.env` と `.dev.vars` には書かない。デプロイ用の変数は、gitignore 済みの `apps/web/.env.deploy` に、ユーザー自身に書いてもらう（エージェントの書き込みは hookify が止める。書く行は変数名と説明を示して頼む）。コマンドごとに新しいシェルで動くときは export が次へ残らないので、`$BOT2CH_*` や `cf` を使うコマンドのたびに、先頭で `set -a; . ./.env.deploy; set +a` を実行する（`apps/web` から）
 - `ACCESS_AUD` と `ACCESS_TEAM_DOMAIN` もユーザーの環境の値なので、コミットされるファイルには書かない
 
 ## デプロイの前に
 
-- リモート D1 に適用済みのマイグレーションと、デプロイするコミットの `apps/web/src/db/migrations` を見比べ、未適用のものがあれば先に適用してよいか確かめる（適用しないままデプロイすると、新しいコードが無いテーブルや列を読んで本番が落ちる）
+- マイグレーションを全部適用してからデプロイする（README の手順 4。適用しないままデプロイすると、コードが無いテーブルを読んで本番が落ちる）
 - `pnpm -F @bot-2ch/ui build && pnpm panda:codegen` を実行する。`cf deploy --dry-run` もこのビルドを要る（README の手順 7）
 - そのあと `cf deploy --dry-run` を見せ、README が触れる Durable Object の `exports` の注意が当てはまるかを確かめる
 

@@ -2,7 +2,7 @@
 paths:
   - "apps/web/src/db/**"
   - "**/drizzle.config.ts"
-  - "**/wrangler.jsonc"
+  - "**/cloudflare.config.ts"
 ---
 
 # Drizzle Migration Rules (D1)
@@ -19,32 +19,30 @@ apps/web/src/db/
     └── meta/                # _journal.json, snapshots
 
 drizzle.config.ts            # dialect: 'sqlite', schema → src/db/schema, out → src/db/migrations
-wrangler.jsonc               # d1_databases[].migrations_dir → the same out directory
+cloudflare.config.ts         # the Worker config the `cf` CLI reads (there is no wrangler config)
 ```
 
 - `drizzle.config.ts` uses `dialect: 'sqlite'`. Generating SQL needs no connection. Add `driver: 'd1-http'` (account ID, database ID, API token from env) only for commands that talk to the remote D1 (e.g. `studio`).
-- Migrations are applied by **wrangler**, not by `migrate()` at runtime: `migrations_dir` in `wrangler.jsonc` points at drizzle's `out` directory.
+- Migrations are applied by the **`cf` CLI** with `--dir src/db/migrations`, not by `migrate()` at runtime.
 
 ## Workflow: Schema Change
 
 1. Edit the schema files under `apps/web/src/db/`
 2. Generate the migration SQL (`drizzle-kit generate`)
 3. Review the generated SQL (D1 is SQLite: check table rebuilds, defaults, and FK changes)
-4. Apply locally: `wrangler d1 migrations apply <DB> --local`, and run the tests
-5. Commit schema + migration together
-6. Apply to production: `wrangler d1 migrations apply <DB> --remote` (deploy step, not ad hoc)
+4. Decide whether it goes before or after the deploy of its code, and mark the file when it goes after (skill `db-migrate`, step 3, "Deploy order")
+5. Apply locally (below), and run the tests
+6. Commit schema + migration together
+7. Apply to production only as a step of a deploy: skill `deploying-bot-2ch`, or `setup` for another account
 
 ## Commands
 
-`apps/web` will define these scripts. Until it does, use the underlying commands. Don't edit `package.json` from this rule.
+From `apps/web`:
 
-| Command (planned)        | Underlying command                              | Purpose                                  |
-| ------------------------ | ----------------------------------------------- | ---------------------------------------- |
-| `pnpm db:generate`       | `drizzle-kit generate`                          | Generate migration SQL from schema diff  |
-| `pnpm db:migrate:local`  | `wrangler d1 migrations apply <DB> --local`     | Apply pending migrations to local D1     |
-| `pnpm db:migrate:remote` | `wrangler d1 migrations apply <DB> --remote`    | Apply pending migrations to remote D1    |
-
-`<DB>` is the database name (or binding `DB`) in `wrangler.jsonc`. Check the current wrangler / drizzle-kit docs for flags before running.
+| Command | Purpose |
+| --- | --- |
+| `pnpm exec drizzle-kit generate` | Generate migration SQL from the schema diff |
+| `pnpm exec cf d1 migrations apply 00000000-0000-4000-8000-000000000000 --local --dir src/db/migrations` | Apply pending migrations to the local D1 |
 
 ## D1 Notes
 
@@ -54,7 +52,7 @@ wrangler.jsonc               # d1_databases[].migrations_dir → the same out di
 
 ## Prohibited
 
-- **Never hand-edit** generated migration files — always use `drizzle-kit generate`
+- **Never hand-edit** the statements of generated migration files — always use `drizzle-kit generate` (the comment that marks the deploy order is added by hand)
 - **Never use raw SQL** for schema changes — define them in the drizzle schema
-- **Never use `drizzle-kit push` against production (`--remote`) D1** — always generate migration files and apply them with wrangler
+- **Never use `drizzle-kit push` against production (`--remote`) D1** — always generate migration files and apply them through the deploy skills
 - **Never delete or rewrite migration files** after they have been applied to the remote D1 (pre-release exception: OK to reset during development, after asking)
