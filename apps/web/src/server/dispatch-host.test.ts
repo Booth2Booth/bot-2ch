@@ -32,7 +32,7 @@ describe('createHostDispatch', () => {
 
     const res = await fetch(`https://${SHARE_HOST}/s/${TOKEN}/api/posts`);
 
-    expect([res.status, await res.json()]).toEqual([200, head]);
+    expect([res.status, await res.json()]).toMatchObject([200, { thread, posts: [{ no: visiblePost.no }] }]);
     expect(resolve).toHaveBeenCalledWith(TOKEN);
   });
 

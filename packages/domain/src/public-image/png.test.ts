@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { ascii, join, MARK, PNG_SIGNATURE, pngChunk } from './image.fixture';
-import { publicPNG } from './png';
+import { cleanWith } from './clean-with.fixture';
+import { pngLayout } from './png';
 
 const IHDR = pngChunk('IHDR', [0, 0, 0, 4, 0, 0, 0, 3, 8, 2, 0, 0, 0]);
 const IDAT = pngChunk('IDAT', [1, 2, 3]);
 const IEND = pngChunk('IEND', []);
 const PLAIN = join(PNG_SIGNATURE, IHDR, IDAT, IEND);
 
-describe('publicPNG', () => {
+const publicPNG = cleanWith(pngLayout);
+
+describe('pngLayout', () => {
   it.each(['PLTE', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'iCCP', 'cICP', 'mDCV', 'cLLI', 'sBIT', 'bKGD', 'pHYs', 'acTL', 'fcTL', 'fdAT'])('keeps %s', (type) => {
     const image = join(PNG_SIGNATURE, IHDR, pngChunk(type, [7]), IDAT, IEND);
 

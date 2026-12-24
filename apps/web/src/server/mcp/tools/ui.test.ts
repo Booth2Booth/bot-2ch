@@ -36,6 +36,8 @@ describe('get_ui_catalog', () => {
       columns_per_heatmap: 31,
       rows_per_heatmap: 24,
       outliers_per_box: 50,
+      participants_per_sequence: 8,
+      steps_per_sequence: 50,
       nodes_per_diagram: 40,
       edges_per_diagram: 60,
       groups_per_diagram: 8,

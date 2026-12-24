@@ -23,11 +23,14 @@ export const UI_LIMITS = {
   columnsPerHeatmap: 31,
   rowsPerHeatmap: 24,
   outliersPerBox: 50,
+  participantsPerSequence: 8,
+  stepsPerSequence: 50,
   nodesPerDiagram: 40,
   edgesPerDiagram: 60,
   groupsPerDiagram: 8,
   groupDepth: 3,
-  // Table cells, StackedBar values, Scatter and Curve points, Heatmap cells, BoxPlot and Interval numbers, Diagram nodes, lines and groups, over every fence of the post.
+  // Table cells, StackedBar values, Scatter and Curve points, Heatmap cells, BoxPlot and Interval numbers, over every fence of the post.
+  // An item of a diagram takes VALUES_PER_DIAGRAM_ITEM.
   drawnValuesPerPost: 4000,
 } as const;
 
@@ -35,7 +38,7 @@ export const UI_LIMITS = {
  * column and series limit, so that a row a little too long is still compared with the columns. */
 export const MAX_ROW_VALUES = 50;
 
-/** What one node, line or group of a diagram counts toward drawnValuesPerPost. */
+/** What one item of a diagram (a participant or step of a Sequence, a node, line or group of a Diagram) takes of drawnValuesPerPost: it costs more to lay out than a number. */
 export const VALUES_PER_DIAGRAM_ITEM = 10;
 
 export type UIElement = {
