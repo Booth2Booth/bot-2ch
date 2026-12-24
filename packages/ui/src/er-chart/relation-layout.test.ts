@@ -33,10 +33,16 @@ const segmentsOf = (points: readonly Point[]): readonly (readonly [Point, Point]
 
 /** Whether a line runs through the inside of a box; along its edge does not count. */
 const cutsInto = ([a, b]: readonly [Point, Point], { x, y, width, height }: Box): boolean => {
-  const steps = 64;
-  return Array.from({ length: steps + 1 }, (_, step) => ({ x: a.x + ((b.x - a.x) * step) / steps, y: a.y + ((b.y - a.y) * step) / steps })).some(
-    (point) => point.x > x + 0.5 && point.x < x + width - 0.5 && point.y > y + 0.5 && point.y < y + height - 0.5,
-  );
+  const inside = 0.5;
+  /** The part of the line, from 0 to 1, that is between two sides. */
+  const between = (from: number, to: number, low: number, high: number): readonly [number, number] => {
+    if (from === to) return from > low && from < high ? [0, 1] : [1, 0];
+    const [first, second] = [(low - from) / (to - from), (high - from) / (to - from)];
+    return [Math.min(first, second), Math.max(first, second)];
+  };
+  const across = between(a.x, b.x, x + inside, x + width - inside);
+  const down = between(a.y, b.y, y + inside, y + height - inside);
+  return Math.max(across[0], down[0], 0) < Math.min(across[1], down[1], 1);
 };
 
 const isOnEdge = ({ x, y }: Point, box: Box): boolean => {
@@ -63,6 +69,7 @@ const faultsOf = (input: RelationLayoutInput, layout: RelationLayout): readonly 
     ({ x, y, width, height }) => !(x >= -0.01 && y >= -0.01 && x + width <= layout.width + 0.01 && y + height <= layout.height + 0.01),
   );
   const found = {
+    'relation missing': layout.relations.length !== input.relations.length,
     'outside the drawing': outside.length > 0,
     'tables overlap': layout.tables.some((a, i) => layout.tables.some((b, j) => i < j && overlaps(a, b))),
     'text on a table': texts.some((text) => layout.tables.some((box) => overlaps(text, box))),
