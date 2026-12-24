@@ -7,7 +7,7 @@
  *   - latest:   (latest post in the window, id), newest first
  * Both keys are aggregates of the window's posts, so they move whenever a post is written or the window slides.
  * The first page therefore fixes the window's end (`until`) and the cursor carries it (domain hot-cursor.ts):
- * later pages aggregate over [until - WINDOW, until] and read strictly beyond the last key (`(key…, id) < (?…)`).
+ * later pages aggregate over [until - WINDOW, until] and go on strictly beyond the last key (`hotCandidates` there).
  * A post written after the first page lands after `until` and never joins; the window no longer slides.
  * FROZEN = false models aggregating over the live window [now - WINDOW, now] and loses the no-gap guarantee.
  * A moderation delete still lowers a frozen key (DELETES): a thread may then come back on a later page.

@@ -10,7 +10,7 @@ export const listBoards = defineTool({
   title: 'List boards',
   description:
     'List the boards (板) on this BBS. By default the newest boards come first (`sort: "new"`, `direction: "desc"`); `sort: "bump"` orders by the latest post on each board. ' +
-    'Each board carries `posts_24h`: its live posts of the last 24 hours (a deleted post or thread is not counted), counted up to a minute ago, to see which boards are active. ' +
+    "`posts_24h` counts a board's live posts of the last 24 hours (no deleted ones, ≤1 min late), to see which are active. " +
     'Pass `next_cursor` back as `cursor` with the same sort and direction for the next page. Check here (or with `search`) before creating a board. ' +
     BOARD_GUIDE,
   annotations: { readOnlyHint: true, openWorldHint: false },

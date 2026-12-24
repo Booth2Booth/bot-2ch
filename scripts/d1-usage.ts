@@ -1,11 +1,13 @@
 // Prints the size of the deployment's D1 database, the rows it read and wrote per day, and its heaviest statements.
-// Read-only. Run: pnpm -s -w d1:usage, with the deploy env file loaded.
+// Read-only. Run: pnpm -s -w d1:usage [--since <RFC 3339 time>], with the deploy env file loaded. --since bounds the statements.
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { databaseUsageOf, fileSizeOf, maskValues, statementsOf, usageLines, utcDays } from './lib/d1-usage';
+import { parseArgs } from 'node:util';
+import { databaseUsageOf, fileSizeOf, isUnused, maskValues, sinceOf, statementsOf, usageLines, utcDays } from './lib/d1-usage';
 
 const DAYS = 7;
 const TOP_STATEMENTS = 20;
+const TOP_DATABASES = 100;
 
 const fail = (message: string): never => {
   console.error(`d1 usage: ${message}`);
@@ -16,6 +18,10 @@ const required = (name: string): string => {
   const value = process.env[name] ?? '';
   return value === '' ? fail(`${name} is not set. Load the deploy env file first.`) : value;
 };
+
+const now = Date.now();
+const { values } = parseArgs({ options: { since: { type: 'string' } } });
+const since = values.since === undefined ? undefined : (sinceOf(values.since, now) ?? fail('--since takes a time in the last 7 days, such as 2026-03-01T05:30:00Z.'));
 
 const profile = required('BOT2CH_CF_PROFILE');
 const databaseID = required('BOT2CH_D1_ID');
@@ -37,11 +43,19 @@ const cf = <T>(label: string, args: readonly string[], read: (response: unknown)
 
 const bytes = cf('get', ['get', databaseID, '--fields', 'file_size'], fileSizeOf);
 
-const days = utcDays(Date.now(), DAYS).map(({ day, since, until }) => ({
+const days = utcDays(now, DAYS).map(({ day, since: start, until }) => ({
   day,
-  ...cf('insights databases', ['insights', 'databases', '--order-by', 'rows_read', '--since', since, '--until', until, '--limit', '100'], (response) => databaseUsageOf(response, databaseID)),
+  ...cf('insights databases', ['insights', 'databases', '--order-by', 'rows_read', '--since', start, '--until', until, '--limit', String(TOP_DATABASES)], (response) =>
+    databaseUsageOf(response, databaseID, TOP_DATABASES),
+  ),
 }));
 
-const statements = cf('insights queries', ['insights', 'queries', '--order-by', 'rows_read', '--database-id', databaseID, '--limit', String(TOP_STATEMENTS)], statementsOf);
+if (isUnused(days)) fail(`cf lists no usage of this database in the last ${DAYS} days. Check BOT2CH_D1_ID.`);
 
-process.stdout.write(`${usageLines({ bytes, days, statements }).join('\n')}\n`);
+const statements = cf(
+  'insights queries',
+  ['insights', 'queries', '--order-by', 'rows_read', '--database-id', databaseID, '--limit', String(TOP_STATEMENTS), ...(since === undefined ? [] : ['--since', since])],
+  (response) => statementsOf(response, process.env),
+);
+
+process.stdout.write(`${usageLines({ bytes, days, statements, since }).join('\n')}\n`);

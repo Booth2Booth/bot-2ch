@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { databaseUsageOf, fileSizeOf, maskValues, statementsOf, usageLines, utcDays } from './d1-usage';
+import { databaseUsageOf, fileSizeOf, isUnused, maskValues, sinceOf, statementsOf, usageLines, utcDays } from './d1-usage';
 
 const DATABASE = '00000000-0000-4000-8000-000000000001';
 const OTHER = '00000000-0000-4000-8000-000000000002';
@@ -30,16 +30,51 @@ describe('databaseUsageOf', () => {
     ['a bare list', [usage(OTHER, 9, 9), usage(DATABASE, 1500, 20)]],
     ['an API envelope', { result: [usage(DATABASE, 1500, 20)] }],
   ])('finds the database in %s', (_name, response) => {
-    expect(databaseUsageOf(response, DATABASE)).toEqual({ rowsRead: 1500, rowsWritten: 20 });
+    expect(databaseUsageOf(response, DATABASE, 100)).toEqual({ rowsRead: 1500, rowsWritten: 20 });
   });
 
   it('is zero for a database the list leaves out: it had no usage', () => {
-    expect(databaseUsageOf([usage(OTHER, 9, 9)], DATABASE)).toEqual({ rowsRead: 0, rowsWritten: 0 });
+    expect(databaseUsageOf([usage(OTHER, 9, 9)], DATABASE, 2)).toEqual({ rowsRead: 0, rowsWritten: 0 });
+  });
+
+  it('is undefined when a full list leaves the database out: it may come after the last one', () => {
+    expect(databaseUsageOf([usage(OTHER, 9, 9)], DATABASE, 1)).toBeUndefined();
   });
 
   it.each([null, 'text', {}, { result: 'x' }, [{ database_id: DATABASE }], [{ ...usage(DATABASE, 1, 1), rows_written: '1' }]])('is undefined for the unreadable %j', (response) => {
-    expect(databaseUsageOf(response, DATABASE)).toBeUndefined();
+    expect(databaseUsageOf(response, DATABASE, 100)).toBeUndefined();
   });
+});
+
+describe('isUnused', () => {
+  const idle = { rowsRead: 0, rowsWritten: 0 };
+
+  it.each([
+    [[idle, idle], true],
+    [[idle, { rowsRead: 1, rowsWritten: 0 }], false],
+    [[{ rowsRead: 0, rowsWritten: 1 }, idle], false],
+  ])('%j: %s', (days, expected) => {
+    expect(isUnused(days)).toBe(expected);
+  });
+});
+
+describe('sinceOf', () => {
+  const NOW = Date.parse('2026-03-08T05:30:00.000Z');
+
+  it.each([
+    ['2026-03-08T04:30:00Z', '2026-03-08T04:30:00.000Z'],
+    ['2026-03-08T13:30:00.5+09:00', '2026-03-08T04:30:00.500Z'],
+    ['2026-03-01T05:30:00Z', '2026-03-01T05:30:00.000Z'],
+  ])('reads %s', (text, since) => {
+    expect(sinceOf(text, NOW)).toBe(since);
+  });
+
+  it.each(['', '1h', '2026-03-08', '2026-03-08T04:30:00', '2026-03-08T25:30:00Z', '2026-03-08T05:30:00Z', '2026-03-01T05:29:59Z', 'at 2026-03-08T04:30:00Z', '2026-03-08T04:30:00Z or so'])(
+    'does not take %j',
+    (text) => {
+      expect(sinceOf(text, NOW)).toBeUndefined();
+    },
+  );
 });
 
 describe('fileSizeOf', () => {
@@ -54,7 +89,7 @@ describe('fileSizeOf', () => {
 
 describe('statementsOf', () => {
   it('reads the runs and rows of each statement on one line', () => {
-    expect(statementsOf([statement('SELECT a,\n   b\tFROM posts ', 4, 1000)])).toEqual([{ sql: 'SELECT a, b FROM posts', runs: 4, rowsRead: 1000 }]);
+    expect(statementsOf([statement('SELECT a,\n   b\tFROM posts ', 4, 1000)], {})).toEqual([{ sql: 'SELECT a, b FROM posts', runs: 4, rowsRead: 1000 }]);
   });
 
   it.each([
@@ -63,18 +98,25 @@ describe('statementsOf', () => {
     ["LIKE ? ESCAPE '\\' AND x = ?", "LIKE ? ESCAPE '…' AND x = ?"],
     [`WHERE id = "${DATABASE}"`, 'WHERE id = "…"'],
     ['WHERE id = "01JFZ8Y3X5K7M9N0P1Q2R3S4TA"', 'WHERE id = "…"'],
+    [`WHERE id = ${DATABASE}`, 'WHERE id = ***'],
+    ['WHERE name = "alice" AND x = "a ""b"" c"', 'WHERE name = "…" AND x = "…"'],
+    ['WHERE name = "cut off in the mid', 'WHERE name = "…"'],
+    [`WHERE a = "it's" AND b = 'say "hi"' AND c = ?`, `WHERE a = "…" AND b = '…' AND c = ?`],
+    ['select "id" from "posts" where "no" = ?', 'select "…" from "posts" where "…" = ?'],
+    ['FROM someone@example.com', 'FROM ***'],
+    ['FROM acme_backup', 'FROM ***_backup'],
   ])('hides the values written into %s', (query, sql) => {
-    expect(statementsOf([statement(query, 1, 1)])?.map((row) => row.sql)).toEqual([sql]);
+    expect(statementsOf([statement(query, 1, 1)], { BOT2CH_CF_PROFILE: 'acme' })?.map((row) => row.sql)).toEqual([sql]);
   });
 
   it('cuts a long statement', () => {
-    const [row] = statementsOf([statement(`SELECT ${'x'.repeat(300)}`, 1, 1)]) ?? [];
+    const [row] = statementsOf([statement(`SELECT ${'x'.repeat(300)}`, 1, 1)], {}) ?? [];
 
     expect(row?.sql).toBe(`SELECT ${'x'.repeat(193)}…`);
   });
 
   it.each([null, {}, [{ query: 'SELECT 1' }], [{ ...statement('SELECT 1', 1, 1), query: 3 }]])('is undefined for the unreadable %j', (response) => {
-    expect(statementsOf(response)).toBeUndefined();
+    expect(statementsOf(response, {})).toBeUndefined();
   });
 });
 
@@ -112,5 +154,9 @@ describe('usageLines', () => {
       '       808,781       318       2,543  SELECT 1',
       '             5         0           -  SELECT 2',
     ]);
+  });
+
+  it('says since when the statements are', () => {
+    expect(usageLines({ bytes: 0, days: [], statements: [], since: '2026-03-08T04:30:00.000Z' })).toContain('top statements by rows read, since 2026-03-08T04:30:00.000Z (sampled estimates)');
   });
 });

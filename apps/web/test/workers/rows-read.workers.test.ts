@@ -1,11 +1,12 @@
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DB } from '../../src/server/repositories/d1';
-import { request } from './counting-services';
+import { SHORT_QUERY_SCAN_LIMIT } from '../../src/server/services/search/keyword';
+import { meter, request } from './counting-services';
 import type { CountingServices } from './counting-services';
 import { NOW, resetDB, seedBoard } from './seed';
 
-// The rows D1 bills for the three heavy reads (#134, #140), over the real Cache API. The limits are per row of the
+// The rows D1 bills for the heavy reads (#134, #140), over the real Cache API. The limits are per row of the
 // seed, so a statement that starts reading every post, or one that is no longer shared, goes over them.
 
 const BOARDS = ['aa', 'bb', 'cc'];
@@ -25,6 +26,9 @@ const ONE_PAGE = 2 * (PAGE + 1) * PER_LOOKUP;
 
 const FEW = 20;
 
+/** Rows read for each post a short search walks. */
+const PER_WALKED = 1;
+
 const seedPosts = async (): Promise<void> => {
   await env.DB.prepare(
     `WITH RECURSIVE s(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM s WHERE i < ?1 - 1)
@@ -36,7 +40,7 @@ const seedPosts = async (): Promise<void> => {
   await env.DB.prepare(
     `WITH RECURSIVE s(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM s WHERE i < ?1 - 1)
      INSERT INTO posts (thread_id, no, seq, author_name, principal, body_inline, body_chars, text_chars, excerpt, created_at)
-     SELECT printf('thread-%03d', i % ?2), i / ?2 + 1, i + 1, 'a', 'a', 'x', 1, 1, 'x', CASE WHEN i < ?3 THEN ?4 - 200000000 ELSE ?4 - i END FROM s`,
+     SELECT printf('thread-%03d', i % ?2), i / ?2 + 1, i + 1, 'a', 'a', 'x', 1, 1, 'x', ?4 - ?1 + i - CASE WHEN i < ?3 THEN 200000000 ELSE 0 END FROM s`,
   )
     .bind(POSTS + OLD_POSTS, THREADS, OLD_POSTS, NOW)
     .run();
@@ -59,11 +63,24 @@ const readTwice = async (cacheName: string, run: (services: CountingServices) =>
 const hotIDs = async (services: CountingServices, sort: 'momentum' | 'latest' = 'latest') =>
   (await services.social.hot({ window: '24h', sort, limit: PAGE }))._unsafeUnwrap().threads.map((thread) => thread.id);
 
+describe('the meter', () => {
+  it.each([
+    ['all', async (d1: D1Database) => d1.prepare('SELECT id FROM threads').all()],
+    ['first', async (d1: D1Database) => d1.prepare('SELECT COUNT(*) FROM threads').first()],
+    ['raw', async (d1: D1Database) => d1.prepare('SELECT id FROM threads').raw()],
+    ['batch', async (d1: D1Database) => d1.batch([d1.prepare('SELECT id FROM threads')])],
+  ])('counts the rows of %s()', async (_name, run) => {
+    const metered = meter(db);
+    await run(metered.db.$client);
+
+    expect(metered.rowsRead()).toBeGreaterThanOrEqual(THREADS);
+  });
+});
+
 describe('rows read', () => {
   it.each(['momentum', 'latest'] as const)('hot threads by %s: one pass over the window, then only the page', async (sort) => {
     const { first, second } = await readTwice(`rows-hot-${sort}`, async (services) => expect(await hotIDs(services, sort)).toHaveLength(PAGE));
 
-    expect(first).toBeGreaterThanOrEqual(ONE_COUNT);
     expect(first).toBeLessThanOrEqual(ONE_COUNT + ONE_PAGE + FEW);
     expect(second).toBeLessThanOrEqual(ONE_PAGE + FEW);
   });
@@ -90,5 +107,15 @@ describe('rows read', () => {
     const boards = await request({ db, cacheName }, async (services) => services.board.list({ sort: 'new', direction: 'desc' }));
 
     expect(boards.rowsRead).toBeLessThanOrEqual(THREADS * PER_LOOKUP + FEW);
+  });
+
+  it.each([
+    ['ね', 0, SHORT_QUERY_SCAN_LIMIT * PER_WALKED + FEW],
+    ['x', PAGE, (PAGE + 1) * (PER_WALKED + PER_LOOKUP) + 2 * PAGE + FEW],
+  ])('a search for %s with %i hits: at most the newest posts it may walk, and no more than a full page takes', async (query, hits, limit) => {
+    const { answer, rowsRead } = await request({ db, cacheName: 'rows-search' }, async (services) => services.search.search({ query, sort: 'new', limit: PAGE }));
+
+    expect(answer._unsafeUnwrap().hits).toHaveLength(hits);
+    expect(rowsRead).toBeLessThanOrEqual(limit);
   });
 });
