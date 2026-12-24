@@ -27,6 +27,9 @@ const extentOf = (row: Row): Box => {
   }
 };
 
+/** The first line under the text of a row: its arrow, or the bottom of its frame. */
+const lineTopOf = (row: Row): number => (row.kind === 'note' ? row.frame.y + row.frame.height : row.y);
+
 const expectSound = (model: SequenceModel): void => {
   const lifelines = model.heads.map(({ x }) => x);
   for (const [index, row] of model.rows.entries()) {
@@ -38,6 +41,7 @@ const expectSound = (model: SequenceModel): void => {
     expect(x + width).toBeLessThanOrEqual(model.width);
     expect(y + height).toBeLessThan(model.lifeline.bottom);
     expect(row.text.width).toBeGreaterThan(0);
+    expect(lineTopOf(row)).toBeGreaterThan(row.text.y + row.text.height);
   }
   expect(model.lifeline.bottom).toBeLessThanOrEqual(model.height);
   expect(lifelines.every((x, index) => index === 0 || x > (lifelines[index - 1] ?? 0))).toBe(true);

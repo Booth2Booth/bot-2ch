@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-react';
 import { page } from 'vitest/browser';
 import { overlappingTexts, textsOutside } from '../_test/svg-overflow';
+import { tokenColor } from '../_test/token-color';
 import { SequenceChart, type SequenceChartProps } from './index';
 import '../_test/styles.css';
 
@@ -85,6 +86,15 @@ describe('SequenceChart', () => {
     ]);
     expect(lines.map((line) => getComputedStyle(line).strokeDasharray !== 'none')).toEqual([false, false, true]);
     for (const line of lines) expect(line.getAttribute('marker-end')).toMatch(/^url\(#.+\)$/);
+  });
+
+  it('hides the lifelines behind the ground of every text drawn over them', async () => {
+    const svg = await draw(SHORT);
+    const grounds = all(svg, '[data-part="participant"] rect, [data-part="message"] rect, [data-part="note"] path');
+    expect(grounds).toHaveLength(7);
+    expect(grounds.map((ground) => getComputedStyle(ground).fill)).toEqual(grounds.map(() => tokenColor('--colors-bg-surface')));
+    const parts = all(svg, '[data-part]').map((part) => part.dataset['part'] === 'lifeline');
+    expect(parts.lastIndexOf(true)).toBeLessThan(parts.indexOf(false));
   });
 
   it('turns a message to oneself back to its own lifeline', async () => {
