@@ -219,6 +219,10 @@
     "reason": "equivalent: with no patch text the fallback string is matched against PATCH_PATH, and neither '' nor the mutant has a '*** … File:' header line",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:91:53 '' -> 'Stryker was here!'"
   },
+  "17ok2ytupv4": {
+    "reason": "equivalent: only 'old' walks upwards; every other sort, the empty one too, walks from the newest candidate down",
+    "where": "apps/web/src/server/repositories/search-sql.ts:304:55 'new' -> ''"
+  },
   "17pf5eli5tc": {
     "reason": "never-default: sort is the hook argument the board route takes from validateSearch / threadSortSchema (z.enum); not reachable unvalidated",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:13:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
@@ -2258,10 +2262,6 @@
   "w4s1zaxff2": {
     "reason": "equivalent: parseLine's caller reads the value only through fieldOf (toEvent, toMeta), which treats undefined and null alike (no fields), so an unparsable line returning undefined instead of null is dropped the same way",
     "where": "plugins/bot-2ch-memory/scripts/spool.ts:99:11 { return null; } -> {}"
-  },
-  "w5jedqyoqz": {
-    "reason": "equivalent: ORDER BY with an empty direction keyword is ascending in SQLite, the same as ASC",
-    "where": "apps/web/src/server/repositories/search-sql.ts:121:76 'ASC' -> ''"
   },
   "w8qjcl4yh9": {
     "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
