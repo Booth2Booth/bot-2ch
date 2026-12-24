@@ -14,6 +14,7 @@ export type BodyArchive =
   | { readonly kind: 'inline'; readonly createdAt: EpochMillis; readonly chars: number }
   | { readonly kind: 'archiving' }
   | { readonly kind: 'stored'; readonly key: string }
+  /** This run is over: the body was moved, or the post changed first and the next run looks at it again. */
   | { readonly kind: 'archived' };
 
 export type BodyArchiveEvent = { readonly kind: 'sweep'; readonly now: EpochMillis } | { readonly kind: 'stored'; readonly key: string } | { readonly kind: 'switched' };
