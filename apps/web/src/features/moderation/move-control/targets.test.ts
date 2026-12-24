@@ -48,8 +48,8 @@ describe('destinationsOf', () => {
     expect(destinationsOf({ isFetchedAfterMount: true, data: ALL }, from)).toEqual(listed);
   });
 
-  it('keeps offering the boards it has when reading them again failed', () => {
-    expect(destinationsOf({ isFetchedAfterMount: true, data: ALL }, from)).toEqual(listed);
+  it('offers the boards it has from before while it reads them again', () => {
+    expect(destinationsOf({ isFetchedAfterMount: false, data: ALL }, from)).toEqual(listed);
   });
 
   it.each([
