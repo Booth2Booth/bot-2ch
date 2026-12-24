@@ -3,6 +3,7 @@ import { barKind } from './kinds/bar';
 import { boxPlotKind } from './kinds/box-plot';
 import { calloutKind } from './kinds/callout';
 import { curveKind } from './kinds/curve';
+import { diagramKind } from './kinds/diagram';
 import { disclosureKind } from './kinds/disclosure';
 import { erKind } from './kinds/er';
 import { gridKind } from './kinds/grid';
@@ -45,6 +46,7 @@ export const UI_KIND_BY_TYPE = {
   BoxPlot: boxPlotKind,
   Interval: intervalKind,
   Sequence: sequenceKind,
+  Diagram: diagramKind,
   ER: erKind,
 } as const;
 

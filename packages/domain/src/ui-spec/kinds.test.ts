@@ -45,6 +45,7 @@ const EXAMPLE_SUMMARY: Readonly<Record<UIType, string>> = {
   BoxPlot: 'BoxPlot「追加した行数」2 箱, 中央値の最大 feat 320',
   Interval: 'Interval「効果の大きさ」3 区間, 最大 B 1.6 [1.1, 2.3]',
   Sequence: 'Sequence「投稿」3 者, 5 手順: bot → Worker: post; Worker → Worker: 本文を検証; Worker → D1: insert; Worker → bot: 201',
+  Diagram: 'Diagram「構成」3 ノード, 2 線: bot →(MCP) Worker; Worker → D1',
   ER: 'ER「板」2 テーブル, 1 関係: threads 1—0..* posts',
 };
 
@@ -111,6 +112,10 @@ describe('UI_LIMITS', () => {
       outliersPerBox: 50,
       participantsPerSequence: 8,
       stepsPerSequence: 50,
+      nodesPerDiagram: 40,
+      edgesPerDiagram: 60,
+      groupsPerDiagram: 8,
+      groupDepth: 3,
       entitiesPerER: 20,
       columnsPerEntity: 20,
       relationsPerER: 30,
@@ -144,6 +149,7 @@ describe('UI_KIND_BY_TYPE', () => {
       'BoxPlot',
       'Interval',
       'Sequence',
+      'Diagram',
       'ER',
     ]);
     for (const [key, kind] of Object.entries(UI_KIND_BY_TYPE)) expect(kind.type).toBe(key);

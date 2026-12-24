@@ -29,6 +29,18 @@ describe('ER props', () => {
     expect(issuesOf(er({ relations: [relation('posts', 'posts'), relation('threads', 'posts'), relation('posts', 'threads'), relation('threads', 'posts')] }))).toEqual([]);
   });
 
+  it.each(['down', 'right'])('takes the direction %s', (direction) => {
+    expect(issuesOf(er({ direction }))).toEqual([]);
+  });
+
+  it.each(['primary', 'foreign', 'both'])('takes the key %s', (key) => {
+    expect(issuesOf(er({ entities: [table('a', [{ name: 'a', key }])], relations: [] }))).toEqual([]);
+  });
+
+  it.each(['one', 'zeroOrOne', 'oneOrMore', 'zeroOrMore'])('takes the count %s at both ends', (count) => {
+    expect(issuesOf(er({ relations: [{ ...relation('threads', 'posts'), fromCount: count, toCount: count }] }))).toEqual([]);
+  });
+
   it.each([
     ['entities', 20, (count: number) => er({ entities: repeat(count, (i) => table(`t${i}`)), relations: [] })],
     [
@@ -71,6 +83,11 @@ describe('ER props', () => {
 
   it('refuses the same id twice, at the second table', () => {
     expect(issuesOf(er({ entities: [table('a'), table('b'), table('a')], relations: [] }))).toEqual([{ path: 'entities.2.id', message: 'id "a" is used twice' }]);
+  });
+
+  it('reports its own checks as custom issues', () => {
+    const parsed = erKind.props.safeParse(er({ entities: [table('a'), table('a')], relations: [] }));
+    expect(parsed.error?.issues.map(({ code }) => code)).toEqual(['custom']);
   });
 
   it('refuses the same column twice in a table, and takes it in two tables', () => {

@@ -1,4 +1,4 @@
-import { boundsOf, boxesOfLine, chainOf, holds, overlaps } from './geometry';
+import { boundsOf, boxesOfLine, chainOf, EPSILON, holds, overlaps } from './geometry';
 import type { Box, GraphInput, GraphLayout } from './graph-layout';
 
 const anyPair = (boxes: readonly Box[], clash: (a: Box, b: Box, i: number, j: number) => boolean): boolean => boxes.some((a, i) => boxes.some((b, j) => j > i && clash(a, b, i, j)));
@@ -24,7 +24,7 @@ const groupsAreSound = ({ nodes, groups }: GraphInput, layout: GraphLayout): boo
     layout.groups.every((box, index) => {
       const { titleWidth = 0, titleHeight = 0 } = groups[index] ?? {};
       const members = [...layout.nodes.filter((_, at) => nodes[at]?.group === index), ...layout.groups.filter((_, at) => groups[at]?.parent === index)];
-      return box.width >= titleWidth && members.every((member) => isUnderTitle(box, titleHeight, member));
+      return box.width >= titleWidth - EPSILON && members.every((member) => isUnderTitle(box, titleHeight, member));
     })
   );
 };

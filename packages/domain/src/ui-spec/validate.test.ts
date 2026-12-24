@@ -13,7 +13,8 @@ const fences = (sources: readonly string[]): string => sources.map(fence).join('
 
 const stat = (over: Record<string, unknown> = {}) => ({ type: 'Stat', props: { label: 'a', value: 1 }, ...over });
 const lineProps = { title: 't', series: [{ name: 's', points: [{ t: '2026-12-20T00:00:00+09:00', v: 1 }] }] };
-const TYPES = 'Line, Bar, Timeline, Stat, Group, Disclosure, Text, Badge, Callout, Table, Progress, Panel, Tabs, Grid, Pie, StackedBar, Scatter, Heatmap, Curve, BoxPlot, Interval, Sequence or ER';
+const TYPES =
+  'Line, Bar, Timeline, Stat, Group, Disclosure, Text, Badge, Callout, Table, Progress, Panel, Tabs, Grid, Pie, StackedBar, Scatter, Heatmap, Curve, BoxPlot, Interval, Sequence, Diagram or ER';
 const single = (element: Record<string, unknown>, root = 'c') => json({ root, elements: { c: element } });
 const group = (children: readonly string[], extra: Record<string, unknown> = {}) =>
   json({
@@ -492,7 +493,26 @@ describe('drawn values per post', () => {
     const [first, second] = [full.slice(0, full.length / 2), full.slice(full.length / 2)];
     expect(issuesOf([first, second])).toEqual([]);
     expect(issuesOf([first, [...second, element]])).toEqual([
-      { path: 'body.ui', message: `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot, Interval, Sequence and ER draw at most ${LIMIT} values per post together, but this post has ${LIMIT + size}` },
+      {
+        path: 'body.ui',
+        message: `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot, Interval, Sequence, Diagram and ER draw at most ${LIMIT} values per post together, but this post has ${LIMIT + size}`,
+      },
+    ]);
+  });
+
+  it('takes three diagrams at every limit in a post, and refuses a fourth', () => {
+    const full: UIElement = {
+      type: 'Diagram',
+      props: {
+        title: 't',
+        nodes: numbers(40).map((i) => (i < 8 ? { id: `n${i}`, label: label(i), group: `g${i}` } : { id: `n${i}`, label: label(i) })),
+        groups: numbers(8).map((i) => ({ id: `g${i}`, label: label(i) })),
+        edges: numbers(60).map(() => ({ from: 'n0', to: 'n1' })),
+      },
+    };
+    expect(issuesOf([times(3, full)])).toEqual([]);
+    expect(issuesOf([times(3, full), [full]])).toEqual([
+      { path: 'body.ui', message: `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot, Interval, Sequence, Diagram and ER draw at most ${LIMIT} values per post together, but this post has 4320` },
     ]);
   });
 
@@ -509,7 +529,10 @@ describe('drawn values per post', () => {
     const [first, second] = [full.slice(0, 13), [...full.slice(13), scatter(1, 100)]];
     expect(issuesOf([first, second])).toEqual([]);
     expect(issuesOf([first, [...second, interval(1)]])).toEqual([
-      { path: 'body.ui', message: `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot, Interval, Sequence and ER draw at most ${LIMIT} values per post together, but this post has ${LIMIT + 3}` },
+      {
+        path: 'body.ui',
+        message: `Table, StackedBar, Scatter, Heatmap, Curve, BoxPlot, Interval, Sequence, Diagram and ER draw at most ${LIMIT} values per post together, but this post has ${LIMIT + 3}`,
+      },
     ]);
   });
 

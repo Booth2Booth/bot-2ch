@@ -1,5 +1,5 @@
 import { boundsOf, boxesOfLine, centreOf, moveBy } from '../_diagram-svg/geometry';
-import { layoutGraph, type Box, type Point } from '../_diagram-svg/graph-layout';
+import { placeGraph, type Box, type Point } from '../_diagram-svg/graph-layout';
 import { estimateWidth, LINE_HEIGHT } from '../_diagram-svg/wrap-label';
 import { COUNTS } from './count-text';
 import { footprintOf, lineEndAt, lineHeight, loopAt, loopHeight, middlesOf, tableIn, type DrawnRelation, type Footprint, type LineEnd, type Size, type TableSide } from './table-side';
@@ -49,9 +49,10 @@ const throughColumn = (boxes: readonly Box[], point: Point, isForward: boolean):
 type Route = Relation & { readonly index: number; readonly isForward: boolean; readonly via: readonly Point[]; readonly room: Box | undefined };
 type Place = { readonly rooms: readonly Box[]; readonly routes: readonly Route[] };
 
+/** `layoutGraph` would take some lines out of the top of a table; here every line leaves by the sides, and `throughColumn` keeps it off the others. */
 const placeTables = ({ relations }: Sideways, footprints: readonly Footprint[]): Place => {
   const between = relations.flatMap((relation, index) => (isLoop(relation) ? [] : [{ ...relation, index }]));
-  const { nodes, edges } = layoutGraph({ direction: 'right', nodes: footprints, groups: [], edges: between });
+  const { nodes, edges } = placeGraph({ direction: 'right', nodes: footprints, groups: [], edges: between });
   const middleOf = (table: number): number => nodes[table]?.x ?? 0;
   const routes = between.map((relation, at) => {
     const { points = [], label: room } = edges[at] ?? {};
