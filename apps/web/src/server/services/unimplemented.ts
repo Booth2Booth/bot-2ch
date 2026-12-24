@@ -26,6 +26,7 @@ export const unimplementedServices: Services = {
     uploadParts: storage('attachment.uploadParts'),
     get: storage('attachment.get'),
     open: storage('attachment.open'),
+    openShared: storage('attachment.openShared'),
     deliver: storage('attachment.deliver'),
     sweepExpired: storage('attachment.sweepExpired'),
   },
