@@ -4,6 +4,7 @@ import { fitCanvas } from './fit-canvas';
 import { isSound } from './layout-faults';
 import { nestedLayout } from './nested-layout';
 import { reserveLoops } from './self-loops';
+import { widenFrames } from './widen-frames';
 
 export type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 export type Point = { readonly x: number; readonly y: number };
@@ -30,5 +31,5 @@ const placeGraph = (input: GraphInput): GraphLayout => {
 /** Places boxes and lines; indices in the result match the input. Groups must not be empty, and edges join nodes only. */
 export const layoutGraph = (input: GraphInput): GraphLayout => {
   const { reserved, carve } = reserveLoops(input);
-  return fitCanvas(carve(clearLines(reserved, placeGraph(reserved))));
+  return fitCanvas(widenFrames(input, carve(clearLines(reserved, placeGraph(reserved)))));
 };

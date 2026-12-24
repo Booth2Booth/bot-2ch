@@ -34,3 +34,22 @@ export const boxesOfLine = ({ points, label }: { readonly points: readonly Point
 /** `index` and every group around it. */
 export const chainOf = (groups: readonly { readonly parent?: number | undefined }[], index: number | undefined): readonly number[] =>
   index === undefined ? [] : [index, ...chainOf(groups, groups[index]?.parent)];
+
+/** The stretch of the segment inside `box`, a pixel in from its border; `undefined` when it stays out. */
+export const clip = (from: Point, to: Point, box: Box): readonly [Point, Point] | undefined => {
+  let first = 0;
+  let last = 1;
+  for (const axis of ['x', 'y'] as const) {
+    const low = box[axis] + 1;
+    const high = box[axis] + box[axis === 'x' ? 'width' : 'height'] - 1;
+    const run = to[axis] - from[axis];
+    if (run === 0 && (from[axis] <= low || from[axis] >= high)) return undefined;
+    if (run === 0) continue;
+    const a = (low - from[axis]) / run;
+    const b = (high - from[axis]) / run;
+    first = Math.max(first, Math.min(a, b));
+    last = Math.min(last, Math.max(a, b));
+  }
+  const at = (share: number): Point => ({ x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share });
+  return first < last ? [at(first), at(last)] : undefined;
+};
