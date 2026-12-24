@@ -18,6 +18,7 @@
  *   tick                <-> time passing (a duration here is a few ticks, not days)
  *   fill                <-> the thread reaching 1000 posts or being archived
  *   deleteThread        <-> the thread or its board being deleted
+ * fill and deleteThread are one-way: thread-lifecycle has no event that makes a full, archived or deleted thread open again.
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
  *   mise exec -- quint typecheck specs/thread-topic.qnt
