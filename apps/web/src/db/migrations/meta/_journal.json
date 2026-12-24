@@ -218,6 +218,13 @@
       "when": 1798093842564,
       "tag": "0030_text_erasure",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1798094548738,
+      "tag": "0031_body_archive",
+      "breakpoints": true
     }
   ]
 }

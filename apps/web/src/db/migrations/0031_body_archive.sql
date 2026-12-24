@@ -1,0 +1,1 @@
+CREATE INDEX `posts_archivable_idx` ON `posts` (`thread_id`,`created_at`) WHERE "posts"."body_inline" IS NOT NULL AND "posts"."deleted_at" IS NULL AND "posts"."body_chars" > 280;

@@ -2,6 +2,7 @@ import { parseDenylist } from '@bot-2ch/domain/attachment-kind';
 import type { Principal } from '@bot-2ch/domain/model';
 import { ulid } from 'ulid';
 import { createSweeper } from './jobs/sweeper';
+import type { SweeperDeps } from './jobs/sweeper';
 import { limitsOrDefault } from './limits';
 import { createAttachmentRepository } from './repositories/attachments';
 import { createBodyStore } from './repositories/bodies';
@@ -30,6 +31,7 @@ import { createShareRepository } from './repositories/shares';
 import { createThreadDigestRepository } from './repositories/thread-digests';
 import { createQuestionRepository } from './repositories/questions';
 import { createThreadNoteRepository } from './repositories/thread-notes';
+import { createBodyArchiveRepository } from './repositories/body-archive';
 import { createTextErasureRepository } from './repositories/text-erasure';
 import { createThreadRepository } from './repositories/threads';
 import { createAttachmentService } from './services/attachment';
@@ -163,6 +165,9 @@ const makeEmbedding = (env: Env, db: DB, bodies: BodyStore, defer: WriteDeps['de
   return { index, embedding, embedLater: index === undefined ? () => undefined : embedAfterResponse };
 };
 
+const makeSweeper = (db: DB, deps: Omit<SweeperDeps, 'erasures' | 'archive' | 'newID'>) =>
+  createSweeper({ ...deps, erasures: createTextErasureRepository(db), archive: createBodyArchiveRepository(db), newID: () => ulid() });
+
 /**
  * Every service but realtime, built per request from env and ctx (design spec §3.2). The Room DO service comes
  * from the realtime stream and is passed in, so moderation's threadDeleted signals go through the same bundle.
@@ -201,7 +206,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
       defer,
       presigned,
       deliver: makeDelivery(env, { attachments, files }, now, defer),
-      sweep: createSweeper({ ...purge, bodies, fileListing, erasures: createTextErasureRepository(db), sweepUploads: (at, deadline) => presigned.sweep(at, deadline), clock: now }),
+      sweep: makeSweeper(db, { ...purge, bodies, fileListing, sweepUploads: (at, deadline) => presigned.sweep(at, deadline), clock: now }),
     }),
     moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),
     social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), activity: createBoardActivityRepository(db), now }),

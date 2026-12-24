@@ -10,7 +10,7 @@ type StateRow = { readonly thread_id: string; readonly no: number; readonly embe
 type PendingRow = StateRow & { readonly board_slug: string; readonly author_trip: string | null; readonly created_at: number; readonly text: string; readonly body_key: string | null };
 
 const STATE_COLUMNS = 'p.thread_id, p.no, p.embed_attempts, p.embed_after';
-/** A body in R2 has only its excerpt indexed, unless a ui fence gave it a search text of its own. */
+/** A body in R2 has only its excerpt indexed, unless a ui fence gave it a search text of its own (an archived one has none). */
 const PENDING_COLUMNS = `${STATE_COLUMNS}, t.board_slug, p.author_trip, p.created_at, ${INDEXED_TEXT} AS text, CASE WHEN p.search_text IS NULL THEN p.body_r2_key END AS body_key`;
 
 const FIND_PENDING_SQL = `SELECT ${PENDING_COLUMNS} FROM posts p JOIN threads t ON t.id = p.thread_id WHERE p.thread_id = ? AND p.no = ? AND p.embed_state = 'pending'`;
