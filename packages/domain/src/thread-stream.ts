@@ -4,12 +4,12 @@
 // transition(state, issued), then run the effects in order. `issued` acknowledges every effect except `connect`:
 // the driver creates the socket while running `connect` and dispatches `dialed` with it before returning.
 // Every timer carries a seq (the heartbeat its socket too): a stale timer fires and is ignored here. A frame or
-// signal while a timer runs is only recorded (framed / bumped); the timer re-arms when it fires, so a busy room
+// signal while a timer runs is only recorded (framed / delay); the timer re-arms when it fires, so a busy room
 // never piles up pending timers.
 
 export const RECONNECT_BASE_MS = 500;
 export const RECONNECT_CAP_MS = 30_000;
-/** The driver dispatches `tick` this often; a signal defers the next pull by one period. */
+/** The driver dispatches `tick` this often; a signal defers the next pull by one period, never twice in a row. */
 export const PERIODIC_PULL_MS = 45_000;
 /** Quiet time on an open socket before the client pings; the room answers `pong` without waking (auto-response). */
 export const HEARTBEAT_IDLE_MS = 30_000;
@@ -40,8 +40,11 @@ export type StreamPull<F> =
   | { readonly kind: 'inflight'; readonly afterNo: number; readonly followUp: 'none' | 'needed'; readonly retries: number; readonly since: readonly F[] }
   | { readonly kind: 'lagging'; readonly retries: number; readonly delayMs: number; readonly timer: Mark };
 
-/** The periodic pull's timer: only the tick with the current seq counts; a bumped one re-arms instead of pulling. */
-export type Ticker = { readonly seq: number; readonly timer: Mark; readonly bumped: boolean };
+/**
+ * The periodic pull's timer: only the tick with the current seq counts. asked: a signal came, so this tick re-arms
+ * instead of pulling; spent: the last one did, so this one pulls whatever comes (a busy room pulls every other tick).
+ */
+export type Ticker = { readonly seq: number; readonly timer: Mark; readonly delay: 'none' | 'asked' | 'spent' };
 
 /**
  * Re-reading a post that changed (the `deleted` signal: deleted, or its question links); a failed read is retried with
@@ -130,7 +133,7 @@ export const initialStream = <S, F = never>(lastSeenNo: number): StreamState<S, 
   targetNo: lastSeenNo,
   pull: { kind: 'idle' },
   discard: [],
-  ticker: { seq: 0, timer: 'requested', bumped: false },
+  ticker: { seq: 0, timer: 'requested', delay: 'none' },
   frames: [],
   rereads: [],
   life: RUNNING,
@@ -166,10 +169,10 @@ const discard = <S, F>(state: State<S, F>, socket: S): State<S, F> => ({ ...stat
 const quietFrom = (seq: number): Heartbeat => ({ kind: 'quiet', seq, timer: 'requested', framed: false });
 
 /** The next periodic tick: a new seq and timer. */
-const restartTick = <S, F>(state: State<S, F>): State<S, F> => ({ ...state, ticker: { seq: state.ticker.seq + 1, timer: 'requested', bumped: false } });
+const restartTick = <S, F>(state: State<S, F>): State<S, F> => ({ ...state, ticker: { seq: state.ticker.seq + 1, timer: 'requested', delay: 'none' } });
 
-/** A signal defers the periodic pull (design spec §2.3): the started timer re-arms when it fires. */
-const bumpTick = <S, F>(state: State<S, F>): State<S, F> => (state.ticker.timer === 'started' ? { ...state, ticker: { ...state.ticker, bumped: true } } : state);
+/** A signal defers the periodic pull once (design spec §2.3): the started timer re-arms when it fires. */
+const postponeTick = <S, F>(state: State<S, F>): State<S, F> => (state.ticker.timer === 'started' && state.ticker.delay === 'none' ? { ...state, ticker: { ...state.ticker, delay: 'asked' } } : state);
 
 /** The dial or open socket the phase is waiting on, if any. */
 const currentSocket = <S>(phase: StreamPhase<S>): S | undefined => {
@@ -309,20 +312,31 @@ const onPullFailed = <S, F>(state: State<S, F>, jitter: number): State<S, F> => 
 const onLagRetry = <S, F>(state: State<S, F>): State<S, F> => (state.pull.kind === 'lagging' ? { ...state, pull: { kind: 'requested', retries: state.pull.retries } } : state);
 
 const onSignaled = <S, F>(state: State<S, F>, lastNo: number): State<S, F> => ({
-  ...bumpTick(state),
+  ...postponeTick(state),
   targetNo: Math.max(state.targetNo, lastNo),
   pull: lastNo > state.lastSeenNo ? wantPull(state.pull) : state.pull,
 });
 
 const onTick = <S, F>(state: State<S, F>, seq: number): State<S, F> => {
   if (seq !== state.ticker.seq) return state;
-  return state.ticker.bumped ? restartTick(state) : { ...restartTick(state), pull: whenVisible(state) };
+  const next = restartTick(state);
+  switch (state.ticker.delay) {
+    case 'asked':
+      return { ...next, ticker: { ...next.ticker, delay: 'spent' } };
+    case 'none':
+    case 'spent':
+      return { ...next, pull: whenVisible(state) };
+    default: {
+      const _exhaustive: never = state.ticker.delay;
+      return _exhaustive;
+    }
+  }
 };
 
 /** A board frame goes into the cache now, and again after a refetch that is reading while it came. */
 const onFramed = <S, F>(state: State<S, F>, frame: F): State<S, F> => {
   const { pull } = state;
-  return { ...bumpTick(state), frames: [...state.frames, frame], pull: pull.kind === 'inflight' ? { ...pull, since: [...pull.since, frame] } : pull };
+  return { ...postponeTick(state), frames: [...state.frames, frame], pull: pull.kind === 'inflight' ? { ...pull, since: [...pull.since, frame] } : pull };
 };
 
 /** Events about pulling posts and board rows. */
@@ -358,7 +372,7 @@ const updateReread = <S, F>(state: State<S, F>, no: number, update: (reread: Rer
 const askFor = (no: number): Reread => ({ no, retries: 0, step: { kind: 'requested' } });
 
 const onPostDeleted = <S, F>(state: State<S, F>, no: number): State<S, F> => {
-  const restarted = bumpTick(state);
+  const restarted = postponeTick(state);
   if (!state.rereads.some((reread) => reread.no === no)) return { ...restarted, rereads: [...state.rereads, askFor(no)] };
   return updateReread(restarted, no, (reread) => (reread.step.kind === 'inflight' ? { ...reread, step: { kind: 'inflight', followUp: 'needed' } } : undefined));
 };
@@ -511,7 +525,7 @@ const restart = <S, F>(state: State<S, F>, visibility: 'visible' | 'hidden'): St
   ...initialStream<S, F>(state.lastSeenNo),
   phase: visibility === 'hidden' ? { kind: 'hidden' } : requestDial(0),
   targetNo: state.targetNo,
-  ticker: { seq: state.ticker.seq + 1, timer: 'requested', bumped: false },
+  ticker: { seq: state.ticker.seq + 1, timer: 'requested', delay: 'none' },
 });
 
 /** Everything is released: only the release mark and a remount change anything. */

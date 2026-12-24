@@ -744,8 +744,8 @@ module boardBatch {
   val caughtUpWhenQuiet = quiet implies sockets.forall(s => THREADS.forall(t =>
     (moves.get(t) == 0 or latest.get(t) == DELETED) implies views.get(s).get(t) == shown.get(t)))
   /** Once quiet, a moved live thread has a row only while it is here, and always then. The row may be older: an upsert
-      overtook `arrived`, or came before a late `departed` (accepted in the design). The periodic pull repairs it,
-      45-90 s after the last signal, later while signals keep coming. */
+      overtook `arrived`, or came before a late `departed` (accepted in the design). The periodic pull repairs it
+      within 90 s, however busy the room (stream-lifecycle.qnt, module ticker). */
   val placedWhenQuiet = quiet implies sockets.forall(s => THREADS.forall(t =>
     (moves.get(t) > 0 and latest.get(t) != DELETED) implies all {
       hasRow(views.get(s).get(t)) iff not(isAway(moves.get(t))),
