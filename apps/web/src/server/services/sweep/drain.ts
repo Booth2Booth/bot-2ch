@@ -10,8 +10,8 @@ type Storage<T> = ResultAsync<T, StorageUnavailableError>;
 
 /** Rows per listing. */
 export const SWEEP_BATCH = 100;
-/** Batches per list in one run. The run's lists share the 10 000 subrequests of an invocation: a row of six of them costs about 6, a text to erase 1.
- * Embedding runs last on what is left (about 2 000 when full); if that runs out, it counts nothing and goes on next hour. */
+/** Batches per list in one run. The run's lists share the 10 000 subrequests of an invocation: a row of six of them costs about 6, a text to erase 1, a body to move 2.
+ * Embedding runs last on what is left (about 1 800 when full); if that runs out, it counts nothing and goes on next hour. */
 export const MAX_SWEEP_BATCHES = 2;
 /** The time every list of one run shares, well inside the 15 minutes a Cron invocation may take. */
 export const SWEEP_BUDGET_MS = 5 * 60 * 1000;

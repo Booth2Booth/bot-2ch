@@ -5,6 +5,7 @@ import { vi } from 'vitest';
 import type {
   AttachmentRecord,
   AttachmentRepository,
+  BodyArchiveRepository,
   BodyStore,
   BoardRepository,
   FileListing,
@@ -161,6 +162,11 @@ export const fakeTextErasures = () => ({
   listPosts: vi.fn<TextErasureRepository['listPosts']>(() => okAsync([])),
   listDigests: vi.fn<TextErasureRepository['listDigests']>(() => okAsync([])),
   erase: vi.fn<TextErasureRepository['erase']>(() => okAsync(undefined)),
+});
+
+export const fakeBodyArchive = () => ({
+  list: vi.fn<BodyArchiveRepository['list']>(() => okAsync([])),
+  switchBody: vi.fn<BodyArchiveRepository['switchBody']>(() => okAsync(undefined)),
 });
 
 export const missingPost = (threadID: ThreadID, n: number) => errAsync(new PostNotFoundError(threadID, no(n)));

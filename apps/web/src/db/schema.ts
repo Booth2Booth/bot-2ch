@@ -120,6 +120,10 @@ export const posts = sqliteTable(
     index('posts_text_erasure_idx')
       .on(table.deletedAt)
       .where(sql`${table.deletedAt} IS NOT NULL AND ${table.textErasedAt} IS NULL`),
+    // The bodies that still can move to R2 (body-archive): longer than the excerpt that stays, EXCERPT_CHARS as a literal.
+    index('posts_archivable_idx')
+      .on(table.threadID, table.createdAt)
+      .where(sql`${table.bodyInline} IS NOT NULL AND ${table.deletedAt} IS NULL AND ${table.bodyChars} > 280`),
     // The cron's work lists for semantic search.
     index('posts_embed_pending_idx')
       .on(table.embedAttempts, sql`${table.seq} DESC`)
