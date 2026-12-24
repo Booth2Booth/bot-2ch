@@ -144,6 +144,14 @@ describe('wrapLabel', () => {
     expect(expectWraps(text, 48)).toEqual(lines);
   });
 
+  it.each(['‼️', '⁉️', '｣', '｡', '､', '〗', '〙', '｠'])('does not begin a line with %s', (mark) => {
+    expect(expectWraps(`ああああ${mark}い`, 48)).toEqual(['あああ', `あ${mark}い`]);
+  });
+
+  it.each(['｢', '〖', '〘', '｟'])('does not end a line with %s', (mark) => {
+    expect(expectWraps(`あああ${mark}いう`, 48)).toEqual(['あああ', `${mark}いう`]);
+  });
+
   it('moves a whole word on with the mark that follows it', () => {
     expect(expectWraps('あい worker。', 88)).toEqual(['あい', 'worker。']);
   });

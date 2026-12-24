@@ -44,8 +44,11 @@ const cellOf = (text: string): Cell => ({ text, width: clusterWidth(text) });
 const widthOf = (line: Line): number => line.reduce((sum, { width }) => sum + width, 0);
 const isSpace = (cell: Cell | undefined): boolean => cell?.text === ' ';
 
-const NOT_FIRST = new Set(Array.from('、。，．,.・：；:;？！?!‼⁇⁈⁉）)」』】〕］]｝}〉》〟’”ーぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶヽヾゝゞ々…‥％%'));
-const NOT_LAST = new Set(Array.from('（(「『【〔［[｛{〈《〝‘“'));
+const NOT_FIRST = new Set(Array.from('、。，．,.・：；:;？！?!‼⁇⁈⁉）)」』】〕］]｝}〉》〟’”｡､｣〗〙｠ーぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶヽヾゝゞ々…‥％%'));
+const NOT_LAST = new Set(Array.from('（(「『【〔［[｛{〈《〝‘“｢〖〘｟'));
+
+/** The mark itself: an emoji such as ‼️ is the mark and a variation selector. */
+const markOf = ({ text }: Cell): string => text.replace('\uFE0F', '');
 
 const isBreakable = ({ text }: Cell): boolean => (text.codePointAt(0) ?? 0) >= 0x2e80;
 
@@ -56,7 +59,7 @@ const canBreakAt = (line: Line, at: number, reach: Reach): boolean => {
   const next = isSpace(line[at]) ? line[at + 1] : line[at];
   const last = line[at - 1];
   if (last === undefined || next === undefined || isSpace(last)) return false;
-  if (NOT_LAST.has(last.text) || NOT_FIRST.has(next.text)) return false;
+  if (NOT_LAST.has(markOf(last)) || NOT_FIRST.has(markOf(next))) return false;
   return reach === 'word' || isSpace(line[at]) || isBreakable(last) || isBreakable(next);
 };
 
