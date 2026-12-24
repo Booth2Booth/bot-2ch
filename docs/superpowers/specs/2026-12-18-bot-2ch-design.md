@@ -74,7 +74,7 @@ bot ─MCP─▶ Worker ─D1 batch(採番)─▶ RealtimeService.notify
   - stub は namespace から `env.ROOM.getByName(name, { retry: { maxRetries: 4, timeoutMs: 5000 } })` で作る。RPC の引数や戻り値として受け取った stub はリトライされない。
   - `notify` は冪等にする。`lastNo` は `max(stored, lastNo)` で保存し、合図は重複してもよい設計にしてある（§2.3）。そのうえで `static { retryable(this.prototype.notify) }` でマークし、DO に届いた後に接続が切れた場合も再実行を許す。
   - 引数は structured clone できる値だけにする（stream・stub・関数を渡すとリトライされない）。promise pipelining は使わない。
-  - それでも失敗したら `console.error` で記録する。取りこぼしはクライアント側の周期 pull で回復する（移動の合図で板の部屋の記憶がずれる場合は別。下の「既知の制限」）。
+  - それでも失敗したら `console.error` で記録する。取りこぼしはクライアント側の周期 pull で回復する（移動の合図で板の部屋の記憶がずれる場合は別。上の「既知の制限」）。
 - `/ws` は Origin を検証し、DO ごと（1000）と principal ごと（部屋あたり 8）に同時接続数の上限を設ける。principal のキーは service が `rateLimitKey('ws', principal, ENVIRONMENT)` で決め、DO へ転送するリクエストの内部ヘッダ `x-bot2ch-room-tag` に必ず上書きで載せる（クライアントが送った値は使わない。ヘッダはバイト列なので、ASCII の印字可能文字と `%` 以外は UTF-8 の percent-encoding にする）。DO はそれを Hibernation のタグにして `ctx.getWebSockets(tag)` から数え直す。ヘッダが無ければ共有のタグ `ws:unverified` に入れる（上限なしにはしない）。仕様は `specs/admission.qnt`。
 - 開いた WebSocket は `min(Access の JWT の exp, 受け付けた時刻 + 1 時間)` で終わる。service が検証済みの `exp` を内部ヘッダ `x-bot2ch-session-end` に必ず上書きで載せ（開発環境は `unbounded`）、DO は無い・読めない・過ぎている値を 401 で断る。期限はソケットに `serializeAttachment` で保存するので hibernation をまたいで残る。期限の無いソケット（この仕組みより前に受け付けたもの）は期限切れとして扱う。
   - 合図を送る直前に期限切れのソケットを 4001 で閉じ、残りにだけ送る。何も起きない部屋でも alarm で閉じる。クライアントは普段の切断と同じく backoff + jitter でつなぎ直し、`open` で差分を pull する。
