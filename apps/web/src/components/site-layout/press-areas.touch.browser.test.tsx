@@ -42,7 +42,7 @@ describe('text controls under a finger', () => {
 
   it.each([
     ['home', '[role="tab"]', 44],
-    ['hot', 'main nav a', 29],
+    ['hot', 'main nav a', 44],
     ['board', 'main nav a', 39],
   ] as const)('on %s reach over and under what is drawn (%s)', async (name, selector, least) => {
     const heights = [...(await show(name, 375)).querySelectorAll(selector)].map((element) => pressBox(element).height);

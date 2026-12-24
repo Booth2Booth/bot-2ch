@@ -12,10 +12,9 @@ import { AttachmentList } from '../../features/attachments/attachment-list';
 import { BoardHeader, ThreadList } from '../../features/board/board-view';
 import { threadListKey } from '../../features/board/cache';
 import { homeHot, HomeLayout } from '../../features/home/home-layout';
-import { HotBoardFilter, HotQueryForm, HotWindowSwitch } from '../../features/hot/hot-filters';
+import { HotFilterRow, HotQueryForm } from '../../features/hot/hot-filters';
 import * as filterStyles from '../../features/hot/hot-filters/styles.css';
 import { HotList } from '../../features/hot/hot-list';
-import { HotSortSwitch } from '../../features/hot/hot-sort-switch';
 import { PostBody } from '../../features/markdown/post-body';
 import { needsInstall } from '../../features/push/push-deps.fixture';
 import { SearchForm, SearchResults } from '../../features/search/search-view';
@@ -84,13 +83,7 @@ const Hot = () => (
     <PageTitle>Hot threads</PageTitle>
     <section className={filterStyles.root}>
       <HotQueryForm query="" onQuery={noop} />
-      <div className={filterStyles.row}>
-        <div className={filterStyles.switches}>
-          <HotSortSwitch sort="momentum" onSort={noop} />
-          <HotWindowSwitch search={SEARCH} />
-        </div>
-        <HotBoardFilter onBoard={noop} />
-      </div>
+      <HotFilterRow search={SEARCH} onSort={noop} onBoard={noop} />
     </section>
     <HotList params={HOT} label="Hot" />
   </>

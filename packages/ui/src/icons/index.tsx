@@ -111,6 +111,7 @@ export const ShareIcon = line(
 );
 
 // View
+export const GridIcon = line(<path d="M4 4H10V10H4Z M14 4H20V10H14Z M4 14H10V20H4Z M14 14H20V20H14Z" />);
 const GLOBE = (
   <>
     <circle cx="12" cy="12" r="9" />
