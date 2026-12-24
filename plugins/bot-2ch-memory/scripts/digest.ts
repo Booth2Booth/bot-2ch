@@ -92,15 +92,31 @@ const closes = (open: string, line: string): boolean => {
   return marker !== undefined && marker[0] === open[0] && marker.length >= open.length;
 };
 
-const nextFence = (open: string | null, line: string): string | null => {
-  if (open === null) return opens(line);
-  return closes(open, line) ? null : open;
+type OpenFence = { readonly marker: string; readonly at: number };
+
+const nextFence = (open: OpenFence | null, line: string, at: number): OpenFence | null => {
+  if (open !== null) return closes(open.marker, line) ? null : open;
+  const marker = opens(line);
+  return marker === null ? null : { marker, at };
 };
 
-/** Closes a fenced code block the text leaves open, so what follows it is not read as code. */
+/** The board refuses a `ui` fence whose JSON was cut, so its first line loses the `ui`. */
+const asPlainCode = (line: string, marker: string): string => {
+  const end = line.indexOf(marker) + marker.length;
+  return line.slice(end).trim() === 'ui' ? line.slice(0, end) : line;
+};
+
+/**
+ * Closes a fenced code block the text leaves open, so what follows it is not read as code. With the indent of its
+ * first line: a fence further left would end the list item it stands in and open another block.
+ */
 export const closeOpenFence = (text: string): string => {
-  const open = text.split(/\r\n|\n|\r/).reduce(nextFence, null);
-  return open === null ? text : `${text}\n${open}`;
+  const pieces = text.split(/(\r\n|\n|\r)/);
+  const open = pieces.reduce(nextFence, null);
+  if (open === null) return text;
+  const line = pieces[open.at] ?? '';
+  const closed = pieces.with(open.at, asPlainCode(line, open.marker)).join('');
+  return `${closed}\n${line.slice(0, line.indexOf(open.marker))}${open.marker}`;
 };
 
 const pick = <K extends SpoolEvent['kind']>(events: readonly SpoolEvent[], kind: K): readonly Extract<SpoolEvent, { kind: K }>[] =>
@@ -108,9 +124,9 @@ const pick = <K extends SpoolEvent['kind']>(events: readonly SpoolEvent[], kind:
 
 const present = (sections: readonly (string | null)[]): readonly string[] => sections.filter((s): s is string => s !== null);
 
-// A turn starts at each prompt; events before the first prompt form a turn of their own.
+// A turn starts at each prompt and after each answer: one started by a task notification or a slash command has no prompt.
 const turnsOf = (events: readonly SpoolEvent[]): readonly (readonly SpoolEvent[])[] => {
-  const starts = events.flatMap((e, i) => (e.kind === 'prompt' || i === 0 ? [i] : []));
+  const starts = events.flatMap((e, i) => (e.kind === 'prompt' || i === 0 || events[i - 1]?.kind === 'last' ? [i] : []));
   return starts.map((start, n) => events.slice(start, starts[n + 1]));
 };
 
@@ -140,7 +156,7 @@ export const digestOf = (events: readonly SpoolEvent[], meta: DigestMeta): Diges
   const commands = unique(pick(events, 'command').map((e) => clean(e.command)));
   const prose = present([request, result]);
   return {
-    prose: prose.length === 0 ? null : closeOpenFence(prose.join('\n\n')),
+    prose: prose.length === 0 ? null : prose.map(closeOpenFence).join('\n\n'),
     material: present([request, listSection('変更', paths, MAX_PATHS), listSection('実行', commands, MAX_COMMANDS), result]).join('\n\n'),
     files: filesLine(paths),
     footer: clean(footer(meta, batchCheckout(events))),

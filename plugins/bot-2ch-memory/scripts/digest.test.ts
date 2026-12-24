@@ -166,6 +166,14 @@ describe('renderDigest: the checkout in the footer', () => {
     expect(footerOf([prompt('x'), checkout('feat/b', 'bbbbbbb'), last('a'), prompt('y')])).toBe(FOOTER);
   });
 
+  it('leaves the checkout out when a turn without a prompt recorded none', () => {
+    expect(footerOf([prompt('x'), checkout('main', 'abcdef1'), last('a'), edit('b.ts'), last('b')])).toBe(FOOTER);
+  });
+
+  it('keeps the checkout when a turn without a prompt ran on it too', () => {
+    expect(footerOf([prompt('x'), checkout('main', 'aaaaaaa'), last('a'), checkout('main', 'aaaaaaa'), last('b')])).toBe('<sub>session 34567890 · claude-code · opus · main@aaaaaaa</sub>');
+  });
+
   it('leaves the checkout out when a turn without a prompt precedes the first one', () => {
     expect(footerOf([last('a'), prompt('y'), checkout('main', 'aaaaaaa')])).toBe(FOOTER);
   });
@@ -252,7 +260,14 @@ describe('closeOpenFence', () => {
     ['```ts\ncode', '```ts\ncode\n```'],
     ['~~~\ncode\n```', '~~~\ncode\n```\n~~~'],
     ['````\n```\n', '````\n```\n\n````'],
-    ['   ```\nx', '   ```\nx\n```'],
+    ['   ```\nx', '   ```\nx\n   ```'],
+    ['1. x\n\n   ```ts\n   a', '1. x\n\n   ```ts\n   a\n   ```'],
+    ['a\n```ui\n{"root":"a","elem', 'a\n```\n{"root":"a","elem\n```'],
+    ['  ~~~ ui \r\n{', '  ~~~\r\n{\n  ~~~'],
+    ['```ui', '```\n```'],
+    ['```ui\n{}\n```\n```ui\n{', '```ui\n{}\n```\n```\n{\n```'],
+    ['```ui x\n{', '```ui x\n{\n```'],
+    ['```uix\n{', '```uix\n{\n```'],
     ['    ```\nx', '    ```\nx'],
     ['```\nx\n```  ', '```\nx\n```  '],
     ['```\nx\n``` y', '```\nx\n``` y\n```'],
