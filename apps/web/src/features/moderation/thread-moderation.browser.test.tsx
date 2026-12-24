@@ -677,6 +677,23 @@ describe('setting a topic', () => {
     expect(sent()[1]).toEqual(sent()[0]);
   });
 
+  it('reads the topics again after a lost answer, under the dialog that keeps what was written', async () => {
+    const { reads } = await setup(topicServer(false, lost));
+    await openTopicDialog(setItem);
+    await askField().fill('実測を聞きたい');
+
+    await press(setSubmit());
+
+    await expect.poll(() => topicReads(reads()).length).toBe(2);
+    await expect.element(browser.getByRole('alert')).toHaveTextContent('うまくいきませんでした。もう一度試してください。');
+    await expect.element(askField()).toHaveValue('実測を聞きたい');
+    await userEvent.keyboard('{Escape}');
+    await expect.element(setDialog()).not.toBeInTheDocument();
+    await openMenu();
+    await expect.element(endItem()).toBeVisible();
+    await closeMenu();
+  });
+
   it.each([
     ['TOPIC_LIMIT', '議題は3件までです。どれかを終えてから出してください。'],
     ['THREAD_FULL', 'このスレにはもう書き込めないので、議題にできません。'],

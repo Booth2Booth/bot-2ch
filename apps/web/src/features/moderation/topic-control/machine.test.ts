@@ -23,7 +23,13 @@ const requested: TopicState = { kind: 'submitting', request: setRequest, input: 
 const sent: TopicState = { kind: 'submitting', request: setRequest, input: ready, sent: 'sent' };
 const ending: TopicState = { kind: 'submitting', request: endRequest, input: untouched, sent: 'requested' };
 const endSent: TopicState = { kind: 'submitting', request: endRequest, input: untouched, sent: 'sent' };
-const failed = (failure: TopicFailure, input: TopicInput = ready, target: TopicTarget = setTarget): TopicState => ({ kind: 'failed', target, input, failure });
+const failed = (failure: TopicFailure, input: TopicInput = ready, target: TopicTarget = setTarget, reread: 'requested' | 'none' = 'none'): TopicState => ({
+  kind: 'failed',
+  target,
+  input,
+  failure,
+  reread,
+});
 const done: TopicState = { kind: 'done' };
 const detached = (answer: 'waiting' | 'arrived' | 'settled'): TopicState => ({ kind: 'detached', answer });
 
@@ -37,6 +43,8 @@ const STATES = {
   failed: failed('limit'),
   failedBlank: failed('invalid', blank),
   failedEnd: failed('unavailable', untouched, endTarget),
+  lost: failed('unavailable', ready, setTarget, 'requested'),
+  lostEnd: failed('unavailable', untouched, endTarget, 'requested'),
   requested,
   sent,
   ending,
@@ -70,6 +78,9 @@ type Changes = Partial<Record<EventName, TopicState>>;
 
 const FAILURES = ['forbidden', 'invalid', 'threadGone', 'threadClosed', 'limit', 'unavailable'] as const;
 
+/** A lost answer may have been a success: the topics are to be read again. */
+const refused = (failure: TopicFailure, input: TopicInput, target: TopicTarget): TopicState => failed(failure, input, target, failure === 'unavailable' ? 'requested' : 'none');
+
 /** editing and failed take the same input events; an edit forgets the failure. */
 const inputs = (input: TopicInput, target: TopicTarget = setTarget): Changes => ({
   cancel: initialTopic,
@@ -81,7 +92,7 @@ const inputs = (input: TopicInput, target: TopicTarget = setTarget): Changes => 
 const onSubmitting = (input: TopicInput, target: TopicTarget): Changes => ({
   succeeded: done,
   detached: detached('waiting'),
-  ...Object.fromEntries(FAILURES.map((failure) => [failure, failed(failure, input, target)])),
+  ...Object.fromEntries(FAILURES.map((failure) => [failure, refused(failure, input, target)])),
 });
 
 /** What changes; every pair not listed keeps its state. */
@@ -95,6 +106,8 @@ const CHANGES: Record<StateName, Changes> = {
   failed: { ...inputs(ready), submit: requested },
   failedBlank: inputs(blank),
   failedEnd: { ...inputs(untouched, endTarget), submit: ending },
+  lost: { ...inputs(ready), submit: requested, issued: failed('unavailable') },
+  lostEnd: { ...inputs(untouched, endTarget), submit: ending, issued: failed('unavailable', untouched, endTarget) },
   requested: { ...onSubmitting(ready, setTarget), issued: sent },
   sent: onSubmitting(ready, setTarget),
   ending: { ...onSubmitting(untouched, endTarget), issued: endSent },
@@ -132,7 +145,7 @@ describe('transition', () => {
 });
 
 describe('canSubmit', () => {
-  const READY: readonly StateName[] = ['editing', 'atLimit', 'editingEnd', 'failed', 'failedEnd'];
+  const READY: readonly StateName[] = ['editing', 'atLimit', 'editingEnd', 'failed', 'failedEnd', 'lost', 'lostEnd'];
 
   it.each(names(STATES))('%s', (state) => {
     expect(canSubmit(STATES[state])).toBe(READY.includes(state));
@@ -145,6 +158,8 @@ describe('fx', () => {
     ending: [{ kind: 'request', request: endRequest }],
     done: [{ kind: 'refresh' }],
     arrived: [{ kind: 'refresh' }],
+    lost: [{ kind: 'refresh' }],
+    lostEnd: [{ kind: 'refresh' }],
   };
 
   it.each(names(STATES))('%s', (state) => {

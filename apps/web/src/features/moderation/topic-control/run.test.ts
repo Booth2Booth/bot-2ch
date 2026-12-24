@@ -91,6 +91,18 @@ describe('createTopicControl', () => {
     expect(ran).toEqual(['send']);
   });
 
+  it.each([
+    ['no answer at all', new TypeError('offline')],
+    ['a 503', new ApiError(503, 'STORAGE_UNAVAILABLE')],
+  ])('reads the topics again after %s, which may have been a success, and keeps what was written', async (_name, error) => {
+    const { driver, ran, answer } = setup();
+
+    answer().reject(error);
+
+    await expect.poll(() => ran).toEqual(['send', 'refresh']);
+    expect(driver.getState()).toEqual({ kind: 'failed', target: { kind: 'set', threadID }, input: { ask: '実測を聞きたい', days: 3 }, failure: 'unavailable', reread: 'none' });
+  });
+
   it('reads the topics again when the answer comes after the unmount', async () => {
     const { driver, ran, answer } = setup();
     driver.dispatch({ kind: 'detached' });

@@ -18,7 +18,8 @@ export type TopicState =
   | { readonly kind: 'idle' }
   | { readonly kind: 'editing'; readonly target: TopicTarget; readonly input: TopicInput }
   | { readonly kind: 'submitting'; readonly request: TopicRequest; readonly input: TopicInput; readonly sent: 'requested' | 'sent' }
-  | { readonly kind: 'failed'; readonly target: TopicTarget; readonly input: TopicInput; readonly failure: TopicFailure }
+  /** `reread`: the request may have been a success (the answer was lost), so the topics are to be read again. */
+  | { readonly kind: 'failed'; readonly target: TopicTarget; readonly input: TopicInput; readonly failure: TopicFailure; readonly reread: 'requested' | 'none' }
   | { readonly kind: 'done' }
   | { readonly kind: 'detached'; readonly answer: 'waiting' | 'arrived' | 'settled' };
 
@@ -102,6 +103,8 @@ const submitted = (state: Editable): TopicState => {
   return request === undefined ? state : { kind: 'submitting', request, input: state.input, sent: 'requested' };
 };
 
+const rereadIssued = (state: Editable): TopicState => (state.kind === 'failed' && state.reread === 'requested' ? { ...state, reread: 'none' } : state);
+
 /** Editing and failed take the same input events; failed forgets its failure on any edit. */
 const onInput = (state: Editable, event: LiveEvent): TopicState => {
   switch (event.kind) {
@@ -113,10 +116,11 @@ const onInput = (state: Editable, event: LiveEvent): TopicState => {
       return { kind: 'editing', target: state.target, input: { ...state.input, days: event.days } };
     case 'submit':
       return submitted(state);
+    case 'issued':
+      return rereadIssued(state);
     case 'open':
     case 'succeeded':
     case 'rejected':
-    case 'issued':
       return state;
     default: {
       const _exhaustive: never = event;
@@ -140,6 +144,14 @@ const targetOf = (request: TopicRequest): TopicTarget => {
   }
 };
 
+const failed = ({ request, input }: Submitting, failure: TopicFailure): TopicState => ({
+  kind: 'failed',
+  target: targetOf(request),
+  input,
+  failure,
+  reread: failure === 'unavailable' ? 'requested' : 'none',
+});
+
 const onSubmitting = (state: Submitting, event: LiveEvent): TopicState => {
   switch (event.kind) {
     case 'issued':
@@ -147,7 +159,7 @@ const onSubmitting = (state: Submitting, event: LiveEvent): TopicState => {
     case 'succeeded':
       return { kind: 'done' };
     case 'rejected':
-      return { kind: 'failed', target: targetOf(state.request), input: state.input, failure: event.failure };
+      return failed(state, event.failure);
     case 'open':
     case 'cancel':
     case 'askChanged':
@@ -257,9 +269,10 @@ export const fx = (state: TopicState): readonly TopicEffect[] => {
       return [{ kind: 'refresh' }];
     case 'detached':
       return state.answer === 'arrived' ? [{ kind: 'refresh' }] : [];
+    case 'failed':
+      return state.reread === 'requested' ? [{ kind: 'refresh' }] : [];
     case 'idle':
     case 'editing':
-    case 'failed':
       return [];
     default: {
       const _exhaustive: never = state;

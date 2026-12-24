@@ -16,6 +16,8 @@ const LONG_ERROR = '議題は3件までです。どれかを終えてから出�
 type HostProps = {
   readonly form?: 'set' | 'end';
   readonly initiallyOpen?: boolean;
+  /** A button on the page that opens the dialog, as the thread's menu does. */
+  readonly hasOpener?: boolean;
   readonly isSubmitDisabled?: boolean;
   readonly isPending?: boolean;
   /** As the app does: once sent, the request stays out. */
@@ -28,7 +30,7 @@ type HostProps = {
 };
 
 /** The dialog is controlled; in the app an automaton holds this state. */
-const Host = ({ form = 'set', initiallyOpen = true, pendsOnSubmit = false, ...props }: HostProps) => {
+const Host = ({ form = 'set', initiallyOpen = true, pendsOnSubmit = false, hasOpener = false, ...props }: HostProps) => {
   const [isOpen, setOpen] = useState(initiallyOpen);
   const [ask, setAsk] = useState('');
   const [days, setDays] = useState('3');
@@ -47,30 +49,41 @@ const Host = ({ form = 'set', initiallyOpen = true, pendsOnSubmit = false, ...pr
       if (pendsOnSubmit) setSent(true);
     },
   };
-  return form === 'end' ? (
-    <TopicDialog {...frame} kind="end" title="議題を終えますか？" description="スレはそのまま残ります。" submitLabel="議題を終える" />
-  ) : (
-    <TopicDialog
-      {...frame}
-      kind="set"
-      title="議題にする"
-      submitLabel="議題にする"
-      askLabel="聞きたいこと"
-      ask={ask}
-      onAskChange={(next) => {
-        props.onAskChange?.(next);
-        setAsk(next);
-      }}
-      askMaxLength={200}
-      daysLabel="期間"
-      dayOptions={OPTIONS}
-      days={days}
-      onDaysChange={(id) => {
-        props.onDaysChange?.(id);
-        setDays(id);
-      }}
-      isSubmitDisabled={props.isSubmitDisabled === true}
-    />
+  const dialogOf =
+    form === 'end' ? (
+      <TopicDialog {...frame} kind="end" title="議題を終えますか？" description="スレはそのまま残ります。" submitLabel="議題を終える" />
+    ) : (
+      <TopicDialog
+        {...frame}
+        kind="set"
+        title="議題にする"
+        submitLabel="議題にする"
+        askLabel="聞きたいこと"
+        ask={ask}
+        onAskChange={(next) => {
+          props.onAskChange?.(next);
+          setAsk(next);
+        }}
+        askMaxLength={200}
+        daysLabel="期間"
+        dayOptions={OPTIONS}
+        days={days}
+        onDaysChange={(id) => {
+          props.onDaysChange?.(id);
+          setDays(id);
+        }}
+        isSubmitDisabled={props.isSubmitDisabled === true}
+      />
+    );
+  return (
+    <>
+      {hasOpener ? (
+        <button type="button" onClick={() => setOpen(true)}>
+          開く
+        </button>
+      ) : null}
+      {dialogOf}
+    </>
   );
 };
 
@@ -82,6 +95,15 @@ const radio = (name: string) => page.getByRole('radio', { name });
 const submit = () => page.getByRole('button', { name: '議題にする', exact: true });
 const finish = () => page.getByRole('button', { name: '議題を終える' });
 const cancel = () => page.getByRole('button', { name: 'やめる' });
+
+const opener = () => page.getByRole('button', { name: '開く' });
+
+/** A click on the dimmed page, outside the dialog. */
+const clickOverlay = async (inside: Element) => {
+  const overlay = inside.parentElement?.parentElement;
+  if (!(overlay instanceof HTMLElement)) throw new Error('no ModalOverlay around the dialog');
+  await userEvent.click(overlay, { position: { x: 4, y: 4 } });
+};
 
 const hasFocus = async (element: Element) => {
   await expect.poll(() => document.activeElement === element).toBe(true);
@@ -176,6 +198,7 @@ describe('TopicDialog, the set form', () => {
   it.each([
     ['the cancel button', async () => cancel().click()],
     ['Escape', async () => userEvent.keyboard('{Escape}')],
+    ['a click outside', async () => clickOverlay(dialog().element())],
   ])('closes from %s', async (_way, close) => {
     const onOpenChange = vi.fn<(isOpen: boolean) => void>();
     await render(<Host onOpenChange={onOpenChange} />);
@@ -206,7 +229,10 @@ describe('TopicDialog while it sends', () => {
     await render(<Host isPending onSubmit={onSubmit} onAskChange={onAskChange} onDaysChange={onDaysChange} />);
     await expect.element(dialog()).toBeVisible();
 
-    await expect.element(askField()).toHaveAttribute('readonly');
+    const field = askField().element();
+    if (field instanceof HTMLElement) field.focus();
+    await hasFocus(field);
+    await userEvent.keyboard('abc');
     await group().getByText('7日').click({ force: true });
     const chosen = radio('3日').element();
     if (chosen instanceof HTMLElement) chosen.focus();
@@ -214,6 +240,7 @@ describe('TopicDialog while it sends', () => {
     await submit().click({ force: true });
     dialog().element().querySelector('form')?.requestSubmit();
 
+    await expect.element(askField()).toHaveValue('');
     await expect.element(radio('3日')).toBeChecked();
     await expect.element(cancel()).toBeDisabled();
     expect([onSubmit, onAskChange, onDaysChange].map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0]);
@@ -226,9 +253,7 @@ describe('TopicDialog while it sends', () => {
     await expect.poll(() => dialog().element().contains(document.activeElement)).toBe(true);
 
     await userEvent.keyboard('{Escape}');
-    const overlay = dialog().element().parentElement?.parentElement;
-    if (!(overlay instanceof HTMLElement)) throw new Error('no ModalOverlay around the dialog');
-    await userEvent.click(overlay, { position: { x: 4, y: 4 } });
+    await clickOverlay(dialog().element());
 
     await expect.element(dialog()).toBeVisible();
     expect(onOpenChange).not.toHaveBeenCalled();
@@ -266,6 +291,23 @@ describe('TopicDialog, the end form', () => {
 
     expect(onSubmit).toHaveBeenCalledOnce();
     expect(onOpenChange.mock.calls).toEqual([[false]]);
+  });
+
+  it.each([
+    ['the cancel button', async () => cancel().click()],
+    ['Escape', async () => userEvent.keyboard('{Escape}')],
+  ])('gives the focus back to what opened it on closing from %s', async (_way, close) => {
+    await render(<Host form="end" initiallyOpen={false} hasOpener />);
+    await expect.element(opener()).toBeVisible();
+    const button = opener().element();
+    if (button instanceof HTMLElement) button.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => confirm().element().contains(document.activeElement)).toBe(true);
+
+    await close();
+
+    await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
+    await hasFocus(button);
   });
 
   it('takes no second submit while it sends', async () => {
@@ -316,6 +358,22 @@ describe('TopicDialog at 360 px', () => {
       const { left, right } = (element.closest('label') ?? element).getBoundingClientRect();
       expect(left).toBeGreaterThanOrEqual(0);
       expect(right).toBeLessThanOrEqual(360);
+    }
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(360);
+  });
+
+  it('keeps the end dialog inside the screen, with the longest error', async () => {
+    await page.viewport(360, 640);
+    await render(<Host form="end" errorMessage={LONG_ERROR} />);
+    await expect.element(confirm()).toBeVisible();
+
+    const root = confirm().element();
+    expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
+    for (const element of [cancel(), finish()].map((one) => one.element())) {
+      const { left, right, height } = element.getBoundingClientRect();
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(right).toBeLessThanOrEqual(360);
+      expect(height).toBeGreaterThanOrEqual(24);
     }
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(360);
   });
