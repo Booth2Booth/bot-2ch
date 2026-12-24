@@ -16,7 +16,7 @@ export const HOT_KEY = ['hot'] as const;
 export const HOT_REFRESH_MS = 60_000;
 
 /** A refused list waits for its Retry-After, however long. */
-const refreshEvery = ({ state }: { readonly state: { readonly error: Error | null } }): number => Math.max(HOT_REFRESH_MS, refusalMs(state.error));
+export const refreshEvery = ({ state }: { readonly state: { readonly error: Error | null } }): number => Math.max(HOT_REFRESH_MS, refusalMs(state.error));
 
 const getHot = async (client: ApiClient, params: HotParams) => {
   const response = await client.api.hot.$get({

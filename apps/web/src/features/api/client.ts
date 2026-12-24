@@ -1,4 +1,5 @@
-import type { Board, BoardSlug, Page, PageCursor, Post, PostNo, Thread, ThreadID, ThreadSort } from '@bot-2ch/domain/model';
+import type { Board, BoardSlug, EpochMillis, Page, PageCursor, Post, PostNo, Thread, ThreadID, ThreadSort } from '@bot-2ch/domain/model';
+import type { Topic, TopicDays, TopicID } from '@bot-2ch/domain/thread-topic';
 import { hc } from 'hono/client';
 import { z } from 'zod';
 import type { AppType } from '../../server/app';
@@ -149,6 +150,41 @@ export const moveThread = async (client: ApiClient, threadID: ThreadID, board: B
   switch (response.status) {
     case 200:
       return;
+    default:
+      throw await failure(response);
+  }
+};
+
+/** Admins only, like deleteBoard. The same ask sent again (the answer was lost) writes nothing. */
+export const setTopic = async (client: ApiClient, threadID: ThreadID, ask: string, days: TopicDays): Promise<void> => {
+  const response = await client.api.threads[':id'].topic.$post({ param: { id: threadID }, json: { ask, days } }, { headers: { [CSRF_HEADER]: '1' } });
+  switch (response.status) {
+    case 200:
+      return;
+    default:
+      throw await failure(response);
+  }
+};
+
+/** Admins only, like deleteBoard. Ending a topic that has already ended succeeds. */
+export const endTopic = async (client: ApiClient, id: TopicID): Promise<void> => {
+  const response = await client.api.topics[':id'].$delete({ param: { id: String(id) }, json: {} }, { headers: { [CSRF_HEADER]: '1' } });
+  switch (response.status) {
+    case 200:
+      return;
+    default:
+      throw await failure(response);
+  }
+};
+
+/** The current topics, with the server's time to count what is left of each from. */
+export type CurrentTopics = { readonly now: EpochMillis; readonly topics: readonly Topic[] };
+
+export const getTopics = async (client: ApiClient): Promise<CurrentTopics> => {
+  const response = await client.api.topics.$get();
+  switch (response.status) {
+    case 200:
+      return response.json();
     default:
       throw await failure(response);
   }

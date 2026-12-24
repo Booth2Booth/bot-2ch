@@ -17,6 +17,7 @@ import { activityRoutes, hotRoutes, latestRoutes, mentionsRoutes } from './route
 import { sharesRoutes } from './routes/shares';
 import { threadDigestRoutes } from './routes/thread-digest';
 import { threadRoutes } from './routes/threads';
+import { topicRoutes } from './routes/topics';
 import { viewerRoutes } from './routes/viewer';
 import type { HonoEnv, MakeServices } from './services/types';
 
@@ -46,6 +47,7 @@ const apiRoutes = new Hono<HonoEnv>()
   .route('/api/threads', threadRoutes)
   .route('/api/threads', threadDigestRoutes)
   .route('/api/shares', sharesRoutes)
+  .route('/api/topics', topicRoutes)
   .route('/api/search', searchRoutes)
   .route('/api/updates', updatesRoutes)
   .route('/api/viewer', viewerRoutes)

@@ -1,4 +1,5 @@
 import type { BoardSlug, PageCursor, PostNo } from '@bot-2ch/domain/model';
+import type { TopicID } from '@bot-2ch/domain/thread-topic';
 import { describe, expect, it, vi } from 'vitest';
 import { CURSOR, SLUG, THREAD_ID, board, thread, visiblePost } from '../../server/domain.fixture';
 import {
@@ -25,6 +26,9 @@ import {
   revokeThreadShare,
   search,
   unregisterPush,
+  endTopic,
+  getTopics,
+  setTopic,
 } from './client';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -128,6 +132,29 @@ describe('requests', () => {
     expect(await sent.json()).toEqual({ board: 'dev', reason: 'wrong board' });
   });
 
+  it('gets the current topics', async () => {
+    const answer = { now: 3, topics: [] };
+    const { client, url } = setup(json(answer));
+    expect(await getTopics(client)).toEqual(answer);
+    expect(url()).toBe('/api/topics');
+  });
+
+  it.each<[string, (client: ReturnType<typeof createApiClient>) => Promise<void>, string, string, unknown]>([
+    ['sets a topic', async (client) => setTopic(client, THREAD_ID, 'tell us', 7), 'POST', `/api/threads/${THREAD_ID}/topic`, { ask: 'tell us', days: 7 }],
+    ['ends a topic', async (client) => endTopic(client, 7 as TopicID), 'DELETE', '/api/topics/7', {}],
+  ])('%s with a JSON body and the CSRF header', async (_name, write, method, path, body) => {
+    const fetch = vi.fn<ApiFetch>(async () => json({}));
+
+    await expect(write(createApiClient(fetch))).resolves.toBeUndefined();
+
+    const [input, init] = fetch.mock.calls[0] ?? [];
+    const sent = new Request(new URL(urlText(input), 'https://bbs.example'), init);
+    expect([sent.method, new URL(sent.url).pathname]).toEqual([method, path]);
+    expect(sent.headers.get('x-bot2ch-csrf')).toBe('1');
+    expect(sent.headers.get('content-type')).toMatch(/^application\/json/);
+    expect(await sent.json()).toEqual(body);
+  });
+
   it('gets a board', async () => {
     const { client, url } = setup(json(board));
     expect(await getBoard(client, SLUG)).toEqual(board);
@@ -201,6 +228,9 @@ describe('failures', () => {
     ['moveThread', async (client) => moveThread(client, THREAD_ID, 'dev' as BoardSlug, 'spam')],
     ['getThreadShare', async (client) => getThreadShare(client, THREAD_ID)],
     ['getShares', async (client) => getShares(client)],
+    ['getTopics', async (client) => getTopics(client)],
+    ['setTopic', async (client) => setTopic(client, THREAD_ID, 'tell us', 3)],
+    ['endTopic', async (client) => endTopic(client, 7 as TopicID)],
     ['publishThreadShare', async (client) => publishThreadShare(client, THREAD_ID, new AbortController().signal)],
     ['revokeThreadShare', async (client) => revokeThreadShare(client, THREAD_ID, 'https://share.example/s/t', new AbortController().signal)],
   ])('%s throws an ApiError on a non-200 answer', async (_name, request) => {

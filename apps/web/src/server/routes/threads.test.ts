@@ -8,8 +8,10 @@ import {
   ThreadAlreadyOnBoardError,
   ThreadMovedError,
   ThreadNotFoundError,
+  TopicLimitError,
   ValidationError,
 } from '@bot-2ch/domain/errors';
+import type { Topic, TopicID } from '@bot-2ch/domain/thread-topic';
 import { Hono } from 'hono';
 import type { BoardSlug } from '@bot-2ch/domain/model';
 import { errAsync, okAsync } from 'neverthrow';
@@ -20,7 +22,7 @@ import { CHART_BODY, chartPost } from '../ui-fence.fixture';
 import { CSRF_HEADER } from '../csrf-header';
 import { fakeEnv, fakeExecutionContext } from '../env.fixture';
 import { fakeServices } from '../services/fake.fixture';
-import type { HonoEnv, ModerationService, PostService, RealtimeService, ShareService, ThreadService } from '../services/types';
+import type { HonoEnv, ModerationService, PostService, RealtimeService, ShareService, ThreadService, TopicService } from '../services/types';
 import { threadRoutes } from './threads';
 
 const base = `/api/threads/${THREAD_ID}`;
@@ -564,5 +566,94 @@ describe('POST /api/threads/:id/move (admins, from the page)', () => {
 
     expect([res.status, await res.json()]).toEqual([401, { error: 'UNAUTHORIZED' }]);
     expect(moveThread).not.toHaveBeenCalled();
+  });
+});
+
+const topicPath = `${base}/topic`;
+const topicRequest = (body: unknown = { ask: 'tell us', days: 3 }, headers: Record<string, string> = deleteHeaders): RequestInit => ({ method: 'POST', headers, body: JSON.stringify(body) });
+const savedTopic: Topic = { id: 7 as TopicID, threadID: THREAD_ID, board: thread.board, title: thread.title, ask: 'tell us', startedAt: 1, endsAt: 5, postCount: 12 };
+const setOf = () => vi.fn<TopicService['set']>(() => okAsync(savedTopic));
+
+describe('POST /api/threads/:id/topic (admins, from the page)', () => {
+  it('sets the topic through the same service as set_topic, as the verified principal', async () => {
+    const set = setOf();
+
+    const res = await requestApp(topicPath, { topic: { set } }, topicRequest({ ask: ' tell us ', days: 7 }));
+
+    expect([res.status, await res.json()]).toEqual([200, { topic: savedTopic }]);
+    expect(set).toHaveBeenCalledExactlyOnceWith('dev@localhost', { threadID: THREAD_ID, ask: 'tell us', days: 7 });
+  });
+
+  it('answers only the fields of a topic', async () => {
+    const stored = { ...savedTopic, createdBy: 'admin@example.test', joined: true };
+
+    const res = await requestApp(topicPath, { topic: { set: () => okAsync(stored) } }, topicRequest());
+
+    expect(await res.json()).toEqual({ topic: savedTopic });
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['no Origin', { [CSRF_HEADER]: '1', 'content-type': 'application/json' }],
+    ['another Origin', { ...deleteHeaders, origin: 'https://evil.example' }],
+    ['no custom header', { origin: 'http://localhost', 'content-type': 'application/json' }],
+    ['a form body', { ...deleteHeaders, 'content-type': 'application/x-www-form-urlencoded' }],
+  ])('refuses a request with %s before the service', async (_name, headers) => {
+    const set = setOf();
+
+    const res = await requestApp(topicPath, { topic: { set } }, topicRequest(undefined, headers));
+
+    expect([res.status, await res.json()]).toEqual([403, { error: 'FORBIDDEN' }]);
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a non-admin', new ForbiddenError('set_topic'), 403],
+    ['a missing thread', new ThreadNotFoundError(THREAD_ID), 404],
+    ['a 4th topic', new TopicLimitError(3), 409],
+    ['storage down', new StorageUnavailableError(), 503],
+  ])('maps %s', async (_name, error, status) => {
+    const res = await requestApp(topicPath, { topic: { set: () => errAsync(error) } }, topicRequest());
+
+    expect([res.status, await res.json()]).toEqual([status, { error: error.code }]);
+  });
+
+  it.each<[string, string, unknown]>([
+    ['no ask', 'ask', { days: 3 }],
+    ['a blank ask', 'ask', { ask: '  ', days: 3 }],
+    ['an ask over 200 characters', 'ask', { ask: 'a'.repeat(201), days: 3 }],
+    ['no days', 'days', { ask: 'tell us' }],
+    ['days that are not offered', 'days', { ask: 'tell us', days: 2 }],
+  ])('rejects %s', async (_name, path, body) => {
+    const set = setOf();
+
+    const res = await requestApp(topicPath, { topic: { set } }, topicRequest(body));
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'VALIDATION_FAILED', details: [{ path }] });
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('rejects a thread ID that is none', async () => {
+    const set = setOf();
+
+    const res = await requestApp('/api/threads/nope/topic', { topic: { set } }, topicRequest());
+
+    expect(res.status).toBe(400);
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('answers 401 without a principal', async () => {
+    const set = setOf();
+    const app = new Hono<HonoEnv>()
+      .use(async (c, next) => {
+        c.set('services', fakeServices({ topic: { set } }));
+        return next();
+      })
+      .route('/api/threads', threadRoutes);
+
+    const res = await app.request(topicPath, topicRequest(), fakeEnv(), fakeExecutionContext());
+
+    expect([res.status, await res.json()]).toEqual([401, { error: 'UNAUTHORIZED' }]);
+    expect(set).not.toHaveBeenCalled();
   });
 });

@@ -6,15 +6,18 @@ import { toPostWindow } from '../post-window';
 import { POSTS_PAGE, queryLimitSchema, readOrderSchema } from '@bot-2ch/domain/read-params';
 import { boardSlugSchema, queryOffsetSchema, queryPostNoSchema, queryReadCharsSchema, reasonSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
 import { shareURLSchema } from '@bot-2ch/domain/share-token';
+import { topicAskSchema, topicDaysSchema } from '@bot-2ch/domain/thread-topic';
 import { requireSameOriginJSON } from '../middleware/csrf';
 import type { HonoEnv, ThreadService } from '../services/types';
 import type { PostNo, ThreadID } from '@bot-2ch/domain/model';
+import { toTopicBody } from './topics';
 import { validate } from './validate';
 
 const idParam = z.object({ id: threadIDSchema });
 const postParam = z.object({ id: threadIDSchema, no: queryPostNoSchema });
 const deletionBody = z.object({ reason: reasonSchema });
 const moveBody = z.object({ board: boardSlugSchema, reason: reasonSchema });
+const topicBody = z.object({ ask: topicAskSchema, days: topicDaysSchema });
 /** POST /:id/share takes no fields; the JSON body is what makes it a preflighted, same-origin request. */
 const emptyBody = z.object({}).strict();
 /** DELETE /:id/share names the link its page shows, in the body: the URL opens the thread to anyone, and logs keep request URLs. */
@@ -106,6 +109,16 @@ export const threadRoutes = new Hono<HonoEnv>()
     const threadID = c.req.valid('param').id;
     return c.var.services.moderation.moveThread(principal, { threadID, ...c.req.valid('json') }).match(
       ({ from, to }) => c.json({ moved: { threadID, from, to } }, 200),
+      (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
+    );
+  })
+  // Admins only, by the guard inside the service (the same one as MCP set_topic).
+  .post('/:id/topic', requireSameOriginJSON, validate('param', idParam), validate('json', topicBody), async (c) => {
+    const { principal } = c.var;
+    if (principal == null) return c.json({ error: 'UNAUTHORIZED' } as const, 401);
+    const threadID = c.req.valid('param').id;
+    return c.var.services.topic.set(principal, { threadID, ...c.req.valid('json') }).match(
+      (topic) => c.json({ topic: toTopicBody(topic) }, 200),
       (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
     );
   })
