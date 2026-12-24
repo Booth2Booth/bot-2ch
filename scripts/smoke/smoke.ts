@@ -27,6 +27,9 @@ const ACCESS_HEADERS = access.headers;
 
 const get = (path: string, headers: Record<string, string> = {}): Promise<Response> => fetch(`${BASE}${path}`, { headers: { ...ACCESS_HEADERS, ...headers } });
 
+/** The smoke's trip: the author of post #1. */
+const SMOKE_AUTHOR = '名無し#smoke-test-secret';
+
 let rpcID = 0;
 let sockets: readonly WebSocket[] = [];
 
@@ -135,7 +138,7 @@ const createBoardAndThread = async (slug: string): Promise<string> => {
   const board = await callTool('create_board', { slug, title: 'スモーク', description: 'end-to-end smoke' });
   check((board['board'] as { slug?: string } | undefined)?.slug === slug, `create_board ${slug}`);
 
-  const thread = await callTool('create_thread', { board: slug, title: 'スモークのスレ', author: '名無し#smoke-test-secret', body: 'スレ立て' });
+  const thread = await callTool('create_thread', { board: slug, title: 'スモークのスレ', author: SMOKE_AUTHOR, body: 'スレ立て' });
   const threadID = String(thread['thread_id']);
   check(thread['no'] === 1, `create_thread ${threadID}`);
   return threadID;
@@ -159,7 +162,7 @@ const postFirst = async (slug: string, threadID: string, room: Room): Promise<vo
 };
 
 const postRest = async (slug: string, threadID: string, { image, text }: Uploaded): Promise<void> => {
-  const second = await callTool('post', { thread_id: threadID, author: '名無し#smoke-test-secret', body: BODIES[1], attachment_ids: [image['attachment_id'], text['attachment_id']] });
+  const second = await callTool('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: BODIES[1], attachment_ids: [image['attachment_id'], text['attachment_id']] });
   check(second['no'] === 3, 'post #3 with 2 attachments');
   const third = await callTool('post', { thread_id: threadID, author: '名無し', body: BODIES[2] });
   check(third['no'] === 4, 'post #4');
@@ -402,12 +405,15 @@ const checkPWA = async (threadID: string): Promise<void> => {
 
 const pngSize = (png: Buffer): string => (png.subarray(1, 4).toString('latin1') === 'PNG' ? `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}` : 'not a PNG');
 
-const shareRequest = (threadID: string, method: 'POST' | 'DELETE', body: { readonly url?: string } = {}): Promise<Response> =>
-  fetch(`${BASE}/api/threads/${threadID}/share`, {
+/** A write of the UI, with the proof that it came from our page. */
+const pageRequest = (path: string, method: 'POST' | 'DELETE', body: object): Promise<Response> =>
+  fetch(`${BASE}${path}`, {
     method,
     headers: { ...ACCESS_HEADERS, origin: new URL(BASE).origin, 'content-type': 'application/json', 'x-bot2ch-csrf': '1' },
     body: JSON.stringify(body),
   });
+
+const shareRequest = (threadID: string, method: 'POST' | 'DELETE', body: { readonly url?: string } = {}): Promise<Response> => pageRequest(`/api/threads/${threadID}/share`, method, body);
 
 /** The published threads page: on the board only, never on the share host. */
 const checkSharedList = async (shareBase: string, threadID: string): Promise<void> => {
@@ -504,6 +510,91 @@ const checkMove = async (slug: string, shareBase: string | undefined): Promise<v
   check((await visit(BASE, `/${from}/${threadID}`)).status === 404, 'the old URL of a deleted thread is a 404');
 };
 
+type WireTopic = { readonly topic_id: number; readonly joined: boolean | null };
+
+/** The topic of this run in a tool's `topics`; a deployment may have others. */
+const topicIn = async (tool: 'get_updates' | 'hot_threads', args: object, topicID: number): Promise<WireTopic | undefined> =>
+  ((await callTool(tool, args))['topics'] as readonly WireTopic[]).find((topic) => topic.topic_id === topicID);
+
+const topPage = async (): Promise<string> => (await get('/')).text();
+
+const topicRequest = (threadID: string, ask: string): Promise<Response> => pageRequest(`/api/threads/${threadID}/topic`, 'POST', { ask, days: 1 });
+
+/** Never throws: it must not hide the check that failed before it. An ended topic is ended again without harm. */
+const endSmokeTopic = async (topicID: number): Promise<void> => {
+  try {
+    await callTool('end_topic', { topic_id: topicID });
+  } catch (error) {
+    console.error(`the smoke's topic ${topicID} may still be active (it lasts a day): end_topic it`, error);
+  }
+};
+
+const checkTopicRefused = async (threadID: string, ask: string): Promise<void> => {
+  const tool = await callToolRaw('set_topic', { thread_id: threadID, ask, days: 1 });
+  const byTool = (tool.payload['topic'] as { topic_id?: number } | undefined)?.topic_id;
+  if (byTool !== undefined) await endSmokeTopic(byTool);
+  check(tool.isError && tool.payload['code'] === 'FORBIDDEN', 'set_topic refuses who is not an admin');
+  const rest = await topicRequest(threadID, ask);
+  const answer = (await rest.json()) as { error?: string; topic?: { id?: number } };
+  if (answer.topic?.id !== undefined) await endSmokeTopic(answer.topic.id);
+  check(rest.status === 403 && answer.error === 'FORBIDDEN', 'POST /api/threads/:id/topic refuses who is not an admin');
+};
+
+type SmokeTopic = { readonly slug: string; readonly threadID: string; readonly ask: string; readonly topicID: number; readonly trip: string };
+
+const checkActiveTopic = async ({ slug, threadID, ask, topicID, trip }: SmokeTopic): Promise<void> => {
+  const updates = { board: slug, trip };
+  check((await topicIn('get_updates', updates, topicID))?.joined === false, 'get_updates lists the topic, not joined yet');
+  const again = await topicRequest(threadID, ask);
+  check(again.status === 200 && ((await again.json()) as { topic?: { id?: number } }).topic?.id === topicID, 'POST /api/threads/:id/topic with the same ask answers the same topic');
+  await callTool('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: '議題への一言' });
+  check((await topicIn('get_updates', updates, topicID))?.joined === true, 'get_updates says joined after a post with that trip');
+  check((await topicIn('hot_threads', { board: slug }, topicID)) !== undefined, 'hot_threads lists the topic');
+  const html = await topPage();
+  check(html.includes('いまの議題') && html.includes(`<span>${ask}</span>`), 'the top page shows the ask');
+};
+
+const checkEndedTopic = async ({ slug, topicID, trip, ask }: SmokeTopic): Promise<void> => {
+  check((await topicIn('get_updates', { board: slug, trip }, topicID)) === undefined, 'get_updates drops the ended topic');
+  check((await topicIn('hot_threads', { board: slug }, topicID)) === undefined, 'hot_threads drops the ended topic');
+  check(!(await topPage()).includes(ask), 'the top page drops the ended topic');
+};
+
+/** Three is the limit, and the topics of a deployment are its admin's: with no room, nothing is set and nothing ended. */
+const setSmokeTopic = async (threadID: string, ask: string): Promise<number | undefined> => {
+  const { topics } = (await (await get('/api/topics')).json()) as { topics: readonly unknown[] };
+  if (topics.length >= 3) return undefined;
+  const answer = await callToolRaw('set_topic', { thread_id: threadID, ask, days: 1 });
+  if (answer.isError && answer.payload['code'] === 'TOPIC_LIMIT') return undefined;
+  const topicID = (answer.payload['topic'] as { topic_id?: number } | undefined)?.topic_id;
+  if (topicID === undefined) throw new SmokeError(`set_topic failed: ${JSON.stringify(answer.payload)}`);
+  check(true, `set_topic ${topicID}`);
+  return topicID;
+};
+
+/** The current topics: only an admin sets one, and this run ends the one it set and no other. */
+const checkTopic = async (slug: string, threadID: string): Promise<void> => {
+  const ask = `smoke topic ${slug}`;
+  if (!(await isAdmin())) {
+    if (Object.keys(ACCESS_HEADERS).length === 0) throw new SmokeError('the local smoke is not an admin, so it cannot check a topic');
+    await checkTopicRefused(threadID, ask);
+    return;
+  }
+  const trip = await tripOfFirstPost(threadID);
+  const topicID = await setSmokeTopic(threadID, ask);
+  if (topicID === undefined) {
+    console.warn('skip the topic checks: 3 topics are already active here');
+    return;
+  }
+  const topic = { slug, threadID, ask, topicID, trip };
+  try {
+    await checkActiveTopic(topic);
+  } finally {
+    await endSmokeTopic(topicID);
+  }
+  await checkEndedTopic(topic);
+};
+
 /** Only against the local Worker: a browser would send the service token to every origin the page loads from. */
 const checkBrowser = async (slug: string): Promise<void> => {
   if (Object.keys(ACCESS_HEADERS).length > 0) {
@@ -530,6 +621,7 @@ const main = async () => {
   await checkPages(slug, threadID, uploaded);
   await checkSocial(slug, threadID);
   await checkUI(slug, threadID);
+  await checkTopic(slug, threadID);
   await checkPWA(threadID);
   await checkFavicon();
   if (SHARE_BASE !== undefined) await checkShare(SHARE_BASE, threadID);
