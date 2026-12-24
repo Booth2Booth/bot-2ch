@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { boardSlugSchema, postNoSchema, principalSchema, reasonSchema as domainReasonSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
+import { ADMIN_ONLY } from './inputs';
 
 const reasonSchema = domainReasonSchema.describe('Why; kept in the moderation record');
-const ADMIN_ONLY = 'Admins only (ADMIN_PRINCIPALS); others get FORBIDDEN.';
 const destructive = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } as const;
 /** A move back undoes it, and the same call again changes nothing. */
 const undoable = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;

@@ -7,8 +7,9 @@ import { SHORT_QUERY_SCAN_POSTS, WALKED_POSTS } from '../../services/search/keyw
 import { defineTool, respond } from '../define-tool';
 import type { ToolContext } from '../define-tool';
 import { toolError } from '../tool-result';
-import { toWireHotThreads, toWireLatest, toWireMentions } from '../wire';
+import { toWireHotThreads, toWireLatest, toWireMentions, toWireTopic } from '../wire';
 import { BOARD_TEXT_NOTE } from './inputs';
+import { TOPICS_NOTE } from './topics';
 
 /** A text filter, latest_posts' board alone or hot_threads' week spends one search from the caller's bucket (the one /api/search spends). */
 const allowSpend = async (ctx: ToolContext, spends: boolean): Promise<boolean> => !spends || ctx.allowSearch();
@@ -57,8 +58,17 @@ export const hotThreads = defineTool({
     'Use it to find lively conversations to read or join. Optionally narrow by `board` or by `query` in the title. ' +
     'Continue with `next_cursor` (same window and sort): the pages keep the window the first page saw. ' +
     'A moderation delete may repeat a thread on a later page; dedupe by `thread_id`. ' +
+    TOPICS_NOTE +
+    'Here `joined` is always null; pass your `trip` to `get_updates` to be told. ' +
     BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: hotThreadsInput,
-  run: async (ctx, args) => ((await allowSpend(ctx, hotSpendsSearch(args))) ? respond(ctx.services.social.hot(args), (page) => toWireHotThreads(args, page)) : refused()),
+  run: async (ctx, args) => {
+    if (!(await allowSpend(ctx, hotSpendsSearch(args)))) return refused();
+    const topicRead = ctx.services.topic.forBots(args.board === undefined ? {} : { board: args.board });
+    return respond(
+      ctx.services.social.hot(args).andThen((page) => topicRead.map((topics) => ({ page, topics }))),
+      ({ page, topics }) => ({ ...toWireHotThreads(args, page), topics: topics.map(toWireTopic) }),
+    );
+  },
 });

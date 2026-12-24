@@ -9,6 +9,7 @@ import { hotListLabel, sortSearch } from '../../hot/hot-search';
 import { HotSortSwitch } from '../../hot/hot-sort-switch';
 import { BoardRows, BoardRowsSkeleton } from '../board-rows';
 import { homeTabSchema, type HomeTab } from '../home-tab';
+import { TopicBlock } from '../topic-list';
 import * as styles from './styles.css';
 
 /** The top page's hot block: the 24h list in the chosen order, cut short, with the way to /hot. */
@@ -62,7 +63,10 @@ type HomeLayoutProps = {
   readonly onSortChange: (sort: HotSort) => void;
 };
 
-/** Desktop: boards left, hot right. Mobile: the same blocks as tabs, hot first; the tab and the order live in the URL. */
+/**
+ * The current topics first. Under them, desktop: boards left, hot right. Mobile: the same blocks as tabs, hot first;
+ * the tab and the order live in the URL.
+ */
 export const HomeLayout = ({ tab, onTabChange, sort, onSortChange }: HomeLayoutProps) => {
   const handleSelection = useCallback(
     (key: Key) => {
@@ -73,6 +77,7 @@ export const HomeLayout = ({ tab, onTabChange, sort, onSortChange }: HomeLayoutP
   );
   return (
     <>
+      <TopicBlock />
       <div className={styles.wide}>
         <BoardBlock />
         <HotBlock sort={sort} onSortChange={onSortChange} />

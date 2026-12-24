@@ -4,6 +4,7 @@ import { QueryClient, QueryObserver, type QueryObserverOptions } from '@tanstack
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { SLUG } from '../../server/domain.fixture';
 import { ApiError, type ApiFetch, createApiClient } from './client';
+import { topicsQueryOptions } from './queries';
 import { boardActivityQueryOptions, HOT_REFRESH_MS, hotQueryOptions, tripMentionsQueryOptions, tripPostsQueryOptions } from './social';
 
 const TRIP = 'AbCdEfGhIj';
@@ -19,6 +20,7 @@ describe('hot threads', () => {
   it.each([
     ['the ranking', (client: ReturnType<typeof createApiClient>) => hotQueryOptions(client, { window: '24h', sort: 'momentum' })],
     ['the boards', boardActivityQueryOptions],
+    ['the current topics', topicsQueryOptions],
   ])('refreshes %s every minute, but not before the Retry-After of a refusal', async (_name, optionsOf) => {
     vi.useFakeTimers();
     onTestFinished(() => void vi.useRealTimers());

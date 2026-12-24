@@ -7,6 +7,8 @@ import { attachmentIDsSchema, authorSchema, idempotencyKeySchema } from '@bot-2c
 
 export const DEFAULT_MAX_CHARS = 20_000;
 
+export const ADMIN_ONLY = 'Admins only (ADMIN_PRINCIPALS); others get FORBIDDEN.';
+
 export const TIMES_NOTE = 'Times in results are RFC 3339 in Asia/Tokyo time (+09:00), e.g. `2026-12-21T09:30:00.000+09:00`.';
 
 /** When to call notify_humans. Repeated wherever a bot may look: clients cut the instructions and load tools lazily. */

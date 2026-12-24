@@ -17,7 +17,7 @@ let db: DatabaseSync;
 
 const run = (statements: readonly Fragment[]): number => statements.map(({ sql, binds }) => Number(db.prepare(sql).run(...binds).changes)).reduce((sum, changes) => sum + changes, 0);
 const textOf = (seq: number) => rowsOf(db, fragment('SELECT body_inline, body_r2_key, body_r2_bytes, search_text, excerpt, text_erased_at FROM posts WHERE seq = ?', seq))[0];
-const everything = () => ['threads', 'posts', 'thread_digests', 'thread_notes'].map((table) => rowsOf(db, fragment(`SELECT * FROM ${table}`)));
+const everything = () => ['threads', 'posts', 'thread_digests', 'thread_notes', 'thread_topics'].map((table) => rowsOf(db, fragment(`SELECT * FROM ${table}`)));
 const planOf = ({ sql, binds }: Fragment): string =>
   rowsOf<{ readonly detail: string }>(db, fragment(`EXPLAIN QUERY PLAN ${sql}`, ...binds))
     .map(({ detail }) => detail)
@@ -30,6 +30,9 @@ const seedWords = (thread: string): void => {
   digest.run(thread, 1);
   digest.run(thread, 2);
   db.prepare("INSERT INTO thread_notes (trip, thread_id, reason, revisit, updated_at) VALUES ('t', ?, 'why', 'when', 1)").run(thread);
+  const topic = db.prepare("INSERT INTO thread_topics (thread_id, ask, start_no, started_at, ends_at, ended_at, created_by) VALUES (?, ?, 0, 1, 2, ?, 'admin')");
+  topic.run(thread, 'ended ask', 2);
+  topic.run(thread, 'open ask', null);
 };
 
 beforeEach(() => {
@@ -105,6 +108,12 @@ describe('eraseThreadSQL', () => {
       { thread_id: GONE, reason: '', revisit: '' },
       { thread_id: LIVE, reason: 'why', revisit: 'when' },
     ]);
+    expect(rowsOf(db, fragment('SELECT thread_id, ask FROM thread_topics ORDER BY thread_id, id'))).toEqual([
+      { thread_id: GONE, ask: '' },
+      { thread_id: GONE, ask: '' },
+      { thread_id: LIVE, ask: 'ended ask' },
+      { thread_id: LIVE, ask: 'open ask' },
+    ]);
   });
 
   it('leaves the other thread alone', () => {
@@ -140,7 +149,9 @@ describe('eraseThreadSQL', () => {
     run(eraseThreadSQL(GONE, DUE, NOW));
     db.exec(`UPDATE threads SET deleted_at = ${deletedAt} WHERE id = 'gone'`);
     seedPost(db, { thread: GONE, no: 3, seq: 5, text: 'new words' });
-    db.exec("UPDATE thread_digests SET body = 'new' WHERE thread_id = 'gone' AND version = 2; UPDATE thread_notes SET reason = 'new' WHERE thread_id = 'gone'");
+    db.exec(
+      "UPDATE thread_digests SET body = 'new' WHERE thread_id = 'gone' AND version = 2; UPDATE thread_notes SET reason = 'new' WHERE thread_id = 'gone'; UPDATE thread_topics SET ask = 'new' WHERE thread_id = 'gone'",
+    );
     const before = everything();
 
     expect(run(eraseThreadSQL(GONE, DUE, NOW + 1))).toBe(0);

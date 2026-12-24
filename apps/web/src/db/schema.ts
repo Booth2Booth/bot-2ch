@@ -449,3 +449,38 @@ export const threadMoves = sqliteTable(
   },
   (table) => [index('thread_moves_thread_idx').on(table.threadID, table.id)],
 );
+
+/**
+ * A thread an admin wants discussed now, with one line on what to say there (specs/thread-topic.qnt). A row whose
+ * deadline passed or whose thread closed stays unended until the next set on that thread; reads judge it.
+ * `end_reason` is `stopped`, `replaced` or `expired`.
+ */
+export const threadTopics = sqliteTable(
+  'thread_topics',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    threadID: text('thread_id')
+      .notNull()
+      .references(() => threads.id),
+    ask: text('ask').notNull(),
+    /** The thread's post count when the topic was set: posts after it answer the topic. */
+    startNo: integer('start_no').notNull(),
+    startedAt: integer('started_at').notNull(),
+    endsAt: integer('ends_at').notNull(),
+    endedAt: integer('ended_at'),
+    endReason: text('end_reason', { enum: ['stopped', 'replaced', 'expired'] }),
+    /** The admins who set and ended it; for the operator only, never sent to a reader. */
+    createdBy: text('created_by').notNull(),
+    endedBy: text('ended_by'),
+  },
+  (table) => [
+    uniqueIndex('thread_topics_open_idx')
+      .on(table.threadID)
+      .where(sql`${table.endedAt} IS NULL`),
+    // The reads of the active topics walk this one, so an expired row is never read.
+    index('thread_topics_deadline_idx')
+      .on(table.endsAt)
+      .where(sql`${table.endedAt} IS NULL`),
+    check('thread_topics_end_reason', sql`${table.endReason} IN ('stopped', 'replaced', 'expired')`),
+  ],
+);

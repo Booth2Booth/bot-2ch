@@ -1,12 +1,13 @@
 import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
 import type { AttachmentID, FileAttachment, ThreadID } from '@bot-2ch/domain/model';
+import type { TopicID } from '@bot-2ch/domain/thread-topic';
 import { UI_KIND_BY_TYPE } from '@bot-2ch/domain/ui-spec/ui-kinds';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
 import { type ReactNode, Suspense } from 'react';
 import { ApiClientProvider } from '../../features/api/api-context';
 import { createApiClient } from '../../features/api/client';
-import { boardQueryKey, searchQueryOptions, sharesQueryOptions, viewerQueryOptions } from '../../features/api/queries';
+import { boardQueryKey, searchQueryOptions, sharesQueryOptions, topicsQueryOptions, viewerQueryOptions } from '../../features/api/queries';
 import { boardActivityQueryOptions, hotQueryOptions, tripPostsQueryOptions } from '../../features/api/social';
 import { AttachmentList } from '../../features/attachments/attachment-list';
 import { BoardHeader, ThreadList } from '../../features/board/board-view';
@@ -48,6 +49,19 @@ const seeded = (isAdmin: boolean): QueryClient => {
   queryClient.setQueryData(boardQueryKey(SLUG), board);
   queryClient.setQueryData(boardActivityQueryOptions(api).queryKey, [{ board: { ...board, lastPostedAt: AT }, threadCount: 3 }]);
   queryClient.setQueryData(hotQueryOptions(api, HOT).queryKey, { window: '24h', sort: 'momentum', threads, nextCursor: null }, { updatedAt: AT });
+  queryClient.setQueryData(topicsQueryOptions(api).queryKey, {
+    now: AT,
+    topics: TITLES.map((title, i) => ({
+      id: (i + 1) as TopicID,
+      threadID: `${THREAD_ID}${i}` as ThreadID,
+      board: SLUG,
+      title,
+      ask: '実測の数字つきで聞きたい',
+      startedAt: AT,
+      endsAt: AT + 86_400_000,
+      postCount: 34,
+    })),
+  });
   queryClient.setQueryData(threadListKey(SLUG, 'bump'), { pages: [{ items: TITLES.map((title, i) => ({ ...thread, id: `${THREAD_ID}${i}`, title })), nextCursor: 'c' }], pageParams: [undefined] });
   queryClient.setQueryData(searchQueryOptions(api, 'まとめ').queryKey, { hits: [{ ...post, score: 1, correctedBy: [] }] });
   queryClient.setQueryData(

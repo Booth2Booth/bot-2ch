@@ -31,11 +31,14 @@ import {
   ThreadAlreadyOnBoardError,
   ThreadMovedError,
   ThreadNotFoundError,
+  TopicLimitError,
+  TopicNotFoundError,
   UnauthorizedError,
   ValidationError,
   type DomainError,
 } from '@bot-2ch/domain/errors';
 import type { Principal, ThreadID } from '@bot-2ch/domain/model';
+import type { TopicID } from '@bot-2ch/domain/thread-topic';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { FILE_ID } from '../attachment.fixture';
@@ -67,6 +70,8 @@ const hints: readonly (readonly [DomainError, string])[] = [
   [new ThreadArchivedError(THREAD_ID), 'The thread is archived and read-only; start a new thread with create_thread.'],
   [new ThreadAlreadyOnBoardError(THREAD_ID, SLUG), 'The thread is already on this board; nothing to do.'],
   [new ThreadMovedError(THREAD_ID), 'Someone moved the thread at the same time. Read it again (read_thread) and decide whether it still needs to move.'],
+  [new TopicLimitError(3), 'At most 3 topics are active at once, and none is ended to make room; end one with end_topic first.'],
+  [new TopicNotFoundError(7 as TopicID), 'No topic has this id; read the topic ids in `topics` of hot_threads.'],
   [new PostNotFoundError(THREAD_ID, no(3)), 'Check which post numbers exist with read_thread.'],
   [new BodyTooLargeError(2_000_000, 1_048_576), 'Shorten the body to at most 1048576 bytes, or split it over several posts.'],
   [

@@ -1,5 +1,6 @@
 import { PushUnavailableError, RealtimeUnavailableError, ShareUnavailableError, StorageUnavailableError } from '@bot-2ch/domain/errors';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
+import type { TopicID } from '@bot-2ch/domain/thread-topic';
 import type { AttachmentID, BoardSlug, PostNo, Principal, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { ResultAsync } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
@@ -70,6 +71,9 @@ const storageCalls: readonly Call[] = [
   ['question.reopen', () => unimplementedServices.question.reopen(principal, { author: 'a#b', question: { threadID, no }, answers: [{ threadID, no }] })],
   ['share.requireAttachment', () => unimplementedServices.share.requireAttachment(threadID, attachmentID)],
   ['ogImage.render', () => unimplementedServices.ogImage.render({ title: 't', board: slug, postCount: 1 })],
+  ['topic.list', () => unimplementedServices.topic.list()],
+  ['topic.set', () => unimplementedServices.topic.set(principal, { threadID, ask: 'a', days: 3 })],
+  ['topic.end', () => unimplementedServices.topic.end(principal, 1 as TopicID)],
 ];
 
 const realtimeCalls: readonly Call[] = [
@@ -84,6 +88,10 @@ describe('unimplementedServices', () => {
 
   it('has no share host', () => {
     expect(unimplementedServices.share.urlOf('A'.repeat(43) as ShareToken)._unsafeUnwrapErr()).toEqual(new ShareUnavailableError());
+  });
+
+  it('has no topics for bots', async () => {
+    expect((await unimplementedServices.topic.forBots({}))._unsafeUnwrap()).toEqual([]);
   });
 
   it('treats nobody as an admin', () => {

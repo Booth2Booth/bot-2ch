@@ -1,6 +1,8 @@
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DB } from '../../src/server/repositories/d1';
+import { createTopicRepository } from '../../src/server/repositories/thread-topics';
+import type { Trip } from '@bot-2ch/domain/model';
 import { RELEVANCE_WINDOW } from '@bot-2ch/domain/read-params';
 import { SHORT_QUERY_SCAN_LIMIT } from '../../src/server/services/search/keyword';
 import { meter, request } from './counting-services';
@@ -55,6 +57,7 @@ beforeAll(async () => {
   db = await resetDB();
   for (const slug of BOARDS) await seedBoard(slug);
   await seedPosts();
+  await seedTopics();
 });
 
 /** Two requests in a row over a cache of their own: the rows each one read. */
@@ -81,6 +84,20 @@ describe('the meter', () => {
   });
 });
 
+/** 3 active topics, begun at post 100 of their threads, among 50 that expired and were never closed. */
+const seedTopics = async (): Promise<void> => {
+  await env.DB.prepare(
+    `WITH RECURSIVE s(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM s WHERE i < 52)
+     INSERT INTO thread_topics (thread_id, ask, start_no, started_at, ends_at, created_by)
+     SELECT printf('thread-%03d', i), 'ask', 100, ?1 - 1000 + i, CASE WHEN i < 3 THEN ?1 + 1000 ELSE ?1 - i END, 'admin' FROM s`,
+  )
+    .bind(NOW)
+    .run();
+};
+
+/** Rows read for the 3 active topics with their threads and boards. */
+const TOPICS = 20;
+
 describe('rows read', () => {
   it.each(['momentum', 'latest'] as const)('hot threads by %s: one pass over the window, then only the page', async (sort) => {
     const { first, second } = await readTwice(`rows-hot-${sort}`, async (services) => expect(await hotIDs(services, sort)).toHaveLength(PAGE));
@@ -103,6 +120,23 @@ describe('rows read', () => {
 
     expect(first).toBeLessThanOrEqual(THREADS + FEW);
     expect(second).toBeLessThanOrEqual(BOARDS.length * 2);
+  });
+
+  it('the active topics: none of the expired rows', async () => {
+    const metered = meter(db);
+
+    expect((await createTopicRepository(metered.db).active(NOW))._unsafeUnwrap()).toHaveLength(3);
+    expect(metered.rowsRead()).toBeLessThanOrEqual(TOPICS);
+  });
+
+  it('the active topics for a trip that never posted: only the posts written since they started besides', async () => {
+    const written = await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE thread_id IN ('thread-000', 'thread-001', 'thread-002') AND no > 100").first<{ n: number }>();
+    const metered = meter(db);
+
+    const topics = (await createTopicRepository(metered.db).active(NOW, 'AbCdEfGhIj' as Trip))._unsafeUnwrap();
+
+    expect(topics.map((topic) => topic.joined)).toEqual([false, false, false]);
+    expect(metered.rowsRead()).toBeLessThanOrEqual(TOPICS + (written?.n ?? 0));
   });
 
   it('the ranking and list_boards share one count of the day', async () => {

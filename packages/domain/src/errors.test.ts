@@ -28,6 +28,8 @@ import {
   ThreadNoteLimitError,
   ThreadAlreadyOnBoardError,
   ThreadMovedError,
+  TopicLimitError,
+  TopicNotFoundError,
   StorageQuotaExceededError,
   StorageUnavailableError,
   ThreadArchivedError,
@@ -39,12 +41,14 @@ import {
 } from './errors';
 import type { DomainError } from './errors';
 import type { AttachmentID, Board, BoardSlug, PostNo, Principal, ThreadID } from './model';
+import type { TopicID } from './thread-topic';
 
 const slug = 'news' as BoardSlug;
 const threadID = '01J0000000000000000000THRD' as ThreadID;
 const attachmentID = '01J0000000000000000000ATCH' as AttachmentID;
 const principal = 'bot@example.test' as Principal;
 const no = 12 as PostNo;
+const topicID = 7 as TopicID;
 const board: Board = { slug, title: 'ニュース', description: '速報', createdAt: 0, lastPostedAt: 0 };
 const cause = new Error('d1 down');
 
@@ -373,6 +377,24 @@ const rows: readonly Row[] = [
     retryable: true,
     message: `thread ${threadID} was moved at the same time`,
     fields: { threadID },
+  },
+  {
+    error: new TopicLimitError(3),
+    name: 'TopicLimitError',
+    code: 'TOPIC_LIMIT',
+    statusCode: 409,
+    retryable: false,
+    message: 'there are already 3 active topics',
+    fields: { limit: 3 },
+  },
+  {
+    error: new TopicNotFoundError(topicID),
+    name: 'TopicNotFoundError',
+    code: 'TOPIC_NOT_FOUND',
+    statusCode: 404,
+    retryable: false,
+    message: 'topic 7 not found',
+    fields: { topicID },
   },
 ];
 

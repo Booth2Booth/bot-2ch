@@ -9,7 +9,7 @@ import { THREAD_ID, deletedPost, thread, visiblePost } from './domain.fixture';
 import { fakeEnv, fakeExecutionContext } from './env.fixture';
 import { createShareApp } from './share-app';
 import { fakeServices, type ServiceOverrides } from './services/fake.fixture';
-import type { AttachmentService, OGImageService, PostService, ShareService, ThreadService } from './services/types';
+import type { AttachmentService, OGImageService, PostService, ShareService, ThreadService, TopicService } from './services/types';
 
 const TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE';
 const OTHER_TOKEN = 'b'.repeat(43);
@@ -43,6 +43,7 @@ const readable = () => ({
   readChunk: vi.fn<PostService['readChunk']>(() => okAsync({ threadID: THREAD_ID, no: visiblePost.no, offset: 0, text: 'x', totalChars: 1, nextOffset: null, correctedBy: [] })),
   openShared: vi.fn<AttachmentService['openShared']>(() => okAsync({ kind: 'whole' as const, attachment: imageAttachment, body: stream('png') })),
   render: vi.fn<OGImageService['render']>(() => okAsync(PNG)),
+  listTopics: vi.fn<TopicService['list']>(() => okAsync({ now: 1, topics: [] })),
 });
 
 type Fakes = ReturnType<typeof readable>;
@@ -54,6 +55,7 @@ const servicesOf = (fakes: Fakes, overrides: ServiceOverrides = {}) =>
     post: { get: fakes.getPost, readChunk: fakes.readChunk },
     attachment: { openShared: fakes.openShared },
     ogImage: { render: fakes.render },
+    topic: { list: fakes.listTopics },
     ...overrides,
   });
 
@@ -97,6 +99,8 @@ describe('createShareApp: only the share routes exist', () => {
     `/s/${TOKEN}/api/digest`,
     '/api/viewer',
     '/api/shares',
+    '/api/topics',
+    `/s/${TOKEN}/api/topics`,
     '/shared',
     '/mcp',
     `/ws/threads/${THREAD_ID}`,
@@ -133,6 +137,8 @@ describe('createShareApp: only the share routes exist', () => {
     ['POST', `/s/${TOKEN}/og.png`],
     ['POST', '/mcp'],
     ['POST', `/api/threads/${THREAD_ID}/move`],
+    ['POST', `/api/threads/${THREAD_ID}/topic`],
+    ['DELETE', '/api/topics/7'],
   ])('answers %s %s with the JSON 404', async (method, path) => {
     const { fakes, renderPage, request } = setup();
 

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { TopicID } from '@bot-2ch/domain/thread-topic';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -6,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SLUG, THREAD_ID } from '../../../server/domain.fixture';
 import { ApiClientProvider } from '../../api/api-context';
 import { createApiClient } from '../../api/client';
+import { topicsQueryOptions } from '../../api/queries';
 import { boardActivityQueryOptions, hotQueryOptions } from '../../api/social';
 import { homeHot, HomeLayout } from './index';
 
@@ -81,6 +83,25 @@ describe('HomeLayout', () => {
         .getByRole('link', { name: 'More hot threads →' })
         .getAttribute('href'),
     ).toBe('/hot');
+  });
+
+  it('puts the current topics once, ahead of both layouts', () => {
+    const queryClient = seeded('momentum');
+    queryClient.setQueryData(topicsQueryOptions(api).queryKey, {
+      now: FETCHED_AT,
+      topics: [{ id: 1 as TopicID, threadID: THREAD_ID, board: SLUG, title: '議題のスレ', ask: '聞きたい', startedAt: 0, endsAt: FETCHED_AT, postCount: 2 }],
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ApiClientProvider client={api}>
+          <HomeLayout tab="hot" onTabChange={vi.fn<(tab: 'hot' | 'boards') => void>()} sort="momentum" onSortChange={vi.fn<(sort: 'momentum' | 'latest') => void>()} />
+        </ApiClientProvider>
+      </QueryClientProvider>,
+    );
+
+    const regions = screen.getAllByRole('region');
+    expect(regions[0]).toBe(screen.getByRole('region', { name: 'いまの議題' }));
+    expect(screen.getAllByRole('heading', { name: 'いまの議題' })).toHaveLength(1);
   });
 
   it('offers Hot | Latest in the hot block header, Hot selected by default, and reports a change', () => {

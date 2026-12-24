@@ -2,21 +2,25 @@ import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { type ApiFetch, createApiClient } from './client';
 import { loadHome, loadHot, loadShared } from './page-blocks';
-import { sharesQueryOptions } from './queries';
+import { sharesQueryOptions, topicsQueryOptions } from './queries';
 import { type HotParams, boardActivityQueryOptions, hotQueryOptions } from './social';
 
 const urlText = (input: RequestInfo | URL): string => (input instanceof Request ? input.url : String(input));
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-/** /api/hot and /api/activity/boards answer `hot` / `activity`. */
-const setup = (hot: () => Response, activity: () => Response) => {
-  const fetch = vi.fn<ApiFetch>(async (input) => (urlText(input).startsWith('/api/hot') ? hot() : activity()));
+/** /api/hot, /api/topics and /api/activity/boards answer `hot` / `topics` / `activity`. */
+const setup = (hot: () => Response, activity: () => Response, topics: () => Response = noTopics) => {
+  const fetch = vi.fn<ApiFetch>(async (input) => {
+    if (urlText(input).startsWith('/api/topics')) return topics();
+    return urlText(input).startsWith('/api/hot') ? hot() : activity();
+  });
   return { api: createApiClient(fetch), queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) };
 };
 
 const ok = () => json({ window: '24h', sort: 'momentum', threads: [], nextCursor: null });
 const boards = () => json({ boards: [] });
+const noTopics = () => json({ now: 1, topics: [] });
 const failing = () => json({ error: 'STORAGE_UNAVAILABLE' }, 503);
 const limited = () => json({ error: 'RATE_LIMITED' }, 429);
 
@@ -35,6 +39,27 @@ describe('page loaders: a failed block is left to its own QueryBoundary', () => 
     expect(queryClient.getQueryData(boardActivityQueryOptions(api).queryKey) !== undefined).toBe(activityLoaded);
   });
 
+  it.each<[string, () => Response, () => Response, boolean]>([
+    ['the topics load', ok, noTopics, true],
+    ['the topics fail', ok, failing, false],
+    ['the other blocks fail', failing, noTopics, true],
+  ])('/ when %s', async (_name, hot, topics, topicsLoaded) => {
+    const { api, queryClient } = setup(hot, boards, topics);
+
+    await expect(loadHome({ queryClient, api, preload: false }, 'latest')).resolves.toBeUndefined();
+
+    expect(queryClient.getQueryData(topicsQueryOptions(api).queryKey) !== undefined).toBe(topicsLoaded);
+    expect(queryClient.getQueryData(boardActivityQueryOptions(api).queryKey) !== undefined).toBe(true);
+  });
+
+  it('forgets the failed topics of a preload of /', async () => {
+    const { api, queryClient } = setup(ok, boards, failing);
+
+    await loadHome({ queryClient, api, preload: true }, 'latest');
+
+    expect(queryClient.getQueryState(topicsQueryOptions(api).queryKey)).toBeUndefined();
+  });
+
   it.each<[string, () => Response, () => Response]>([
     ['a title query over the search rate limit', limited, boards],
     ['the board list for the select failing', ok, failing],
@@ -46,13 +71,14 @@ describe('page loaders: a failed block is left to its own QueryBoundary', () => 
 });
 
 describe('page loaders wait for every block (SSR renders from the warmed cache)', () => {
-  /** /api/hot or /api/activity/boards stays unanswered until `release` is called. */
+  /** /api/hot, /api/topics or /api/activity/boards stays unanswered until `release` is called. */
   const holding = (held: string) => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const fetch = vi.fn<ApiFetch>(async (input) => {
       const url = urlText(input);
       if (url.startsWith(held)) await gate;
+      if (url.startsWith('/api/topics')) return noTopics();
       return url.startsWith('/api/hot') ? ok() : boards();
     });
     return { api: createApiClient(fetch), queryClient: new QueryClient(), release: () => release() };
@@ -75,6 +101,7 @@ describe('page loaders wait for every block (SSR renders from the warmed cache)'
   it.each<[string, string, (context: { queryClient: QueryClient; api: ReturnType<typeof createApiClient>; preload: boolean }) => Promise<void>]>([
     ['/ waits for the board activity', '/api/activity', async (context) => loadHome(context, 'momentum')],
     ['/ waits for the hot ranking', '/api/hot', async (context) => loadHome(context, 'momentum')],
+    ['/ waits for the current topics, so SSR has the list', '/api/topics', async (context) => loadHome(context, 'momentum')],
     ['/hot waits for the hot ranking', '/api/hot', async (context) => loadHot(context, { window: '24h', sort: 'momentum' })],
     ['/hot waits for the board select', '/api/activity', async (context) => loadHot(context, { window: '24h', sort: 'momentum' })],
   ])('%s', async (_name, held, load) => {

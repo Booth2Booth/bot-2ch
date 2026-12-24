@@ -4,13 +4,18 @@ import { infiniteQueryOptions, isServer, queryOptions } from '@tanstack/react-qu
 import { threadListKey } from '../board/cache';
 import { type SharesAnswer, sharesKey } from '../share/cache';
 import { type ThreadPostsData, threadPostsKey } from '../thread/cache';
-import { type ApiClient, ApiError, type PostsWindow, getBoard, getPost, getShares, getThreadShare, getViewer, listThreads, readPosts, search } from './client';
+import { type ApiClient, ApiError, type PostsWindow, getBoard, getPost, getShares, getThreadShare, getTopics, getViewer, listThreads, readPosts, search } from './client';
 import { retryUnlessFinal } from './query-client';
+import { refreshEvery } from './social';
 
 // One queryOptions factory per resource: the route loader and the component share them (declarative-data-loading).
 
 /** Whether the admin controls show; the server checks the principal again on every write. */
 export const viewerQueryOptions = (client: ApiClient) => queryOptions({ queryKey: ['viewer'] as const, queryFn: async () => getViewer(client) });
+
+export const TOPICS_KEY = ['topics'] as const;
+
+export const topicsQueryOptions = (client: ApiClient) => queryOptions({ queryKey: TOPICS_KEY, queryFn: async () => getTopics(client), refetchInterval: refreshEvery });
 
 export const boardQueryKey = (slug: BoardSlug) => ['board', slug] as const;
 

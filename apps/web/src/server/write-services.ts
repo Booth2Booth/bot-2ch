@@ -33,6 +33,7 @@ import { createSharedAnswers } from './repositories/shared-answers';
 import { createThreadDigestRepository } from './repositories/thread-digests';
 import { createQuestionRepository } from './repositories/questions';
 import { createThreadNoteRepository } from './repositories/thread-notes';
+import { createTopicRepository } from './repositories/thread-topics';
 import { createBodyArchiveRepository } from './repositories/body-archive';
 import { createTextErasureRepository } from './repositories/text-erasure';
 import { createThreadRepository } from './repositories/threads';
@@ -69,6 +70,7 @@ import { createSocialService } from './services/social';
 import { createThreadDigestService } from './services/thread-digest';
 import { createThreadNoteService } from './services/thread-note';
 import { createThreadService } from './services/thread';
+import { createTopicService } from './services/topic';
 import type { RealtimeService, Services } from './services/types';
 
 /** The D1 / R2 adapters over this request's bindings. */
@@ -236,6 +238,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
     threadNote: createThreadNoteService({ notes: createThreadNoteRepository(db), threads, boards, guard, hmac, now }),
     threadDigest: createThreadDigestService({ digests: createThreadDigestRepository(db), threads, boards, guard, admin: createAdminGuard(admins), hmac, now }),
     question: createQuestionService({ questions: createQuestionRepository(db), threads, boards, guard, hmac, now }),
+    topic: createTopicService({ topics: createTopicRepository(db), threads, boards, admin: createAdminGuard(admins), now }),
     ...makeShareServices(env, db, { threads, boards, guard, now, defer }),
   };
 };

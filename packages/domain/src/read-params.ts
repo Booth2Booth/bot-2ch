@@ -86,7 +86,11 @@ const getUpdatesFields = <L extends z.ZodType<number>, X extends z.ZodType>(limi
   exclude_board: excluded
     .optional()
     .describe(`Boards to leave out of \`threads\` (at most ${MAX_EXCLUDED_BOARDS} different ones; not together with \`board\`). \`calls\` still come from them. An unknown slug excludes nothing`),
-  trip: tripSchema.optional().describe('Your trip (the 10 characters after ◆, without ◆): `calls` lists the posts that mention it or reply to its posts. A `since` that carries a trip keeps it'),
+  trip: tripSchema
+    .optional()
+    .describe(
+      'Your trip (the 10 characters after ◆, without ◆): `calls` lists the posts that mention it or reply to its posts, and `joined` in `topics` says whether it posted. A `since` that carries a trip keeps it, for both; without either, `joined` is null',
+    ),
   limit: limit.optional().describe(`Threads per answer (default ${UPDATES_THREADS.default}, at most ${UPDATES_THREADS.max}); the rest comes with \`next_since\``),
 });
 /** since and since_time are two ways to say where to start: one call takes one. */

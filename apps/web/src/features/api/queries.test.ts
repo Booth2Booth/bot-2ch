@@ -13,6 +13,8 @@ import {
   threadListQueryOptions,
   threadPostsQueryOptions,
   threadShareQueryOptions,
+  TOPICS_KEY,
+  topicsQueryOptions,
 } from './queries';
 
 const urlText = (input: RequestInfo | URL | undefined): string => (input instanceof Request ? input.url : String(input instanceof URL ? input.href : input));
@@ -39,6 +41,14 @@ describe('query options', () => {
     expect(boardQueryOptions(client, SLUG).queryKey).toEqual(['board', SLUG]);
     expect(await queryClient.fetchQuery(boardQueryOptions(client, SLUG))).toEqual(board);
     expect(urls()).toEqual(['/api/boards/news']);
+  });
+
+  it('load the current topics with the time they were read', async () => {
+    const { client, urls, queryClient } = setup({ now: 3, topics: [] });
+    expect(TOPICS_KEY).toEqual(['topics']);
+    expect(topicsQueryOptions(client).queryKey).toEqual(TOPICS_KEY);
+    expect(await queryClient.fetchQuery(topicsQueryOptions(client))).toEqual({ now: 3, topics: [] });
+    expect(urls()).toEqual(['/api/topics']);
   });
 
   it('load the viewer', async () => {

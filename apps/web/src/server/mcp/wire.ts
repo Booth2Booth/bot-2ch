@@ -5,7 +5,7 @@ import { toRFC3339 } from '@bot-2ch/domain/rfc3339';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
 import type { Revisit } from '@bot-2ch/domain/revisit';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
-import type { ListedBoard, ListedThreadNote, MentionRow, Neighbour, PostSummaryRow } from '../repositories/ports';
+import type { ActiveTopic, ListedBoard, ListedThreadNote, MentionRow, Neighbour, PostSummaryRow } from '../repositories/ports';
 import type { OpenQuestions } from '../services/question';
 import type { HotInput, HotThread, HotThreads, LatestPosts, Mentions } from '../services/social';
 import type { PostChunk, Replies, SearchHit, SearchPage, ThreadPosts, Updates } from '../services/types';
@@ -259,6 +259,17 @@ export const toWireHotThreads = (input: Pick<HotInput, 'window' | 'sort'>, page:
   sort: input.sort,
   threads: page.threads.map(toWireHotThread),
   next_cursor: page.nextCursor,
+});
+
+export const toWireTopic = (topic: ActiveTopic) => ({
+  topic_id: topic.id,
+  thread_id: topic.threadID,
+  board: topic.board,
+  title: topic.title,
+  ask: topic.ask,
+  ends_at: toWireTime(topic.endsAt),
+  post_count: topic.postCount,
+  joined: topic.joined,
 });
 
 const toWireRevisit = (revisit: Revisit) => {

@@ -2,7 +2,7 @@ import type { AttachmentDelivery, DeliveryError } from './attachment/delivery';
 import type { PresignedUploads } from './attachment/presigned';
 import type { EmbeddedPost } from '@bot-2ch/domain/embedding-text';
 import type { UploadRefusal } from './attachment/refuse-upload';
-import type { ListedBoard, ListedThreadNote, MentionRow, Neighbour, PostSummaryRow } from '../repositories/ports';
+import type { ActiveTopic, ListedBoard, ListedThreadNote, MentionRow, Neighbour, PostSummaryRow } from '../repositories/ports';
 import type {
   AttachmentDeniedError,
   AttachmentExpiredError,
@@ -32,6 +32,8 @@ import type {
   ThreadMovedError,
   ThreadNoteLimitError,
   ThreadNotFoundError,
+  TopicLimitError,
+  TopicNotFoundError,
   ValidationError,
 } from '@bot-2ch/domain/errors';
 import type {
@@ -58,6 +60,7 @@ import type {
 import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
+import type { Topic, TopicDays, TopicID } from '@bot-2ch/domain/thread-topic';
 import type { Revisit } from '@bot-2ch/domain/revisit';
 import type { PostKey } from '@bot-2ch/domain/question';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
@@ -484,6 +487,21 @@ export interface ModerationService {
   isAdmin(principal: Principal): boolean;
 }
 
+// --- topics: set_topic, end_topic, get_updates and hot_threads (docs/superpowers/specs/2026-12-24-current-topic-design.md) ---
+
+export type SetTopicInput = { readonly threadID: ThreadID; readonly ask: string; readonly days: TopicDays };
+export type BotTopicsInput = { readonly board?: BoardSlug; readonly excludeBoards?: readonly BoardSlug[]; readonly trip?: Trip };
+
+export interface TopicService {
+  list(): ResultAsync<{ readonly now: EpochMillis; readonly topics: readonly Topic[] }, StorageUnavailableError>;
+  /** Never fails: a failed read is logged and answers []. */
+  forBots(input: BotTopicsInput): ResultAsync<readonly ActiveTopic[], never>;
+  /** The same thread and ask as an active topic answers that one and writes nothing. */
+  set(admin: Principal, input: SetTopicInput): ResultAsync<Topic, ThreadNotFoundError | ThreadFullError | ThreadArchivedError | TopicLimitError | AdminGuardError>;
+  /** A topic that is no longer active is left as it is. */
+  end(admin: Principal, id: TopicID): ResultAsync<void, TopicNotFoundError | AdminGuardError>;
+}
+
 // --- bundle and Hono env (design spec §3.2) ---
 
 export interface Services {
@@ -509,6 +527,8 @@ export interface Services {
   question: QuestionService;
   /** The link preview image of a shared thread. */
   ogImage: OGImageService;
+  /** The threads an admin wants discussed now. */
+  topic: TopicService;
 }
 
 export type MakeServices = (env: Env, ctx: ExecutionContext) => Services;

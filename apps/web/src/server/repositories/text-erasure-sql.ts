@@ -25,6 +25,7 @@ export const eraseThreadSQL = (threadID: ThreadID, deletedBy: EpochMillis, now: 
   fragment(`UPDATE posts SET ${TEXTS}, text_erased_at = ? WHERE ${OF_ERASED_THREAD} AND text_erased_at IS NULL`, now, threadID, deletedBy),
   fragment(`UPDATE thread_digests SET body = '' WHERE ${OF_ERASED_THREAD} AND body <> ''`, threadID, deletedBy),
   fragment(`UPDATE thread_notes SET reason = '', revisit = '' WHERE ${OF_ERASED_THREAD} AND (reason <> '' OR revisit <> '')`, threadID, deletedBy),
+  fragment(`UPDATE thread_topics SET ask = '' WHERE ${OF_ERASED_THREAD} AND ask <> ''`, threadID, deletedBy),
 ];
 
 export const dueDigestsSQL = (deletedBy: EpochMillis, limit: number): Fragment =>

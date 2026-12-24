@@ -27,6 +27,10 @@
     "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
     "where": "packages/domain/src/body-archive.ts:48:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "10vt4pj49z4": {
+    "reason": "never-default: topic-control states, events, effects, targets and requests are built only by its own machine, its driver run.ts (failureOf maps any server answer onto a closed union) and typed callers (literal kinds in thread-moderation.tsx and topic-dialog.tsx; days through topicDaysSchema); a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/topic-control/machine.ts:207:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "110nm2bcarb": {
     "reason": "equivalent: checkOne's default also answers AttachmentNotFoundError (an unknown stored state is not attachable), so dropping the 'swept' label gives the same error",
     "where": "packages/domain/src/attachment-lifecycle.ts:135:10 'swept' -> ''"
@@ -195,6 +199,10 @@
     "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent); not reachable from public input",
     "where": "packages/domain/src/frame-sheet.ts:113:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "16new9cl5c": {
+    "reason": "equivalent: an editing state has no reread, so reread === 'requested' is already false for it; the kind test only narrows the type",
+    "where": "apps/web/src/features/moderation/topic-control/machine.ts:106:56 state.kind === 'failed' -> true"
+  },
   "16oqygke4vh": {
     "reason": "equivalent: a placeholder batch ID for a name that is not this project's file names a file that does not exist; stat fails (not stale) or the pending rename is ENOENT, so it is skipped",
     "where": "plugins/bot-2ch-memory/scripts/spool.ts:115:61 [] -> [\"Stryker was here!\"]"
@@ -239,9 +247,17 @@
     "reason": "equivalent: only 'old' walks upwards; every other sort, the empty one too, walks from the newest candidate down",
     "where": "apps/web/src/server/repositories/search-sql.ts:304:55 'new' -> ''"
   },
+  "17oz9ikmq": {
+    "reason": "never-default: topic-control states, events, effects, targets and requests are built only by its own machine, its driver run.ts (failureOf maps any server answer onto a closed union) and typed callers (literal kinds in thread-moderation.tsx and topic-dialog.tsx; days through topicDaysSchema); a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/topic-control/machine.ts:94:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "17pf5eli5tc": {
     "reason": "never-default: sort is the hook argument the board route takes from validateSearch / threadSortSchema (z.enum); not reachable unvalidated",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:13:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
+  },
+  "17v8gk2q8uw": {
+    "reason": "never-default: unreachable, the switch is exhaustive over ThreadState, which toThread builds from our own row",
+    "where": "apps/web/src/server/services/topic/index.ts:38:16 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "17zp6titff7": {
     "reason": "equivalent: a block of exactly 8 bytes has no room for a 12-byte entry, so the answer is undefined either way",
@@ -347,6 +363,10 @@
     "reason": "equivalent: inside pendingDeleteOf's / pendingList's try/catch, the mutant throws where the original does not, and the catch returns the same [] / no-op",
     "where": "apps/web/src/features/push/browser.ts:92:42 ?. -> ."
   },
+  "1bpiqi1yedf": {
+    "reason": "never-default: topic-control states, events, effects, targets and requests are built only by its own machine, its driver run.ts (failureOf maps any server answer onto a closed union) and typed callers (literal kinds in thread-moderation.tsx and topic-dialog.tsx; days through topicDaysSchema); a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/topic-control/machine.ts:75:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "1c4ksfykx6c": {
     "reason": "equivalent: when BOT2CH_MEMORY_GIT_TIMEOUT_MS is unset the fallback string only has to fail POSITIVE_INTEGER; '' and any non-digit string both fail it and give the 1.5 s default, pinned by the 'unset' gitTimeoutOf case",
     "where": "plugins/bot-2ch-memory/scripts/project.ts:25:54 '' -> 'Stryker was here!'"
@@ -358,6 +378,10 @@
   "1cbnj0it2lf": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/thread/index.ts:106:20 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
+  },
+  "1cr0rhrgd6b": {
+    "reason": "equivalent: without the label an end request falls to the never-default, which returns the same object",
+    "where": "apps/web/src/features/moderation/topic-control/machine.ts:138:10 'end' -> ''"
   },
   "1csrtktalem": {
     "reason": "equivalent: unreachable exhaustiveness check (the switch covers every variant of the union)",
@@ -422,6 +446,10 @@
   "1eoloxssdq9": {
     "reason": "equivalent: a dropped case label falls into the never-default branch, which returns the same value (the state / phase) that the case returns",
     "where": "packages/domain/src/room.ts:89:10 'relaying' -> ''"
+  },
+  "1ewu58tnikx": {
+    "reason": "never-default: Remaining is built only by remainingOf in packages/domain, from the answer's two times; a server response never supplies its unit; not reachable from public input",
+    "where": "apps/web/src/features/home/topic-list/words.ts:13:14 { const _exhaustive: never = remaining; return _exhaustive;… -> {}"
   },
   "1f2q6cz4rjf": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
@@ -595,6 +623,10 @@
     "reason": "equivalent: a dropped label of the grouped unsupported/needsInstall/denied case falls to the never-default, which returns the probe result itself, the same { kind } object the case builds",
     "where": "apps/web/src/features/push/machine.ts:49:10 'unsupported' -> ''"
   },
+  "1kh1i2crq1g": {
+    "reason": "equivalent: requireLiveThread has refused a deleted thread, so this label is never reached; without it the state would fall to the never-default, which no caller reaches either",
+    "where": "apps/web/src/server/services/topic/index.ts:36:12 'deleted' -> ''"
+  },
   "1kh2kx9kcu6": {
     "reason": "never-default: the switched value is a union built inside the service, the repository or the domain, and mode / sort are zod-validated before they reach them; unreachable",
     "where": "apps/web/src/server/services/search/candidates.ts:67:14 { const _exhaustive: never = mode; return _exhaustive; } -> {}"
@@ -763,6 +795,10 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:70:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "1pag4gficxq": {
+    "reason": "never-default: topic-control states, events, effects, targets and requests are built only by its own machine, its driver run.ts (failureOf maps any server answer onto a closed union) and typed callers (literal kinds in thread-moderation.tsx and topic-dialog.tsx; days through topicDaysSchema); a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/topic-control/machine.ts:258:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "1pmt3lj69rw": {
     "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
     "where": "apps/web/src/features/thread/share-control/machine.ts:189:14 { const _exhaustive: never = button; return _exhaustive; } -> {}"
@@ -806,6 +842,10 @@
   "1r2h05f4iwu": {
     "reason": "equivalent: with no records the bound is undefined, and undefined < postCount / undefined > 1 are both false, so the answer is null either way; the check only narrows the type",
     "where": "apps/web/src/server/services/thread/window.ts:76:10 highest !== undefined -> true"
+  },
+  "1rk23jg3vem": {
+    "reason": "equivalent: without the label a detached state falls to the never-default, which returns the same state",
+    "where": "apps/web/src/features/moderation/topic-control/machine.ts:200:10 'detached' -> ''"
   },
   "1rl1m6e8krc": {
     "reason": "not reachable under node, not equivalent: the .client() branch (the browser fetch) exists only in the browser bundle the Start compiler builds; vitest runs createIsomorphicFn's .server() branch. Covered only by a browser/E2E run",
@@ -978,6 +1018,10 @@
   "200yrz6uggl": {
     "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
     "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:186:24 turn === null -> false"
+  },
+  "204tmcpbrbe": {
+    "reason": "never-default: topic-control states, events, effects, targets and requests are built only by its own machine, its driver run.ts (failureOf maps any server answer onto a closed union) and typed callers (literal kinds in thread-moderation.tsx and topic-dialog.tsx; days through topicDaysSchema); a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/topic-control/machine.ts:188:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "20d75og6vzo": {
     "reason": "equivalent on V8: Date.parse in node, workerd and Chromium reads an RFC 3339 date-time in either case (t/z or T/Z), so upper- and lower-casing give the same instant; the upper-casing in parseInstant is for engines whose Date.parse may refuse a lowercase t/z",
@@ -1395,6 +1439,10 @@
     "reason": "equivalent: a dropped case label falls into the never-default branch, which returns the same value (the state / phase) that the case returns",
     "where": "packages/domain/src/thread-stream.ts:391:10 'hidden' -> ''"
   },
+  "2dvrcub1xye": {
+    "reason": "never-default: topic-control states, events, effects, targets and requests are built only by its own machine, its driver run.ts (failureOf maps any server answer onto a closed union) and typed callers (literal kinds in thread-moderation.tsx and topic-dialog.tsx; days through topicDaysSchema); a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/topic-control/machine.ts:237:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "2dz1fqa5b0q": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/follow.ts:209:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -1799,6 +1847,10 @@
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:493:14 { const _exhaustive: never = life; return _exhaustive; } -> {}"
   },
+  "drv7oamh81": {
+    "reason": "never-default: topic-control states, events, effects, targets and requests are built only by its own machine, its driver run.ts (failureOf maps any server answer onto a closed union) and typed callers (literal kinds in thread-moderation.tsx and topic-dialog.tsx; days through topicDaysSchema); a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/topic-control/machine.ts:169:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "dz84t832f9": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:88:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -1879,6 +1931,10 @@
     "reason": "equivalent: in onSettled the state is idle or failed; idle has no report field, so with the kind check forced true idle still fails report === 'requested' and is returned unchanged",
     "where": "apps/web/src/features/thread/paging.ts:75:14 state.kind === 'failed' -> true"
   },
+  "gnva345cty": {
+    "reason": "never-default: topic-control states, events, effects, targets and requests are built only by its own machine, its driver run.ts (failureOf maps any server answer onto a closed union) and typed callers (literal kinds in thread-moderation.tsx and topic-dialog.tsx; days through topicDaysSchema); a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/topic-control/machine.ts:125:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "grbb04fbt3": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:269:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"
@@ -1938,6 +1994,10 @@
   "i84rbunepq": {
     "reason": "equivalent: the fallback only has to fail the #rrggbb test; any non-hex string (including the mutant's) does",
     "where": "apps/web/src/features/markdown/highlight/palette.ts:34:46 '' -> 'Stryker was here!'"
+  },
+  "iavj8m1sec": {
+    "reason": "never-default: topic-control states, events, effects, targets and requests are built only by its own machine, its driver run.ts (failureOf maps any server answer onto a closed union) and typed callers (literal kinds in thread-moderation.tsx and topic-dialog.tsx; days through topicDaysSchema); a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/topic-control/run.ts:65:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
   "ifknw2ktqr": {
     "reason": "equivalent: match.slice(1) holds exactly one capture group, so the join separator is never placed",
@@ -2207,6 +2267,10 @@
     "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:30:114 trip !== null -> true"
   },
+  "q5vwaq11de": {
+    "reason": "never-default: topic-control states, events, effects, targets and requests are built only by its own machine, its driver run.ts (failureOf maps any server answer onto a closed union) and typed callers (literal kinds in thread-moderation.tsx and topic-dialog.tsx; days through topicDaysSchema); a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/topic-control/machine.ts:140:14 { const _exhaustive: never = request; return _exhaustive; } -> {}"
+  },
   "qlcb6ttvvp": {
     "reason": "equivalent: an empty catch returns undefined, which every caller of succeeded() reads as false",
     "where": "apps/web/src/features/push/run.ts:89:11 { return false; } -> {}"
@@ -2254,6 +2318,10 @@
   "s6l09adm4a": {
     "reason": "equivalent: callers only compare the kind with 'kept' and 'unreadable'",
     "where": "plugins/bot-2ch-memory/scripts/approvals.ts:82:68 'imported' -> ''"
+  },
+  "s9dwqkojgi": {
+    "reason": "never-default: topic-control states, events, effects, targets and requests are built only by its own machine, its driver run.ts (failureOf maps any server answer onto a closed union) and typed callers (literal kinds in thread-moderation.tsx and topic-dialog.tsx; days through topicDaysSchema); a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/topic-control/machine.ts:58:14 { const _exhaustive: never = target; return _exhaustive; } -> {}"
   },
   "sbldo6fiyy": {
     "reason": "equivalent: index 0 is the EBML magic (0x1a), never a DocType id",
@@ -2363,6 +2431,10 @@
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/room.ts:81:10 'closing' -> ''"
   },
+  "wcwqiwofbe": {
+    "reason": "never-default: topic-control states, events, effects, targets and requests are built only by its own machine, its driver run.ts (failureOf maps any server answer onto a closed union) and typed callers (literal kinds in thread-moderation.tsx and topic-dialog.tsx; days through topicDaysSchema); a server response never supplies a kind; not reachable from public input",
+    "where": "apps/web/src/features/moderation/topic-control/machine.ts:278:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "wgsubrzii3": {
     "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:30:131 next !== null -> true"
@@ -2426,6 +2498,10 @@
   "ydqhkrdjlf": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/follow.ts:425:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
+  },
+  "ypn7ub4dwy": {
+    "reason": "equivalent: without the label an end target falls to the never-default, which returns the same object",
+    "where": "apps/web/src/features/moderation/topic-control/machine.ts:52:10 'end' -> ''"
   },
   "ypy3wqan0p": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",

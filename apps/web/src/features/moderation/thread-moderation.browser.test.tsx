@@ -35,10 +35,14 @@ type Options = {
   readonly answer?: () => Promise<Response>;
   readonly entry?: string;
   readonly boards?: () => Promise<Response>;
+  readonly topics?: () => Promise<Response>;
 };
 
 const boardOf = (slug: string, title: string) => ({ board: { slug, title, description: '', createdAt: 1, lastPostedAt: 1 }, threadCount: 1 });
 const BOARDS = [boardOf(thread.board, 'ニュース'), boardOf('dev', '開発'), boardOf('chat', '雑談')];
+
+const topicOn = (threadID: string) => ({ id: 7, threadID, board: thread.board, title: thread.title, ask: '聞きたい', startedAt: 1, endsAt: 9_000_000_000_000, postCount: 5 });
+const topicsOf = (...topics: readonly ReturnType<typeof topicOn>[]): Response => json({ now: 1, topics });
 
 const setup = async ({
   admin = true,
@@ -46,6 +50,7 @@ const setup = async ({
   answer = async () => json({ deleted: {} }),
   entry = `/${thread.board}/${THREAD_ID}`,
   boards = async () => json({ boards: BOARDS }),
+  topics = async () => topicsOf(),
 }: Options = {}) => {
   let sent: readonly Sent[] = [];
   let reads: readonly string[] = [];
@@ -57,6 +62,7 @@ const setup = async ({
     }
     reads = [...reads, path];
     if (path.endsWith('/api/activity/boards')) return boards();
+    if (path.endsWith('/api/topics')) return topics();
     return path.endsWith('/api/viewer') ? json({ admin }) : json({ error: 'SHARE_UNAVAILABLE' }, 503);
   };
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -537,5 +543,224 @@ describe('moving the thread', () => {
     await press(destination());
     await expect.poll(optionNames).toEqual(['雑談 /chat/']);
     expect(sent()).toHaveLength(1);
+  });
+});
+
+const setItem = () => browser.getByRole('menuitem', { name: '議題にする' });
+const endItem = () => browser.getByRole('menuitem', { name: '議題を終える' });
+const setDialog = () => browser.getByRole('dialog', { name: '議題にする' });
+const endDialog = () => browser.getByRole('alertdialog', { name: '議題を終えますか？' });
+const askField = () => browser.getByRole('textbox', { name: '聞きたいこと' });
+const setSubmit = () => setDialog().getByRole('button', { name: '議題にする' });
+const endSubmit = () => endDialog().getByRole('button', { name: '議題を終える' });
+const topicReads = (reads: readonly string[]) => reads.filter((path) => path.endsWith('/api/topics'));
+
+const openMenu = async (): Promise<void> => {
+  await expect.element(threadMenu()).toBeVisible();
+  threadMenu().element().focus({ preventScroll: true });
+  await userEvent.keyboard('{Enter}');
+  await expect.element(browser.getByRole('menu')).toBeVisible();
+};
+const closeMenu = async (): Promise<void> => {
+  await userEvent.keyboard('{Escape}');
+  await expect.element(browser.getByRole('menu')).not.toBeInTheDocument();
+};
+const itemNames = () =>
+  browser
+    .getByRole('menuitem')
+    .elements()
+    .map((one) => one.textContent);
+
+/** Waits for the topics to be read: the item comes with them. */
+const openTopicDialog = async (item: () => Locator): Promise<void> => {
+  await openMenu();
+  await press(item());
+};
+
+/** A server that has a topic on this thread, or none, and whose writes answer in turn. */
+const topicServer = (hasTopic: boolean, ...answers: readonly (() => Promise<Response>)[]) => {
+  let isSet = hasTopic;
+  let left = answers;
+  return {
+    topics: async () => (isSet ? topicsOf(topicOn(THREAD_ID)) : topicsOf()),
+    answer: async () => {
+      const [next, ...rest] = left;
+      left = rest;
+      isSet = !hasTopic;
+      return next === undefined ? json({}) : next();
+    },
+  };
+};
+const lost = async (): Promise<Response> => {
+  throw new TypeError('the answer was lost');
+};
+
+describe('who sees the topic items', () => {
+  it('offers an admin 議題にする above 板を移動, on a thread without a topic', async () => {
+    await setup({ topics: async () => topicsOf(topicOn('another-thread')) });
+    await openMenu();
+
+    await expect.poll(itemNames).toEqual(['議題にする', '板を移動', 'スレを削除']);
+  });
+
+  it('offers 議題を終える on a thread with one', async () => {
+    await setup({ topics: async () => topicsOf(topicOn(THREAD_ID)) });
+    await openMenu();
+
+    await expect.poll(itemNames).toEqual(['議題を終える', '板を移動', 'スレを削除']);
+  });
+
+  it('offers neither while the topics cannot be read, and keeps the rest', async () => {
+    const { reads } = await setup({ topics: async () => json({ error: 'STORAGE_UNAVAILABLE' }, 503) });
+    await openMenu();
+    await expect.poll(() => topicReads(reads()).length).toBe(1);
+    await painted();
+
+    expect(itemNames()).toEqual(['板を移動', 'スレを削除']);
+  });
+
+  it('does not read the topics for a reader who is not an admin', async () => {
+    const { reads } = await setup({ admin: false });
+    await expect.poll(() => reads().some((path) => path.endsWith('/api/viewer'))).toBe(true);
+    await painted();
+
+    expect(topicReads(reads())).toEqual([]);
+  });
+});
+
+describe('setting a topic', () => {
+  it('sends the ask and the period, then offers to end it without a reload', async () => {
+    const { sent, reads } = await setup(topicServer(false));
+    await openTopicDialog(setItem);
+    await expect.element(setSubmit()).toBeDisabled();
+    await askField().fill(' 実測を聞きたい ');
+    await setDialog().getByText('7日').click();
+
+    await press(setSubmit());
+
+    await expect.element(setDialog()).not.toBeInTheDocument();
+    expect(sent()).toEqual([{ path: `/api/threads/${THREAD_ID}/topic`, body: { ask: '実測を聞きたい', days: 7 } }]);
+    await expect.poll(() => document.activeElement).toBe(threadMenu().element());
+    await expect.poll(() => topicReads(reads()).length).toBe(2);
+    await openMenu();
+    await expect.element(endItem()).toBeVisible();
+    expect(setItem().query()).toBeNull();
+  });
+
+  it('sends one request however often it is pressed', async () => {
+    const { answer, release } = held();
+    const { sent } = await setup({ answer });
+    await openTopicDialog(setItem);
+    await askField().fill('実測を聞きたい');
+    setSubmit().element().focus();
+    await userEvent.keyboard('{Enter}{Enter}{Enter}');
+
+    await expect.poll(() => sent().length).toBe(1);
+    await userEvent.keyboard('{Enter}');
+    release(json({ topic: {} }));
+
+    await expect.element(setDialog()).not.toBeInTheDocument();
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('ends as a success when the answer was lost and the admin presses again', async () => {
+    const { sent } = await setup(topicServer(false, lost, async () => json({ topic: {} })));
+    await openTopicDialog(setItem);
+    await askField().fill('実測を聞きたい');
+    await press(setSubmit());
+    await expect.element(browser.getByRole('alert')).toHaveTextContent('うまくいきませんでした。もう一度試してください。');
+
+    await press(setSubmit());
+
+    await expect.element(setDialog()).not.toBeInTheDocument();
+    expect(sent()).toHaveLength(2);
+    expect(sent()[1]).toEqual(sent()[0]);
+  });
+
+  it('reads the topics again after a lost answer, under the dialog that keeps what was written', async () => {
+    const { reads } = await setup(topicServer(false, lost));
+    await openTopicDialog(setItem);
+    await askField().fill('実測を聞きたい');
+
+    await press(setSubmit());
+
+    await expect.poll(() => topicReads(reads()).length).toBe(2);
+    await expect.element(browser.getByRole('alert')).toHaveTextContent('うまくいきませんでした。もう一度試してください。');
+    await expect.element(askField()).toHaveValue('実測を聞きたい');
+    await userEvent.keyboard('{Escape}');
+    await expect.element(setDialog()).not.toBeInTheDocument();
+    await openMenu();
+    await expect.element(endItem()).toBeVisible();
+    await closeMenu();
+  });
+
+  it.each([
+    ['TOPIC_LIMIT', '議題は3件までです。どれかを終えてから出してください。'],
+    ['THREAD_FULL', 'このスレにはもう書き込めないので、議題にできません。'],
+  ])('says why %s refused it, keeping what was written', async (error, message) => {
+    await setup({ answer: async () => json({ error }, 409) });
+    await openTopicDialog(setItem);
+    await askField().fill('実測を聞きたい');
+
+    await press(setSubmit());
+
+    await expect.element(browser.getByRole('alert')).toHaveTextContent(message);
+    await expect.element(askField()).toHaveValue('実測を聞きたい');
+  });
+
+  it('sends nothing on cancel, and gives the focus back to ⋯', async () => {
+    const { sent } = await setup();
+    await openTopicDialog(setItem);
+    await expect.element(setDialog()).toBeVisible();
+
+    await userEvent.keyboard('{Escape}');
+
+    await expect.element(setDialog()).not.toBeInTheDocument();
+    await expect.poll(() => document.activeElement).toBe(threadMenu().element());
+    expect(sent()).toEqual([]);
+  });
+});
+
+describe('ending a topic', () => {
+  it('asks only to confirm, ends that topic, then offers to set one', async () => {
+    const { sent } = await setup(topicServer(true));
+    await openTopicDialog(endItem);
+    await expect.element(endDialog().getByText('スレはそのまま残ります。')).toBeVisible();
+    expect(browser.getByRole('textbox').query()).toBeNull();
+
+    await press(endSubmit());
+
+    await expect.element(endDialog()).not.toBeInTheDocument();
+    expect(sent()).toEqual([{ path: '/api/topics/7', body: {} }]);
+    await openMenu();
+    await expect.element(setItem()).toBeVisible();
+    await closeMenu();
+  });
+
+  it('offers to set one once the reread after a lost answer shows the topic is gone', async () => {
+    const { reads } = await setup(topicServer(true, lost));
+    await openTopicDialog(endItem);
+
+    await press(endSubmit());
+
+    await expect.poll(() => topicReads(reads()).length).toBe(2);
+    await expect.element(browser.getByRole('alert')).toHaveTextContent('うまくいきませんでした。もう一度試してください。');
+    await userEvent.keyboard('{Escape}');
+    await expect.element(endDialog()).not.toBeInTheDocument();
+    await openMenu();
+    await expect.element(setItem()).toBeVisible();
+    expect(endItem().query()).toBeNull();
+    await closeMenu();
+  });
+
+  it('ends as a success when the topic is already gone', async () => {
+    await setup(topicServer(true, async () => json({ error: 'TOPIC_NOT_FOUND' }, 404)));
+    await openTopicDialog(endItem);
+
+    await press(endSubmit());
+
+    await expect.element(endDialog()).not.toBeInTheDocument();
+    await openMenu();
+    await expect.element(setItem()).toBeVisible();
   });
 });

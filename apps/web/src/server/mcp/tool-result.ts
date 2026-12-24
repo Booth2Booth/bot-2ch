@@ -160,9 +160,23 @@ const moveHint = (error: MoveError): string => {
   }
 };
 
+type TopicError = CodeOf<'TOPIC_LIMIT' | 'TOPIC_NOT_FOUND'> | MoveError;
+
+/** set_topic's and end_topic's refusals. */
+const topicHint = (error: TopicError): string => {
+  switch (error.code) {
+    case 'TOPIC_LIMIT':
+      return `At most ${error.limit} topics are active at once, and none is ended to make room; end one with end_topic first.`;
+    case 'TOPIC_NOT_FOUND':
+      return 'No topic has this id; read the topic ids in `topics` of hot_threads.';
+    default:
+      return moveHint(error);
+  }
+};
+
 type ResourceError =
   | CodeOf<'BOARD_NOT_FOUND' | 'BOARD_EXISTS' | 'THREAD_NOT_FOUND' | 'THREAD_FULL' | 'THREAD_ARCHIVED' | 'POST_NOT_FOUND' | 'SHARE_NOT_FOUND' | 'SHARE_UNAVAILABLE' | 'THREAD_NOTE_LIMIT'>
-  | MoveError;
+  | TopicError;
 
 /** A board, thread or post the call named, then the content it sent. */
 const resourceHint = (error: ResourceError): string => {
@@ -186,7 +200,7 @@ const resourceHint = (error: ResourceError): string => {
     case 'THREAD_NOTE_LIMIT':
       return `Your trip already keeps ${error.limit} thread notes; remove ones you no longer need with remove_thread_note (list_thread_notes shows them).`;
     default:
-      return moveHint(error);
+      return topicHint(error);
   }
 };
 

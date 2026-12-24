@@ -52,6 +52,7 @@ const setup = async (entry: string, options: { readonly on?: BoardSlug } = {}) =
     reads = [...reads, path];
     if (path === '/api/activity/boards') return json({ boards: [boardOf(thread.board, 'ニュース'), boardOf(DEV, '開発')] });
     if (path === '/api/viewer') return json({ admin: true });
+    if (path === '/api/topics') return json({ now: 1, topics: [] });
     if (path === THREAD) return json(current());
     if (path === `${THREAD}/posts`) return json({ thread: current(), posts: Array.from({ length: 40 }, (_, index) => post(index + 1)), nextAfterNo: null, nextBeforeNo: null });
     if (path === SHARE) {
