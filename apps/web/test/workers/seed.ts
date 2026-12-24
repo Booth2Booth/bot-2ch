@@ -27,6 +27,7 @@ const TABLES = [
   'posts',
   'attachment_uploads',
   'attachments',
+  'thread_moves',
   'threads',
   'boards',
   'banned_principals',

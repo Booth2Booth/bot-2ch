@@ -7,12 +7,14 @@ import { useViewPolicy } from '../share/view-policy';
 import { DeleteDialog, useDeleteControl } from './delete-control/delete-dialog';
 import type { DeleteState, DeleteTarget } from './delete-control/machine';
 import { type DeleteWords, postWords, threadWords } from './delete-control/words';
+import type { MoveTarget } from './move-control/machine';
+import { ThreadMoveDialog, useMoveControl } from './move-control/move-dialog';
 
-type Moderation = { readonly deleteThread: () => void; readonly deletePost: (no: PostNo) => void };
+type Moderation = { readonly moveThread: () => void; readonly deleteThread: () => void; readonly deletePost: (no: PostNo) => void };
 
 const ModerationContext = createContext<Moderation | undefined>(undefined);
 
-/** Opens the delete dialogs of the thread page; undefined for a reader who is not an admin, and on the share page. */
+/** Opens the admin dialogs of the thread page; undefined for a reader who is not an admin, and on the share page. */
 export const useModeration = (): Moderation | undefined => use(ModerationContext);
 
 const targetOf = (state: DeleteState): DeleteTarget | undefined => {
@@ -53,34 +55,42 @@ const useWords = (thread: Thread | undefined, no: PostNo | undefined): DeleteWor
   return useMemo(() => (no === undefined ? threadWords(title, postCount) : postWords(no)), [title, postCount, no]);
 };
 
-const useRequests = (threadID: ThreadID, board: BoardSlug | undefined, open: (target: DeleteTarget) => void): Moderation | undefined =>
+type Openers = { readonly move: (target: MoveTarget) => void; readonly remove: (target: DeleteTarget) => void };
+
+const useRequests = (threadID: ThreadID, board: BoardSlug | undefined, { move, remove: open }: Openers): Moderation | undefined =>
   useMemo(
     () =>
       board === undefined
         ? undefined
         : {
+            moveThread: () => move({ threadID, from: board }),
             deleteThread: () => open({ kind: 'thread', threadID, board }),
             deletePost: (no) => open({ kind: 'post', threadID, no }),
           },
-    [threadID, board, open],
+    [threadID, board, move, open],
   );
 
 /**
- * An admin's delete dialog for the thread and its posts. It stays above the view: the room may say the thread is
- * deleted before the answer to our own request, and the move to the board still follows.
+ * An admin's dialogs for the thread and its posts. They stay above the view: the thread may be seen as deleted, or
+ * on its new board, before the answer to our own request, and what follows the request still happens.
  */
 export const ThreadModeration = ({ threadID, thread, children }: Props) => {
   const control = useDeleteControl();
   const isAdmin = useIsAdmin();
   const { dispatch, state } = control;
   const open = useCallback((target: DeleteTarget) => dispatch({ kind: 'open', target }), [dispatch]);
-  const requests = useRequests(threadID, thread?.board, open);
+  const moving = useMoveControl();
+  const moveDispatch = moving.dispatch;
+  const openMove = useCallback((target: MoveTarget) => moveDispatch({ kind: 'open', target }), [moveDispatch]);
+  const openers = useMemo(() => ({ move: openMove, remove: open }), [openMove, open]);
+  const requests = useRequests(threadID, thread?.board, openers);
   const no = postOf(state);
   const words = useWords(thread, no);
   return (
     <ModerationContext value={isAdmin && thread?.state.kind !== 'deleted' ? requests : undefined}>
       {children}
       <DeleteDialog control={control} words={words} />
+      <ThreadMoveDialog control={moving} title={thread?.title ?? ''} />
     </ModerationContext>
   );
 };

@@ -126,8 +126,8 @@ describe('the thread menu', () => {
   it.each([
     ['a reader of a private thread', false, false, ['外部に公開'], 0],
     ['a reader of a public thread', true, false, ['公開URLをコピー', '公開をやめる'], 0],
-    ['an admin of a private thread', false, true, ['外部に公開', 'スレを削除'], 1],
-    ['an admin of a public thread', true, true, ['公開URLをコピー', '公開をやめる', 'スレを削除'], 1],
+    ['an admin of a private thread', false, true, ['外部に公開', '板を移動', 'スレを削除'], 1],
+    ['an admin of a public thread', true, true, ['公開URLをコピー', '公開をやめる', '板を移動', 'スレを削除'], 1],
   ] as const)('offers %s what applies now', async (_who, isPublished, isAdmin, wanted, lines) => {
     await openThreadPage({ isPublished, isAdmin });
     await press(button('スレの操作'));

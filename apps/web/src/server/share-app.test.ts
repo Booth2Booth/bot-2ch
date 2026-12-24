@@ -121,6 +121,7 @@ describe('createShareApp: only the share routes exist', () => {
     ['POST', `/s/${TOKEN}`],
     ['POST', `/s/${TOKEN}/og.png`],
     ['POST', '/mcp'],
+    ['POST', `/api/threads/${THREAD_ID}/move`],
   ])('answers %s %s with the JSON 404', async (method, path) => {
     const { fakes, renderPage, request } = setup();
 
