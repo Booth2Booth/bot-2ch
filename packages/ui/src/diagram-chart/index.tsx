@@ -65,8 +65,7 @@ export const DiagramChart = (props: DiagramChartProps): React.JSX.Element => {
         )}
         {groups.map(({ box, block }, index) => (
           // oxlint-disable-next-line react/no-array-index-key -- a static drawing in the order given; ids are not used as keys
-          <g key={index}>
-            <rect x={box.x + PADDING.x - 4} y={box.y + PADDING.y / 2} width={block.width + 8} height={block.height} className={styles.labelBack} />
+          <g key={index} data-group-title="" className={styles.groupTitle}>
             <TextLines block={block} x={box.x + PADDING.x} y={box.y + PADDING.y / 2} anchor="start" />
           </g>
         ))}

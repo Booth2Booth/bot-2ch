@@ -16,17 +16,18 @@ const draw = async (props: DiagramChartProps): Promise<SVGSVGElement> => {
   return svg;
 };
 
+/** Eight groups: a chain three deep, with siblings on every level. */
+const PARENTS = [undefined, 'g0', 'g1', 'g1', 'g0', undefined, undefined, 'g5'] as const;
+
 const full: DiagramChartProps = {
   title: '全部',
   nodes: [
-    ...SHAPES.flatMap((shape) => LABELS.map((label, index) => ({ id: `${shape}${index}`, label, shape, group: index === 0 ? 'inner' : undefined }))),
-    ...Array.from({ length: 26 }, (_, index) => ({ id: `n${index}`, label: `n${index}` })),
+    ...SHAPES.flatMap((shape) => LABELS.map((label, index) => ({ id: `${shape}${index}`, label, shape }))),
+    ...Array.from({ length: 18 }, (_, index) => ({ id: `n${index}`, label: `n${index}` })),
+    ...PARENTS.map((_, index) => ({ id: `m${index}`, label: `m${index}`, group: `g${index}` })),
   ],
-  groups: [
-    { id: 'outer', label: LABELS[0] },
-    { id: 'inner', label: LABELS[1], parent: 'outer' },
-  ],
-  edges: Array.from({ length: 60 }, (_, index) => ({ from: `n${index % 26}`, to: `n${(index * 7) % 26}`, label: `線${index}` })),
+  groups: PARENTS.map((parent, index) => ({ id: `g${index}`, label: LABELS[index % 2] ?? '', parent })),
+  edges: Array.from({ length: 60 }, (_, index) => ({ from: `n${index % 18}`, to: index % 3 === 0 ? `m${index % 8}` : `n${(index * 7) % 18}`, label: `線${index}` })),
 };
 
 describe('DiagramChart', () => {
@@ -55,6 +56,15 @@ describe('DiagramChart', () => {
     expect(textsOutside(svg)).toEqual([]);
     expect(overlappingTexts(svg)).toEqual([]);
     expect(svg.outerHTML).not.toContain('NaN');
+  });
+
+  it('fills every node, so a line behind it does not show through, and edges the group titles in the surface colour', async () => {
+    const svg = await draw({ title: '塗り', nodes: SHAPES.map((shape) => ({ id: shape, label: shape, shape, group: 'g' })), groups: [{ id: 'g', label: '枠' }], edges: [] });
+    const outlines = [...svg.querySelectorAll('[data-shape] > :not(text)')];
+    expect(outlines.map((outline) => getComputedStyle(outline).fill)).not.toContain('none');
+    const title = svg.querySelector('[data-group-title] text') ?? svg;
+    expect(getComputedStyle(title).paintOrder).toContain('stroke');
+    expect(getComputedStyle(title).stroke).not.toBe('none');
   });
 
   it('dashes an external node and a dashed line, and nothing else', async () => {
