@@ -96,7 +96,7 @@
 
 ### サービス・MCP・REST
 
-- `ModerationService.moveThread(admin, { threadID, board, reason })` → `{ from, to }`。`write-guard` の管理者判定を通す。合図は commit の後に送り、失敗はログだけにする（ページの一覧は pull が直す。Room の記憶は直らない。上の「既知の制限」）。
+- `ModerationService.moveThread(admin, { threadID, board, reason })` → `{ from, to }`。`write-guard` の管理者判定を通す。合図は commit の後に送り、失敗はログだけにする（ページの一覧は pull が直す。戻ってきたスレは次のレスで Room も通す。上の「移動の合図が失われたとき」）。
 - MCP `move_thread { thread_id, board, reason }` → `{ moved: { thread_id, from, to } }`。元に戻せるので `destructiveHint: false`、同じ引数の 2 回目は状態を変えないので `idempotentHint: true`。
 - `POST /api/threads/:id/move { board, reason }`。`requireSameOriginJSON` を通す。server functions の計画が先に入ったら、そちらの形で足す。
 

@@ -36,7 +36,7 @@
  * A thread moved to another board is a departure here and an arrival there, numbered by the move. The room keeps the
  * newest move per thread (never cleared by a flush), ignores an older one and, while the thread is away, any upsert
  * without more posts than the departure.
- * Accepted until the periodic pull: an older row, when a post's upsert overtakes `arrived` (ignored as away) or is
+ * Accepted until the periodic pull: an older row, when a post's upsert overtakes `arrived` (ignored as away if the departure was read late enough to count it) or is
  * delivered before a late `departed` (which replaces or removes it).
  * The default step hardly reaches a move's races, so boardMoves narrows it (MOVES_ONLY).
  *
@@ -76,7 +76,7 @@
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverCameBack --max-samples 10000 --max-steps 30                # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverIgnoredStaleMove --max-samples 10000 --max-steps 30        # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=boardMoves --invariant=safety --max-samples 100000 --max-steps 20                    # holds
- *   mise exec -- quint run specs/room.qnt --main=boardMoves --invariant=neverStaleAfterMove --max-samples 1000000 --max-steps 20       # violated by design (witness: repaired by the pull)
+ *   mise exec -- quint run specs/room.qnt --main=boardMoves --invariant=neverStaleAfterMove --max-samples 100000 --max-steps 20       # violated by design (witness: repaired by the pull)
  *   mise exec -- quint run specs/room.qnt --main=boardLostMoves --invariant=lossySafety --max-samples 100000 --max-steps 25   # holds
  *   mise exec -- quint run specs/room.qnt --main=boardBugNeverLetBack --invariant=shownAfterReturn --max-samples 100000 --max-steps 25   # violated (bug instance)
  *   mise exec -- quint run specs/room.qnt --main=boardBugLetSameBack --invariant=awayStaysAway --max-samples 100000 --max-steps 25   # violated (bug instance)
@@ -734,7 +734,8 @@ module boardBatch {
   val viewMonotone = not(sawRegress)
   /** Once the room has the deletion, it never broadcasts that thread again, whatever late retry arrives. */
   val deletedStaysDeleted = not(sawResurrect)
-  /** Once the room has the newest departure, no flush shows the thread until it is moved back. */
+  /** Once the room has the newest departure, no flush shows the thread until it is moved back. A thread that came back
+      and left again may show until the second departure lands, or until the pull if that one is lost. */
   val awayStaysAway = not(sawBackWhileAway)
   val quiet = inflight.size() == 0 and pending.keys().size() == 0 and alarm == AlarmUnset
   pure def hasRow(v: int): bool = v != DELETED and v != 0

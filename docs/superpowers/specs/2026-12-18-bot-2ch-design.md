@@ -68,7 +68,7 @@ bot ─MCP─▶ Worker ─D1 batch(採番)─▶ RealtimeService.notify
 - 板の部屋の合図はメタデータを直接載せ（UI は行を差し替えて並べ直す）、alarm で約 1 秒ごとにまとめて送る。
 - スレを別の板へ移したとき（§9）は、元の板の部屋へ `departed`、移動先の板の部屋へ `arrived` を、移動の番号（`thread_moves.id`）を付けて送る。部屋はスレごとに最後の移動（`placements`、500 件まで。古いものから落とす）を覚え、それより大きくない番号の通知は捨てる。`departed` は commit の後に読んだレス数も運ぶ。番号の無い upsert は、出ていったスレには、そのレス数を超えるときだけ効く（書いた側も commit の後に行を読むので、元の板に届く、より多いレス数の行は、戻ってきた後のものしかない）。削除は最終で、墓標のあるスレには何も効かない。ブラウザへの形は `threads {upserted, deleted}` のまま（`departed` は `deleted`、`arrived` は `upserted` に入る）。仕様は `specs/room.qnt` の module `boardBatch`。
   - 送る行は commit の後に読む。読んだ行が削除済みなら、移動ではなく削除の合図を、元の板・移動先・今の板に送る。
-  - 移動の合図が失われたとき: ページの一覧は次の pull で直る。戻ってきた板で `arrived` が失われても、次のレスの upsert が通るので、そのスレは一覧に戻る（#158）。それまでに起きたレス数の変わらない変化は、pull のときだけ出る。`departed` が失われると、元の板の一覧に行が残り、pull で消える。`specs/room.qnt` の `boardLostMoves`。
+  - 移動の合図が失われたとき: ページの一覧は次の pull で直る。戻ってきた板で `arrived` が失われても、次のレスの upsert が通るので、そのスレは一覧に戻る（#158）。それまでに起きたレス数の変わらない変化は、pull のときだけ出る。`departed` が失われると、元の板の一覧に行が残り、pull で消える。レス数を運ばない古い `departed` で出ていったスレは、もう一度移すまで今までどおり通らない。`specs/room.qnt` の `boardLostMoves`。
   - 受け入れる遅れ: スレを戻す移動と書き込みがほぼ同時で、書き込みの upsert が `arrived` か遅れた `departed` を追い越すと、行は正しい板に 1 つ前の版で残り、ページの次の pull で直る。周期 pull（`PERIODIC_PULL_MS` = 45 秒）で直るのは板の最後の合図から 45〜90 秒後で、合図が 45 秒より短い間隔で届き続ける間は後ろへ延びる（上の規則と同じ）。
 - `notify` は `ctx.waitUntil` で送る。**自前のリトライは書かず、DO の [Automatic retries](https://developers.cloudflare.com/durable-objects/best-practices/automatic-retries/) に任せる。**
   - stub は namespace から `env.ROOM.getByName(name, { retry: { maxRetries: 4, timeoutMs: 5000 } })` で作る。RPC の引数や戻り値として受け取った stub はリトライされない。
