@@ -5,7 +5,7 @@ export const badgeRoot = css({
   display: 'inline-flex',
   alignItems: 'center',
   flexShrink: '0',
-  width: '[4.25rem]',
+  width: { base: '[4.5rem]', _finePointer: '[4.25rem]' },
   height: '[calc(token(fontSizes.xl) * token(lineHeights.tight))]',
 });
 

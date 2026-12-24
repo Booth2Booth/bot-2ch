@@ -224,6 +224,20 @@ describe('sizes', () => {
     expect(botUiPreset.conditions?.extend).toEqual({ finePointer: '@media (pointer: fine)' });
   });
 
+  it('has no text under 12px but under a mouse, where the two smallest are those of naporin0624/ui', () => {
+    expect(botUiPreset.theme?.semanticTokens?.fontSizes).toEqual({
+      '2xs': { value: { base: '{fontSizes.sm}', _finePointer: '0.625rem' } },
+      xs: { value: { base: '{fontSizes.sm}', _finePointer: '0.6875rem' } },
+    });
+    // The smallest of the others is 12.2px at the 15px root.
+    expect(botUiPreset.theme?.tokens?.fontSizes).toEqual({
+      sm: { value: '0.8125rem' },
+      base: { value: '0.9375rem' },
+      lg: { value: '1.125rem' },
+      xl: { value: '1.5rem' },
+    });
+  });
+
   it('sets the root to 15px of the browser default of 16px, as a share of it: a reader who set a larger one keeps it', () => {
     expect(botUiPreset.globalCss).toHaveProperty('html', { fontSize: '93.75%', lineHeight: '1.6' });
   });

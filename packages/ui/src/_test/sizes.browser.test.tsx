@@ -48,7 +48,8 @@ const heightOf = (element: Element): number => element.getBoundingClientRect().h
 const fontOf = (element: Element): number => Number.parseFloat(getComputedStyle(element).fontSize);
 const button = (name: string): Element => page.getByRole('button', { name, exact: true }).element();
 
-const XS = 0.6875 * 15;
+/** `xs` of naporin0624/ui under a mouse, `sm` under a finger. */
+const xs = (isFinger: boolean): number => (isFinger ? 0.8125 : 0.6875) * 15;
 
 const deleteDialog = (
   <ConfirmDeleteDialog
@@ -121,7 +122,7 @@ describe.each([
       </Tabs>,
     );
     const tab = page.getByRole('tab').element();
-    expect([heightOf(tab), fontOf(tab)]).toEqual([24, XS]);
+    expect([heightOf(tab), fontOf(tab)]).toEqual([24, xs(isFinger)]);
   });
 
   it('a select, its options and a number are 24px high', async () => {
@@ -149,8 +150,8 @@ describe.each([
     const frame = document.querySelector('[role="dialog"], [role="alertdialog"]') ?? document.body;
     await expect.poll(() => frame.getBoundingClientRect().width).toBe(240);
     expect(names.map((name) => [heightOf(button(name)), fontOf(button(name))])).toEqual([
-      [24, XS],
-      [24, XS],
+      [24, xs(isFinger)],
+      [24, xs(isFinger)],
     ]);
     const lines = [...frame.querySelectorAll('input:not([type="hidden"]), button[aria-haspopup]')].filter((one) => one.closest('[aria-hidden="true"]') === null);
     expect(lines.length).toBeGreaterThan(0);
@@ -176,7 +177,7 @@ describe.each([
     expect(heightOf(button('やめる'))).toBe(24);
   });
 
-  it('a disclosure is 24px high, a callout icon 16px and a badge in the smallest size', async () => {
+  it('a disclosure is 24px high, a callout icon 16px and a badge in the small size', async () => {
     await touch(isFinger);
     const { container } = await render(
       <>
@@ -191,7 +192,7 @@ describe.each([
     );
     expect(heightOf(button('ログ'))).toBe(24);
     expect(container.querySelector('[role="note"] svg')?.getBoundingClientRect().width).toBe(16);
-    expect(fontOf(page.getByText('稼働中').element())).toBe(0.625 * 15);
+    expect(fontOf(page.getByText('稼働中').element())).toBe((isFinger ? 0.8125 : 0.625) * 15);
   });
 
   it('the image viewer has outlined 28px icon buttons', async () => {
@@ -254,7 +255,7 @@ describe('a text field under a finger', () => {
   it('is in the small size of the design system under a mouse', async () => {
     await render(deleteDialog);
     const fields = [...document.querySelectorAll('[role="alertdialog"] :is(textarea, input)')];
-    expect(fields.map(fontOf)).toEqual([XS, XS]);
+    expect(fields.map(fontOf)).toEqual([xs(false), xs(false)]);
   });
 });
 

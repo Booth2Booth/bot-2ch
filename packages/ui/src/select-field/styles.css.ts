@@ -36,7 +36,8 @@ export const trigger = css(triggerStyle);
 export const value = css({
   minWidth: '[0]',
   paddingBlock: '[2px]',
-  lineHeight: '[1.5]',
+  // One line of the larger text of a phone still fits the 24px box.
+  lineHeight: { base: '[1.4]', _finePointer: '[1.5]' },
   overflowWrap: 'anywhere',
   '&[data-placeholder]': { color: 'text.muted' },
 });

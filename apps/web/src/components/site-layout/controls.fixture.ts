@@ -127,3 +127,33 @@ export const centresOf = (root: Document | Element) => ({
   heading: centreOf(root.querySelector('button[aria-label="スレの操作"]')),
   posts: [...root.querySelectorAll('button[aria-label^="レス "]')].map(centreOf),
 });
+
+/** What the reader sees of its text, in px; none for words that are only read out, which are clipped to a pixel. */
+const isSeen = (element: Element): boolean => {
+  const { width, height } = element.getBoundingClientRect();
+  return width > 1 && height > 1 && element.checkVisibility({ visibilityProperty: true });
+};
+
+const hasText = (element: Element): boolean => [...element.childNodes].some((node) => node instanceof Text && node.data.trim() !== '');
+
+/** Every text of the page under `min` px, and that of an empty field. Charts scale their own text with the plot: see packages/ui. */
+export const smallerThan = (min: number, root: Document | Element = document): readonly string[] =>
+  [...root.querySelectorAll('body *, :scope *')]
+    .filter((element) => element.closest('svg, head, script, style') === null && (hasText(element) || element.matches('input, textarea')) && isSeen(element))
+    .map((element) => [element, Number.parseFloat(getComputedStyle(element).fontSize)] as const)
+    .filter(([, px]) => px < min)
+    .map(([element, px]) => `${nameOf(element).slice(0, 40)}: ${px}`);
+
+const linesOf = (element: Element): number => {
+  const tops = [...element.childNodes].flatMap((node) => {
+    if (!(node instanceof Text)) return [];
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return [...range.getClientRects()].filter(({ width }) => width > 0).map(({ top }) => top);
+  });
+  return tops.filter((top, index) => tops.slice(0, index).every((other) => Math.abs(other - top) > 4)).length;
+};
+
+/** The buttons, tabs, options, menu items and links of a switch whose words take more than one line. */
+export const wrapped = (root: Document | Element = document): readonly string[] =>
+  [...root.querySelectorAll('button, [role="tab"], [role="option"], [role="menuitem"], nav a')].filter((element) => isSeen(element) && linesOf(element) > 1).map(nameOf);

@@ -184,8 +184,7 @@ export const botUiPreset: Preset = definePreset({
         tight: { value: '1.3' },
       },
       fontSizes: {
-        '2xs': { value: '0.625rem' },
-        xs: { value: '0.6875rem' },
+        // `2xs` and `xs` are semantic: they are larger under a finger.
         sm: { value: '0.8125rem' },
         base: { value: '0.9375rem' },
         lg: { value: '1.125rem' },
@@ -220,6 +219,11 @@ export const botUiPreset: Preset = definePreset({
       },
     },
     semanticTokens: {
+      fontSizes: {
+        // naporin0624/ui's 9.4px and 10.3px are too small to read on a phone: `sm` (12.2px) there.
+        '2xs': { value: { base: '{fontSizes.sm}', _finePointer: '0.625rem' } },
+        xs: { value: { base: '{fontSizes.sm}', _finePointer: '0.6875rem' } },
+      },
       sizes: {
         // Least height of a link that is a whole row of a list (threads, boards): the rows touch, so none can reach past its own.
         listRow: { value: { base: '{sizes.tap}', _finePointer: '2rem' } },
