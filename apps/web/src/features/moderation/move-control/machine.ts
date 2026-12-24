@@ -21,7 +21,8 @@ export type MoveState =
   | { readonly kind: 'idle' }
   | { readonly kind: 'editing'; readonly target: MoveTarget; readonly input: MoveInput }
   | { readonly kind: 'submitting'; readonly move: Move; readonly request: 'requested' | 'sent' }
-  | { readonly kind: 'failed'; readonly target: MoveTarget; readonly input: MoveInput; readonly failure: MoveFailure }
+  /** `reread`: the board list the admin chose from is out of date, and is to be read again. */
+  | { readonly kind: 'failed'; readonly target: MoveTarget; readonly input: MoveInput; readonly failure: MoveFailure; readonly reread: 'requested' | 'none' }
   | { readonly kind: 'done'; readonly move: Move }
   | { readonly kind: 'detached'; readonly answer: LateAnswer };
 
@@ -36,7 +37,7 @@ export type MoveEvent =
   | { readonly kind: 'issued' }
   | { readonly kind: 'detached' };
 
-export type MoveEffect = { readonly kind: 'move' | 'relocate' | 'follow'; readonly move: Move };
+export type MoveEffect = { readonly kind: 'move' | 'relocate' | 'follow'; readonly move: Move } | { readonly kind: 'reread' };
 
 /** Every event but `detached`, which transition handles for every state at once. */
 type LiveEvent = Exclude<MoveEvent, { readonly kind: 'detached' }>;
@@ -96,6 +97,8 @@ const submitted = (state: Editable): MoveState => {
   return move === undefined ? state : { kind: 'submitting', move, request: 'requested' };
 };
 
+const rereadIssued = (state: Editable): MoveState => (state.kind === 'failed' && state.reread === 'requested' ? { ...state, reread: 'none' } : state);
+
 /** Editing and failed take the same input events; failed forgets its failure on any edit. */
 const onInput = (state: Editable, event: LiveEvent): MoveState => {
   switch (event.kind) {
@@ -107,10 +110,11 @@ const onInput = (state: Editable, event: LiveEvent): MoveState => {
       return { kind: 'editing', target: state.target, input: { ...state.input, reason: event.value } };
     case 'submit':
       return submitted(state);
+    case 'issued':
+      return rereadIssued(state);
     case 'open':
     case 'succeeded':
     case 'rejected':
-    case 'issued':
       return state;
     default: {
       const _exhaustive: never = event;
@@ -124,7 +128,7 @@ type Submitting = Extract<MoveState, { kind: 'submitting' }>;
 const onAnswer = ({ move }: Submitting, failure: MoveFailure | 'alreadyThere'): MoveState => {
   if (failure === 'alreadyThere') return { kind: 'done', move };
   const { threadID, from, to, reason } = move;
-  return { kind: 'failed', target: { threadID, from }, input: { to, reason }, failure };
+  return { kind: 'failed', target: { threadID, from }, input: { to, reason }, failure, reread: failure === 'boardGone' ? 'requested' : 'none' };
 };
 
 const onSubmitting = (state: Submitting, event: LiveEvent): MoveState => {
@@ -246,9 +250,10 @@ export const fx = (state: MoveState): readonly MoveEffect[] => {
       ];
     case 'detached':
       return state.answer.kind === 'moved' ? [{ kind: 'relocate', move: state.answer.move }] : [];
+    case 'failed':
+      return state.reread === 'requested' ? [{ kind: 'reread' }] : [];
     case 'idle':
     case 'editing':
-    case 'failed':
       return [];
     default: {
       const _exhaustive: never = state;

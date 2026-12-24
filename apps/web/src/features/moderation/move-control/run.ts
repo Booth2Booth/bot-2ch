@@ -13,6 +13,8 @@ export type MoveDeps = {
   readonly relocate: (move: Move) => void;
   /** The URL takes the new board; the page stays. */
   readonly follow: (move: Move) => void;
+  /** The list of boards to move to is read again. */
+  readonly reread: () => void;
 };
 
 const ISSUED: MoveEvent = { kind: 'issued' };
@@ -51,19 +53,22 @@ const request = async (deps: MoveDeps, move: Move, dispatch: (event: MoveEvent) 
   }
 };
 
-const run = (deps: MoveDeps, { kind, move }: MoveEffect, dispatch: (event: MoveEvent) => void): void => {
-  switch (kind) {
+const run = (deps: MoveDeps, effect: MoveEffect, dispatch: (event: MoveEvent) => void): void => {
+  switch (effect.kind) {
     case 'move':
-      void request(deps, move, dispatch);
+      void request(deps, effect.move, dispatch);
       return;
     case 'relocate':
-      deps.relocate(move);
+      deps.relocate(effect.move);
       return;
     case 'follow':
-      deps.follow(move);
+      deps.follow(effect.move);
+      return;
+    case 'reread':
+      deps.reread();
       return;
     default: {
-      const _exhaustive: never = kind;
+      const _exhaustive: never = effect;
       return _exhaustive;
     }
   }

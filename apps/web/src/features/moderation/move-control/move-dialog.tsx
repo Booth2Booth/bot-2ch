@@ -6,10 +6,10 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { useApiClient } from '../../api/api-context';
 import { boardActivityQueryOptions } from '../../api/social';
 import { useDetachOnUnmount } from '../use-detach-on-unmount';
-import { type MoveEvent, type MoveFailure, type MoveInput, type MoveState, type MoveTarget, canSubmit } from './machine';
+import type { MoveEvent, MoveFailure, MoveInput, MoveState, MoveTarget } from './machine';
 import { createMoveControl } from './run';
-import { optionsOf, relocate, sendMove } from './targets';
-import { currentLabelOf, moveWords } from './words';
+import { type Destinations, destinationsOf, rereadBoards, relocate, sendMove, submittable } from './targets';
+import { currentLabelOf, errorOf, moveWords, placeholderOf } from './words';
 
 export type MoveControl = { readonly state: MoveState; readonly dispatch: (event: MoveEvent) => void };
 
@@ -23,6 +23,7 @@ export const useMoveControl = (): MoveControl => {
     createMoveControl({
       move: async (move) => sendMove(client, move),
       relocate: (move) => relocate(queryClient, move),
+      reread: () => rereadBoards(queryClient),
       follow: ({ to, threadID }) =>
         // The same page under another URL: the reader keeps their place, search and hash.
         void router.navigate({
@@ -72,12 +73,16 @@ type Props = { readonly control: MoveControl; readonly title: string };
 
 type OpenProps = Props & { readonly view: Extract<DialogView, { isOpen: true }> };
 
-/** Mounted while open, so the boards are read only then; unread ones leave nothing to choose, so nothing is sent. */
+const NO_OPTIONS: readonly never[] = [];
+
+const optionsIn = (destinations: Destinations) => (destinations.kind === 'listed' ? destinations.options : NO_OPTIONS);
+
+/** Mounted while open, so the boards are read only then, and again each time it is opened after a failure. */
 const OpenMoveDialog = ({ control: { state, dispatch }, title, view }: OpenProps) => {
   const client = useApiClient();
-  const { data } = useQuery(boardActivityQueryOptions(client));
+  const { data, status } = useQuery(boardActivityQueryOptions(client));
   const { from } = view.target;
-  const options = useMemo(() => optionsOf(data, from), [data, from]);
+  const destinations = useMemo(() => destinationsOf({ status, data }, from), [status, data, from]);
   const words = useMemo(() => moveWords(title), [title]);
   const handleOpenChange = useCallback(
     (isOpen: boolean) => {
@@ -96,9 +101,9 @@ const OpenMoveDialog = ({ control: { state, dispatch }, title, view }: OpenProps
       isOpen
       onOpenChange={handleOpenChange}
       destinationLabel={words.destinationLabel}
-      placeholder={words.placeholder}
+      placeholder={placeholderOf(words, destinations.kind)}
       requiredText={words.requiredText}
-      options={options}
+      options={optionsIn(destinations)}
       destination={view.input.to}
       onDestinationChange={handleDestination}
       reasonLabel={words.reasonLabel}
@@ -107,9 +112,9 @@ const OpenMoveDialog = ({ control: { state, dispatch }, title, view }: OpenProps
       reasonMaxLength={REASON_MAX}
       submitLabel={words.submitLabel}
       cancelLabel={words.cancelLabel}
-      isSubmitDisabled={!canSubmit(state)}
+      isSubmitDisabled={!submittable(state, destinations)}
       isPending={view.isPending}
-      errorMessage={view.failure === undefined ? undefined : words.failures[view.failure]}
+      errorMessage={errorOf(words, destinations.kind, view.failure)}
       onSubmit={handleSubmit}
     />
   );

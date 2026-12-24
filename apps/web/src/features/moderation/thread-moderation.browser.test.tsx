@@ -437,19 +437,72 @@ describe('moving the thread', () => {
     expect(router.state.location.pathname).toBe(`/${thread.board}/${THREAD_ID}`);
   });
 
-  it('cannot be sent when the boards cannot be read, and leaves the page as it was', async () => {
-    const { reads, sent } = await setup({ boards: async () => json({ error: 'STORAGE_UNAVAILABLE' }, 503) });
+  it('says it is reading the boards, then that it could not, and reads them again when opened again', async () => {
+    const gate = held();
+    let reading = gate.answer;
+    const { sent } = await setup({ boards: async () => reading() });
     await openMoveDialog();
-    await expect.poll(() => reads().some((path) => path.endsWith('/api/activity/boards'))).toBe(true);
-    await browser.getByRole('textbox', { name: '移動の理由' }).fill('板違い');
+    await expect.element(destination()).toHaveTextContent('板を読み込んでいます…');
+    await expect.element(browser.getByRole('alert')).not.toBeInTheDocument();
 
+    gate.release(json({ error: 'STORAGE_UNAVAILABLE' }, 503));
+
+    await expect.element(browser.getByRole('alert')).toHaveTextContent('板の一覧を読めませんでした。閉じてから、もう一度開いてください。');
+    await expect.element(destination()).toHaveTextContent('板を選ぶ');
     await expect.element(moveSubmit()).toBeDisabled();
     await expect.element(moveDialog().getByText('/news/')).toBeVisible();
     await userEvent.keyboard('{Escape}');
-
     await expect.element(moveDialog()).not.toBeInTheDocument();
-    await expect.element(browser.getByRole('heading', { level: 1 })).toBeVisible();
     await expect.poll(() => document.activeElement).toBe(threadMenu().element());
+
+    reading = async () => json({ boards: BOARDS });
+    await openMoveDialog();
+
+    await press(destination());
+    await expect.poll(optionNames).toEqual(['開発 /dev/', '雑談 /chat/']);
+    expect(browser.getByRole('alert').query()).toBeNull();
     expect(sent()).toEqual([]);
+  });
+
+  it('keeps to the boards it has, saying nothing, when reading them again fails', async () => {
+    let reading = async () => json({ boards: BOARDS });
+    const { reads } = await setup({ boards: async () => reading() });
+    await openMoveDialog();
+    await expect.element(moveDialog().getByText('ニュース /news/')).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(moveDialog()).not.toBeInTheDocument();
+    reading = async () => json({ error: 'STORAGE_UNAVAILABLE' }, 503);
+
+    await openMoveDialog();
+
+    await expect.poll(() => reads().filter((path) => path.endsWith('/api/activity/boards')).length).toBe(2);
+    await press(destination());
+    await expect.poll(optionNames).toEqual(['開発 /dev/', '雑談 /chat/']);
+    expect(browser.getByRole('alert').query()).toBeNull();
+  });
+
+  it('says there is no other board to move to', async () => {
+    await setup({ boards: async () => json({ boards: [boardOf(thread.board, 'ニュース')] }) });
+
+    await openMoveDialog();
+
+    await expect.element(destination()).toHaveTextContent('移せる板がほかにありません。');
+    await expect.element(moveSubmit()).toBeDisabled();
+  });
+
+  it('reads the boards again when the destination is gone, and will not send to it', async () => {
+    let boards = BOARDS;
+    const { sent } = await setup({ boards: async () => json({ boards }), answer: async () => json({ error: 'BOARD_NOT_FOUND' }, 404) });
+    await fillMove();
+    boards = BOARDS.filter((one) => one.board.slug !== 'dev');
+
+    await press(moveSubmit());
+
+    await expect.element(browser.getByRole('alert')).toHaveTextContent('移動先の板は削除されています。別の板を選んでください。');
+    await expect.element(destination()).toHaveTextContent('板を選ぶ');
+    await expect.element(moveSubmit()).toBeDisabled();
+    await press(destination());
+    await expect.poll(optionNames).toEqual(['雑談 /chat/']);
+    expect(sent()).toHaveLength(1);
   });
 });

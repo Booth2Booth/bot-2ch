@@ -13,7 +13,7 @@ const move = { threadID, from, to, reason: 'wrong board' };
 
 const editing = (input: MoveInput = ready): MoveState => ({ kind: 'editing', target, input });
 const submitting = (request: 'requested' | 'sent'): MoveState => ({ kind: 'submitting', move, request });
-const failed = (failure: MoveFailure, input: MoveInput = ready): MoveState => ({ kind: 'failed', target, input, failure });
+const failed = (failure: MoveFailure, input: MoveInput = ready, reread: 'requested' | 'none' = 'none'): MoveState => ({ kind: 'failed', target, input, failure, reread });
 const done: MoveState = { kind: 'done', move };
 const waiting: MoveState = { kind: 'detached', answer: { kind: 'waiting', move } };
 const movedLate: MoveState = { kind: 'detached', answer: { kind: 'moved', move } };
@@ -33,6 +33,7 @@ const STATES = {
   longReason: editing(longReason),
   failed: failed('unavailable'),
   failedUnready: failed('boardGone', noDestination),
+  rereading: failed('boardGone', ready, 'requested'),
   requested: submitting('requested'),
   sent: submitting('sent'),
   done,
@@ -64,6 +65,9 @@ type EventName = keyof typeof EVENTS;
 
 const FAILURES = ['forbidden', 'invalid', 'threadGone', 'boardGone', 'moved', 'unavailable'] as const;
 
+/** A board that is gone is still in the list the admin chose from: it is read again. */
+const answered = (failure: MoveFailure): MoveState => failed(failure, { to, reason: move.reason }, failure === 'boardGone' ? 'requested' : 'none');
+
 /** editing and failed take the same input events. */
 const inputs = (input: { to: BoardSlug | undefined; reason: string }): Partial<Record<EventName, MoveState>> => ({
   cancel: initialMove,
@@ -76,7 +80,7 @@ const onSubmitting: Partial<Record<EventName, MoveState>> = {
   succeeded: done,
   alreadyThere: done,
   detached: waiting,
-  ...Object.fromEntries(FAILURES.map((failure) => [failure, failed(failure, { to, reason: move.reason })])),
+  ...Object.fromEntries(FAILURES.map((failure) => [failure, answered(failure)])),
 };
 
 /** What changes; every pair not listed keeps its state. */
@@ -89,6 +93,7 @@ const CHANGES: Record<StateName, Partial<Record<EventName, MoveState>>> = {
   longReason: inputs(longReason),
   failed: { ...inputs(ready), submit: submitting('requested') },
   failedUnready: inputs(noDestination),
+  rereading: { ...inputs(ready), submit: submitting('requested'), issued: failed('boardGone') },
   requested: { ...onSubmitting, issued: submitting('sent') },
   sent: onSubmitting,
   done: { issued: initialMove, detached: settled },
@@ -121,7 +126,7 @@ describe('transition', () => {
 
 describe('canSubmit', () => {
   it.each(names(STATES))('%s', (state) => {
-    expect(canSubmit(STATES[state])).toBe(state === 'editing' || state === 'failed');
+    expect(canSubmit(STATES[state])).toBe(state === 'editing' || state === 'failed' || state === 'rereading');
   });
 
   it('takes a reason of exactly 500 characters', () => {
@@ -137,6 +142,7 @@ describe('fx', () => {
       { kind: 'follow', move },
     ],
     movedLate: [{ kind: 'relocate', move }],
+    rereading: [{ kind: 'reread' }],
   };
 
   it.each(names(STATES))('%s', (state) => {

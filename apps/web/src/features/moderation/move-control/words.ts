@@ -1,5 +1,6 @@
 import type { Board, BoardSlug } from '@bot-2ch/domain/model';
 import type { MoveFailure } from './machine';
+import type { Destinations } from './targets';
 
 export type BoardActivities = readonly { readonly board: Board }[];
 
@@ -13,6 +14,9 @@ export type MoveWords = {
   readonly reasonLabel: string;
   readonly submitLabel: string;
   readonly cancelLabel: string;
+  readonly loading: string;
+  readonly unreadable: string;
+  readonly noOtherBoard: string;
   readonly failures: Readonly<Record<MoveFailure, string>>;
 };
 
@@ -25,6 +29,9 @@ export const moveWords = (title: string): MoveWords => ({
   reasonLabel: '移動の理由',
   submitLabel: '移動する',
   cancelLabel: 'やめる',
+  loading: '板を読み込んでいます…',
+  unreadable: '板の一覧を読めませんでした。閉じてから、もう一度開いてください。',
+  noOtherBoard: '移せる板がほかにありません。',
   failures: {
     forbidden: 'スレを移動できるのは管理者だけです。',
     invalid: '移動先を選び、理由を 1〜500 文字で書いてください。',
@@ -34,6 +41,29 @@ export const moveWords = (title: string): MoveWords => ({
     unavailable: 'スレを移動できませんでした。少し待ってから、もう一度押してください。',
   },
 });
+
+/** What the destination control shows while nothing is chosen. */
+export const placeholderOf = (words: MoveWords, kind: Destinations['kind']): string => {
+  switch (kind) {
+    case 'loading':
+      return words.loading;
+    case 'none':
+      return words.noOtherBoard;
+    case 'listed':
+    case 'failed':
+      return words.placeholder;
+    default: {
+      const _exhaustive: never = kind;
+      return _exhaustive;
+    }
+  }
+};
+
+/** The move's own failure comes before the list's. */
+export const errorOf = (words: MoveWords, kind: Destinations['kind'], failure: MoveFailure | undefined): string | undefined => {
+  if (failure !== undefined) return words.failures[failure];
+  return kind === 'failed' ? words.unreadable : undefined;
+};
 
 export const boardLabel = ({ slug, title }: Pick<Board, 'slug' | 'title'>): string => `${title} /${slug}/`;
 

@@ -5,13 +5,38 @@ import { boardQueryKey } from '../../api/queries';
 import { BOARD_ACTIVITY_KEY, HOT_KEY } from '../../api/social';
 import { sharesKey } from '../../share/cache';
 import { type ThreadPostsData, relocateThread, threadPostsKey } from '../../thread/cache';
-import type { Move } from './machine';
+import { type Move, type MoveState, canSubmit } from './machine';
 import { type BoardActivities, boardLabel } from './words';
 
 // What moving a thread means outside the dialog: where it can go, the request, and the caches.
 
-export const optionsOf = (activities: BoardActivities | undefined, from: BoardSlug): readonly { readonly id: BoardSlug; readonly label: string }[] =>
-  (activities ?? []).filter(({ board }) => board.slug !== from).map(({ board }) => ({ id: board.slug, label: boardLabel(board) }));
+type Option = { readonly id: BoardSlug; readonly label: string };
+
+/** What the dialog has to choose from, as the read of the board list stands. */
+export type Destinations = { readonly kind: 'loading' } | { readonly kind: 'failed' } | { readonly kind: 'none' } | { readonly kind: 'listed'; readonly options: readonly Option[] };
+
+type BoardsQuery = { readonly status: 'pending' | 'error' | 'success'; readonly data: BoardActivities | undefined };
+
+const offeredOf = (activities: BoardActivities, from: BoardSlug): Destinations => {
+  const options = activities.filter(({ board }) => board.slug !== from).map(({ board }) => ({ id: board.slug, label: boardLabel(board) }));
+  return options.length === 0 ? { kind: 'none' } : { kind: 'listed', options };
+};
+
+/** Boards already read are offered whatever became of a later read. */
+export const destinationsOf = ({ status, data }: BoardsQuery, from: BoardSlug): Destinations => {
+  if (data !== undefined) return offeredOf(data, from);
+  return status === 'error' ? { kind: 'failed' } : { kind: 'loading' };
+};
+
+/** `submit` moves on, and the chosen board is still among those offered. */
+export const submittable = (state: MoveState, destinations: Destinations): boolean => {
+  if (!canSubmit(state) || destinations.kind !== 'listed') return false;
+  return (state.kind === 'editing' || state.kind === 'failed') && destinations.options.some(({ id }) => id === state.input.to);
+};
+
+export const rereadBoards = (cache: QueryClient): void => {
+  void cache.invalidateQueries({ queryKey: BOARD_ACTIVITY_KEY });
+};
 
 export const sendMove = async (client: ApiClient, { threadID, to, reason }: Move): Promise<void> => moveThread(client, threadID, to, reason);
 

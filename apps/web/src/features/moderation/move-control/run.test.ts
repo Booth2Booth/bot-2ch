@@ -41,7 +41,7 @@ const setup = () => {
         answer = { resolve, reject };
       }),
   );
-  const driver = createMoveControl({ move: send, relocate: () => ran.push('relocate'), follow: () => ran.push('follow') });
+  const driver = createMoveControl({ move: send, relocate: () => ran.push('relocate'), follow: () => ran.push('follow'), reread: () => ran.push('reread') });
   driver.dispatch({ kind: 'open', target: { threadID, from: move.from } });
   driver.dispatch({ kind: 'destinationChanged', to: move.to });
   driver.dispatch({ kind: 'reasonChanged', value: move.reason });
@@ -74,8 +74,18 @@ describe('createMoveControl', () => {
 
     answer().reject(new ApiError(404, 'BOARD_NOT_FOUND'));
 
-    await expect.poll(() => driver.getState()).toMatchObject({ kind: 'failed', failure: 'boardGone' });
-    expect(ran).toEqual(['move']);
+    await expect.poll(() => driver.getState()).toMatchObject({ kind: 'failed', failure: 'boardGone', reread: 'none' });
+    expect(ran).toEqual(['move', 'reread']);
+  });
+
+  it('reads the boards again once, not on every event after it', async () => {
+    const { driver, ran, answer } = setup();
+    answer().reject(new ApiError(404, 'BOARD_NOT_FOUND'));
+    await expect.poll(() => ran).toEqual(['move', 'reread']);
+
+    driver.dispatch({ kind: 'succeeded' });
+
+    expect(ran).toEqual(['move', 'reread']);
   });
 
   it('only fixes the caches when the answer comes after the unmount', async () => {

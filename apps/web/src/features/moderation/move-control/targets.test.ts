@@ -7,8 +7,8 @@ import { boardQueryKey } from '../../api/queries';
 import { threadListKey } from '../../board/cache';
 import { sharesKey } from '../../share/cache';
 import { type ThreadPostsData, latestThread, threadPostsKey } from '../../thread/cache';
-import type { Move } from './machine';
-import { optionsOf, relocate, sendMove } from './targets';
+import type { Move, MoveState } from './machine';
+import { destinationsOf, rereadBoards, relocate, sendMove, submittable } from './targets';
 
 const from = 'news' as BoardSlug;
 const to = 'tech' as BoardSlug;
@@ -33,18 +33,74 @@ describe('sendMove', () => {
   });
 });
 
-describe('optionsOf', () => {
-  const activity = (slug: BoardSlug, title: string) => ({ board: { ...board, slug, title }, threadCount: 1 });
+const activity = (slug: BoardSlug, title: string) => ({ board: { ...board, slug, title }, threadCount: 1 });
+const ALL = [activity(to, '技術'), activity(from, 'ニュース'), activity(elsewhere, '料理')];
+const listed = {
+  kind: 'listed',
+  options: [
+    { id: 'tech', label: '技術 /tech/' },
+    { id: 'food', label: '料理 /food/' },
+  ],
+} as const;
 
+describe('destinationsOf', () => {
   it('offers every board but the one the thread is on, in order, as title and slug', () => {
-    expect(optionsOf([activity(to, '技術'), activity(from, 'ニュース'), activity(elsewhere, '料理')], from)).toEqual([
-      { id: 'tech', label: '技術 /tech/' },
-      { id: 'food', label: '料理 /food/' },
-    ]);
+    expect(destinationsOf({ status: 'success', data: ALL }, from)).toEqual(listed);
   });
 
-  it('offers nothing while the boards are unread', () => {
-    expect(optionsOf(undefined, from)).toEqual([]);
+  it('keeps offering the boards it has when reading them again failed', () => {
+    expect(destinationsOf({ status: 'error', data: ALL }, from)).toEqual(listed);
+  });
+
+  it.each([
+    ['pending', { status: 'pending', data: undefined }, 'loading'],
+    ['failed', { status: 'error', data: undefined }, 'failed'],
+    ['only the thread’s own board', { status: 'success', data: [activity(from, 'ニュース')] }, 'none'],
+    ['no board at all', { status: 'success', data: [] }, 'none'],
+  ] as const)('%s: %o', (_name, query, kind) => {
+    expect(destinationsOf(query, from)).toEqual({ kind });
+  });
+});
+
+describe('submittable', () => {
+  const editing = (destination: BoardSlug, reason = 'wrong board'): MoveState => ({ kind: 'editing', target: { threadID, from }, input: { to: destination, reason } });
+  const offered = destinationsOf({ status: 'success', data: ALL }, from);
+
+  it('takes a destination that is offered', () => {
+    expect(submittable(editing(to), offered)).toBe(true);
+  });
+
+  it('refuses one that left the list', () => {
+    expect(submittable(editing('gone' as BoardSlug), offered)).toBe(false);
+  });
+
+  it('refuses what the machine refuses', () => {
+    expect(submittable(editing(to, ' '), offered)).toBe(false);
+  });
+
+  it.each(['loading', 'failed', 'none'] as const)('refuses while the list is %s', (kind) => {
+    expect(submittable(editing(to), { kind })).toBe(false);
+  });
+
+  it('refuses in a state with nothing to send', () => {
+    expect(submittable({ kind: 'idle' }, offered)).toBe(false);
+  });
+});
+
+describe('rereadBoards', () => {
+  it('reads the board list on screen again, and nothing else', async () => {
+    const cache = new QueryClient();
+    const boards = vi.fn<() => Promise<never[]>>(async () => []);
+    const other = vi.fn<() => Promise<never[]>>(async () => []);
+    const watch = (queryKey: readonly string[], queryFn: () => Promise<never[]>) => new QueryObserver(cache, { queryKey, queryFn, staleTime: Number.POSITIVE_INFINITY }).subscribe(() => undefined);
+    const stops = [watch(['activity', 'boards'], boards), watch(['viewer'], other)];
+    await expect.poll(() => cache.isFetching()).toBe(0);
+
+    rereadBoards(cache);
+
+    await expect.poll(() => boards.mock.calls.length).toBe(2);
+    expect(other).toHaveBeenCalledOnce();
+    for (const stop of stops) stop();
   });
 });
 
