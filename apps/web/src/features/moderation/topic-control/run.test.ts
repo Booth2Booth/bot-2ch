@@ -36,9 +36,16 @@ describe('answerOf', () => {
     expect(answerOf(new ApiError(500, 'TOPIC_NOT_FOUND'), endRequest)).toEqual({ kind: 'rejected', failure: 'unavailable' });
   });
 
+  it('does not take another 404 on an end as done: the topic may still be up', () => {
+    expect(answerOf(new ApiError(404, 'NOT_FOUND'), endRequest)).toEqual({ kind: 'rejected', failure: 'unavailable' });
+    expect(answerOf(new ApiError(404, 'THREAD_NOT_FOUND'), endRequest)).toEqual({ kind: 'rejected', failure: 'threadGone' });
+  });
+
   it('takes anything that is not an answer as unavailable', () => {
     expect(answerOf(new TypeError('offline'), endRequest)).toEqual({ kind: 'rejected', failure: 'unavailable' });
     expect(answerOf({ status: 404, code: 'TOPIC_NOT_FOUND' }, endRequest)).toEqual({ kind: 'rejected', failure: 'unavailable' });
+    expect(answerOf({ status: 409, code: 'TOPIC_LIMIT' }, setRequest)).toEqual({ kind: 'rejected', failure: 'unavailable' });
+    expect(answerOf(undefined, setRequest)).toEqual({ kind: 'rejected', failure: 'unavailable' });
   });
 });
 
@@ -80,6 +87,15 @@ describe('createTopicControl', () => {
 
     await expect.poll(() => ran).toEqual(['send', 'refresh']);
     expect(driver.getState()).toEqual({ kind: 'idle' });
+  });
+
+  it('leaves the end dialog open on a failure when another 404 answers it', async () => {
+    const { driver, ran, answer } = setup({ kind: 'end', topicID });
+
+    answer().reject(new ApiError(404, 'NOT_FOUND'));
+
+    await expect.poll(() => driver.getState()).toMatchObject({ kind: 'failed', target: { kind: 'end', topicID }, failure: 'unavailable' });
+    expect(ran).toEqual(['send', 'refresh']);
   });
 
   it('keeps the failure and what was written for the dialog', async () => {
