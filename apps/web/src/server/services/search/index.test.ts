@@ -301,13 +301,32 @@ describe('search.search', () => {
     expect(search.substring.mock.lastCall?.[0]).toMatchObject({ since: MONTH_AGO + 500, newest: SHORT_QUERY_SCAN_LIMIT });
   });
 
-  it.each([{ to: NOW }, { threadID: 'T' as ThreadID }])('goes on from the start in the cursor for a short query with %j, without looking a start up again', async (filter) => {
+  it.each([
+    ['the range holds few posts', LONG_AGO + 7, null, LONG_AGO + 7],
+    ['the limit lies before the cursor', LONG_AGO + 7, LONG_AGO + 6, LONG_AGO + 7],
+    ['the limit lies after the cursor', LONG_AGO + 7, LONG_AGO + 8, LONG_AGO + 8],
+    ['the cursor lies before the range', LONG_AGO - 1, null, LONG_AGO],
+  ])('starts a later page of a dated short query no further back than its limit when %s', async (_name, start, limit, since) => {
     const { service, search } = setup();
+    search.scanStart.mockReturnValue(okAsync(limit));
+    const range = { from: LONG_AGO, to: NOW };
 
-    await service.search({ query: '猫', sort: 'new', ...filter, cursor: encodeSearchCursor('new', { score: 0, seq: 5, ceiling: 0, start: 7 }) });
-    expect([search.recentStart.mock.calls, search.scanStart.mock.calls]).toEqual([[], []]);
-    expect(search.substring.mock.lastCall?.[0]).toEqual({ patterns: ['%猫%'], words: ['猫'], since: 7 });
+    await service.search({ query: '猫', sort: 'new', ...range, cursor: encodeSearchCursor('new', { score: 0, seq: 5, ceiling: 0, start }) });
+    expect(search.scanStart).toHaveBeenCalledExactlyOnceWith(range, SHORT_QUERY_PAGED_POSTS);
+    expect(search.recentStart).not.toHaveBeenCalled();
+    expect(search.substring.mock.lastCall?.[0]).toEqual({ patterns: ['%猫%'], words: ['猫'], since });
   });
+
+  it.each([{ threadID: 'T' as ThreadID }, { threadID: 'T' as ThreadID, to: NOW }])(
+    'goes on from the start in the cursor for a short query with %j, without looking a start up again',
+    async (filter) => {
+      const { service, search } = setup();
+
+      await service.search({ query: '猫', sort: 'new', ...filter, cursor: encodeSearchCursor('new', { score: 0, seq: 5, ceiling: 0, start: 7 }) });
+      expect([search.recentStart.mock.calls, search.scanStart.mock.calls]).toEqual([[], []]);
+      expect(search.substring.mock.lastCall?.[0]).toEqual({ patterns: ['%猫%'], words: ['猫'], since: 7 });
+    },
+  );
 
   it('reads one thread whole for a short query without dates, up to 30 days back', async () => {
     const { service, search } = setup();
@@ -345,7 +364,7 @@ describe('search.search', () => {
 
   it.each(['relevance', 'new', 'old'] as const)('keeps the start of the first page on every page of a short %s search', async (sort) => {
     const { service, search } = setup();
-    search.scanStart.mockReturnValueOnce(okAsync(LONG_AGO + 5)).mockReturnValue(okAsync(LONG_AGO + 500));
+    search.scanStart.mockReturnValueOnce(okAsync(LONG_AGO + 5)).mockReturnValue(okAsync(LONG_AGO + 4));
     search.substring.mockReturnValue(okAsync(found([row(4), row(3)])));
     const input = { query: '猫', from: LONG_AGO, sort, limit: 1 };
 
@@ -354,7 +373,7 @@ describe('search.search', () => {
 
     expect([first.searchedFrom, second.searchedFrom]).toEqual([LONG_AGO + 5, LONG_AGO + 5]);
     expect(search.substring.mock.calls.map(([match]) => match.since)).toEqual([LONG_AGO + 5, LONG_AGO + 5]);
-    expect(search.scanStart).toHaveBeenCalledOnce();
+    expect(search.scanStart.mock.calls.map(([, posts]) => posts)).toEqual([SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_PAGED_POSTS]);
   });
 
   it('keeps a whole range whole on the next page, and the 30 days of a search without dates where they were', async () => {
@@ -363,7 +382,6 @@ describe('search.search', () => {
     const dated = { query: '猫', from: LONG_AGO, sort: 'new', limit: 1 } as const;
 
     const first = (await service.search(dated))._unsafeUnwrap();
-    search.scanStart.mockReturnValue(okAsync(LONG_AGO + 500));
     expect((await service.search({ ...dated, cursor: first.nextCursor ?? undefined }))._unsafeUnwrap()).not.toHaveProperty('searchedFrom');
 
     const start = NOW - SHORT_QUERY_WINDOW_MS - 60_000;
