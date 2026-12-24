@@ -8,10 +8,14 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app';
 import { createHostDispatch } from '../../src/server/dispatch-host';
 import type { EmbeddingRepository, NewPost, PostRepository, QuestionRepository, SearchRepository } from '../../src/server/repositories/ports';
+import { createBoardRepository } from '../../src/server/repositories/boards';
+import type { DB } from '../../src/server/repositories/d1';
 import { createEmbeddingRepository } from '../../src/server/repositories/embeddings';
 import { createPostRepository } from '../../src/server/repositories/posts';
 import { createQuestionRepository } from '../../src/server/repositories/questions';
 import { createSearchRepository } from '../../src/server/repositories/search';
+import { fakeSemanticIndex } from '../../src/server/services/embedding.fixture';
+import { createSearchService } from '../../src/server/services/search';
 import type { MakeServices, RealtimeService } from '../../src/server/services/types';
 import { createShareApp } from '../../src/server/share-app';
 import { makeWriteServices } from '../../src/server/write-services';
@@ -51,13 +55,14 @@ const linksOf = async ({ threadID, no }: PostKey) => {
 };
 const listed = async () => (await questions.listOpen({}, undefined, 10))._unsafeUnwrap().map((row) => row.no);
 
+let db: DB;
 let posts: PostRepository;
 let questions: QuestionRepository;
 let search: SearchRepository;
 let embeddings: EmbeddingRepository;
 
 beforeEach(async () => {
-  const db = await resetDB();
+  db = await resetDB();
   posts = createPostRepository(db);
   questions = createQuestionRepository(db);
   search = createSearchRepository(db);
@@ -210,7 +215,7 @@ describe('linking and rejecting later', () => {
 
   it('shows the marks on search hits', async () => {
     await link(OLD);
-    const hits = (await search.fullText({ phrase: '"hello"', needle: 'hello' }, {}, { sort: 'old', limit: 10, window: 1000, checked: 2000 }))._unsafeUnwrap().rows;
+    const hits = (await search.fullText({ needle: 'hello' }, {}, { sort: 'old', limit: 10, window: 1000, checked: 2000 }))._unsafeUnwrap().rows;
 
     expect(hits.map((hit) => [hit.question?.kind, hit.answers?.map((ref) => ref.no)])).toEqual([
       ['answered', undefined],
@@ -229,6 +234,21 @@ describe('linking and rejecting later', () => {
         [OTHER_THREAD, [undefined, [1]]],
       ]),
     );
+  });
+
+  it.each(['keyword', 'semantic'] as const)('keeps the marks on %s hits with context, puts none on the posts around them, and drops a deleted answer from both', async (mode) => {
+    await posts.append(THREAD, newPost({ answers: [key(1)] }));
+    const index = { ...fakeSemanticIndex().index, embed: () => okAsync([[1]]), nearest: () => okAsync([{ id: `${THREAD}:1:0`, similarity: 0.9 }]) };
+    const service = createSearchService({ boards: createBoardRepository(db), search, index, now: () => NOW });
+    const first = async () => (await service.search({ query: 'hello', mode, sort: 'old', threadID: THREAD, context: 3 }))._unsafeUnwrap().hits.find((hit) => hit.no === 1);
+    const around = (no: number) => ({ no, author: { name: 'bot', trip: ASKER }, excerpt: 'hello', createdAt: NOW });
+
+    expect(await first()).toMatchObject({ question: { kind: 'answered', answeredBy: [key(3)] }, context: [around(2), around(3)] });
+    expect((await first())?.context).toEqual([around(2), around(3)]);
+
+    await env.DB.prepare('UPDATE posts SET deleted_at = ? WHERE thread_id = ? AND no = 3').bind(NOW, THREAD).run();
+
+    expect(await first()).toMatchObject({ question: { kind: 'open' }, context: [around(2)] });
   });
 
   it('embeds the body alone, without the marks', async () => {

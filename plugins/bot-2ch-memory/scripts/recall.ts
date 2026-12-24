@@ -47,7 +47,7 @@ const NOT_PLAIN = /[^A-Za-z0-9._/~-]/gu;
 const shownKey = (key: string): string => terminalText(key.replace(NOT_PLAIN, '?'), MAX_KEY_CHARS);
 
 export const notRecordedNotice = (key: string): string =>
-  `${shownKey(key)} は記録していません。有効にするには git の root に .bot2ch-memory を置き、git に追跡させず、次のセッションに出るコマンドで承認するか、設定 include に入れてください`;
+  `${shownKey(key)} は記録していません。有効にするには、git の root に .bot2ch-memory を置いて git に追跡させないか、設定 include に入れてから、次のセッションに出るコマンドで承認してください`;
 
 // Single quotes keep a URL with ? or & one shell word; a quote inside closes, escapes and reopens.
 const shellQuoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
@@ -61,8 +61,8 @@ const MAX_ENCODED_KEY_CHARS = 1024;
 /** For the person: the agent has no terminal, and its own yes would be no approval. The command names the key this session checked. */
 export const unapprovedNotice = (key: string, approveScript: string, dataDir: string): string => {
   const encoded = encodeKey(key);
-  const head = `利用者の方へ: ${shownKey(key)} には .bot2ch-memory がありますが、まだ承認されていないので記録していません。`;
-  if (encoded.length > MAX_ENCODED_KEY_CHARS) return `${head}名前が長すぎて承認できません。記録するには origin かフォルダの名前を短くするか、設定 include に入れてください`;
+  const head = `利用者の方へ: ${shownKey(key)} は、.bot2ch-memory か設定 include で記録の対象になっていますが、まだ承認されていないので記録していません。`;
+  if (encoded.length > MAX_ENCODED_KEY_CHARS) return `${head}名前が長すぎて承認できません。記録するには origin かフォルダの名前を短くしてください`;
   return `${head}記録してよければ、このプロジェクトのフォルダで、ご自分のターミナルから \`node ${quotedPath(approveScript)} --data-dir ${quotedPath(dataDir)} --key="${encoded}"\` を実行してください（エージェントには頼まず、ご自身で実行してください）`;
 };
 

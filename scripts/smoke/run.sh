@@ -18,6 +18,8 @@ OUTPUT="$WEB/.cloudflare/output"
 unset BOT2CH_D1_ID BOT2CH_FILES_BUCKET BOT2CH_BODIES_BUCKET BOT2CH_DOMAINS BOT2CH_SHARE_DOMAIN BOT2CH_SHARE_RATE_LIMITER_NAMESPACE BOT2CH_READ_RATE_LIMITER_NAMESPACE BOT2CH_ADMIN_PRINCIPALS BOT2CH_R2_ACCOUNT_ID CLOUDFLARE_ACCOUNT_ID BOT2CH_MAX_ATTACHMENT_BYTES BOT2CH_STORAGE_QUOTA_BYTES BOT2CH_VECTORIZE_INDEX
 # `localhost` is the share host and 127.0.0.1 the board: two hosts of one Worker, as deployed.
 export BOT2CH_SHARE_DOMAIN=localhost
+# The principal of the development bypass (access-decision.ts) is the admin, so the smoke can move a thread.
+export BOT2CH_ADMIN_PRINCIPALS=dev@localhost
 export BOT2CH_STATE_DIR="$STATE" TRIP_PEPPER="${TRIP_PEPPER:-local-smoke-pepper}"
 
 # The development build bypasses Access, so it must never be left behind for a `cf deploy --prebuilt`.

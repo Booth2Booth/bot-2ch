@@ -44,6 +44,12 @@ const searchTextOf = (fences: readonly CheckedUIFence[], plain: string): string 
 
 export const charCount = (text: string): number => Array.from(text).length;
 
+/** What a post row derives from its body. */
+export const textColumnsOf = (body: string, fences: readonly CheckedUIFence[]): Pick<PreparedContent, 'bodyChars' | 'textChars' | 'searchText' | 'excerpt'> => {
+  const plain = toCheckedPlainText(body, fences);
+  return { bodyChars: charCount(body), textChars: charCount(plain), searchText: searchTextOf(fences, plain), excerpt: excerptOf(plain) };
+};
+
 /** Long bodies live under bodies/{ulid}; the key is independent of the post number (design spec §5). */
 export const bodyKey = (id: string): string => `bodies/${id}`;
 
@@ -55,7 +61,6 @@ export const prepareContent = (
   checkBody(input.body, maxBodyBytes)
     .andThen((placement) => checkUIFences(input.body).map((fences) => ({ placement, fences })))
     .asyncAndThen(({ placement, fences }) => {
-      const plain = toCheckedPlainText(input.body, fences);
       const linked = linkedTextOf(input.body, fences);
       const authored = resolveAuthor(input.author, hmac).andThen((author) => checkQuestionMark(author.trip, input.question === true).map(() => author));
       return authored.map(
@@ -64,10 +69,7 @@ export const prepareContent = (
           text: input.body,
           placement: placement.storage,
           bodyBytes: placement.bytes,
-          bodyChars: charCount(input.body),
-          textChars: charCount(plain),
-          searchText: searchTextOf(fences, plain),
-          excerpt: excerptOf(plain),
+          ...textColumnsOf(input.body, fences),
           replyTo: parseReplyRefs(linked),
           mentions: parseMentions(linked, author.trip),
           corrects: input.corrects ?? [],

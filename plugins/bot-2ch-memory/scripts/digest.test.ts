@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { codexSessionStart, codexUserPromptSubmit } from './codex-hooks.fixture.ts';
 import { checkoutOfBody } from './checkout.ts';
+import { cpuTime, LINEAR_MS } from './cpu-time.fixture.ts';
 import { bodyOf, closeOpenFence, digestOf, isEmptyTurn, renderDigest } from './digest.ts';
 
 import type { DigestMeta } from './digest.ts';
@@ -16,51 +17,35 @@ const render = (events: readonly SpoolEvent[], m: DigestMeta = meta): string => 
 
 const FOOTER = '<sub>session 34567890 · claude-code · opus</sub>';
 
-const workOf = (body: string): unknown => {
-  const found = /```ui\n(.*)\n```/.exec(body);
-  return found?.[1] === undefined ? undefined : JSON.parse(found[1]);
-};
-
-const textsOf = (body: string): readonly string[] => {
-  const spec = workOf(body) as { elements: Record<string, { type: string; props: { markdown?: string } }> };
-  return Object.values(spec.elements).flatMap((element) => (element.type === 'Text' ? [element.props.markdown ?? ''] : []));
-};
-
 describe('renderDigest sections', () => {
-  it('shows 依頼 and 結果, folds 変更 and 実行 into a ui Disclosure, then the footer', () => {
-    const out = render([prompt('fix it'), edit('a.ts'), command('pnpm test'), last('done')]);
-    const fence = [
-      '```ui',
-      '{"root":"work","elements":{"work":{"type":"Disclosure","props":{"summary":"変更 1 件 · 実行 1 件"},"children":["edits","commands"]},"edits":{"type":"Text","props":{"markdown":"**変更**: `a.ts`"}},"commands":{"type":"Text","props":{"markdown":"**実行**: `pnpm test`"}}}}',
-      '```',
-    ].join('\n');
-    expect(out).toBe(['**依頼**: fix it', '**結果**: done', '**変更**: `a.ts`', fence, FOOTER].join('\n\n'));
+  it('shows 依頼, 結果 and the changed file names, then the footer', () => {
+    const out = render([prompt('fix it'), edit('src/a.ts'), command('pnpm test'), last('done')]);
+    expect(out).toBe(['**依頼**: fix it', '**結果**: done', '**変更**: `a.ts`', FOOTER].join('\n\n'));
   });
 
-  it('lists the file names unfolded, deduped and capped, so a search finds them', () => {
+  // A ui fence makes the server store the post's text a second time (search_text).
+  it('writes no ui fence and no command', () => {
+    const out = render([prompt('x'), edit('a.ts'), command('pnpm test'), last('done')]);
+    expect(out).not.toContain('```ui');
+    expect(out).not.toContain('pnpm test');
+  });
+
+  it('lists the file names, deduped and capped, so a search finds them', () => {
     const out = render([prompt('x'), edit('src/a/index.ts'), edit('src/b/index.ts'), edit('~/notes/y.md'), edit('dir/')]);
-    expect(out).toContain('**依頼**: x\n\n**変更**: `index.ts` `y.md` `dir/`\n\n```ui\n');
+    expect(out).toBe(['**依頼**: x', '**変更**: `index.ts` `y.md` `dir/`', FOOTER].join('\n\n'));
     const many = render(Array.from({ length: 23 }, (_, i) => edit(`d/f${i}.ts`)));
-    expect(many.startsWith(`**変更**: ${Array.from({ length: 20 }, (_, i) => `\`f${i}.ts\``).join(' ')} …（+3）\n\n\`\`\`ui\n`)).toBe(true);
+    expect(many).toBe([`**変更**: ${Array.from({ length: 20 }, (_, i) => `\`f${i}.ts\``).join(' ')} …（+3）`, FOOTER].join('\n\n'));
   });
 
   it('omits sections that have no events', () => {
     const out = render([prompt('hello'), edit('a.ts')]);
     expect(out).toContain('**依頼**');
     expect(out).toContain('**変更**');
-    expect(out).not.toContain('**実行**');
     expect(out).not.toContain('**結果**');
   });
 
   it('renders exactly the sections that have content and no request line without prompts', () => {
-    expect(render([edit('a.ts'), last('')])).toBe(
-      [
-        '**変更**: `a.ts`',
-        '```ui\n{"root":"work","elements":{"work":{"type":"Disclosure","props":{"summary":"変更 1 件"},"children":["edits"]},"edits":{"type":"Text","props":{"markdown":"**変更**: `a.ts`"}}}}\n```',
-        FOOTER,
-      ].join('\n\n'),
-    );
-    expect(render([command('ls'), last('')])).toContain('"props":{"summary":"実行 1 件"},"children":["commands"]}');
+    expect(render([edit('a.ts'), last('')])).toBe(['**変更**: `a.ts`', FOOTER].join('\n\n'));
     expect(render([prompt('p'), last('')])).toBe(['**依頼**: p', FOOTER].join('\n\n'));
   });
 
@@ -89,7 +74,7 @@ describe('renderDigest 依頼', () => {
   });
 });
 
-describe('renderDigest 変更 and 実行', () => {
+describe('renderDigest 変更', () => {
   it('dedupes paths keeping first-seen order', () => {
     const out = render([prompt('x'), edit('b.ts'), edit('a.ts'), edit('b.ts')]);
     expect(out).toContain('**変更**: `b.ts` `a.ts`');
@@ -107,17 +92,8 @@ describe('renderDigest 変更 and 実行', () => {
     expect(out).not.toContain('…（+');
   });
 
-  it('dedupes commands and caps them at 10 with the overflow marker', () => {
-    const cmds = Array.from({ length: 12 }, (_, i) => command(`c${i}`));
-    const out = render([...cmds, command('c0')]);
-    expect(out).toContain('`c9` …（+2）');
-    expect(out).not.toContain('`c10`');
-  });
-
-  it('fences paths and commands containing backticks with a longer fence', () => {
-    const out = render([edit('a`b.ts'), command('echo ``x``')]);
-    expect(out).toContain('**変更**: `` a`b.ts ``');
-    expect(out).toContain('**実行**: ``` echo ``x`` ```');
+  it('fences a path containing backticks with a longer fence', () => {
+    expect(render([edit('a`b.ts')])).toContain('**変更**: `` a`b.ts ``');
   });
 });
 
@@ -191,6 +167,21 @@ describe('renderDigest: the checkout in the footer', () => {
     expect(footerOf([prompt('x'), checkout('feat/b', 'bbbbbbb'), last('a'), prompt('y')])).toBe(FOOTER);
   });
 
+  it('leaves the checkout out when a turn without a prompt recorded none', () => {
+    expect(footerOf([prompt('x'), checkout('main', 'abcdef1'), last('a'), edit('b.ts'), last('b')])).toBe(FOOTER);
+  });
+
+  it.each([
+    ['at the end', []],
+    ['before the next turn', [prompt('y'), checkout('main', 'aaaaaaa'), last('b')]],
+  ])('keeps the checkout when a tool call is recorded after the answer, %s', (_where, rest) => {
+    expect(footerOf([prompt('x'), checkout('main', 'aaaaaaa'), last('a'), edit('b.ts'), ...rest])).toBe('<sub>session 34567890 · claude-code · opus · main@aaaaaaa</sub>');
+  });
+
+  it('keeps the checkout when a turn without a prompt ran on it too', () => {
+    expect(footerOf([prompt('x'), checkout('main', 'aaaaaaa'), last('a'), checkout('main', 'aaaaaaa'), last('b')])).toBe('<sub>session 34567890 · claude-code · opus · main@aaaaaaa</sub>');
+  });
+
   it('leaves the checkout out when a turn without a prompt precedes the first one', () => {
     expect(footerOf([last('a'), prompt('y'), checkout('main', 'aaaaaaa')])).toBe(FOOTER);
   });
@@ -212,64 +203,61 @@ describe('renderDigest: the checkout in the footer', () => {
   });
 });
 
-describe('renderDigest: the folded work', () => {
-  it('stays parseable JSON for hostile paths and commands, redacted item by item', () => {
-    const hostile = [edit('a"b\\c.ts'), command('echo ```ui'), command('mysql --password="abc'), command('a\n```\nb'), command(`curl -H "Authorization: Bearer ${'x'.repeat(30)}"`)];
-    const out = render([prompt('x'), ...hostile, last('done')]);
-    expect(textsOf(out)).toHaveLength(2);
-    expect(out).not.toContain('x'.repeat(30));
-    expect(out).not.toContain('abc');
+describe('renderDigest: the length of 変更', () => {
+  const lineOf = (body: string): string => body.split('\n\n')[0] ?? '';
+
+  it('keeps the line at 4000 characters by dropping the last names and counting them', () => {
+    const line = lineOf(render(Array.from({ length: 20 }, (_, i) => edit(`${String(i).padStart(2, '0')}${'p'.repeat(298)}`))));
+    expect(Array.from(line).length).toBeLessThanOrEqual(4000);
+    expect(line).toContain('`12');
+    expect(line).not.toContain('`13');
+    expect(line.endsWith(' …（+7）')).toBe(true);
   });
 
-  it('counts every distinct path and command in the summary, beyond the shown ones', () => {
-    const out = render([...Array.from({ length: 23 }, (_, i) => edit(`f${i}.ts`)), ...Array.from({ length: 12 }, (_, i) => command(`c${i}`))]);
-    expect(out).toContain('"summary":"変更 23 件 · 実行 12 件"');
+  it('shows a name whose line is exactly 4000 characters', () => {
+    const name = 'p'.repeat(3990);
+    expect(lineOf(render([edit(name)]))).toBe(`**変更**: \`${name}\``);
   });
 
-  it('keeps each Text at 4000 characters by dropping the last items and counting them', () => {
-    const out = render(Array.from({ length: 20 }, (_, i) => edit(`${String(i).padStart(2, '0')}${'p'.repeat(298)}`)));
-    const [edits] = textsOf(out);
-    expect(Array.from(edits ?? '').length).toBeLessThanOrEqual(4000);
-    expect(edits).toContain('`12');
-    expect(edits).not.toContain('`13');
-    expect(edits?.endsWith(' …（+7）')).toBe(true);
+  it('shows only the overflow marker when a single name is past the cap', () => {
+    expect(lineOf(render([edit('p'.repeat(4100))]))).toBe('**変更**: …（+1）');
   });
 
-  it('shows a path whose Text is exactly 4000 characters', () => {
-    const path = 'p'.repeat(3990);
-    expect(textsOf(render([edit(path)]))).toEqual([`**変更**: \`${path}\``]);
-  });
-
-  it('shows only the overflow marker when a single path is past the cap', () => {
-    const out = render([edit('p'.repeat(4100))]);
-    expect(textsOf(out)).toEqual(['**変更**: …（+1）']);
-  });
-
-  it('closes a code block that 結果 leaves open, so the fence is not swallowed', () => {
+  it('closes a code block that 結果 leaves open, so the names are not swallowed', () => {
     const out = render([prompt('x'), edit('a.ts'), last('see\n````ts\nconst a = 1\n```')]);
-    expect(out).toContain('const a = 1\n```\n````\n\n**変更**: `a.ts`\n\n```ui\n');
+    expect(out).toContain('const a = 1\n```\n````\n\n**変更**: `a.ts`\n\n<sub>');
   });
 });
 
 describe('digestOf', () => {
   it('gives the summarizer every section without the footer, and the prose alone', () => {
-    const digest = digestOf([prompt('fix'), edit('a.ts'), command('ls'), last('done')], meta);
-    expect(digest?.material).toBe(['**依頼**: fix', '**変更**: `a.ts`', '**実行**: `ls`', '**結果**: done'].join('\n\n'));
+    const digest = digestOf([prompt('fix'), edit('src/a.ts'), command('ls'), last('done')], meta);
+    expect(digest?.material).toBe(['**依頼**: fix', '**変更**: `src/a.ts`', '**実行**: `ls`', '**結果**: done'].join('\n\n'));
     expect(digest?.prose).toBe('**依頼**: fix\n\n**結果**: done');
     expect(digest?.footer).toBe(FOOTER);
   });
 
-  it('has no prose and no work when those sections are empty', () => {
+  it('cleans the commands given to the summarizer', () => {
+    const material = digestOf([command(`curl -H ghp_${'a'.repeat(36)} /home/u/x`), last('done')], meta)?.material;
+    expect(material).toBe('**実行**: `curl -H [redacted] ~/x`\n\n**結果**: done');
+  });
+
+  it('has no prose and no files when those sections are empty', () => {
     expect(digestOf([edit('a.ts')], meta)?.prose).toBeNull();
-    expect(digestOf([prompt('x')], meta)?.work).toBeNull();
-    expect(digestOf([command('ls')], meta)?.files).toBeNull();
+    expect(digestOf([prompt('x')], meta)?.files).toBeNull();
     expect(digestOf([last('hi')], meta)).toBeNull();
   });
 
-  it('puts a replacement prose in front of the file names and the work', () => {
+  it('puts a replacement prose in front of the file names', () => {
     const digest = digestOf([prompt('x'), edit('a.ts')], meta);
-    expect(digest === null ? '' : bodyOf(digest, '要約')).toBe(['要約', '**変更**: `a.ts`', digest?.work, FOOTER].join('\n\n'));
-    expect(digest === null ? '' : bodyOf(digest, null)).toBe(['**変更**: `a.ts`', digest?.work, FOOTER].join('\n\n'));
+    expect(digest === null ? '' : bodyOf(digest, '要約')).toBe(['要約', '**変更**: `a.ts`', FOOTER].join('\n\n'));
+    expect(digest === null ? '' : bodyOf(digest, null)).toBe(['**変更**: `a.ts`', FOOTER].join('\n\n'));
+  });
+
+  it('caps the commands given to the summarizer at 10, deduped, and counts the rest', () => {
+    const material = digestOf([prompt('x'), ...Array.from({ length: 12 }, (_, i) => command(`c${i}`)), command('c0')], meta)?.material;
+    expect(material).toContain('`c9` …（+2）');
+    expect(material).not.toContain('`c10`');
   });
 });
 
@@ -280,7 +268,29 @@ describe('closeOpenFence', () => {
     ['```ts\ncode', '```ts\ncode\n```'],
     ['~~~\ncode\n```', '~~~\ncode\n```\n~~~'],
     ['````\n```\n', '````\n```\n\n````'],
-    ['   ```\nx', '   ```\nx\n```'],
+    ['   ```\nx', '   ```\nx\n   ```'],
+    ['1. x\n\n   ```ts\n   a', '1. x\n\n   ```ts\n   a\n   ```'],
+    ['a\n```ui\n{"root":"a","elem', 'a\n```\n{"root":"a","elem\n```'],
+    ['  ~~~ ui \r\n{', '  ~~~\r\n{\n  ~~~'],
+    ['```ui', '```\n```'],
+    ['```ui\n{}\n```\n```ui\n{', '```ui\n{}\n```\n```\n{\n```'],
+    ['- ```sh\n  ls\n  ```\n\nend', '- ```sh\n  ls\n  ```\n\nend'],
+    ['1. ```bash\n   ls\n   ```\n2. b', '1. ```bash\n   ls\n   ```\n2. b'],
+    ['- ```sh\n  ls', '- ```sh\n  ls\n  ```'],
+    ['  10) ~~~\n      ls', '  10) ~~~\n      ls\n      ~~~'],
+    ['- ```ui\n  {', '- ```\n  {\n  ```'],
+    ['* + ```sh\n    ls', '* + ```sh\n    ls\n    ```'],
+    ['- ```sh\n  ls\n\nend', '- ```sh\n  ls\n\nend'],
+    ['- ```sh\n  ls\n```ts\na', '- ```sh\n  ls\n```ts\na\n```'],
+    ['- ```sh\n  ls\n- ```ts\n  a', '- ```sh\n  ls\n- ```ts\n  a\n  ```'],
+    ['-```sh\nls', '-```sh\nls'],
+    ['x- ```sh\n  ls', 'x- ```sh\n  ls'],
+    ['-   ```sh\n    ls', '-   ```sh\n    ls\n    ```'],
+    ['10. ```sh\n    ls\n    ```', '10. ```sh\n    ls\n    ```'],
+    ['1. ```sh\n\u3000\u3000\u3000ls', '1. ```sh\n\u3000\u3000\u3000ls'],
+    ['- ```sh\r\n\r\n  ls\r\n  ```\r\nend', '- ```sh\r\n\r\n  ls\r\n  ```\r\nend'],
+    ['```ui x\n{', '```ui x\n{\n```'],
+    ['```uix\n{', '```uix\n{\n```'],
     ['    ```\nx', '    ```\nx'],
     ['```\nx\n```  ', '```\nx\n```  '],
     ['```\nx\n``` y', '```\nx\n``` y\n```'],
@@ -293,6 +303,12 @@ describe('closeOpenFence', () => {
     ['```\nx\na ```', '```\nx\na ```\n```'],
   ])('closes %j as %j', (text, closed) => {
     expect(closeOpenFence(text)).toBe(closed);
+  });
+
+  it.each(['-    ', '-   ', '1.    '])('reads a line of %j without a fence in linear time', (marker) => {
+    const lines = [14, 18, 300].map((count) => `${marker.repeat(count)}x`);
+
+    lines.forEach((line) => expect(cpuTime(() => closeOpenFence(line))).toBeLessThan(LINEAR_MS));
   });
 });
 
@@ -313,18 +329,28 @@ describe('isEmptyTurn', () => {
     expect(isEmptyTurn([last('a'.repeat(300)), last('ok')])).toBe(true);
   });
 
-  it.each([[prompt('x')], [edit('a.ts')], [command('ls')]])('is false when a %o is present', (event) => {
+  it.each([[prompt('x')], [edit('a.ts')]])('is false when a %o is present', (event) => {
     expect(isEmptyTurn([event, last('ok')])).toBe(false);
+  });
+
+  // A slash command or a task notification starts such a turn: its short answer is the only record of the work.
+  it('is false for a command with an answer, however short', () => {
+    expect(isEmptyTurn([command('pnpm deploy'), last('ok')])).toBe(false);
+    expect(render([command('pnpm deploy'), last('デプロイしました')])).toBe(['**結果**: デプロイしました', FOOTER].join('\n\n'));
+  });
+
+  it.each([[[command('ls')]], [[command('ls'), last('')]], [[command('ls'), last(' \n')]]])('is true for a command without an answer: %j', (events) => {
+    expect(isEmptyTurn(events)).toBe(true);
+    expect(renderDigest(events, meta)).toBeNull();
   });
 });
 
 describe('renderDigest: home directory', () => {
   it('writes the home directory as ~ anywhere in the body', () => {
-    const out = render([prompt('look at /home/u/a'), edit('/home/u/b.ts'), command('ls /home/u'), last('done in /home/u/c')]);
+    const out = render([prompt('look at /home/u/a'), edit('/home/u'), last('done in /home/u/c')]);
     expect(out).not.toContain('/home/u');
     expect(out).toContain('~/a');
-    expect(out).toContain('`~/b.ts`');
-    expect(out).toContain('`ls ~`');
+    expect(out).toContain('`~`');
     expect(out).toContain('done in ~/c');
   });
 

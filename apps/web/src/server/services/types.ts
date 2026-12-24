@@ -2,7 +2,7 @@ import type { AttachmentDelivery, DeliveryError } from './attachment/delivery';
 import type { PresignedUploads } from './attachment/presigned';
 import type { EmbeddedPost } from '@bot-2ch/domain/embedding-text';
 import type { UploadRefusal } from './attachment/refuse-upload';
-import type { ListedBoard, ListedThreadNote, MentionRow, PostSummaryRow } from '../repositories/ports';
+import type { ListedBoard, ListedThreadNote, MentionRow, Neighbour, PostSummaryRow } from '../repositories/ports';
 import type {
   AttachmentDeniedError,
   AttachmentExpiredError,
@@ -26,8 +26,10 @@ import type {
   ShareNotFoundError,
   ShareUnavailableError,
   StorageUnavailableError,
+  ThreadAlreadyOnBoardError,
   ThreadArchivedError,
   ThreadFullError,
+  ThreadMovedError,
   ThreadNoteLimitError,
   ThreadNotFoundError,
   ValidationError,
@@ -271,6 +273,8 @@ export type SearchInput = {
   readonly to?: EpochMillis;
   readonly hasAttachment?: boolean;
   readonly url?: URLFilter;
+  /** Return the posts up to this many numbers before and after each hit too. */
+  readonly context?: number;
 };
 
 export type SearchHit = QuestionLinks & {
@@ -282,6 +286,8 @@ export type SearchHit = QuestionLinks & {
   readonly score: number;
   /** Later live posts by the same trip that correct it. */
   readonly correctedBy: readonly PostNo[];
+  /** The live posts around it, by number; only when the search asked for them. */
+  readonly context?: readonly Neighbour[];
 };
 
 export type SearchPage = {
@@ -324,6 +330,7 @@ export type RealtimeSignal =
   | { readonly kind: 'threadCreated'; readonly thread: Thread }
   | { readonly kind: 'threadBumped'; readonly thread: Thread }
   | { readonly kind: 'threadDeleted'; readonly board: BoardSlug; readonly threadID: ThreadID }
+  | { readonly kind: 'threadMoved'; readonly from: BoardSlug; readonly move: number; readonly thread: Thread }
   | { readonly kind: 'boardDeleted'; readonly board: BoardSlug };
 
 export interface RealtimeService {
@@ -456,12 +463,16 @@ export type DeletePostInput = { readonly threadID: ThreadID; readonly no: PostNo
 export type DeleteThreadInput = { readonly threadID: ThreadID; readonly reason: string };
 export type DeleteBoardInput = { readonly board: BoardSlug; readonly reason: string };
 export type BanPrincipalInput = { readonly principal: Principal; readonly reason: string };
+export type MoveThreadInput = { readonly threadID: ThreadID; readonly board: BoardSlug; readonly reason: string };
+export type MovedThread = { readonly from: BoardSlug; readonly to: BoardSlug };
 
 export interface ModerationService {
   deletePost(admin: Principal, input: DeletePostInput): ResultAsync<void, ThreadNotFoundError | PostNotFoundError | AdminGuardError>;
   deleteThread(admin: Principal, input: DeleteThreadInput): ResultAsync<void, ThreadNotFoundError | AdminGuardError>;
   deleteBoard(admin: Principal, input: DeleteBoardInput): ResultAsync<void, BoardNotFoundError | AdminGuardError>;
   banPrincipal(admin: Principal, input: BanPrincipalInput): ResultAsync<void, ValidationError | AdminGuardError>;
+  /** The posts, attachments and public link stay; only the board changes. */
+  moveThread(admin: Principal, input: MoveThreadInput): ResultAsync<MovedThread, ThreadNotFoundError | BoardNotFoundError | ThreadAlreadyOnBoardError | ThreadMovedError | AdminGuardError>;
   /** Whether the viewer may use the admin tools (the same ADMIN_PRINCIPALS as the guard); the UI only shows controls by it. */
   isAdmin(principal: Principal): boolean;
 }

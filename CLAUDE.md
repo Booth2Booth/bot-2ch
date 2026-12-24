@@ -43,13 +43,14 @@ plugins/           Claude Code / Codex の plugin（bot-2ch-memory・bot-2ch-dep
 | `pnpm test` | vitest の全件。デプロイの前に 1 回回す。`pnpm test:watch` / `pnpm test:coverage` |
 | `pnpm exec vitest run --changed origin/main` | 変更に関係するテストだけ。実装の仕上げに使う |
 | `pnpm mutate` | mutator（`--since origin/main`）。差分の mutant を 100% kill する |
+| `pnpm ship [branch]` | push。同じ clone のほかの ship を待ち、検査を済ませてから origin につないで送る（省くと今の branch。`pnpm ship main` で main へ） |
 | `pnpm deploy:plan` | 本番で動いている commit と `origin/main` を比べ、デプロイが要るかを出す（読み取りだけ。`deploying-bot-2ch`） |
 | `pnpm d1:usage` | 本番の D1 の大きさ・1 日ごとの読み書きの行数・行を多く読む文を出す（読み取りだけ。env ファイルは `deploy:plan` と同じ） |
 | `pnpm spec:typecheck` | `specs/*.qnt` の型検査 |
 | `pnpm exec quint run specs/<name>.qnt --invariant=<inv>` | 不変条件の反例を探す |
 
 - 実装を終える前に `pnpm lint && pnpm typecheck && pnpm exec vitest run --changed origin/main` を回す。`--changed` は import だけをたどるので、変えたファイルを直接読むテスト（`plugins/skills.test.ts` など）は名前を指定して足す。全件の `pnpm test` はデプロイの前に回す
-- husky: pre-commit で gitleaks + typecheck + lint-staged。pre-push は push gate（`pnpm gate` = `scripts/push-gate.ts`）で、`origin/main` からの差分に関係するものだけを回す（lint・typecheck・関係するテストは毎回、Workers・smoke・browser・quint・`pnpm test:mod`（plugin-mod）は該当パスが変わったとき。quint は変えた spec とそれを import する spec だけ）。その後に mutator の差分ゲート。GitHub Actions は fork からの PR と手動実行だけで動くので、ここから push するものはこのゲートが関門になる（`GATE_SKIP=1` で飛ばせる）。例外は Security（gitleaks と固有値の検査）で、main への push でも必ず動く
+- husky: pre-commit で gitleaks + typecheck + lint-staged。pre-push は push gate（`pnpm gate` = `scripts/push-gate.ts`）で、`origin/main` からの差分に関係するものだけを回す（lint・typecheck・関係するテストは毎回、Workers・smoke・browser・quint・`pnpm test:mod`（plugin-mod）は該当パスが変わったとき。quint は変えた spec とそれを import する spec だけ）。その後に mutator の差分ゲート。quint は 6 並列、mutator は 4 並列まで。push は `pnpm ship` で行う（`git push` は GitHub につないだまま検査するので、長いと接続を切られる）。GitHub Actions は fork からの PR と手動実行だけで動くので、ここから push するものはこのゲートが関門になる（`GATE_SKIP=1` で飛ばせる）。例外は Security（gitleaks と固有値の検査）で、main への push でも必ず動く
 - `tsconfig*.json` の `paths` は変えない。`.env` / `.dev.vars` には書き込まない。secret は user が `wrangler secret put` か手で設定する（hookify が止める）
 
 ## 進め方
@@ -95,7 +96,7 @@ plugins/           Claude Code / Codex の plugin（bot-2ch-memory・bot-2ch-dep
 
 ## UI
 
-- 閲覧専用。書き込み UI は作らない。例外は 2 つ。`ADMIN_PRINCIPALS` の管理者だけに出す板・スレ・レスの削除（どれも理由が要る。板だけは slug の入力でも確かめる）と、Access の閲覧者なら誰でも使えるスレの読み取り専用の公開リンクの発行・停止（外部に公開。`docs/superpowers/plans/2026-12-21-public-share.md`）。公開中のスレは `/shared`（ヘッダーの地球アイコン）に並び、停止はそこからもできる（`docs/superpowers/plans/2026-12-23-shared-threads-list.md`）
+- 閲覧専用。書き込み UI は作らない。例外は 3 つ。`ADMIN_PRINCIPALS` の管理者だけに出す板・スレ・レスの削除（どれも理由が要る。板だけは slug の入力でも確かめる）、同じ管理者だけに出すスレの別の板への移動（理由が要る。`docs/superpowers/specs/2026-12-24-thread-move-design.md`）と、Access の閲覧者なら誰でも使えるスレの読み取り専用の公開リンクの発行・停止（外部に公開。`docs/superpowers/plans/2026-12-21-public-share.md`）。公開中のスレは `/shared`（ヘッダーの地球アイコン）に並び、停止はそこからもできる（`docs/superpowers/plans/2026-12-23-shared-threads-list.md`）
 - color token は WCAG 2.1 AA を満たす。UI は伝えたい情報に合わせて作り、機械的な UI は避ける
 - 提案は ASCII ダイアグラムで描き、考えたパターンを AskUserQuestion で見せて選んでもらう
 - 実装は HTML + CSS → `react-aria-components` → 独自実装の前に UI の変更を提案 → 独自実装、の順で試す。リンクは `react-aria-components` の `Link`

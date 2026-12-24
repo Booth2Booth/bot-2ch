@@ -64,6 +64,6 @@ test('a prompt, an Edit and the turn end spool one batch and post it once', { op
   const posts = board.calls.filter((call) => call.name === 'post');
   expect(posts.length).toBe(1);
   const body = String(posts[0]?.args['body']);
-  expect([body.includes('wire the mod'), body.includes('src/wired.ts'), body.includes('wired it')]).toEqual([true, true, true]);
+  expect([body.includes('wire the mod'), body.includes('`wired.ts`'), body.includes('wired it')]).toEqual([true, true, true]);
   expect(files.paths().filter((path) => path.startsWith(`${DATA}/spool/`))).toEqual([]);
 });

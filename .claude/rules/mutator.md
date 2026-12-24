@@ -17,6 +17,7 @@ pnpm mutate   # = mutator --since origin/main。差分の mutant だけを測る
 ```
 
 - 設定は root の `mutator.config.json`。node のテストから届かないものは mutate しない: `*.tsx`（component は browser テストで確かめる）、`*.d.ts`、`*.config.ts`、テストと補助（`*.{test,spec}.ts` / `*.test-d.ts` / `*.bench.ts` / `*.fixture.ts`）、Panda の生成物 `styled-system/`、`routeTree.gen.ts`、`worker-configuration.d.ts`、root の `tests/`、`specs/`
+- 同時に動く worker は 4 つまで（`maxWorkers`）。機械を占有しないための上限で、結果は変わらない
 - 判定は **差分の mutant を 100% kill**。not detected / not infected / not reached が 1 つでもあれば落とす（`thresholds.break: 100` か `--threshold-break 100`）。`mutator.accepted.json` に載せた mutant は数えない
 - 初回（`.mutator/` が無い worktree）は全テストの dry run が走るので遅い。2 回目からは変更に関わるテストだけ
 
@@ -32,6 +33,7 @@ pnpm mutate   # = mutator --since origin/main。差分の mutant だけを測る
   pnpm exec mutator accept <key> --reason "<なぜ等価か>"
   ```
 
+- `pnpm ship` が同じ差分で済ませていれば回さない（`GATE_PASSED`。`scripts/lib/ship.ts`）。dirty かどうかは ship が検査の前と後に確かめる
 - `MUTATOR_SKIP=1 git push` で飛ばせる（dirty でも飛ばす）
 
 ## never-default の mutant を accept する前に

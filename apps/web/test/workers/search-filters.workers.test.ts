@@ -126,7 +126,7 @@ describe('search plans on D1', () => {
   const range = { from: START, to: NOW };
 
   it.each<SearchFilter>([range, { ...range, authorName: 'a', hasAttachment: true, url: { kind: 'domain', domain: 'example.com' } }])('walks the FTS rowid for %j', async (filter) => {
-    const detail = await plan(searchSQL(fullTextSource({ phrase: '"cat"', needle: 'cat' }, filter), page));
+    const detail = await plan(searchSQL(fullTextSource({ needle: 'cat' }, filter), page));
 
     expect(detail).toContain('SCAN f VIRTUAL TABLE');
     expect(detail).not.toContain('posts_created_idx');
@@ -150,7 +150,7 @@ describe('search plans on D1', () => {
   it('reads the start of the posts whose URLs are left to check, on both paths', async () => {
     const search = createSearchRepository(createDB(env.DB));
     const filter = { url: { kind: 'domain', domain: 'example.com' } } as const;
-    const fts = { phrase: '"cat"', needle: 'cat' };
+    const fts = { needle: 'cat' };
     const like = { pattern: '%猫%', needle: '猫', since: START };
 
     // Posts 1, 3, 5 and 6 hold example.com; every post but 4 holds 猫.
@@ -163,7 +163,7 @@ describe('search plans on D1', () => {
   it('names the first candidate past the checked ones, and reads no more than those', async () => {
     const search = createSearchRepository(createDB(env.DB));
     const filter = { url: { kind: 'domain', domain: 'example.com' } } as const;
-    const fts = { phrase: '"cat"', needle: 'cat' };
+    const fts = { needle: 'cat' };
 
     // Candidates 1, 3, 5 and 6; only 1 and 5 hold a URL of example.com.
     const read = async (sort: 'new' | 'old' | 'relevance', checked: number) => {

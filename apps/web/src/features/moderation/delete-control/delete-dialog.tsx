@@ -1,33 +1,15 @@
 import { ConfirmDeleteDialog } from '@bot-2ch/ui/confirm-delete-dialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { useApiClient } from '../../api/api-context';
+import { useDetachOnUnmount } from '../use-detach-on-unmount';
 import { type DeleteEvent, type DeleteInput, type DeleteState, type DeleteTarget, canSubmit } from './machine';
 import { createDeleteControl } from './run';
 import { forgetDeleted, placeAfter, removeTarget } from './targets';
 import type { DeleteWords } from './words';
 
 export type DeleteControl = { readonly state: DeleteState; readonly dispatch: (event: DeleteEvent) => void };
-
-/**
- * Dispatches `detached` once the control is really gone: the cleanup waits a microtask, so StrictMode's
- * unmount / mount (which mounts again before it runs) keeps the dialog.
- */
-const useDetachOnUnmount = (dispatch: (event: DeleteEvent) => void): void => {
-  const mounts = useRef(0);
-  useEffect(() => {
-    // USEEFFECT_JUSTIFICATION: the component's lifetime is the external event; the cleanup only dispatches `detached`
-    // into the automaton, which decides what a late answer does (the counter only filters StrictMode's remount).
-    mounts.current = mounts.current + 1;
-    return () => {
-      mounts.current = mounts.current - 1;
-      queueMicrotask(() => {
-        if (mounts.current === 0) dispatch({ kind: 'detached' });
-      });
-    };
-  }, [dispatch]);
-};
 
 /** The delete dialog's automaton, with the request, the caches and the navigation wired in. Key the caller by its page. */
 export const useDeleteControl = (): DeleteControl => {

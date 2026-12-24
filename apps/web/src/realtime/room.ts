@@ -7,6 +7,7 @@ import { ADMISSION_RETRY_AFTER_MS, admit, ROOM_TAG_HEADER, roomTag } from '../se
 import { batchAlarmMark, fx as batchFx, restoreBoardBatch, transition as batchTransition } from '../server/services/realtime/board-batch';
 import type { BoardBatch, BoardBatchEffect, BoardBatchEvent } from '../server/services/realtime/board-batch';
 import { isWebSocketUpgrade } from '../server/services/realtime/origin';
+import type { Placement } from '../server/services/realtime/placement';
 import type { RoomCall } from '../server/services/realtime/route-signal';
 import { admitUntil, SESSION_END_HEADER } from '../server/services/realtime/session-end';
 import { deadlineOf, fx as leaseFx, restoreLeases, transition as leaseTransition } from '../server/services/realtime/socket-lease';
@@ -22,6 +23,7 @@ import { encodeBoardBatch, encodeBoardDeleted, encodeRoomSignal } from '../serve
 const LAST_NO_KEY = 'lastNo';
 const PENDING_KEY = 'pending';
 const DELETED_KEY = 'deleted';
+const PLACEMENTS_KEY = 'placements';
 
 /** send / close throw on a socket that is already closing; the client recovers by its periodic pull. */
 const sendQuietly = (ws: WebSocket, data: string): void => {
@@ -66,7 +68,7 @@ export class RoomDO extends DurableObject<Env> {
     }
   }
 
-  /** Idempotent (lastNo is kept as the max; a deletion is only relayed; a board change merges by postCount), so marked retryable. */
+  /** Idempotent (lastNo is kept as the max; a deletion is only relayed; a board change merges by postCount and a move is ordered by its number), so marked retryable. */
   async notify(call: RoomCall): Promise<void> {
     switch (call.kind) {
       case 'posted':
@@ -136,7 +138,12 @@ export class RoomDO extends DurableObject<Env> {
 
   async #board(event: BoardBatchEvent): Promise<void> {
     const alarm = batchAlarmMark(await this.ctx.storage.getAlarm(), Date.now());
-    const state = restoreBoardBatch(await this.ctx.storage.get<BoardBatch>(PENDING_KEY), alarm, await this.ctx.storage.get<readonly ThreadID[]>(DELETED_KEY));
+    const state = restoreBoardBatch(
+      await this.ctx.storage.get<BoardBatch>(PENDING_KEY),
+      alarm,
+      await this.ctx.storage.get<readonly ThreadID[]>(DELETED_KEY),
+      await this.ctx.storage.get<readonly Placement[]>(PLACEMENTS_KEY),
+    );
     const next = batchTransition(state, event);
     if (next === state) return;
     for (const effect of batchFx(next)) await this.#runBoard(effect);
@@ -149,6 +156,9 @@ export class RoomDO extends DurableObject<Env> {
         return;
       case 'storeDeleted':
         await this.ctx.storage.put(DELETED_KEY, effect.deleted);
+        return;
+      case 'storePlacements':
+        await this.ctx.storage.put(PLACEMENTS_KEY, effect.placements);
         return;
       case 'setAlarm':
         await this.ctx.storage.setAlarm(Date.now() + effect.delayMs);

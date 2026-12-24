@@ -116,8 +116,8 @@ describe('service worker', () => {
 
   it('shows the pushed notification', async () => {
     const sw = boot();
-    await sw.fire('push', { data: { json: () => ({ title: '見て', body: '温度', url: '/news/T1#post-3', tag: 'N1' }) } });
-    expect(sw.showNotification).toHaveBeenCalledWith('見て', { body: '温度', tag: 'N1', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { url: '/news/T1#post-3' } });
+    await sw.fire('push', { data: { json: () => ({ title: '見て', body: '温度', url: '/news/T1#res-3', tag: 'N1' }) } });
+    expect(sw.showNotification).toHaveBeenCalledWith('見て', { body: '温度', tag: 'N1', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { url: '/news/T1#res-3' } });
   });
 
   it('shows a generic notification for an unreadable push', async () => {
@@ -134,9 +134,9 @@ describe('service worker', () => {
 
   it('opens the notification’s thread, focusing a tab already on it', async () => {
     const focus = vi.fn<() => Promise<undefined>>(async () => undefined);
-    const withTab = boot({ windows: [{ url: 'https://bbs.example.com/news/T1#post-3', focus }] });
+    const withTab = boot({ windows: [{ url: 'https://bbs.example.com/news/T1#res-3', focus }] });
     const close = vi.fn<() => void>();
-    await withTab.fire('notificationclick', { notification: { close, data: { url: '/news/T1#post-3' } } });
+    await withTab.fire('notificationclick', { notification: { close, data: { url: '/news/T1#res-3' } } });
     expect(close).toHaveBeenCalled();
     expect(focus).toHaveBeenCalled();
     expect(withTab.openWindow).not.toHaveBeenCalled();

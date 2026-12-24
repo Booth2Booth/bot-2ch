@@ -170,7 +170,7 @@ describe('search repository', () => {
   const relevance = { sort: 'relevance', limit: 10, window: 1000, checked: 2000 } as const;
   const newest = { sort: 'new', limit: 10, window: 1000, checked: 2000 } as const;
   const NOTHING = { rows: [], unchecked: null };
-  const fts = { phrase: '"雑談ス"', needle: '雑談ス' };
+  const fts = { needle: '雑談ス' };
   const like = (pattern: string, since = 0) => ({ pattern, needle: '雑談', since });
 
   it('matches a phrase with FTS5 across boards or in one board, best first', async () => {

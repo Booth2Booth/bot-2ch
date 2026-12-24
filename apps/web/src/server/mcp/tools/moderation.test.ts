@@ -1,5 +1,5 @@
-import type { SearchCursor } from '@bot-2ch/domain/model';
-import { ForbiddenError, RateLimitedError } from '@bot-2ch/domain/errors';
+import type { BoardSlug, SearchCursor } from '@bot-2ch/domain/model';
+import { BoardNotFoundError, ForbiddenError, RateLimitedError, ThreadAlreadyOnBoardError, ThreadMovedError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { no, SLUG, THREAD_ID } from '../../domain.fixture';
@@ -83,6 +83,50 @@ describe('delete_thread / delete_board / ban_principal', () => {
     const outcome = await callTool(name, args, { moderation: { deleteThread: forbidden, deleteBoard: forbidden, banPrincipal: forbidden } });
 
     expect(outcome).toMatchObject({ isError: true, payload: { code: 'FORBIDDEN' } });
+  });
+});
+
+describe('move_thread', () => {
+  const DEV = 'dev' as BoardSlug;
+  const args = { thread_id: THREAD_ID, board: 'dev', reason: 'wrong board' };
+
+  it('moves as the caller with the trimmed reason and answers where from and where to, leaving the signals to the service', async () => {
+    const moveThread = vi.fn<ModerationService['moveThread']>(() => okAsync({ from: SLUG, to: DEV }));
+    const notify = vi.fn<RealtimeService['notify']>(() => okAsync(undefined));
+
+    const outcome = await callTool('move_thread', { ...args, reason: ' wrong board ' }, { moderation: { moveThread }, realtime: { notify } });
+
+    expect(outcome).toEqual({ isError: false, payload: { moved: { thread_id: THREAD_ID, from: 'news', to: 'dev' } } });
+    expect(moveThread).toHaveBeenCalledExactlyOnceWith('dev@localhost', { threadID: THREAD_ID, board: DEV, reason: 'wrong board' });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['reason', { reason: undefined }],
+    ['reason', { reason: '' }],
+    ['reason', { reason: '  ' }],
+    ['reason', { reason: 'x'.repeat(501) }],
+    ['board', { board: 'Not A Slug' }],
+    ['thread_id', { thread_id: 'nope' }],
+  ])('rejects a bad %s (%j) before the service', async (path, override) => {
+    const moveThread = vi.fn<ModerationService['moveThread']>(() => okAsync({ from: SLUG, to: DEV }));
+
+    const outcome = await callTool('move_thread', { ...args, ...override }, { moderation: { moveThread } });
+
+    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: expect.stringContaining(`${path}: `) } });
+    expect(moveThread).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new ForbiddenError('move_thread'), false],
+    [new ThreadNotFoundError(THREAD_ID), false],
+    [new BoardNotFoundError(DEV), false],
+    [new ThreadAlreadyOnBoardError(THREAD_ID, DEV), false],
+    [new ThreadMovedError(THREAD_ID), true],
+  ])('maps %s', async (error, retryable) => {
+    const outcome = await callTool('move_thread', args, { moderation: { moveThread: () => errAsync(error) } });
+
+    expect(outcome).toMatchObject({ isError: true, payload: { code: error.code, retryable } });
   });
 });
 

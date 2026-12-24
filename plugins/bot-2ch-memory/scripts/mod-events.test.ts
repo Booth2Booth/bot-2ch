@@ -18,6 +18,10 @@ describe('promptEventsOf', () => {
     expect(promptEventsOf({ text: 'a task finished', isMeta: true }, place)).toEqual([]);
   });
 
+  it('records nothing for a task notification, which comes without isMeta', () => {
+    expect(promptEventsOf({ text: '<task-notification>\n<task-id>b1</task-id>\n</task-notification>' }, place)).toEqual([]);
+  });
+
   it('records nothing for a slash command', () => {
     expect(promptEventsOf({ text: '/bot-2ch-memory:login', command: { name: 'bot-2ch-memory:login' } }, place)).toEqual([]);
   });

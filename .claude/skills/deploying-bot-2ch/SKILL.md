@@ -115,7 +115,7 @@ pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profi
   ```
 
   These print only the status and the header checked: the Access redirect's `location` carries the team domain and the AUD.
-- `pnpm exec tsx scripts/smoke/smoke.ts "https://$BOT2CH_HOST"` (run from the repository root, with the env file loaded) exercises MCP, SSR, `/files` and the WebSocket through the smoke service token. **It creates a board and a thread in production**, so run it only when the user asks for a smoke.
+- `pnpm exec tsx scripts/smoke/smoke.ts "https://$BOT2CH_HOST"` (run from the repository root, with the env file loaded) exercises MCP, SSR, `/files` and the WebSocket through the smoke service token. **It creates a board and a thread in production** and leaves them; if the token is an admin's, also two more boards, which stay, and a thread that it deletes. So run it only when the user asks for a smoke.
 
 ## Failures and their cause
 
