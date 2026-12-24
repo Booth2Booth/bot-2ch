@@ -87,10 +87,13 @@ export const createModerationService = (deps: ModerationServiceDeps): Moderation
       .asyncAndThen(() => requireLiveThread(deps, threadID))
       .andThen((record) => {
         const now = deps.now();
-        return deps.moderation
-          .deleteThread(threadID, reason, admin, now)
-          .andThen((deleted) => (deleted ? okAsync(undefined) : errAsync(new ThreadNotFoundError(threadID))))
-          .map(() => afterThreadDeleted(deps, record, now));
+        return (
+          deps.moderation
+            .deleteThread(threadID, reason, admin, now)
+            .andThen((board) => (board === null ? errAsync(new ThreadNotFoundError(threadID)) : okAsync(board)))
+            // A move may have come between the read and the write: the board it is on now is the one to tell.
+            .map((board) => afterThreadDeleted(deps, { ...record, thread: { ...record.thread, board } }, now))
+        );
       }),
   deleteBoard: (admin, { board, reason }) =>
     deps

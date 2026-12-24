@@ -1,4 +1,4 @@
-import type { ThreadID } from '@bot-2ch/domain/model';
+import type { BoardSlug, ThreadID } from '@bot-2ch/domain/model';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
 import type { ModerationRepository } from './ports';
@@ -41,8 +41,8 @@ const deletePost: Method<'deletePost'> = (d1) => (threadID, no, reason, by, now)
 // As deletePost: the attachments are marked in the same batch, so /files stops serving them before the purge.
 const deleteThread: Method<'deleteThread'> = (d1) => (threadID, reason, by, now) =>
   fromStorage(
-    d1.batch([
-      d1.prepare('UPDATE threads SET deleted_at = ?2, deleted_reason = ?3, deleted_by = ?4 WHERE id = ?1 AND deleted_at IS NULL RETURNING id').bind(threadID, now, reason, by),
+    d1.batch<{ board_slug: string }>([
+      d1.prepare('UPDATE threads SET deleted_at = ?2, deleted_reason = ?3, deleted_by = ?4 WHERE id = ?1 AND deleted_at IS NULL RETURNING board_slug').bind(threadID, now, reason, by),
       d1
         .prepare(
           `UPDATE attachments SET deleted_at = ?2 WHERE deleted_at IS NULL AND swept_at IS NULL AND changes() = 1
@@ -50,7 +50,7 @@ const deleteThread: Method<'deleteThread'> = (d1) => (threadID, reason, by, now)
         )
         .bind(threadID, now),
     ]),
-  ).map(([deleted]) => (deleted?.results.length ?? 0) === 1);
+  ).map(([deleted]) => (deleted?.results[0]?.board_slug as BoardSlug | undefined) ?? null);
 
 const deleteBoard: Method<'deleteBoard'> = (d1) => (board, reason, by, now) =>
   fromStorage(

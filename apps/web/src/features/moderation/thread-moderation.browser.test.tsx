@@ -10,6 +10,7 @@ import { THREAD_ID, thread, visiblePost } from '../../server/domain.fixture';
 import '../../styles.css';
 import { ApiClientProvider } from '../api/api-context';
 import { createApiClient } from '../api/client';
+import { BOARD_ACTIVITY_KEY } from '../api/social';
 import { DEFAULT_VIEW_POLICY, type ViewPolicy, ViewPolicyProvider } from '../share/view-policy';
 import { type ThreadPostsData, appendPosts, latestThread, markThreadDeleted, relocateThread, threadPostsKey } from '../thread/cache';
 import { ThreadView } from '../thread/thread-view';
@@ -462,6 +463,25 @@ describe('moving the thread', () => {
     await expect.poll(optionNames).toEqual(['開発 /dev/', '雑談 /chat/']);
     expect(browser.getByRole('alert').query()).toBeNull();
     expect(sent()).toEqual([]);
+  });
+
+  it('leaves the error as it is, not announced again, while it tries to read the boards again', async () => {
+    const gate = held();
+    let reading = async () => json({ error: 'STORAGE_UNAVAILABLE' }, 503);
+    const { queryClient, reads } = await setup({ boards: async () => reading() });
+    const boardReads = () => reads().filter((path) => path.endsWith('/api/activity/boards')).length;
+    await openMoveDialog();
+    await expect.element(browser.getByRole('alert')).toBeVisible();
+    const alert = browser.getByRole('alert').element();
+
+    reading = gate.answer;
+    void queryClient.refetchQueries({ queryKey: BOARD_ACTIVITY_KEY });
+    await expect.poll(boardReads).toBe(2);
+    await expect.element(destination()).toHaveTextContent('板を選ぶ');
+    expect(browser.getByRole('alert').query()).toBe(alert);
+
+    gate.release(json({ boards: BOARDS }));
+    await expect.element(browser.getByRole('alert')).not.toBeInTheDocument();
   });
 
   it('keeps to the boards it has, saying nothing, when reading them again fails', async () => {

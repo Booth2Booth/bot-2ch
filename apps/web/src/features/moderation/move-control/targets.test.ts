@@ -45,18 +45,18 @@ const listed = {
 
 describe('destinationsOf', () => {
   it('offers every board but the one the thread is on, in order, as title and slug', () => {
-    expect(destinationsOf({ status: 'success', data: ALL }, from)).toEqual(listed);
+    expect(destinationsOf({ isFetchedAfterMount: true, data: ALL }, from)).toEqual(listed);
   });
 
   it('keeps offering the boards it has when reading them again failed', () => {
-    expect(destinationsOf({ status: 'error', data: ALL }, from)).toEqual(listed);
+    expect(destinationsOf({ isFetchedAfterMount: true, data: ALL }, from)).toEqual(listed);
   });
 
   it.each([
-    ['pending', { status: 'pending', data: undefined }, 'loading'],
-    ['failed', { status: 'error', data: undefined }, 'failed'],
-    ['only the thread’s own board', { status: 'success', data: [activity(from, 'ニュース')] }, 'none'],
-    ['no board at all', { status: 'success', data: [] }, 'none'],
+    ['pending', { isFetchedAfterMount: false, data: undefined }, 'loading'],
+    ['failed', { isFetchedAfterMount: true, data: undefined }, 'failed'],
+    ['only the thread’s own board', { isFetchedAfterMount: true, data: [activity(from, 'ニュース')] }, 'none'],
+    ['no board at all', { isFetchedAfterMount: true, data: [] }, 'none'],
   ] as const)('%s: %o', (_name, query, kind) => {
     expect(destinationsOf(query, from)).toEqual({ kind });
   });
@@ -64,7 +64,7 @@ describe('destinationsOf', () => {
 
 describe('submittable', () => {
   const editing = (destination: BoardSlug, reason = 'wrong board'): MoveState => ({ kind: 'editing', target: { threadID, from }, input: { to: destination, reason } });
-  const offered = destinationsOf({ status: 'success', data: ALL }, from);
+  const offered = destinationsOf({ isFetchedAfterMount: true, data: ALL }, from);
 
   it('takes a destination that is offered', () => {
     expect(submittable(editing(to), offered)).toBe(true);
