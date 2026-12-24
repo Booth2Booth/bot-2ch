@@ -156,7 +156,7 @@ describe('createShareControl', () => {
     driver.dispatch({ kind: 'pressed', button: 'revoke' });
     driver.dispatch({ kind: 'pressed', button: 'confirm' });
     await flush();
-    expect(driver.getState()).toEqual({ kind: 'failed', reason: 'failed', retry: { kind: 'revoke', url } });
+    expect(driver.getState()).toEqual({ kind: 'failed', reason: 'failed', retry: { kind: 'revoke', url, link: 'offered' } });
 
     fail = false;
     live = null;
@@ -353,7 +353,7 @@ describe('createShareControl when a write of an earlier visit is over (issue #10
     const check = vi.fn<ShareControlDeps['check']>(async () => now);
     const { driver } = setup({ check }, initial);
 
-    driver.dispatch({ kind: 'written', url: null });
+    driver.dispatch({ kind: 'written', left: { kind: 'unknown' } });
     await flush();
 
     expect(driver.getState()).toEqual(expected);

@@ -14,7 +14,7 @@ import { outdateShares } from '../../share/cache';
 import { useReportLink } from '../link-notice';
 import { browserLinkDeps, copyLink, copyPromised } from '../share';
 import { initialShareControl, shareControlFrom } from './machine';
-import type { ShareControlEvent, ShareControlState } from './machine';
+import type { ShareControlEvent, ShareControlState, WriteLeft } from './machine';
 import { createShareControl } from './run';
 import type { ShareControlDeps } from './run';
 import * as styles from './styles.css';
@@ -93,17 +93,22 @@ const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: Threa
   const options = threadShareQueryOptions(client, threadID);
   const { queryKey } = options;
   const dropReads = async () => queryClient.cancelQueries({ queryKey }, { revert: false });
-  const write = async <T,>(send: (signal: AbortSignal) => Promise<T>): Promise<T> =>
-    writeShare(queryClient, threadID, async (signal) => {
-      await dropReads();
-      try {
-        return await send(signal);
-      } catch (error) {
-        // A control of an earlier visit sends its dropped read again at once: that one may have left before the request.
+  const write = async <T,>(send: (signal: AbortSignal) => Promise<T>, ends?: string): Promise<T> =>
+    writeShare(
+      queryClient,
+      threadID,
+      async (signal) => {
         await dropReads();
-        throw error;
-      }
-    });
+        try {
+          return await send(signal);
+        } catch (error) {
+          // A control of an earlier visit sends its dropped read again at once: that one may have left before the request.
+          await dropReads();
+          throw error;
+        }
+      },
+      ends,
+    );
   /** Every trigger (mount, focus, a write that is over) reads through here: until Retry-After it fails without a request, and the next focus tries again. */
   const read = async () => {
     const last = queryClient.getQueryState(queryKey);
@@ -125,7 +130,7 @@ const requestsOf = (client: ApiClient, queryClient: QueryClient, threadID: Threa
         await revokeThreadShare(client, threadID, url, signal);
         // Removing cancels a read still out, which left before the answer.
         queryClient.removeQueries({ queryKey });
-      }),
+      }, url),
     copy: async (url) => copyPromised(browserLinkDeps(), url),
     report,
   };
@@ -150,6 +155,12 @@ const startOf = (client: ApiClient, queryClient: QueryClient, threadID: ThreadID
   return read?.status === 'success' ? shareControlFrom(read.data?.url ?? null) : initialShareControl;
 };
 
+/** An answered revoke names the link it ended; otherwise the cache may hold one (a publish that was answered puts its own there). */
+const writeLeft = (ended: string | undefined, cached: string | undefined): WriteLeft => {
+  if (ended !== undefined) return { kind: 'ended', url: ended };
+  return cached === undefined ? { kind: 'unknown' } : { kind: 'live', url: cached };
+};
+
 /** The thread's public link automaton, with the three requests bound to the thread, and the notice its publish reports to. Key the caller by the thread. */
 export const useShareControl = (threadID: ThreadID): ShareControl => {
   const client = useApiClient();
@@ -171,7 +182,7 @@ export const useShareControl = (threadID: ThreadID): ShareControl => {
   }, [driver]);
   useEffect(
     // USEEFFECT_JUSTIFICATION: subscribes to the mutation cache (an event source), where a write of an earlier visit ends.
-    () => onShareWritten(queryClient, threadID, () => driver.dispatch({ kind: 'written', url: queryClient.getQueryData(queryKey)?.url ?? null })),
+    () => onShareWritten(queryClient, threadID, (ended) => driver.dispatch({ kind: 'written', left: writeLeft(ended, queryClient.getQueryData(queryKey)?.url) })),
     [driver, queryClient, queryKey, threadID],
   );
   return useMemo(() => ({ state, dispatch: driver.dispatch }), [state, driver]);

@@ -288,7 +288,7 @@ describe('RoomDO: the board room', () => {
     const stub = room('board');
     const client = await open(stub);
     const upsert = { kind: 'board', change: { kind: 'upsert', thread: thread(THREAD_ID, 7) } } as const;
-    await stub.notify({ kind: 'board', change: { kind: 'departed', threadID: THREAD_ID, move: 1 } });
+    await stub.notify({ kind: 'board', change: { kind: 'departed', threadID: THREAD_ID, move: 1, postCount: 7 } });
     await stub.notify(upsert);
     expect(await runDurableObjectAlarm(stub)).toBe(true);
 
@@ -297,7 +297,23 @@ describe('RoomDO: the board room', () => {
     await settle();
 
     expect(client.frames().map((frame) => JSON.parse(frame) as unknown)).toEqual([{ type: 'threads', upserted: [], deleted: [THREAD_ID] }]);
-    expect(await runInDurableObject(stub, async (_instance: RoomDO, state) => state.storage.get('placements'))).toEqual([{ threadID: THREAD_ID, move: 1, place: 'away' }]);
+    expect(await runInDurableObject(stub, async (_instance: RoomDO, state) => state.storage.get('placements'))).toEqual([{ threadID: THREAD_ID, move: 1, place: 'away', postCount: 7 }]);
+  });
+
+  it('shows a thread that came back at its next post when the arrival was lost', async () => {
+    const stub = room('board');
+    const client = await open(stub);
+    await stub.notify({ kind: 'board', change: { kind: 'departed', threadID: THREAD_ID, move: 1, postCount: 7 } });
+    await runDurableObjectAlarm(stub);
+
+    await stub.notify({ kind: 'board', change: { kind: 'upsert', thread: thread(THREAD_ID, 8) } });
+    await runDurableObjectAlarm(stub);
+    await settle();
+
+    expect(client.frames().map((frame) => JSON.parse(frame) as unknown)).toEqual([
+      { type: 'threads', upserted: [], deleted: [THREAD_ID] },
+      { type: 'threads', upserted: [thread(THREAD_ID, 8)], deleted: [] },
+    ]);
   });
 
   it('sends boardDeleted to every socket at once, without batching or storing it', async () => {

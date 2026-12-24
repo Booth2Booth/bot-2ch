@@ -227,6 +227,28 @@ describe('createStreamDriver', () => {
     expect(pulls()).toHaveLength(2);
   });
 
+  it('pulls every other period in a room that never goes quiet', async () => {
+    const { driver, sockets, pulls, clock } = setup(10);
+    driver.start();
+    sockets()[0]?.fire('open');
+    pulls()[0]?.resolve({ hasMore: false });
+    await flush();
+
+    const counts: number[] = [];
+    for (let period = 0; period < 4; period += 1) {
+      for (let i = 0; i < 3; i += 1) {
+        sockets()[0]?.fire('message', '{"type":"posted","lastNo":3}');
+        clock.advance(PERIODIC_PULL_MS / 3);
+      }
+      pulls().at(-1)?.resolve({ hasMore: false });
+      // oxlint-disable-next-line no-await-in-loop -- each period waits for its own pull
+      await flush();
+      counts.push(pulls().length);
+    }
+
+    expect(counts).toEqual([1, 2, 2, 3]);
+  });
+
   it('keeps the pending timers bounded however many frames arrive', async () => {
     const { driver, sockets, pulls, clock } = setup(10);
     driver.start();

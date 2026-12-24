@@ -159,4 +159,18 @@ describe('onShareWritten', () => {
     expect(kept).toHaveBeenCalledOnce();
     expect(ended).not.toHaveBeenCalled();
   });
+
+  it.each<[string, string | undefined, () => Promise<string>, string | undefined]>([
+    ['a revoke that was answered', 'https://share.example/s/a', async () => 'answer', 'https://share.example/s/a'],
+    ['a revoke without an answer', 'https://share.example/s/a', async () => Promise.reject(new Error('lost')), undefined],
+    ['a publish', undefined, async () => 'answer', undefined],
+  ])('says which link the write ended: %s', async (_name, ends, send, expected) => {
+    const queryClient = new QueryClient();
+    const listener = vi.fn<(ended: string | undefined) => void>();
+    onShareWritten(queryClient, THREAD_ID, listener);
+
+    await Promise.allSettled([writeShare(queryClient, THREAD_ID, send, ends)]);
+
+    expect(listener.mock.calls).toEqual([[expected]]);
+  });
 });

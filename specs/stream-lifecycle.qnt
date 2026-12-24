@@ -8,11 +8,11 @@
  *
  * Every timer the automaton asks for carries a sequence number (and the heartbeat its socket). The driver never
  * cancels a timer for correctness: a stale one fires late and the transition ignores it. A frame or signal while a
- * timer runs is only recorded (framed / bumped) and the timer re-arms when it fires, so pending timers stay bounded
+ * timer runs is only recorded (framed / delay) and the timer re-arms when it fires, so pending timers stay bounded
  * however many messages come.
  *
  *   module heartbeat   <-> StreamPhase open{socket, heartbeat: quiet{framed}|pinging{seq}}; events frame / heartbeatDue
- *   module ticker      <-> StreamState.ticker {seq, bumped}; events signaled / framed / postDeleted (bump) and tick
+ *   module ticker      <-> StreamState.ticker {seq, delay}; events signaled / framed / postDeleted (postpone) and tick
  *   module life        <-> StreamState.life running | terminating | terminated; terminateRequested /
  *                          terminateCancelled{visibility} / teardownDue (a microtask), runInPage's order
  *                          (hidden, cancelTerminate, start) and the tab's visibility
@@ -29,7 +29,9 @@
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=heartbeatCorrect --invariant=neverRearmed --max-samples 10000 --max-steps 30  # violated by design (witness)
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=tickerCorrect --invariant=safety --max-samples 10000 --max-steps 30           # holds
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=tickerBugTimerPerSignal --invariant=boundedTimers --max-samples 10000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/stream-lifecycle.qnt --main=tickerBugNoLimit --invariant=pullsWithinTwoTicks --max-samples 10000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=tickerCorrect --invariant=neverPulled --max-samples 10000 --max-steps 30      # violated by design (witness)
+ *   mise exec -- quint run specs/stream-lifecycle.qnt --main=tickerCorrect --invariant=neverPostponed --max-samples 10000 --max-steps 30   # violated by design (witness)
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=lifeCorrect --invariant=safety --max-samples 10000 --max-steps 30             # holds
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=lifeBugTeardownIgnoresCancel --invariant=mountedIsLive --max-samples 10000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=lifeBugStartDials --invariant=noRedial --max-samples 10000 --max-steps 30     # violated (bug instance)
@@ -147,32 +149,40 @@ module heartbeat {
 }
 
 /**
- * The periodic pull's timer (StreamState.ticker {seq, timer, bumped}): a signal, board frame or deletion notice
- * only marks the started timer bumped; its firing then asks for a new one instead of pulling. A tick of another
- * seq is stale and ignored.
+ * The periodic pull's timer (StreamState.ticker {seq, timer, delay}): a signal, board frame or deletion notice
+ * only marks the started timer; its firing then asks for a new one instead of pulling, but never twice in a row, so a
+ * busy room still pulls. A tick of another seq is stale and ignored.
  */
 module ticker {
   /** true models asking for a new tick timer on every signal (one more pending timer per message). */
   const RESTART_ON_SIGNAL: bool
+  /** false models signals that postpone the pull again and again. */
+  const POSTPONE_ONCE: bool
 
   pure val MAX_SIGNALS = 6
   pure val MAX_SEQ = 8
 
+  type Delay = NotAsked | Asked | Spent
+
+  pure def postpone(d: Delay): Delay = if (d == Spent and POSTPONE_ONCE) Spent else Asked
+
   var seq: int
-  var bumped: bool
+  var delay: Delay
   var timers: Set[int]
   var signals: int
   var pulls: int
+  /** Ghost: ticks in a row that did not pull. */
+  var dry: int
 
-  action init = all { seq' = 0, bumped' = false, timers' = Set(0), signals' = 0, pulls' = 0 }
+  action init = all { seq' = 0, delay' = NotAsked, timers' = Set(0), signals' = 0, pulls' = 0, dry' = 0 }
 
   action signal = all {
     signals < MAX_SIGNALS,
     seq < MAX_SEQ,
     signals' = signals + 1,
-    if (RESTART_ON_SIGNAL) all { seq' = seq + 1, bumped' = false, timers' = timers.union(Set(seq + 1)) }
-    else all { seq' = seq, bumped' = true, timers' = timers },
-    pulls' = pulls,
+    if (RESTART_ON_SIGNAL) all { seq' = seq + 1, delay' = NotAsked, timers' = timers.union(Set(seq + 1)) }
+    else all { seq' = seq, delay' = postpone(delay), timers' = timers },
+    pulls' = pulls, dry' = dry,
   }
 
   action fire = {
@@ -181,8 +191,14 @@ module ticker {
       timers.size() > 0,
       seq < MAX_SEQ,
       signals' = signals,
-      if (t != seq) all { seq' = seq, bumped' = bumped, timers' = timers.exclude(Set(t)), pulls' = pulls }
-      else all { seq' = seq + 1, bumped' = false, timers' = timers.exclude(Set(t)).union(Set(seq + 1)), pulls' = if (bumped) pulls else pulls + 1 },
+      if (t != seq) all { seq' = seq, delay' = delay, timers' = timers.exclude(Set(t)), pulls' = pulls, dry' = dry }
+      else all {
+        seq' = seq + 1,
+        timers' = timers.exclude(Set(t)).union(Set(seq + 1)),
+        delay' = if (delay == Asked) Spent else NotAsked,
+        pulls' = if (delay == Asked) pulls else pulls + 1,
+        dry' = if (delay == Asked) dry + 1 else 0,
+      },
     }
   }
 
@@ -192,10 +208,13 @@ module ticker {
   val tickerHasTimer = timers.contains(seq)
   /** One pending tick timer however many signals came. */
   val boundedTimers = timers.size() <= 1
-  val safety = tickerHasTimer and boundedTimers
+  /** However busy the room, one of any two ticks in a row pulls: at most two periods between pulls. */
+  val pullsWithinTwoTicks = dry <= 1
+  val safety = tickerHasTimer and boundedTimers and pullsWithinTwoTicks
 
   /** Witness: a quiet stream still pulls on the tick. */
   val neverPulled = pulls == 0
+  val neverPostponed = dry == 0
 }
 
 module life {
@@ -603,11 +622,15 @@ module heartbeatBugTimerPerFrame {
 }
 
 module tickerCorrect {
-  import ticker(RESTART_ON_SIGNAL = false).*
+  import ticker(RESTART_ON_SIGNAL = false, POSTPONE_ONCE = true).*
+}
+
+module tickerBugNoLimit {
+  import ticker(RESTART_ON_SIGNAL = false, POSTPONE_ONCE = false).*
 }
 
 module tickerBugTimerPerSignal {
-  import ticker(RESTART_ON_SIGNAL = true).*
+  import ticker(RESTART_ON_SIGNAL = true, POSTPONE_ONCE = true).*
 }
 
 module lifeCorrect {

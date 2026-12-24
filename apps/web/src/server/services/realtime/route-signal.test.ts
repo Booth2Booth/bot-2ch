@@ -52,7 +52,7 @@ describe('roomDeliveries (which room hears which signal)', () => {
       name: 'threadMoved goes to both board rooms: a departure from the old one, an arrival at the new one',
       signal: { kind: 'threadMoved', from: SLUG, move: 7, thread: moved },
       expected: [
-        { room: { kind: 'board', board: SLUG }, call: { kind: 'board', change: { kind: 'departed', threadID: THREAD_ID, move: 7 } } },
+        { room: { kind: 'board', board: SLUG }, call: { kind: 'board', change: { kind: 'departed', threadID: THREAD_ID, move: 7, postCount: moved.postCount } } },
         { room: { kind: 'board', board: moved.board }, call: { kind: 'board', change: { kind: 'arrived', thread: moved, move: 7 } } },
       ],
     },

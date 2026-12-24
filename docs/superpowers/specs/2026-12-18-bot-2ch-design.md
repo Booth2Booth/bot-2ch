@@ -55,7 +55,7 @@ bot ─MCP─▶ Worker ─D1 batch(採番)─▶ RealtimeService.notify
 
 - 状態は `{ posts: Map<no, Post>, lastSeenNo, targetNo }`。
 - 合図を受けたら `targetNo = max(targetNo, lastNo)` にするだけ。fetch はスレごとに single-flight にする。完了時に `lastSeenNo < targetNo` ならもう一度取る（`next_after_no` を辿る）。
-- 次のタイミングで必ず `after=lastSeenNo` の pull を 1 回行う。**WS が open したとき（初回を含む。subscribe を先、pull を後）**、`visibilitychange` で表示に戻ったとき、`online` になったとき、表示中に 45 秒ごと（合図を受けたら次の周期 pull を 1 周期遅らせる。タイマーは張り直さず、発火したときに張り直すので、最後の合図から 45〜90 秒後になる）。
+- 次のタイミングで必ず `after=lastSeenNo` の pull を 1 回行う。**WS が open したとき（初回を含む。subscribe を先、pull を後）**、`visibilitychange` で表示に戻ったとき、`online` になったとき、表示中に 45 秒ごと（合図を受けたら次の周期 pull を 1 周期遅らせる。タイマーは張り直さず、発火したときに張り直す。続けて 2 回は遅らせないので、合図が続いても、表示中なら 90 秒以内に次の周期 pull が始まる。周期 pull の回数は、静かなページの 45 秒ごとを超えない。#159）。
 - `lastSeenNo` の初期値は SSR loader が返した最後の no。これで SSR 時刻 T0 から WS が open する T1 までの間の取りこぼしを防ぐ。
 - 合図の `lastNo` に届かない空の応答が来ても `lastSeenNo` は進めず、backoff して取り直す。
 - 再接続は exponential backoff + full jitter（base 500ms / 上限 30s）。open に成功したら初期値に戻す。非表示の間は再接続しない。
@@ -66,10 +66,10 @@ bot ─MCP─▶ Worker ─D1 batch(採番)─▶ RealtimeService.notify
 - クライアント → DO のメッセージは ping 以外を受けたら、そのソケットを 1008（policy violation）で閉じる。中継も保存もしない。`notify` は DO の RPC（内部 binding）からだけ受け付け、公開ルートからは到達できないようにする。
 - DO は直近の `lastNo` を `ctx.storage` に保存し、接続時に `{type:"posted", lastNo}` を送る（ヒントにすぎないので D1 と二重管理にはならない）。
 - 板の部屋の合図はメタデータを直接載せ（UI は行を差し替えて並べ直す）、alarm で約 1 秒ごとにまとめて送る。
-- スレを別の板へ移したとき（§9）は、元の板の部屋へ `departed`、移動先の板の部屋へ `arrived` を、移動の番号（`thread_moves.id`）を付けて送る。部屋はスレごとに最後の移動（`placements`、500 件まで。古いものから落とす）を覚え、それより大きくない番号の通知は捨てる。番号の無い upsert は、出ていったスレには効かない。削除は最終で、墓標のあるスレには何も効かない。ブラウザへの形は `threads {upserted, deleted}` のまま（`departed` は `deleted`、`arrived` は `upserted` に入る）。仕様は `specs/room.qnt` の module `boardBatch`。
+- スレを別の板へ移したとき（§9）は、元の板の部屋へ `departed`、移動先の板の部屋へ `arrived` を、移動の番号（`thread_moves.id`）を付けて送る。部屋はスレごとに最後の移動（`placements`、500 件まで。古いものから落とす）を覚え、それより大きくない番号の通知は捨てる。`departed` は commit の後に読んだレス数も運ぶ。番号の無い upsert は、出ていったスレには、そのレス数を超えるときだけ効く（書いた側も commit の後に行を読むので、元の板に届く、より多いレス数の行は、戻ってきた後のものしかない）。削除は最終で、墓標のあるスレには何も効かない。ブラウザへの形は `threads {upserted, deleted}` のまま（`departed` は `deleted`、`arrived` は `upserted` に入る）。仕様は `specs/room.qnt` の module `boardBatch`。
   - 送る行は commit の後に読む。読んだ行が削除済みなら、移動ではなく削除の合図を、元の板・移動先・今の板に送る。
-  - 既知の制限: 移動の合図が失われると、pull で直るのはページの一覧だけで、板の部屋の記憶は直らない。A→B のあと B→A の commit は通ったのに A への `arrived` が届かなければ（`notify` の失敗や、commit 後の行の読み取りの失敗）、A の部屋はそのスレを出ていったままと覚え、以後の upsert を捨てる。もっと大きい番号の `arrived` が A に届く（もう一度移して戻す）か、その部屋で別の移動 500 件に押し出されるまで続く。その間、そのスレの新しいレスが A の一覧に出るのは pull のときだけで、合図の多い板では周期 pull が後ろへ延び続ける。データは失われない。`specs/room.qnt` は失われた合図をモデルに入れていない。
-  - 受け入れる遅れ: スレを戻す移動と書き込みがほぼ同時で、書き込みの upsert が `arrived` か遅れた `departed` を追い越すと、行は正しい板に 1 つ前の版で残り、ページの次の pull で直る。周期 pull（`PERIODIC_PULL_MS` = 45 秒）で直るのは板の最後の合図から 45〜90 秒後で、合図が 45 秒より短い間隔で届き続ける間は後ろへ延びる（上の規則と同じ）。
+  - 移動の合図が失われたとき: ページの一覧は次の pull で直る。戻ってきた板で `arrived` が失われても、次のレスの upsert が通るので、そのスレは一覧に戻る（#158）。それまでに起きたレス数の変わらない変化は、pull のときだけ出る。`departed` が失われると、元の板の一覧に行が残り、pull で消える。レス数を運ばない古い `departed` で出ていったスレは、もう一度移すまで今までどおり通らない。`specs/room.qnt` の `boardLostMoves`。
+  - 受け入れる遅れ: スレを戻す移動と書き込みがほぼ同時で、書き込みの upsert が `arrived` か遅れた `departed` を追い越すと、行は正しい板に 1 つ前の版で残り、ページの次の pull で直る。周期 pull（`PERIODIC_PULL_MS` = 45 秒）で直るまでは、表示中なら、合図が続いていても 90 秒以内に次の pull が始まる（上の規則と同じ）。
 - `notify` は `ctx.waitUntil` で送る。**自前のリトライは書かず、DO の [Automatic retries](https://developers.cloudflare.com/durable-objects/best-practices/automatic-retries/) に任せる。**
   - stub は namespace から `env.ROOM.getByName(name, { retry: { maxRetries: 4, timeoutMs: 5000 } })` で作る。RPC の引数や戻り値として受け取った stub はリトライされない。
   - `notify` は冪等にする。`lastNo` は `max(stored, lastNo)` で保存し、合図は重複してもよい設計にしてある（§2.3）。そのうえで `static { retryable(this.prototype.notify) }` でマークし、DO に届いた後に接続が切れた場合も再実行を許す。

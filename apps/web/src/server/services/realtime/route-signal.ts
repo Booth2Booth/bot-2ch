@@ -38,7 +38,7 @@ export const roomDeliveries = (signal: RealtimeSignal): readonly RoomDelivery[] 
       return [{ room: { kind: 'board', board: signal.board }, call: { kind: 'board', change: { kind: 'deleted', threadID: signal.threadID } } }];
     case 'threadMoved':
       return [
-        { room: { kind: 'board', board: signal.from }, call: { kind: 'board', change: { kind: 'departed', threadID: signal.thread.id, move: signal.move } } },
+        { room: { kind: 'board', board: signal.from }, call: { kind: 'board', change: { kind: 'departed', threadID: signal.thread.id, move: signal.move, postCount: signal.thread.postCount } } },
         { room: { kind: 'board', board: signal.thread.board }, call: { kind: 'board', change: { kind: 'arrived', thread: signal.thread, move: signal.move } } },
       ];
     case 'boardDeleted':
