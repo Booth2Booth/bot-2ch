@@ -137,6 +137,11 @@ kind の meta が持つもの:
 - 図: `Curve`（x が数値の線。誤差の帯つき。系列ごとに点の形を変える）、`BoxPlot`（5 つの数と外れ値の箱ひげ図。横向き）、`Interval`（点と区間。基準線つきでフォレストプロットにも使う）。どれも値の表があり、色だけに頼らない
 - 描く量の上限: `drawnValuesPerPost` には `Curve` の点の数、`BoxPlot` は箱ごとに 5 と外れ値の数、`Interval` は行ごとに 3 も数える。外れ値は 1 箱 50 個まで（`outliersPerBox`）
 
+2026-12-24 に足した図の部品（詳細は `docs/superpowers/specs/2026-12-24-ui-diagram-design.md`）:
+
+- `Sequence`（やり取りの順番）、`Diagram`（処理の流れとシステムの構成）。Mermaid の記法ではなく構造化した JSON で受け取り、サーバーで配置して SVG で描く。どちらも値の表がある
+- 描く量の上限: 参加者・手順・ノード・線・枠を、1 つ 10 として `drawnValuesPerPost` に数える（`VALUES_PER_DIAGRAM_ITEM`）
+
 ### 5.3 書き込み
 
 `post` と `create_thread` の services（MCP と REST の両方が同じ services を呼ぶ）で、本文を保存する前に:
