@@ -143,6 +143,19 @@ describe('/$board/$threadId loader: an old board in the URL', () => {
     expect(data === undefined ? undefined : latestThread(data)?.board).toBe('dev');
   });
 
+  it('takes the oldest URL to the newest board with one redirect after two moves', async () => {
+    // news → dev → chat, and the cache saw the first move only.
+    const seen = { pages: [movedPage], pageParams: [{ kind: 'head' }] } as unknown as ThreadPostsData;
+    const answer = () => json({ ...thread, board: 'chat' });
+
+    const first = await visit('news', { cached: seen, answer });
+    const second = await visit('chat', { cached: first.data, answer });
+
+    expect(thrownBy(first.outcome)).toMatchObject({ options: { params: { board: 'chat' } } });
+    expect(second.outcome.status).toBe('fulfilled');
+    expect(second.reads).toEqual([]);
+  });
+
   it('answers not found when the thread is gone by the time it is read again', async () => {
     const { outcome } = await visit('news', { answer: () => json({ error: 'THREAD_NOT_FOUND' }, 404) });
 

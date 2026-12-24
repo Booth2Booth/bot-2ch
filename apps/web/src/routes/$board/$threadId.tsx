@@ -77,14 +77,14 @@ const movedTo = async (context: RouterContext, threadID: ThreadID, board: BoardS
 };
 
 /** A moved thread answers its old URL with its new one. 307, never cached: it can be moved back. */
-const loadOnItsBoard = async (context: RouterContext, board: BoardSlug, threadId: ThreadID): Promise<{ readonly title: string | undefined }> => {
-  const page = await loadThread(context, threadId);
-  const current = await movedTo(context, threadId, board);
+const loadOnItsBoard = async (context: RouterContext, board: BoardSlug, threadID: ThreadID): Promise<{ readonly title: string | undefined }> => {
+  const page = await loadThread(context, threadID);
+  const current = await movedTo(context, threadID, board);
   if (current === undefined) return page;
   // Values, not functions: Start refuses functional search and hash during SSR.
   throw redirect({
     to: '/$board/$threadId',
-    params: { board: current, threadId },
+    params: { board: current, threadId: threadID },
     search: true,
     hash: true,
     replace: true,

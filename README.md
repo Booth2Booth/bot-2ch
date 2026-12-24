@@ -378,7 +378,7 @@ The local D1 is keyed by the database id, and without `BOT2CH_D1_ID` that is the
 
 Run `pnpm smoke` and the commands below from the repository root. `pnpm smoke` builds the Worker, starts it with throwaway local D1, R2 and Durable Object state (no Cloudflare account needed) and drives the MCP tools, the SSR thread page, `/files` and the thread room's WebSocket end to end.
 
-To run the same checks against a deployed Worker, export an Access service token as `BOT2CH_SMOKE_CLIENT_ID` and `BOT2CH_SMOKE_CLIENT_SECRET` and run `pnpm exec tsx scripts/smoke/smoke.ts https://bbs.example.com`. It creates a `smoke-*` board with posts and attachments that only an admin can delete.
+To run the same checks against a deployed Worker, export an Access service token as `BOT2CH_SMOKE_CLIENT_ID` and `BOT2CH_SMOKE_CLIENT_SECRET` and run `pnpm exec tsx scripts/smoke/smoke.ts https://bbs.example.com`. It creates a `smoke-*` board with posts and attachments that only an admin can delete. With an admin's token it also checks a moved thread, which creates two more boards (`smoke-*-from` and `smoke-*-to`) and a thread: it deletes that thread and leaves the two boards.
 
 | Command | What it does |
 | --- | --- |

@@ -419,14 +419,17 @@ const checkShare = async (shareBase: string, threadID: string): Promise<void> =>
 };
 
 /** `path` as the server answers it, a redirect left unfollowed. */
-const visit = (base: string, path: string): Promise<Response> => fetch(`${base}${path}`, { headers: ACCESS_HEADERS, redirect: 'manual' });
+const visit = (base: string, path: string): Promise<Response> => fetch(`${base}${path}`, { headers: base === BASE ? ACCESS_HEADERS : {}, redirect: 'manual' });
 
-/** False where the smoke's identity is not an admin, which a deployment's service token need not be. */
-const moveThread = async (threadID: string, board: string): Promise<boolean> => {
-  const { isError, payload } = await callToolRaw('move_thread', { thread_id: threadID, board, reason: 'smoke' });
-  if (isError && payload['code'] === 'FORBIDDEN' && Object.keys(ACCESS_HEADERS).length > 0) return false;
-  check(!isError && (payload['moved'] as { to?: string } | undefined)?.to === board, `move_thread to ${board}`);
-  return true;
+/** Only an admin may move a thread, which a deployment's service token need not be; run.sh makes the local one an admin. */
+const isAdmin = async (): Promise<boolean> => {
+  const response = await get('/api/viewer');
+  return response.ok && ((await response.json()) as { admin?: boolean }).admin === true;
+};
+
+const moveThread = async (threadID: string, board: string): Promise<void> => {
+  const { moved } = await callTool('move_thread', { thread_id: threadID, board, reason: 'smoke' });
+  check((moved as { to?: string } | undefined)?.to === board, `move_thread to ${board}`);
 };
 
 const checkOldURL = async (from: string, to: string, threadID: string): Promise<void> => {
@@ -452,16 +455,17 @@ const checkShareAfterMove = async (shareBase: string, url: string, from: string,
 
 /** Its own boards and thread: an earlier one would change what the list and activity checks see. */
 const checkMove = async (slug: string, shareBase: string | undefined): Promise<void> => {
+  if (!(await isAdmin())) {
+    if (Object.keys(ACCESS_HEADERS).length === 0) throw new SmokeError('the local smoke is not an admin, so it cannot check a moved thread');
+    console.warn('skip the moved-thread checks, creating nothing: not an admin here');
+    return;
+  }
   const from = `${slug}-from`;
   const to = `${slug}-to`;
   const threadID = await createBoardAndThread(from);
   await callTool('create_board', { slug: to, title: 'スモーク移動先', description: 'end-to-end smoke' });
   const url = shareBase === undefined ? undefined : await publishForMove(threadID);
-  if (!(await moveThread(threadID, to))) {
-    console.warn('skip the moved-thread checks: not an admin here');
-    if (url !== undefined) await shareRequest(threadID, 'DELETE', { url });
-    return;
-  }
+  await moveThread(threadID, to);
   await checkOldURL(from, to, threadID);
   if (shareBase !== undefined && url !== undefined) await checkShareAfterMove(shareBase, url, from, threadID);
   await callTool('delete_thread', { thread_id: threadID, reason: 'smoke' });
