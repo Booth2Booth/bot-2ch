@@ -418,6 +418,56 @@ const checkShare = async (shareBase: string, threadID: string): Promise<void> =>
   check((await fetch(`${page}/og.png`)).status === 404, 'its og:image is a 404 once revoked');
 };
 
+/** `path` as the server answers it, a redirect left unfollowed. */
+const visit = (base: string, path: string): Promise<Response> => fetch(`${base}${path}`, { headers: ACCESS_HEADERS, redirect: 'manual' });
+
+/** False where the smoke's identity is not an admin, which a deployment's service token need not be. */
+const moveThread = async (threadID: string, board: string): Promise<boolean> => {
+  const { isError, payload } = await callToolRaw('move_thread', { thread_id: threadID, board, reason: 'smoke' });
+  if (isError && payload['code'] === 'FORBIDDEN' && Object.keys(ACCESS_HEADERS).length > 0) return false;
+  check(!isError && (payload['moved'] as { to?: string } | undefined)?.to === board, `move_thread to ${board}`);
+  return true;
+};
+
+const checkOldURL = async (from: string, to: string, threadID: string): Promise<void> => {
+  const old = await visit(BASE, `/${from}/${threadID}?x=1`);
+  check(old.status === 307 && old.headers.get('location') === `/${to}/${threadID}?x=1`, `the old URL answers 307 to /${to}/…, keeping the query (got ${old.status} ${old.headers.get('location')})`);
+  check(old.headers.get('cache-control') === 'private, no-store', 'the redirect of a moved thread is never kept by a cache');
+  check((await visit(BASE, `/${to}/${threadID}`)).status === 200, 'the new URL answers 200');
+  check((await visit(BASE, `/${from}/01ARZ3NDEKTSV4RRFFQ69G5FAV`)).status === 404, 'a thread that does not exist is still a 404 on the old board');
+};
+
+const publishForMove = async (threadID: string): Promise<string> => {
+  const url = ((await (await shareRequest(threadID, 'POST')).json()) as { share?: { url?: string } }).share?.url;
+  if (url === undefined) throw new SmokeError('publishing the thread to move answered no link');
+  return url;
+};
+
+/** The public link names no board: it outlives the move, and the share host never sends anyone to the board's host. */
+const checkShareAfterMove = async (shareBase: string, url: string, from: string, threadID: string): Promise<void> => {
+  check((await visit(shareBase, new URL(url).pathname)).status === 200, 'the public link still answers after the move');
+  check((await visit(shareBase, `/${from}/${threadID}`)).status === 404, 'the share host answers the old URL with a 404, not a redirect');
+  check((await shareRequest(threadID, 'DELETE', { url })).ok, 'the public link of the moved thread is revoked');
+};
+
+/** Its own boards and thread: an earlier one would change what the list and activity checks see. */
+const checkMove = async (slug: string, shareBase: string | undefined): Promise<void> => {
+  const from = `${slug}-from`;
+  const to = `${slug}-to`;
+  const threadID = await createBoardAndThread(from);
+  await callTool('create_board', { slug: to, title: 'スモーク移動先', description: 'end-to-end smoke' });
+  const url = shareBase === undefined ? undefined : await publishForMove(threadID);
+  if (!(await moveThread(threadID, to))) {
+    console.warn('skip the moved-thread checks: not an admin here');
+    if (url !== undefined) await shareRequest(threadID, 'DELETE', { url });
+    return;
+  }
+  await checkOldURL(from, to, threadID);
+  if (shareBase !== undefined && url !== undefined) await checkShareAfterMove(shareBase, url, from, threadID);
+  await callTool('delete_thread', { thread_id: threadID, reason: 'smoke' });
+  check((await visit(BASE, `/${from}/${threadID}`)).status === 404, 'the old URL of a deleted thread is a 404');
+};
+
 const main = async () => {
   const slug = `smoke-${Date.now().toString(36)}`;
   const threadID = await createBoardAndThread(slug);
@@ -432,6 +482,7 @@ const main = async () => {
   await checkPWA(threadID);
   await checkFavicon();
   if (SHARE_BASE !== undefined) await checkShare(SHARE_BASE, threadID);
+  await checkMove(slug, SHARE_BASE);
   console.warn('smoke passed');
 };
 
