@@ -1,11 +1,11 @@
 import { env } from 'cloudflare:workers';
 import { encodeUpdatesCursor } from '@bot-2ch/domain/cursor';
-import { AttachmentGoneError, AttachmentNotFoundError, ShareNotFoundError, ThreadFullError, ValidationError } from '@bot-2ch/domain/errors';
+import { AttachmentGoneError, AttachmentNotFoundError, ForbiddenError, ShareNotFoundError, ThreadFullError, TopicLimitError, ValidationError } from '@bot-2ch/domain/errors';
 import { LARGE_ATTACHMENT_BYTES, LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domain/limits';
 import type { BoardSlug, IdempotencyKey, PostNo, Principal, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { shareURLSchema } from '@bot-2ch/domain/share-token';
 import { decodeUpdatesToken } from '@bot-2ch/domain/updates-token';
-import { ok, okAsync } from 'neverthrow';
+import { err, ok, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toWireThreadPosts } from '../../src/server/mcp/wire';
 import { createDB } from '../../src/server/repositories/d1';
@@ -656,5 +656,47 @@ describe('thread notes on local D1', () => {
     const { results } = await env.DB.prepare('SELECT * FROM thread_notes').all();
     expect(results).toHaveLength(1);
     expect(JSON.stringify([results, posted])).not.toContain('sentinel-secret');
+  });
+});
+
+describe('topics on local D1', () => {
+  const OTHER = '01JFZ8Y3X5K7M9N0P1Q2R3S4TB' as ThreadID;
+  const THIRD = '01JFZ8Y3X5K7M9N0P1Q2R3S4TC' as ThreadID;
+  const FOURTH = '01JFZ8Y3X5K7M9N0P1Q2R3S4TD' as ThreadID;
+  const input = (threadID: ThreadID) => ({ threadID, ask: 'tell us', days: 3 }) as const;
+  const rowCount = async () => (await env.DB.prepare('SELECT COUNT(*) AS n FROM thread_topics').first<{ n: number }>())?.n;
+
+  beforeEach(async () => {
+    await seedBoard();
+    for (const id of [THREAD, OTHER, THIRD, FOURTH]) await seedThread(id);
+  });
+
+  it('keeps one row for a set sent again, shows it to bots, and ends it', async () => {
+    const { topic } = services();
+    const first = (await topic.set(ROOT, input(THREAD)))._unsafeUnwrap();
+
+    expect(await topic.set(ROOT, input(THREAD))).toEqual(ok(first));
+    expect(await rowCount()).toBe(1);
+    expect((await topic.forBots({}))._unsafeUnwrap()).toEqual([{ ...first, joined: null }]);
+
+    expect(await topic.end(ROOT, first.id)).toEqual(ok(undefined));
+    expect((await topic.list())._unsafeUnwrap().topics).toEqual([]);
+  });
+
+  it('refuses a principal that is not in ADMIN_PRINCIPALS', async () => {
+    expect(await services().topic.set(ALICE, input(THREAD))).toEqual(err(new ForbiddenError('set_topic')));
+    expect(await rowCount()).toBe(0);
+  });
+
+  it('gives the 3rd place to one of two sets sent at once, and TOPIC_LIMIT to the other', async () => {
+    const { topic } = services();
+    await topic.set(ROOT, input(THREAD));
+    await topic.set(ROOT, input(OTHER));
+
+    const results = await Promise.all([topic.set(ROOT, input(THIRD)), topic.set(ROOT, input(FOURTH))]);
+
+    expect(results.filter((result) => result.isOk())).toHaveLength(1);
+    expect(results.flatMap((result) => (result.isErr() ? [result.error] : []))).toEqual([new TopicLimitError(3)]);
+    expect((await topic.list())._unsafeUnwrap().topics).toHaveLength(3);
   });
 });
