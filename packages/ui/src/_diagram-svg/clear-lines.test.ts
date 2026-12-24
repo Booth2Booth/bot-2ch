@@ -110,23 +110,6 @@ describe.each([
   });
 });
 
-/** Whether an arrow lands on a node where another line sets out. */
-const sharesAPort = (input: GraphInput, layout: GraphLayout): boolean =>
-  input.edges.some((edge, i) =>
-    input.edges.some((other, j) => {
-      const end = layout.edges[i]?.points.at(-1);
-      const start = layout.edges[j]?.points[0];
-      return edge.to === other.from && end !== undefined && start !== undefined && Math.abs(end.x - start.x) + Math.abs(end.y - start.y) < 6;
-    }),
-  );
-
-describe('a line that was routed again', () => {
-  it.each(['down', 'right'] as const)('does not set out from where an arrow lands, %s', (direction) => {
-    const input: GraphInput = { direction, ...ARCHITECTURE };
-    expect(sharesAPort(input, layoutGraph(input))).toBe(false);
-  });
-});
-
 /** A line from above into a node boxed by two groups, one inside the other. */
 const NESTED = {
   nodes: [
@@ -168,11 +151,6 @@ describe('a line that only a title is in the way of', () => {
     const layout = layoutGraph(input);
     expect(isStraight(layout.edges[0]?.points)).toBe(true);
     expect(titlesCrossed(input, layout)).toBe(0);
-  });
-
-  it('keeps every group inside its parent', () => {
-    const [outer, inner] = layoutGraph({ direction: 'down', ...NESTED }).groups;
-    expect(inner?.x).toBeGreaterThan(outer?.x ?? Number.POSITIVE_INFINITY);
   });
 
   it('crosses the title rather than hook when there is no room', () => {

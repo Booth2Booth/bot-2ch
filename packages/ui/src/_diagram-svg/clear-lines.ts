@@ -1,4 +1,4 @@
-import { findRoute } from './find-route';
+import { type Budget, createBudget, findRoute } from './find-route';
 import { createGrid, type Grid, HEADINGS, pointAt, type Spot, withLine } from './route-grid';
 import { centreOf, clip, EPSILON } from './geometry';
 import type { Box, GraphInput, GraphLayout, Point } from './graph-layout';
@@ -10,6 +10,8 @@ type Edge = GraphInput['edges'][number];
 const STUB = 10;
 /** Two ends on one side of a node closer than this read as one. */
 const PORT_SPACE = 8;
+/** What all the detours of one drawing may search; diagrams of 20 nodes and 30 lines were seen to use under 3,000. */
+const SEARCH_STEPS = 40_000;
 
 const goesThrough = (points: readonly Point[], boxes: readonly Box[]): boolean => points.slice(1).some((to, at) => boxes.some((box) => clip(points[at] ?? to, to, box) !== undefined));
 
@@ -48,8 +50,8 @@ const straighten = (points: readonly Point[], keep: Point | undefined): readonly
     return !((before.x === point.x && point.x === after.x) || (before.y === point.y && point.y === after.y));
   });
 
-const directRoute = (grid: Grid, from: readonly Port[], to: readonly Port[]): readonly Point[] | undefined => {
-  const spots = findRoute(grid, stubsOf(grid, from), stubsOf(grid, to));
+const directRoute = (grid: Grid, from: readonly Port[], to: readonly Port[], budget: Budget): readonly Point[] | undefined => {
+  const spots = findRoute(grid, stubsOf(grid, from), stubsOf(grid, to), budget);
   const start = portAt(grid, from, spots?.[0]);
   const end = portAt(grid, to, spots?.at(-1));
   if (spots === undefined || start === undefined || end === undefined) return undefined;
@@ -57,14 +59,15 @@ const directRoute = (grid: Grid, from: readonly Port[], to: readonly Port[]): re
 };
 
 /** Both halves set out from the label. A route never turns back, so facing away from the first keeps the second off it. */
-const routeThrough = (grid: Grid, from: readonly Port[], to: readonly Port[], centre: Point): readonly Point[] | undefined => {
+const routeThrough = (grid: Grid, from: readonly Port[], to: readonly Port[], centre: Point, budget: Budget): readonly Point[] | undefined => {
   const here = HEADINGS.map((_, heading) => spotAt(grid, centre, heading));
-  const back = findRoute(grid, here, stubsOf(grid, from));
-  const taken = back?.[1]?.heading;
-  const on = findRoute(grid, taken === undefined ? here : [spotAt(grid, centre, (taken + 2) % 4)], stubsOf(grid, to));
-  const start = portAt(grid, from, back?.at(-1));
+  const back = findRoute(grid, here, stubsOf(grid, from), budget);
+  if (back === undefined) return undefined;
+  const taken = back[1]?.heading;
+  const on = findRoute(grid, taken === undefined ? here : [spotAt(grid, centre, (taken + 2) % 4)], stubsOf(grid, to), budget);
+  const start = portAt(grid, from, back.at(-1));
   const end = portAt(grid, to, on?.at(-1));
-  if (back === undefined || on === undefined || start === undefined || end === undefined) return undefined;
+  if (on === undefined || start === undefined || end === undefined) return undefined;
   return straighten([start, ...back.toReversed().map((spot) => pointAt(grid, spot)), ...on.slice(1).map((spot) => pointAt(grid, spot)), end], centre);
 };
 
@@ -76,11 +79,17 @@ const freeOf = (ports: readonly Port[], taken: readonly Point[]): readonly Port[
 
 const besides = (near: number, far: number): readonly number[] => [near - STUB, far + STUB];
 
+const once = <T>(make: () => T): (() => T) => {
+  let made: { readonly value: T } | undefined;
+  return () => (made ??= { value: make() }).value;
+};
+
 /**
  * Routes again, at right angles, every line that runs through a node it does not join:
  * such a line reads as starting at what it comes out of. Labels stay where they are, and on their lines.
+ * Lines are taken in input order; those still waiting when `steps` run out keep the route they had.
  */
-export const clearLines = (input: GraphInput, layout: GraphLayout): GraphLayout => {
+export const clearLines = (input: GraphInput, layout: GraphLayout, steps: number = SEARCH_STEPS): GraphLayout => {
   const titles = layout.groups.map((box, index) => ({ x: box.x, y: box.y, width: input.groups[index]?.titleWidth ?? 0, height: input.groups[index]?.titleHeight ?? 0 }));
   const obstacles = [...layout.nodes, ...titles];
   const bystanders = ({ from, to }: Edge): readonly Box[] => layout.nodes.filter((_, node) => node !== from && node !== to);
@@ -97,6 +106,9 @@ export const clearLines = (input: GraphInput, layout: GraphLayout): GraphLayout 
   };
   const labels = layout.edges.flatMap(({ label }) => (label === undefined ? [] : [label]));
   const grid = createGrid(lines, obstacles, labels);
+  const budget = createBudget(steps);
+  // The same grid with the titles taken down, built only if a line needs it.
+  const titleless = once(() => createGrid(lines, layout.nodes, labels));
   const kept = new Map(layout.edges.map((line, index) => [index, line]));
   for (const { index } of blocked) kept.delete(index);
 
@@ -119,12 +131,12 @@ export const clearLines = (input: GraphInput, layout: GraphLayout): GraphLayout 
       );
       const { label } = before;
       const route = (on: Grid): readonly Point[] | undefined => {
-        const points = label === undefined ? directRoute(on, from, to) : routeThrough(on, from, to, centreOf(label));
+        const points = label === undefined ? directRoute(on, from, to, budget) : routeThrough(on, from, to, centreOf(label), budget);
         return points === undefined || goesThrough(points, bystanders(edge)) ? undefined : points;
       };
       // Where the titles wall a line in, crossing one is better than running behind a node.
       // A line with no clear way at all keeps the one it has.
-      const points = route(done.grid) ?? route(createGrid(lines, layout.nodes, labels));
+      const points = route(done.grid) ?? route(titleless());
       const line = points === undefined ? before : { ...before, points };
       return { grid: withLine(done.grid, line.points), lines: new Map([...done.lines, [index, line]]) };
     },
