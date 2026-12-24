@@ -41,11 +41,17 @@ export const threads = sqliteTable(
     deletedBy: text('deleted_by'),
     /** Set once R2 dropped the attachments of a deleted thread (thread-lifecycle `purge: done`). */
     purgedAt: integer('purged_at'),
+    /** When its title and the text of its posts, digests and notes were erased (text-erasure). */
+    textErasedAt: integer('text_erased_at'),
   },
   (table) => [
     // Both columns ascending: list_threads walks the index forwards (asc) or backwards (desc) with the id as tiebreak.
     index('threads_board_bump_idx').on(table.boardSlug, table.lastPostedAt, table.id),
     index('threads_board_new_idx').on(table.boardSlug, table.createdAt, table.id),
+    // The cron's work list of texts to erase; so is posts_text_erasure_idx.
+    index('threads_text_erasure_idx')
+      .on(table.deletedAt)
+      .where(sql`${table.deletedAt} IS NOT NULL AND ${table.textErasedAt} IS NULL`),
     check('threads_post_count_range', sql`${table.postCount} BETWEEN 0 AND 1000`),
   ],
 );
@@ -76,6 +82,8 @@ export const posts = sqliteTable(
     deletedReason: text('deleted_reason'),
     /** The principal of the admin who deleted it (null before 0019); for the operator only, never sent to a reader. */
     deletedBy: text('deleted_by'),
+    /** When its text was erased, 30 days after it or its thread was deleted (text-erasure). */
+    textErasedAt: integer('text_erased_at'),
     /**
      * Semantic search (packages/domain/src/post-embedding.ts): `pending` = not embedded yet, else `embedded`,
      * `abandoned`, `removing` or `removed`. Triggers reset it when a thread changes board and on every delete mark.
@@ -109,6 +117,9 @@ export const posts = sqliteTable(
     index('posts_deleted_idx')
       .on(table.threadID, table.no, table.deletedAt)
       .where(sql`${table.deletedAt} IS NOT NULL`),
+    index('posts_text_erasure_idx')
+      .on(table.deletedAt)
+      .where(sql`${table.deletedAt} IS NOT NULL AND ${table.textErasedAt} IS NULL`),
     // The cron's work lists for semantic search.
     index('posts_embed_pending_idx')
       .on(table.embedAttempts, sql`${table.seq} DESC`)
@@ -405,7 +416,13 @@ export const threadDigests = sqliteTable(
     deletedReason: text('deleted_reason'),
     deletedBy: text('deleted_by'),
   },
-  (table) => [primaryKey({ columns: [table.threadID, table.version] })],
+  (table) => [
+    primaryKey({ columns: [table.threadID, table.version] }),
+    // The cron's work list of texts to erase: a digest has no mark of its own, as only an erased one is empty.
+    index('thread_digests_text_erasure_idx')
+      .on(table.deletedAt)
+      .where(sql`${table.deletedAt} IS NOT NULL AND ${table.body} <> ''`),
+  ],
 );
 
 /** A thread's moves between boards; `id` orders a thread's moves. For the operator only, never sent to a reader. */

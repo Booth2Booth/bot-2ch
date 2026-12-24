@@ -3,9 +3,9 @@ import { errAsync, ok, okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
-import type { AttachmentRecord, FileStore } from '../repositories/ports';
+import type { AttachmentRecord, ErasureRecord, ErasureTarget, FileStore } from '../repositories/ports';
 import type { RealtimeService } from '../services/types';
-import { A1, fakeAttachments, fakeBodies, fakeFileListing, fakeModeration, largeAttachment, NOW, pendingAttachment, THREAD_ID, threadRecord } from '../services/write.fixture';
+import { A1, fakeAttachments, fakeBodies, fakeFileListing, fakeModeration, fakeTextErasures, largeAttachment, NOW, pendingAttachment, THREAD_ID, threadRecord } from '../services/write.fixture';
 import { SWEEP_BATCH, SWEEP_BUDGET_MS } from '../services/sweep/drain';
 import { createSweeper, FILE_PAGES_PER_RUN } from './sweeper';
 
@@ -20,6 +20,7 @@ const setup = () => {
     realtime: { notify: vi.fn<RealtimeService['notify']>(() => okAsync(undefined)), connect: vi.fn<RealtimeService['connect']>() },
     bodies: fakeBodies(),
     fileListing: fakeFileListing(),
+    erasures: fakeTextErasures(),
     sweepUploads: vi.fn<(now: number, deadline: number) => ResultAsync<number, StorageUnavailableError>>(() => okAsync(0)),
     clock: vi.fn<() => number>(() => STARTED),
   };
@@ -30,7 +31,24 @@ const outage = new StorageUnavailableError();
 const A2 = '01JFZ8Y3X5K7M9N0P1Q2R3S4A2' as typeof A1;
 const A3 = '01JFZ8Y3X5K7M9N0P1Q2R3S4A3' as typeof A1;
 
+const ERASURE_WAIT = 30 * 24 * 60 * 60 * 1000;
+const erasable = (target: ErasureTarget): ErasureRecord => ({ target, state: { kind: 'waiting', deletedAt: NOW - ERASURE_WAIT } });
+
 describe('createSweeper', () => {
+  it('erases the text of threads, then of posts and digests, deleted 30 days ago', async () => {
+    const { deps, sweep } = setup();
+    deps.erasures.listThreads.mockReturnValue(okAsync([erasable({ kind: 'thread', threadID: THREAD_ID })]));
+    deps.erasures.listPosts.mockReturnValue(okAsync([erasable({ kind: 'post', seq: 7 })]));
+    deps.erasures.listDigests.mockReturnValue(okAsync([erasable({ kind: 'digest', threadID: THREAD_ID, version: 2 })]));
+
+    expect(await sweep(NOW)).toEqual(ok(undefined));
+    expect(deps.erasures.erase.mock.calls).toEqual([
+      [{ kind: 'thread', threadID: THREAD_ID }, NOW - ERASURE_WAIT, NOW],
+      [{ kind: 'post', seq: 7 }, NOW - ERASURE_WAIT, NOW],
+      [{ kind: 'digest', threadID: THREAD_ID, version: 2 }, NOW - ERASURE_WAIT, NOW],
+    ]);
+  });
+
   it('sweeps expired uploads, retries requested objects and purges, and cleans bodies', async () => {
     const { deps, sweep } = setup();
     const expired = pendingAttachment(A1, undefined, NOW);
@@ -81,6 +99,24 @@ describe('createSweeper', () => {
         list: (deps: ReturnType<typeof setup>['deps']) => deps.moderation.listUnpurged,
         rows: full.map(() => threadRecord({ state: { kind: 'deleted', deletedAt: 1 } })),
         args: [SWEEP_BATCH],
+      },
+      {
+        name: 'threads to erase',
+        list: (deps: ReturnType<typeof setup>['deps']) => deps.erasures.listThreads,
+        rows: full.map((index) => erasable({ kind: 'thread', threadID: `T${index}` as typeof THREAD_ID })),
+        args: [NOW - ERASURE_WAIT, SWEEP_BATCH],
+      },
+      {
+        name: 'posts to erase',
+        list: (deps: ReturnType<typeof setup>['deps']) => deps.erasures.listPosts,
+        rows: full.map((seq) => erasable({ kind: 'post', seq })),
+        args: [NOW - ERASURE_WAIT, SWEEP_BATCH],
+      },
+      {
+        name: 'digests to erase',
+        list: (deps: ReturnType<typeof setup>['deps']) => deps.erasures.listDigests,
+        rows: full.map((version) => erasable({ kind: 'digest', threadID: THREAD_ID, version })),
+        args: [NOW - ERASURE_WAIT, SWEEP_BATCH],
       },
     ];
 
@@ -167,8 +203,15 @@ describe('createSweeper', () => {
     deps.attachments.ofThread.mockReturnValue(errAsync(outage));
     deps.bodies.list.mockReturnValue(errAsync(outage));
     deps.fileListing.list.mockReturnValue(errAsync(outage));
+    deps.erasures.listThreads.mockReturnValue(okAsync([erasable({ kind: 'thread', threadID: THREAD_ID })]));
+    deps.erasures.listPosts.mockReturnValue(okAsync([erasable({ kind: 'post', seq: 7 })]));
+    deps.erasures.listDigests.mockReturnValue(okAsync([erasable({ kind: 'digest', threadID: THREAD_ID, version: 2 })]));
+    deps.erasures.erase.mockReturnValue(errAsync(outage));
 
     await sweep(NOW);
+    deps.erasures.listThreads.mockReturnValue(errAsync(outage));
+    deps.erasures.listPosts.mockReturnValue(errAsync(outage));
+    deps.erasures.listDigests.mockReturnValue(errAsync(outage));
     deps.attachments.listExpired.mockReturnValue(errAsync(outage));
     deps.attachments.listObjectRequested.mockReturnValue(errAsync(outage));
     deps.attachments.listRetirable.mockReturnValue(errAsync(outage));
@@ -180,12 +223,18 @@ describe('createSweeper', () => {
       '[sweeper] retire failed',
       '[sweeper] deleteObject failed',
       '[sweeper] purge failed',
+      '[sweeper] erase thread text failed',
+      '[sweeper] erase post text failed',
+      '[sweeper] erase digest text failed',
       '[sweeper] orphaned bodies failed',
       '[sweeper] orphaned files failed',
       '[sweeper] expired uploads failed',
       '[sweeper] retired attachments failed',
       '[sweeper] attachment objects failed',
       '[sweeper] thread purges failed',
+      '[sweeper] threads to erase failed',
+      '[sweeper] posts to erase failed',
+      '[sweeper] digests to erase failed',
       '[sweeper] orphaned bodies failed',
       '[sweeper] orphaned files failed',
     ]);
