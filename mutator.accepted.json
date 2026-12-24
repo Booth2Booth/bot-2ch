@@ -463,10 +463,6 @@
     "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:30:114 trip !== null && next !== null -> true"
   },
-  "1gi91v29v02": {
-    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
-    "where": "apps/web/src/server/services/attachment/open-shared.ts:50:16 { const _exhaustive: never = serving; return _exhaustive; } -> {}"
-  },
   "1gksm98sw2k": {
     "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
     "where": "apps/web/src/features/push/machine.ts:114:10 'unsupported' -> ''"
@@ -498,6 +494,10 @@
   "1h3bxoyf7yv": {
     "reason": "equivalent: going on without a recorded gate or a main-loop turn throws a TypeError on gate.root / gate.dataDir / turn.events before anything is written or scheduled, and quietly() swallows it: the hook records nothing, as the early return does",
     "where": "plugins/bot-2ch-memory/scripts/mod-memory.ts:186:7 gate === null -> false"
+  },
+  "1h8kg102z4c": {
+    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
+    "where": "packages/domain/src/public-video/mp4.ts:97:14 { const _exhaustive: never = handler; return _exhaustive; } -> {}"
   },
   "1hahltnzqov": {
     "reason": "equivalent: the content-type fallback only has to not contain text/event-stream, which neither '' nor the mutant does",
@@ -558,6 +558,10 @@
   "1j5vf4idle4": {
     "reason": "equivalent: compareThreads returns 0 only for the same id, and a thread already in the page is replaced before belongs() runs",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:32:44 compareThreads(sort)(item, last) < 0 -> compareThreads(sort)(item, last) <= 0"
+  },
+  "1ju0ne1k0zh": {
+    "reason": "equivalent: at the end of the range nothing is left to blank, and the extra round neither yields nor moves on",
+    "where": "packages/domain/src/public-video/sample-runs.ts:58:13 at < end -> at <= end"
   },
   "1jz02d872cc": {
     "reason": "equivalent: a token from renew always lands in renewing, whose transition sets renewed: true without reading the event's refreshed",
@@ -755,13 +759,13 @@
     "reason": "equivalent: unreachable exhaustiveness check (the switch covers every variant of the union)",
     "where": "apps/web/src/server/services/realtime/session-end.ts:23:14 { const _exhaustive: never = end; return _exhaustive; } -> {}"
   },
+  "1p1tda2syn4": {
+    "reason": "never-default: ByteRange is built only by parseByteRange (domain); the Range header is parsed there",
+    "where": "apps/web/src/server/services/attachment/open-shared.ts:90:16 { const _exhaustive: never = range; return _exhaustive; } -> {}"
+  },
   "1p6poprcmil": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:70:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
-  "1pfjxli28kp": {
-    "reason": "never-default: ByteRange is built only by parseByteRange (domain); the Range header is parsed there",
-    "where": "apps/web/src/server/services/attachment/index.ts:184:14 { const _exhaustive: never = range; return _exhaustive; } -> {}"
   },
   "1pmt3lj69rw": {
     "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
@@ -891,6 +895,10 @@
     "reason": "equivalent: a missing Content-Type falls back to a string the JSON pattern cannot match whatever its value, so the fallback text does not matter",
     "where": "apps/web/src/server/middleware/csrf.ts:15:87 '' -> 'Stryker was here!'"
   },
+  "1v8shhk9cgd": {
+    "reason": "equivalent: a question that starts where the window starts goes to fill, which finds the same bytes held, reads nothing and answers with the same window",
+    "where": "apps/web/src/server/services/attachment/scan-object.ts:101:12 at >= heldAt -> at > heldAt"
+  },
   "1vhstsivsu3": {
     "reason": "unreachable: append answers answerRejected only for the step that posts.ts adds when the post has answers, so rejectAnswered is never called without them",
     "where": "apps/web/src/server/services/post/writer.ts:65:103 [] -> [\"Stryker was here!\"]"
@@ -926,6 +934,10 @@
   "1x7r951bq8b": {
     "reason": "equivalent: the error mapper's value is never read; parseHookInput returns null on any failed parse",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:59:11 null -> undefined"
+  },
+  "1xowarpn7vg": {
+    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
+    "where": "packages/domain/src/public-image/layout.ts:54:16 { const _exhaustive: never = piece; return _exhaustive; } -> {}"
   },
   "1xrbdxaxpng": {
     "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
@@ -1066,6 +1078,10 @@
   "237t75g72g0": {
     "reason": "equivalent in effect: a 64-bit size under 16 ends before its own body, so the box has no children, and the next box would start inside this header, whose size field reads back as the same small size; no track becomes reachable",
     "where": "apps/web/src/server/services/attachment/video-size.ts:22:33 large < 16 -> false"
+  },
+  "23cgvqey71k": {
+    "reason": "equivalent: at the end of the file the head is empty, its first byte is not 0xff, and the answer is the same false",
+    "where": "packages/domain/src/public-image/jpeg.ts:100:10 at < size -> at <= size"
   },
   "23d35sy5o5w": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
@@ -1387,6 +1403,10 @@
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/follow.ts:209:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "2dzmdcm0x8y": {
+    "reason": "equivalent: an empty catch block returns undefined, which the only caller reads as the same not-missing answer",
+    "where": "apps/web/src/features/attachments/attachment-list/use-withheld.ts:10:11 { return false; } -> {}"
+  },
   "2eqr7hhuzz6": {
     "reason": "equivalent: without the 'announcing' label the state falls to the never-default, which returns the same state, as onHandled does",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:144:10 'announcing' -> ''"
@@ -1426,10 +1446,6 @@
   "2g90fg43tts": {
     "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
     "where": "apps/web/src/features/thread/share-control/machine.ts:146:14 { const _exhaustive: never = answer; return _exhaustive; } -> {}"
-  },
-  "2gg3o75ko8l": {
-    "reason": "equivalent: the search starts after a scan header, so a found marker is never at 0",
-    "where": "packages/domain/src/public-image/jpeg.ts:46:10 at >= 0 -> at > 0"
   },
   "2gglpx7rupi": {
     "reason": "equivalent: with no edit path the stat of null rejects inside fromPromise and realPathsOf answers {}, as the early return does",
@@ -1595,6 +1611,10 @@
     "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
     "where": "apps/web/src/features/moderation/move-control/machine.ts:234:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "7r4muc5kvs": {
+    "reason": "equivalent: middle is always below stretches.length, so the entry is never undefined",
+    "where": "packages/domain/src/touching.ts:9:27 ?. -> ."
+  },
   "7ua7vc87lf": {
     "reason": "equivalent: a failed read or parse has no value, which decodes and parses to no entries as well",
     "where": "plugins/bot-2ch-memory/scripts/project-cache.ts:42:10 read.ok -> true"
@@ -1646,6 +1666,10 @@
   "9ldftzjtpt": {
     "reason": "equivalent: the extractable flag of a WebCrypto key used only inside one function (HMAC, ECDH peer, AES-GCM, ES256 signing, ephemeral ECDH) never changes any output; the one key that leaves its function (importServerKeyPair) is pinned non-extractable by a test",
     "where": "apps/web/src/server/services/push/encrypt.ts:53:109 false -> true"
+  },
+  "9xrzxj6l71": {
+    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
+    "where": "apps/web/src/server/services/attachment/open-shared.ts:63:14 { const _exhaustive: never = container; return _exhaustive;… -> {}"
   },
   "a6474hcdtg": {
     "reason": "equivalent: without the check, calling the undefined writePromised throws inside the try and the catch returns the same false",
@@ -1806,6 +1830,10 @@
   "ew5ecfb26p": {
     "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/moderation/delete-control/machine.ts:200:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "exrn66aaur": {
+    "reason": "equivalent: without a reader cancel() calls a method of undefined inside its own try, which swallows the error",
+    "where": "apps/web/src/server/services/attachment/scan-object.ts:72:9 reader !== undefined -> true"
   },
   "ezvmgq6wqb": {
     "reason": "equivalent: any sentinel other than webm / matroska is treated the same (not a video)",
@@ -2031,6 +2059,10 @@
     "reason": "unreachable: the SemanticIndex adapter fails unless the model answers exactly one vector per text (semantic-index.test.ts), so there is always a vector for each chunk and for the query",
     "where": "apps/web/src/server/services/embedding/index.ts:64:14 found === undefined -> false"
   },
+  "ljb5zyr04f": {
+    "reason": "equivalent: with next undefined the loop condition undefined < size is false, and the function returns the same false behind the loop",
+    "where": "packages/domain/src/public-image/jpeg.ts:109:9 next === undefined -> false"
+  },
   "llu23xsowc": {
     "reason": "never-default: UnauthorizedReason comes only from ToolError, which mcp.ts builds from typed branches; no public input reaches loginNotice with another reason",
     "where": "plugins/bot-2ch-memory/scripts/recall.ts:58:14 { const _exhaustive: never = reason; return _exhaustive; } -> {}"
@@ -2134,10 +2166,6 @@
   "oenrb8wi8h": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:105:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
-  "oi65sewp81": {
-    "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
-    "where": "packages/domain/src/public-image/public-image.ts:18:14 { const _exhaustive: never = mime; return _exhaustive; } -> {}"
   },
   "onhf0lgr3t": {
     "reason": "unreachable: the SemanticIndex adapter fails unless the model answers exactly one vector per text (semantic-index.test.ts), so there is always a vector for each chunk and for the query",

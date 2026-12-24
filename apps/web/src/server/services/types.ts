@@ -363,8 +363,8 @@ export type AttachmentContent =
   | { readonly kind: 'part'; readonly attachment: Attachment; readonly range: { readonly offset: number; readonly length: number }; readonly body: ReadableStream<Uint8Array> }
   | { readonly kind: 'unsatisfiable'; readonly attachment: Attachment };
 
-/** What the share host serves: an image rebuilt without its metadata, always whole (200), or the content as it is. */
-export type SharedContent = AttachmentContent | { readonly kind: 'cleaned'; readonly attachment: Attachment; readonly bytes: Uint8Array<ArrayBuffer> };
+/** What the share host serves: an image rebuilt without its metadata, always whole (200), or content of the stored length. */
+export type SharedContent = AttachmentContent | { readonly kind: 'cleaned'; readonly attachment: Attachment; readonly length: number; readonly body: ReadableStream<Uint8Array> };
 
 export type AttachmentOpenError = AttachmentNotFoundError | AttachmentGoneError | StorageUnavailableError;
 

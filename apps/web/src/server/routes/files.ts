@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { fileHeaders, goneHeaders, partialHeaders, unsatisfiableHeaders } from '../files/headers';
 import { errorBody, errorHeaders } from '../http-error';
 import { AttachmentGoneError } from '@bot-2ch/domain/errors';
+import { entityTagOf } from '@bot-2ch/domain/entity-tag';
 import { attachmentIDSchema } from '@bot-2ch/domain/schemas';
 import type { AttachmentContent, HonoEnv, RangeRequest } from '../services/types';
 import { validate } from './validate';
@@ -12,12 +13,12 @@ export const rangeRequest = (range: string | undefined, ifRange: string | undefi
   ...(ifRange === undefined ? {} : { ifRange }),
 });
 
-export const toResponse = (content: AttachmentContent): Response => {
+export const toResponse = (content: AttachmentContent, etag: string = entityTagOf(content.attachment)): Response => {
   switch (content.kind) {
     case 'whole':
-      return new Response(content.body, { status: 200, headers: fileHeaders(content.attachment) });
+      return new Response(content.body, { status: 200, headers: fileHeaders(content.attachment, etag) });
     case 'part':
-      return new Response(content.body, { status: 206, headers: partialHeaders(content.attachment, content.range) });
+      return new Response(content.body, { status: 206, headers: partialHeaders(content.attachment, content.range, etag) });
     case 'unsatisfiable':
       return new Response(null, { status: 416, headers: unsatisfiableHeaders(content.attachment) });
     default: {
@@ -28,8 +29,10 @@ export const toResponse = (content: AttachmentContent): Response => {
 };
 
 export const fileRoutes = new Hono<HonoEnv>().get('/:id', validate('param', z.object({ id: attachmentIDSchema })), async (c) =>
-  c.var.services.attachment.open(c.req.valid('param').id, rangeRequest(c.req.header('range'), c.req.header('if-range'))).match(toResponse, (error) =>
-    // A retired file (its retention ran out) is gone for good: 410 with no body.
-    error instanceof AttachmentGoneError ? c.body(null, 410, goneHeaders()) : c.json(errorBody(error), error.statusCode, errorHeaders(error)),
+  c.var.services.attachment.open(c.req.valid('param').id, rangeRequest(c.req.header('range'), c.req.header('if-range'))).match(
+    (content) => toResponse(content),
+    (error) =>
+      // A retired file (its retention ran out) is gone for good: 410 with no body.
+      error instanceof AttachmentGoneError ? c.body(null, 410, goneHeaders()) : c.json(errorBody(error), error.statusCode, errorHeaders(error)),
   ),
 );

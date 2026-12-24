@@ -4,7 +4,7 @@ import { errAsync, okAsync } from 'neverthrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { requestApp } from './app.fixture';
 import type { DispatchAPI, RenderPage } from './app';
-import { IMAGE_ID, imageAttachment, LARGE_GONE_AT } from './attachment.fixture';
+import { fileAttachment, goneFile, IMAGE_ID, imageAttachment, LARGE_GONE_AT, videoAttachment } from './attachment.fixture';
 import { THREAD_ID, deletedPost, thread, visiblePost } from './domain.fixture';
 import { fakeEnv, fakeExecutionContext } from './env.fixture';
 import { createShareApp } from './share-app';
@@ -17,7 +17,16 @@ const HOST = 'https://share.example.test';
 const NOT_FOUND = { error: 'NOT_FOUND' };
 const head = { thread, posts: [visiblePost], nextAfterNo: null, nextBeforeNo: null };
 
+const visibleState = visiblePost.state as Extract<Post['state'], { kind: 'visible' }>;
+
+/** `visiblePost` as the share host tells it: nothing about the files as they were stored. */
+const sharedState = { ...visibleState, attachments: visibleState.attachments.map(({ bytes: _bytes, sha256: _sha256, createdAt: _createdAt, ...shown }) => shown) };
+const sharedPost = { ...visiblePost, state: sharedState };
+const sharedHead = { ...head, posts: [sharedPost] };
+
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+
+const PUBLIC_TAG = `"${IMAGE_ID}-public-1"`;
 
 const stream = (text: string) => new Response(text).body ?? new ReadableStream<Uint8Array>();
 
@@ -144,7 +153,7 @@ describe('createShareApp: only the share routes exist', () => {
 describe('GET /s/:token/api/posts', () => {
   const query = '?limit=50&max_chars=20000';
 
-  it('reads the shared thread with the same query and JSON as the thread route', async () => {
+  it('reads the shared thread with the same query as the thread route, and answers the same but for the stored files', async () => {
     const { fakes, request } = setup();
     const mainRead = vi.fn<ThreadService['read']>(() => okAsync(head));
 
@@ -152,7 +161,8 @@ describe('GET /s/:token/api/posts', () => {
     const main = await requestApp(`/api/threads/${THREAD_ID}/posts${query}`, { thread: { read: mainRead } });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(await main.json());
+    expect(await res.json()).toEqual(sharedHead);
+    expect(await main.json()).toEqual(head);
     expect(fakes.resolve).toHaveBeenCalledWith(TOKEN);
     expect(fakes.read.mock.calls).toEqual(mainRead.mock.calls);
   });
@@ -209,7 +219,7 @@ describe('GET /s/:token/api/posts/:no and /chunk', () => {
 
     const res = await request(`/s/${TOKEN}/api/posts/1`);
 
-    expect([res.status, await res.json()]).toEqual([200, visiblePost]);
+    expect([res.status, await res.json()]).toEqual([200, sharedPost]);
     expect(fakes.getPost).toHaveBeenCalledWith(THREAD_ID, 1);
   });
 
@@ -241,6 +251,34 @@ describe('GET /s/:token/api/posts/:no and /chunk', () => {
   });
 });
 
+describe('the stored file behind an attachment', () => {
+  const stored = [imageAttachment, videoAttachment, fileAttachment, goneFile];
+  const holding: Post = { ...visiblePost, state: { ...visibleState, attachments: stored } };
+  const overrides: ServiceOverrides = { thread: { read: () => okAsync({ ...head, posts: [holding] }) }, post: { get: () => okAsync(holding) } };
+  const attachmentsOf = (post: { readonly state: { readonly attachments: readonly object[] } }) => post.state.attachments;
+
+  it('stays inside Access: its digest, size and upload time are not in the JSON, what the page draws is', async () => {
+    const { request } = setup({ overrides });
+    const post: { readonly state: { readonly attachments: readonly object[] } } = await (await request(`/s/${TOKEN}/api/posts/1`)).json();
+    const page: { readonly posts: readonly [typeof post] } = await (await request(`/s/${TOKEN}/api/posts`)).json();
+    const { id, kind, filename, mime, retainUntil, state, width, height, alt } = imageAttachment;
+
+    expect(attachmentsOf(post)[0]).toEqual({ id, kind, filename, mime, retainUntil, state, width, height, alt });
+    expect(attachmentsOf(post).map((attachment) => Object.keys(attachment).filter((key) => ['bytes', 'sha256', 'createdAt'].includes(key)))).toEqual([[], [], [], []]);
+    expect(page.posts[0]).toEqual(post);
+    expect(await (await requestApp(`/api/threads/${THREAD_ID}/posts/1`, overrides)).json()).toEqual(holding);
+  });
+
+  it('is not in what the page reads in process for its loader data', async () => {
+    const renderPage: RenderPage = async (_request, dispatchAPI: DispatchAPI) => dispatchAPI(new Request(`${HOST}/s/${TOKEN}/api/posts?limit=50&max_chars=20000`));
+    const { request } = setup({ overrides, renderPage });
+    const text = await (await request(`/s/${TOKEN}`)).text();
+
+    expect(text).toContain(imageAttachment.filename);
+    expect(text).not.toMatch(/sha256|"bytes"|abc123|1234/);
+  });
+});
+
 describe('why a post was deleted', () => {
   const gone = { threadID: THREAD_ID, no: deletedPost.no, createdAt: deletedPost.createdAt, state: { kind: 'deleted', deletedAt: 1_700_000_200_000 } };
   const overrides: ServiceOverrides = {
@@ -251,7 +289,7 @@ describe('why a post was deleted', () => {
   it('stays inside Access: the list, the post and its chunk leave the reason out, the thread routes keep it', async () => {
     const { request } = setup({ overrides });
 
-    expect(await (await request(`/s/${TOKEN}/api/posts`)).json()).toEqual({ ...head, posts: [visiblePost, gone] });
+    expect(await (await request(`/s/${TOKEN}/api/posts`)).json()).toEqual({ ...head, posts: [sharedPost, gone] });
     expect(await (await request(`/s/${TOKEN}/api/posts/2`)).json()).toEqual(gone);
     expect(await (await request(`/s/${TOKEN}/api/posts/2/chunk`)).json()).toEqual({ error: 'POST_NOT_FOUND' });
     expect(await (await requestApp(`/api/threads/${THREAD_ID}/posts/2`, overrides)).json()).toEqual(deletedPost);
@@ -261,14 +299,13 @@ describe('why a post was deleted', () => {
     const renderPage: RenderPage = async (_request, dispatchAPI: DispatchAPI) => dispatchAPI(new Request(`${HOST}/s/${TOKEN}/api/posts?limit=50&max_chars=20000`));
     const { request } = setup({ overrides, renderPage });
 
-    expect(await (await request(`/s/${TOKEN}`)).json()).toEqual({ ...head, posts: [visiblePost, gone] });
+    expect(await (await request(`/s/${TOKEN}`)).json()).toEqual({ ...head, posts: [sharedPost, gone] });
   });
 });
 
 describe('questions and answers of other threads', () => {
   const inside = { threadID: THREAD_ID, no: 3 as PostNo, board: thread.board, title: thread.title };
   const outside = { threadID: '01JFZ8Y3X5K7M9N0P1Q2R3S4OT' as typeof THREAD_ID, no: 4 as PostNo, board: 'private' as typeof thread.board, title: 'himitsu' };
-  const visibleState = visiblePost.state as Extract<Post['state'], { kind: 'visible' }>;
   const links = { question: { kind: 'answered' as const, answeredBy: [outside, inside] }, answers: [outside] };
   const linked: Post = { ...visiblePost, state: { ...visibleState, ...links } };
   const chunk = { threadID: THREAD_ID, no: visiblePost.no, offset: 0, text: 'x', totalChars: 1, nextOffset: null, correctedBy: [] };
@@ -280,7 +317,7 @@ describe('questions and answers of other threads', () => {
   it('stay inside Access: only links within the shared thread are published', async () => {
     const { request } = setup({ overrides });
     const question = { kind: 'answered', answeredBy: [inside] };
-    const shared = { ...visiblePost, state: { ...visibleState, question } };
+    const shared = { ...sharedPost, state: { ...sharedState, question } };
 
     expect(await (await request(`/s/${TOKEN}/api/posts`)).json()).toEqual({ ...head, posts: [shared] });
     expect(await (await request(`/s/${TOKEN}/api/posts/1`)).json()).toEqual(shared);
@@ -297,8 +334,8 @@ describe('questions and answers of other threads', () => {
       overrides: { thread: { read: () => okAsync({ ...head, posts: [asked] }) }, post: { get: () => okAsync(asked), readChunk: () => okAsync({ ...chunk, question }) } },
     });
 
-    expect(await (await request(`/s/${TOKEN}/api/posts`)).json()).toEqual({ ...head, posts: [visiblePost] });
-    expect(await (await request(`/s/${TOKEN}/api/posts/1`)).json()).toEqual(visiblePost);
+    expect(await (await request(`/s/${TOKEN}/api/posts`)).json()).toEqual(sharedHead);
+    expect(await (await request(`/s/${TOKEN}/api/posts/1`)).json()).toEqual(sharedPost);
     expect(await (await request(`/s/${TOKEN}/api/posts/1/chunk`)).json()).toEqual(chunk);
   });
 });
@@ -325,7 +362,9 @@ describe('GET /s/:token/files/:id', () => {
   });
 
   it('serves a rebuilt image whole for a range, with its own length and nothing that names the original', async () => {
-    const { request } = setup({ overrides: { attachment: { openShared: () => okAsync({ kind: 'cleaned' as const, attachment: imageAttachment, bytes: PNG }) } } });
+    const { request } = setup({
+      overrides: { attachment: { openShared: () => okAsync({ kind: 'cleaned' as const, attachment: imageAttachment, length: PNG.length, body: new Response(PNG).body ?? new ReadableStream() }) } },
+    });
 
     const res = await request(`/s/${TOKEN}/files/${IMAGE_ID}`, { headers: { range: 'bytes=0-1' } });
 
@@ -338,10 +377,24 @@ describe('GET /s/:token/files/:id', () => {
       'content-security-policy': "sandbox; default-src 'none'",
       'content-type': 'image/png',
       'cross-origin-resource-policy': 'same-origin',
+      etag: PUBLIC_TAG,
       'referrer-policy': 'no-referrer',
       'x-content-type-options': 'nosniff',
       'x-robots-tag': 'noindex, nofollow',
     });
+  });
+
+  it.each([
+    ['whole', { kind: 'whole' as const, attachment: imageAttachment, body: stream('png') }],
+    ['a range', { kind: 'part' as const, attachment: imageAttachment, body: stream('pn'), range: { offset: 0, length: 2 } }],
+    ['past the end', { kind: 'unsatisfiable' as const, attachment: imageAttachment }],
+  ])('never names the digest of the stored file, and tags what it sends with a tag of its own (%s)', async (_name, content) => {
+    const { request } = setup({ overrides: { attachment: { openShared: () => okAsync(content) } } });
+
+    const res = await request(`/s/${TOKEN}/files/${IMAGE_ID}`);
+
+    expect(res.headers.get('etag')).toBe(content.kind === 'unsatisfiable' ? null : PUBLIC_TAG);
+    expect(JSON.stringify([...res.headers])).not.toContain(imageAttachment.sha256);
   });
 
   it('answers a withheld attachment with the 404', async () => {
@@ -460,7 +513,7 @@ describe('GET /s/:token (the page)', () => {
 
     const res = await dispatch(new Request(`${HOST}/s/${TOKEN}/api/posts?limit=50`));
 
-    expect([res.status, await res.json()]).toEqual([200, head]);
+    expect([res.status, await res.json()]).toEqual([200, sharedHead]);
     expect(fakes.resolve).toHaveBeenCalledWith(TOKEN);
     expect(limit.mock.calls).toEqual([[{ key: 'share:203.0.113.7' }]]);
   });

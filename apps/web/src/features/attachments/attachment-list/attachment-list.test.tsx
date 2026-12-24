@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FILE_ID, IMAGE_ID, SECOND_IMAGE_ID, VIDEO_ID, fileAttachment, goneFile, imageAttachment, largeFile, videoAttachment } from '../../../server/attachment.fixture';
 import { DEFAULT_VIEW_POLICY, ViewPolicyProvider, type ViewPolicy } from '../../share/view-policy';
 import { AttachmentList } from './index';
@@ -8,7 +8,11 @@ import { AttachmentList } from './index';
 // jsdom has no CSS.escape; react-aria's overlays use it.
 globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('AttachmentList', () => {
   it('renders nothing without attachments', () => {
@@ -46,6 +50,15 @@ describe('AttachmentList', () => {
     expect(chip.getAttribute('href')).toBe(`/files/${FILE_ID}`);
     expect(chip.getAttribute('download')).toBe(fileAttachment.filename);
     expect(chip.textContent).toBe(`HTML${fileAttachment.filename}99 B`);
+  });
+
+  it('names a file and a video without a size when the size is not told (the share host)', () => {
+    const untold = [videoAttachment, fileAttachment, goneFile].map(({ bytes: _bytes, sha256: _sha256, ...shown }) => shown);
+    const { container } = render(<AttachmentList attachments={untold} />);
+
+    expect(screen.getByRole('link', { name: 'Download: demo.mp4' }).textContent).toBe('demo.mp4⬇');
+    expect(container.textContent).toContain(`HTML${fileAttachment.filename}`);
+    expect(container.textContent).not.toMatch(/NaN|undefined|\d B|[KMG]B/);
   });
 
   it('plays a video in place: controls, metadata only, inline on phones, never autoplay', () => {
@@ -156,5 +169,134 @@ describe('AttachmentList under a view policy', () => {
       </ViewPolicyProvider>,
     );
     expect(screen.getByRole('link').getAttribute('href')).toBe(`/s/token/files/${FILE_ID}`);
+  });
+});
+
+describe('AttachmentList on a page whose host may withhold a file', () => {
+  const NOTE = 'このファイルは公開ページでは表示できません';
+  const policy: ViewPolicy = { ...DEFAULT_VIEW_POLICY, fileURL: (id) => `/s/token/files/${id}`, mayWithhold: true };
+
+  const answering = (status: number) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status }));
+    vi.stubGlobal('fetch', fetch);
+    return fetch;
+  };
+
+  const show = (attachment: typeof imageAttachment | typeof videoAttachment | typeof fileAttachment, shown = policy, ...others: readonly (typeof imageAttachment)[]) =>
+    render(
+      <ViewPolicyProvider policy={shown}>
+        <AttachmentList attachments={[attachment, ...others]} />
+      </ViewPolicyProvider>,
+    ).container;
+
+  const failIn = (container: HTMLElement) => {
+    const video = container.querySelector('video');
+    if (video !== null) fireEvent.error(video);
+  };
+
+  it('says so in the place of a video that the host does not have, without a link', async () => {
+    const fetch = answering(404);
+    const container = show(videoAttachment);
+    failIn(container);
+
+    expect((await screen.findByText(NOTE)).closest('li')?.textContent).toBe(`MP4demo.mp438.2 MB${NOTE}`);
+    expect(container.querySelector('video, a')).toBeNull();
+    expect(fetch.mock.calls).toEqual([[`/s/token/files/${VIDEO_ID}`, { method: 'HEAD' }]]);
+  });
+
+  it('says so for a video that failed before the page was hydrated', async () => {
+    answering(404);
+    // jsdom has no MediaError of its own.
+    Object.defineProperty(HTMLMediaElement.prototype, 'error', { configurable: true, value: { code: 4 } });
+    show(videoAttachment);
+
+    expect(await screen.findByText(NOTE)).toBeDefined();
+    Reflect.deleteProperty(HTMLMediaElement.prototype, 'error');
+  });
+
+  it.each([200, 429, 503])('keeps the player and the download when the host answers %i: the browser may lack the codec', async (status) => {
+    const fetch = answering(status);
+    const container = show(videoAttachment);
+    failIn(container);
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    expect([container.querySelectorAll('video, a').length, screen.queryByText(NOTE)]).toEqual([2, null]);
+  });
+
+  it('keeps the player when the host cannot be reached', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+      throw new TypeError('offline');
+    });
+    vi.stubGlobal('fetch', fetch);
+    const container = show(videoAttachment);
+    failIn(container);
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    expect(container.querySelector('video')).not.toBeNull();
+  });
+
+  const dog = { ...imageAttachment, id: SECOND_IMAGE_ID, filename: 'dog.png', alt: 'a dog' };
+  const failImage = (name: string) => fireEvent.error(screen.getByRole('img', { name }));
+
+  it('says so in the place of an image that the host does not have, and leaves it out of the gallery', async () => {
+    const fetch = answering(404);
+    const container = show(imageAttachment, policy, dog);
+    failImage('a cat');
+
+    expect((await screen.findByText(NOTE)).closest('li')?.textContent).toMatch(new RegExp(`^PNGcat\\.png.*${NOTE}$`));
+    expect(fetch.mock.calls).toEqual([[`/s/token/files/${IMAGE_ID}`, { method: 'HEAD' }]]);
+    expect([container.querySelectorAll('img').length, screen.queryByRole('button', { name: 'Open image: cat.png' })]).toEqual([1, null]);
+    fireEvent.click(screen.getByRole('button', { name: 'Open image: dog.png' }));
+    expect(screen.getByRole('dialog', { name: 'dog.png' }).textContent).toContain('1 / 1');
+  });
+
+  it('says so for an image that failed before the page was hydrated', async () => {
+    answering(404);
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
+    show(imageAttachment);
+
+    expect(await screen.findByText(NOTE)).toBeDefined();
+  });
+
+  it('asks nothing about an image that is still loading or was drawn', () => {
+    const fetch = answering(404);
+    show(imageAttachment);
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
+    vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(640);
+    show(dog);
+
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([200, 429, 503])('keeps an image that failed when the host answers %i', async (status) => {
+    const fetch = answering(status);
+    show(imageAttachment);
+    failImage('a cat');
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    expect([screen.queryByText(NOTE), screen.getAllByRole('button').length]).toEqual([null, 1]);
+  });
+
+  it('says so at once for a file of a type that the host never sends, and links the others', () => {
+    const movie = show({ ...fileAttachment, filename: 'IMG_1.MOV', mime: 'video/quicktime' });
+    expect(movie.textContent).toBe(`MOVIMG_1.MOV99 B${NOTE}`);
+    expect(movie.querySelector('a')).toBeNull();
+
+    expect(show(fileAttachment).querySelector('a')).not.toBeNull();
+  });
+
+  it('changes nothing on the main host', () => {
+    const fetch = answering(404);
+    const container = show(videoAttachment, DEFAULT_VIEW_POLICY);
+    failIn(container);
+    show(imageAttachment, DEFAULT_VIEW_POLICY);
+    failImage('a cat');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(container.querySelectorAll('video, a')).toHaveLength(2);
+
+    expect(show({ ...fileAttachment, mime: 'video/quicktime' }, DEFAULT_VIEW_POLICY).querySelector('a')).not.toBeNull();
   });
 });
