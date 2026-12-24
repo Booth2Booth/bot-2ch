@@ -3,10 +3,12 @@ import { ascii, join, MARK, riffChunk, webp } from './image.fixture';
 import { publicWebP } from './webp';
 
 const PIXELS = riffChunk('VP8 ', [1, 2, 3, 4]);
+const FRAME_HEADER = [0, 0, 0, 0, 0, 0, 3, 0, 0, 2, 0, 0, 100, 0, 0, 2];
+const frame = (...chunks: readonly Uint8Array[]) => riffChunk('ANMF', join(FRAME_HEADER, ...chunks));
 const extended = (flags: number) => riffChunk('VP8X', [flags, 0, 0, 0, 3, 0, 0, 2, 0, 0]);
 
 describe('publicWebP', () => {
-  it.each(['VP8 ', 'VP8L', 'ALPH', 'ANIM', 'ANMF', 'ICCP'])('keeps %s', (type) => {
+  it.each(['VP8 ', 'VP8L', 'ALPH', 'ANIM', 'ICCP'])('keeps %s', (type) => {
     const image = webp(extended(0x32), riffChunk(type, [7, 8]));
 
     expect(publicWebP(image)).toEqual(image);
@@ -16,6 +18,22 @@ describe('publicWebP', () => {
     const image = webp(extended(0x3e), PIXELS, riffChunk('EXIF', ascii(MARK)), riffChunk('XMP ', ascii(MARK)), riffChunk('priv', ascii(MARK)));
 
     expect(publicWebP(image)).toEqual(webp(extended(0x32), PIXELS));
+  });
+
+  it('keeps the frames of an animation, without what else stands in them', () => {
+    const image = webp(extended(0x3e), frame(riffChunk('EXIF', ascii(MARK)), riffChunk('ALPH', [5]), PIXELS, riffChunk('XMP ', ascii(MARK)), riffChunk('priv', [1])), frame(riffChunk('VP8L', [6])));
+
+    expect(publicWebP(image)).toEqual(webp(extended(0x32), frame(riffChunk('ALPH', [5]), PIXELS), frame(riffChunk('VP8L', [6]))));
+  });
+
+  it('pads a frame whose last chunk lacks its padding', () => {
+    const unpadded = riffChunk('ANMF', [...FRAME_HEADER, ...ascii('VP8L'), 1, 0, 0, 0, 6]);
+
+    expect(publicWebP(webp(unpadded, frame()))).toEqual(webp(unpadded, frame()));
+  });
+
+  it('accepts a frame with nothing drawn', () => {
+    expect(publicWebP(webp(frame()))).toEqual(webp(frame()));
   });
 
   it('drops what follows the declared size', () => {
@@ -42,6 +60,8 @@ describe('publicWebP', () => {
     ['a declared size past the end', webp(PIXELS).subarray(0, webp(PIXELS).length - 1)],
     ['a chunk past the declared size', join(ascii('RIFF'), [16, 0, 0, 0], ascii('WEBPVP8 '), [5, 0, 0, 0, 1, 2, 3, 4], ascii(MARK))],
     ['a cut chunk header', join(ascii('RIFF'), [11, 0, 0, 0], ascii('WEBPVP8 '), [0, 0, 0, 0])],
+    ['a frame without its whole header', webp(riffChunk('ANMF', FRAME_HEADER.slice(1)))],
+    ['a frame whose data runs past it', webp(riffChunk('ANMF', [...FRAME_HEADER, ...ascii('VP8 '), 9, 0, 0, 0, 1, 2]), PIXELS)],
     ['a VP8X of another size', webp(riffChunk('VP8X', [0x0c, 0]), PIXELS)],
   ])('refuses %s', (_name, image) => {
     expect(publicWebP(image)).toBeUndefined();

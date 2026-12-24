@@ -1,5 +1,5 @@
 import type { ImageMIME } from './attachment-kind';
-import { textAt } from './public-image/read-bytes';
+import { textAt, viewOf } from './public-image/read-bytes';
 
 // How the share host answers an attachment. The mime was detected from the bytes at upload, so it decides even for an
 // image that was stored as a file (too large, or of unreadable size).
@@ -12,12 +12,17 @@ export const SHARE_HEAD_BYTES = 64;
 /** HEIF and AVIF photos and QuickTime movies: attachments without a detected type of their own. */
 const WITHHELD_BRANDS: ReadonlySet<string> = new Set(['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'hevm', 'hevs', 'mif1', 'msf1', 'avif', 'avis', 'qt  ']);
 
+/** How a QuickTime movie from before `ftyp` starts. */
+const OLD_MOVIE_BOXES: ReadonlySet<string> = new Set(['moov', 'mdat', 'wide']);
+
 /** The major brand, then the compatible ones; four bytes of minor version stand between them. */
 const brandsOf = (head: Uint8Array): readonly string[] => {
   if (textAt(head, 4, 4) !== 'ftyp') return [];
-  const compatible = head.subarray(16, head[3]);
+  const compatible = head.subarray(16, viewOf(head).getUint32(0));
   return [textAt(head, 8, 4), ...Array.from({ length: Math.floor(compatible.length / 4) }, (_, index) => textAt(compatible, index * 4, 4))];
 };
+
+const isWithheld = (head: Uint8Array): boolean => OLD_MOVIE_BOXES.has(textAt(head, 4, 4)) || brandsOf(head).some((brand) => WITHHELD_BRANDS.has(brand));
 
 export const shareServingOf = (mime: string, head: Uint8Array): ShareServing => {
   switch (mime) {
@@ -29,6 +34,6 @@ export const shareServingOf = (mime: string, head: Uint8Array): ShareServing => 
     case 'video/quicktime':
       return { kind: 'withhold' };
     default:
-      return brandsOf(head).some((brand) => WITHHELD_BRANDS.has(brand)) ? { kind: 'withhold' } : { kind: 'asIs' };
+      return isWithheld(head) ? { kind: 'withhold' } : { kind: 'asIs' };
   }
 };

@@ -24,6 +24,16 @@ describe('shareServingOf', () => {
     expect(shareServingOf(OCTET_STREAM, ftyp(20, 'MiHE\0\0\0\0miafheic'))).toEqual({ kind: 'asIs' });
   });
 
+  it('finds the brand in a box longer than what was read', () => {
+    const head = Uint8Array.from([0, 0, 1, 0, ...ascii('ftypMiHE\0\0\0\0miafheic')]);
+
+    expect(shareServingOf(OCTET_STREAM, head)).toEqual({ kind: 'withhold' });
+  });
+
+  it.each(['moov', 'mdat', 'wide'])('withholds an undetected movie that starts with %s, as old QuickTime ones do', (box) => {
+    expect(shareServingOf(OCTET_STREAM, Uint8Array.from([0, 0, 0, 8, ...ascii(box)]))).toEqual({ kind: 'withhold' });
+  });
+
   it('does not read the minor version as a brand', () => {
     expect(shareServingOf(OCTET_STREAM, ftyp(16, 'M4A heic'))).toEqual({ kind: 'asIs' });
   });
