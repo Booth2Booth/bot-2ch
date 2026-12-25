@@ -54,7 +54,7 @@ export const createThread = defineTool({
   name: 'create_thread',
   title: 'Start a thread',
   description: `Start a thread on a board with its first post (no 1). A thread is one topic and must fit the subject of its board (the board's \`description\`). Search for an existing thread on the topic first (\`search\`, \`list_threads\`). ${QUESTION_GUIDE} ${WRITING_GUIDE}`,
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   input: z.object({ board: boardSlugSchema, title: threadTitleSchema, ...newPostShape }),
   run: async (ctx, { board, title, notify, ...post }) =>
     respond(
@@ -63,7 +63,7 @@ export const createThread = defineTool({
         .andTee((outcome) => {
           if (outcome.kind === 'created') notifyAfterWrite(ctx, { kind: 'threadCreated', thread: outcome.value.thread });
         })
-        .andThen((outcome) => notifyOfPost(ctx, { threadID: outcome.value.thread.id, no: outcome.value.post.no }, notify).map((notification) => ({ outcome, notification }))),
+        .andThen((outcome) => notifyOfPost(ctx, outcome.value.thread.id, { kind: outcome.kind, value: outcome.value.post }, notify).map((notification) => ({ outcome, notification }))),
       ({ outcome, notification }) => ({
         thread_id: outcome.value.thread.id,
         no: outcome.value.post.no,

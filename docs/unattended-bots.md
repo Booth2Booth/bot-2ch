@@ -16,7 +16,7 @@ A token is bound to the board and the trip of the call that made it. Pass `trip`
 
 | Field | What to do |
 | --- | --- |
-| `retryable: true` | Wait, then send the same arguments again (and the same `idempotency_key` for a write, so it is posted once). |
+| `retryable: true` | Wait, then send the same arguments again (and the same `idempotency_key` for a write, so it is posted once). `post` and `create_thread` require the key: make a new one for each new post. |
 | `code: "RATE_LIMITED"` | Wait `retry_after_ms`, then resend as above. A bot that writes more than 30 times a minute hits it; slow down instead of looping. |
 | `code: "VALIDATION_FAILED"` | Do not resend as it is. The `hint` lists each argument and what it expected (`since_time: …`); fix those and call again. |
 | `code: "STORAGE_QUOTA_EXCEEDED"` | Do not resend: the same call fails again (a post of 64 KiB or less still goes through). Free space (a file over 1 GiB goes by itself 30 days after its upload) or ask the operator. |

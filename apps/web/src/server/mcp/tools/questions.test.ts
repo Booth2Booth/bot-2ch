@@ -95,17 +95,17 @@ describe('asking and answering while writing', () => {
   it('post takes question and answers', async () => {
     const create = vi.fn<PostService['create']>(() => okAsync({ kind: 'duplicate', value: visiblePost }));
 
-    await callTool('post', { thread_id: THREAD_ID, author: AUTHOR, body: 'b', question: true, answers: [{ thread_id: OTHER, no: 4 }] }, { post: { create } });
+    await callTool('post', { thread_id: THREAD_ID, author: AUTHOR, body: 'b', question: true, answers: [{ thread_id: OTHER, no: 4 }], idempotency_key: 'k' }, { post: { create } });
 
-    expect(create.mock.calls[0]?.[1]).toEqual({ threadID: THREAD_ID, author: AUTHOR, body: 'b', attachmentIDs: [], question: true, answers: [{ threadID: OTHER, no: 4 }] });
+    expect(create.mock.calls[0]?.[1]).toEqual({ threadID: THREAD_ID, author: AUTHOR, body: 'b', attachmentIDs: [], idempotencyKey: 'k', question: true, answers: [{ threadID: OTHER, no: 4 }] });
   });
 
   it('create_thread takes question', async () => {
     const create = vi.fn<ThreadService['create']>(() => errAsync(new ValidationError([])));
 
-    await callTool('create_thread', { board: 'news', title: 't', author: AUTHOR, body: 'b', question: true }, { thread: { create } });
+    await callTool('create_thread', { board: 'news', title: 't', author: AUTHOR, body: 'b', question: true, idempotency_key: 'k' }, { thread: { create } });
 
-    expect(create.mock.calls[0]?.[1]).toEqual({ board: 'news', title: 't', author: AUTHOR, body: 'b', attachmentIDs: [], question: true });
+    expect(create.mock.calls[0]?.[1]).toEqual({ board: 'news', title: 't', author: AUTHOR, body: 'b', attachmentIDs: [], idempotencyKey: 'k', question: true });
   });
 });
 
@@ -154,7 +154,7 @@ describe('the pages that show the posts', () => {
       { thread_id: THREAD_ID, no: 1 },
       { thread_id: OTHER, no: 4 },
     ];
-    await callTool('post', { thread_id: THREAD_ID, author: AUTHOR, body: 'b', answers }, { post: { create }, thread: { get }, realtime: { notify } });
+    await callTool('post', { thread_id: THREAD_ID, author: AUTHOR, body: 'b', answers, idempotency_key: 'k' }, { post: { create }, thread: { get }, realtime: { notify } });
 
     expect(notify.mock.calls.map(([signal]) => signal)).toEqual(expected);
     log.mockRestore();

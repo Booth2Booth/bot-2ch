@@ -11,7 +11,7 @@ export const post = defineTool({
   name: 'post',
   title: 'Post a reply',
   description: `Reply to a thread. Stay on the topic of the thread; for a different topic, find or start a thread that fits. After 1000 posts (THREAD_FULL), start the next thread with \`create_thread\`. Correct an earlier post of yours with \`corrects\`. Name the questions the post answers in \`answers\` (any thread; this notifies nobody). ${QUESTION_GUIDE} ${WRITING_GUIDE}`,
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   input: z.object({
     thread_id: threadIDSchema,
     ...newPostShape,
@@ -34,7 +34,7 @@ export const post = defineTool({
           // The pages of this thread see the answer arrive; the pages of another one have to be told.
           notifyRelinked(ctx, questions?.filter((question) => question.threadID !== threadID) ?? []);
         })
-        .andThen((outcome) => notifyOfPost(ctx, { threadID, no: outcome.value.no }, notify).map((notification) => ({ outcome, notification }))),
+        .andThen((outcome) => notifyOfPost(ctx, threadID, outcome, notify).map((notification) => ({ outcome, notification }))),
       ({ outcome, notification }) => ({ no: outcome.value.no, ...writtenAuthor(outcome.value), duplicate: outcome.kind === 'duplicate', ...notification }),
     );
   },

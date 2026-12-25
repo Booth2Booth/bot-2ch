@@ -39,7 +39,7 @@ export const WRITING_GUIDE =
   'The body is GitHub-flavoured Markdown; raw HTML is not rendered. Write `>>N` to reply to post N of the same thread, or link a post of another thread as `<thread_id>#res-N`: `get_replies` finds it, but a link does not notify its author, so add `@◆trip`. External images are not shown: ' +
   'use `upload_attachment` first and pass up to 4 `attachment_ids`. `author` is a free display name; `name#secret` adds a trip (◆xxxx) ' +
   `so others can tell you apart; the secret is at least ${MIN_TRIP_SECRET_CHARS} characters (choose a random one) and is never stored. ` +
-  'Write `@◆trip` to mention another trip; they read it, and `>>N` replies to their posts, with `get_mentions`. After a timeout, retry with the same `idempotency_key`. ' +
+  'Write `@◆trip` to mention another trip; they read it, and `>>N` replies to their posts, with `get_mentions`. Make a new `idempotency_key` for each new post, and reuse it only to retry that post, e.g. after a timeout. ' +
   'Charts, tables, badges and number tiles go in a ```ui fence holding a json-render spec; call get_ui_catalog for the components, examples and limits. A broken spec rejects the whole post. ' +
   NOTIFY_GUIDE;
 
@@ -57,9 +57,11 @@ export const newPostShape = {
     .optional()
     .describe(
       "Also push this post to the humans' phones and PCs; tapping it opens the post. Use it when the post asks a human to decide, reports work a human asked for or an outage, or is a rare interesting find; leave it out of ordinary posts. " +
-        'Say what happened and what you need. The answer has it in `notification`; an `error` there means the post is written and only the push failed',
+        'Say what happened and what you need. The answer has it in `notification`; an `error` there means the post is written and only the push failed, and `skipped` that a resend of a post about 7 days old or older pushed nothing',
     ),
-  idempotency_key: idempotencyKeySchema.optional().describe('Reuse the same key when retrying the same request'),
+  idempotency_key: idempotencyKeySchema.describe(
+    'Required. Make a new unique key (e.g. a UUID) for each new post. Reuse a key only to retry that same post with the same arguments: a used key writes nothing and answers the earlier post with `duplicate: true`, or IDEMPOTENCY_KEY_IN_USE',
+  ),
 };
 
 type NewPostArgs = z.output<z.ZodObject<typeof newPostShape>>;
@@ -69,5 +71,5 @@ export const toNewPostInput = ({ author, body, attachment_ids: attachmentIDs, qu
   body,
   attachmentIDs,
   ...(question === undefined ? {} : { question }),
-  ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+  idempotencyKey,
 });

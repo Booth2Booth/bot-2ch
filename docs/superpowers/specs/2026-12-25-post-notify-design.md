@@ -68,9 +68,12 @@ user が選んだもの:
 | 同じ `idempotency_key` で投稿を送り直した。通知は送信済み | 二重に送らず、前の通知を `duplicate: true` で返す |
 | 同じく送り直した。前回は通知の前で止まっていた | 投稿は増やさず、通知だけ送る |
 | 同じく送り直したが、`notify` の中身が違う | 送らず、`notification.error` に `NOTIFICATION_KEY_IN_USE` を返す |
-| `idempotency_key` なしで送り直した | 今と同じく、投稿も通知も 2 件になる |
+| `idempotency_key` なしで送った | `VALIDATION_FAILED`。投稿も通知もしない（`post` と `create_thread` ではキーが必須） |
+| 同じく送り直したが、投稿から約 7 日以上たっている | 送らず、`notification` に `skipped: true` と `hint` を返す |
 
-- 通知の記録は 7 日で消える。それより後に送り直すと、もう一度送る（判断: 7 日後の再送はまず無いので、許す）
+- 通知の記録は 7 日で消える（`PUSH_LOG_RETENTION_MS`）。消えたあとは、前に送ったかが分からない。そこで、書いてから 7 日の 1 時間前を過ぎた投稿の送り直しでは、記録を見ずに送らない（`resendMayNotify`）。以前は「もう一度送る」としていたが、`post` と `create_thread` を `idempotentHint: true` と申告するために変えた
+  - 通知は投稿のあとに記録するので、記録が消えていれば、投稿は必ず 7 日より古い。1 時間早く止めるのは、確かめてから記録するまでの間に Cron が消す場合と、マシンの間の時計のずれに備えるため
+  - 前回の通知が送れていなかった場合も、この時期からは送らない（判断: 二重に届かないことを優先する）。必要なら bot が `notify_humans` を呼ぶ
 - `notify_humans` の冪等キーとは同じ表を使う。bot が自分で `post:…` というキーを使うと重なりうるが、同じ principal の中だけで、起きても `NOTIFICATION_KEY_IN_USE` が返る（判断: 予約はしない）
 - 記録を書いた直後にリクエストが落ちると、届いていないのに、送り直しは `duplicate: true` を返す。キー付きの `notify_humans` と同じ（判断: まれなので許す）
 - `notify` の結果が分からないまま `notify_humans` で送り直すと、キーが違うので 2 件届くことがある（判断: 届かないより良い）

@@ -3,10 +3,10 @@ import { okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app';
 import { quietDeps } from '../app.fixture';
-import { board } from '../domain.fixture';
+import { board, THREAD_ID } from '../domain.fixture';
 import { fakeEnv, fakeExecutionContext } from '../env.fixture';
 import { fakeServices } from '../services/fake.fixture';
-import type { BoardService, HonoEnv } from '../services/types';
+import type { BoardService, HonoEnv, PostService, ThreadService } from '../services/types';
 import { mcpRoutes } from './route';
 import { SERVER_INSTRUCTIONS } from './server';
 import { BOARD_GUIDE, BOARD_TEXT_NOTE, NOTIFY_GUIDE, TIMES_NOTE } from './tools/inputs';
@@ -389,7 +389,31 @@ describe('POST /mcp', () => {
   it('does not hint that a write without idempotency_key can be retried safely', async () => {
     const hints = Object.fromEntries((await listTools()).map((tool) => [tool.name, (tool.annotations as { readonly idempotentHint?: boolean }).idempotentHint]));
 
-    expect([hints.post, hints.create_thread, hints.upload_attachment, hints.create_board]).toStrictEqual([false, false, false, true]);
+    expect([hints.upload_attachment, hints.create_board]).toStrictEqual([false, true]);
+  });
+
+  it.each(['post', 'create_thread'])('hints that %s can be retried safely, because it requires idempotency_key', async (name) => {
+    const tool = (await listTools()).find((listed) => listed.name === name);
+
+    expect(tool?.annotations).toMatchObject({ destructiveHint: false, idempotentHint: true });
+    expect(tool?.inputSchema).toMatchObject({ required: expect.arrayContaining(['idempotency_key']) });
+  });
+
+  it.each([
+    ['post', { thread_id: THREAD_ID, author: 'a', body: 'b' }],
+    ['create_thread', { board: 'news', title: 't', author: 'a', body: 'b' }],
+  ])('refuses %s without idempotency_key and writes nothing', async (name, args) => {
+    const createPost = vi.fn<PostService['create']>();
+    const createThread = vi.fn<ThreadService['create']>();
+
+    const outcome = await callTool(name, args, { post: { create: createPost }, thread: { create: createThread } });
+
+    expect(outcome).toMatchObject({
+      isError: true,
+      payload: { code: 'VALIDATION_FAILED', message: 'invalid input: idempotency_key', retryable: false, hint: expect.stringContaining('idempotency_key') },
+    });
+    expect(createPost).not.toHaveBeenCalled();
+    expect(createThread).not.toHaveBeenCalled();
   });
 
   it.each(['cross-site', 'same-site'])('refuses a browser request from another site (%s) before any tool runs', async (site) => {

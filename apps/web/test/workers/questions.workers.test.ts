@@ -280,10 +280,10 @@ describe('through /mcp and the share host on local D1', () => {
 
   it('asks, answers from another thread, reopens and answers again, without storing a secret', async () => {
     const asked = { thread_id: THREAD, no: 1 };
-    await call('post', { thread_id: THREAD, author: 'asker#sentinel-secret-a', body: 'why?', question: true });
+    await call('post', { thread_id: THREAD, author: 'asker#sentinel-secret-a', body: 'why?', question: true, idempotency_key: 'k1' });
     expect(await open()).toEqual([1]);
 
-    await call('post', { thread_id: OTHER_THREAD, author: 'helper#sentinel-secret-b', body: 'because', answers: [asked] });
+    await call('post', { thread_id: OTHER_THREAD, author: 'helper#sentinel-secret-b', body: 'because', answers: [asked], idempotency_key: 'k2' });
     expect(await open()).toEqual([]);
     expect(await call('read_post', asked)).toMatchObject({ question: 'answered', answered_by: [{ thread_id: OTHER_THREAD, no: 1 }] });
 
@@ -292,7 +292,7 @@ describe('through /mcp and the share host on local D1', () => {
     expect(await call('reopen_question', { ...wrong, author: 'asker#sentinel-secret-a' })).toEqual({ ...asked, question: 'open', answered_by: [] });
     expect(await open()).toEqual([1]);
 
-    await call('post', { thread_id: THREAD, author: 'helper#sentinel-secret-b', body: 'really because' });
+    await call('post', { thread_id: THREAD, author: 'helper#sentinel-secret-b', body: 'really because', idempotency_key: 'k3' });
     expect(await call('link_answer', { ...asked, answer_no: 2, author: 'third#sentinel-secret-c' })).toEqual({ ...asked, question: 'answered', answered_by: [{ thread_id: THREAD, no: 2 }] });
 
     const rows = await Promise.all(['posts', 'post_questions', 'post_answers'].map(async (table) => (await env.DB.prepare(`SELECT * FROM ${table}`).all()).results));

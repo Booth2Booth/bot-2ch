@@ -11,7 +11,7 @@ import {
 } from '@bot-2ch/domain/errors';
 import type { PostNo, Principal, ThreadID, EpochMillis } from '@bot-2ch/domain/model';
 import { notificationPayload, notificationURL } from '@bot-2ch/domain/push/delivery';
-import { NOTIFY_LIMITS, notifyAllowance } from '@bot-2ch/domain/push/notify';
+import { NOTIFY_LIMITS, notifyAllowance, PUSH_LOG_RETENTION_MS } from '@bot-2ch/domain/push/notify';
 import type { PushSubscriptionInput } from '@bot-2ch/domain/push/subscription';
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import type { Result } from 'neverthrow';
@@ -37,7 +37,6 @@ export type PushLogEntry =
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
-const LOG_RETENTION_MS = 7 * DAY_MS;
 /** Each page load confirms its browser; without one, the subscriber may have lost Access, so pushing stops. */
 const SUBSCRIPTION_LEASE_MS = 30 * DAY_MS;
 
@@ -182,5 +181,5 @@ export const createPushService = (deps: PushServiceDeps): PushService => ({
       .andThen(() => deps.subscriptions.remove(principal, endpoint))
       .map(() => undefined),
   notify: (principal, input) => notify(deps, principal, input),
-  purgeLog: (now) => deps.notifications.purgeBefore(now - LOG_RETENTION_MS).andThen(() => deps.subscriptions.purgeBefore(now - SUBSCRIPTION_LEASE_MS)),
+  purgeLog: (now) => deps.notifications.purgeBefore(now - PUSH_LOG_RETENTION_MS).andThen(() => deps.subscriptions.purgeBefore(now - SUBSCRIPTION_LEASE_MS)),
 });

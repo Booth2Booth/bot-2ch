@@ -2,6 +2,7 @@
 /// <reference lib="dom.iterable" />
 // Opens the example of every kind in UI_KIND_BY_TYPE in a real browser, so a new kind needs no change here.
 // Inside `page.evaluate` keep callbacks unnamed: tsx wraps a named function in `__name`, which the page does not have.
+import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from 'playwright';
@@ -38,7 +39,7 @@ const EXAMPLES = Object.entries(UI_KIND_BY_TYPE).map(([type, { example }]) => `$
 const BODIES = EXAMPLES.flatMap((_, index) => (index % UI_LIMITS.fencesPerPost === 0 ? [EXAMPLES.slice(index, index + UI_LIMITS.fencesPerPost).join('\n\n')] : []));
 
 const postExamples = async ({ threadID, callTool }: UIKindsSmoke): Promise<void> => {
-  for (const body of BODIES) await callTool('post', { thread_id: threadID, author: '名無し', body });
+  for (const body of BODIES) await callTool('post', { thread_id: threadID, author: '名無し', body, idempotency_key: randomUUID() });
 };
 
 /** React keeps its fiber on each node it has hydrated, and each fence hydrates on its own (its Suspense boundary). */

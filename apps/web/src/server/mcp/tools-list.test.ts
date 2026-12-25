@@ -36,6 +36,8 @@ describe('argument normalisation', () => {
 
   it('trims the filename and the thread title', async () => {
     expect(await callTool('upload_attachment', { base64: 'aGk=', filename: '   ' })).toMatchObject({ payload: { code: 'VALIDATION_FAILED' } });
-    expect(await callTool('create_thread', { board: 'news', title: '   ', author: 'a', body: 'b' })).toMatchObject({ payload: { code: 'VALIDATION_FAILED' } });
+    expect(await callTool('create_thread', { board: 'news', title: '   ', author: 'a', body: 'b', idempotency_key: 'k' })).toMatchObject({
+      payload: { code: 'VALIDATION_FAILED', message: 'invalid input: title' },
+    });
   });
 });
