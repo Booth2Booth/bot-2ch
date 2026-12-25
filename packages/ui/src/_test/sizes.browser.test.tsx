@@ -309,6 +309,22 @@ it('a plain dialog leaves the margins of a phone free', async () => {
   expect([left, right]).toEqual([15, 305]);
 });
 
+it.each([
+  ['delete', deleteDialog, ['理由', '板の ID']],
+  ['move', moveDialog, ['移動先', '理由']],
+  ['topic', topicDialog, ['聞きたいこと', '期間']],
+] as const)('the %s dialog has each label over its control, which is as wide as the title', async (_name, dialog, labels) => {
+  await page.viewport(390, 844);
+  await render(dialog);
+  const title = page.getByRole('heading').element().getBoundingClientRect();
+  const placed = labels.map((text) => {
+    const label = page.getByText(text, { exact: true }).element();
+    const control = label.nextElementSibling?.getBoundingClientRect();
+    return { isUnder: control !== undefined && label.getBoundingClientRect().bottom <= control.top, left: control?.left, width: control?.width };
+  });
+  expect(placed).toEqual(labels.map(() => ({ isUnder: true, left: title.left, width: title.width })));
+});
+
 describe('what a finger reaches', () => {
   it('is the drawn box alone under a mouse, and more under a finger, for a button, a tab and a disclosure', async () => {
     await render(

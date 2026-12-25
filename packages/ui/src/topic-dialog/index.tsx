@@ -4,8 +4,7 @@ import { Dialog, Form, Heading, Label, Modal, ModalOverlay, Radio, RadioGroup, T
 import { Button } from '../button';
 import * as choices from '../button-group/styles.css';
 import * as frame from '../dialog/styles.css';
-import { textArea } from '../field-row/styles.css';
-import * as grid from '../move-dialog/styles.css';
+import { inputLabel, textArea } from '../field-row/styles.css';
 import { cx } from '#styled/css';
 import * as styles from './styles.css';
 
@@ -42,12 +41,11 @@ export type TopicDialogProps = CommonProps & (SetProps | EndProps);
 type ActionsProps = Pick<CommonProps, 'submitLabel' | 'cancelLabel' | 'isPending'> & {
   readonly isSubmitDisabled: boolean;
   readonly onCancel: () => void;
-  readonly className: string;
 };
 
 /** While it sends, nothing that may have the focus is disabled: that would drop it. */
-const Actions = ({ submitLabel, cancelLabel, isPending, isSubmitDisabled, onCancel, className }: ActionsProps) => (
-  <div className={className}>
+const Actions = ({ submitLabel, cancelLabel, isPending, isSubmitDisabled, onCancel }: ActionsProps) => (
+  <div className={frame.actions}>
     <Button variant="ghost" onPress={onCancel} isDisabled={isPending}>
       {cancelLabel}
     </Button>
@@ -57,11 +55,11 @@ const Actions = ({ submitLabel, cancelLabel, isPending, isSubmitDisabled, onCanc
   </div>
 );
 
-type FailureProps = { readonly message: string | undefined; readonly className: string };
+type FailureProps = { readonly message: string | undefined };
 
-const Failure = ({ message, className }: FailureProps) =>
+const Failure = ({ message }: FailureProps) =>
   message === undefined ? null : (
-    <p role="alert" className={className}>
+    <p role="alert" className={frame.error}>
       {message}
     </p>
   );
@@ -82,18 +80,18 @@ const SetFields = (props: SetFieldsProps) => {
   const { submitLabel, cancelLabel, isSubmitDisabled, isPending, errorMessage, onSubmit, onCancel } = props;
   const handleSubmit = useSubmit(isSubmitDisabled || isPending, onSubmit);
   return (
-    <Form className={grid.form} onSubmit={handleSubmit}>
-      <Heading slot="title" className={cx(frame.title, grid.wide)}>
+    <Form className={frame.stack} onSubmit={handleSubmit}>
+      <Heading slot="title" className={frame.title}>
         {title}
       </Heading>
       {/* "aria": whether the input is ready is the app's call (isSubmitDisabled), not the browser's. */}
       {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- a modal dialog moves focus to its first field when it opens (WAI-ARIA APG dialog) */}
-      <TextField className={grid.reasonField} value={ask} onChange={onAskChange} maxLength={askMaxLength} isRequired isReadOnly={isPending} validationBehavior="aria" autoFocus>
-        <Label className={grid.reasonLabel}>{askLabel}</Label>
+      <TextField className={frame.field} value={ask} onChange={onAskChange} maxLength={askMaxLength} isRequired isReadOnly={isPending} validationBehavior="aria" autoFocus>
+        <Label className={inputLabel}>{askLabel}</Label>
         <TextArea className={textArea} rows={6} />
       </TextField>
-      <RadioGroup className={grid.field} value={days} onChange={onDaysChange} isReadOnly={isPending} orientation="horizontal">
-        <Label className={grid.label}>{daysLabel}</Label>
+      <RadioGroup className={frame.field} value={days} onChange={onDaysChange} isReadOnly={isPending} orientation="horizontal">
+        <Label className={styles.daysLabel}>{daysLabel}</Label>
         <div className={choices.group}>
           {dayOptions.map((option) => (
             <Radio key={option.id} value={option.id} className={cx(choices.button, styles.period)}>
@@ -102,8 +100,8 @@ const SetFields = (props: SetFieldsProps) => {
           ))}
         </div>
       </RadioGroup>
-      <Failure message={errorMessage} className={cx(frame.error, grid.wide)} />
-      <Actions className={cx(frame.actions, grid.wide)} submitLabel={submitLabel} cancelLabel={cancelLabel} isPending={isPending} isSubmitDisabled={isSubmitDisabled} onCancel={onCancel} />
+      <Failure message={errorMessage} />
+      <Actions submitLabel={submitLabel} cancelLabel={cancelLabel} isPending={isPending} isSubmitDisabled={isSubmitDisabled} onCancel={onCancel} />
     </Form>
   );
 };
@@ -121,8 +119,8 @@ const EndFields = (props: EndFieldsProps) => {
       <p id={descriptionID} className={frame.description}>
         {description}
       </p>
-      <Failure message={errorMessage} className={frame.error} />
-      <Actions className={frame.actions} submitLabel={submitLabel} cancelLabel={cancelLabel} isPending={isPending} isSubmitDisabled={false} onCancel={onCancel} />
+      <Failure message={errorMessage} />
+      <Actions submitLabel={submitLabel} cancelLabel={cancelLabel} isPending={isPending} isSubmitDisabled={false} onCancel={onCancel} />
     </Form>
   );
 };

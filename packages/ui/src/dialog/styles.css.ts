@@ -88,6 +88,9 @@ export const modalDialog = css({
 /** The parts of a dialog under each other. */
 export const stack = css({ display: 'flex', flexDirection: 'column', gap: '2' });
 
+/** A label over its control. */
+export const field = css({ display: 'flex', flexDirection: 'column', gap: '1' });
+
 export const description = css({ fontSize: 'xs', color: 'text.secondary' });
 
 export const error = css({

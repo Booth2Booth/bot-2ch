@@ -4,7 +4,7 @@ import { Button as AriaButton, Dialog, Form, Heading, Label, ListBox, ListBoxIte
 import type { Key } from 'react-aria-components';
 import { Button } from '../button';
 import * as frame from '../dialog/styles.css';
-import { textArea } from '../field-row/styles.css';
+import { inputLabel, textArea } from '../field-row/styles.css';
 import { SelectArrow } from '../select-field';
 import { listBox, value } from '../select-field/styles.css';
 import { cx } from '#styled/css';
@@ -52,7 +52,7 @@ const DestinationSelect = ({ destinationLabel, placeholder, requiredText, option
   );
   return (
     // oxlint-disable-next-line jsx-a11y/no-autofocus -- a modal dialog moves focus to its first field when it opens (WAI-ARIA APG dialog)
-    <Select className={styles.field} value={destination ?? null} onChange={handleChange} placeholder={placeholder} isRequired validationBehavior="aria" autoFocus>
+    <Select className={cx(frame.field, styles.destination)} value={destination ?? null} onChange={handleChange} placeholder={placeholder} isRequired validationBehavior="aria" autoFocus>
       <Label className={styles.label}>{destinationLabel}</Label>
       <AriaButton className={styles.trigger} isPending={isPending}>
         <SelectValue className={value} />
@@ -87,8 +87,8 @@ const Fields = (props: FieldsProps) => {
     [blocked, onSubmit],
   );
   return (
-    <Form className={styles.form} onSubmit={handleSubmit}>
-      <Heading slot="title" className={cx(frame.title, styles.wide)}>
+    <Form className={frame.stack} onSubmit={handleSubmit}>
+      <Heading slot="title" className={frame.title}>
         {title}
       </Heading>
       <dl className={styles.currentRow}>
@@ -105,16 +105,16 @@ const Fields = (props: FieldsProps) => {
         isPending={isPending}
       />
       {/* "aria": whether the input is ready is the app's call (isSubmitDisabled), not the browser's. */}
-      <TextField className={styles.reasonField} value={reason} onChange={onReasonChange} maxLength={reasonMaxLength} isRequired isReadOnly={isPending} validationBehavior="aria">
-        <Label className={styles.reasonLabel}>{reasonLabel}</Label>
+      <TextField className={frame.field} value={reason} onChange={onReasonChange} maxLength={reasonMaxLength} isRequired isReadOnly={isPending} validationBehavior="aria">
+        <Label className={inputLabel}>{reasonLabel}</Label>
         <TextArea className={textArea} rows={6} />
       </TextField>
       {errorMessage === undefined ? null : (
-        <p role="alert" className={cx(frame.error, styles.wide)}>
+        <p role="alert" className={frame.error}>
           {errorMessage}
         </p>
       )}
-      <div className={cx(frame.actions, styles.wide)}>
+      <div className={frame.actions}>
         <Button variant="ghost" onPress={onCancel} isDisabled={isPending}>
           {cancelLabel}
         </Button>
