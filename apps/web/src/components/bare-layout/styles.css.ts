@@ -12,6 +12,7 @@ export const root = css({
   color: 'text.primary',
   fontFamily: 'sans',
   fontSize: 'base',
+  '--page-gap': 'token(spacing.3)',
   md: {
     paddingInlineStart: '[calc(token(spacing.5) + env(safe-area-inset-left))]',
     paddingInlineEnd: '[calc(token(spacing.5) + env(safe-area-inset-right))]',

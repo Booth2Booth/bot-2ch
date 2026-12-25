@@ -6,9 +6,14 @@ export const root = css({
   gap: '2',
   paddingBlock: '3',
   paddingInline: '3',
-  scrollMarginBlockStart: '8',
+  // Clear of the site header and the thread's bar, with its line.
+  scrollMarginBlockStart: '[calc(var(--page-top, env(safe-area-inset-top)) + token(sizes.tap) + 1px)]',
   containerType: 'inline-size',
   minWidth: '[0]',
+  // In the thread the text starts on the page's line, and the box, which shows as :target, is wider than it.
+  '&[data-variant="list"]': { marginInline: '-3' },
+  // Inside: the bar over the post and the edge of a phone would cut the ring outside it.
+  ringInset: 'accent',
   '&:target': { bg: 'bbs.targetBg' },
 });
 

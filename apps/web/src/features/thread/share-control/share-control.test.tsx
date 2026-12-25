@@ -40,10 +40,10 @@ const Harness = () => {
   const control = useShareControl(THREAD_ID);
   return (
     <header>
-      <h1>雑談スレ</h1>
-      <PublishBadge state={control.state} />
+      <PublishBadge state={control.state} isCompact={false} />
       <ThreadMenu control={control} />
       <PublishFailure state={control.state} />
+      <h1>雑談スレ</h1>
     </header>
   );
 };

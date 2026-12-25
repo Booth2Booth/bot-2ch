@@ -218,26 +218,19 @@ export const usePublishedControl = ({ threadID, url, onRevoked, onCheck }: Publi
   return useMemo(() => ({ state, dispatch: driver.dispatch }), [state, driver]);
 };
 
-/** No answer yet: 公開中 and the ⋯ menu may still come, so their places are kept. */
+/** No answer yet: the ⋯ menu may still come, so its place is kept. */
 export const isUnread = (state: ShareControlState): boolean => state.kind === 'idle' || state.kind === 'loading';
 
-/** A globe and 公開中 beside the title while the thread has a live public link, centred on the title's first line. */
-export const PublishBadge = ({ state }: { readonly state: ShareControlState }) => {
-  const isPublic = modeOf(state) === 'public';
-  if (!isPublic && !isUnread(state)) return null;
-  return (
-    <span className={styles.badgeRoot}>
-      {isPublic ? (
-        <span className={styles.badge}>
-          <GlobeIcon />
-          公開中
-        </span>
-      ) : null}
+/** A globe and 公開中 while the thread has a live public link; compact, the globe alone is seen and the words are still read out. */
+export const PublishBadge = ({ state, isCompact }: { readonly state: ShareControlState; readonly isCompact: boolean }) =>
+  modeOf(state) === 'public' ? (
+    <span className={styles.badge} data-compact={isCompact ? '' : undefined}>
+      <GlobeIcon />
+      公開中
     </span>
-  );
-};
+  ) : null;
 
-/** A failed publish, said in the header itself: the menu it was started from has closed. */
+/** A failed publish, said in the bar itself: the menu it was started from has closed. */
 export const PublishFailure = ({ state }: { readonly state: ShareControlState }) =>
   state.kind === 'failed' && state.retry.kind === 'publish' ? (
     <p role="alert" className={styles.error}>

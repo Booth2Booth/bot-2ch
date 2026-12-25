@@ -8,6 +8,7 @@ import { render } from 'vitest-browser-react';
 import { FakeSocket } from '../../../realtime/fake-socket.fixture';
 import { THREAD_ID, thread, visiblePost } from '../../../server/domain.fixture';
 import { SiteHeader } from '../../../components/site-layout';
+import * as siteStyles from '../../../components/site-layout/styles.css';
 import '../../../styles.css';
 import { ApiClientProvider } from '../../api/api-context';
 import { createApiClient } from '../../api/client';
@@ -17,6 +18,7 @@ import { noPush } from '../../push/push-deps.fixture';
 import { routerLinks } from '../../route/router-href';
 import { RouterProvider as LinkProvider } from 'react-aria-components';
 import { ThreadView } from '../thread-view';
+import { cx } from '#styled/css';
 
 // The thread's floating buttons on a phone (375 px), in Chromium and WebKit: 先頭へ over 最新へ at the bottom right,
 // 戻る at the bottom left of the installed app, and what else floats there (the count, the badge, the notice).
@@ -67,8 +69,10 @@ const setup = async ({ entries = [threadPath], policy = DEFAULT_VIEW_POLICY, loa
   const root = createRootRoute({
     component: () => (
       <LinkProvider {...routerLinks(router as never)}>
-        <SiteHeader makePushDeps={noPush} />
-        <Outlet />
+        <div className={cx(siteStyles.root, siteStyles.headed)}>
+          <SiteHeader makePushDeps={noPush} />
+          <Outlet />
+        </div>
       </LinkProvider>
     ),
   });
