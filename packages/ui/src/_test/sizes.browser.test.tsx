@@ -16,7 +16,7 @@ import { Tab, TabList, TabPanel, Tabs } from '../tabs';
 import { TopicDialog } from '../topic-dialog';
 import './styles.css';
 
-// The drawn sizes are those of naporin0624/ui, the same under a mouse and under a finger; only what a press reaches grows.
+// The drawn sizes are those of naporin0624/ui but for the dialogs (design doc §9), the same under a mouse and under a finger; only what a press reaches grows.
 
 /** Turns the pointer into a finger, or back. */
 const touch = async (enabled: boolean): Promise<void> => {
@@ -261,6 +261,52 @@ describe.each([
     const frame = document.querySelector('[role="dialog"], [role="alertdialog"]') ?? document.body;
     await expect.poll(() => frame.getBoundingClientRect().width).toBe(360);
   });
+});
+
+const ABOVE_KEYBOARD_PX = 240;
+
+/** The overlay's height, which RAC takes from the visual viewport. */
+const setHeightLeft = (px: number): void => {
+  const overlay = document.querySelector('[role="dialog"], [role="alertdialog"]')?.parentElement?.parentElement;
+  overlay?.style.setProperty('--visual-viewport-height', `${px}px`);
+};
+
+describe.each([
+  ['Android, which shrinks the page', ABOVE_KEYBOARD_PX],
+  ['iOS, which keeps the page tall', 844],
+] as const)('above the software keyboard of %s', (_system, pageHeight) => {
+  it.each([
+    ['delete', deleteDialog, '削除する'],
+    ['move', moveDialog, '移動する'],
+    ['topic', topicDialog, '議題にする'],
+  ] as const)('the submit button of the %s dialog can be scrolled to and pressed', async (_name, dialog, submitLabel) => {
+    // Before the dialog opens: RAC measures again when the page is resized.
+    await page.viewport(390, pageHeight);
+    await render(dialog);
+    setHeightLeft(ABOVE_KEYBOARD_PX);
+    const frame = document.querySelector('[role="dialog"], [role="alertdialog"]') ?? document.body;
+    await expect.poll(() => frame.getBoundingClientRect().bottom).toBeLessThanOrEqual(ABOVE_KEYBOARD_PX);
+
+    await userEvent.wheel(page.getByRole('heading'), { delta: { y: 1000 } });
+
+    await expect
+      .poll(() => {
+        const { left, top, width, height, bottom } = button(submitLabel).getBoundingClientRect();
+        return bottom <= ABOVE_KEYBOARD_PX && isHit(button(submitLabel), left + width / 2, top + height / 2);
+      })
+      .toBe(true);
+  });
+});
+
+it('a plain dialog leaves the margins of a phone free', async () => {
+  await page.viewport(320, 568);
+  await render(
+    <Dialog isOpen title="確認" onClose={noop} actions={null}>
+      本文
+    </Dialog>,
+  );
+  const { left, right } = page.getByRole('dialog').element().getBoundingClientRect();
+  expect([left, right]).toEqual([15, 305]);
 });
 
 describe('what a finger reaches', () => {

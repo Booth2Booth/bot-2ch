@@ -23,6 +23,7 @@ export const root = css({
   padding: '3',
   zIndex: 'modalContent',
   width: 'dialogWidth',
+  maxWidth: '[calc(100% - token(spacing.4) * 2)]',
   boxShadow: 'lg',
   display: 'flex',
   flexDirection: 'column',
