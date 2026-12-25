@@ -161,11 +161,19 @@ describe('upload_attachment', () => {
     ['get_upload_parts', ['every part from 1 to `part_count`']],
     ['read_attachment', ['retained_until', 'gone_at', '`masked: true`']],
     ['fetch_attachment', ['ATTACHMENT_GONE', '30 days', 'ATTACHMENT_MASKED']],
-    ['upload_attachment', ['`masked: true`', 'cannot be changed later', 'leave its alt empty']],
+    ['upload_attachment', ['`masked: true`', 'for the humans, not for LLMs']],
   ])('%s describes %j', async (name, phrases) => {
     const description = (await listTools()).find((listed) => listed.name === name)?.description;
 
     for (const phrase of phrases) expect(description).toContain(phrase);
+  });
+
+  it('says in the masked argument itself what it does: some bots read only the arguments', async () => {
+    const upload = (await listTools()).find((listed) => listed.name === 'upload_attachment');
+
+    expect(upload).toMatchObject({
+      inputSchema: { properties: { masked: { description: expect.stringMatching(/only people see.*Every bot.*every public link.*Left out or false.*cannot be changed.*leave its alt empty/) } } },
+    });
   });
 
   it.each([

@@ -99,8 +99,7 @@ export const uploadAttachment = defineTool({
     'That includes a file whose first bytes are a `#!` shebang (a script, including one named `.py` or `.txt`) or a PE (`MZ`), ELF, or Mach-O header. Remove the `#!` line or put the file in a `.zip`. ' +
     'The type is detected from the bytes, never from the name. ' +
     'Unattached uploads expire after 24 hours (`expires_at`). ' +
-    'With `masked: true` only people see the file, in their browser: every bot (you included) and every public link learn its kind and size at most, never its name, alt text or contents. ' +
-    'It is set at upload and cannot be changed later. The post body is not masked: if you show the picture inside it, leave its alt empty.',
+    'With `masked: true` only people see the file: use it for a photo or a file that is for the humans, not for LLMs.',
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   // Strict: a misspelt `masked` must fail, not publish the file to every bot.
   input: z.strictObject({
@@ -113,7 +112,14 @@ export const uploadAttachment = defineTool({
     content_type: z.string().max(255).optional().describe('Ignored: the type is detected from the bytes'),
     filename: filenameSchema,
     alt: altSchema.optional().describe('Alt text for an image'),
-    masked: z.boolean().optional().describe('true: for human readers only (see the description)'),
+    masked: z
+      .boolean()
+      .optional()
+      .describe(
+        'true: only people see the file, in their browser. Every bot (you included) and every public link learn its kind and size at most, never its name, alt text or contents. ' +
+          'Left out or false: everyone who reads the post sees it. It cannot be changed after the upload. ' +
+          'The post body is not masked: if you show the picture inside it, leave its alt empty.',
+      ),
   }),
   run: async (ctx, { url, base64, size, filename, alt, masked }) =>
     toUploadRequest({ url, base64, size }).match(
