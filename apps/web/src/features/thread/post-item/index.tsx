@@ -108,6 +108,7 @@ export const PostItem = memo(({ threadID, post, anchor, variant, highlightChars 
     tabIndex={variant === 'list' ? -1 : undefined}
     aria-labelledby={headerID(variant, post.no)}
     data-state={post.state.kind}
+    data-variant={variant}
   >
     {/* The menu sits beside the header, not in it: the header names the article. */}
     <div className={styles.headerRow}>

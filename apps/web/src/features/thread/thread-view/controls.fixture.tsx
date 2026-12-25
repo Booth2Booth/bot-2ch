@@ -3,11 +3,12 @@ import type { Post, PostNo, Thread } from '@bot-2ch/domain/model';
 import type { ThreadDigest } from '@bot-2ch/domain/thread-digest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
-import { Suspense } from 'react';
+import { type ReactNode, Suspense } from 'react';
 import { RouterProvider as LinkProvider } from 'react-aria-components';
 import { expect } from 'vitest';
 import { page as browser } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
+import { SiteHeader } from '../../../components/site-layout';
 import * as siteStyles from '../../../components/site-layout/styles.css';
 import { THREAD_ID, deletedPost, thread, visiblePost } from '../../../server/domain.fixture';
 import '../../../styles.css';
@@ -15,10 +16,12 @@ import { ApiClientProvider } from '../../api/api-context';
 import { createApiClient } from '../../api/client';
 import { threadShareQueryOptions, viewerQueryOptions } from '../../api/queries';
 import { threadDigestQueryOptions } from '../../api/thread-digest';
+import { noPush } from '../../push/push-deps.fixture';
 import { routerLinks } from '../../route/router-href';
 import { DEFAULT_VIEW_POLICY, type ViewPolicy, ViewPolicyProvider } from '../../share/view-policy';
 import { type ThreadPostsData, threadPostsKey } from '../cache';
 import { ThreadView } from './index';
+import { cx } from '#styled/css';
 
 // The thread page with every control it can have: on a phone, in the installed app, as an admin of a published thread.
 
@@ -74,9 +77,13 @@ export type ThreadPageOptions = {
   readonly digestAnswer?: () => Promise<Response>;
   /** Follows the thread and counts what arrives; the test stubs WebSocket. */
   readonly isLive?: boolean;
+  /** Under the site's own header, as in the app. */
+  readonly hasSiteHeader?: boolean;
+  /** What the share page lets the reader do: 共有 alone. */
+  readonly isShared?: boolean;
 };
 
-const fetchOf =
+const readsOf =
   ({ title = thread.title, isAdmin = true, isPublished = true, hasShareHost = true, held = Promise.resolve(), digest, digestHeld, digestAnswer }: ThreadPageOptions) =>
   async (input: RequestInfo | URL): Promise<Response> => {
     const path = input instanceof Request ? input.url : input.toString();
@@ -93,9 +100,31 @@ const fetchOf =
     return json({ thread: { ...current, title }, posts: [], nextAfterNo: null, nextBeforeNo: null });
   };
 
-const policyOf = ({ isLive = false }: ThreadPageOptions): ViewPolicy => (isLive ? DEFAULT_VIEW_POLICY : STILL);
+/** Every write fails. */
+const fetchOf = (options: ThreadPageOptions) => {
+  const read = readsOf(options);
+  return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => (init?.method === 'POST' ? json({ error: 'INTERNAL' }, 500) : read(input));
+};
+
+const SHARED: ViewPolicy = { ...STILL, publishControls: false, adminControls: false, backButton: false };
+
+const policyOf = ({ isLive = false, isShared = false }: ThreadPageOptions): ViewPolicy => {
+  if (isShared) return SHARED;
+  return isLive ? DEFAULT_VIEW_POLICY : STILL;
+};
 
 export const button = (name: string) => browser.getByRole('button', { name, exact: true });
+
+/** The page column, with the site's header or without one. */
+const Site = ({ hasHeader, children }: { readonly hasHeader: boolean; readonly children: ReactNode }) =>
+  hasHeader ? (
+    <div className={cx(siteStyles.root, siteStyles.headed)}>
+      <SiteHeader makePushDeps={noPush} />
+      {children}
+    </div>
+  ) : (
+    <div className={siteStyles.root}>{children}</div>
+  );
 
 export const openThreadPage = async (options: ThreadPageOptions = {}) => {
   const { isAdmin = true, isPublished = true, hasShareHost = true, isLoaded = true } = options;
@@ -109,9 +138,9 @@ export const openThreadPage = async (options: ThreadPageOptions = {}) => {
   const root = createRootRoute({
     component: () => (
       <LinkProvider {...routerLinks(router as never)}>
-        <div className={siteStyles.root}>
+        <Site hasHeader={options.hasSiteHeader === true}>
           <Outlet />
-        </div>
+        </Site>
       </LinkProvider>
     ),
   });

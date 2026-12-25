@@ -17,6 +17,12 @@ export const root = css({
   },
 });
 
+/** What the header takes at the top of the screen, and the room under it, for what stays right below it (the thread's bar). */
+export const headed = css({
+  '--page-top': 'calc(token(spacing.1) * 2 + token(sizes.tap) + 1px + env(safe-area-inset-top))',
+  '--page-gap': 'token(spacing.3)',
+});
+
 /** Sticky in the page column: it stays at the top while the page scrolls, over the posts it passes. */
 export const header = css({
   position: 'sticky',
