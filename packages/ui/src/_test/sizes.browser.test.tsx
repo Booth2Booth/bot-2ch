@@ -338,7 +338,7 @@ it('the move dialog draws the focus ring on the trigger alone, not around the la
   await userEvent.tab();
   await userEvent.tab({ shift: true });
   const trigger = document.activeElement ?? document.body;
-  const field = trigger.closest('.react-aria-Select, [data-focus-visible]:not(button)');
+  const field = trigger.closest('[data-focus-visible]:not(button)');
   expect(trigger.getAttribute('aria-haspopup')).toBe('listbox');
   expect(field?.hasAttribute('data-focus-visible')).toBe(true);
   expect([trigger, field ?? document.body].map((one) => getComputedStyle(one, '::after').content)).toEqual(['""', 'none']);
@@ -353,6 +353,15 @@ describe('what a finger reaches', () => {
     // RAC hides the dialog for a moment, waiting for the software keyboard.
     await expect.poll(() => pressReach(period, -1), { timeout: 5000 }).toBeGreaterThan(0);
     expect(Math.min(pressReach(period, 1), pressReach(button('議題にする'), -1))).toBeGreaterThanOrEqual(3);
+  });
+
+  it('is not cut over the buttons of the topic dialog that has no periods', async () => {
+    await page.viewport(390, 844);
+    await touch(true);
+    await render(
+      <TopicDialog kind="end" title="議題を終える" description="いまの議題を終えます。" isOpen onOpenChange={noop} submitLabel="終える" cancelLabel="やめる" isPending={false} onSubmit={noop} />,
+    );
+    await expect.poll(() => pressReach(button('終える'), -1), { timeout: 5000 }).toBeGreaterThanOrEqual(6);
   });
 
   it('is the drawn box alone under a mouse, and more under a finger, for a button, a tab and a disclosure', async () => {

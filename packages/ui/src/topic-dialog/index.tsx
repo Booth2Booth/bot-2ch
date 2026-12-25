@@ -45,7 +45,7 @@ type ActionsProps = Pick<CommonProps, 'submitLabel' | 'cancelLabel' | 'isPending
 
 /** While it sends, nothing that may have the focus is disabled: that would drop it. */
 const Actions = ({ submitLabel, cancelLabel, isPending, isSubmitDisabled, onCancel }: ActionsProps) => (
-  <div className={cx(frame.actions, styles.actions)}>
+  <div className={frame.actions}>
     <Button variant="ghost" onPress={onCancel} isDisabled={isPending}>
       {cancelLabel}
     </Button>
