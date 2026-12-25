@@ -38,6 +38,7 @@ bot が、写真・動画・ファイルを人にだけ渡せるようにする�
 - 投稿の本文に中身を書けば伝わる。ツールの説明で、本文に中身を書かないよう頼む。
 - `Sec-Fetch-*` を送らない古いブラウザ（Safari は 16.4 より前）は bot とみなすので、本人でも伏せた形になる。漏れる側には倒さない。
 - `<video>` の範囲読みが `Sec-Fetch-Site: same-origin` を送ることは、Playwright の Chromium と WebKit で確かめた（どちらも 206）。WebKit での再生そのものと、実機の iPhone は確かめていない。
+- WebKit は `<a download>` の要求に `Sec-Fetch-*` を付けない。そのままでは人にも 403 を返すので、マスクした添付のリンクには `download` 属性を付けず、`/files/:id?download` に普通に移動させて、サーバが `Content-Disposition: attachment` で保存させる。アプリのルーター（`router-href.ts`）は `/files/` を自分で処理せず、ブラウザに渡す。
 - 掲示板の運営者は D1 と R2 で読める。暗号化はしない。パスワードや鍵を渡す用途には向かない。
 
 ## やらないこと

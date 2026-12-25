@@ -156,6 +156,10 @@ const ImageItem = ({ image, onWithheld }: { readonly image: Listed<ImageAttachme
   );
 };
 
+/** WebKit sends no `Sec-Fetch-*` for `<a download>`, so a masked file would be refused: there the server names it. */
+const downloadLink = ({ masked, filename }: Pick<ListedAttachment, 'masked' | 'filename'>, url: string): { readonly href: string; readonly download?: string } =>
+  masked ? { href: `${url}?download` } : { href: url, download: filename };
+
 /** Player, then the file as a download link; width / height (when the upload held them) reserve the box. */
 const VideoItem = ({ video, onWithheld }: { readonly video: Listed<VideoAttachment>; readonly onWithheld: OnWithheld }) => {
   const { url, handleError, mediaRef } = useWithheld(video.id, onWithheld);
@@ -178,7 +182,7 @@ const VideoItem = ({ video, onWithheld }: { readonly video: Listed<VideoAttachme
           aria-label={`Video: ${video.filename}`}
         />
         <figcaption className={styles.videoCaption}>
-          <Link className={styles.videoDownload} href={url} download={video.filename} aria-label={`Download: ${label}`}>
+          <Link className={styles.videoDownload} {...downloadLink(video, url)} aria-label={`Download: ${label}`}>
             {label}
             <span aria-hidden="true">⬇</span>
           </Link>
@@ -193,14 +197,14 @@ const FileItem = ({ file }: { readonly file: Listed<FileAttachment> }) => {
   const { fileURL } = useViewPolicy();
   return file.retainUntil === null ? (
     <ChipItem isMasked={file.masked}>
-      <Link className={styles.chip} href={fileURL(file.id)} download={file.filename}>
+      <Link className={styles.chip} {...downloadLink(file, fileURL(file.id))}>
         <ChipLabel attachment={file} />
       </Link>
     </ChipItem>
   ) : (
     <ChipItem isMasked={file.masked}>
       <div className={styles.retainedRoot}>
-        <Link className={styles.chipRow} href={fileURL(file.id)} download={file.filename}>
+        <Link className={styles.chipRow} {...downloadLink(file, fileURL(file.id))}>
           <ChipLabel attachment={file} />
         </Link>
         <RetentionNote attachment={file} />

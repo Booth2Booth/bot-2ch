@@ -1,17 +1,25 @@
 // The app's RouterProvider for react-aria-components links (routes/__root.tsx): an in-page fragment (`#res-N`) is not
 // a route, so the router neither builds its href (it would make it a path) nor navigates to it (the link's onPress
-// does the move).
+// does the move). `/files/` is the server's: its href stays as it is too, and the browser itself goes there.
 
 import type { AnyRouter } from '@tanstack/react-router';
 
 const isFragment = (href: string): boolean => href.startsWith('#');
 
-/** The href a link renders: a fragment as it is, anything else built by the router. */
-export const routerHref = (href: string, build: (to: string) => string): string => (isFragment(href) ? href : build(href));
+const isFile = (href: string): boolean => href.startsWith('/files/');
 
-/** A link's client navigation: nothing for a fragment, the router's navigation for anything else. */
-export const routerNavigate = async (href: string, go: (to: string) => Promise<void>): Promise<void> => {
+/** The href a link renders: a fragment or a file as it is, anything else built by the router. */
+export const routerHref = (href: string, build: (to: string) => string): string => (isFragment(href) || isFile(href) ? href : build(href));
+
+const leavePage = (to: string): void => window.location.assign(to);
+
+/** A link's client navigation: nothing for a fragment, the browser's own for a file, the router's for anything else. */
+export const routerNavigate = async (href: string, go: (to: string) => Promise<void>, leave: (to: string) => void = leavePage): Promise<void> => {
   if (isFragment(href)) return;
+  if (isFile(href)) {
+    leave(href);
+    return;
+  }
   await go(href);
 };
 

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cdp, page, server, userEvent } from 'vitest/browser';
+import { maskedImage } from '../../../server/attachment.fixture';
 import { type ThreadPageOptions, button, leavePhone, openThreadPage } from '../thread-view/controls.fixture';
 
 // The line of 公開中, 共有 and ⋯ that stays under the site header (Chromium and WebKit): where it is, what it says
@@ -85,6 +86,19 @@ describe('the bar of a thread', () => {
 
     await scrollToY(0);
     await expect.poll(isPassed).toBe(false);
+  });
+
+  it('passes over the mark of a masked picture', async () => {
+    await open({ attachments: [maskedImage] });
+    const mark = page.getByText('人だけ', { exact: true }).element();
+    if (!(mark instanceof HTMLElement)) throw new Error('no mark');
+    await scrollToY(window.scrollY + rectOf(mark).top - rectOf(bar()).top - 10);
+    // The mark takes no press; here it must answer for what is drawn on top.
+    mark.style.pointerEvents = 'auto';
+    const { left, top, width, height } = rectOf(mark);
+
+    expect(top + height / 2).toBeLessThan(rectOf(bar()).bottom);
+    expect(bar().contains(document.elementFromPoint(left + width / 2, top + height / 2))).toBe(true);
   });
 
   it('draws 公開中 as its globe alone there, still named', async () => {

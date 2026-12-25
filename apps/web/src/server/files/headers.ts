@@ -7,14 +7,18 @@ const LONE_SURROGATE = /\p{Cs}/gu;
 /** RFC 5987 `filename*` value: percent-encode everything outside attr-char. */
 export const encodeRFC5987 = (value: string): string => encodeURIComponent(value.replace(LONE_SURROGATE, '\uFFFD')).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
 
+const filenameOf = (attachment: Attachment): string => `filename*=UTF-8''${encodeRFC5987(attachment.filename)}`;
+
+/** `Content-Disposition` for `?download`: every kind is saved, not shown. */
+export const downloadDisposition = (attachment: Attachment): string => `attachment; ${filenameOf(attachment)}`;
+
 const disposition = (attachment: Attachment): string => {
-  const filename = `filename*=UTF-8''${encodeRFC5987(attachment.filename)}`;
   switch (attachment.kind) {
     case 'image':
     case 'video':
-      return `inline; ${filename}`;
+      return `inline; ${filenameOf(attachment)}`;
     case 'file':
-      return `attachment; ${filename}`;
+      return downloadDisposition(attachment);
     default: {
       const _exhaustive: never = attachment;
       return _exhaustive;

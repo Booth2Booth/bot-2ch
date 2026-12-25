@@ -136,6 +136,16 @@ describe('AttachmentList', () => {
     expect(link.closest('figcaption')?.previousElementSibling?.tagName).toBe('VIDEO');
   });
 
+  it.each([
+    ['file', fileAttachment, FILE_ID],
+    ['large file', { ...largeFile, id: FILE_ID }, FILE_ID],
+    ['video', videoAttachment, VIDEO_ID],
+  ])('has the server name the download of a masked %s: WebKit does not say where an <a download> comes from', (_kind, attachment, id) => {
+    render(<AttachmentList attachments={[{ ...attachment, masked: true }]} />);
+    const link = screen.getByRole('link');
+    expect([link.getAttribute('href'), link.hasAttribute('download')]).toEqual([`/files/${id}?download`, false]);
+  });
+
   it('lets a video without a known size size itself', () => {
     const { container } = render(<AttachmentList attachments={[{ ...videoAttachment, width: null, height: null }]} />);
     const video = container.querySelector('video');

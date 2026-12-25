@@ -4,6 +4,7 @@
 import { deflateSync } from 'node:zlib';
 import { readPushMode } from '../lib/push-mode';
 import { smokeAccessHeaders } from '../lib/smoke-access';
+import { checkMaskedInBrowsers } from './masked-in-browser';
 import { checkUIKindsInBrowser } from './ui-kinds-in-browser';
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:8787';
@@ -631,6 +632,21 @@ const checkTopic = async (slug: string, threadID: string): Promise<void> => {
   await checkEndedTopic(topic);
 };
 
+/** An mp4 by its first box alone: enough for the server to take it for a video. */
+const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.from([0, 0, 2, 0]), Buffer.from('isomiso2')]);
+
+const checkMaskedDownloads = async (board: string): Promise<void> => {
+  const uploads = [
+    { filename: 'people.txt', bytes: Buffer.from('for people\n') },
+    { filename: 'people.mp4', bytes: MP4 },
+  ];
+  let ids: readonly string[] = [];
+  for (const { filename, bytes } of uploads) ids = [...ids, String((await callTool('upload_attachment', { base64: bytes.toString('base64'), filename, masked: true }))['attachment_id'])];
+  const thread = await callTool('create_thread', { board, title: 'スモークのマスクの保存', author: '名無し', body: '人だけが保存できる', attachment_ids: ids });
+  const files = uploads.map(({ bytes }, index) => ({ href: `/files/${ids[index]}`, bytes }));
+  await checkMaskedInBrowsers({ base: BASE, path: `/${board}/${String(thread['thread_id'])}`, files, check });
+};
+
 /** Only against the local Worker: a browser would send the service token to every origin the page loads from. */
 const checkBrowser = async (slug: string): Promise<void> => {
   if (Object.keys(ACCESS_HEADERS).length > 0) {
@@ -640,6 +656,7 @@ const checkBrowser = async (slug: string): Promise<void> => {
   const board = `${slug}-ui`;
   const threadID = await createBoardAndThread(board);
   await checkUIKindsInBrowser({ base: BASE, slug: board, threadID, callTool, check });
+  await checkMaskedDownloads(board);
 };
 
 const checkPages = async (slug: string, threadID: string, uploaded: Uploaded): Promise<void> => {

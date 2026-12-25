@@ -1,6 +1,7 @@
 import { css } from '#styled/css';
 
-/** Opaque, so it reads on any picture; it takes no press, so the picture under it stays one target. */
+/** Opaque, so it reads on any picture; it takes no press, so the picture under it stays one target.
+ * No zIndex: the picture is not positioned, and the thread bar (1) has to pass over the mark. */
 export const root = css({
   display: 'inline-flex',
   alignItems: 'center',
@@ -16,5 +17,5 @@ export const root = css({
   fontSize: 'xs',
   lineHeight: '[1.2]',
   whiteSpace: 'nowrap',
-  '&[data-placement="corner"]': { position: 'absolute', top: '1', left: '1', zIndex: '[1]', pointerEvents: 'none' },
+  '&[data-placement="corner"]': { position: 'absolute', top: '1', left: '1', pointerEvents: 'none' },
 });

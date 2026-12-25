@@ -1,5 +1,5 @@
 import { UI_KIND_BY_TYPE } from '@bot-2ch/domain/ui-spec/ui-kinds';
-import type { ShownPost, PostNo, Thread } from '@bot-2ch/domain/model';
+import type { PostNo, ShownAttachment, ShownPost, Thread } from '@bot-2ch/domain/model';
 import type { ThreadDigest } from '@bot-2ch/domain/thread-digest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
@@ -61,6 +61,10 @@ const json = (body: unknown, status = 200): Response => new Response(JSON.string
 
 const shareOf = (isPublished: boolean) => (isPublished ? { url: 'https://share.example/s/token' } : null);
 
+/** Post 4 of the cached thread, carrying `attachments`. */
+const withAttachments = (shown: ShownPost, attachments: readonly ShownAttachment[]): ShownPost =>
+  shown.no === 4 && shown.state.kind === 'visible' ? { ...shown, state: { ...shown.state, attachments } } : shown;
+
 export type ThreadPageOptions = {
   readonly title?: string;
   readonly isAdmin?: boolean;
@@ -82,6 +86,8 @@ export type ThreadPageOptions = {
   readonly hasSiteHeader?: boolean;
   /** What the share page lets the reader do: 共有 alone. */
   readonly isShared?: boolean;
+  /** Post 4 carries these. */
+  readonly attachments?: readonly ShownAttachment[];
 };
 
 const readsOf =
@@ -135,7 +141,11 @@ export const openThreadPage = async (options: ThreadPageOptions = {}) => {
   const { isAdmin = true, isPublished = true, hasShareHost = true, isLoaded = true } = options;
   const client = createApiClient(fetchOf(options));
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
-  const pages = cached.pages.map((page) => ({ ...page, thread: { ...current, title: options.title ?? thread.title } }));
+  const pages = cached.pages.map((page) => ({
+    ...page,
+    posts: page.posts.map((shown) => withAttachments(shown, options.attachments ?? [])),
+    thread: { ...current, title: options.title ?? thread.title },
+  }));
   queryClient.setQueryData(threadPostsKey(THREAD_ID), { ...cached, pages });
   if (isLoaded) queryClient.setQueryData(viewerQueryOptions(client).queryKey, { admin: isAdmin });
   if (isLoaded && hasShareHost) queryClient.setQueryData(threadShareQueryOptions(client, THREAD_ID).queryKey, shareOf(isPublished));

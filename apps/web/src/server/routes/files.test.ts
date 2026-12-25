@@ -74,6 +74,16 @@ describe('GET /files/:id', () => {
     expect(open).toHaveBeenCalledWith(IMAGE_ID, {}, 'human');
   });
 
+  it.each([
+    [`/files/${VIDEO_ID}`, 'inline'],
+    [`/files/${VIDEO_ID}?download`, 'attachment'],
+  ])('answers %s with a video to be kept %s', async (path, kept) => {
+    const res = await requestApp(path, { attachment: { open: () => okAsync({ kind: 'whole' as const, attachment: videoAttachment, body: stream('mp4') }) } });
+
+    expect(res.headers.get('content-disposition')).toBe(`${kept}; filename*=UTF-8''demo.mp4`);
+    expect([res.headers.get('content-type'), res.headers.get('content-security-policy'), await res.text()]).toEqual(['video/mp4', "sandbox; default-src 'none'", 'mp4']);
+  });
+
   it.each<Record<string, string>>([{}, { range: 'bytes=0-1' }])('refuses a masked attachment with 403, never cached (%j)', async (headers) => {
     const res = await requestApp(`/files/${IMAGE_ID}`, { attachment: { open: (id) => errAsync(new AttachmentMaskedError(id)) } }, { headers });
 
