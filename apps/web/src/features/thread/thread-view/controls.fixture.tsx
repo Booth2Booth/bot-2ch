@@ -8,6 +8,7 @@ import { RouterProvider as LinkProvider } from 'react-aria-components';
 import { expect } from 'vitest';
 import { page as browser } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
+import { BareLayout } from '../../../components/bare-layout';
 import { SiteHeader } from '../../../components/site-layout';
 import * as siteStyles from '../../../components/site-layout/styles.css';
 import { THREAD_ID, deletedPost, thread, visiblePost } from '../../../server/domain.fixture';
@@ -115,9 +116,12 @@ const policyOf = ({ isLive = false, isShared = false }: ThreadPageOptions): View
 
 export const button = (name: string) => browser.getByRole('button', { name, exact: true });
 
-/** The page column, with the site's header or without one. */
-const Site = ({ hasHeader, children }: { readonly hasHeader: boolean; readonly children: ReactNode }) =>
-  hasHeader ? (
+type SiteProps = Pick<ThreadPageOptions, 'hasSiteHeader' | 'isShared'> & { readonly children: ReactNode };
+
+/** The page column: the share page's own, or the site's with its header or without one. */
+const Site = ({ hasSiteHeader = false, isShared = false, children }: SiteProps) => {
+  if (isShared) return <BareLayout>{children}</BareLayout>;
+  return hasSiteHeader ? (
     <div className={cx(siteStyles.root, siteStyles.headed)}>
       <SiteHeader makePushDeps={noPush} />
       {children}
@@ -125,6 +129,7 @@ const Site = ({ hasHeader, children }: { readonly hasHeader: boolean; readonly c
   ) : (
     <div className={siteStyles.root}>{children}</div>
   );
+};
 
 export const openThreadPage = async (options: ThreadPageOptions = {}) => {
   const { isAdmin = true, isPublished = true, hasShareHost = true, isLoaded = true } = options;
@@ -138,7 +143,7 @@ export const openThreadPage = async (options: ThreadPageOptions = {}) => {
   const root = createRootRoute({
     component: () => (
       <LinkProvider {...routerLinks(router as never)}>
-        <Site hasHeader={options.hasSiteHeader === true}>
+        <Site hasSiteHeader={options.hasSiteHeader} isShared={options.isShared}>
           <Outlet />
         </Site>
       </LinkProvider>

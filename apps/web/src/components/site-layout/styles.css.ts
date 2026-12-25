@@ -21,6 +21,8 @@ export const root = css({
 export const headed = css({
   '--page-top': 'calc(token(spacing.1) * 2 + token(sizes.tap) + 1px + env(safe-area-inset-top))',
   '--page-gap': 'token(spacing.3)',
+  // The header's line is as wide as the column: what is under it may cover the page beside its ends.
+  '--page-line': '-1px',
 });
 
 /** Sticky in the page column: it stays at the top while the page scrolls, over the posts it passes. */

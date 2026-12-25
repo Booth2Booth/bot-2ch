@@ -38,6 +38,18 @@ const open = async (options: ThreadPageOptions = {}, width = 390): Promise<void>
   await document.fonts.ready;
 };
 
+/** The brightest pixel within 2 px over and under y, at each x: the canvas is under 20, a line over 50. */
+const brightestAt = async (xs: readonly number[], y: number): Promise<readonly number[]> => {
+  const shot = await page.screenshot({ base64: true, save: false });
+  const image = new Image();
+  image.src = `data:image/png;base64,${shot}`;
+  await image.decode();
+  const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+  if (context === null) throw new Error('no canvas');
+  context.drawImage(image, 0, 0);
+  return xs.map((x) => Math.max(...context.getImageData(Math.floor(x), Math.floor(y) - 2, 1, 4).data.filter((_value, index) => index % 4 !== 3)));
+};
+
 afterEach(leavePhone);
 
 describe('the bar of a thread', () => {
@@ -148,6 +160,19 @@ describe('the bar of a thread', () => {
 
     const seen = lines.flatMap(({ top, height }) => [box.left + 4, box.right - 4].map((x) => document.elementFromPoint(x, top + height / 2)));
     expect(seen.filter((element) => element?.closest('[data-variant="list"]') !== null)).toEqual([]);
+  });
+
+  it.each([
+    ['the site', { hasSiteHeader: true }],
+    ['the share page', { hasSiteHeader: false, isShared: true }],
+  ])('leaves the line under the header of %s in sight at the top of the page', async (_name, options) => {
+    await open(options);
+    const { left, bottom, width } = rectOf(siteHeader());
+    expect(Math.abs(rectOf(bar()).top - bottom)).toBeLessThanOrEqual(0.5);
+
+    // Painted pixels: the line is on half a pixel, where a hit test answers with the box beside it.
+    const lit = await brightestAt([left + 2, left + width / 2, left + width - 2], bottom);
+    expect(lit.filter((brightness) => brightness < 40)).toEqual([]);
   });
 
   it.runIf(server.browser === 'chromium')('changes at once for a reader who asked for less motion', async () => {

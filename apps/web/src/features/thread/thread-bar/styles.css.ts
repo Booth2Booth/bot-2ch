@@ -16,7 +16,7 @@ export const root = css({
   borderBlockEndColor: 'transparent',
   '&[data-passed]': { borderBlockEndColor: 'border.subtle' },
   // As wide as the posts that pass under it, and up over the ends of the site header's line.
-  _after: { content: '""', position: 'absolute', insetInline: '-3', insetBlockStart: '[-1px]', insetBlockEnd: '0', zIndex: '[-1]', bg: 'bg.canvas' },
+  _after: { content: '""', position: 'absolute', insetInline: '-3', insetBlockStart: '[var(--page-line, 0px)]', insetBlockEnd: '0', zIndex: '[-1]', bg: 'bg.canvas' },
   // What passes between the bar and the top of the screen, beside a notch.
   '&[data-passed]::before': {
     content: '""',
