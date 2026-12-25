@@ -107,7 +107,7 @@ const topicDialog = (
     onAskChange={noop}
     askMaxLength={200}
     daysLabel="期間"
-    dayOptions={[{ id: '3', label: '3日' }]}
+    dayOptions={['1', '3', '7'].map((id) => ({ id, label: `${id}日` }))}
     days="3"
     onDaysChange={noop}
     submitLabel="議題にする"
@@ -279,7 +279,7 @@ describe.each([
     ['delete', deleteDialog, '削除する'],
     ['move', moveDialog, '移動する'],
     ['topic', topicDialog, '議題にする'],
-  ] as const)('the submit button of the %s dialog can be scrolled to and pressed', async (_name, dialog, submitLabel) => {
+  ] as const)('the submit button of the %s dialog can be scrolled to, with nothing over it', async (_name, dialog, submitLabel) => {
     // Before the dialog opens: RAC measures again when the page is resized.
     await page.viewport(390, pageHeight);
     await render(dialog);
@@ -325,7 +325,36 @@ it.each([
   expect(placed).toEqual(labels.map(() => ({ isUnder: true, left: title.left, width: title.width })));
 });
 
+it('the move dialog keeps the board the thread is on beside its label', async () => {
+  await page.viewport(390, 844);
+  await render(moveDialog);
+  const [label, current] = ['今の板', '雑談'].map((text) => page.getByText(text, { exact: true }).first().element().getBoundingClientRect());
+  expect(current?.left).toBeGreaterThan(label?.right ?? Infinity);
+  expect(current?.top).toBe(label?.top);
+});
+
+it('the move dialog draws the focus ring on the trigger alone, not around the label too', async () => {
+  await render(moveDialog);
+  await userEvent.tab();
+  await userEvent.tab({ shift: true });
+  const trigger = document.activeElement ?? document.body;
+  const field = trigger.closest('.react-aria-Select, [data-focus-visible]:not(button)');
+  expect(trigger.getAttribute('aria-haspopup')).toBe('listbox');
+  expect(field?.hasAttribute('data-focus-visible')).toBe(true);
+  expect([trigger, field ?? document.body].map((one) => getComputedStyle(one, '::after').content)).toEqual(['""', 'none']);
+});
+
 describe('what a finger reaches', () => {
+  it('is shared between a period of the topic dialog and the submit button under it', async () => {
+    await page.viewport(390, 844);
+    await touch(true);
+    await render(topicDialog);
+    const period = page.getByText('7日', { exact: true }).element();
+    // RAC hides the dialog for a moment, waiting for the software keyboard.
+    await expect.poll(() => pressReach(period, -1), { timeout: 5000 }).toBeGreaterThan(0);
+    expect(Math.min(pressReach(period, 1), pressReach(button('議題にする'), -1))).toBeGreaterThanOrEqual(3);
+  });
+
   it('is the drawn box alone under a mouse, and more under a finger, for a button, a tab and a disclosure', async () => {
     await render(
       <div>
