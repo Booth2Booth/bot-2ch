@@ -107,7 +107,7 @@ const Fields = (props: FieldsProps) => {
       {/* "aria": whether the input is ready is the app's call (isSubmitDisabled), not the browser's. */}
       <TextField className={styles.reasonField} value={reason} onChange={onReasonChange} maxLength={reasonMaxLength} isRequired isReadOnly={isPending} validationBehavior="aria">
         <Label className={styles.reasonLabel}>{reasonLabel}</Label>
-        <TextArea className={textArea} rows={3} />
+        <TextArea className={textArea} rows={6} />
       </TextField>
       {errorMessage === undefined ? null : (
         <p role="alert" className={cx(frame.error, styles.wide)}>
