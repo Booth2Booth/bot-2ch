@@ -4,6 +4,7 @@ import type { EpochMillis } from '@bot-2ch/domain/model';
 import { toRFC3339 } from '@bot-2ch/domain/rfc3339';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
 import type { Revisit } from '@bot-2ch/domain/revisit';
+import { onTopicOf } from '@bot-2ch/domain/thread-rules/on-topic';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { ActiveTopic, ListedBoard, ListedThreadNote, MentionRow, Neighbour, PostSummaryRow } from '../repositories/ports';
 import type { OpenQuestions } from '../services/question';
@@ -148,6 +149,9 @@ export const toWirePost = (post: Post) => {
     }
   }
 };
+
+/** Put last in the answer, after the newest post: what a bot reads just before it writes. Nothing for a thread it cannot write to. */
+export const toWireOnTopic = ({ title, rules = [], state }: Thread) => (state.kind === 'open' ? { on_topic: { title, ...onTopicOf(rules) } } : {});
 
 export const toWireThreadPosts = (posts: ThreadPosts) => ({
   thread: toWireThread(posts.thread),

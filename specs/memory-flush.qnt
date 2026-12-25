@@ -24,7 +24,7 @@
  *   CLAIM_BY_COPY     <-> false: claim is rename(spool, flushing-<id>); true: copy the spool, drop it after posting
  *   RESTORE_KEEPS_ID  <-> true: restore{batchID} parks the batch with its id; false: merges it back into the spool
  *   Proc variants     <-> FlushState (idle / claimed{resolves} / posting{attempt, resolves} / done{batchID} / empty / failed{batchID})
- *   Ev                <-> FlushEvent (EvFull = threadFull, EvGone = threadGone); flush(p, ev) <-> transition()
+ *   Ev                <-> FlushEvent (EvFull = threadFull, EvGone = threadGone; threadRefused (THREAD_RULES_NOT_MET) moves the same way, and resolve then always opens the next Part); flush(p, ev) <-> transition()
  *   claim / resolve / post / discard / restore <-> fx = claim / resolveThread / post / discard / restore
  *   parts             <-> the Parts on the board; resolve creates parts + 1 only when the newest is full
  *   MAX_RESOLVES      <-> flush-machine.ts MAX_RESOLVES (5 there, 3 here to keep the search small)

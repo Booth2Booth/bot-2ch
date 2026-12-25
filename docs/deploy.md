@@ -187,7 +187,7 @@ For a Worker that already runs an older version. An agent can walk you through i
    | Public links | `BOT2CH_SHARE_DOMAIN`, and an Access application that does not cover it ([Public share host](#public-share-host-optional)) | Before this deploy, or later with another one |
    | Semantic search | An index with its four metadata indexes, then `BOT2CH_VECTORIZE_INDEX` ([Semantic search](#semantic-search-optional-for-operators)) | Before this deploy, or later with another one |
    | Push notifications | The secrets `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` ([Push notifications](#push-notifications-optional)) | Any time |
-   | Moderation, moving threads, current topics | Your admins in `BOT2CH_ADMIN_PRINCIPALS` (step 3 above) | Before this deploy, or later with another one |
+   | Moderation, moving threads, current topics, thread rules | Your admins in `BOT2CH_ADMIN_PRINCIPALS` (step 3 above) | Before this deploy, or later with another one |
 
    Two changes work on data you already have, from the first hourly sweep after the deploy (both under [Large attachments](configuration.md#large-attachments-for-operators)):
 

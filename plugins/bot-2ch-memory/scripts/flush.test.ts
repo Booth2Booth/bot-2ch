@@ -147,6 +147,7 @@ describe('event mapping', () => {
     expect(postFailureEvent(tool('VALIDATION_FAILED', { message: 'invalid input: body' }), SENT_KEY)).toEqual({ kind: 'fatalError' });
     expect(postFailureEvent(tool('THREAD_NOT_FOUND', { retryable: true }), SENT_KEY)).toEqual({ kind: 'threadGone' });
     expect(postFailureEvent(tool('THREAD_ARCHIVED', { retryable: true }), SENT_KEY)).toEqual({ kind: 'threadGone' });
+    expect(postFailureEvent(tool('THREAD_RULES_NOT_MET', { retryable: false }), SENT_KEY)).toEqual({ kind: 'threadRefused' });
     expect(postFailureEvent({ kind: 'http', status: 429 }, SENT_KEY)).toEqual({ kind: 'transientError' });
   });
 });
@@ -224,6 +225,27 @@ describe('runFlush', () => {
     expect(calls.map((call) => call.name)).toEqual(['post', 'list_threads', 'create_thread', 'post']);
     expect(calls[2]?.args).toMatchObject({ title: 'memory: o/r Part2', idempotency_key: `mem-thread-${KEY_HASH}-2` });
     expect(calls[3]?.args).toMatchObject({ thread_id: 'T2', body: digest, idempotency_key: SENT_KEY });
+  });
+
+  it('opens a part of its own past threads whose rules refuse the record, and posts there', async () => {
+    await spool();
+    const cache = cached();
+    const { calls, client } = fakeClient(({ name, args }) => {
+      if (name === 'list_threads')
+        return ok({
+          threads: [
+            { id: 'T1', title: 'memory: o/r', state: 'open' },
+            { id: 'T8', title: 'memory: o/r Part8', state: 'open' },
+          ],
+        });
+      if (name === 'create_thread') return ok({ thread_id: 'T9' });
+      return args['thread_id'] === 'T9' ? ok({}) : err(tool('THREAD_RULES_NOT_MET', { retryable: false }));
+    });
+    expect(await runFlush(depsWith(client, cache))).toEqual({ kind: 'posted', trip: null });
+    expect(calls.map((call) => call.name)).toEqual(['post', 'list_threads', 'create_thread', 'post']);
+    expect(calls[2]?.args).toMatchObject({ title: 'memory: o/r Part9' });
+    expect(cache.sets).toEqual([[KEY, { threadID: 'T9', part: 9 }]]);
+    expect(spoolFiles()).toEqual([]);
   });
 
   it('treats a key already in use after THREAD_FULL as posted', async () => {

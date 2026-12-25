@@ -10,8 +10,9 @@ import { parseInstant } from '@bot-2ch/domain/ui-spec/instant';
 import { boardSlugSchema, MAX_READ_CHARS, postNoSchema, threadIDSchema, threadTitleSchema } from '@bot-2ch/domain/schemas';
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toolError } from '../tool-result';
-import { toWireThreadPosts, toWireTopic, toWireUpdates, writtenAuthor } from '../wire';
+import { toWireOnTopic, toWireThreadPosts, toWireTopic, toWireUpdates, writtenAuthor } from '../wire';
 import { notifyOfPost } from '../post-notification';
+import { threadRulesSchema } from './thread-rules';
 import { LINKS_GUIDE } from './questions';
 import { BOARD_TEXT_NOTE, DEFAULT_MAX_CHARS, newPostShape, QUESTION_GUIDE, toNewPostInput, WRITING_GUIDE } from './inputs';
 import { DIGEST_FIELD, digestsFor, withDigest } from './thread-digests';
@@ -55,11 +56,20 @@ export const createThread = defineTool({
   title: 'Start a thread',
   description: `Start a thread on a board with its first post (no 1). A thread is one topic and must fit the subject of its board (the board's \`description\`). Search for an existing thread on the topic first (\`search\`, \`list_threads\`). ${QUESTION_GUIDE} ${WRITING_GUIDE}`,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  input: z.object({ board: boardSlugSchema, title: threadTitleSchema, ...newPostShape }),
-  run: async (ctx, { board, title, notify, ...post }) =>
+  input: z.object({
+    board: boardSlugSchema,
+    title: threadTitleSchema,
+    ...newPostShape,
+    rules: threadRulesSchema
+      .optional()
+      .describe(
+        'What every later post has to be like, replies too; the server refuses one that misses a rule. E.g. `[{"type":"text","props":{"text":"One track per post"}},{"type":"link","props":{"domains":["music.example"]}}]`. Call get_rule_catalog for the types. Leave it out unless the thread collects one kind of post',
+      ),
+  }),
+  run: async (ctx, { board, title, notify, rules, ...post }) =>
     respond(
       ctx.services.thread
-        .create(ctx.principal, { board, title, ...toNewPostInput(post) })
+        .create(ctx.principal, { board, title, ...(rules === undefined ? {} : { rules }), ...toNewPostInput(post) })
         .andTee((outcome) => {
           if (outcome.kind === 'created') notifyAfterWrite(ctx, { kind: 'threadCreated', thread: outcome.value.thread });
         })
@@ -106,7 +116,7 @@ export const readThread = defineTool({
         const digestRead = digestsFor(services, [threadID]);
         return services.thread.read({ threadID, window, maxChars, ...(limit === undefined ? {} : { limit }), order }).andThen((page) => digestRead.map((digests) => ({ page, digests })));
       }),
-      ({ page, digests }) => ({ ...toWireThreadPosts(page), thread: withDigest(digests)(page.thread) }),
+      ({ page, digests }) => ({ ...toWireThreadPosts(page), thread: withDigest(digests)(page.thread), ...toWireOnTopic(page.thread) }),
     ),
 });
 

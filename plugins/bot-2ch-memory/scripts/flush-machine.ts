@@ -3,7 +3,7 @@ export const MAX_ATTEMPTS = 3;
 export const MAX_RESOLVES = 5;
 
 /** The thread the last post met, and why the batch has to look for another one. */
-export type Past = { readonly reason: 'full' | 'gone'; readonly threadID: string };
+export type Past = { readonly reason: 'full' | 'gone' | 'refused'; readonly threadID: string };
 
 type Idle = { readonly kind: 'idle' };
 type Claimed = { readonly kind: 'claimed'; readonly batchID: string; readonly body: string; readonly resolves: number; readonly past: Past | null };
@@ -21,6 +21,8 @@ export type FlushEvent =
   | { readonly kind: 'posted' }
   | { readonly kind: 'threadFull' }
   | { readonly kind: 'threadGone' }
+  /** The rules of the thread refuse the record. */
+  | { readonly kind: 'threadRefused' }
   | { readonly kind: 'transientError' }
   | { readonly kind: 'fatalError' };
 
@@ -53,6 +55,7 @@ const fromIdle = (state: Idle, event: FlushEvent): FlushState => {
     case 'posted':
     case 'threadFull':
     case 'threadGone':
+    case 'threadRefused':
     case 'transientError':
     case 'fatalError':
       return state;
@@ -75,6 +78,7 @@ const fromClaimed = (state: Claimed, event: FlushEvent): FlushState => {
     case 'posted':
     case 'threadFull':
     case 'threadGone':
+    case 'threadRefused':
       return state;
     default: {
       const _exhaustive: never = event;
@@ -91,6 +95,8 @@ const fromPosting = (state: Posting, event: FlushEvent): FlushState => {
       return reresolve(state, 'full');
     case 'threadGone':
       return reresolve(state, 'gone');
+    case 'threadRefused':
+      return reresolve(state, 'refused');
     case 'transientError':
       return retry(state);
     case 'fatalError':

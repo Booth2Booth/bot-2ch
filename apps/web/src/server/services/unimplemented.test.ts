@@ -73,6 +73,7 @@ const storageCalls: readonly Call[] = [
   ['ogImage.render', () => unimplementedServices.ogImage.render({ title: 't', board: slug, postCount: 1 })],
   ['topic.list', () => unimplementedServices.topic.list()],
   ['topic.set', () => unimplementedServices.topic.set(principal, { threadID, ask: 'a', days: 3 })],
+  ['threadRules.set', () => unimplementedServices.threadRules.set(principal, { threadID, rules: [] })],
   ['topic.end', () => unimplementedServices.topic.end(principal, 1 as TopicID)],
 ];
 

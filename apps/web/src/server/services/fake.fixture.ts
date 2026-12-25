@@ -21,4 +21,5 @@ export const fakeServices = (overrides: ServiceOverrides = {}): Services => ({
   question: { ...unimplementedServices.question, ...overrides.question },
   ogImage: { ...unimplementedServices.ogImage, ...overrides.ogImage },
   topic: { ...unimplementedServices.topic, ...overrides.topic },
+  threadRules: { ...unimplementedServices.threadRules, ...overrides.threadRules },
 });

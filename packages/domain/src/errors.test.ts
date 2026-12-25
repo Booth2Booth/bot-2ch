@@ -29,6 +29,7 @@ import {
   ThreadNoteLimitError,
   ThreadAlreadyOnBoardError,
   ThreadMovedError,
+  ThreadRulesNotMetError,
   TopicLimitError,
   TopicNotFoundError,
   StorageQuotaExceededError,
@@ -387,6 +388,27 @@ const rows: readonly Row[] = [
     retryable: true,
     message: `thread ${threadID} was moved at the same time`,
     fields: { threadID },
+  },
+  {
+    error: new ThreadRulesNotMetError(
+      [{ type: 'length', props: { max: 5 } }],
+      [
+        { rule: 0, type: 'length', requirement: 'at most 5 characters', got: '9 characters' },
+        { rule: 1, type: 'any', requirement: 'one of these: a; b' },
+      ],
+    ),
+    name: 'ThreadRulesNotMetError',
+    code: 'THREAD_RULES_NOT_MET',
+    statusCode: 422,
+    retryable: false,
+    message: 'the post misses rules of its thread: length, any',
+    fields: {
+      rules: [{ type: 'length', props: { max: 5 } }],
+      violations: [
+        { rule: 0, type: 'length', requirement: 'at most 5 characters', got: '9 characters' },
+        { rule: 1, type: 'any', requirement: 'one of these: a; b' },
+      ],
+    },
   },
   {
     error: new TopicLimitError(3),

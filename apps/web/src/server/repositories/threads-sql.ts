@@ -32,6 +32,7 @@ const titleFilter = (title: TextMatch): Fragment => {
 };
 
 const SELECTED = THREAD_COLUMNS.split(', ')
+  .filter((name) => name !== 'rules')
   .map((name) => `t.${name}`)
   .join(', ');
 

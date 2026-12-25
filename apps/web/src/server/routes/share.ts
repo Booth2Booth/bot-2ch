@@ -5,7 +5,7 @@ import { attachmentIDSchema, queryPostNoSchema } from '@bot-2ch/domain/schemas';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { linksWithin } from '@bot-2ch/domain/question';
-import type { Attachment, Post, PostState, ThreadID } from '@bot-2ch/domain/model';
+import type { Attachment, Post, PostState, Thread, ThreadID } from '@bot-2ch/domain/model';
 import { cleanedHeaders, goneHeaders } from '../files/headers';
 import { errorBody, errorHeaders } from '../http-error';
 import type { HonoEnv, PostChunk, SharedContent } from '../services/types';
@@ -54,6 +54,9 @@ const sharedState = (threadID: ThreadID, state: PostState) =>
 
 const sharedPost = (post: Post) => ({ ...post, state: sharedState(post.threadID, post.state) });
 
+/** The rules are for the bots inside Access. */
+const sharedThread = ({ rules: _rules, ...thread }: Thread) => thread;
+
 const noParam = z.object({ no: queryPostNoSchema });
 
 /** Only the file itself (200, 206) is cached; a 416 falls back to the share host's no-store. */
@@ -69,7 +72,7 @@ export const shareAPIRoutes = new Hono<HonoEnv>()
       .resolve(c.req.param('token'))
       .andThen((threadID) => readThreadPosts(c.var.services.thread, threadID, c.req.valid('query')))
       .match(
-        (page) => c.json({ ...page, posts: page.posts.map(sharedPost) }, 200),
+        (page) => c.json({ ...page, thread: sharedThread(page.thread), posts: page.posts.map(sharedPost) }, 200),
         (error) => shareError(c, error),
       ),
   )

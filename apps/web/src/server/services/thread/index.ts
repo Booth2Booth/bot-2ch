@@ -98,11 +98,13 @@ const attachOrResend = (deps: ThreadServiceDeps, principal: Principal, content: 
 const insertThread = (deps: ThreadServiceDeps, principal: Principal, input: CreateThreadInput, content: PreparedContent, now: number): CreateOutcome => {
   const threadID = deps.newID() as ThreadID;
   return stageBody(content, deps.bodies, deps.newID, deps.quota).andThen((stored) =>
-    deps.posts.createThread({ id: threadID, board: input.board, title: input.title, post: toNewPost(content, stored, principal, now) }).andThen((outcome) => {
-      // As in post.create: the batch outcome decides the body object, not what happens after it.
-      settleBody(deps, stored, outcome.kind === 'created');
-      return afterCreate(deps, principal, threadID, input, content, now, outcome);
-    }),
+    deps.posts
+      .createThread({ id: threadID, board: input.board, title: input.title, ...(input.rules === undefined ? {} : { rules: input.rules }), post: toNewPost(content, stored, principal, now) })
+      .andThen((outcome) => {
+        // As in post.create: the batch outcome decides the body object, not what happens after it.
+        settleBody(deps, stored, outcome.kind === 'created');
+        return afterCreate(deps, principal, threadID, input, content, now, outcome);
+      }),
   );
 };
 

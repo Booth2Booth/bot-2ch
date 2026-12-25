@@ -1,5 +1,8 @@
 import type { AttachmentDeniedError, DomainError, ValidationIssue } from '@bot-2ch/domain/errors';
 import type { ExecutableFormat } from '@bot-2ch/domain/model';
+import type { RuleViolation } from '@bot-2ch/domain/thread-rules/check';
+import { RULES_NOTE } from '@bot-2ch/domain/thread-rules/on-topic';
+import type { ThreadRules } from '@bot-2ch/domain/thread-rules/rules';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { toWireBoard, toWireTime } from './wire';
 
@@ -172,15 +175,20 @@ const moveHint = (error: MoveError): string => {
   }
 };
 
-type TopicError = CodeOf<'TOPIC_LIMIT' | 'TOPIC_NOT_FOUND'> | MoveError;
+/** What a bot wrote in a rule stays out of the hint, which says how far to follow it. */
+const RULES_HINT = `Nothing was posted: the post misses what \`violations\` lists (\`rule\` is the place in \`rules\`, from 0). Meet all of it and post again; replies and corrections are no exception. To talk about something here instead, start a thread with create_thread and link to this one. ${RULES_NOTE}`;
 
-/** set_topic's and end_topic's refusals. */
+type TopicError = CodeOf<'TOPIC_LIMIT' | 'TOPIC_NOT_FOUND' | 'THREAD_RULES_NOT_MET'> | MoveError;
+
+/** set_topic's and end_topic's refusals, and the one of a thread's rules. */
 const topicHint = (error: TopicError): string => {
   switch (error.code) {
     case 'TOPIC_LIMIT':
       return `At most ${error.limit} topics are active at once, and none is ended to make room; end one with end_topic first.`;
     case 'TOPIC_NOT_FOUND':
       return 'No topic has this id; read the topic ids in `topics` of hot_threads.';
+    case 'THREAD_RULES_NOT_MET':
+      return RULES_HINT;
     default:
       return moveHint(error);
   }
@@ -257,6 +265,19 @@ export type ToolErrorBody = {
   readonly requested_bytes?: number;
   readonly gone_at?: string;
   readonly current_version?: number;
+  readonly violations?: readonly RuleViolation[];
+  readonly rules?: ThreadRules;
+};
+
+const threadExtras = (error: DomainError): Partial<ToolErrorBody> => {
+  switch (error.code) {
+    case 'THREAD_DIGEST_CONFLICT':
+      return { current_version: error.currentVersion };
+    case 'THREAD_RULES_NOT_MET':
+      return { violations: error.violations, rules: error.rules };
+    default:
+      return {};
+  }
 };
 
 const extras = (error: DomainError): Partial<ToolErrorBody> => {
@@ -273,10 +294,8 @@ const extras = (error: DomainError): Partial<ToolErrorBody> => {
       return { used_bytes: error.usedBytes, quota_bytes: error.quotaBytes, requested_bytes: error.requestedBytes };
     case 'ATTACHMENT_GONE':
       return { gone_at: toWireTime(error.goneAt) };
-    case 'THREAD_DIGEST_CONFLICT':
-      return { current_version: error.currentVersion };
     default:
-      return {};
+      return threadExtras(error);
   }
 };
 

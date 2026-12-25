@@ -24,6 +24,11 @@ beforeEach(() => {
 const ids = (board: BoardSlug, query: Parameters<typeof listThreadsSQL>[1]) => rowsOf<{ id: string }>(db, listThreadsSQL(board, query)).map((row) => row.id);
 
 describe('listThreadsSQL', () => {
+  it('reads all of a thread but its rules, which a list would repeat for every thread', () => {
+    const [row] = rowsOf<object>(db, listThreadsSQL(NEWS, { order: { sort: 'bump', direction: 'desc' }, limit: 1 }));
+    expect(Object.keys(row ?? {})).toEqual(['id', 'board_slug', 'title', 'created_at', 'last_posted_at', 'post_count', 'is_archived', 'deleted_at', 'purged_at']);
+  });
+
   it.each([
     ['bump', 'desc', ['A', 'C', 'B']],
     ['bump', 'asc', ['B', 'C', 'A']],

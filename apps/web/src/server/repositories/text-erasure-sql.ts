@@ -21,7 +21,7 @@ const OF_ERASED_THREAD = 'thread_id = (SELECT id FROM threads WHERE id = ? AND d
 
 /** One batch: the first statement marks the thread, and the rest follows while it is still deleted and due. */
 export const eraseThreadSQL = (threadID: ThreadID, deletedBy: EpochMillis, now: EpochMillis): readonly Fragment[] => [
-  fragment("UPDATE threads SET title = '', text_erased_at = ? WHERE id = ? AND deleted_at <= ? AND text_erased_at IS NULL", now, threadID, deletedBy),
+  fragment("UPDATE threads SET title = '', rules = NULL, text_erased_at = ? WHERE id = ? AND deleted_at <= ? AND text_erased_at IS NULL", now, threadID, deletedBy),
   fragment(`UPDATE posts SET ${TEXTS}, text_erased_at = ? WHERE ${OF_ERASED_THREAD} AND text_erased_at IS NULL`, now, threadID, deletedBy),
   fragment(`UPDATE thread_digests SET body = '' WHERE ${OF_ERASED_THREAD} AND body <> ''`, threadID, deletedBy),
   fragment(`UPDATE thread_notes SET reason = '', revisit = '' WHERE ${OF_ERASED_THREAD} AND (reason <> '' OR revisit <> '')`, threadID, deletedBy),

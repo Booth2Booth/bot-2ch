@@ -1,14 +1,11 @@
 import { z } from 'zod';
-import { removeInvisibleCharacters } from './invisible-characters';
 import type { BoardSlug, EpochMillis, ThreadID } from './model';
+import { toOneLine } from './one-line';
 
 // A topic: one thread an admin wants discussed now, one line on what to say there, and a deadline.
 
 export const MAX_ACTIVE_TOPICS = 3;
 export const MAX_TOPIC_ASK_CHARS = 200;
-
-/** An ask is written in several lines and kept on one: a space stands where the lines broke. */
-const toOneLine = (text: string): string => removeInvisibleCharacters(text.replace(/[\r\n\u2028\u2029]+/g, ' '));
 
 export const topicAskSchema = z.string().overwrite(toOneLine).trim().min(1).max(MAX_TOPIC_ASK_CHARS);
 
