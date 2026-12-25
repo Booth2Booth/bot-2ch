@@ -73,7 +73,7 @@ const Fields = (props: FieldsProps) => {
       {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- a modal dialog moves focus to its first field when it opens (WAI-ARIA APG dialog) */}
       <TextField className={styles.field} value={reason} onChange={onReasonChange} maxLength={reasonMaxLength} isRequired isReadOnly={isPending} autoFocus>
         <Label className={inputLabel}>{reasonLabel}</Label>
-        <TextArea className={textArea} rows={3} />
+        <TextArea className={textArea} rows={6} />
       </TextField>
       {confirmation === undefined ? null : <ConfirmationField {...confirmation} isPending={isPending} />}
       {errorMessage === undefined ? null : (

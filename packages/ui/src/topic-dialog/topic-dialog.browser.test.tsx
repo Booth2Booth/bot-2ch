@@ -200,7 +200,7 @@ describe('TopicDialog, the set form', () => {
   it('shows several lines of the ask', async () => {
     await render(<Host />);
 
-    await expect.element(askField()).toHaveAttribute('rows', '3');
+    await expect.element(askField()).toHaveAttribute('rows', '6');
   });
 
   it.each([

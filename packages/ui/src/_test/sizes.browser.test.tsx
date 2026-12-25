@@ -13,6 +13,7 @@ import { MoveDialog } from '../move-dialog';
 import { NumberField } from '../number-field';
 import { SelectField } from '../select-field';
 import { Tab, TabList, TabPanel, Tabs } from '../tabs';
+import { TopicDialog } from '../topic-dialog';
 import './styles.css';
 
 // The drawn sizes are those of naporin0624/ui, the same under a mouse and under a finger; only what a press reaches grows.
@@ -95,6 +96,34 @@ const moveDialog = (
   />
 );
 
+const topicDialog = (
+  <TopicDialog
+    kind="set"
+    title="議題にする"
+    isOpen
+    onOpenChange={noop}
+    askLabel="聞きたいこと"
+    ask=""
+    onAskChange={noop}
+    askMaxLength={200}
+    daysLabel="期間"
+    dayOptions={[{ id: '3', label: '3日' }]}
+    days="3"
+    onDaysChange={noop}
+    submitLabel="議題にする"
+    cancelLabel="やめる"
+    isSubmitDisabled
+    isPending={false}
+    onSubmit={noop}
+  />
+);
+
+/** How many lines of text a text area shows without scrolling. */
+const linesOf = (element: Element): number => {
+  const { paddingTop, paddingBottom, lineHeight } = getComputedStyle(element);
+  return Math.round((element.clientHeight - Number.parseFloat(paddingTop) - Number.parseFloat(paddingBottom)) / Number.parseFloat(lineHeight));
+};
+
 const IMAGE = { id: 'a', src: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', filename: 'a.png', originalHref: '/a', width: 100, height: 100 };
 
 afterEach(async () => {
@@ -144,11 +173,11 @@ describe.each([
   it.each([
     ['delete', deleteDialog, ['やめる', '削除する']],
     ['move', moveDialog, ['やめる', '移動する']],
-  ] as const)('the %s dialog is 240px wide, with controls 24px high', async (_name, dialog, names) => {
+  ] as const)('the %s dialog is 448px wide, with controls 24px high', async (_name, dialog, names) => {
     await touch(isFinger);
     await render(dialog);
     const frame = document.querySelector('[role="dialog"], [role="alertdialog"]') ?? document.body;
-    await expect.poll(() => frame.getBoundingClientRect().width).toBe(240);
+    await expect.poll(() => frame.getBoundingClientRect().width).toBe(448);
     expect(names.map((name) => [heightOf(button(name)), fontOf(button(name))])).toEqual([
       [24, xs(isFinger)],
       [24, xs(isFinger)],
@@ -213,6 +242,24 @@ describe.each([
       expect([frame.width, frame.height, frame.borderTopWidth, frame.boxSizing]).toEqual(['28px', '28px', '1px', 'border-box']);
       expect(one.querySelector('svg')).not.toBeNull();
     }
+  });
+});
+
+describe.each([
+  ['delete', deleteDialog],
+  ['move', moveDialog],
+  ['topic', topicDialog],
+] as const)('the %s dialog', (_name, dialog) => {
+  it('shows six lines of what is written', async () => {
+    await render(dialog);
+    expect(linesOf(page.getByRole('textbox').first().element())).toBe(6);
+  });
+
+  it('fills a phone but for the margins', async () => {
+    await page.viewport(390, 844);
+    await render(dialog);
+    const frame = document.querySelector('[role="dialog"], [role="alertdialog"]') ?? document.body;
+    await expect.poll(() => frame.getBoundingClientRect().width).toBe(360);
   });
 });
 
