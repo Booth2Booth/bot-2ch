@@ -68,8 +68,8 @@ const Stage = ({ image, onClose }: { readonly image: GalleryImage; readonly onCl
 
 const TopBar = ({ index, count, note }: { readonly index: number; readonly count: number; readonly note?: string }) => (
   <div className={styles.bar}>
-    <span className={styles.counterRoot} aria-live="polite">
-      <span className={styles.counter}>{`${index + 1} / ${count}`}</span>
+    <span className={styles.counterRoot}>
+      <span className={styles.counter} aria-live="polite">{`${index + 1} / ${count}`}</span>
       {note === undefined ? null : <span className={styles.note}>{note}</span>}
     </span>
     <IconButton slot="close" aria-label="Close" size="lg" variant="outline">

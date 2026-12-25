@@ -21,7 +21,9 @@ describe('AttachmentList retention in a browser', () => {
 });
 
 describe('the mark of an attachment for human readers, in a browser', () => {
-  const policy = { ...DEFAULT_VIEW_POLICY, fileURL: () => 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==' };
+  const svg = (width: number, height: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`)}`;
+  const policy = { ...DEFAULT_VIEW_POLICY, fileURL: () => svg(640, 480) };
+  const loaded = async () => vi.waitFor(() => expect(document.querySelector('img')?.naturalWidth).toBeGreaterThan(0));
   const list = (attachments: Parameters<typeof AttachmentList>[0]['attachments']) => (
     <ViewPolicyProvider policy={policy}>
       <AttachmentList attachments={attachments} />
@@ -30,6 +32,7 @@ describe('the mark of an attachment for human readers, in a browser', () => {
 
   it('sits inside the top left corner, leaves the image its size, and lets a press through', async () => {
     const plain = await render(list([imageAttachment]));
+    await loaded();
     const size = page.getByRole('button').element().getBoundingClientRect();
     await plain.rerender(list([{ ...imageAttachment, masked: true }]));
     const button = page.getByRole('button').element().getBoundingClientRect();
@@ -40,6 +43,30 @@ describe('the mark of an attachment for human readers, in a browser', () => {
     await userEvent.click(page.elementLocator(document.elementFromPoint(mark.left + 2, mark.top + 2) ?? document.body));
     await expect.element(page.getByRole('dialog')).toBeVisible();
     await expect.element(page.getByRole('dialog').getByText('人だけに表示')).toBeVisible();
+  });
+
+  it('keeps the mark of a tiny image off the next attachment', async () => {
+    const tiny = { ...policy, fileURL: () => svg(8, 8) };
+    await render(
+      <ViewPolicyProvider policy={tiny}>
+        <AttachmentList attachments={[{ ...imageAttachment, width: 8, height: 8, masked: true }, largeFile]} />
+      </ViewPolicyProvider>,
+    );
+    await loaded();
+    const mark = page.getByText('人だけ', { exact: true }).element().getBoundingClientRect();
+    const item = page.getByRole('listitem').first().element().getBoundingClientRect();
+    const next = page.getByRole('link').element().getBoundingClientRect();
+
+    expect([mark.right <= item.right, mark.bottom <= item.bottom, mark.right < next.left]).toEqual([true, true, true]);
+  });
+
+  it('keeps a file beside a tall attachment at the top of the row', async () => {
+    await render(list([imageAttachment, { ...largeFile, masked: true }]));
+    await loaded();
+    const image = page.getByRole('button').element().getBoundingClientRect();
+    const mark = page.getByText('人だけ', { exact: true }).element().getBoundingClientRect();
+
+    expect(mark.bottom).toBeLessThan(image.top + image.height / 2);
   });
 
   it('keeps every form inside a 375 px wide page', async () => {

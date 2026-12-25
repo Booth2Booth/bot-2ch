@@ -106,6 +106,8 @@ export const maskedImage = css({
   display: 'block',
   position: 'relative',
   width: '[fit-content]',
+  minWidth: '[5rem]',
+  minHeight: '[2rem]',
   maxWidth: 'full',
 });
 

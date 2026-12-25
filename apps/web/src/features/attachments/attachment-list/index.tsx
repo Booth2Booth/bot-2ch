@@ -147,7 +147,7 @@ const WithheldItem = ({ attachment }: { readonly attachment: ListedAttachment })
 const ImageItem = ({ image, onWithheld }: { readonly image: Listed<ImageAttachment>; readonly onWithheld: OnWithheld }) => {
   const { url, handleError, mediaRef } = useWithheld(image.id, onWithheld);
   return (
-    <li className={styles.item}>
+    <li className={styles.item} data-masked={image.masked ? '' : undefined}>
       <ImageGalleryTrigger className={styles.imageButton} imageID={image.id} aria-label={`Open image: ${image.filename}${image.masked ? `（${FOR_PEOPLE}）` : ''}`}>
         <img ref={mediaRef} onError={handleError} className={styles.image} src={url} alt={image.alt ?? ''} width={image.width} height={image.height} loading="lazy" decoding="async" />
         {image.masked ? <MaskedMark placement="corner" /> : null}
