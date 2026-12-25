@@ -10,10 +10,11 @@ export const toWireNotification = ({ notificationID, recipients, duplicate }: No
 
 const CALL_NOTIFY = 'call `notify_humans` with the `thread_id` and `no` of this post';
 
-const adviceFor = (error: NotifyError): string => {
+/** Only a refusal over the limit is sure to have stored nothing, so only there is the key safe to reuse. */
+const adviceFor = (error: NotifyError, key: string): string => {
   switch (error.code) {
     case 'RATE_LIMITED':
-      return `Wait ${error.retryAfterMs} ms, then ${CALL_NOTIFY}.`;
+      return `Wait ${error.retryAfterMs} ms, then ${CALL_NOTIFY}, the same \`title\` and \`message\`, and \`idempotency_key: "${key}"\`.`;
     case 'STORAGE_UNAVAILABLE':
     case 'VALIDATION_FAILED':
       return `To try the notification again, ${CALL_NOTIFY}.`;
@@ -33,7 +34,7 @@ const adviceFor = (error: NotifyError): string => {
   }
 };
 
-const toWireRefusal = (error: NotifyError) => ({ error: { ...toolErrorBody(error), hint: `The post is written: do not post it again. ${adviceFor(error)}` } });
+const toWireRefusal = (error: NotifyError, key: string) => ({ error: { ...toolErrorBody(error), hint: `The post is written: do not post it again. ${adviceFor(error, key)}` } });
 
 /**
  * The `notification` field of a written post, or nothing when the bot passed no `notify`. It never fails: a refused
@@ -41,8 +42,9 @@ const toWireRefusal = (error: NotifyError) => ({ error: { ...toolErrorBody(error
  */
 export const notifyOfPost = ({ services, principal }: ToolContext, { threadID, no }: PostKey, words: NotifyWithPost | undefined): ResultAsync<{ readonly notification?: object }, never> => {
   if (words === undefined) return okAsync({});
+  const key = postNotificationKey(threadID, no);
   return services.webPush
-    .notify(principal, { threadID, no, ...words, idempotencyKey: postNotificationKey(threadID, no) })
+    .notify(principal, { threadID, no, ...words, idempotencyKey: key })
     .map((outcome): { readonly notification?: object } => ({ notification: toWireNotification(outcome) }))
-    .orElse((error) => okAsync({ notification: toWireRefusal(error) }));
+    .orElse((error) => okAsync({ notification: toWireRefusal(error, key) }));
 };

@@ -77,7 +77,7 @@ describe('a notification refused after the post is written', () => {
   const CALL_NOTIFY = 'call `notify_humans` with the `thread_id` and `no` of this post';
 
   it.each([
-    [new RateLimitedError(7000), `Wait 7000 ms, then ${CALL_NOTIFY}.`],
+    [new RateLimitedError(7000), `Wait 7000 ms, then ${CALL_NOTIFY}, the same \`title\` and \`message\`, and \`idempotency_key: "post:${THREAD_ID}:7"\`.`],
     [new StorageUnavailableError({ cause: new Error('down') }), `To try the notification again, ${CALL_NOTIFY}.`],
     [new PushUnavailableError(), 'This server has no Web Push keys, so humans cannot be notified.'],
     [new NotificationKeyInUseError('N0'), `It was already notified with another \`title\` or \`message\`. Only if humans need the new words, ${CALL_NOTIFY}.`],

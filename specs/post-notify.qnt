@@ -14,7 +14,9 @@
  *   refuse     <-> any NotifyError: `notification.error` in a result that is not isError
  *   stop       <-> the request dying; the bot sees no answer
  *
- * Simplification (not modelled): the log is purged after 7 days, so a later resend notifies again.
+ * Simplifications (not modelled): the log is purged after 7 days, so a later resend notifies again; the push itself goes
+ * out after the insert, so a request that dies between the two leaves a row that was never pushed, and a resend answers it
+ * as a duplicate (notify_humans with a key does the same).
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
  *   mise exec -- quint typecheck specs/post-notify.qnt
@@ -42,7 +44,7 @@ module postNotify {
   type Attempt = { phase: str, words: int, wrote: bool, answer: str }
   type State = {
     posts: int,
-    /** The push_notifications rows, each pushed once when inserted. */
+    /** The push_notifications rows; each is pushed at most once, after its insert. */
     log: Set[{ key: int, words: int, by: int }],
     attempts: int -> Attempt,
   }
