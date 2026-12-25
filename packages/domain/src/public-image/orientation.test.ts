@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ascii, join, tiff } from './image.fixture';
-import { orientationOf, orientationSegment } from './orientation';
+import { ascii, join, pngChunk, tiff } from './image.fixture';
+import { exifIn, orientationChunk, orientationOf, orientationSegment } from './orientation';
 
 const NONE = new Uint8Array();
 
@@ -51,6 +51,35 @@ describe('orientationOf', () => {
 
   it('reads an empty directory that ends the block', () => {
     expect(orientationOf(join(ascii('MM'), [0, 42, 0, 0, 0, 8, 0, 0]))).toBeUndefined();
+  });
+});
+
+describe('exifIn', () => {
+  it('is what follows the name, however malformed', () => {
+    expect(exifIn(join(ascii('Exif\0\0'), [7, 8]))).toEqual(Uint8Array.of(7, 8));
+    expect(exifIn(join(ascii('Exif\0\0'), [7]))).toEqual(Uint8Array.of(7));
+  });
+
+  it.each([
+    ['an empty block', ascii('Exif\0\0')],
+    ['another name', join(ascii('Exix\0\0'), [7, 8])],
+    ['nothing', NONE],
+  ])('answers undefined for %s', (_name, payload) => {
+    expect(exifIn(payload)).toBeUndefined();
+  });
+});
+
+describe('orientationChunk', () => {
+  // The checksums are those of zlib's crc32.
+  it.each([
+    [2, [34, 40, 111, 122]],
+    [6, [214, 103, 75, 105]],
+    [8, [134, 88, 48, 52]],
+  ])('is an eXIf chunk that holds the orientation %i and nothing else', (orientation, crc) => {
+    const chunk = orientationChunk(orientation);
+
+    expect(chunk.subarray(0, -4)).toEqual(pngChunk('eXIf', tiff('MM', [{ tag: 0x0112, value: orientation }], NONE)).subarray(0, -4));
+    expect(Array.from(chunk.subarray(-4))).toEqual(crc);
   });
 });
 

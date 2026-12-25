@@ -48,11 +48,26 @@ describe('jpegLayout', () => {
     expect(publicJPEG(image)).toEqual(withSegments(orientationSegment(6)));
   });
 
-  it('keeps the first orientation of several, which is the one a browser turns the image by', () => {
+  // Measured in Chromium and WebKit: only the first EXIF that is not empty turns the image, whatever it says.
+  describe('with several EXIF segments', () => {
     const exif = (orientation: number) => exifSegment(tiff('MM', [{ tag: 0x0112, value: orientation }]));
-    const upright = exifSegment(tiff('MM', []));
 
-    expect(publicJPEG(withSegments(upright, exif(6), exif(3), JFIF, exif(6)))).toEqual(withSegments(orientationSegment(6), JFIF));
+    it('keeps the orientation of the first', () => {
+      expect(publicJPEG(withSegments(exif(6), exif(3), JFIF, exif(6)))).toEqual(withSegments(orientationSegment(6), JFIF));
+    });
+
+    it.each([
+      ['is upright', exif(1)],
+      ['has an unknown orientation', exif(9)],
+      ['has no orientation', exifSegment(tiff('MM', []))],
+      ['is malformed', exifSegment(ascii('XX'))],
+    ])('keeps none when the first %s', (_name, first) => {
+      expect(publicJPEG(withSegments(first, exif(6)))).toEqual(PLAIN);
+    });
+
+    it('passes over an empty one', () => {
+      expect(publicJPEG(withSegments(exifSegment(new Uint8Array()), exif(6)))).toEqual(withSegments(orientationSegment(6)));
+    });
   });
 
   it.each([

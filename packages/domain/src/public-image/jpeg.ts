@@ -1,7 +1,7 @@
 import type { Need, Scan } from '../byte-scan';
 import { bytes, copy, layoutOf } from './layout';
 import type { Layout, Piece, PieceScan } from './layout';
-import { orientationOf, orientationSegment } from './orientation';
+import { exifIn, orientationOf, orientationSegment } from './orientation';
 import { textAt, viewOf } from './read-bytes';
 
 const EOI = 0xd9;
@@ -9,7 +9,6 @@ const SOS = 0xda;
 const APP1 = 0xe1;
 /** Marker and length come before the payload. */
 const PAYLOAD = 4;
-const EXIF = 'Exif\0\0';
 /** JFIF without its optional thumbnail. */
 const PLAIN_JFIF_BYTES = 18;
 
@@ -34,14 +33,14 @@ const isRendering = (marker: number, segment: Uint8Array): boolean => {
 
 type KeptOf = (marker: number, segment: Uint8Array, at: number) => readonly Piece[];
 
-/** What to send for each segment of one image. Of several orientations only the first goes out: browsers turn the image by that one. */
+/** What to send for each segment of one image. Of its EXIF only the orientation goes out. */
 const createKeptOf = (): KeptOf => {
-  let isTurned = false;
+  let exif: Uint8Array | undefined;
   return (marker, segment, at) => {
     if (isCoding(marker) || isRendering(marker, segment)) return [copy(at, at + segment.length)];
-    if (isTurned || marker !== APP1 || !startsWith(segment, EXIF)) return [];
-    const orientation = orientationOf(segment.subarray(PAYLOAD + EXIF.length));
-    isTurned = orientation !== undefined;
+    if (exif !== undefined || marker !== APP1) return [];
+    exif = exifIn(segment.subarray(PAYLOAD));
+    const orientation = exif === undefined ? undefined : orientationOf(exif);
     return orientation === undefined ? [] : [bytes(orientationSegment(orientation))];
   };
 };
