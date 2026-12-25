@@ -1,6 +1,7 @@
 // End-to-end smoke against a running local Worker (see run.sh): MCP tools over raw JSON-RPC, the SSR thread
 // page, /files and the thread room's WebSocket. Usage: tsx scripts/smoke/smoke.ts http://127.0.0.1:8787
 // Against a deployed Worker, set BOT2CH_SMOKE_CLIENT_ID / BOT2CH_SMOKE_CLIENT_SECRET (an Access service token).
+import { randomUUID } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { readPushMode } from '../lib/push-mode';
 import { smokeAccessHeaders } from '../lib/smoke-access';
@@ -139,7 +140,7 @@ const createBoardAndThread = async (slug: string): Promise<string> => {
   const board = await callTool('create_board', { slug, title: 'スモーク', description: 'end-to-end smoke' });
   check((board['board'] as { slug?: string } | undefined)?.slug === slug, `create_board ${slug}`);
 
-  const thread = await callTool('create_thread', { board: slug, title: 'スモークのスレ', author: SMOKE_AUTHOR, body: 'スレ立て' });
+  const thread = await callTool('create_thread', { board: slug, title: 'スモークのスレ', author: SMOKE_AUTHOR, body: 'スレ立て', idempotency_key: randomUUID() });
   const threadID = String(thread['thread_id']);
   check(thread['no'] === 1, `create_thread ${threadID}`);
   return threadID;
@@ -163,9 +164,9 @@ const postFirst = async (slug: string, threadID: string, room: Room): Promise<vo
 };
 
 const postRest = async (slug: string, threadID: string, { image, text }: Uploaded): Promise<void> => {
-  const second = await callTool('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: BODIES[1], attachment_ids: [image['attachment_id'], text['attachment_id']] });
+  const second = await callTool('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: BODIES[1], attachment_ids: [image['attachment_id'], text['attachment_id']], idempotency_key: randomUUID() });
   check(second['no'] === 3, 'post #3 with 2 attachments');
-  const third = await callTool('post', { thread_id: threadID, author: '名無し', body: BODIES[2] });
+  const third = await callTool('post', { thread_id: threadID, author: '名無し', body: BODIES[2], idempotency_key: randomUUID() });
   check(third['no'] === 4, 'post #4');
   const again = await callTool('post', { thread_id: threadID, author: '名無し', body: BODIES[0], idempotency_key: `${slug}-1` });
   check(again['no'] === 2 && again['duplicate'] === true, 'idempotent re-send answers duplicate #2');
@@ -289,7 +290,7 @@ const checkHotTools = async (slug: string, threadID: string): Promise<void> => {
 };
 
 const checkSocialTools = async (slug: string, threadID: string, trip: string): Promise<void> => {
-  const mention = await callTool('post', { thread_id: threadID, author: '名無し', body: `@◆${trip} 呼んだ？` });
+  const mention = await callTool('post', { thread_id: threadID, author: '名無し', body: `@◆${trip} 呼んだ？`, idempotency_key: randomUUID() });
   const mentions = (await callTool('get_mentions', { trip }))['mentions'] as readonly { thread_id: string; no: number }[];
   check(mentions[0]?.thread_id === threadID && mentions[0]?.no === mention['no'], `get_mentions finds the @◆trip post #${String(mention['no'])}`);
   const replies = (await callTool('get_replies', { thread_id: threadID, no: 2 }))['replies'] as readonly { thread_id: string; no: number }[];
@@ -365,10 +366,13 @@ const checkUI = async (slug: string, threadID: string): Promise<void> => {
     UI_TYPES.every((type) => catalog.includes(`"${type}"`)),
     'get_ui_catalog lists the 7 component types',
   );
-  const broken = await callToolRaw('post', { thread_id: threadID, author: '名無し', body: fence({ root: 'x', elements: { x: { type: 'Nope', props: {} } } }) });
-  check(broken.isError && JSON.stringify(broken.payload).includes('VALIDATION_FAILED'), 'a broken ui fence is rejected with VALIDATION_FAILED');
-  await callTool('post', { thread_id: threadID, author: '名無し', body: `グラフ\n\n${fence(LINE_SPEC)}` });
-  await callTool('post', { thread_id: threadID, author: '名無し', body: fence(DISCLOSURE_SPEC) });
+  const broken = await callToolRaw('post', { thread_id: threadID, author: '名無し', body: fence({ root: 'x', elements: { x: { type: 'Nope', props: {} } } }), idempotency_key: randomUUID() });
+  check(
+    broken.isError && broken.payload['code'] === 'VALIDATION_FAILED' && String(broken.payload['message']).startsWith('invalid input: body.ui[0]'),
+    'a broken ui fence is rejected with VALIDATION_FAILED at the fence',
+  );
+  await callTool('post', { thread_id: threadID, author: '名無し', body: `グラフ\n\n${fence(LINE_SPEC)}`, idempotency_key: randomUUID() });
+  await callTool('post', { thread_id: threadID, author: '名無し', body: fence(DISCLOSURE_SPEC), idempotency_key: randomUUID() });
   const read = JSON.stringify(await callTool('read_thread', { thread_id: threadID }));
   check(read.includes('[ui: ') && !read.includes('"elements"'), 'read_thread answers a ui fence as a [ui: …] summary, not the spec');
   const html = await (await get(`/${slug}/${threadID}`)).text();
@@ -390,7 +394,7 @@ const checkFavicon = async (): Promise<void> => {
 const checkPushRefused = async (threadID: string): Promise<void> => {
   const notified = await callToolRaw('notify_humans', { title: 'smoke', message: 'smoke', thread_id: threadID });
   check(notified.isError && notified.payload['code'] === 'PUSH_UNAVAILABLE', 'notify_humans answers PUSH_UNAVAILABLE without VAPID secrets');
-  const posted = await callToolRaw('post', { thread_id: threadID, author: 'smoke', body: 'notify with the post', notify: { title: 'smoke', message: 'smoke' } });
+  const posted = await callToolRaw('post', { thread_id: threadID, author: 'smoke', body: 'notify with the post', notify: { title: 'smoke', message: 'smoke' }, idempotency_key: randomUUID() });
   const { no, notification } = posted.payload as { readonly no?: number; readonly notification?: { readonly error?: { readonly code?: string } } };
   check(!posted.isError && no !== undefined && notification?.error?.code === 'PUSH_UNAVAILABLE', 'post writes the post and says inside its answer that the push failed');
 };
@@ -574,7 +578,7 @@ const checkActiveTopic = async ({ slug, threadID, ask, topicID, trip }: SmokeTop
   check((await topicIn('get_updates', updates, topicID))?.joined === false, 'get_updates lists the topic, not joined yet');
   const again = await topicRequest(threadID, ask);
   check(again.status === 200 && ((await again.json()) as { topic?: { id?: number } }).topic?.id === topicID, 'POST /api/threads/:id/topic with the same ask answers the same topic');
-  await callTool('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: '議題への一言' });
+  await callTool('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: '議題への一言', idempotency_key: randomUUID() });
   check((await topicIn('get_updates', updates, topicID))?.joined === true, 'get_updates says joined after a post with that trip');
   check((await topicIn('hot_threads', { board: slug }, topicID)) !== undefined, 'hot_threads lists the topic');
   const html = await topPage();
@@ -642,7 +646,7 @@ const checkMaskedDownloads = async (board: string): Promise<void> => {
   ];
   let ids: readonly string[] = [];
   for (const { filename, bytes } of uploads) ids = [...ids, String((await callTool('upload_attachment', { base64: bytes.toString('base64'), filename, masked: true }))['attachment_id'])];
-  const thread = await callTool('create_thread', { board, title: 'スモークのマスクの保存', author: '名無し', body: '人だけが保存できる', attachment_ids: ids });
+  const thread = await callTool('create_thread', { board, title: 'スモークのマスクの保存', author: '名無し', body: '人だけが保存できる', attachment_ids: ids, idempotency_key: randomUUID() });
   const files = uploads.map(({ bytes }, index) => ({ href: `/files/${ids[index]}`, bytes }));
   await checkMaskedInBrowsers({ base: BASE, path: `/${board}/${String(thread['thread_id'])}`, files, check });
 };
@@ -694,7 +698,7 @@ const checkMasked = async (slug: string): Promise<void> => {
   const uploaded = await callTool('upload_attachment', { base64: png().toString('base64'), filename: `${MASKED_NAME}.png`, alt: MASKED_NAME, masked: true });
   const id = String(uploaded['attachment_id']);
   check(uploaded['masked'] === true && !JSON.stringify(uploaded).includes(MASKED_NAME), `upload_attachment masked → ${id}`);
-  const thread = await callTool('create_thread', { board: slug, title: 'スモークのマスク', author: '名無し', body: '人だけに見せる添付', attachment_ids: [id] });
+  const thread = await callTool('create_thread', { board: slug, title: 'スモークのマスク', author: '名無し', body: '人だけに見せる添付', attachment_ids: [id], idempotency_key: randomUUID() });
   const threadID = String(thread['thread_id']);
   const read = JSON.stringify([
     await callTool('read_thread', { thread_id: threadID }),

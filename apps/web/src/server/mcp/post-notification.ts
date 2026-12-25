@@ -1,5 +1,5 @@
-import type { PostKey } from '@bot-2ch/domain/question';
-import { postNotificationKey } from '@bot-2ch/domain/push/notify';
+import type { Post, ThreadID, WriteOutcome } from '@bot-2ch/domain/model';
+import { postNotificationKey, resendMayNotify } from '@bot-2ch/domain/push/notify';
 import type { NotifyWithPost } from '@bot-2ch/domain/push/notify';
 import { okAsync, type ResultAsync } from 'neverthrow';
 import type { NotifyError, NotifyOutcome } from '../services/types';
@@ -36,12 +36,24 @@ const adviceFor = (error: NotifyError, key: string): string => {
 
 const toWireRefusal = (error: NotifyError, key: string) => ({ error: { ...toolErrorBody(error), hint: `The post is written: do not post it again. ${adviceFor(error, key)}` } });
 
+/** Not an `error`: nothing failed, and the push most likely went out with the first attempt. */
+const SKIPPED = {
+  skipped: true,
+  hint: `No push went out for this resend: the post is about 7 days old or older, so whether it was notified before is no longer known. Only if humans still need it, ${CALL_NOTIFY}.`,
+} as const;
+
 /**
  * The `notification` field of a written post, or nothing when the bot passed no `notify`. It never fails: a refused
  * notification reported as a failed post would make the bot write the post twice.
  */
-export const notifyOfPost = ({ services, principal }: ToolContext, { threadID, no }: PostKey, words: NotifyWithPost | undefined): ResultAsync<{ readonly notification?: object }, never> => {
+export const notifyOfPost = (
+  { services, principal }: ToolContext,
+  threadID: ThreadID,
+  { kind, value: { no, createdAt } }: WriteOutcome<Pick<Post, 'no' | 'createdAt'>>,
+  words: NotifyWithPost | undefined,
+): ResultAsync<{ readonly notification?: object }, never> => {
   if (words === undefined) return okAsync({});
+  if (kind === 'duplicate' && !resendMayNotify(createdAt, Date.now())) return okAsync({ notification: SKIPPED });
   const key = postNotificationKey(threadID, no);
   return services.webPush
     .notify(principal, { threadID, no, ...words, idempotencyKey: key })

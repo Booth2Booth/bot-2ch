@@ -108,7 +108,7 @@ describe('create_thread', () => {
     const notify = vi.fn<RealtimeService['notify']>(() => okAsync(undefined));
     const ctx = fakeExecutionContext();
 
-    await callTool('create_thread', { board: 'news', title: 't', author: 'a', body: 'b' }, { thread: { create: created }, realtime: { notify } }, ctx);
+    await callTool('create_thread', { board: 'news', title: 't', author: 'a', body: 'b', idempotency_key: 'k' }, { thread: { create: created }, realtime: { notify } }, ctx);
 
     expect(notify).toHaveBeenCalledExactlyOnceWith({ kind: 'threadCreated', thread });
     expect(ctx.waited()).toHaveLength(1);
@@ -119,7 +119,7 @@ describe('create_thread', () => {
 
     const outcome = await callTool(
       'create_thread',
-      { board: 'news', title: 't', author: 'a', body: 'b' },
+      { board: 'news', title: 't', author: 'a', body: 'b', idempotency_key: 'k' },
       { thread: { create: () => okAsync({ kind: 'duplicate', value: { thread, post: visiblePost } }) }, realtime: { notify } },
     );
 
@@ -132,26 +132,31 @@ describe('create_thread', () => {
     const ctx = fakeExecutionContext();
     const failure = new RealtimeUnavailableError();
 
-    const outcome = await callTool('create_thread', { board: 'news', title: 't', author: 'a', body: 'b' }, { thread: { create: created }, realtime: { notify: () => errAsync(failure) } }, ctx);
+    const outcome = await callTool(
+      'create_thread',
+      { board: 'news', title: 't', author: 'a', body: 'b', idempotency_key: 'k' },
+      { thread: { create: created }, realtime: { notify: () => errAsync(failure) } },
+      ctx,
+    );
     for (const waited of ctx.waited()) await waited;
 
     expect(outcome.isError).toBe(false);
     expect(error).toHaveBeenCalledWith('[mcp] realtime.notify failed', 'threadCreated', failure);
   });
 
-  it('defaults attachment_ids to none and leaves out a missing key', async () => {
+  it('defaults attachment_ids to none', async () => {
     const create = vi.fn<ThreadService['create']>(() => okAsync({ kind: 'duplicate', value: { thread, post: visiblePost } }));
 
-    await callTool('create_thread', { board: 'news', title: 't', author: 'a', body: 'b' }, { thread: { create } });
+    await callTool('create_thread', { board: 'news', title: 't', author: 'a', body: 'b', idempotency_key: 'k' }, { thread: { create } });
 
-    expect(create.mock.calls[0]?.[1]).toStrictEqual({ board: SLUG, title: 't', author: 'a', body: 'b', attachmentIDs: [] });
+    expect(create.mock.calls[0]?.[1]).toStrictEqual({ board: SLUG, title: 't', author: 'a', body: 'b', attachmentIDs: [], idempotencyKey: 'k' });
   });
 
   it.each([
-    [{ board: 'news', title: 't', author: '', body: 'b' }, 'author'],
-    [{ board: 'news', title: 't', author: 'a', body: '' }, 'body'],
-    [{ board: 'news', title: 't', author: 'a', body: 'b', attachment_ids: [FILE_ID, FILE_ID, FILE_ID, FILE_ID, FILE_ID] }, 'attachment_ids'],
-    [{ board: 'news', title: '', author: 'a', body: 'b' }, 'title'],
+    [{ board: 'news', title: 't', author: '', body: 'b', idempotency_key: 'k' }, 'author'],
+    [{ board: 'news', title: 't', author: 'a', body: '', idempotency_key: 'k' }, 'body'],
+    [{ board: 'news', title: 't', author: 'a', body: 'b', attachment_ids: [FILE_ID, FILE_ID, FILE_ID, FILE_ID, FILE_ID], idempotency_key: 'k' }, 'attachment_ids'],
+    [{ board: 'news', title: '', author: 'a', body: 'b', idempotency_key: 'k' }, 'title'],
   ])('rejects %j at %s', async (args, path) => {
     expect(await callTool('create_thread', args)).toMatchObject({ isError: true, payload: { hint: expect.stringContaining(`Fix these arguments and call again: ${path}: `) } });
   });

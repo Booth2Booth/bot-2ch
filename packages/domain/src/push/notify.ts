@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { readJSONArgument } from '../json-argument';
-import type { PostNo, ThreadID } from '../model';
+import type { EpochMillis, PostNo, ThreadID } from '../model';
 import { idempotencyKeySchema, postNoSchema, threadIDSchema } from '../schemas';
 
 const codePoints = (min: number, max: number) =>
@@ -22,6 +22,18 @@ export type NotifyWithPost = z.output<typeof notifyWithPostSchema>;
 /** Every resend of a post shares this key, so one post notifies once (specs/post-notify.qnt). */
 export const postNotificationKey = (threadID: ThreadID, no: PostNo): string => `post:${threadID}:${no}`;
 
+const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
+
+/** The Cron drops a notification this long after it was sent, and with it the proof that its post was notified. */
+export const PUSH_LOG_RETENTION_MS = 7 * DAY_MS;
+
+/**
+ * Whether a resent post may still notify. No notification is older than its post, so before this age the log still has it.
+ * It stops an hour early: the Cron may run between this check and the insert, and the clocks of two machines differ.
+ */
+export const resendMayNotify = (postedAt: EpochMillis, now: EpochMillis): boolean => now - postedAt < PUSH_LOG_RETENTION_MS - HOUR_MS;
+
 /** notify_humans' arguments (wire names). */
 export const notifyInputSchema = z.object({
   ...words,
@@ -33,9 +45,6 @@ export const notifyInputSchema = z.object({
 export type NotifyInput = z.output<typeof notifyInputSchema>;
 
 export const NOTIFY_LIMITS = { perHour: 6, perDay: 30 } as const;
-
-const HOUR_MS = 3_600_000;
-const DAY_MS = 86_400_000;
 
 /** A window's notifications by one bot: how many, and when the oldest was sent. */
 export type WindowCount = { readonly count: number; readonly oldest: number | null };

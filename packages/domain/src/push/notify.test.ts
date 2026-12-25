@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { PostNo, ThreadID } from '../model';
 import { idempotencyKeySchema } from '../schemas';
-import { NOTIFY_LIMITS, notifyAllowance, notifyInputSchema, notifyWithPostSchema, postNotificationKey } from './notify';
+import { NOTIFY_LIMITS, notifyAllowance, notifyInputSchema, notifyWithPostSchema, postNotificationKey, PUSH_LOG_RETENTION_MS, resendMayNotify } from './notify';
 
 const THREAD = '01JFAKE0000000000000000000';
 
@@ -57,6 +57,25 @@ describe('postNotificationKey', () => {
 
     expect(key).toBe(`post:${THREAD}:12`);
     expect(idempotencyKeySchema.safeParse(key).success).toBe(true);
+  });
+});
+
+describe('resendMayNotify', () => {
+  const POSTED = 1_700_000_000_000;
+  const HOUR = 3_600_000;
+  const LAST = PUSH_LOG_RETENTION_MS - HOUR;
+
+  it('pins the retention of the push log to 7 days', () => {
+    expect(PUSH_LOG_RETENTION_MS).toBe(7 * 24 * HOUR);
+  });
+
+  it.each([
+    ['a post just written', 0, true],
+    ['the last millisecond', LAST - 1, true],
+    ['an hour before the log of the post can go', LAST, false],
+    ['the age at which the log goes', PUSH_LOG_RETENTION_MS, false],
+  ])('%s', (_name, age, may) => {
+    expect(resendMayNotify(POSTED, POSTED + age)).toBe(may);
   });
 });
 

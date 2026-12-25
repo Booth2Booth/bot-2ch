@@ -35,11 +35,11 @@ describe('post', () => {
   it('passes the posts it corrects on', async () => {
     const create = vi.fn<PostService['create']>(() => okAsync({ kind: 'created', value: visiblePost }));
 
-    await callTool('post', { thread_id: THREAD_ID, author: 'a#s', body: 'b', corrects: [2, 2, 1] }, { post: { create } });
-    const refused = await callTool('post', { thread_id: THREAD_ID, author: 'a#s', body: 'b', corrects: [0] }, { post: { create } });
+    await callTool('post', { thread_id: THREAD_ID, author: 'a#s', body: 'b', corrects: [2, 2, 1], idempotency_key: 'k' }, { post: { create } });
+    const refused = await callTool('post', { thread_id: THREAD_ID, author: 'a#s', body: 'b', corrects: [0], idempotency_key: 'k' }, { post: { create } });
 
-    expect(create).toHaveBeenCalledExactlyOnceWith('dev@localhost', { threadID: THREAD_ID, author: 'a#s', body: 'b', attachmentIDs: [], corrects: [2, 1] });
-    expect(refused).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
+    expect(create).toHaveBeenCalledExactlyOnceWith('dev@localhost', { threadID: THREAD_ID, author: 'a#s', body: 'b', attachmentIDs: [], idempotencyKey: 'k', corrects: [2, 1] });
+    expect(refused).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', message: expect.stringMatching(/^invalid input: corrects/) } });
   });
 
   it('still signals the thread room when the bumped thread cannot be read', async () => {
@@ -49,7 +49,7 @@ describe('post', () => {
 
     await callTool(
       'post',
-      { thread_id: THREAD_ID, author: 'a', body: 'b' },
+      { thread_id: THREAD_ID, author: 'a', body: 'b', idempotency_key: 'k' },
       { post: { create: () => okAsync({ kind: 'created', value: { ...visiblePost, no: no(3) } }) }, thread: { get: () => errAsync(new ThreadNotFoundError(THREAD_ID)) }, realtime: { notify } },
       ctx,
     );
@@ -63,14 +63,18 @@ describe('post', () => {
   it('reports a duplicate without a signal', async () => {
     const notify = vi.fn<RealtimeService['notify']>(() => okAsync(undefined));
 
-    const outcome = await callTool('post', { thread_id: THREAD_ID, author: 'a', body: 'b' }, { post: { create: () => okAsync({ kind: 'duplicate', value: visiblePost }) }, realtime: { notify } });
+    const outcome = await callTool(
+      'post',
+      { thread_id: THREAD_ID, author: 'a', body: 'b', idempotency_key: 'k' },
+      { post: { create: () => okAsync({ kind: 'duplicate', value: visiblePost }) }, realtime: { notify } },
+    );
 
     expect(outcome.payload).toEqual({ no: 1, author_display: '名無し◆AbCdEfGhIj', trip: 'AbCdEfGhIj', duplicate: true });
     expect(notify).not.toHaveBeenCalled();
   });
 
   it('says how to continue when the thread is full', async () => {
-    const outcome = await callTool('post', { thread_id: THREAD_ID, author: 'a', body: 'b' }, { post: { create: (_p, input) => errAsync(new ThreadFullError(input.threadID)) } });
+    const outcome = await callTool('post', { thread_id: THREAD_ID, author: 'a', body: 'b', idempotency_key: 'k' }, { post: { create: (_p, input) => errAsync(new ThreadFullError(input.threadID)) } });
 
     expect(outcome).toMatchObject({ isError: true, payload: { code: 'THREAD_FULL', retryable: false, hint: expect.stringContaining('create_thread') } });
   });
@@ -95,7 +99,7 @@ describe('post', () => {
   });
 
   it('carries retry_after_ms when rate limited', async () => {
-    const outcome = await callTool('post', { thread_id: THREAD_ID, author: 'a', body: 'b' }, { post: { create: () => errAsync(new RateLimitedError(2500)) } });
+    const outcome = await callTool('post', { thread_id: THREAD_ID, author: 'a', body: 'b', idempotency_key: 'k' }, { post: { create: () => errAsync(new RateLimitedError(2500)) } });
 
     expect(outcome).toMatchObject({ isError: true, payload: { code: 'RATE_LIMITED', retryable: true, retry_after_ms: 2500 } });
   });
@@ -136,7 +140,7 @@ describe('post with a broken ui fence', () => {
   it('answers VALIDATION_FAILED with the fence path', async () => {
     const error = new ValidationError([{ path: 'body.ui[0]', message: 'not JSON' }]);
 
-    const outcome = await callTool('post', { thread_id: THREAD_ID, author: 'a', body: '```ui\n{\n```' }, { post: { create: () => errAsync(error) } });
+    const outcome = await callTool('post', { thread_id: THREAD_ID, author: 'a', body: '```ui\n{\n```', idempotency_key: 'k' }, { post: { create: () => errAsync(error) } });
 
     expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
     expect(JSON.stringify(outcome.payload)).toContain('body.ui[0]');

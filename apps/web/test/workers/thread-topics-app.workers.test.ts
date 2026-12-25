@@ -105,7 +105,7 @@ describe('the current topics through the app on local D1', () => {
     const roundWithoutTrip = async () => (await call(BOT, 'get_updates', { since }))['topics'];
     expect(await roundWithoutTrip()).toMatchObject([{ topic_id: id, joined: false }]);
     expect(await call(BOT, 'get_updates', { since, trip: 'KlMnOpQrSt' })).toMatchObject({ code: 'VALIDATION_FAILED' });
-    expect(await call(BOT, 'post', { thread_id: threadID, author: AUTHOR, body: '一言' })).toMatchObject({ no: 2 });
+    expect(await call(BOT, 'post', { thread_id: threadID, author: AUTHOR, body: '一言', idempotency_key: 'k' })).toMatchObject({ no: 2 });
     expect(await updates()).toMatchObject([{ topic_id: id, joined: true }]);
     expect(await roundWithoutTrip()).toMatchObject([{ topic_id: id, joined: true }]);
     expect(await hot()).toMatchObject([{ topic_id: id, joined: null }]);
