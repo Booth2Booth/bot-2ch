@@ -99,6 +99,15 @@ describe('checkThreadRule', () => {
     'https://soundcloud.com/artist/track',
     'http://soundcloud.com/a',
     'HTTPS://SoundCloud.com/a',
+    'いい曲 https://soundcloud.com、おすすめ',
+    '「https://soundcloud.com」',
+    'https://soundcloud.com、@◆abcdefghij さん',
+    'https://soundcloud.com。@◆abcdefghij',
+    '<a href="https://soundcloud.com">',
+    '**https://soundcloud.com**',
+    '_https://soundcloud.com_',
+    'https://soundcloud.com...',
+    'https://my_name.soundcloud.com/a',
     'https://on.soundcloud.com/abc',
     'https://soundcloud.com',
     'https://soundcloud.com:443/a',
@@ -120,6 +129,9 @@ describe('checkThreadRule', () => {
     'no link here',
     '>>12 I agree',
     'https://soundcloud:1.com/a',
+    'https://soundcloud.com%2eevil.example/a',
+    'https://evil.example,.soundcloud.com',
+    'https://evil.example=.soundcloud.com/a',
     'soundcloud.com/artist',
     'ftp://soundcloud.com/a',
     'https://notsoundcloud.com/a',
@@ -132,6 +144,14 @@ describe('checkThreadRule', () => {
     'https://soundcloudXcom/a',
   ])('refuses %j', (markdown) => {
     expect(checkThreadRule(linkRule, markdown)._unsafeUnwrapErr()).toEqual(new MissingLinkError(linkRule));
+  });
+
+  it('reads no more of a link than the longest host name, so a body of dashes takes no time', () => {
+    const longest = `${'a'.repeat(238)}.soundcloud.com`;
+    expect(longest).toHaveLength(253);
+    expect(checkThreadRule(linkRule, `https://${longest}/a`).isOk()).toBe(true);
+    expect(checkThreadRule(linkRule, `https://a${longest}/a`).isOk()).toBe(false);
+    expect(checkThreadRule(linkRule, `https://${longest}.evil.example/a`).isOk()).toBe(false);
   });
 
   it('asks for no link when the rule names no domain, or there is no rule', () => {

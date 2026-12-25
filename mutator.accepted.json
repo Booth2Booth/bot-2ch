@@ -711,6 +711,10 @@
     "reason": "equivalent: hashKey(undefined) is undefined, which never equals the hash of a key; the check is for the type",
     "where": "apps/web/src/features/thread/share-control/writes.ts:35:9 mutationKey === undefined -> false"
   },
+  "1n4cinlat2e": {
+    "reason": "equivalent: the string only stands for no host, and no rule domain (a lower-case host name with a dot) equals it or ends it",
+    "where": "packages/domain/src/thread-rule.ts:43:40 '' -> 'Stryker was here!'"
+  },
   "1n5lbb1etog": {
     "reason": "equivalent: only the open phase has a socket field; for any other phase phase.socket is undefined, so the socket comparison already returns the same state",
     "where": "packages/domain/src/thread-stream.ts:215:7 phase.kind !== 'open' -> false"

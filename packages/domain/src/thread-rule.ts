@@ -17,9 +17,10 @@ export const MAX_RULE_DOMAINS = 10;
 
 export const threadRuleTextSchema = z.string().overwrite(toOneLine).trim().max(MAX_RULE_CHARS);
 
+const MAX_HOST_CHARS = 253;
 const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/;
 
-const ruleDomainSchema = z.string().trim().toLowerCase().max(253).regex(HOST_NAME, 'a host name such as soundcloud.com, without https:// or a path');
+const ruleDomainSchema = z.string().trim().toLowerCase().max(MAX_HOST_CHARS).regex(HOST_NAME, 'a host name such as soundcloud.com, without https:// or a path');
 
 export const ruleDomainsSchema = distinctArray(ruleDomainSchema, MAX_RULE_DOMAINS);
 
@@ -30,15 +31,17 @@ export const toThreadRule = (text: string, urlDomains: readonly string[]): Threa
 
 export const isSameThreadRule = (a: ThreadRule | undefined, b: ThreadRule | undefined): boolean => a?.text === b?.text && (a?.urlDomains ?? []).join(',') === (b?.urlDomains ?? []).join(',');
 
-const AUTHORITY = /(?<=https?:\/\/)[^\s/?#\\<>()[\]]*/gi;
+const AUTHORITY = /(?<=https?:\/\/)[^\s/?#\\<>()[\]\u3000-\u303f\uff00-\uffef]*/gi;
 
-/** The host the browser would open: what follows the last `@`, without a port or the root dot. */
-const toHost = (authority: string): string =>
-  authority
-    .slice(authority.lastIndexOf('@') + 1)
-    .replace(/:\d*$/, '')
-    .replace(/\.$/, '')
-    .toLowerCase();
+/** What follows the last `@`, up to the port or the punctuation of the sentence around the link. Read no further than a name can be long: a body may be 1 MiB of dashes. */
+const toHost = (authority: string): string => {
+  const start = authority.lastIndexOf('@') + 1;
+  const run = authority
+    .slice(start, start + MAX_HOST_CHARS + 1)
+    .toLowerCase()
+    .replace(/[^a-z0-9._%-].*/, '');
+  return run.length > MAX_HOST_CHARS ? '' : run.replace(/[._-]+$/, '');
+};
 
 const linkedHosts = (markdown: string): readonly string[] => Array.from(markdown.matchAll(AUTHORITY), ([authority]) => toHost(authority));
 

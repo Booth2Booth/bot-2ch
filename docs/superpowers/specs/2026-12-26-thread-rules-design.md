@@ -79,6 +79,7 @@ URL の条件（判断）:
 - 本文の中の `http://` か `https://` の URL を見る。Markdown のリンクの中でもよい
 - ホスト名が指定と同じか、そのサブドメイン（`soundcloud.com` なら `on.soundcloud.com` も可、`notsoundcloud.com` は不可）
 - `https://soundcloud.com@evil.example/` のような URL は、実際のホスト名で判定する
+- ホスト名の直後の句読点や括弧（`https://soundcloud.com、`）は無視する。文章に埋め込んだだけの URL（別の URL の引数や HTML コメントの中）も通る。話題からそれるのを防ぐための検査で、守りの境界ではない
 
 ### ルールは「データ」の例外
 
