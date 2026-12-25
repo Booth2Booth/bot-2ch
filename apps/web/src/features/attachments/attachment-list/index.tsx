@@ -3,7 +3,7 @@ import type { Attachment, AttachmentID, AttachmentKind, EpochMillis, FileAttachm
 import { isNeverShared } from '@bot-2ch/domain/share-serving';
 import { ImageGalleryProvider, ImageGalleryTrigger } from '@bot-2ch/ui/image-gallery';
 import type { GalleryImage } from '@bot-2ch/ui/image-gallery';
-import { type ReactNode, memo, useCallback, useMemo, useState } from 'react';
+import { type CSSProperties, type ReactNode, memo, useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-aria-components';
 import { fileKindLabel, formatBytes, formatMonthDay, isoOf } from '../../format';
 import { type ViewPolicy, useViewPolicy } from '../../share/view-policy';
@@ -143,13 +143,27 @@ const WithheldItem = ({ attachment }: { readonly attachment: ListedAttachment })
   </UnavailableItem>
 );
 
-/** Inline image that opens the post's gallery; width / height reserve its box before it loads (no layout shift). */
+const sizeOf = ({ width, height }: Pick<ImageAttachment, 'width' | 'height'>): CSSProperties => ({ '--image-width': width, '--image-ratio': width / height }) as CSSProperties;
+
+/** Inline image that opens the post's gallery; its stored size reserves the box before it loads (no layout shift). */
 const ImageItem = ({ image, onWithheld }: { readonly image: Listed<ImageAttachment>; readonly onWithheld: OnWithheld }) => {
   const { url, handleError, mediaRef } = useWithheld(image.id, onWithheld);
   return (
     <li className={styles.item} data-masked={image.masked ? '' : undefined}>
       <ImageGalleryTrigger className={styles.imageButton} imageID={image.id} aria-label={`Open image: ${image.filename}${image.masked ? `（${FOR_PEOPLE}）` : ''}`}>
-        <img ref={mediaRef} onError={handleError} className={styles.image} src={url} alt={image.alt ?? ''} width={image.width} height={image.height} loading="lazy" decoding="async" />
+        <img
+          ref={mediaRef}
+          onError={handleError}
+          className={styles.image}
+          src={url}
+          alt={image.alt ?? ''}
+          width={image.width}
+          height={image.height}
+          loading="lazy"
+          decoding="async"
+          // oxlint-disable-next-line react/forbid-dom-props -- the stored size is a per-image value the width is computed from
+          style={sizeOf(image)}
+        />
         {image.masked ? <MaskedMark placement="corner" /> : null}
       </ImageGalleryTrigger>
     </li>

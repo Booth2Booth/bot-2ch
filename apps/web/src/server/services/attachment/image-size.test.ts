@@ -1,3 +1,4 @@
+import { orientationSegment } from '@bot-2ch/domain/public-image/orientation';
 import { describe, expect, it } from 'vitest';
 import { imageSize } from './image-size';
 
@@ -40,6 +41,37 @@ describe('imageSize', () => {
   it('reads extended WebP (24-bit fields plus one)', () => {
     const head = riff('VP8X', 0, 0, 0, 0, 0, 0, 0, 0, 0x01, 0x01, 0x01, 0x03, 0x03, 0x00);
     expect(imageSize('image/webp', head)).toEqual({ width: 0x010102, height: 0x0304 });
+  });
+
+  const sof = [0xff, 0xc0, 0x00, 0x11, 0x08, 0x03, 0x04, 0x01, 0x02];
+
+  it.each([
+    [1, { width: 258, height: 772 }],
+    [2, { width: 258, height: 772 }],
+    [4, { width: 258, height: 772 }],
+    [5, { width: 772, height: 258 }],
+    [6, { width: 772, height: 258 }],
+    [8, { width: 772, height: 258 }],
+    [9, { width: 258, height: 772 }],
+  ])('gives the size a JPEG is shown at: EXIF orientation %i', (orientation, size) => {
+    expect(imageSize('image/jpeg', bytes(0xff, 0xd8, ...orientationSegment(orientation), ...sof))).toEqual(size);
+  });
+
+  it('turns a JPEG by its first orientation only', () => {
+    expect(imageSize('image/jpeg', bytes(0xff, 0xd8, ...orientationSegment(6), ...orientationSegment(3), ...sof))).toEqual({ width: 772, height: 258 });
+    expect(imageSize('image/jpeg', bytes(0xff, 0xd8, ...orientationSegment(3), ...orientationSegment(6), ...sof))).toEqual({ width: 258, height: 772 });
+  });
+
+  it('has no size for a turned JPEG whose frame is empty', () => {
+    expect(imageSize('image/jpeg', bytes(0xff, 0xd8, ...orientationSegment(6), 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x00, 0x01, 0x02))).toBeUndefined();
+  });
+
+  it('reads the orientation only from an EXIF segment', () => {
+    const segment = orientationSegment(6);
+    const comment = [0xff, 0xfe, ...segment.subarray(2)];
+    const otherName = [...segment.subarray(0, 4), ...ascii('Exix'), ...segment.subarray(8)];
+    expect(imageSize('image/jpeg', bytes(0xff, 0xd8, ...comment, ...sof))).toEqual({ width: 258, height: 772 });
+    expect(imageSize('image/jpeg', bytes(0xff, 0xd8, ...otherName, ...sof))).toEqual({ width: 258, height: 772 });
   });
 
   it('gives up on an unknown WebP chunk', () => {
