@@ -62,6 +62,10 @@ describe('imageSize', () => {
     expect(imageSize('image/jpeg', bytes(0xff, 0xd8, ...orientationSegment(3), ...orientationSegment(6), ...sof))).toEqual({ width: 258, height: 772 });
   });
 
+  it('has no size for a turned JPEG whose frame is empty', () => {
+    expect(imageSize('image/jpeg', bytes(0xff, 0xd8, ...orientationSegment(6), 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x00, 0x01, 0x02))).toBeUndefined();
+  });
+
   it('reads the orientation only from an EXIF segment', () => {
     const segment = orientationSegment(6);
     const comment = [0xff, 0xfe, ...segment.subarray(2)];
