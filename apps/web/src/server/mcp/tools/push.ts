@@ -1,5 +1,6 @@
 import { notifyInputSchema } from '@bot-2ch/domain/push/notify';
 import { defineTool, respond } from '../define-tool';
+import { toWireNotification } from '../post-notification';
 import { NOTIFY_GUIDE } from './inputs';
 
 export const notifyHumans = defineTool({
@@ -13,9 +14,5 @@ export const notifyHumans = defineTool({
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   input: notifyInputSchema,
   run: async ({ services, principal }, { thread_id: threadID, no, title, message, idempotency_key: idempotencyKey }) =>
-    respond(services.webPush.notify(principal, { threadID, title, message, ...(no === undefined ? {} : { no }), ...(idempotencyKey === undefined ? {} : { idempotencyKey }) }), (outcome) => ({
-      notification_id: outcome.notificationID,
-      recipients: outcome.recipients,
-      duplicate: outcome.duplicate,
-    })),
+    respond(services.webPush.notify(principal, { threadID, title, message, ...(no === undefined ? {} : { no }), ...(idempotencyKey === undefined ? {} : { idempotencyKey }) }), toWireNotification),
 });

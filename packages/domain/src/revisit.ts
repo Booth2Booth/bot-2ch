@@ -1,5 +1,5 @@
-import { Result } from 'neverthrow';
 import { z } from 'zod';
+import { parseJSON, readJSONArgument } from './json-argument';
 import { MAX_POSTS_PER_THREAD } from './limits';
 import type { EpochMillis, PostNo } from './model';
 import { postNoSchema } from './schemas';
@@ -48,13 +48,8 @@ const wireSchema = z.discriminatedUnion('kind', wireVariants, { error: SHAPE });
 
 const fromWire = (wire: z.output<typeof wireSchema>): Revisit => (wire.kind === 'posts_after' ? { kind: wire.kind, count: wire.count, fromNo: wire.from_no } : wire);
 
-const parseJSON = Result.fromThrowable((text: string): unknown => JSON.parse(text));
-
-/** Some MCP clients send an object argument as a string of JSON. */
-const readString = (input: unknown): unknown => (typeof input === 'string' ? parseJSON(input).unwrapOr(null) : input);
-
 /** `type` stands beside `oneOf` for the clients that decide by it alone whether to send an object. */
-export const revisitSchema = z.preprocess(readString, wireSchema.transform(fromWire)).meta({ type: 'object' });
+export const revisitSchema = z.preprocess(readJSONArgument, wireSchema.transform(fromWire)).meta({ type: 'object' });
 
 const storedSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('none') }),

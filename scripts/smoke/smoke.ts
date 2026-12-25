@@ -385,6 +385,15 @@ const checkFavicon = async (): Promise<void> => {
   check(home.includes('href="/favicon.svg"'), 'the page head links the favicon');
 };
 
+/** Both ways to notify, on a server without VAPID secrets. */
+const checkPushRefused = async (threadID: string): Promise<void> => {
+  const notified = await callToolRaw('notify_humans', { title: 'smoke', message: 'smoke', thread_id: threadID });
+  check(notified.isError && notified.payload['code'] === 'PUSH_UNAVAILABLE', 'notify_humans answers PUSH_UNAVAILABLE without VAPID secrets');
+  const posted = await callToolRaw('post', { thread_id: threadID, author: 'smoke', body: 'notify with the post', notify: { title: 'smoke', message: 'smoke' } });
+  const { no, notification } = posted.payload as { readonly no?: number; readonly notification?: { readonly error?: { readonly code?: string } } };
+  check(!posted.isError && no !== undefined && notification?.error?.code === 'PUSH_UNAVAILABLE', 'post writes the post and says inside its answer that the push failed');
+};
+
 /** PWA files and Web Push. Without VAPID secrets (the local smoke) the key API and notify_humans say so; with them
  * (a deployment) only the key is checked, so the smoke never sends a real push to people. */
 const checkPWA = async (threadID: string): Promise<void> => {
@@ -399,8 +408,7 @@ const checkPWA = async (threadID: string): Promise<void> => {
   const mode = readPushMode(key.status, await key.text());
   check(mode.kind !== 'unexpected', `GET /api/web-push/key answers 503 PUSH_UNAVAILABLE or a VAPID public key (got ${key.status})`);
   if (mode.kind === 'configured') return;
-  const notified = await callToolRaw('notify_humans', { title: 'smoke', message: 'smoke', thread_id: threadID });
-  check(notified.isError && notified.payload['code'] === 'PUSH_UNAVAILABLE', 'notify_humans answers PUSH_UNAVAILABLE without VAPID secrets');
+  await checkPushRefused(threadID);
 };
 
 const pngSize = (png: Buffer): string => (png.subarray(1, 4).toString('latin1') === 'PNG' ? `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}` : 'not a PNG');
