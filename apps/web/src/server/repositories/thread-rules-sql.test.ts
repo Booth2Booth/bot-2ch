@@ -22,14 +22,17 @@ beforeEach(() => {
 });
 
 describe('setThreadRuleSQL', () => {
-  it.each([{ text: 'be kind', urlDomains: ['x.co', 'y.co'] }, { text: 'be kind', urlDomains: [] }, { urlDomains: ['x.co'] }])('keeps %j as toThread reads it, on that thread only', (rule) => {
-    expect(rowsOf(db, setThreadRuleSQL(THREAD, rule))).toEqual([{ id: THREAD }]);
-    expect(ruleOf(THREAD)).toStrictEqual(rule);
-    expect(ruleOf(OTHER)).toBeUndefined();
-  });
+  it.each([{ text: 'be kind', urlDomains: ['x.example', 'y.example'] }, { text: 'be kind', urlDomains: [] }, { urlDomains: ['x.example'] }])(
+    'keeps %j as toThread reads it, on that thread only',
+    (rule) => {
+      expect(rowsOf(db, setThreadRuleSQL(THREAD, rule))).toEqual([{ id: THREAD }]);
+      expect(ruleOf(THREAD)).toStrictEqual(rule);
+      expect(ruleOf(OTHER)).toBeUndefined();
+    },
+  );
 
   it('takes the rule away', () => {
-    rowsOf(db, setThreadRuleSQL(THREAD, { text: 'be kind', urlDomains: ['x.co'] }));
+    rowsOf(db, setThreadRuleSQL(THREAD, { text: 'be kind', urlDomains: ['x.example'] }));
     expect(rowsOf(db, setThreadRuleSQL(THREAD, undefined))).toEqual([{ id: THREAD }]);
     expect(rowsOf(db, fragment('SELECT rule, rule_url_domains FROM threads WHERE id = ?', THREAD))).toEqual([{ rule: null, rule_url_domains: null }]);
   });
@@ -46,12 +49,12 @@ describe('setThreadRuleSQL', () => {
     ['a thread on a deleted board', 'UPDATE boards SET deleted_at = 1'],
   ])('writes nothing to %s', (_name, close) => {
     db.exec(close);
-    expect(rowsOf(db, setThreadRuleSQL(THREAD, { urlDomains: ['x.co'] }))).toEqual([]);
+    expect(rowsOf(db, setThreadRuleSQL(THREAD, { urlDomains: ['x.example'] }))).toEqual([]);
     expect(ruleOf(THREAD)).toBeUndefined();
   });
 
   it('writes to a thread with room for one more post', () => {
     db.exec("UPDATE threads SET post_count = 999 WHERE id = 'one'");
-    expect(rowsOf(db, setThreadRuleSQL(THREAD, { urlDomains: ['x.co'] }))).toHaveLength(1);
+    expect(rowsOf(db, setThreadRuleSQL(THREAD, { urlDomains: ['x.example'] }))).toHaveLength(1);
   });
 });

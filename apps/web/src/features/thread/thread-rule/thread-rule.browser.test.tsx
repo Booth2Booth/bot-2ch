@@ -4,7 +4,7 @@ import { render } from 'vitest-browser-react';
 import '../../../styles.css';
 import { ThreadRule } from './index';
 
-const RULE = { text: `1レスに1曲。${'a'.repeat(280)}`, urlDomains: ['soundcloud.com', `${'long-name.'.repeat(12)}example.com`] };
+const RULE = { text: `1レスに1曲。${'a'.repeat(280)}`, urlDomains: ['music.example', `${'long-name.'.repeat(12)}example.com`] };
 
 describe('ThreadRule', () => {
   it.each([320, 1280])('wraps the longest rule and hosts at %ipx', async (width) => {

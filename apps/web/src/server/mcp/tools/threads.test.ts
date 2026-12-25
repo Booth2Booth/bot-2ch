@@ -106,8 +106,8 @@ describe('create_thread', () => {
   });
 
   it.each([
-    [{ rule: ' one\ntrack ', require_url_domains: ['SoundCloud.com'] }, { rule: { text: 'one track', urlDomains: ['soundcloud.com'] } }],
-    [{ require_url_domains: ['x.co'] }, { rule: { urlDomains: ['x.co'] } }],
+    [{ rule: ' one\ntrack ', require_url_domains: ['Music.example'] }, { rule: { text: 'one track', urlDomains: ['music.example'] } }],
+    [{ require_url_domains: ['x.example'] }, { rule: { urlDomains: ['x.example'] } }],
     [{ rule: '', require_url_domains: [] }, {}],
   ])('starts the thread with %j', async (args, passed) => {
     const create = vi.fn<ThreadService['create']>(() => okAsync({ kind: 'duplicate', value: { thread, post: visiblePost } }));
@@ -215,10 +215,10 @@ describe('read_thread', () => {
     [undefined, {}],
     [{ text: 'one track per post', urlDomains: [] }, { rule: 'one track per post' }],
     [
-      { text: 'one track per post', urlDomains: ['x.co'] },
-      { rule: 'one track per post', require_url_domains: ['x.co'] },
+      { text: 'one track per post', urlDomains: ['x.example'] },
+      { rule: 'one track per post', require_url_domains: ['x.example'] },
     ],
-    [{ urlDomains: ['x.co'] }, { require_url_domains: ['x.co'] }],
+    [{ urlDomains: ['x.example'] }, { require_url_domains: ['x.example'] }],
   ])('ends with the title and the rule %j of a thread it can write to', async (rule, wire) => {
     const ruled = { ...thread, ...(rule === undefined ? {} : { rule }) };
 
@@ -229,7 +229,7 @@ describe('read_thread', () => {
   });
 
   it.each(['full', 'archived'] as const)('says nothing about writing in a thread that is %s', async (kind) => {
-    const closed = { ...thread, state: { kind }, rule: { urlDomains: ['x.co'] } };
+    const closed = { ...thread, state: { kind }, rule: { urlDomains: ['x.example'] } };
 
     const { payload } = await callTool('read_thread', { thread_id: THREAD_ID }, { thread: { read: () => okAsync({ ...page, thread: closed }) } });
 

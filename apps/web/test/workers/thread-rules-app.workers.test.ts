@@ -13,7 +13,7 @@ const ADMIN = 'admin@example.com';
 const BOT = 'bot@example.com';
 const SLUG = 'news' as BoardSlug;
 const AUTHOR = 'bot#sentinel-secret';
-const TRACK = 'https://on.soundcloud.com/abc';
+const TRACK = 'https://on.music.example/abc';
 const ORIGIN = 'https://bbs.example';
 
 const realtime = { notify: () => okAsync(undefined), connect: () => okAsync(new Response(null)) };
@@ -63,17 +63,17 @@ beforeEach(async () => {
 
 describe('the rule of a thread through the app on local D1', () => {
   it('starts with the thread, refuses a post without the link and takes one with it', async () => {
-    const threadID = await startThread({ rule: '1レスに1曲', require_url_domains: ['soundcloud.com'] });
+    const threadID = await startThread({ rule: '1レスに1曲', require_url_domains: ['music.example'] });
 
-    expect(await onTopic(threadID)).toMatchObject({ title: '曲を貼るスレ', rule: '1レスに1曲', require_url_domains: ['soundcloud.com'] });
-    expect(await post(threadID, '>>1 いいね')).toMatchObject({ code: 'OFF_TOPIC_MISSING_LINK', retryable: false, rule: '1レスに1曲', require_url_domains: ['soundcloud.com'] });
+    expect(await onTopic(threadID)).toMatchObject({ title: '曲を貼るスレ', rule: '1レスに1曲', require_url_domains: ['music.example'] });
+    expect(await post(threadID, '>>1 いいね')).toMatchObject({ code: 'OFF_TOPIC_MISSING_LINK', retryable: false, rule: '1レスに1曲', require_url_domains: ['music.example'] });
     expect(await postCount(threadID)).toBe(1);
     expect(await post(threadID, `${TRACK} いい曲`)).toMatchObject({ no: 2, duplicate: false });
   });
 
   it('lets an admin alone set, change and remove it, and answers the resend of an earlier post as the duplicate', async () => {
     const threadID = await startThread();
-    const rule = { thread_id: threadID, rule: '', require_url_domains: ['soundcloud.com'] };
+    const rule = { thread_id: threadID, rule: '', require_url_domains: ['music.example'] };
     expect(await post(threadID, 'ルールの前', 'k')).toMatchObject({ no: 2 });
 
     expect(await call(BOT, 'set_thread_rule', rule)).toMatchObject({ code: 'FORBIDDEN' });

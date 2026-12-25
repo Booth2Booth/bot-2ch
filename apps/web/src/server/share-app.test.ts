@@ -168,7 +168,7 @@ describe('GET /s/:token/api/posts', () => {
   });
 
   it('keeps the rule of the thread inside Access', async () => {
-    const ruled = { ...head, thread: { ...head.thread, rule: { text: 'one track per post', urlDomains: ['x.co'] } } };
+    const ruled = { ...head, thread: { ...head.thread, rule: { text: 'one track per post', urlDomains: ['x.example'] } } };
     const { request } = setup({ overrides: { thread: { read: () => okAsync(ruled) } } });
 
     const res = await request(`/s/${TOKEN}/api/posts${query}`);

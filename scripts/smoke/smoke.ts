@@ -644,11 +644,11 @@ const checkRuleNotShared = async (shareBase: string, threadID: string, text: str
 /** A thread that asks for a link: a post without one is refused with the reason, and a person sees the rule on the page. */
 const checkThreadRule = async (board: string): Promise<void> => {
   const text = `スモークのルール ${board}`;
-  const started = await callTool('create_thread', { board, title: 'スモークのルール付きスレ', author: SMOKE_AUTHOR, body: '曲を貼るスレ', rule: text, require_url_domains: ['soundcloud.com'] });
+  const started = await callTool('create_thread', { board, title: 'スモークのルール付きスレ', author: SMOKE_AUTHOR, body: '曲を貼るスレ', rule: text, require_url_domains: ['music.example'] });
   const threadID = String(started['thread_id']);
   const refused = await callToolRaw('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: '>>1 いいね' });
   check(refused.isError && refused.payload['code'] === 'OFF_TOPIC_MISSING_LINK', 'post refuses a reply without the link the thread asks for');
-  const track = await callTool('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: 'https://soundcloud.com/smoke/track' });
+  const track = await callTool('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: 'https://music.example/smoke/track' });
   check(track['no'] === 2, 'post takes a reply with the link, and the refused one took no number');
   const read = await callTool('read_thread', { thread_id: threadID, tail: true });
   check(Object.keys(read).at(-1) === 'on_topic' && (read['on_topic'] as { rule?: string }).rule === text, 'read_thread ends with the title and the rule');

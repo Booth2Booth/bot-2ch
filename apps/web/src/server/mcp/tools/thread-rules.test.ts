@@ -5,15 +5,15 @@ import { thread, THREAD_ID } from '../../domain.fixture';
 import type { ThreadRuleService } from '../../services/types';
 import { callTool, listTools } from '../mcp.fixture';
 
-const RULE = { text: 'one track per post', urlDomains: ['soundcloud.com'] };
+const RULE = { text: 'one track per post', urlDomains: ['music.example'] };
 
 describe('set_thread_rule', () => {
   it('sets the rule as the caller and answers it', async () => {
     const set = vi.fn<ThreadRuleService['set']>(() => okAsync({ ...thread, rule: RULE }));
 
-    const outcome = await callTool('set_thread_rule', { thread_id: THREAD_ID, rule: ' one track\nper post ', require_url_domains: ['SoundCloud.com'] }, { threadRule: { set } });
+    const outcome = await callTool('set_thread_rule', { thread_id: THREAD_ID, rule: ' one track\nper post ', require_url_domains: ['Music.example'] }, { threadRule: { set } });
 
-    expect(outcome).toEqual({ isError: false, payload: { thread_id: THREAD_ID, rule: 'one track per post', require_url_domains: ['soundcloud.com'] } });
+    expect(outcome).toEqual({ isError: false, payload: { thread_id: THREAD_ID, rule: 'one track per post', require_url_domains: ['music.example'] } });
     expect(set).toHaveBeenCalledExactlyOnceWith('dev@localhost', { threadID: THREAD_ID, rule: RULE });
   });
 
@@ -29,7 +29,7 @@ describe('set_thread_rule', () => {
   it.each([
     { thread_id: THREAD_ID, rule: 'a' },
     { thread_id: THREAD_ID, require_url_domains: [] },
-    { thread_id: THREAD_ID, rule: 'a', require_url_domains: ['https://x.co'] },
+    { thread_id: THREAD_ID, rule: 'a', require_url_domains: ['https://x.example'] },
     { thread_id: THREAD_ID, rule: 'a'.repeat(301), require_url_domains: [] },
   ])('rejects %j', async (args) => {
     const set = vi.fn<ThreadRuleService['set']>(() => okAsync(thread));

@@ -277,7 +277,7 @@ describe('post.create', () => {
   });
 
   describe('in a thread that asks for a link', () => {
-    const rule = { text: 'one track per post', urlDomains: ['soundcloud.com'] };
+    const rule = { text: 'one track per post', urlDomains: ['music.example'] };
     const linkOnly = () => {
       const world = setup();
       world.deps.threads.require.mockReturnValue(okAsync(threadRecord({ rule })));
@@ -295,7 +295,7 @@ describe('post.create', () => {
     it('takes a post with one', async () => {
       const { service, deps } = linkOnly();
 
-      expect((await service.create(ALICE, input({ body: 'https://soundcloud.com/a/b' }))).isOk()).toBe(true);
+      expect((await service.create(ALICE, input({ body: 'https://music.example/a/b' }))).isOk()).toBe(true);
       expect(deps.posts.append).toHaveBeenCalledOnce();
     });
 

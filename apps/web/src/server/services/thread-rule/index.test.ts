@@ -9,7 +9,7 @@ import { BOB, thread, THREAD_ID } from '../write.fixture';
 import { createThreadRuleService } from './index';
 
 const ADMIN = 'root@example.com' as Principal;
-const RULE = { text: 'one track per post', urlDomains: ['soundcloud.com'] };
+const RULE = { text: 'one track per post', urlDomains: ['music.example'] };
 
 const makeService = (reads: readonly Thread[] = [thread()], written = true) => {
   const set = vi.fn<ThreadRuleRepository['set']>(() => okAsync(written));

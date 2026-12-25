@@ -159,7 +159,7 @@ describe('thread.create', () => {
   it('keeps the rule the thread starts with, and does not ask it of post 1', async () => {
     const { service, deps } = setup();
     deps.threads.require.mockReturnValue(okAsync(threadRecord()));
-    const rule = { text: 'one track per post', urlDomains: ['soundcloud.com'] };
+    const rule = { text: 'one track per post', urlDomains: ['music.example'] };
 
     expect((await service.create(ALICE, input({ rule }))).isOk()).toBe(true);
     expect(deps.posts.createThread).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ rule }));
