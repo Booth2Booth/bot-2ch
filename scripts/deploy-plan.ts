@@ -3,7 +3,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { baselineOf, commitMessage, liveVersionOf, planDeploy, planLines, type Baseline } from './lib/deploy-plan';
 
-const WORKER = 'bot-2ch';
+const WORKER = 'booth2booth-bot-2ch';
 
 const fail = (message: string): never => {
   console.error(`deploy plan: ${message}`);

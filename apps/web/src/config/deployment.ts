@@ -29,7 +29,7 @@ export type Deployment = {
 
 export type Environment = 'development' | 'production';
 
-const D1_NAME = 'bot-2ch';
+const D1_NAME = 'booth2booth-bot-2ch';
 
 /** Placeholder id that keys the local D1 (dev, smoke). A deploy sets BOT2CH_D1_ID to the real database id. */
 export const LOCAL_D1_ID = '00000000-0000-4000-8000-000000000000';
@@ -85,17 +85,17 @@ const limitsOf = (env: DeploymentEnv): Pick<Deployment, 'maxAttachmentBytes' | '
 const vectorizeIndexOf = (env: DeploymentEnv): string => env['BOT2CH_VECTORIZE_INDEX']?.trim() ?? '';
 
 const rateLimitNamespacesOf = (env: DeploymentEnv): RateLimitNamespaces => ({
-  write: valueOf(env, 'BOT2CH_RATE_LIMITER_NAMESPACE') ?? '1001',
-  websocket: valueOf(env, 'BOT2CH_WS_RATE_LIMITER_NAMESPACE') ?? '1002',
-  search: valueOf(env, 'BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE') ?? '1003',
-  share: valueOf(env, 'BOT2CH_SHARE_RATE_LIMITER_NAMESPACE') ?? '1004',
-  read: valueOf(env, 'BOT2CH_READ_RATE_LIMITER_NAMESPACE') ?? '1005',
+  write: valueOf(env, 'BOT2CH_RATE_LIMITER_NAMESPACE') ?? '3401',
+  websocket: valueOf(env, 'BOT2CH_WS_RATE_LIMITER_NAMESPACE') ?? '3402',
+  search: valueOf(env, 'BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE') ?? '3403',
+  share: valueOf(env, 'BOT2CH_SHARE_RATE_LIMITER_NAMESPACE') ?? '3404',
+  read: valueOf(env, 'BOT2CH_READ_RATE_LIMITER_NAMESPACE') ?? '3405',
 });
 
 export const readDeployment = (env: DeploymentEnv): Deployment => ({
   d1: { name: D1_NAME, id: valueOf(env, 'BOT2CH_D1_ID') ?? LOCAL_D1_ID },
-  filesBucket: valueOf(env, 'BOT2CH_FILES_BUCKET') ?? 'bot-2ch-files',
-  bodiesBucket: valueOf(env, 'BOT2CH_BODIES_BUCKET') ?? 'bot-2ch-bodies',
+  filesBucket: valueOf(env, 'BOT2CH_FILES_BUCKET') ?? 'booth2booth-bot-2ch-files',
+  bodiesBucket: valueOf(env, 'BOT2CH_BODIES_BUCKET') ?? 'booth2booth-bot-2ch-bodies',
   domains: withShareDomain(toDomains(env['BOT2CH_DOMAINS'] ?? ''), shareDomainOf(env)),
   shareDomain: shareDomainOf(env),
   adminPrincipals: env['BOT2CH_ADMIN_PRINCIPALS'] ?? '',

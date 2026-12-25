@@ -9,13 +9,13 @@ const attempt = <T>(read: () => T) => Result.fromThrowable(read)();
 describe('readDeployment', () => {
   it('falls back to the generic names and the local D1 id when nothing is set', () => {
     expect(readDeployment({})).toEqual({
-      d1: { name: 'bot-2ch', id: LOCAL_D1_ID },
-      filesBucket: 'bot-2ch-files',
-      bodiesBucket: 'bot-2ch-bodies',
+      d1: { name: 'booth2booth-bot-2ch', id: LOCAL_D1_ID },
+      filesBucket: 'booth2booth-bot-2ch-files',
+      bodiesBucket: 'booth2booth-bot-2ch-bodies',
       domains: [],
       shareDomain: '',
       adminPrincipals: '',
-      rateLimitNamespaces: { write: '1001', websocket: '1002', search: '1003', share: '1004', read: '1005' },
+      rateLimitNamespaces: { write: '3401', websocket: '3402', search: '3403', share: '3404', read: '3405' },
       r2AccountID: '',
       maxAttachmentBytes: '52428800',
       storageQuotaBytes: '53687091200',
@@ -67,7 +67,7 @@ describe('readDeployment', () => {
         CLOUDFLARE_ACCOUNT_ID: 'deploy-account',
       }),
     ).toEqual({
-      d1: { name: 'bot-2ch', id: 'd1-id' },
+      d1: { name: 'booth2booth-bot-2ch', id: 'd1-id' },
       filesBucket: 'files',
       bodiesBucket: 'bodies',
       domains: ['bbs.example.com', 'share.example.com'],

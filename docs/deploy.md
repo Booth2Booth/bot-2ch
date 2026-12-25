@@ -19,7 +19,7 @@ You need a Cloudflare account with Zero Trust (the free plan is enough for Acces
 2. **Create D1 and the two R2 buckets.** Bucket names are yours to choose.
 
    ```sh
-   pnpm exec cf d1 create --name bot-2ch                   # prints the database id (uuid)
+   pnpm exec cf d1 create --name booth2booth-bot-2ch                   # prints the database id (uuid)
    pnpm exec cf r2 buckets create --name <your-files-bucket>
    pnpm exec cf r2 buckets create --name <your-bodies-bucket>
    ```
@@ -37,7 +37,7 @@ You need a Cloudflare account with Zero Trust (the free plan is enough for Acces
    export BOT2CH_VECTORIZE_INDEX=<your-index>            # optional: semantic search (see "Semantic search" below; create the index first)
    ```
 
-   The rate limiters' namespace ids are numbers you choose, and they must be unique within your account: Workers that share a namespace id share its counters. The defaults (`1001` to `1005`) are common choices, so if any other Worker in your account has a rate-limit binding, pick unused numbers and set them as well:
+   The rate limiters' namespace ids are numbers you choose, and they must be unique within your account: Workers that share a namespace id share its counters. The defaults (`3401` to `3405`) are common choices, so if any other Worker in your account has a rate-limit binding, pick unused numbers and set them as well:
 
    ```sh
    export BOT2CH_RATE_LIMITER_NAMESPACE=<unused number>
@@ -73,7 +73,7 @@ You need a Cloudflare account with Zero Trust (the free plan is enough for Acces
    rm "$SECRETS"
    ```
 
-   Secrets stay on the Worker across deploys, so later deploys pass no secrets file (see [Update an existing deployment](#update-an-existing-deployment)). To turn large uploads on later, set the two R2 secrets with `cf workers secrets update` (below). Change a secret with `cf workers secrets update`, which reads the value from stdin, for example `printf '%s' '<your-aud>' | pnpm exec cf workers secrets update ACCESS_AUD --worker bot-2ch --type secret_text`; keep `TRIP_PEPPER` stable, because changing it changes every trip. The Worker refuses every request while the Access values are missing or wrong (fail-closed).
+   Secrets stay on the Worker across deploys, so later deploys pass no secrets file (see [Update an existing deployment](#update-an-existing-deployment)). To turn large uploads on later, set the two R2 secrets with `cf workers secrets update` (below). Change a secret with `cf workers secrets update`, which reads the value from stdin, for example `printf '%s' '<your-aud>' | pnpm exec cf workers secrets update ACCESS_AUD --worker booth2booth-bot-2ch --type secret_text`; keep `TRIP_PEPPER` stable, because changing it changes every trip. The Worker refuses every request while the Access values are missing or wrong (fail-closed).
 
    The Room Durable Object is declared in `exports` (`RoomDO` with SQLite storage), which replaces wrangler's `migrations` list. If you deployed an earlier version with wrangler (migration tag `v1`), check the first `cf deploy --dry-run` before deploying: this upgrade path has not been tried against a live Worker.
 
@@ -144,10 +144,10 @@ After replacing the index, embed everything again. Run this a few minutes after 
 
 ```sh
 KEYS="$(pnpm -s exec tsx ../../scripts/generate-vapid-keys.ts)"
-printf '%s' "$KEYS" | jq -jr .publicKey  | pnpm exec cf workers secrets update VAPID_PUBLIC_KEY  --worker bot-2ch --type secret_text
-printf '%s' "$KEYS" | jq -jr .privateKey | pnpm exec cf workers secrets update VAPID_PRIVATE_KEY --worker bot-2ch --type secret_text
+printf '%s' "$KEYS" | jq -jr .publicKey  | pnpm exec cf workers secrets update VAPID_PUBLIC_KEY  --worker booth2booth-bot-2ch --type secret_text
+printf '%s' "$KEYS" | jq -jr .privateKey | pnpm exec cf workers secrets update VAPID_PRIVATE_KEY --worker booth2booth-bot-2ch --type secret_text
 unset KEYS
-printf '%s' 'mailto:<your-contact>' | pnpm exec cf workers secrets update VAPID_SUBJECT --worker bot-2ch --type secret_text
+printf '%s' 'mailto:<your-contact>' | pnpm exec cf workers secrets update VAPID_SUBJECT --worker booth2booth-bot-2ch --type secret_text
 ```
 
 Set them once: a new pair ends every subscription, and each browser has to turn notifications on again.
@@ -159,8 +159,8 @@ For a Worker that already runs an older version. An agent can walk you through i
 1. **Find the commit that is live, then get the new code.** The last deployment names its version, and the version carries the commit if it was deployed with `--message` (step 5 below). Otherwise use the commit your checkout was on when you last deployed (`git reflog` lists where it was before a pull).
 
    ```sh
-   pnpm exec cf workers deployments list --worker bot-2ch          # the first entry is live
-   pnpm exec cf workers versions get <version-id> --worker bot-2ch # annotations: workers/message
+   pnpm exec cf workers deployments list --worker booth2booth-bot-2ch          # the first entry is live
+   pnpm exec cf workers versions get <version-id> --worker booth2booth-bot-2ch # annotations: workers/message
    git pull --ff-only && mise install && pnpm install
    ```
 
@@ -173,7 +173,7 @@ For a Worker that already runs an older version. An agent can walk you through i
    - A new `bindings.secret()` is required: put the secret on the Worker before the deploy (`cf workers secrets update`, as in step 7 above).
    - A new rate limiter is bound on every deploy: check that its default namespace id is unused in your account, or set its variable.
    - A changed default or limit applies as soon as you deploy.
-   - Everything else is optional and stays off until you set it up. `pnpm exec cf workers secrets list --worker bot-2ch` shows the names of the secrets you already have, never their values:
+   - Everything else is optional and stays off until you set it up. `pnpm exec cf workers secrets list --worker booth2booth-bot-2ch` shows the names of the secrets you already have, never their values:
 
    | Feature | What it needs | Set it up |
    | --- | --- | --- |

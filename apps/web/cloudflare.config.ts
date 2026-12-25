@@ -9,7 +9,7 @@ import * as entrypoint from './src/server.ts' with { type: 'cf-worker' };
 
 // The Worker's identity, shared with the ROOM binding so the stub is typed as RoomDO.
 const self = {
-  name: 'bot-2ch',
+  name: 'booth2booth-bot-2ch',
   compatibilityDate: '2026-12-01',
   entrypoint,
   // Replaces the wrangler `migrations` history (v1: new_sqlite_classes RoomDO).
