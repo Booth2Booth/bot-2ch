@@ -232,6 +232,20 @@ describe('ThreadView', () => {
     expect(screen.getByText(notice)).toBeTruthy();
   });
 
+  it('shows the rule of the thread under its title, in the parts that are there', () => {
+    const header = () => screen.getByRole('heading', { level: 1 }).parentElement;
+    setup(page([post(1)], { ...thread, postCount: 1, rule: { text: '1レスに1曲', urlDomains: ['soundcloud.com', 'x.co'] } }));
+    expect(header()?.querySelector('dl')?.textContent).toBe('ルール1レスに1曲必須リンクsoundcloud.com, x.co');
+    cleanup();
+
+    setup(page([post(1)], { ...thread, postCount: 1, rule: { urlDomains: ['x.co'] } }));
+    expect(header()?.querySelector('dl')?.textContent).toBe('必須リンクx.co');
+    cleanup();
+
+    setup(page([post(1)], { ...thread, postCount: 1 }));
+    expect(header()?.querySelector('dl')).toBeNull();
+  });
+
   it('pulls new posts from the thread end the page opened with, not from the last loaded post', async () => {
     let sockets: readonly FakeSocket[] = [];
     vi.stubGlobal(

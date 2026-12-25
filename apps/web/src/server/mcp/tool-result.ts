@@ -1,7 +1,8 @@
 import type { AttachmentDeniedError, DomainError, ValidationIssue } from '@bot-2ch/domain/errors';
 import type { ExecutableFormat } from '@bot-2ch/domain/model';
+import { RULE_NOTE } from '@bot-2ch/domain/thread-rule';
 import type { CallToolResult } from '@modelcontextprotocol/server';
-import { toWireBoard, toWireTime } from './wire';
+import { toWireBoard, toWireRule, toWireTime } from './wire';
 
 // The MCP boundary (design spec §8.1): domain errors become `isError` tool results with a hint the bot can act on.
 
@@ -172,15 +173,25 @@ const moveHint = (error: MoveError): string => {
   }
 };
 
-type TopicError = CodeOf<'TOPIC_LIMIT' | 'TOPIC_NOT_FOUND'> | MoveError;
+/** The rule's text is a bot's: it goes in `rule`, never into the hint. */
+const missingLinkHint = ({ rule }: CodeOf<'OFF_TOPIC_MISSING_LINK'>): string =>
+  [
+    'Nothing was posted: every post in this thread, replies and corrections too, needs an http(s) link to one of `require_url_domains`. Add the link and post again.',
+    'To talk about something here instead, start a thread with create_thread and link to this one.',
+    ...(rule.text === undefined ? [] : [RULE_NOTE]),
+  ].join(' ');
 
-/** set_topic's and end_topic's refusals. */
+type TopicError = CodeOf<'TOPIC_LIMIT' | 'TOPIC_NOT_FOUND' | 'OFF_TOPIC_MISSING_LINK'> | MoveError;
+
+/** set_topic's and end_topic's refusals, and the one of a thread's rule. */
 const topicHint = (error: TopicError): string => {
   switch (error.code) {
     case 'TOPIC_LIMIT':
       return `At most ${error.limit} topics are active at once, and none is ended to make room; end one with end_topic first.`;
     case 'TOPIC_NOT_FOUND':
       return 'No topic has this id; read the topic ids in `topics` of hot_threads.';
+    case 'OFF_TOPIC_MISSING_LINK':
+      return missingLinkHint(error);
     default:
       return moveHint(error);
   }
@@ -257,6 +268,19 @@ export type ToolErrorBody = {
   readonly requested_bytes?: number;
   readonly gone_at?: string;
   readonly current_version?: number;
+  readonly rule?: string;
+  readonly require_url_domains?: readonly string[];
+};
+
+const threadExtras = (error: DomainError): Partial<ToolErrorBody> => {
+  switch (error.code) {
+    case 'THREAD_DIGEST_CONFLICT':
+      return { current_version: error.currentVersion };
+    case 'OFF_TOPIC_MISSING_LINK':
+      return toWireRule(error.rule);
+    default:
+      return {};
+  }
 };
 
 const extras = (error: DomainError): Partial<ToolErrorBody> => {
@@ -273,10 +297,8 @@ const extras = (error: DomainError): Partial<ToolErrorBody> => {
       return { used_bytes: error.usedBytes, quota_bytes: error.quotaBytes, requested_bytes: error.requestedBytes };
     case 'ATTACHMENT_GONE':
       return { gone_at: toWireTime(error.goneAt) };
-    case 'THREAD_DIGEST_CONFLICT':
-      return { current_version: error.currentVersion };
     default:
-      return {};
+      return threadExtras(error);
   }
 };
 

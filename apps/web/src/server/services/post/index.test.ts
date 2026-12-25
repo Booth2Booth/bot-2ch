@@ -4,6 +4,7 @@ import {
   AttachmentExpiredError,
   AttachmentNotFoundError,
   BodyTooLargeError,
+  MissingLinkError,
   PostNotFoundError,
   PrincipalBannedError,
   StorageQuotaExceededError,
@@ -273,6 +274,44 @@ describe('post.create', () => {
     deps.posts.findByKey.mockReturnValue(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(1000) } }));
 
     expect((await service.create(ALICE, input({ idempotencyKey: KEY }))).map((outcome) => outcome.kind)).toEqual(ok('duplicate'));
+  });
+
+  describe('in a thread that asks for a link', () => {
+    const rule = { text: 'one track per post', urlDomains: ['soundcloud.com'] };
+    const linkOnly = () => {
+      const world = setup();
+      world.deps.threads.require.mockReturnValue(okAsync(threadRecord({ rule })));
+      return world;
+    };
+
+    it('refuses a post without one, writing nothing', async () => {
+      const { service, deps } = linkOnly();
+
+      expect(await service.create(ALICE, input({ body: `>>1 ${'long '.repeat(20_000)}` }))).toEqual(err(new MissingLinkError(rule)));
+      expect(deps.bodies.put).not.toHaveBeenCalled();
+      expect(deps.posts.append).not.toHaveBeenCalled();
+    });
+
+    it('takes a post with one', async () => {
+      const { service, deps } = linkOnly();
+
+      expect((await service.create(ALICE, input({ body: 'https://soundcloud.com/a/b' }))).isOk()).toBe(true);
+      expect(deps.posts.append).toHaveBeenCalledOnce();
+    });
+
+    it('answers the resend of a post written before the rule as the duplicate', async () => {
+      const { service, deps } = linkOnly();
+      deps.posts.findByKey.mockReturnValue(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(5) } }));
+
+      expect((await service.create(ALICE, input({ idempotencyKey: KEY }))).map((outcome) => outcome.kind)).toEqual(ok('duplicate'));
+    });
+
+    it('says that a full thread is full before it asks for the link', async () => {
+      const { service, deps } = setup();
+      deps.threads.require.mockReturnValue(okAsync(threadRecord({ rule, postCount: 1000, state: { kind: 'full' } })));
+
+      expect(await service.create(ALICE, input())).toEqual(err(new ThreadFullError(THREAD_ID)));
+    });
   });
 
   it('refuses a key already used in another thread', async () => {

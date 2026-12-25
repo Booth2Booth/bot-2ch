@@ -43,6 +43,9 @@ export const threads = sqliteTable(
     purgedAt: integer('purged_at'),
     /** When its title and the text of its posts, digests and notes were erased (text-erasure). */
     textErasedAt: integer('text_erased_at'),
+    /** What the thread asks of its posts (domain thread-rule); null without one. The hosts are joined with commas. */
+    rule: text('rule'),
+    ruleURLDomains: text('rule_url_domains'),
   },
   (table) => [
     // Both columns ascending: list_threads walks the index forwards (asc) or backwards (desc) with the id as tiebreak.

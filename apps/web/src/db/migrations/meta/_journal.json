@@ -239,6 +239,13 @@
       "when": 1798185055533,
       "tag": "0033_masked_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1798223421367,
+      "tag": "0034_thread_rules",
+      "breakpoints": true
     }
   ]
 }

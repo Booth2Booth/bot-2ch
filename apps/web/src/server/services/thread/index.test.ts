@@ -156,6 +156,18 @@ describe('thread.create', () => {
     expect(deps.posts.require).toHaveBeenCalledWith('ID1', 1);
   });
 
+  it('keeps the rule the thread starts with, and does not ask it of post 1', async () => {
+    const { service, deps } = setup();
+    deps.threads.require.mockReturnValue(okAsync(threadRecord()));
+    const rule = { text: 'one track per post', urlDomains: ['soundcloud.com'] };
+
+    expect((await service.create(ALICE, input({ rule }))).isOk()).toBe(true);
+    expect(deps.posts.createThread).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ rule }));
+
+    await service.create(ALICE, input());
+    expect(deps.posts.createThread.mock.calls[1]?.[0]).not.toHaveProperty('rule');
+  });
+
   it('marks the first post as a question, under a trip only', async () => {
     const { service, deps } = setup();
     deps.threads.require.mockReturnValue(okAsync(threadRecord({ id: 'ID1' as typeof THREAD_ID })));

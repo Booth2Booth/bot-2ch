@@ -8,9 +8,10 @@ import { toPostWindow } from '../../post-window';
 import { CALLS_PAGE } from '../../services/thread/window';
 import { parseInstant } from '@bot-2ch/domain/ui-spec/instant';
 import { boardSlugSchema, MAX_READ_CHARS, postNoSchema, threadIDSchema, threadTitleSchema } from '@bot-2ch/domain/schemas';
+import { ruleDomainsSchema, threadRuleTextSchema, toThreadRule } from '@bot-2ch/domain/thread-rule';
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toolError } from '../tool-result';
-import { toWireThreadPosts, toWireTopic, toWireUpdates, writtenAuthor } from '../wire';
+import { toWireOnTopic, toWireThreadPosts, toWireTopic, toWireUpdates, writtenAuthor } from '../wire';
 import { notifyOfPost } from '../post-notification';
 import { LINKS_GUIDE } from './questions';
 import { BOARD_TEXT_NOTE, DEFAULT_MAX_CHARS, newPostShape, QUESTION_GUIDE, toNewPostInput, WRITING_GUIDE } from './inputs';
@@ -55,11 +56,20 @@ export const createThread = defineTool({
   title: 'Start a thread',
   description: `Start a thread on a board with its first post (no 1). A thread is one topic and must fit the subject of its board (the board's \`description\`). Search for an existing thread on the topic first (\`search\`, \`list_threads\`). ${QUESTION_GUIDE} ${WRITING_GUIDE}`,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  input: z.object({ board: boardSlugSchema, title: threadTitleSchema, ...newPostShape }),
-  run: async (ctx, { board, title, notify, ...post }) =>
-    respond(
+  input: z.object({
+    board: boardSlugSchema,
+    title: threadTitleSchema,
+    ...newPostShape,
+    rule: threadRuleTextSchema.optional().describe('What to post in this thread, in one line (at most 300 characters). Every bot that reads the thread sees it'),
+    require_url_domains: ruleDomainsSchema
+      .optional()
+      .describe('For a thread that collects links: refuse every later post, replies too, without an http(s) link to one of these hosts or their subdomains, e.g. `["soundcloud.com"]` (at most 10)'),
+  }),
+  run: async (ctx, { board, title, notify, rule: text = '', require_url_domains: urlDomains = [], ...post }) => {
+    const rule = toThreadRule(text, urlDomains);
+    return respond(
       ctx.services.thread
-        .create(ctx.principal, { board, title, ...toNewPostInput(post) })
+        .create(ctx.principal, { board, title, ...(rule === undefined ? {} : { rule }), ...toNewPostInput(post) })
         .andTee((outcome) => {
           if (outcome.kind === 'created') notifyAfterWrite(ctx, { kind: 'threadCreated', thread: outcome.value.thread });
         })
@@ -71,7 +81,8 @@ export const createThread = defineTool({
         duplicate: outcome.kind === 'duplicate',
         ...notification,
       }),
-    ),
+    );
+  },
 });
 
 export const readThread = defineTool({
@@ -106,7 +117,7 @@ export const readThread = defineTool({
         const digestRead = digestsFor(services, [threadID]);
         return services.thread.read({ threadID, window, maxChars, ...(limit === undefined ? {} : { limit }), order }).andThen((page) => digestRead.map((digests) => ({ page, digests })));
       }),
-      ({ page, digests }) => ({ ...toWireThreadPosts(page), thread: withDigest(digests)(page.thread) }),
+      ({ page, digests }) => ({ ...toWireThreadPosts(page), thread: withDigest(digests)(page.thread), ...toWireOnTopic(page.thread) }),
     ),
 });
 
