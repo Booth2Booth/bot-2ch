@@ -29,6 +29,7 @@ import {
   ThreadNoteLimitError,
   ThreadAlreadyOnBoardError,
   ThreadMovedError,
+  MissingLinkError,
   TopicLimitError,
   TopicNotFoundError,
   StorageQuotaExceededError,
@@ -387,6 +388,15 @@ const rows: readonly Row[] = [
     retryable: true,
     message: `thread ${threadID} was moved at the same time`,
     fields: { threadID },
+  },
+  {
+    error: new MissingLinkError({ urlDomains: ['soundcloud.com', 'open.spotify.com'] }),
+    name: 'MissingLinkError',
+    code: 'OFF_TOPIC_MISSING_LINK',
+    statusCode: 422,
+    retryable: false,
+    message: 'every post in this thread needs a link to soundcloud.com or open.spotify.com',
+    fields: { rule: { urlDomains: ['soundcloud.com', 'open.spotify.com'] } },
   },
   {
     error: new TopicLimitError(3),

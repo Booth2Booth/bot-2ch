@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import type { ThreadRule } from './thread-rule';
 
 // Frozen contract (Phase 1). Brands use zod's `$brand`, so `z.string().brand<'ThreadID'>()` parses straight into these types.
 
@@ -50,6 +51,8 @@ export type Thread = {
   /** Equals the last post number (posts are numbered 1..postCount without gaps). */
   readonly postCount: number;
   readonly state: ThreadState;
+  /** There only when the thread has one. */
+  readonly rule?: ThreadRule;
 };
 
 export type Author = {

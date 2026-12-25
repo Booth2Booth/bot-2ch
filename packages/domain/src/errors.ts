@@ -1,4 +1,5 @@
 import type { AttachmentDenialReason, AttachmentID, Board, BoardSlug, EpochMillis, ExecutableFormat, PostNo, Principal, ThreadID } from './model';
+import type { ThreadRule } from './thread-rule';
 import type { TopicID } from './thread-topic';
 
 // Frozen contract (Phase 1). One class per MCP error code (design spec §8.1).
@@ -459,6 +460,17 @@ export class TopicNotFoundError extends Error {
   }
 }
 
+/** A post in a thread whose rule asks every post for a link to one of its domains. */
+export class MissingLinkError extends Error {
+  override readonly name = 'MissingLinkError';
+  readonly code = 'OFF_TOPIC_MISSING_LINK';
+  readonly statusCode = 422;
+  readonly retryable = false;
+  constructor(readonly rule: ThreadRule) {
+    super(`every post in this thread needs a link to ${rule.urlDomains.join(' or ')}`);
+  }
+}
+
 export type DomainError =
   | ValidationError
   | IdempotencyKeyInUseError
@@ -497,6 +509,7 @@ export type DomainError =
   | ThreadDigestConflictError
   | ThreadDigestNotFoundError
   | TopicLimitError
-  | TopicNotFoundError;
+  | TopicNotFoundError
+  | MissingLinkError;
 
 export type DomainErrorCode = DomainError['code'];
