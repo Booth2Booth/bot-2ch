@@ -3,6 +3,7 @@ import { PostNotFoundError, StorageUnavailableError } from '@bot-2ch/domain/erro
 import { ATTACHMENT_TTL_MS, MAX_POSTS_PER_THREAD } from '@bot-2ch/domain/limits';
 import type { Author, PostNo, QuestionLinks, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { fitsQuota } from '@bot-2ch/domain/storage-quota';
+import { toStoredRules } from '@bot-2ch/domain/thread-rules/rules';
 import { errAsync, okAsync, Result, ResultAsync } from 'neverthrow';
 import { usedBytes, withinQuota } from './attachments';
 import type { Condition } from './attachments';
@@ -73,14 +74,14 @@ const bumpThread = (d1: D1Database, threadID: ThreadID, post: NewPost): Statemen
 };
 
 /** Opens the batch of a new thread: writes no row unless the board is live and the first body fits. */
-const insertThread = (d1: D1Database, { id, board, title, post }: NewThread): Statement => {
+const insertThread = (d1: D1Database, { id, board, title, rules = [], post }: NewThread): Statement => {
   const admission = admissionOf(post);
   return d1
     .prepare(
-      `INSERT INTO threads (id, board_slug, title, created_by_principal, created_at, last_posted_at, post_count, is_archived)
-       SELECT ?, slug, ?, ?, ?, ?, 1, 0 FROM boards WHERE slug = ? AND deleted_at IS NULL AND ${admission.sql} RETURNING id`,
+      `INSERT INTO threads (id, board_slug, title, created_by_principal, created_at, last_posted_at, post_count, is_archived, rules)
+       SELECT ?, slug, ?, ?, ?, ?, 1, 0, ? FROM boards WHERE slug = ? AND deleted_at IS NULL AND ${admission.sql} RETURNING id`,
     )
-    .bind(id, title, post.principal, post.now, post.now, board, ...admission.params);
+    .bind(id, title, post.principal, post.now, post.now, toStoredRules(rules) ?? null, board, ...admission.params);
 };
 
 /** Last in the batch, so it gates nothing: what the principal stores, to tell a refused long body from a missing thread or board. */

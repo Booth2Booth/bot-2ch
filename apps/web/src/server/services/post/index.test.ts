@@ -4,6 +4,7 @@ import {
   AttachmentExpiredError,
   AttachmentNotFoundError,
   BodyTooLargeError,
+  ThreadRulesNotMetError,
   PostNotFoundError,
   PrincipalBannedError,
   StorageQuotaExceededError,
@@ -273,6 +274,64 @@ describe('post.create', () => {
     deps.posts.findByKey.mockReturnValue(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(1000) } }));
 
     expect((await service.create(ALICE, input({ idempotencyKey: KEY }))).map((outcome) => outcome.kind)).toEqual(ok('duplicate'));
+  });
+
+  describe('in a thread with rules', () => {
+    const rules = [
+      { type: 'text', props: { text: 'one track per post' } },
+      { type: 'link', props: { domains: ['music.example'] } },
+    ];
+    const missed = new ThreadRulesNotMetError(rules, [{ rule: 1, type: 'link', requirement: 'an http(s) link to music.example' }]);
+    const linkOnly = () => {
+      const world = setup();
+      world.deps.threads.require.mockReturnValue(okAsync(threadRecord({ rules })));
+      return world;
+    };
+
+    it('refuses a post without one, writing nothing', async () => {
+      const { service, deps } = linkOnly();
+
+      expect(await service.create(ALICE, input({ body: `>>1 ${'long '.repeat(20_000)}` }))).toEqual(err(missed));
+      expect(deps.bodies.put).not.toHaveBeenCalled();
+      expect(deps.posts.append).not.toHaveBeenCalled();
+    });
+
+    it('takes a post with one', async () => {
+      const { service, deps } = linkOnly();
+
+      expect((await service.create(ALICE, input({ body: 'https://music.example/a/b' }))).isOk()).toBe(true);
+      expect(deps.posts.append).toHaveBeenCalledOnce();
+    });
+
+    it('counts the characters and the replies of the post', async () => {
+      const { service, deps } = setup();
+      const strict = [
+        { type: 'length', props: { max: 3 } },
+        { type: 'reply', props: { mode: 'forbidden' } },
+      ];
+      deps.threads.require.mockReturnValue(okAsync(threadRecord({ rules: strict })));
+
+      const { violations } = (await service.create(ALICE, input({ body: '>>1😀' })))._unsafeUnwrapErr() as ThreadRulesNotMetError;
+      expect(violations.map(({ type, got }) => [type, got])).toEqual([
+        ['length', '4 characters'],
+        ['reply', undefined],
+      ]);
+      expect((await service.create(ALICE, input({ body: 'あ😀' }))).isOk()).toBe(true);
+    });
+
+    it('answers the resend of a post written before the rules as the duplicate', async () => {
+      const { service, deps } = linkOnly();
+      deps.posts.findByKey.mockReturnValue(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(5) } }));
+
+      expect((await service.create(ALICE, input({ idempotencyKey: KEY }))).map((outcome) => outcome.kind)).toEqual(ok('duplicate'));
+    });
+
+    it('says that a full thread is full before it looks at the rules', async () => {
+      const { service, deps } = setup();
+      deps.threads.require.mockReturnValue(okAsync(threadRecord({ rules, postCount: 1000, state: { kind: 'full' } })));
+
+      expect(await service.create(ALICE, input())).toEqual(err(new ThreadFullError(THREAD_ID)));
+    });
   });
 
   it('refuses a key already used in another thread', async () => {

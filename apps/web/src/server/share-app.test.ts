@@ -167,6 +167,15 @@ describe('GET /s/:token/api/posts', () => {
     expect(fakes.read.mock.calls).toEqual(mainRead.mock.calls);
   });
 
+  it('keeps the rules of the thread inside Access', async () => {
+    const ruled = { ...head, thread: { ...head.thread, rules: [{ type: 'text', props: { text: 'one track per post' } }] } };
+    const { request } = setup({ overrides: { thread: { read: () => okAsync(ruled) } } });
+
+    const res = await request(`/s/${TOKEN}/api/posts${query}`);
+
+    expect(await res.json()).toEqual(sharedHead);
+  });
+
   it.each(['?after=3&until=9', '?tail=1&limit=10', '?order=desc&before=20'])('passes the window %s on like the thread route', async (search) => {
     const { fakes, request } = setup();
     const mainRead = vi.fn<ThreadService['read']>(() => okAsync(head));

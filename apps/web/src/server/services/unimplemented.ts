@@ -66,4 +66,5 @@ export const unimplementedServices: Services = {
   ogImage: { render: storage('ogImage.render') },
   // forBots never fails, so it answers as a board with no topic does.
   topic: { list: storage('topic.list'), forBots: () => okAsync([]), set: storage('topic.set'), end: storage('topic.end') },
+  threadRules: { set: storage('threadRules.set') },
 };

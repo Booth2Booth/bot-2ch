@@ -47,6 +47,7 @@ beforeEach(() => {
   db.exec('UPDATE posts SET body_r2_bytes = 70000 WHERE seq = 2');
   seedWords(GONE);
   seedWords(LIVE);
+  db.exec("UPDATE threads SET rules = '[]'");
   db.exec(`UPDATE threads SET deleted_at = ${DUE} WHERE id = 'gone'; UPDATE posts SET deleted_at = ${DUE} WHERE seq = 4`);
 });
 
@@ -89,9 +90,9 @@ describe('eraseThreadSQL', () => {
   it('erases the title and every text of the thread, and keeps its rows', () => {
     run(eraseThreadSQL(GONE, DUE, NOW));
 
-    expect(rowsOf(db, fragment('SELECT title, text_erased_at FROM threads ORDER BY id'))).toEqual([
-      { title: '', text_erased_at: NOW },
-      { title: 'Live', text_erased_at: null },
+    expect(rowsOf(db, fragment('SELECT title, rules, text_erased_at FROM threads ORDER BY id'))).toEqual([
+      { title: '', rules: null, text_erased_at: NOW },
+      { title: 'Live', rules: '[]', text_erased_at: null },
     ]);
     expect([textOf(1), textOf(2)]).toEqual([ERASED, ERASED]);
     expect(rowsOf(db, fragment('SELECT no, seq, body_chars FROM posts WHERE thread_id = ? ORDER BY no', GONE))).toEqual([

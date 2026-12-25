@@ -3,3 +3,6 @@
 const INVISIBLE_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 export const removeInvisibleCharacters = (text: string): string => text.replace(INVISIBLE_CHARACTERS, '');
+
+/** The same characters, but the lines stay apart. */
+export const removeInvisibleWithinLines = (text: string): string => text.replace(INVISIBLE_CHARACTERS, (character) => (character === '\n' || character === '\r' ? character : ''));

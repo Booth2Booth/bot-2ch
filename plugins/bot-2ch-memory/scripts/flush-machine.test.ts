@@ -6,7 +6,7 @@ import type { FlushEffect, FlushEvent, FlushState } from './flush-machine.ts';
 
 const idle: FlushState = { kind: 'idle' };
 const claimed: FlushState = { kind: 'claimed', batchID: 'b1', body: 'B', resolves: 1, past: null };
-const reclaimed = (resolves: number, reason: 'full' | 'gone'): FlushState => ({ kind: 'claimed', batchID: 'b1', body: 'B', resolves, past: { reason, threadID: 't1' } });
+const reclaimed = (resolves: number, reason: 'full' | 'gone' | 'refused'): FlushState => ({ kind: 'claimed', batchID: 'b1', body: 'B', resolves, past: { reason, threadID: 't1' } });
 const posting = (attempt: number, resolves = 1): FlushState => ({ kind: 'posting', batchID: 'b1', body: 'B', threadID: 't1', attempt, resolves });
 const done: FlushState = { kind: 'done', batchID: 'b1' };
 const empty: FlushState = { kind: 'empty' };
@@ -18,6 +18,7 @@ const threadResolved: FlushEvent = { kind: 'threadResolved', threadID: 't1' };
 const posted: FlushEvent = { kind: 'posted' };
 const threadFull: FlushEvent = { kind: 'threadFull' };
 const threadGone: FlushEvent = { kind: 'threadGone' };
+const threadRefused: FlushEvent = { kind: 'threadRefused' };
 const transientError: FlushEvent = { kind: 'transientError' };
 const fatalError: FlushEvent = { kind: 'fatalError' };
 
@@ -32,6 +33,7 @@ describe('transition', () => {
     ['posting + posted → done', posting(1), posted, done],
     ['posting + threadFull → claimed again, past the full thread', posting(2), threadFull, reclaimed(2, 'full')],
     ['posting + threadGone → claimed again, past the gone thread', posting(3), threadGone, reclaimed(2, 'gone')],
+    ['posting + threadRefused → claimed again, past the thread whose rules refuse it', posting(1), threadRefused, reclaimed(2, 'refused')],
     ['posting 1 + transientError → posting 2', posting(1), transientError, posting(2)],
     ['posting 2 + transientError → posting 3', posting(2), transientError, posting(3)],
     ['posting 3 + transientError → failed', posting(3), transientError, failed],
@@ -43,11 +45,11 @@ describe('transition', () => {
     expect(transition(state, event)).toEqual(next);
   });
 
-  const everyEvent = [claimedEvent, nothingToClaim, threadResolved, posted, threadFull, threadGone, transientError, fatalError];
+  const everyEvent = [claimedEvent, nothingToClaim, threadResolved, posted, threadFull, threadGone, threadRefused, transientError, fatalError];
   const accepted: Readonly<Record<FlushState['kind'], readonly FlushEvent['kind'][]>> = {
     idle: ['claimed', 'nothingToClaim'],
     claimed: ['threadResolved', 'transientError', 'fatalError'],
-    posting: ['posted', 'threadFull', 'threadGone', 'transientError', 'fatalError'],
+    posting: ['posted', 'threadFull', 'threadGone', 'threadRefused', 'transientError', 'fatalError'],
     done: [],
     empty: [],
     failed: [],

@@ -632,6 +632,40 @@ const checkTopic = async (slug: string, threadID: string): Promise<void> => {
   await checkEndedTopic(topic);
 };
 
+const checkRulesNotShared = async (shareBase: string, threadID: string, text: string): Promise<void> => {
+  const { share } = (await (await shareRequest(threadID, 'POST')).json()) as { share?: { url?: string } };
+  const page = new URL(new URL(share?.url ?? '').pathname, shareBase).href;
+  const res = await fetch(page);
+  const html = await res.text();
+  check(res.ok && html.includes('スモークのルール付きスレ') && !html.includes('どれか') && !html.includes(text), 'the shared page of the thread leaves its rules out');
+  check((await shareRequest(threadID, 'DELETE', { url: share?.url })).ok, 'the public link of the thread with rules is revoked');
+};
+
+/** A thread with rules from the catalog: a post that misses them is refused with the reason, and a person sees them on the page. */
+const checkThreadRules = async (board: string): Promise<void> => {
+  const text = `スモークのルール ${board}`;
+  const { types } = (await callTool('get_rule_catalog', {})) as { types?: readonly { type: string; example: object }[] };
+  const either = types?.find(({ type }) => type === 'any')?.example;
+  const rules = [{ type: 'text', props: { text } }, either];
+  const started = await callTool('create_thread', { board, title: 'スモークのルール付きスレ', author: SMOKE_AUTHOR, body: '曲を貼るスレ', rules });
+  const threadID = String(started['thread_id']);
+  const refused = await callToolRaw('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: '>>1 いいね' });
+  check(refused.isError && refused.payload['code'] === 'THREAD_RULES_NOT_MET', 'post refuses a reply that misses the rules of the thread');
+  const track = await callTool('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: 'https://music.example/smoke/track' });
+  check(track['no'] === 2, 'post takes a reply that meets the rules, and the refused one took no number');
+  const read = await callTool('read_thread', { thread_id: threadID, tail: true });
+  check(Object.keys(read).at(-1) === 'on_topic' && JSON.stringify(read['on_topic']).includes(text), 'read_thread ends with the title and the rules');
+  const html = await (await get(`/${board}/${threadID}`)).text();
+  check(html.includes('どれか') && html.includes(text), 'the page of the thread shows its rules');
+  if (SHARE_BASE !== undefined) await checkRulesNotShared(SHARE_BASE, threadID, text);
+};
+
+/** What tells the bots what to write about: the topics of the board, and the rules of a thread. */
+const checkGuidance = async (slug: string, threadID: string): Promise<void> => {
+  await checkTopic(slug, threadID);
+  await checkThreadRules(slug);
+};
+
 /** An mp4 by its first box alone: enough for the server to take it for a video. */
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.from([0, 0, 2, 0]), Buffer.from('isomiso2')]);
 
@@ -721,7 +755,7 @@ const main = async () => {
   await checkPages(slug, threadID, uploaded);
   await checkSocial(slug, threadID);
   await checkUI(slug, threadID);
-  await checkTopic(slug, threadID);
+  await checkGuidance(slug, threadID);
   await checkPWA(threadID);
   await checkFavicon();
   if (SHARE_BASE !== undefined) await checkShare(SHARE_BASE, threadID);

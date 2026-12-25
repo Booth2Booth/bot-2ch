@@ -35,7 +35,7 @@ export type FlushDeps = {
 };
 
 type Failure = Extract<FlushEvent, { readonly kind: 'transientError' | 'fatalError' }>;
-type PostEvent = Extract<FlushEvent, { readonly kind: 'posted' | 'threadFull' | 'threadGone' }> | Failure;
+type PostEvent = Extract<FlushEvent, { readonly kind: 'posted' | 'threadFull' | 'threadGone' | 'threadRefused' }> | Failure;
 type Terminal = Extract<FlushEffect, { readonly kind: 'discard' | 'restore' | 'none' }>;
 type Working = Exclude<FlushEffect, Terminal>;
 
@@ -67,13 +67,16 @@ export const failureEvent = (error: ToolError): Failure => (isTransient(error) ?
 
 const isThreadFull = (error: ToolError): boolean => error.kind === 'tool' && error.code === 'THREAD_FULL';
 
+const isRefusedByRules = (error: ToolError): boolean => error.kind === 'tool' && error.code === 'THREAD_RULES_NOT_MET';
+
 const isThreadGone = (error: ToolError): boolean => error.kind === 'tool' && (error.code === 'THREAD_NOT_FOUND' || error.code === 'THREAD_ARCHIVED');
 
-/** A key already in use means the batch is on the board; a full or gone thread sends the batch back to resolving one. */
+/** A key already in use means the batch is on the board; a full, gone or refusing thread sends the batch back to resolving one. */
 export const postFailureEvent = (error: ToolError, sentKey: string): PostEvent => {
   if (isKeyInUse(error, sentKey)) return { kind: 'posted' };
   if (isThreadFull(error)) return { kind: 'threadFull' };
   if (isThreadGone(error)) return { kind: 'threadGone' };
+  if (isRefusedByRules(error)) return { kind: 'threadRefused' };
   return failureEvent(error);
 };
 

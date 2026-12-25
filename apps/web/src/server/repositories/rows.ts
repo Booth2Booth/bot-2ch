@@ -2,6 +2,7 @@ import type { AttachmentLifecycle } from '@bot-2ch/domain/attachment-lifecycle';
 import { ATTACHMENT_TTL_MS, MAX_POSTS_PER_THREAD } from '@bot-2ch/domain/limits';
 import { kindOfStored } from '@bot-2ch/domain/stored-kind';
 import type { Attachment, AttachmentID, AttachmentState, BoardSlug, EpochMillis, Principal, Thread, ThreadID, ThreadState } from '@bot-2ch/domain/model';
+import { readStoredRules } from '@bot-2ch/domain/thread-rules/rules';
 import { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
@@ -20,14 +21,21 @@ export type ThreadRow = {
   readonly is_archived: number;
   readonly deleted_at: number | null;
   readonly purged_at: number | null;
+  /** Not read for a list of threads: only a thread by itself shows its rules. */
+  readonly rules?: string | null;
 };
 
-export const THREAD_COLUMNS = 'id, board_slug, title, created_at, last_posted_at, post_count, is_archived, deleted_at, purged_at';
+export const THREAD_COLUMNS = 'id, board_slug, title, created_at, last_posted_at, post_count, is_archived, deleted_at, purged_at, rules';
 
 const threadState = (row: ThreadRow): ThreadState => {
   if (row.deleted_at !== null) return { kind: 'deleted', deletedAt: row.deleted_at };
   if (row.is_archived !== 0) return { kind: 'archived' };
   return row.post_count >= MAX_POSTS_PER_THREAD ? { kind: 'full' } : { kind: 'open' };
+};
+
+const threadRules = ({ rules }: ThreadRow): Pick<Thread, 'rules'> => {
+  const read = rules === null || rules === undefined ? [] : readStoredRules(rules);
+  return read.length === 0 ? {} : { rules: read };
 };
 
 export const toThread = (row: ThreadRow): Thread => ({
@@ -38,6 +46,7 @@ export const toThread = (row: ThreadRow): Thread => ({
   lastPostedAt: row.last_posted_at,
   postCount: row.post_count,
   state: threadState(row),
+  ...threadRules(row),
 });
 
 export const toThreadRecord = (row: ThreadRow): ThreadRecord => ({ thread: toThread(row), purge: row.purged_at === null ? 'requested' : 'done' });

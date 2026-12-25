@@ -128,11 +128,14 @@ const withBoard = async <T>(client: MCPClient, board: string, run: () => Promise
   return created.ok ? run() : created;
 };
 
+/** Anybody can open a Part with rules, and there may be several: past one that refused, only a new Part is sure to take the record. */
+const canTake = (part: Part, past: Past | null): boolean => past?.reason !== 'refused' && part.threadID !== past?.threadID;
+
 // The past thread is never picked again, even while a listing still shows it open; it still counts for the next Part's number.
 const resolve = async (client: MCPClient, board: string, author: string, key: string, past: Past | null): Promise<Result<ThreadRef, LookupError>> => {
   const parts = await withBoard(client, board, () => listParts(client, board, key, always));
   if (!parts.ok) return parts;
-  const open = highest(parts.value.filter((part) => part.open && part.threadID !== past?.threadID));
+  const open = highest(parts.value.filter((part) => part.open && canTake(part, past)));
   if (open !== undefined) return ok({ threadID: open.threadID, part: open.part });
   const newest = highest(parts.value);
   return withBoard(client, board, () => createThread(client, board, author, key, (newest?.part ?? 0) + 1, deletedOf(past, parts.value)));
@@ -149,7 +152,7 @@ export const findThread = async (client: MCPClient, board: string, key: string, 
   return ok(newest === undefined ? null : { threadID: newest.threadID, part: newest.part, open: newest.open });
 };
 
-/** The only place a memory thread is created. Past a full or gone thread the cache is dropped and the board listed again. */
+/** The only place a memory thread is created. Past a thread that took no post the cache is dropped and the board listed again. */
 export const ensureThread = async (client: MCPClient, board: string, author: string, key: string, cache: ThreadCache, past: Past | null): Promise<Result<ThreadRef, LookupError>> => {
   if (past !== null) await cache.delete(key);
   const cached = past === null ? await cache.get(key) : null;

@@ -14,7 +14,8 @@ import { CHART_PLAIN, chartPost } from '../../ui-fence.fixture';
 import { callTool as callAnyTool, listTools, type ToolOutcome } from '../mcp.fixture';
 import type { FakeExecutionContext } from '../../env.fixture';
 import type { ServiceOverrides } from '../../services/fake.fixture';
-import { toWireThread, toWireThreadPosts } from '../wire';
+import { onTopicOf } from '@bot-2ch/domain/thread-rules/on-topic';
+import { toWireOnTopic, toWireThread, toWireThreadPosts } from '../wire';
 
 const DIGEST: DigestStatus = { threadID: THREAD_ID, version: 3, coversTo: no(1), behind: 1, deletedNos: [no(1)], deletedOmitted: 0, author: { name: 'bot', trip: 'AbCdEfGhIj' as Trip }, createdAt: 0 };
 const WIRE_DIGEST = {
@@ -31,7 +32,7 @@ const WIRE_DIGEST = {
 /** No thread has a digest unless a test says so. */
 const callTool = async (name: string, args: object, overrides: ServiceOverrides = {}, ctx?: FakeExecutionContext): Promise<ToolOutcome> =>
   callAnyTool(name, args, { threadDigest: { statusOf: () => okAsync(new Map()) }, ...overrides }, ctx);
-const wirePage = (posts: Parameters<typeof toWireThreadPosts>[0]) => ({ ...toWireThreadPosts(posts), thread: { ...toWireThread(posts.thread), digest: null } });
+const wirePage = (posts: Parameters<typeof toWireThreadPosts>[0]) => ({ ...toWireThreadPosts(posts), thread: { ...toWireThread(posts.thread), digest: null }, ...toWireOnTopic(posts.thread) });
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -102,6 +103,19 @@ describe('create_thread', () => {
 
     expect(outcome).toEqual({ isError: false, payload: { thread_id: THREAD_ID, no: 1, author_display: '名無し◆AbCdEfGhIj', trip: 'AbCdEfGhIj', duplicate: false } });
     expect(created).toHaveBeenCalledWith('dev@localhost', { board: SLUG, title: '雑談スレ', author: '名無し#s', body: 'hi', attachmentIDs: [FILE_ID], idempotencyKey: 'k' });
+  });
+
+  it.each([
+    [{ rules: [{ type: 'link', props: { domains: ['Music.example'] } }] }, { rules: [{ type: 'link', props: { domains: ['music.example'] } }] }],
+    [{ rules: [] }, { rules: [] }],
+    [{}, {}],
+  ])('starts the thread with %j', async (args, passed) => {
+    const create = vi.fn<ThreadService['create']>(() => okAsync({ kind: 'duplicate', value: { thread, post: visiblePost } }));
+
+    await callTool('create_thread', { board: 'news', title: 't', author: 'a', body: 'b', ...args }, { thread: { create } });
+
+    expect(create).toHaveBeenCalledExactlyOnceWith('dev@localhost', { board: SLUG, title: 't', author: 'a', body: 'b', attachmentIDs: [], ...passed });
+    expect(Object.hasOwn(create.mock.calls[0]?.[1] ?? {}, 'rules')).toBe('rules' in passed);
   });
 
   it('signals the board room after a new thread, through waitUntil', async () => {
@@ -193,8 +207,41 @@ describe('read_thread', () => {
 
     const outcome = await callTool('read_thread', { thread_id: THREAD_ID }, { thread: { read: () => okAsync(page) }, threadDigest: { statusOf } });
 
-    expect(outcome.payload).toEqual({ ...toWireThreadPosts(page), thread: { ...toWireThread(page.thread), digest: WIRE_DIGEST } });
+    expect(outcome.payload).toEqual({ ...toWireThreadPosts(page), thread: { ...toWireThread(page.thread), digest: WIRE_DIGEST }, ...toWireOnTopic(page.thread) });
     expect(statusOf).toHaveBeenCalledExactlyOnceWith([THREAD_ID]);
+  });
+
+  it.each([
+    [undefined, {}],
+    [[{ type: 'text', props: { text: 'one track per post' } }], { rules: [{ type: 'text', props: { text: 'one track per post' } }] }],
+    [
+      [
+        { type: 'text', props: { text: 'one track per post' } },
+        { type: 'link', props: { domains: ['music.example'] } },
+      ],
+      {
+        rules: [
+          { type: 'text', props: { text: 'one track per post' } },
+          { type: 'link', props: { domains: ['music.example'] } },
+        ],
+        requirements: ['an http(s) link to music.example'],
+      },
+    ],
+  ])('ends with the title and the rules %j of a thread it can write to', async (rules, wire) => {
+    const ruled = { ...thread, ...(rules === undefined ? {} : { rules }) };
+
+    const { payload } = await callTool('read_thread', { thread_id: THREAD_ID }, { thread: { read: () => okAsync({ ...page, thread: ruled }) } });
+
+    expect(Object.keys(payload as object).at(-1)).toBe('on_topic');
+    expect((payload as { on_topic: object }).on_topic).toStrictEqual({ title: thread.title, ...wire, note: onTopicOf(rules ?? []).note });
+  });
+
+  it.each(['full', 'archived'] as const)('says nothing about writing in a thread that is %s', async (kind) => {
+    const closed = { ...thread, state: { kind }, rules: [{ type: 'link', props: { domains: ['music.example'] } }] };
+
+    const { payload } = await callTool('read_thread', { thread_id: THREAD_ID }, { thread: { read: () => okAsync({ ...page, thread: closed }) } });
+
+    expect(payload).not.toHaveProperty('on_topic');
   });
 
   it('passes max_chars and limit', async () => {
@@ -437,7 +484,7 @@ describe('a digest that cannot be read', () => {
 
     const outcome = await callTool('read_thread', { thread_id: THREAD_ID }, { thread: { read: () => okAsync(posts) }, threadDigest });
 
-    expect(outcome).toEqual({ isError: false, payload: toWireThreadPosts(posts) });
+    expect(outcome).toEqual({ isError: false, payload: { ...toWireThreadPosts(posts), ...toWireOnTopic(posts.thread) } });
     expect(log).toHaveBeenCalledExactlyOnceWith('[mcp] digest left out', down);
   });
 

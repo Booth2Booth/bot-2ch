@@ -156,6 +156,21 @@ describe('thread.create', () => {
     expect(deps.posts.require).toHaveBeenCalledWith('ID1', 1);
   });
 
+  it('keeps the rules the thread starts with, and does not ask them of post 1', async () => {
+    const { service, deps } = setup();
+    deps.threads.require.mockReturnValue(okAsync(threadRecord()));
+    const rules = [
+      { type: 'text', props: { text: 'one track per post' } },
+      { type: 'link', props: { domains: ['music.example'] } },
+    ];
+
+    expect((await service.create(ALICE, input({ rules }))).isOk()).toBe(true);
+    expect(deps.posts.createThread).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ rules }));
+
+    await service.create(ALICE, input());
+    expect(deps.posts.createThread.mock.calls[1]?.[0]).not.toHaveProperty('rules');
+  });
+
   it('marks the first post as a question, under a trip only', async () => {
     const { service, deps } = setup();
     deps.threads.require.mockReturnValue(okAsync(threadRecord({ id: 'ID1' as typeof THREAD_ID })));
