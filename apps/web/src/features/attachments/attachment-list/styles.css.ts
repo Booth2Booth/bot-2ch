@@ -9,6 +9,7 @@ export const root = css({
 
 export const item = css({
   display: 'flex',
+  alignItems: 'flex-start',
   // A picture smaller than the mark: the mark stays inside the box, off the next attachment.
   '&[data-masked]': { minWidth: '[5rem]', minHeight: '[2rem]' },
 });
@@ -23,9 +24,12 @@ export const markedItem = css({
   maxWidth: 'full',
 });
 
+/** The largest width is here, as a length: a percentage on the image would not count when the frame is sized to it. */
 export const imageButton = css({
   display: 'block',
   position: 'relative',
+  minWidth: '[0]',
+  maxWidth: '[calc(20rem + 2px)]',
   padding: '0',
   bg: 'transparent',
   cursor: 'zoom-in',
@@ -37,7 +41,7 @@ export const imageButton = css({
 
 export const image = css({
   display: 'block',
-  maxWidth: '[min(100%, 20rem)]',
+  maxWidth: 'full',
   maxHeight: '[16rem]',
   width: 'auto',
   height: 'auto',

@@ -122,3 +122,56 @@ describe('a file that the share host withholds, in a browser', () => {
     expect(page.getByText('このファイルは公開ページでは表示できません').elements()).toHaveLength(1 - buttons);
   });
 });
+
+describe('the frame of an image, in a browser', () => {
+  const drawn = (width: number, height: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`)}`;
+
+  // 1 rem is 15 px here: at most 300 px wide and 240 px high.
+  it.each([
+    ['wide', 960, 600, 1280, [300, 188]],
+    ['very wide', 3000, 300, 1280, [300, 30]],
+    ['tall', 600, 1200, 1280, [120, 240]],
+    ['small', 40, 30, 1280, [40, 30]],
+    ['wide, on a narrow phone', 960, 600, 300, [298, 186]],
+  ] as const)('fits a %s picture without a gap', async (_name, width, height, viewport, size) => {
+    await page.viewport(viewport, 800);
+    const policy = { ...DEFAULT_VIEW_POLICY, fileURL: () => drawn(width, height) };
+    await render(
+      <ViewPolicyProvider policy={policy}>
+        <AttachmentList attachments={[{ ...imageAttachment, width, height }]} />
+      </ViewPolicyProvider>,
+    );
+    await vi.waitFor(() => expect(document.querySelector('img')?.naturalWidth).toBeGreaterThan(0));
+    const frame = page.getByRole('button').element().getBoundingClientRect();
+    const image = document.querySelector('img')?.getBoundingClientRect() ?? new DOMRect();
+    const item = page.getByRole('listitem').element().getBoundingClientRect();
+
+    // The frame's border is 1 px a side.
+    expect([Math.round(frame.width - image.width), Math.round(frame.height - image.height), Math.round(item.width - frame.width)]).toEqual([2, 2, 0]);
+    expect([Math.round(image.width), Math.round(image.height)]).toEqual(size);
+    expect(Math.abs(image.width / image.height - width / height)).toBeLessThan(0.1);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(viewport);
+    await page.viewport(1280, 800);
+  });
+
+  it('keeps the frame on a picture that stands beside a taller one', async () => {
+    await page.viewport(1280, 800);
+    const wide = { ...imageAttachment, width: 960, height: 300 };
+    const tall = { ...imageAttachment, id: videoAttachment.id, width: 600, height: 1200 };
+    const policy = { ...DEFAULT_VIEW_POLICY, fileURL: (id: string) => (id === tall.id ? drawn(600, 1200) : drawn(960, 300)) };
+    await render(
+      <ViewPolicyProvider policy={policy}>
+        <AttachmentList attachments={[wide, tall]} />
+      </ViewPolicyProvider>,
+    );
+    const images = [...document.querySelectorAll('img')];
+    await vi.waitFor(() => expect(images.map((image) => image.naturalWidth > 0)).toEqual([true, true]));
+    const frames = page
+      .getByRole('button')
+      .elements()
+      .map((frame) => frame.getBoundingClientRect());
+
+    expect(frames[0]?.top).toBe(frames[1]?.top);
+    expect(frames.map((frame, index) => Math.round(frame.height - (images[index]?.getBoundingClientRect().height ?? 0)))).toEqual([2, 2]);
+  });
+});
