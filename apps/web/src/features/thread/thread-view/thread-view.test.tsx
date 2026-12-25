@@ -794,11 +794,12 @@ describe('ThreadView publish control', () => {
     expect(await screen.findByRole('menuitem', { name: '外部に公開' })).toBeTruthy();
   });
 
-  it('shows 公開中 beside the title while the thread is public', async () => {
+  it('shows 公開中 before the title while the thread is public', async () => {
     renderView(DEFAULT_VIEW_POLICY, page([post(1)], ofThread(1)), [], () => json({ share: { url: 'https://share.example/s/t' } }));
     const badge = await screen.findByText('公開中');
-    expect(badge.parentElement?.previousElementSibling?.tagName).toBe('H1');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('雑談スレ');
+    const title = screen.getByRole('heading', { level: 1 });
+    expect(badge.compareDocumentPosition(title)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(title.textContent).toBe('雑談スレ');
   });
 
   it('never reads the share status on the share page', async () => {
