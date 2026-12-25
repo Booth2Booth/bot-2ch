@@ -2,7 +2,7 @@ import type { Post, PostNo, QuestionLinks, Trip, UpdatesCursor } from '@bot-2ch/
 import type { MentionSince } from '@bot-2ch/domain/mention-feed';
 import type { TopicID } from '@bot-2ch/domain/thread-topic';
 import { describe, expect, it } from 'vitest';
-import { fileAttachment, goneFile, imageAttachment, largeFile, videoAttachment } from '../attachment.fixture';
+import { fileAttachment, goneFile, imageAttachment, largeFile, MASKED_SECRET, maskedImage, videoAttachment } from '../attachment.fixture';
 import { board, deletedPost, no, SLUG, thread, THREAD_ID, visiblePost } from '../domain.fixture';
 import type { PostSummaryRow } from '../repositories/ports';
 import {
@@ -23,6 +23,8 @@ import {
   toWireUpdates,
   writtenAuthor,
 } from './wire';
+
+const visibleState = visiblePost.state as Extract<Post['state'], { kind: 'visible' }>;
 
 const truncatedPost: Post = {
   ...visiblePost,
@@ -62,6 +64,7 @@ describe('wire shapes', () => {
       attachment_id: imageAttachment.id,
       kind: 'image',
       filename: 'cat.png',
+      masked: false,
       mime: 'image/png',
       bytes: 1234,
       url: `/files/${imageAttachment.id}`,
@@ -81,6 +84,7 @@ describe('wire shapes', () => {
       attachment_id: videoAttachment.id,
       kind: 'video',
       filename: 'demo.mp4',
+      masked: false,
       mime: 'video/mp4',
       bytes: 40_055_603,
       url: `/files/${videoAttachment.id}`,
@@ -95,11 +99,33 @@ describe('wire shapes', () => {
     expect(toWireAttachment({ ...videoAttachment, width: null, height: null })).toMatchObject({ width: null, height: null });
   });
 
+  it('a masked attachment says its kind, size and state, and that it is masked', () => {
+    const answer = { attachment_id: maskedImage.id, kind: 'image', masked: true, bytes: 1234, url: null, attached: true, expires_at: null, gone: false, gone_at: null };
+
+    expect(toWireAttachment(maskedImage)).toStrictEqual(answer);
+    expect(toWireAttachment({ ...maskedImage, state: { kind: 'pending', expiresAt: 1_700_086_400_000 } })).toStrictEqual({ ...answer, attached: false, expires_at: '2023-11-16T07:13:20.000+09:00' });
+    expect(toWireAttachment({ ...goneFile, masked: true })).toStrictEqual({
+      ...answer,
+      attachment_id: goneFile.id,
+      kind: 'file',
+      bytes: goneFile.bytes,
+      gone: true,
+      gone_at: '2023-12-15T08:13:20.000+09:00',
+    });
+  });
+
+  it('a post does not tell a masked attachment either', () => {
+    const post: Post = { ...visiblePost, state: { ...visibleState, attachments: [maskedImage] } };
+
+    expect(JSON.stringify(toWirePost(post))).not.toContain(MASKED_SECRET);
+  });
+
   it('pending file', () => {
     expect(toWireAttachment(fileAttachment)).toEqual({
       attachment_id: fileAttachment.id,
       kind: 'file',
       filename: fileAttachment.filename,
+      masked: false,
       mime: 'text/html',
       bytes: 99,
       url: `/files/${fileAttachment.id}`,
@@ -120,6 +146,7 @@ describe('wire shapes', () => {
       attachment_id: goneFile.id,
       kind: 'file',
       filename: 'model-q4.gguf',
+      masked: false,
       mime: 'application/octet-stream',
       bytes: 16_900_000_000,
       url: null,

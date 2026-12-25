@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FILE_ID, IMAGE_ID, SECOND_IMAGE_ID, VIDEO_ID, fileAttachment, goneFile, imageAttachment, largeFile, videoAttachment } from '../../../server/attachment.fixture';
+import { FILE_ID, IMAGE_ID, SECOND_IMAGE_ID, VIDEO_ID, fileAttachment, goneFile, hiddenImage, imageAttachment, largeFile, videoAttachment } from '../../../server/attachment.fixture';
 import { DEFAULT_VIEW_POLICY, ViewPolicyProvider, type ViewPolicy } from '../../share/view-policy';
 import { AttachmentList } from './index';
 
@@ -12,6 +12,59 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe('an attachment for human readers', () => {
+  it('names the mark in the button of an image, and shows it', () => {
+    render(<AttachmentList attachments={[{ ...imageAttachment, masked: true }]} />);
+    const button = screen.getByRole('button', { name: 'Open image: cat.png（人だけに表示）' });
+
+    expect(button.textContent).toBe('人だけ');
+  });
+
+  it('says so in the opened gallery, for that image only', () => {
+    const dog = { ...imageAttachment, id: SECOND_IMAGE_ID, filename: 'dog.png' };
+    render(<AttachmentList attachments={[{ ...imageAttachment, masked: true }, dog]} />);
+    fireEvent.click(screen.getByRole('button', { name: /cat\.png/ }));
+
+    expect(screen.getByRole('dialog', { name: 'cat.png' }).textContent).toContain('人だけに表示');
+    fireEvent.click(screen.getByRole('button', { name: 'Next image' }));
+    expect(screen.getByRole('dialog', { name: 'dog.png' }).textContent).not.toContain('人だけ');
+  });
+
+  it.each([
+    ['a video', videoAttachment],
+    ['a file', fileAttachment],
+    ['a large file', largeFile],
+    ['a deleted file', goneFile],
+  ])('marks %s, and only when masked', (_name, attachment) => {
+    const { container, rerender } = render(<AttachmentList attachments={[{ ...attachment, masked: true }]} />);
+    expect(container.textContent).toContain('人だけ');
+    rerender(<AttachmentList attachments={[attachment]} />);
+    expect(container.textContent).not.toContain('人だけ');
+  });
+
+  it.each([
+    ['image', '画像'],
+    ['video', '動画'],
+    ['file', 'ファイル'],
+  ] as const)('tells a reader who does not get it the kind (%s) and size, with nothing to press', (of, label) => {
+    const { container } = render(<AttachmentList attachments={[{ ...hiddenImage, of }]} />);
+
+    expect(container.textContent).toBe(`${label}1.2 KBこの添付は人だけに表示されます`);
+    expect(container.querySelector('a, button, img, video')).toBeNull();
+  });
+
+  it('tells a public page that it is not shown there, without a size', () => {
+    const { bytes: _bytes, ...shared } = hiddenImage;
+    const { container } = render(
+      <ViewPolicyProvider policy={{ ...DEFAULT_VIEW_POLICY, mayWithhold: true }}>
+        <AttachmentList attachments={[shared]} />
+      </ViewPolicyProvider>,
+    );
+
+    expect(container.textContent).toBe('画像この添付は公開ページでは表示できません');
+  });
 });
 
 describe('AttachmentList', () => {

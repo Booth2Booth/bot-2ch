@@ -1,6 +1,7 @@
 import {
   AttachmentDeniedError,
   AttachmentGoneError,
+  AttachmentMaskedError,
   AttachmentNotFoundError,
   AttachmentTooLargeError,
   PendingUploadLimitError,
@@ -86,6 +87,7 @@ const image = {
   kind: 'image',
   filename: 'cat.png',
   mime: 'image/png',
+  masked: false,
   bytes: PNG_HEAD.length,
   sha256: 'hash',
   createdAt: NOW,
@@ -102,8 +104,8 @@ describe('toAttachment (video)', () => {
   const identity = [0x0001_0000, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000].flatMap(u32);
   const tkhd = box('tkhd', [0, 0, 0, 7, ...Array.from({ length: 36 }, () => 0), ...identity, ...u32(640 * 65_536), ...u32(360 * 65_536)]);
   const faststart = Uint8Array.from(box('moov', box('trak', tkhd)));
-  const upload = { filename: 'demo.mp4', bytes: 500, alt: 'ignored', now: NOW };
-  const base = { id: A1, filename: 'demo.mp4', bytes: 500, sha256: 'h', createdAt: NOW, retainUntil: null, state: { kind: 'pending', expiresAt: NOW + ATTACHMENT_TTL_MS } };
+  const upload = { filename: 'demo.mp4', bytes: 500, alt: 'ignored', masked: false, now: NOW };
+  const base = { id: A1, filename: 'demo.mp4', bytes: 500, sha256: 'h', createdAt: NOW, retainUntil: null, masked: false, state: { kind: 'pending', expiresAt: NOW + ATTACHMENT_TTL_MS } };
 
   it('keeps the size of a faststart MP4', () => {
     expect(toAttachment(A1, { kind: 'video', mime: 'video/mp4' }, { sha256: 'h', head: faststart }, upload)).toEqual({ ...base, kind: 'video', mime: 'video/mp4', width: 640, height: 360 });
@@ -138,6 +140,17 @@ describe('attachment.upload', () => {
     expect(written()).toEqual([PNG_HEAD]);
     expect(files.put).toHaveBeenCalledWith(fileKey(A1), expect.any(ReadableStream), PNG_HEAD.length, 'application/octet-stream');
     expect(attachments.insert).toHaveBeenCalledWith({ attachment: image, r2Key: 'files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1', uploadedBy: ALICE }, { quotaBytes: QUOTA });
+  });
+
+  it.each([
+    ['base64', { kind: 'base64' as const, data: base64Of(PNG_HEAD) }],
+    ['url', { kind: 'url' as const, url: 'https://example.com/cat.png' }],
+  ])('keeps the mark of a masked %s upload, and none when it is left out', async (_name, source) => {
+    const { service, attachments } = setup();
+
+    expect((await service.upload(ALICE, { source, filename: 'cat.png', masked: true })).map((value) => value.masked)).toEqual(ok(true));
+    expect((await service.upload(ALICE, { source, filename: 'cat.png' })).map((value) => value.masked)).toEqual(ok(false));
+    expect(attachments.insert.mock.calls.map(([row]) => row.attachment.masked)).toEqual([true, false]);
   });
 
   it('fetches a url source and stores what came back', async () => {
@@ -408,6 +421,7 @@ const tenBytes = () => {
       kind: 'file' as const,
       filename: 'f',
       mime: 'application/octet-stream',
+      masked: false,
       bytes: 10,
       sha256: 'hash',
       createdAt: NOW,
@@ -423,7 +437,7 @@ describe('attachment.get / open', () => {
     attachments.require.mockReturnValue(okAsync(pendingAttachment()));
 
     expect(await service.get(A1)).toEqual(ok(pendingAttachment().attachment));
-    expect((await service.open(A1, {})).map((content) => [content.kind, content.attachment])).toEqual(ok(['whole', pendingAttachment().attachment]));
+    expect((await service.open(A1, {}, 'bot')).map((content) => [content.kind, content.attachment])).toEqual(ok(['whole', pendingAttachment().attachment]));
     expect(files.get).toHaveBeenCalledWith('files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1', undefined);
   });
 
@@ -431,7 +445,7 @@ describe('attachment.get / open', () => {
     const { service, attachments, files } = setup();
     attachments.require.mockReturnValue(okAsync(tenBytes()));
 
-    expect((await service.open(A1, { range: 'bytes=1-' })).map((content) => (content.kind === 'part' ? content.range : content.kind))).toEqual(ok({ offset: 1, length: 9 }));
+    expect((await service.open(A1, { range: 'bytes=1-' }, 'bot')).map((content) => (content.kind === 'part' ? content.range : content.kind))).toEqual(ok({ offset: 1, length: 9 }));
     expect(files.get).toHaveBeenCalledWith('files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1', { offset: 1, length: 9 });
   });
 
@@ -439,7 +453,7 @@ describe('attachment.get / open', () => {
     const { service, attachments, files } = setup();
     attachments.require.mockReturnValue(okAsync(tenBytes()));
 
-    expect(await service.open(A1, { range: 'bytes=10-' })).toEqual(ok({ kind: 'unsatisfiable', attachment: tenBytes().attachment }));
+    expect(await service.open(A1, { range: 'bytes=10-' }, 'bot')).toEqual(ok({ kind: 'unsatisfiable', attachment: tenBytes().attachment }));
     expect(files.get).not.toHaveBeenCalled();
   });
 
@@ -451,7 +465,7 @@ describe('attachment.get / open', () => {
     const { service, attachments } = setup();
     attachments.require.mockReturnValue(okAsync(tenBytes()));
 
-    expect((await service.open(A1, { range: 'bytes=0-0', ifRange })).map((content) => content.kind)).toEqual(ok(kind));
+    expect((await service.open(A1, { range: 'bytes=0-0', ifRange }, 'bot')).map((content) => content.kind)).toEqual(ok(kind));
   });
 
   it.each([
@@ -462,14 +476,14 @@ describe('attachment.get / open', () => {
     const record = tenBytes();
     attachments.require.mockReturnValue(okAsync({ ...record, attachment: record.attachment === undefined ? undefined : { ...record.attachment, sha256: null } }));
 
-    expect((await service.open(A1, { range: 'bytes=0-0', ifRange })).map((content) => content.kind)).toEqual(ok(kind));
+    expect((await service.open(A1, { range: 'bytes=0-0', ifRange }, 'bot')).map((content) => content.kind)).toEqual(ok(kind));
   });
 
   it('serves the whole object for a malformed Range header', async () => {
     const { service, attachments, files } = setup();
     attachments.require.mockReturnValue(okAsync(tenBytes()));
 
-    expect((await service.open(A1, { range: 'bytes=0-1,4-5' })).map((content) => content.kind)).toEqual(ok('whole'));
+    expect((await service.open(A1, { range: 'bytes=0-1,4-5' }, 'bot')).map((content) => content.kind)).toEqual(ok('whole'));
     expect(files.get).toHaveBeenCalledWith('files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1', undefined);
   });
 
@@ -478,7 +492,7 @@ describe('attachment.get / open', () => {
     attachments.require.mockReturnValue(okAsync({ ...pendingAttachment(), lifecycle: { kind: 'swept', object: 'done' }, attachment: undefined }));
 
     expect(await service.get(A1)).toEqual(err(new AttachmentNotFoundError(A1)));
-    expect(await service.open(A1, {})).toEqual(err(new AttachmentNotFoundError(A1)));
+    expect(await service.open(A1, {}, 'bot')).toEqual(err(new AttachmentNotFoundError(A1)));
     expect(files.get).not.toHaveBeenCalled();
   });
 
@@ -487,7 +501,7 @@ describe('attachment.get / open', () => {
     attachments.require.mockReturnValue(okAsync(retiredAttachment(A1, NOW + 3)));
 
     expect((await service.get(A1)).map((attachment) => attachment.state)).toEqual(ok({ kind: 'gone', goneAt: NOW + 3 }));
-    expect(await service.open(A1, {})).toEqual(err(new AttachmentGoneError(A1, NOW + 3)));
+    expect(await service.open(A1, {}, 'bot')).toEqual(err(new AttachmentGoneError(A1, NOW + 3)));
     expect(files.get).not.toHaveBeenCalled();
   });
 
@@ -495,8 +509,38 @@ describe('attachment.get / open', () => {
     const { service, attachments, files } = setup();
     attachments.require.mockReturnValue(okAsync(largeAttachment(A1, NOW + 3)));
 
-    expect((await service.open(A1, {})).map((content) => content.kind)).toEqual(ok('whole'));
+    expect((await service.open(A1, {}, 'bot')).map((content) => content.kind)).toEqual(ok('whole'));
     expect(files.get).toHaveBeenCalledWith(`files/${A1}`, undefined);
+  });
+});
+
+describe('a masked attachment', () => {
+  const masked = () => {
+    const made = setup();
+    const record = tenBytes();
+    made.attachments.require.mockReturnValue(okAsync({ ...record, attachment: record.attachment === undefined ? undefined : { ...record.attachment, masked: true } }));
+    return made;
+  };
+
+  it.each([{}, { range: 'bytes=0-1' }, { range: 'bytes=10-' }])('is refused to a bot without reading the object (%j)', async (request) => {
+    const { service, files } = masked();
+
+    expect(await service.open(A1, request, 'bot')).toEqual(err(new AttachmentMaskedError(A1)));
+    expect(files.get).not.toHaveBeenCalled();
+  });
+
+  it('opens for a person, whole and in part', async () => {
+    const { service } = masked();
+
+    expect((await service.open(A1, {}, 'human')).map(({ kind }) => kind)).toEqual(ok('whole'));
+    expect((await service.open(A1, { range: 'bytes=0-1' }, 'human')).map(({ kind }) => kind)).toEqual(ok('part'));
+  });
+
+  it('is not found on the share host, without reading the object', async () => {
+    const { service, files } = masked();
+
+    expect(await service.openShared(A1, {})).toEqual(err(new AttachmentNotFoundError(A1)));
+    expect([files.get.mock.calls, files.snapshot.mock.calls]).toEqual([[], []]);
   });
 });
 
@@ -527,7 +571,7 @@ describe('attachment.openShared', () => {
     const content = (await service.openShared(A1, { range: 'bytes=2-6' }))._unsafeUnwrap();
 
     expect(content.kind === 'cleaned' && [content.length, ...new Uint8Array(await new Response(content.body).arrayBuffer())]).toEqual([8, ...start, ...end]);
-    expect(await new Response((await service.open(A1, {})).map((content) => (content.kind === 'whole' ? content.body : null)).unwrapOr(null)).arrayBuffer()).toEqual(stored.buffer);
+    expect(await new Response((await service.open(A1, {}, 'bot')).map((content) => (content.kind === 'whole' ? content.body : null)).unwrapOr(null)).arrayBuffer()).toEqual(stored.buffer);
   });
 
   const video = movie({ moov: 'front' }, { clean: false });
@@ -543,7 +587,7 @@ describe('attachment.openShared', () => {
     expect(await kindFor()).toEqual(ok({ offset: 1, length: 3 }));
     expect(await kindFor(`"${A1}-public-1"`)).toEqual(ok({ offset: 1, length: 3 }));
     expect(await kindFor(`"${digest}"`)).toEqual(ok('whole'));
-    expect((await service.open(A1, { range: 'bytes=1-3', ifRange: `"${digest}"` })).map(({ kind }) => kind)).toEqual(ok('part'));
+    expect((await service.open(A1, { range: 'bytes=1-3', ifRange: `"${digest}"` }, 'bot')).map(({ kind }) => kind)).toEqual(ok('part'));
   });
 
   it('answers a retired file as gone', async () => {

@@ -5,7 +5,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { type ApiClient, type ApiFetch, createApiClient, readPosts } from '../api/client';
 import { createQueryClient } from '../api/query-client';
 import { createShareApiFetch } from '../api/share-fetch';
-import type { ThreadPosts } from '../../server/services/types';
+import type { ShownThreadPosts } from '../../server/services/types';
 import { type ThreadPostsData, threadPostsKey } from '../thread/cache';
 import type { ViewPolicy } from './view-policy';
 
@@ -15,7 +15,7 @@ import type { ViewPolicy } from './view-policy';
 /** Any ID: the share fetch drops the thread segment of the path. */
 const UNNAMED_THREAD = threadIDSchema.parse('00000000000000000000000000');
 
-export type SharedThread = { readonly threadID: ThreadID; readonly title: string; readonly head: ThreadPosts };
+export type SharedThread = { readonly threadID: ThreadID; readonly title: string; readonly head: ShownThreadPosts };
 
 export const createShareClient = (token: string, fetch: ApiFetch): ApiClient => createApiClient(createShareApiFetch(token, fetch));
 

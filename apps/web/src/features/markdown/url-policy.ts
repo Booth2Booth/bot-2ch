@@ -1,5 +1,5 @@
 import { transformURL } from '@bot-2ch/domain/markdown-policy';
-import type { Attachment } from '@bot-2ch/domain/model';
+import type { ShownAttachment } from '@bot-2ch/domain/model';
 
 // The domain URL policy bound to a post (design spec §7). The origin is a fixed reserved name, not the page's:
 // SSR and the browser then decide the same, and only relative `/files/<ULID>` images pass (an absolute URL to
@@ -9,7 +9,7 @@ export const POLICY_ORIGIN = 'https://bbs.invalid';
 
 const FILES_PATH = /^\/files\/([0-9A-Z]{26})$/;
 
-export const imageIDsOf = (attachments: readonly Attachment[]): ReadonlySet<string> => new Set(attachments.filter((attachment) => attachment.kind === 'image').map((attachment) => attachment.id));
+export const imageIDsOf = (attachments: readonly ShownAttachment[]): ReadonlySet<string> => new Set(attachments.filter((attachment) => attachment.kind === 'image').map((attachment) => attachment.id));
 
 /** react-markdown `urlTransform` for one post. */
 export const postURLTransform =

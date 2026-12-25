@@ -64,7 +64,7 @@ export const pendingAttachment = (id: AttachmentID = A1, by: Principal = ALICE, 
   id,
   r2Key: `files/${id}`,
   lifecycle: { kind: 'pending', expiresAt, uploadedBy: by, retainUntil: null },
-  attachment: { id, kind: 'file', filename: 'f', mime: 'application/octet-stream', bytes: 1, sha256: 's', createdAt: NOW, retainUntil: null, state: { kind: 'pending', expiresAt } },
+  attachment: { id, kind: 'file', filename: 'f', mime: 'application/octet-stream', masked: false, bytes: 1, sha256: 's', createdAt: NOW, retainUntil: null, state: { kind: 'pending', expiresAt } },
 });
 
 /** An attached file over 1 GiB whose retention ran out at `retiredAt` (the object `object`). */
@@ -77,6 +77,7 @@ export const retiredAttachment = (id: AttachmentID = A1, retiredAt = NOW, object
     kind: 'file',
     filename: 'big.bin',
     mime: 'application/octet-stream',
+    masked: false,
     bytes: 2 ** 31,
     sha256: null,
     createdAt: NOW,
@@ -90,7 +91,18 @@ export const largeAttachment = (id: AttachmentID = A1, retainUntil = NOW): Attac
   id,
   r2Key: `files/${id}`,
   lifecycle: { kind: 'attached', attachedAt: NOW, retainUntil },
-  attachment: { id, kind: 'file', filename: 'big.bin', mime: 'application/octet-stream', bytes: 2 ** 31, sha256: null, createdAt: NOW, retainUntil, state: { kind: 'attached', attachedAt: NOW } },
+  attachment: {
+    id,
+    kind: 'file',
+    filename: 'big.bin',
+    mime: 'application/octet-stream',
+    masked: false,
+    bytes: 2 ** 31,
+    sha256: null,
+    createdAt: NOW,
+    retainUntil,
+    state: { kind: 'attached', attachedAt: NOW },
+  },
 });
 
 export const fakeBoards = (): { [K in keyof BoardRepository]: ReturnType<typeof vi.fn<BoardRepository[K]>> } => ({

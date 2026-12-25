@@ -13,10 +13,11 @@ import {
 } from '@bot-2ch/domain/errors';
 import type { Topic, TopicID } from '@bot-2ch/domain/thread-topic';
 import { Hono } from 'hono';
-import type { BoardSlug } from '@bot-2ch/domain/model';
+import type { BoardSlug, Post } from '@bot-2ch/domain/model';
 import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { requestApp } from '../app.fixture';
+import { MASKED_SECRET, maskedImage } from '../attachment.fixture';
 import { deletedPost, no, thread, THREAD_ID, visiblePost } from '../domain.fixture';
 import { CHART_BODY, chartPost } from '../ui-fence.fixture';
 import { CSRF_HEADER } from '../csrf-header';
@@ -26,6 +27,8 @@ import type { HonoEnv, ModerationService, PostService, RealtimeService, ShareSer
 import { threadRoutes } from './threads';
 
 const base = `/api/threads/${THREAD_ID}`;
+
+const visibleState = visiblePost.state as Extract<Post['state'], { kind: 'visible' }>;
 
 describe('GET /api/threads/:id', () => {
   it('returns the thread', async () => {
@@ -49,6 +52,28 @@ describe('GET /api/threads/:id', () => {
 
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ details: [{ path: 'id' }] });
+  });
+});
+
+describe('a masked attachment of a post', () => {
+  const holding = { ...visiblePost, state: { ...visibleState, attachments: [maskedImage] } };
+  const overrides = { thread: { read: () => okAsync({ thread, posts: [holding], nextAfterNo: null, nextBeforeNo: null }) }, post: { get: () => okAsync(holding) } };
+  const browser = { headers: { 'sec-fetch-site': 'same-origin' } };
+  const { id, bytes, state } = maskedImage;
+  const shown = { ...holding, state: { ...visibleState, attachments: [{ kind: 'masked', of: 'image', id, bytes, state }] } };
+
+  it('tells a bot its kind and size only', async () => {
+    const post = await requestApp(`${base}/posts/1`, overrides);
+    const page = await (await requestApp(`${base}/posts`, overrides)).text();
+
+    expect(await post.json()).toEqual(shown);
+    expect(JSON.parse(page)).toEqual({ thread, posts: [shown], nextAfterNo: null, nextBeforeNo: null });
+    expect(page).not.toContain(MASKED_SECRET);
+  });
+
+  it('is whole for a browser of a person', async () => {
+    expect(await (await requestApp(`${base}/posts/1`, overrides, browser)).json()).toEqual(holding);
+    expect(await (await requestApp(`${base}/posts`, overrides, browser)).json()).toEqual({ thread, posts: [holding], nextAfterNo: null, nextBeforeNo: null });
   });
 });
 

@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MissingApiFetchError, apiFetchFromContext, createInProcessApiFetch } from './server-fetch';
 
-const page = new Request('https://bbs.example/news/t1', { headers: { cookie: 'CF_Authorization=jwt', 'cf-access-jwt-assertion': 'jwt', 'cf-connecting-ip': '203.0.113.7', 'x-other': 'no' } });
+const page = new Request('https://bbs.example/news/t1', {
+  headers: { cookie: 'CF_Authorization=jwt', 'cf-access-jwt-assertion': 'jwt', 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate', 'cf-connecting-ip': '203.0.113.7', 'x-other': 'no' },
+});
 
 describe('createInProcessApiFetch', () => {
-  it('resolves the path against the page and forwards the Access auth headers only (the limits key on the principal they carry)', async () => {
+  it('resolves the path against the page and forwards only what accessAuth reads (the limits key on the principal they carry)', async () => {
     const dispatch = vi.fn<(request: Request) => Response>(() => new Response('ok'));
     const response = await createInProcessApiFetch(page, dispatch)('/api/boards?cursor=x', { headers: { accept: 'application/json' } });
     expect(await response.text()).toBe('ok');
@@ -12,6 +14,7 @@ describe('createInProcessApiFetch', () => {
     expect(sent?.url).toBe('https://bbs.example/api/boards?cursor=x');
     expect(sent?.headers.get('cookie')).toBe('CF_Authorization=jwt');
     expect(sent?.headers.get('cf-access-jwt-assertion')).toBe('jwt');
+    expect([sent?.headers.get('sec-fetch-site'), sent?.headers.get('sec-fetch-mode')]).toEqual(['none', 'navigate']);
     expect(sent?.headers.get('cf-connecting-ip')).toBeNull();
     expect(sent?.headers.get('accept')).toBe('application/json');
     expect(sent?.headers.get('x-other')).toBeNull();

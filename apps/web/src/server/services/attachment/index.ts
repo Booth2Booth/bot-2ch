@@ -1,6 +1,6 @@
 import { detectKind } from '@bot-2ch/domain/attachment-kind';
 import type { DetectedKind, KindLimits } from '@bot-2ch/domain/attachment-kind';
-import { AttachmentDeniedError, AttachmentGoneError, AttachmentNotFoundError, AttachmentTooLargeError, ValidationError } from '@bot-2ch/domain/errors';
+import { AttachmentDeniedError, AttachmentGoneError, AttachmentMaskedError, AttachmentNotFoundError, AttachmentTooLargeError, ValidationError } from '@bot-2ch/domain/errors';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { normalizeFilename } from '@bot-2ch/domain/filename';
 import { entityTagOf, publicEntityTagOf } from '@bot-2ch/domain/entity-tag';
@@ -85,7 +85,7 @@ export const toAttachment = (
   id: AttachmentID,
   detected: DetectedKind,
   stored: { readonly sha256: string | null; readonly head: Uint8Array },
-  upload: { readonly filename: string; readonly bytes: number; readonly alt: string | undefined; readonly now: EpochMillis },
+  upload: { readonly filename: string; readonly bytes: number; readonly alt: string | undefined; readonly masked: boolean; readonly now: EpochMillis },
 ): Attachment => {
   const base = {
     id,
@@ -95,6 +95,7 @@ export const toAttachment = (
     sha256: stored.sha256,
     createdAt: upload.now,
     retainUntil: retentionOf(upload.bytes, upload.now),
+    masked: upload.masked,
     state: { kind: 'pending' as const, expiresAt: upload.now + ATTACHMENT_TTL_MS },
   };
   switch (detected.kind) {
@@ -168,7 +169,7 @@ const store = (deps: AttachmentServiceDeps, principal: Principal, input: UploadA
         deleteRefused(deps, key);
         return error;
       })
-      .map((detected) => toAttachment(id, detected, stored, { filename, bytes, now, alt: input.alt }))
+      .map((detected) => toAttachment(id, detected, stored, { filename, bytes, now, alt: input.alt, masked: input.masked ?? false }))
       // A failed insert may still have committed: the object stays (an orphan costs storage, a lost one breaks the row).
       .asyncAndThen((attachment) =>
         deps.attachments.insert({ attachment, r2Key: key, uploadedBy: principal }, deps.quota).andThen((outcome) => {
@@ -224,9 +225,14 @@ export const createAttachmentService = (deps: AttachmentServiceDeps): Attachment
   completeUpload: (principal, input) => deps.presigned.complete(principal, input),
   uploadParts: (principal, input) => deps.presigned.parts(principal, input),
   get: (attachmentID) => requireLive(deps, attachmentID).map(({ attachment }) => attachment),
-  open: (attachmentID, request) => requireStored(deps, attachmentID).andThen(({ attachment, key }) => serve(deps, attachment, key, rangeOf(request, entityTagOf(attachment), attachment.bytes))),
+  open: (attachmentID, request, reader) =>
+    requireStored(deps, attachmentID).andThen(({ attachment, key }): ReturnType<AttachmentService['open']> => {
+      if (attachment.masked && reader === 'bot') return errAsync(new AttachmentMaskedError(attachmentID));
+      return serve(deps, attachment, key, rangeOf(request, entityTagOf(attachment), attachment.bytes));
+    }),
   openShared: (attachmentID, request) =>
-    requireStored(deps, attachmentID).andThen(({ attachment, key }) => {
+    requireStored(deps, attachmentID).andThen(({ attachment, key }): ReturnType<AttachmentService['openShared']> => {
+      if (attachment.masked) return errAsync(new AttachmentNotFoundError(attachmentID));
       const range = rangeOf(request, publicEntityTagOf(attachment), attachment.bytes);
       return openShared({ files: deps.files, original: () => serve(deps, attachment, key, range) }, attachment, key, range);
     }),

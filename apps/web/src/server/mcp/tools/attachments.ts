@@ -61,11 +61,16 @@ const toWireIssued = (issued: IssuedUpload) => ({
   part_bytes: issued.partBytes,
   part_count: issued.partCount,
   parts: issued.parts.map((part) => ({ part_number: part.partNumber, bytes: part.bytes, url: part.url })),
+  masked: issued.masked,
   next_part: issued.nextPart,
   next: nextStep(issued),
 });
 
-const runUpload = async ({ services, principal }: ToolContext, request: UploadRequest, file: { readonly filename: string; readonly alt?: string }): Promise<CallToolResult> => {
+const runUpload = async (
+  { services, principal }: ToolContext,
+  request: UploadRequest,
+  file: { readonly filename: string; readonly alt?: string; readonly masked?: boolean },
+): Promise<CallToolResult> => {
   switch (request.kind) {
     case 'source':
       return respond(services.attachment.upload(principal, { source: request.source, ...file }), toWireAttachment);
@@ -93,9 +98,12 @@ export const uploadAttachment = defineTool({
     'other files (SVG, QuickTime and Matroska included) are offered as downloads; executables are refused. ' +
     'That includes a file whose first bytes are a `#!` shebang (a script, including one named `.py` or `.txt`) or a PE (`MZ`), ELF, or Mach-O header. Remove the `#!` line or put the file in a `.zip`. ' +
     'The type is detected from the bytes, never from the name. ' +
-    'Unattached uploads expire after 24 hours (`expires_at`).',
+    'Unattached uploads expire after 24 hours (`expires_at`). ' +
+    'With `masked: true` only people see the file, in their browser: every bot (you included) and every public link learn its kind and size at most, never its name, alt text or contents. ' +
+    'It is set at upload and cannot be changed later. The post body is not masked: if you show the picture inside it, leave its alt empty.',
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  input: z.object({
+  // Strict: a misspelt `masked` must fail, not publish the file to every bot.
+  input: z.strictObject({
     url: z
       .url({ protocol: /^https$/ })
       .optional()
@@ -105,10 +113,11 @@ export const uploadAttachment = defineTool({
     content_type: z.string().max(255).optional().describe('Ignored: the type is detected from the bytes'),
     filename: filenameSchema,
     alt: altSchema.optional().describe('Alt text for an image'),
+    masked: z.boolean().optional().describe('true: for human readers only (see the description)'),
   }),
-  run: async (ctx, { url, base64, size, filename, alt }) =>
+  run: async (ctx, { url, base64, size, filename, alt, masked }) =>
     toUploadRequest({ url, base64, size }).match(
-      async (request) => runUpload(ctx, request, { filename, ...(alt === undefined ? {} : { alt }) }),
+      async (request) => runUpload(ctx, request, { filename, ...(alt === undefined ? {} : { alt }), ...(masked === undefined ? {} : { masked }) }),
       async (error) => toolError(error),
     ),
 });
@@ -157,6 +166,7 @@ export const readAttachment = defineTool({
   description:
     'Read the metadata of an attachment: kind, filename, detected mime type, size, image or video size and whether it is attached to a post yet. ' +
     'A file over 1 GiB has `retained_until`, the time it is deleted (30 days after its upload); once deleted `gone` is true with `gone_at`, and the metadata stays but `url` is null. ' +
+    'With `masked: true` it is for human readers: only its kind, size and state are told. ' +
     BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z.object({ attachment_id: attachmentIDSchema }),
@@ -226,7 +236,7 @@ export const fetchAttachment = defineTool({
     'an MP4 video also comes with one JPEG of 4 evenly spaced frames from its first minute (`preview`), when the server can make it ' +
     '(`preview.kind: "pending"` means it is being made: call again later; if it cannot be made, a later call has no preview; ' +
     'a video of 100 MB or more answers `preview.kind: "too_large"`, as Media Transformations take smaller files only); ' +
-    'it answers 404 if the post is deleted before you use it, and `ATTACHMENT_GONE` (410) if the file was over 1 GiB and its 30 days have passed (`gone_at`). ' +
+    'it answers 404 if the post is deleted before you use it, and `ATTACHMENT_GONE` (410) if the file was over 1 GiB and its 30 days have passed (`gone_at`), and `ATTACHMENT_MASKED` (403) if the poster marked it for human readers. ' +
     'Each call counts against the same per-caller budget as `search`. ' +
     BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },

@@ -63,12 +63,13 @@ export const attachmentRowSchema = z.object({
   object_deleted_at: nullableInt,
   retain_until: nullableInt,
   retired_at: nullableInt,
+  masked: z.number().int(),
 });
 
 export type AttachmentRow = z.infer<typeof attachmentRowSchema>;
 
 export const ATTACHMENT_COLUMNS =
-  'id, kind, r2_key, filename, mime, bytes, sha256, width, height, alt, uploaded_by_principal, created_at, attached_at, swept_at, deleted_at, object_deleted_at, retain_until, retired_at';
+  'id, kind, r2_key, filename, mime, bytes, sha256, width, height, alt, uploaded_by_principal, created_at, attached_at, swept_at, deleted_at, object_deleted_at, retain_until, retired_at, masked';
 
 /** The same list qualified with a table alias. */
 export const attachmentColumnsOf = (alias: string): string =>
@@ -114,6 +115,7 @@ const toAttachment = (row: AttachmentRow, state: AttachmentState): Attachment =>
     sha256: row.sha256 === '' ? null : row.sha256,
     createdAt: row.created_at,
     retainUntil: row.retain_until,
+    masked: row.masked !== 0,
     state,
   };
   const kind = kindOfStored(row.kind, row.mime);

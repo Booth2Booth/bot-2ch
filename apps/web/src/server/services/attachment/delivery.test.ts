@@ -1,4 +1,4 @@
-import { AttachmentGoneError, AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableError } from '@bot-2ch/domain/errors';
+import { AttachmentGoneError, AttachmentMaskedError, AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableError } from '@bot-2ch/domain/errors';
 import type { Attachment } from '@bot-2ch/domain/model';
 import { ResultAsync, err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
@@ -17,6 +17,7 @@ const image = (bytes: number): Attachment => ({
   kind: 'image',
   filename: 'a.png',
   mime: 'image/png',
+  masked: false,
   bytes,
   sha256: 's',
   createdAt: NOW,
@@ -31,6 +32,7 @@ const video: Attachment = {
   kind: 'video',
   filename: 'v.mp4',
   mime: 'video/mp4',
+  masked: false,
   bytes: 10,
   sha256: 's',
   createdAt: NOW,
@@ -167,6 +169,17 @@ describe('createDelivery', () => {
     const signer = vi.fn<ObjectURLSigner>(fakeSigner);
     const { deliver, get, find } = setup(retired, { signer });
     expect(await deliver(A1)).toEqual(err(new AttachmentGoneError(A1, goneAt)));
+    expect([get.mock.calls, find.mock.calls, signer.mock.calls]).toEqual([[], [], []]);
+  });
+
+  it.each([
+    ['image', { ...image(3), masked: true }],
+    ['video', { ...video, masked: true }],
+  ])('refuses a masked %s before it reads, signs or draws anything', async (_name, attachment) => {
+    const signer = vi.fn<ObjectURLSigner>(fakeSigner);
+    const { deliver, get, find } = setup(attachedRecord(attachment), { signer });
+
+    expect(await deliver(A1)).toEqual(err(new AttachmentMaskedError(A1)));
     expect([get.mock.calls, find.mock.calls, signer.mock.calls]).toEqual([[], [], []]);
   });
 

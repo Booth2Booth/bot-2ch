@@ -292,11 +292,23 @@ describe('upload objects (R2 binding)', () => {
   });
 });
 
+describe('a masked session (real D1)', () => {
+  it.each([true, false])('reads the mark back (%s)', async (masked) => {
+    const { service, uploads } = await setup();
+    const issued = (await service.issue(ALICE, { filename: 'a.zip', bytes: 5, masked }))._unsafeUnwrap();
+
+    expect((await uploads.require(issued.attachmentID)).map((record) => record.masked)).toEqual(ok(masked));
+  });
+});
+
 describe('upload repository listings (real D1)', () => {
   const EXP = NOW + UPLOAD_SESSION_TTL_MS;
   const idOf = (n: number) => `01JFZ8Y3X5K7M9N0P1Q2R3S${String(900 + n)}` as AttachmentID;
   const insert = (uploads: ReturnType<typeof createUploadRepository>, id: AttachmentID, createdAt: number) =>
-    uploads.insert({ id, r2Key: `files/${id}`, uploadID: `u-${id}`, filename: 'demo.mp4', bytes: 1, alt: undefined, uploadedBy: ALICE, createdAt, expiresAt: EXP }, { quotaBytes: 50 * GiB });
+    uploads.insert(
+      { id, r2Key: `files/${id}`, uploadID: `u-${id}`, filename: 'demo.mp4', bytes: 1, alt: undefined, masked: false, uploadedBy: ALICE, createdAt, expiresAt: EXP },
+      { quotaBytes: 50 * GiB },
+    );
   const ids = (records: readonly { readonly id: AttachmentID }[]) => records.map((record) => record.id);
 
   it('lists a claimed session past its expiry only once its lease ran out', async () => {

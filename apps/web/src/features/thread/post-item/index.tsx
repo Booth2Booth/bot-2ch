@@ -1,4 +1,4 @@
-import type { Post, PostNo, ThreadID } from '@bot-2ch/domain/model';
+import type { ShownPost, PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { Fragment, memo, useCallback } from 'react';
 import { useApiClient } from '../../api/api-context';
 import { readChunk } from '../../api/client';
@@ -13,7 +13,7 @@ import * as styles from './styles.css';
 
 export type PostItemProps = {
   readonly threadID: ThreadID;
-  readonly post: Post;
+  readonly post: ShownPost;
   readonly anchor: ReplyAnchorComponent;
   /** `list` is a post in the thread (with its id to jump to); `preview` is the same post inside a popover. */
   readonly variant: 'list' | 'preview';
@@ -29,8 +29,8 @@ const VisibleBody = ({
   highlightChars,
 }: {
   readonly threadID: ThreadID;
-  readonly post: Post;
-  readonly state: Extract<Post['state'], { kind: 'visible' }>;
+  readonly post: ShownPost;
+  readonly state: Extract<ShownPost['state'], { kind: 'visible' }>;
   readonly anchor: ReplyAnchorComponent;
   readonly highlightChars: number;
 }) => {
@@ -44,7 +44,7 @@ const VisibleBody = ({
   );
 };
 
-const Author = ({ state }: { readonly state: Post['state'] }) => {
+const Author = ({ state }: { readonly state: ShownPost['state'] }) => {
   switch (state.kind) {
     case 'visible':
       return (
@@ -67,7 +67,7 @@ const Author = ({ state }: { readonly state: Post['state'] }) => {
 };
 
 /** Where a reader of an outdated post should go; the post itself stays as it was written. */
-const CorrectionNote = ({ state, anchor: Anchor }: { readonly state: Post['state']; readonly anchor: ReplyAnchorComponent }) =>
+const CorrectionNote = ({ state, anchor: Anchor }: { readonly state: ShownPost['state']; readonly anchor: ReplyAnchorComponent }) =>
   state.kind === 'visible' && state.correctedBy.length > 0 ? (
     <p className={styles.correction} lang="en">
       Corrected by

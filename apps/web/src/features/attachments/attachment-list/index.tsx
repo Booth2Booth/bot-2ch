@@ -1,5 +1,5 @@
 import { LARGE_ATTACHMENT_RETENTION_MS } from '@bot-2ch/domain/limits';
-import type { Attachment, AttachmentID, EpochMillis, FileAttachment, ImageAttachment, VideoAttachment } from '@bot-2ch/domain/model';
+import type { Attachment, AttachmentID, AttachmentKind, EpochMillis, FileAttachment, ImageAttachment, MaskedAttachment, VideoAttachment } from '@bot-2ch/domain/model';
 import { isNeverShared } from '@bot-2ch/domain/share-serving';
 import { ImageGalleryProvider, ImageGalleryTrigger } from '@bot-2ch/ui/image-gallery';
 import type { GalleryImage } from '@bot-2ch/ui/image-gallery';
@@ -7,6 +7,7 @@ import { type ReactNode, memo, useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-aria-components';
 import { fileKindLabel, formatBytes, formatMonthDay, isoOf } from '../../format';
 import { type ViewPolicy, useViewPolicy } from '../../share/view-policy';
+import { FOR_PEOPLE, MaskedMark } from '../masked-mark';
 import * as styles from './styles.css';
 import { type OnWithheld, useWithheld } from './use-withheld';
 
@@ -18,6 +19,11 @@ type Listed<T extends Attachment> = T extends Attachment ? Omit<T, 'bytes' | 'sh
 /** The share host does not tell how large the stored file is. */
 type ListedAttachment = Listed<Attachment>;
 
+/** What a reader who does not get a masked attachment is told. */
+type ListedMasked = Omit<MaskedAttachment, 'bytes'> & { readonly bytes?: number };
+
+type ListedShown = ListedAttachment | ListedMasked;
+
 const toGalleryImage = (image: Listed<ImageAttachment>, fileURL: ViewPolicy['fileURL']): GalleryImage => ({
   id: image.id,
   src: fileURL(image.id),
@@ -26,12 +32,13 @@ const toGalleryImage = (image: Listed<ImageAttachment>, fileURL: ViewPolicy['fil
   originalHref: fileURL(image.id),
   width: image.width,
   height: image.height,
+  note: image.masked ? FOR_PEOPLE : undefined,
 });
 
-const isGone = (attachment: ListedAttachment): boolean => attachment.state.kind === 'gone';
+const isGone = (attachment: ListedShown): boolean => attachment.state.kind === 'gone';
 
 /** A gone image has no preview to open, so it stays out of the gallery. */
-const isLiveImage = (attachment: ListedAttachment): attachment is Listed<ImageAttachment> => attachment.kind === 'image' && !isGone(attachment);
+const isLiveImage = (attachment: ListedShown): attachment is Listed<ImageAttachment> => attachment.kind === 'image' && !isGone(attachment);
 
 const RETENTION_DAYS = LARGE_ATTACHMENT_RETENTION_MS / (24 * 60 * 60 * 1000);
 
@@ -63,17 +70,62 @@ const ChipLabel = ({ attachment }: { readonly attachment: ListedAttachment }) =>
   </>
 );
 
-/** The chip of a file that cannot be had: no link, faded, with a line that says why. */
-const UnavailableItem = ({ attachment, children }: { readonly attachment: ListedAttachment; readonly children: ReactNode }) => (
-  <li className={styles.item}>
-    <div className={styles.retainedRoot} data-gone="">
-      <span className={styles.chipRow}>
-        <ChipLabel attachment={attachment} />
-      </span>
-      {children}
-    </div>
+/** The list item of a chip, with the mark beside it when bots cannot read the file. */
+const ChipItem = ({ isMasked, children }: { readonly isMasked: boolean; readonly children: ReactNode }) => (
+  <li className={styles.markedItem}>
+    {children}
+    {isMasked ? <MaskedMark placement="inline" /> : null}
   </li>
 );
+
+/** The chip of a file that cannot be had: no link, faded, with a line that says why. */
+const UnavailableChip = ({ label, children }: { readonly label: ReactNode; readonly children: ReactNode }) => (
+  <div className={styles.retainedRoot} data-gone="">
+    <span className={styles.chipRow}>{label}</span>
+    {children}
+  </div>
+);
+
+const UnavailableItem = ({ attachment, children }: { readonly attachment: ListedAttachment; readonly children: ReactNode }) => (
+  <ChipItem isMasked={attachment.masked}>
+    <UnavailableChip label={<ChipLabel attachment={attachment} />}>{children}</UnavailableChip>
+  </ChipItem>
+);
+
+const kindName = (kind: AttachmentKind): string => {
+  switch (kind) {
+    case 'image':
+      return '画像';
+    case 'video':
+      return '動画';
+    case 'file':
+      return 'ファイル';
+    default: {
+      const _exhaustive: never = kind;
+      return _exhaustive;
+    }
+  }
+};
+
+/** A masked attachment for whoever does not get it: its kind, and its size where that is told. */
+const MaskedItem = ({ attachment }: { readonly attachment: ListedMasked }) => {
+  const { mayWithhold } = useViewPolicy();
+  const label = (
+    <>
+      <span className={styles.kind}>{kindName(attachment.of)}</span>
+      {attachment.bytes === undefined ? null : <span className={styles.size}>{formatBytes(attachment.bytes)}</span>}
+    </>
+  );
+  return (
+    <li className={styles.item}>
+      <UnavailableChip label={label}>
+        <small className={styles.note} data-gone="">
+          {mayWithhold ? 'この添付は公開ページでは表示できません' : 'この添付は人だけに表示されます'}
+        </small>
+      </UnavailableChip>
+    </li>
+  );
+};
 
 /** A file the Cron deleted after its retention (/files/:id answers 410); also stands in for a gone image or video. */
 const GoneItem = ({ attachment }: { readonly attachment: ListedAttachment }) => (
@@ -96,8 +148,9 @@ const ImageItem = ({ image, onWithheld }: { readonly image: Listed<ImageAttachme
   const { url, handleError, mediaRef } = useWithheld(image.id, onWithheld);
   return (
     <li className={styles.item}>
-      <ImageGalleryTrigger className={styles.imageButton} imageID={image.id} aria-label={`Open image: ${image.filename}`}>
+      <ImageGalleryTrigger className={styles.imageButton} imageID={image.id} aria-label={`Open image: ${image.filename}${image.masked ? `（${FOR_PEOPLE}）` : ''}`}>
         <img ref={mediaRef} onError={handleError} className={styles.image} src={url} alt={image.alt ?? ''} width={image.width} height={image.height} loading="lazy" decoding="async" />
+        {image.masked ? <MaskedMark placement="corner" /> : null}
       </ImageGalleryTrigger>
     </li>
   );
@@ -110,6 +163,7 @@ const VideoItem = ({ video, onWithheld }: { readonly video: Listed<VideoAttachme
   return (
     <li className={styles.item}>
       <figure className={styles.videoFigure}>
+        {video.masked ? <MaskedMark placement="corner" /> : null}
         {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- uploads carry no caption file; the board cannot author one */}
         <video
           ref={mediaRef}
@@ -138,26 +192,27 @@ const VideoItem = ({ video, onWithheld }: { readonly video: Listed<VideoAttachme
 const FileItem = ({ file }: { readonly file: Listed<FileAttachment> }) => {
   const { fileURL } = useViewPolicy();
   return file.retainUntil === null ? (
-    <li className={styles.item}>
+    <ChipItem isMasked={file.masked}>
       <Link className={styles.chip} href={fileURL(file.id)} download={file.filename}>
         <ChipLabel attachment={file} />
       </Link>
-    </li>
+    </ChipItem>
   ) : (
-    <li className={styles.item}>
+    <ChipItem isMasked={file.masked}>
       <div className={styles.retainedRoot}>
         <Link className={styles.chipRow} href={fileURL(file.id)} download={file.filename}>
           <ChipLabel attachment={file} />
         </Link>
         <RetentionNote attachment={file} />
       </div>
-    </li>
+    </ChipItem>
   );
 };
 
-type AttachmentItemProps = { readonly attachment: ListedAttachment; readonly isWithheld: boolean; readonly onWithheld: OnWithheld };
+type AttachmentItemProps = { readonly attachment: ListedShown; readonly isWithheld: boolean; readonly onWithheld: OnWithheld };
 
 const AttachmentItem = ({ attachment, isWithheld, onWithheld }: AttachmentItemProps) => {
+  if (attachment.kind === 'masked') return <MaskedItem attachment={attachment} />;
   if (isGone(attachment)) return <GoneItem attachment={attachment} />;
   if (isWithheld) return <WithheldItem attachment={attachment} />;
   switch (attachment.kind) {
@@ -174,10 +229,13 @@ const AttachmentItem = ({ attachment, isWithheld, onWithheld }: AttachmentItemPr
   }
 };
 
+/** A type that the share host never sends. */
+const isRefusedType = (attachment: ListedShown): boolean => attachment.kind !== 'masked' && isNeverShared(attachment.mime);
+
 const NONE_REFUSED: ReadonlySet<AttachmentID> = new Set();
 
 /** A post's attachments (design spec §5): images and videos inline, other files as download chips. The post's images form one gallery. */
-export const AttachmentList = memo(({ attachments }: { readonly attachments: readonly ListedAttachment[] }) => {
+export const AttachmentList = memo(({ attachments }: { readonly attachments: readonly ListedShown[] }) => {
   const { fileURL, mayWithhold } = useViewPolicy();
   const [refused, setRefused] = useState<ReadonlySet<AttachmentID>>(NONE_REFUSED);
   const handleWithheld = useCallback((id: AttachmentID) => setRefused((before) => new Set([...before, id])), []);
@@ -194,7 +252,7 @@ export const AttachmentList = memo(({ attachments }: { readonly attachments: rea
     <ImageGalleryProvider images={images}>
       <ul className={styles.root} aria-label="Attachments">
         {attachments.map((attachment) => (
-          <AttachmentItem key={attachment.id} attachment={attachment} isWithheld={refused.has(attachment.id) || (mayWithhold && isNeverShared(attachment.mime))} onWithheld={handleWithheld} />
+          <AttachmentItem key={attachment.id} attachment={attachment} isWithheld={refused.has(attachment.id) || (mayWithhold && isRefusedType(attachment))} onWithheld={handleWithheld} />
         ))}
       </ul>
     </ImageGalleryProvider>

@@ -81,6 +81,7 @@ const FILE: FileAttachment = {
   id: 'a1' as AttachmentID,
   filename: 'report.pdf',
   mime: 'application/pdf',
+  masked: false,
   bytes: 120_000,
   retainUntil: null,
   sha256: null,

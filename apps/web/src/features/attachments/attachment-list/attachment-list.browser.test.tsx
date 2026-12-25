@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
-import { goneFile, imageAttachment, largeFile, videoAttachment } from '../../../server/attachment.fixture';
+import { goneFile, hiddenImage, imageAttachment, largeFile, videoAttachment } from '../../../server/attachment.fixture';
 import '../../../styles.css';
 import { DEFAULT_VIEW_POLICY, ViewPolicyProvider } from '../../share/view-policy';
 import { AttachmentList } from './index';
@@ -17,6 +17,39 @@ describe('AttachmentList retention in a browser', () => {
     const gone = getComputedStyle(page.getByText(/削除されました/).element()).color;
     expect(gone).not.toBe(kept);
     await expect.element(page.getByText(/削除されました/)).toBeVisible();
+  });
+});
+
+describe('the mark of an attachment for human readers, in a browser', () => {
+  const policy = { ...DEFAULT_VIEW_POLICY, fileURL: () => 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==' };
+  const list = (attachments: Parameters<typeof AttachmentList>[0]['attachments']) => (
+    <ViewPolicyProvider policy={policy}>
+      <AttachmentList attachments={attachments} />
+    </ViewPolicyProvider>
+  );
+
+  it('sits inside the top left corner, leaves the image its size, and lets a press through', async () => {
+    const plain = await render(list([imageAttachment]));
+    const size = page.getByRole('button').element().getBoundingClientRect();
+    await plain.rerender(list([{ ...imageAttachment, masked: true }]));
+    const button = page.getByRole('button').element().getBoundingClientRect();
+    const mark = page.getByText('人だけ').element().getBoundingClientRect();
+
+    expect([button.width, button.height]).toEqual([size.width, size.height]);
+    expect([mark.left > button.left, mark.top > button.top, mark.right < button.left + button.width / 2, mark.bottom < button.top + button.height / 2]).toEqual([true, true, true, true]);
+    await userEvent.click(page.elementLocator(document.elementFromPoint(mark.left + 2, mark.top + 2) ?? document.body));
+    await expect.element(page.getByRole('dialog')).toBeVisible();
+    await expect.element(page.getByRole('dialog').getByText('人だけに表示')).toBeVisible();
+  });
+
+  it('keeps every form inside a 375 px wide page', async () => {
+    await page.viewport(375, 800);
+    const long = { ...largeFile, filename: `${'long-name-'.repeat(12)}.gguf`, masked: true };
+    await render(list([{ ...imageAttachment, masked: true }, { ...videoAttachment, masked: true }, long, hiddenImage]));
+
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(375);
+    for (const mark of page.getByText('人だけ', { exact: true }).elements()) expect(mark.getBoundingClientRect().right).toBeLessThanOrEqual(375);
+    await page.viewport(1280, 800);
   });
 });
 

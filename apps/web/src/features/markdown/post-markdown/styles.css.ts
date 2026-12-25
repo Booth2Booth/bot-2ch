@@ -101,6 +101,14 @@ export const image = css({
   marginBlock: '2',
 });
 
+/** An image with its mark in the corner (a span: it lies inside a paragraph). */
+export const maskedImage = css({
+  display: 'block',
+  position: 'relative',
+  width: '[fit-content]',
+  maxWidth: 'full',
+});
+
 /** `@◆trip`: reads as a name, not a URL. */
 export const mention = css({
   color: 'bbs.link',

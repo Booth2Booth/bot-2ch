@@ -1,4 +1,4 @@
-import type { Post, Thread, ThreadID } from '@bot-2ch/domain/model';
+import type { ShownPost, Thread, ThreadID } from '@bot-2ch/domain/model';
 import { type QueryClient, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from 'react-aria-components';
@@ -206,7 +206,7 @@ const observeResize = (element: HTMLElement | undefined, callback: () => void): 
 };
 
 /** The latest values the window listeners read between renders. */
-type Latest = { readonly posts: readonly Post[]; readonly lastNo: number; readonly end: number; readonly newestLoaded: boolean; readonly gaps: readonly FollowGap[] };
+type Latest = { readonly posts: readonly ShownPost[]; readonly lastNo: number; readonly end: number; readonly newestLoaded: boolean; readonly gaps: readonly FollowGap[] };
 
 type Measure = { readonly driver: Driver<FollowState, FollowEvent>; readonly place: Place; readonly end: RefObject<HTMLDivElement | null>; readonly latest: RefObject<Latest> };
 
@@ -250,14 +250,14 @@ const gapsKeyOf = (gaps: readonly FollowGap[]): string => gaps.map((gap) => `${g
  * After each commit, before paint: what changed in the list, as events (posts at the end, a range inserted, the
  * newest loaded, the gaps, the loaded posts).
  */
-const commitEvents = (previous: Commit, next: Commit, gaps: readonly FollowGap[], posts: readonly Post[]): readonly FollowEvent[] => [
+const commitEvents = (previous: Commit, next: Commit, gaps: readonly FollowGap[], posts: readonly ShownPost[]): readonly FollowEvent[] => [
   ...(next.lastNo > previous.lastNo ? [POSTS_ARRIVED] : next.count === previous.count ? [] : [LAYOUT_CHANGED]),
   ...(next.newestLoaded && !previous.newestLoaded ? [{ kind: 'latestShown', lastNo: next.lastNo } as const] : []),
   ...(next.gapsKey === previous.gapsKey ? [] : [{ kind: 'gapsShown', gaps } as const]),
   ...(next.count === previous.count ? [] : [{ kind: 'postsShown', nos: posts.map((post) => post.no) } as const]),
 ];
 
-type FollowInput = { readonly start: number; readonly posts: readonly Post[]; readonly end: number; readonly gaps: readonly FollowGap[]; readonly source: RangeSource };
+type FollowInput = { readonly start: number; readonly posts: readonly ShownPost[]; readonly end: number; readonly gaps: readonly FollowGap[]; readonly source: RangeSource };
 
 /** After each commit, before paint, tells the follow automaton what changed in the list; keeps `latest` for the listeners. */
 const useCommits = (driver: Driver<FollowState, FollowEvent>, { posts, end, gaps }: Pick<FollowInput, 'posts' | 'end' | 'gaps'>): RefObject<Latest> => {
@@ -278,7 +278,7 @@ const useCommits = (driver: Driver<FollowState, FollowEvent>, { posts, end, gaps
 };
 
 /** The reader's presses: the badge, Latest, the gap buttons (or a gap marker coming into view) and a jump to a post. */
-const usePresses = (drivers: Drivers, latest: RefObject<Latest>, posts: readonly Post[], seen: number | undefined) => {
+const usePresses = (drivers: Drivers, latest: RefObject<Latest>, posts: readonly ShownPost[], seen: number | undefined) => {
   const jumpUnread = useCallback(() => {
     const now = latest.current;
     drivers.follow.dispatch({ kind: 'jumpUnread', no: firstLoadedAfter(posts, seen ?? now.end) ?? now.lastNo, lastNo: now.end });

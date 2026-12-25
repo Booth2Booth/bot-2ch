@@ -41,7 +41,7 @@ export type PresignedDeps = {
   readonly defer: (promise: Promise<unknown>) => void;
 };
 
-export type IssueUploadInput = { readonly filename: string; readonly bytes: number; readonly alt?: string };
+export type IssueUploadInput = { readonly filename: string; readonly bytes: number; readonly alt?: string; readonly masked?: boolean };
 
 export type IssuedPart = { readonly partNumber: number; readonly bytes: number; readonly url: string };
 
@@ -53,6 +53,7 @@ export type IssuedUpload = {
   readonly expiresAt: EpochMillis;
   readonly parts: readonly IssuedPart[];
   readonly nextPart: number | null;
+  readonly masked: boolean;
 };
 
 export type UploadPartsInput = { readonly attachmentID: AttachmentID; readonly fromPart: number };
@@ -86,7 +87,15 @@ export const signPartRange = async (
     return [...before, { partNumber, bytes: length, url }];
   }, Promise.resolve([]));
 
-type Signing = { readonly signer: PartSigner; readonly key: string; readonly uploadID: string; readonly bytes: number; readonly expiresAt: EpochMillis; readonly now: EpochMillis };
+type Signing = {
+  readonly signer: PartSigner;
+  readonly key: string;
+  readonly uploadID: string;
+  readonly bytes: number;
+  readonly masked: boolean;
+  readonly expiresAt: EpochMillis;
+  readonly now: EpochMillis;
+};
 
 /** One page of URLs that expire with the session (the time left from `now`); under a second left is expired, not a 0 s URL. */
 const signPage = (signing: Signing, attachmentID: AttachmentID, plan: PartPlan, page: PartPage): ResultAsync<IssuedUpload, AttachmentExpiredError | StorageUnavailableError> => {
@@ -95,7 +104,7 @@ const signPage = (signing: Signing, attachmentID: AttachmentID, plan: PartPlan, 
   return ResultAsync.fromPromise(
     signPartRange(signing.signer, signing.key, signing.uploadID, plan, signing.bytes, page.from, page.count, seconds),
     (cause) => new StorageUnavailableError({ cause }),
-  ).map((parts) => ({ attachmentID, partBytes: plan.partBytes, partCount: plan.partCount, expiresAt: signing.expiresAt, parts, nextPart: page.nextPart }));
+  ).map((parts) => ({ attachmentID, partBytes: plan.partBytes, partCount: plan.partCount, expiresAt: signing.expiresAt, parts, nextPart: page.nextPart, masked: signing.masked }));
 };
 
 const rejected = (rejection: UploadRejection): Inspection => ({ kind: 'rejected', rejection });
@@ -176,7 +185,10 @@ const inspectHead = (deps: PresignedDeps, record: UploadRecord, size: number, no
     detectKind({ head, bytes: size, filename: record.filename }, deps.limits).match(
       (detected) =>
         digestOf(deps, record, size).map(
-          (sha256): Inspection => ({ kind: 'verified', attachment: toAttachment(record.id, detected, { sha256, head }, { filename: record.filename, bytes: size, alt: record.alt, now }) }),
+          (sha256): Inspection => ({
+            kind: 'verified',
+            attachment: toAttachment(record.id, detected, { sha256, head }, { filename: record.filename, bytes: size, alt: record.alt, masked: record.masked, now }),
+          }),
         ),
       (error) => okAsync(rejected(toRejection(error))),
     ),
@@ -307,7 +319,7 @@ const record = (
   const expiresAt = now + uploadSessionTTL(input.bytes);
   return deps.objects.create(key).andThen((uploadID) =>
     deps.uploads
-      .insert({ id, r2Key: key, uploadID, filename, bytes: input.bytes, alt: input.alt, uploadedBy: principal, createdAt: now, expiresAt }, deps.quota)
+      .insert({ id, r2Key: key, uploadID, filename, bytes: input.bytes, alt: input.alt, masked: input.masked ?? false, uploadedBy: principal, createdAt: now, expiresAt }, deps.quota)
       .orElse((error) => {
         abortUnrecorded(deps, key, uploadID);
         return errAsync(error);
@@ -317,7 +329,7 @@ const record = (
         abortUnrecorded(deps, key, uploadID);
         return refuseUpload(deps, outcome, principal, input.bytes);
       })
-      .andThen(() => signPage({ signer, key, uploadID, bytes: input.bytes, expiresAt, now: deps.now() }, id, plan, pageAt(plan, 1))),
+      .andThen(() => signPage({ signer, key, uploadID, bytes: input.bytes, masked: input.masked ?? false, expiresAt, now: deps.now() }, id, plan, pageAt(plan, 1))),
   );
 };
 
@@ -341,7 +353,9 @@ const parts = (deps: PresignedDeps, record: UploadRecord, fromPart: number): Res
     .andThen((expiresAt) => partPage(plan, fromPart).map((page) => ({ expiresAt, page })))
     .asyncAndThen(
       ({ expiresAt, page }): ResultAsync<IssuedUpload, UploadsUnavailableError | AttachmentExpiredError | StorageUnavailableError> =>
-        signer === undefined ? errAsync(new UploadsUnavailableError()) : signPage({ signer, key: record.r2Key, uploadID: record.uploadID, bytes: record.bytes, expiresAt, now }, record.id, plan, page),
+        signer === undefined
+          ? errAsync(new UploadsUnavailableError())
+          : signPage({ signer, key: record.r2Key, uploadID: record.uploadID, bytes: record.bytes, masked: record.masked, expiresAt, now }, record.id, plan, page),
     );
 };
 

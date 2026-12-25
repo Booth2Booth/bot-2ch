@@ -1,6 +1,6 @@
-import { AttachmentGoneError, AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableError } from '@bot-2ch/domain/errors';
+import { AttachmentGoneError, AttachmentMaskedError, AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableError } from '@bot-2ch/domain/errors';
 import type { Attachment, AttachmentID, EpochMillis } from '@bot-2ch/domain/model';
-import { errAsync, okAsync, ResultAsync } from 'neverthrow';
+import { err, errAsync, ok, okAsync, ResultAsync, type Result } from 'neverthrow';
 import type { AttachmentRecord, AttachmentRepository, ClaimResult, FileStore, StoredInfo } from '../../repositories/ports';
 import { FRAME_CLAIM_TTL_MS, frameKeys, fx as sheetFx, markerBlocks, parseReason, transition as sheetTransition } from '@bot-2ch/domain/frame-sheet';
 import type { FrameKeys, FrameSheet, FrameSheetEvent } from '@bot-2ch/domain/frame-sheet';
@@ -28,7 +28,7 @@ export type AttachmentDelivery =
   | { readonly kind: 'inline'; readonly attachment: Attachment; readonly data: string }
   | { readonly kind: 'link'; readonly attachment: Attachment; readonly url: string; readonly expiresAt: EpochMillis; readonly preview: FramePreview };
 
-export type DeliveryError = AttachmentNotFoundError | AttachmentGoneError | UploadsUnavailableError | StorageUnavailableError;
+export type DeliveryError = AttachmentNotFoundError | AttachmentGoneError | AttachmentMaskedError | UploadsUnavailableError | StorageUnavailableError;
 
 export type DeliveryDeps = {
   readonly attachments: Pick<AttachmentRepository, 'require'>;
@@ -61,6 +61,9 @@ const attached = (record: AttachmentRecord): ResultAsync<Attached, AttachmentNot
     }
   }
 };
+
+/** Every caller here is a bot. */
+const readable = (found: Attached): Result<Attached, AttachmentMaskedError> => (found.attachment.masked ? err(new AttachmentMaskedError(found.attachment.id)) : ok(found));
 
 const BASE64_CHUNK_BYTES = 0x8000;
 
@@ -239,4 +242,5 @@ export const createDelivery =
     deps.attachments
       .require(attachmentID)
       .andThen(attached)
+      .andThen(readable)
       .andThen((found) => (inlinable(found.attachment) ? inline(deps, found) : link(deps, found)));

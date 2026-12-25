@@ -160,6 +160,8 @@ export const attachments = sqliteTable(
     retainUntil: integer('retain_until'),
     /** The retention ran out and the file was retired (attachment-lifecycle `retired`). */
     retiredAt: integer('retired_at'),
+    /** For human readers only: bots and public links learn its kind and size, never its contents or name. */
+    masked: integer('masked', { mode: 'boolean' }).notNull().default(false),
   },
   (table) => [
     // Uploads no post uses yet, for the hourly expiry and for the cap per principal: a swept or attached row leaves both.
@@ -209,6 +211,8 @@ export const attachmentUploads = sqliteTable(
     cleanedAt: integer('cleaned_at'),
     /** The last time a cleanup failed; the Cron retries the never-failed rows first, then the longest-failed. */
     cleanupFailedAt: integer('cleanup_failed_at'),
+    /** Carried to the attachments row. */
+    masked: integer('masked', { mode: 'boolean' }).notNull().default(false),
   },
   (table) => [
     index('attachment_uploads_expiry_idx').on(table.verifiedAt, table.rejectedAt, table.expiredAt, table.expiresAt),

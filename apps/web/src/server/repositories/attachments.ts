@@ -46,7 +46,7 @@ const saveStatement = (d1: D1Database, id: AttachmentID, lifecycle: AttachmentLi
   }
 };
 
-const ATTACHMENT_INSERT_COLUMNS = 'id, kind, r2_key, filename, mime, bytes, sha256, width, height, alt, uploaded_by_principal, created_at, retain_until';
+const ATTACHMENT_INSERT_COLUMNS = 'id, kind, r2_key, filename, mime, bytes, sha256, width, height, alt, uploaded_by_principal, created_at, retain_until, masked';
 
 const attachmentValues = ({ attachment, r2Key, uploadedBy }: NewAttachment): readonly (string | number | null)[] => {
   const sized = attachment.kind === 'file' ? undefined : attachment;
@@ -64,6 +64,7 @@ const attachmentValues = ({ attachment, r2Key, uploadedBy }: NewAttachment): rea
     uploadedBy,
     attachment.createdAt,
     retentionOf(attachment.bytes, attachment.createdAt),
+    Number(attachment.masked),
   ];
 };
 

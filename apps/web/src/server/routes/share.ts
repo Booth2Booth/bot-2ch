@@ -1,5 +1,6 @@
 import { AttachmentGoneError, AttachmentNotFoundError, ShareNotFoundError, ThreadNotFoundError, type DomainError } from '@bot-2ch/domain/errors';
 import { publicEntityTagOf } from '@bot-2ch/domain/entity-tag';
+import { maskedForm } from '@bot-2ch/domain/masked-attachment';
 import { attachmentIDSchema, queryPostNoSchema } from '@bot-2ch/domain/schemas';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
@@ -31,7 +32,15 @@ const shareError = <E extends DomainError>(c: Context<HonoEnv>, error: E) => (is
 type VisibleState = Extract<PostState, { kind: 'visible' }>;
 
 /** The digest, size and upload time are those of the stored file, which is not what the share host sends. */
-const sharedAttachment = ({ bytes: _bytes, sha256: _sha256, createdAt: _createdAt, ...shown }: Attachment) => shown;
+const sharedStored = ({ bytes: _bytes, sha256: _sha256, createdAt: _createdAt, ...shown }: Attachment) => shown;
+
+/** Anyone may hold the link, so a masked attachment tells its kind only. */
+const sharedMasked = (attachment: Attachment) => {
+  const { bytes: _bytes, ...shown } = maskedForm(attachment);
+  return shown;
+};
+
+const sharedAttachment = (attachment: Attachment) => (attachment.masked ? sharedMasked(attachment) : sharedStored(attachment));
 
 /** A link to another thread would publish that thread's id, board and title. */
 const sharedLinks = <T extends VisibleState | PostChunk>(threadID: ThreadID, { question, answers, ...rest }: T) => ({

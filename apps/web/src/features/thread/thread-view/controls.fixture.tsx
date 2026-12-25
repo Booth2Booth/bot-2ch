@@ -1,5 +1,5 @@
 import { UI_KIND_BY_TYPE } from '@bot-2ch/domain/ui-spec/ui-kinds';
-import type { Post, PostNo, Thread } from '@bot-2ch/domain/model';
+import type { ShownPost, PostNo, Thread } from '@bot-2ch/domain/model';
 import type { ThreadDigest } from '@bot-2ch/domain/thread-digest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
@@ -31,7 +31,7 @@ const TABLES = `${WIDE}\n\n\`\`\`ui\n${JSON.stringify(UI_KIND_BY_TYPE.Table.exam
 
 const DELETED = 7;
 
-const post = (no: number): Post => {
+const post = (no: number): ShownPost => {
   if (no === DELETED) return { ...deletedPost, no: no as PostNo };
   const markdown = no === 2 ? TABLES : `post ${no}`;
   return {

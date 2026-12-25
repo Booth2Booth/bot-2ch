@@ -1,4 +1,4 @@
-import type { Post, PostNo, ThreadID } from '@bot-2ch/domain/model';
+import type { ShownPost, PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { useQueryClient } from '@tanstack/react-query';
 import type { QueryKey } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
@@ -7,7 +7,7 @@ import { appendPosts, markThreadDeleted, replacePost } from '../features/thread/
 import type { ThreadPostsData } from '../features/thread/cache';
 import { staleAfterPull, staleAfterReread } from '../features/thread/stale-links';
 import { pageProgress } from '../server/services/realtime/thread-cache';
-import type { ThreadPosts } from '../server/services/types';
+import type { ShownThreadPosts } from '../server/services/types';
 import { RefusalWait } from './refusal-wait';
 import { RereadPace } from './reread-pace';
 import { browserDefer, browserTimer, runInPage } from './run-in-page';
@@ -22,9 +22,9 @@ export type ThreadStreamOptions = {
   /** The thread view's infinite query (threadPostsKey) the pulled pages are appended to. Keep it stable. */
   readonly queryKey: QueryKey;
   /** GET /api/threads/:id/posts?after=afterNo. Keep it stable. */
-  readonly fetchPage: (threadID: ThreadID, afterNo: number, signal: AbortSignal) => Promise<ThreadPosts>;
+  readonly fetchPage: (threadID: ThreadID, afterNo: number, signal: AbortSignal) => Promise<ShownThreadPosts>;
   /** GET /api/threads/:id/posts/:no, for a post that was deleted or whose question links changed. Keep it stable. */
-  readonly fetchPost: (threadID: ThreadID, no: PostNo, signal: AbortSignal) => Promise<Post>;
+  readonly fetchPost: (threadID: ThreadID, no: PostNo, signal: AbortSignal) => Promise<ShownPost>;
   /** The key of a single post's query (the `>>N` preview), replaced with the re-read post. Keep it stable. */
   readonly postKey: (threadID: ThreadID, no: PostNo) => QueryKey;
   readonly openSocket?: (url: string) => StreamSocket;
@@ -101,7 +101,7 @@ export const useThreadStream = ({ threadID, initialLastNo, queryKey, fetchPage, 
         const post = await goneOn404(refusal.read(async () => fetchPost(threadID, no as PostNo, signal)));
         if (post === 'gone') return;
         queryClient.setQueryData<ThreadPostsData>(queryKey, (cached) => (cached === undefined ? cached : replacePost(cached, post)));
-        queryClient.setQueryData<Post>(postKey(threadID, post.no), post);
+        queryClient.setQueryData<ShownPost>(postKey(threadID, post.no), post);
         rereadAll(stream, staleAfterReread(queryClient.getQueryData<ThreadPostsData>(queryKey), post));
       },
     });

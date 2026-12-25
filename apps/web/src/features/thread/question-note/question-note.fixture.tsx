@@ -1,4 +1,4 @@
-import type { BoardSlug, Post, PostNo, PostRef, QuestionLinks, ThreadID } from '@bot-2ch/domain/model';
+import type { BoardSlug, ShownPost, PostNo, PostRef, QuestionLinks, ThreadID } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as siteStyles from '../../../components/site-layout/styles.css';
 import { THREAD_ID, visiblePost } from '../../../server/domain.fixture';
@@ -17,7 +17,7 @@ export const MIXED_TITLE = 'Cloudflare D1 の keyset paging と複合 index の�
 export const here = (n: number): PostRef => ({ threadID: THREAD_ID, no: n as PostNo, board: 'news' as BoardSlug, title: '雑談スレ' });
 export const elsewhere = (n: number, title = 'D1 のメモ'): PostRef => ({ threadID: OTHER_THREAD, no: n as PostNo, board: 'tech' as BoardSlug, title });
 
-export const postWith = (links: QuestionLinks): Post => {
+export const postWith = (links: QuestionLinks): ShownPost => {
   if (visiblePost.state.kind !== 'visible') throw new Error('fixture');
   return { ...visiblePost, state: { ...visiblePost.state, attachments: [], ...links } };
 };

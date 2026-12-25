@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { fileHeaders, goneHeaders, partialHeaders, unsatisfiableHeaders } from '../files/headers';
 import { errorBody, errorHeaders } from '../http-error';
-import { AttachmentGoneError } from '@bot-2ch/domain/errors';
+import { AttachmentGoneError, AttachmentMaskedError } from '@bot-2ch/domain/errors';
+import type { DomainError } from '@bot-2ch/domain/errors';
 import { entityTagOf } from '@bot-2ch/domain/entity-tag';
 import { attachmentIDSchema } from '@bot-2ch/domain/schemas';
 import type { AttachmentContent, HonoEnv, RangeRequest } from '../services/types';
@@ -28,11 +29,14 @@ export const toResponse = (content: AttachmentContent, etag: string = entityTagO
   }
 };
 
+/** The same URL answers a person in a browser, so the refusal must not stay in a cache. */
+const refusalHeaders = (error: DomainError) => (error instanceof AttachmentMaskedError ? { 'Cache-Control': 'no-store' } : errorHeaders(error));
+
 export const fileRoutes = new Hono<HonoEnv>().get('/:id', validate('param', z.object({ id: attachmentIDSchema })), async (c) =>
-  c.var.services.attachment.open(c.req.valid('param').id, rangeRequest(c.req.header('range'), c.req.header('if-range'))).match(
+  c.var.services.attachment.open(c.req.valid('param').id, rangeRequest(c.req.header('range'), c.req.header('if-range')), c.var.reader ?? 'bot').match(
     (content) => toResponse(content),
     (error) =>
       // A retired file (its retention ran out) is gone for good: 410 with no body.
-      error instanceof AttachmentGoneError ? c.body(null, 410, goneHeaders()) : c.json(errorBody(error), error.statusCode, errorHeaders(error)),
+      error instanceof AttachmentGoneError ? c.body(null, 410, goneHeaders()) : c.json(errorBody(error), error.statusCode, refusalHeaders(error)),
   ),
 );

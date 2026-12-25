@@ -56,10 +56,22 @@ const attachmentState = (attachment: Attachment) => {
   }
 };
 
+/** No name, type or picture size: a bot that called for them would only read what the poster hid. */
+const toWireMasked = (attachment: Attachment) => ({
+  attachment_id: attachment.id,
+  kind: attachment.kind,
+  masked: true,
+  bytes: attachment.bytes,
+  ...attachmentState(attachment),
+  url: null,
+});
+
 export const toWireAttachment = (attachment: Attachment) => {
+  if (attachment.masked) return toWireMasked(attachment);
   const common = {
     attachment_id: attachment.id,
     kind: attachment.kind,
+    masked: false,
     filename: attachment.filename,
     mime: attachment.mime,
     bytes: attachment.bytes,

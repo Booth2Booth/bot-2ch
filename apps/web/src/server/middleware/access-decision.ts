@@ -48,5 +48,8 @@ export const principalFromClaims = (claims: JWTPayload): Result<Principal, Unaut
   return identity === undefined ? err(new UnauthorizedError()) : ok(identity as Principal);
 };
 
+/** Only user tokens carry an `email`. */
+export const hasEmailClaim = (claims: JWTPayload): boolean => identityOf(claims.email) !== undefined;
+
 /** `exp` is in seconds. A token without one counts as already over: it opens no long-lived connection. */
 export const sessionEndFromClaims = (claims: JWTPayload): SessionEnd => ({ kind: 'at', ms: Math.floor((claims.exp ?? 0) * 1000) });

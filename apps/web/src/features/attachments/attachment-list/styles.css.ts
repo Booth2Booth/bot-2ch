@@ -11,8 +11,18 @@ export const item = css({
   display: 'flex',
 });
 
+export const markedItem = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: '2',
+  minWidth: '[0]',
+  maxWidth: 'full',
+});
+
 export const imageButton = css({
   display: 'block',
+  position: 'relative',
   padding: '0',
   bg: 'transparent',
   cursor: 'zoom-in',
@@ -33,6 +43,7 @@ export const image = css({
 });
 
 export const videoFigure = css({
+  position: 'relative',
   display: 'flex',
   flexDirection: 'column',
   gap: '1',

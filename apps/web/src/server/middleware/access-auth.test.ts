@@ -24,6 +24,7 @@ const app = () =>
   new Hono<HonoEnv>()
     .use(accessAuth(createJoseVerifier(getKeySet)))
     .get('/whoami', (c) => c.json({ principal: c.var.principal }))
+    .get('/reader', (c) => c.json(c.var.reader))
     .get('/session', (c) => c.json(c.var.sessionEnd));
 
 const call = async (headers: Record<string, string>, env = fakeEnv(), path = '/whoami') => app().request(path, { headers }, env, fakeExecutionContext());
@@ -62,6 +63,28 @@ describe('accessAuth', () => {
     const res = await call({}, fakeEnv({ ENVIRONMENT: 'development' }), '/session');
 
     expect(await res.json()).toEqual({ kind: 'unbounded' });
+  });
+
+  it.each([
+    ['a person in a browser', { email: 'a@example.com' }, { 'sec-fetch-site': 'same-origin' }, 'human'],
+    ['a person opening a page', { email: 'a@example.com' }, { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' }, 'human'],
+    ["curl with a person's token", { email: 'a@example.com' }, {}, 'bot'],
+    ['an empty email', { email: '', common_name: 'client.access' }, { 'sec-fetch-site': 'same-origin' }, 'bot'],
+    ['a service token that sends browser headers', { common_name: 'client.access' }, { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate' }, 'bot'],
+  ])('tells who reads: %s', async (_name, claims, headers, reader) => {
+    const res = await call({ 'cf-access-jwt-assertion': await sign(claims), ...headers } as Record<string, string>, fakeEnv(), '/reader');
+
+    expect(await res.json()).toBe(reader);
+  });
+
+  it.each([
+    [{ 'sec-fetch-mode': 'navigate' }, 'human'],
+    [{ 'sec-fetch-site': 'same-origin' }, 'human'],
+    [{}, 'bot'],
+  ])('tells who reads in development from the headers alone (%j)', async (headers, reader) => {
+    const res = await call(headers as Record<string, string>, fakeEnv({ ENVIRONMENT: 'development' }), '/reader');
+
+    expect(await res.json()).toBe(reader);
   });
 
   it('sets the client ID of a verified service token as the principal', async () => {
