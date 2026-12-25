@@ -37,6 +37,7 @@ const record = (session: UploadSession, fields: Partial<UploadRecord> = {}): Upl
   filename: 'demo.mp4',
   bytes: 20 * MiB,
   alt: undefined,
+  masked: false,
   uploadedBy: ALICE,
   session,
   ...fields,
@@ -124,6 +125,33 @@ describe('a banned principal', () => {
   });
 });
 
+describe('a masked presigned upload', () => {
+  it('records the mark with the session, and none when it is left out', async () => {
+    const { service, uploads } = setup();
+
+    const issued = [await service.issue(ALICE, { filename: 'demo.mp4', bytes: 20 * MiB, masked: true }), await service.issue(ALICE, { filename: 'demo.mp4', bytes: 20 * MiB })];
+
+    expect(issued.map((result) => result._unsafeUnwrap().masked)).toEqual([true, false]);
+    expect(uploads.insert.mock.calls.map(([upload]) => upload.masked)).toEqual([true, false]);
+  });
+
+  it.each([true, false])('completes into an attachment with the same mark (%s)', async (masked) => {
+    const { service, uploads } = setup();
+    uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW), { masked })));
+
+    expect((await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).map((value) => value.masked)).toEqual(ok(masked));
+  });
+});
+
+describe('the parts of a masked upload', () => {
+  it.each([true, false])('say so on every page (%s)', async (masked) => {
+    const { service, uploads } = setup();
+    uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW), { masked })));
+
+    expect((await service.parts(ALICE, { attachmentID: A1, fromPart: 1 })).map((page) => page.masked)).toEqual(ok(masked));
+  });
+});
+
 describe('issue (upload_attachment with size)', () => {
   it('creates the multipart upload, records the session, and signs one URL per part for its own key', async () => {
     const { service, uploads, objects, sign } = setup();
@@ -137,6 +165,7 @@ describe('issue (upload_attachment with size)', () => {
         partCount: 3,
         expiresAt: NOW + UPLOAD_SESSION_TTL_MS,
         nextPart: null,
+        masked: false,
         parts: [
           { partNumber: 1, bytes: 8 * MiB, url: `https://r2.example/${KEY}?partNumber=1&len=${8 * MiB}&exp=900` },
           { partNumber: 2, bytes: 8 * MiB, url: `https://r2.example/${KEY}?partNumber=2&len=${8 * MiB}&exp=900` },
@@ -153,6 +182,7 @@ describe('issue (upload_attachment with size)', () => {
         filename: 'demo.mp4',
         bytes: 20 * MiB,
         alt: 'clip',
+        masked: false,
         uploadedBy: ALICE,
         createdAt: NOW,
         expiresAt: NOW + UPLOAD_SESSION_TTL_MS,
@@ -281,7 +311,7 @@ describe('parts (get_upload_parts)', () => {
 
     const page = (await service.parts(ALICE, { attachmentID: A1, fromPart: 301 }))._unsafeUnwrap();
 
-    expect({ ...page, parts: page.parts.length }).toEqual({ attachmentID: A1, partBytes: 64 * MiB, partCount: 320, expiresAt: NOW + UPLOAD_SESSION_TTL_MS, nextPart: null, parts: 20 });
+    expect({ ...page, parts: page.parts.length }).toEqual({ attachmentID: A1, partBytes: 64 * MiB, partCount: 320, expiresAt: NOW + UPLOAD_SESSION_TTL_MS, nextPart: null, masked: false, parts: 20 });
     expect(page.parts.at(0)).toEqual({ partNumber: 301, bytes: 64 * MiB, url: `https://r2.example/${KEY}?partNumber=301&len=${64 * MiB}&exp=900` });
     expect(page.parts.at(-1)?.partNumber).toBe(320);
     expect(uploads.require).toHaveBeenCalledWith(A1);
@@ -400,6 +430,7 @@ const video = {
   kind: 'video',
   filename: 'demo.mp4',
   mime: 'video/mp4',
+  masked: false,
   bytes: 20 * MiB,
   sha256: 'digest',
   createdAt: NOW,

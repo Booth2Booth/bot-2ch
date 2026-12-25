@@ -1,4 +1,4 @@
-import type { BoardSlug, Post, PostNo, ThreadID } from '@bot-2ch/domain/model';
+import type { BoardSlug, ShownPost, PostNo, ThreadID } from '@bot-2ch/domain/model';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { type ApiClient, deleteBoard, deletePost, deleteThread } from '../../api/client';
 import { boardQueryKey, postQueryKey } from '../../api/queries';
@@ -36,9 +36,9 @@ const forgetThread = (cache: QueryClient, threadID: ThreadID, board: BoardSlug, 
 };
 
 const forgetPost = (cache: QueryClient, { threadID, no, reason }: { readonly threadID: ThreadID; readonly no: PostNo; readonly reason: string }, now: number): void => {
-  const gone = (post: Post): Post => ({ ...post, state: { kind: 'deleted', deletedAt: now, reason } });
+  const gone = (post: ShownPost): ShownPost => ({ ...post, state: { kind: 'deleted', deletedAt: now, reason } });
   cache.setQueryData<ThreadPostsData>(threadPostsKey(threadID), (data) => (data === undefined ? data : updatePost(data, no, gone)));
-  cache.setQueryData<Post>(postQueryKey(threadID, no), (post) => (post === undefined ? post : gone(post)));
+  cache.setQueryData<ShownPost>(postQueryKey(threadID, no), (post) => (post === undefined ? post : gone(post)));
 };
 
 export const forgetDeleted = (cache: QueryClient, { target, reason }: Deletion, now: number): void => {

@@ -1,10 +1,10 @@
-import type { Board, BoardSlug, EpochMillis, Page, PageCursor, Post, PostNo, Thread, ThreadID, ThreadSort } from '@bot-2ch/domain/model';
+import type { Board, BoardSlug, EpochMillis, Page, PageCursor, ShownPost, PostNo, Thread, ThreadID, ThreadSort } from '@bot-2ch/domain/model';
 import type { Topic, TopicDays, TopicID } from '@bot-2ch/domain/thread-topic';
 import { hc } from 'hono/client';
 import { z } from 'zod';
 import type { AppType } from '../../server/app';
 import { CSRF_HEADER } from '../../server/csrf-header';
-import type { PostChunk, PublishedThreads, SearchPage, ShareLink, ThreadPosts } from '../../server/services/types';
+import type { PostChunk, PublishedThreads, SearchPage, ShareLink, ShownThreadPosts } from '../../server/services/types';
 
 // Typed REST client for the UI (design spec §3.1 /api/*). The fetch is injected: the browser's
 // fetch, or during SSR the in-process one that server.ts passes through the Start request context.
@@ -265,7 +265,7 @@ export const revokeThreadShare = async (client: ApiClient, threadID: ThreadID, u
   }
 };
 
-export const readPosts = async (client: ApiClient, threadID: ThreadID, window: PostsWindow, maxChars: number): Promise<ThreadPosts> => {
+export const readPosts = async (client: ApiClient, threadID: ThreadID, window: PostsWindow, maxChars: number): Promise<ShownThreadPosts> => {
   const response = await client.api.threads[':id'].posts.$get({ param: { id: threadID }, query: windowQuery(window, maxChars) });
   switch (response.status) {
     case 200:
@@ -275,7 +275,7 @@ export const readPosts = async (client: ApiClient, threadID: ThreadID, window: P
   }
 };
 
-export const getPost = async (client: ApiClient, threadID: ThreadID, no: PostNo, signal?: AbortSignal): Promise<Post> => {
+export const getPost = async (client: ApiClient, threadID: ThreadID, no: PostNo, signal?: AbortSignal): Promise<ShownPost> => {
   const response = await client.api.threads[':id'].posts[':no'].$get({ param: { id: threadID, no: String(no) } }, { init: { signal: signal ?? null } });
   switch (response.status) {
     case 200:

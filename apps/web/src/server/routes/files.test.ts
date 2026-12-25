@@ -1,4 +1,4 @@
-import { AttachmentGoneError, AttachmentNotFoundError } from '@bot-2ch/domain/errors';
+import { AttachmentGoneError, AttachmentMaskedError, AttachmentNotFoundError } from '@bot-2ch/domain/errors';
 import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { requestApp } from '../app.fixture';
@@ -15,7 +15,7 @@ describe('GET /files/:id', () => {
 
     expect(res.status).toBe(200);
     expect(await res.text()).toBe('png-bytes');
-    expect(open).toHaveBeenCalledWith(IMAGE_ID, {});
+    expect(open).toHaveBeenCalledWith(IMAGE_ID, {}, 'bot');
     expect(res.headers.get('accept-ranges')).toBe('bytes');
     expect(res.headers.get('content-type')).toBe('image/png');
     expect(res.headers.get('content-disposition')).toBe("inline; filename*=UTF-8''cat.png");
@@ -34,7 +34,7 @@ describe('GET /files/:id', () => {
 
     const res = await requestApp(`/files/${VIDEO_ID}`, { attachment: { open } }, { headers: { range: 'bytes=10-14' } });
 
-    expect(open).toHaveBeenCalledWith(VIDEO_ID, { range: 'bytes=10-14' });
+    expect(open).toHaveBeenCalledWith(VIDEO_ID, { range: 'bytes=10-14' }, 'bot');
     expect(res.status).toBe(206);
     expect(await res.text()).toBe('12345');
     expect([res.headers.get('content-range'), res.headers.get('content-length'), res.headers.get('content-type'), res.headers.get('content-disposition')]).toEqual([
@@ -62,8 +62,32 @@ describe('GET /files/:id', () => {
 
     const res = await requestApp(`/files/${VIDEO_ID}`, { attachment: { open } }, { headers: { range: 'bytes=0-1', 'if-range': '"other"' } });
 
-    expect(open).toHaveBeenCalledWith(VIDEO_ID, { range: 'bytes=0-1', ifRange: '"other"' });
+    expect(open).toHaveBeenCalledWith(VIDEO_ID, { range: 'bytes=0-1', ifRange: '"other"' }, 'bot');
     expect(res.status).toBe(200);
+  });
+
+  it('opens as a human for a browser', async () => {
+    const open = vi.fn<AttachmentService['open']>(() => okAsync({ kind: 'whole' as const, attachment: imageAttachment, body: stream('png-bytes') }));
+
+    await requestApp(`/files/${IMAGE_ID}`, { attachment: { open } }, { headers: { 'sec-fetch-site': 'same-origin' } });
+
+    expect(open).toHaveBeenCalledWith(IMAGE_ID, {}, 'human');
+  });
+
+  it.each([
+    [`/files/${VIDEO_ID}`, 'inline'],
+    [`/files/${VIDEO_ID}?download`, 'attachment'],
+  ])('answers %s with a video to be kept %s', async (path, kept) => {
+    const res = await requestApp(path, { attachment: { open: () => okAsync({ kind: 'whole' as const, attachment: videoAttachment, body: stream('mp4') }) } });
+
+    expect(res.headers.get('content-disposition')).toBe(`${kept}; filename*=UTF-8''demo.mp4`);
+    expect([res.headers.get('content-type'), res.headers.get('content-security-policy'), await res.text()]).toEqual(['video/mp4', "sandbox; default-src 'none'", 'mp4']);
+  });
+
+  it.each<Record<string, string>>([{}, { range: 'bytes=0-1' }])('refuses a masked attachment with 403, never cached (%j)', async (headers) => {
+    const res = await requestApp(`/files/${IMAGE_ID}`, { attachment: { open: (id) => errAsync(new AttachmentMaskedError(id)) } }, { headers });
+
+    expect([res.status, await res.json(), res.headers.get('cache-control')]).toEqual([403, { error: 'ATTACHMENT_MASKED' }, 'no-store']);
   });
 
   it('maps AttachmentNotFoundError to 404', async () => {

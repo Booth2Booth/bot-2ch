@@ -66,9 +66,12 @@ const Stage = ({ image, onClose }: { readonly image: GalleryImage; readonly onCl
   );
 };
 
-const TopBar = ({ index, count }: { readonly index: number; readonly count: number }) => (
+const TopBar = ({ index, count, note }: { readonly index: number; readonly count: number; readonly note?: string }) => (
   <div className={styles.bar}>
-    <span className={styles.counter} aria-live="polite">{`${index + 1} / ${count}`}</span>
+    <span className={styles.counterRoot}>
+      <span className={styles.counter} aria-live="polite">{`${index + 1} / ${count}`}</span>
+      {note === undefined ? null : <span className={styles.note}>{note}</span>}
+    </span>
     <IconButton slot="close" aria-label="Close" size="lg" variant="outline">
       <CloseIcon />
     </IconButton>
@@ -101,7 +104,7 @@ export const Lightbox = memo(({ image, index, count, hasPrevious, hasNext, onMov
     <ModalOverlay className={styles.overlay} isOpen isDismissable onOpenChange={handleOpenChange}>
       <Modal className={styles.modal}>
         <Dialog className={styles.root} aria-label={image.filename}>
-          <TopBar index={index} count={count} />
+          <TopBar index={index} count={count} note={image.note} />
           {/* An end stays focusable (aria-disabled, not disabled): disabling the focused button would drop focus out of the modal. */}
           <IconButton aria-label="Previous image" size="lg" variant="outline" aria-disabled={hasPrevious ? undefined : 'true'} onPress={handlePrevious}>
             <ChevronLeftIcon />

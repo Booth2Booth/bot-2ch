@@ -7,6 +7,7 @@ import type {
   AttachmentDeniedError,
   AttachmentExpiredError,
   AttachmentGoneError,
+  AttachmentMaskedError,
   AttachmentNotFoundError,
   AttachmentTooLargeError,
   StorageQuotaExceededError,
@@ -56,7 +57,9 @@ import type {
   Trip,
   UpdatesCursor,
   WriteOutcome,
+  ShownAttachment,
 } from '@bot-2ch/domain/model';
+import type { Reader } from '@bot-2ch/domain/reader';
 import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
@@ -157,15 +160,18 @@ export type ReadThreadInput = {
   readonly order?: SortOrder;
 };
 
-export type ThreadPosts = {
+export type ThreadPosts<A extends ShownAttachment = Attachment> = {
   readonly thread: Thread;
   /** In the requested order. */
-  readonly posts: readonly Post[];
+  readonly posts: readonly Post<A>[];
   /** The highest number returned while the thread has more posts. */
   readonly nextAfterNo: PostNo | null;
   /** The lowest number returned while it is above 1. */
   readonly nextBeforeNo: PostNo | null;
 };
+
+/** The same page as a reader may get it. */
+export type ShownThreadPosts = ThreadPosts<ShownAttachment>;
 
 export type UpdatesInput = {
   readonly since?: UpdatesCursor;
@@ -352,6 +358,8 @@ export type UploadAttachmentInput = {
   readonly source: AttachmentSource;
   readonly filename: string;
   readonly alt?: string;
+  /** For human readers only. */
+  readonly masked?: boolean;
 };
 
 /** The `Range` / `If-Range` request headers of GET /files/:id. */
@@ -377,8 +385,8 @@ export interface AttachmentService {
   /** get_upload_parts: the part URLs of a live upload from `fromPart` on, one page at a time; changes nothing. */
   uploadParts: PresignedUploads['parts'];
   get(attachmentID: AttachmentID): ResultAsync<Attachment, AttachmentNotFoundError | StorageUnavailableError>;
-  /** /files/:id: the bytes, or gone once a large file's retention ran out. */
-  open(attachmentID: AttachmentID, request: RangeRequest): ResultAsync<AttachmentContent, AttachmentOpenError>;
+  /** /files/:id: the bytes, or gone once a large file's retention ran out; a masked one opens for people only. */
+  open(attachmentID: AttachmentID, request: RangeRequest, reader: Reader): ResultAsync<AttachmentContent, AttachmentOpenError | AttachmentMaskedError>;
   /** /s/:token/files/:id: `open` for people outside Access; an attachment that must not leave as it is reads as not found. */
   openShared(attachmentID: AttachmentID, request: RangeRequest): ResultAsync<SharedContent, AttachmentOpenError>;
   /** fetch_attachment: the contents of an attachment of a post, for MCP clients that cannot pass Access. */
@@ -540,5 +548,7 @@ export type HonoEnv = {
     principal: Principal | null;
     /** When the verified Access session ends; unset when accessAuth did not run. */
     sessionEnd?: SessionEnd;
+    /** Who accessAuth found reading; unset counts as a bot. */
+    reader?: Reader;
   };
 };

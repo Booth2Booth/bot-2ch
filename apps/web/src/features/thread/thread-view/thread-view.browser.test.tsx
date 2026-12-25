@@ -1,4 +1,4 @@
-import type { Post, PostNo, Thread } from '@bot-2ch/domain/model';
+import type { Post, PostNo, ShownPost, Thread } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Suspense } from 'react';
 import { RouterProvider } from 'react-aria-components';
@@ -93,12 +93,12 @@ const arrive = (queryClient: QueryClient, nos: readonly number[]) =>
   queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) => (data === undefined ? data : appendPosts(data, page(nos))));
 
 /** Replaces a loaded post in the cache, as a deleted signal's pull would. */
-const replacePost = (queryClient: QueryClient, no: number, next: (post: Post) => Post) =>
+const replacePost = (queryClient: QueryClient, no: number, next: (post: ShownPost) => ShownPost) =>
   queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) =>
     data === undefined ? data : { ...data, pages: data.pages.map((loaded) => ({ ...loaded, posts: loaded.posts.map((one) => (one.no === no ? next(one) : one)) })) },
   );
 
-const deleted = (one: Post): Post => ({ ...one, state: { kind: 'deleted', deletedAt: 1, reason: 'spam' } });
+const deleted = (one: ShownPost): ShownPost => ({ ...one, state: { kind: 'deleted', deletedAt: 1, reason: 'spam' } });
 /** Grows the post in place, as "Read more" opening or late content would. */
 const grow = (_queryClient: QueryClient, no: number): void => {
   const filler = document.createElement('div');

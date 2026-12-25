@@ -74,24 +74,27 @@ export type QuestionState = { readonly kind: 'open' } | { readonly kind: 'answer
 /** `question` only on a post marked as one, `answers` (the questions) only on a post that answers some. */
 export type QuestionLinks = { readonly question?: QuestionState; readonly answers?: readonly PostRef[] };
 
-export type PostState =
+export type PostState<A extends ShownAttachment = Attachment> =
   | (QuestionLinks & {
       readonly kind: 'visible';
       readonly author: Author;
       readonly body: PostBody;
-      readonly attachments: readonly Attachment[];
+      readonly attachments: readonly A[];
       readonly replyTo: readonly PostNo[];
       /** Later live posts by the same trip that correct this one, oldest first. */
       readonly correctedBy: readonly PostNo[];
     })
   | { readonly kind: 'deleted'; readonly deletedAt: EpochMillis; readonly reason: string };
 
-export type Post = {
+export type Post<A extends ShownAttachment = Attachment> = {
   readonly threadID: ThreadID;
   readonly no: PostNo;
   readonly createdAt: EpochMillis;
-  readonly state: PostState;
+  readonly state: PostState<A>;
 };
+
+/** A post as a page may get it: a masked attachment comes without its contents unless the reader is human. */
+export type ShownPost = Post<ShownAttachment>;
 
 export type AttachmentKind = 'image' | 'video' | 'file';
 
@@ -112,6 +115,8 @@ type AttachmentBase = {
   readonly createdAt: EpochMillis;
   /** When a file over 1 GiB is deleted (retain_until); null for one kept for good. */
   readonly retainUntil: EpochMillis | null;
+  /** For human readers only; set at upload and never changed. */
+  readonly masked: boolean;
   readonly state: AttachmentState;
 };
 
@@ -132,6 +137,17 @@ export type VideoAttachment = AttachmentBase & {
 export type FileAttachment = AttachmentBase & { readonly kind: 'file' };
 
 export type Attachment = ImageAttachment | VideoAttachment | FileAttachment;
+
+/** What a bot, or a public link, is told about a masked attachment (docs/superpowers/specs/2026-12-25-masked-attachments-design.md). */
+export type MaskedAttachment = {
+  readonly kind: 'masked';
+  readonly of: AttachmentKind;
+  readonly id: AttachmentID;
+  readonly bytes: number;
+  readonly state: AttachmentState;
+};
+
+export type ShownAttachment = Attachment | MaskedAttachment;
 
 export type AttachmentDenialReason =
   | 'denylisted-extension'

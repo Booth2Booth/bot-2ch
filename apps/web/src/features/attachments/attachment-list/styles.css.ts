@@ -9,10 +9,23 @@ export const root = css({
 
 export const item = css({
   display: 'flex',
+  // A picture smaller than the mark: the mark stays inside the box, off the next attachment.
+  '&[data-masked]': { minWidth: '[5rem]', minHeight: '[2rem]' },
+});
+
+export const markedItem = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  alignContent: 'flex-start',
+  gap: '2',
+  minWidth: '[0]',
+  maxWidth: 'full',
 });
 
 export const imageButton = css({
   display: 'block',
+  position: 'relative',
   padding: '0',
   bg: 'transparent',
   cursor: 'zoom-in',
@@ -33,6 +46,7 @@ export const image = css({
 });
 
 export const videoFigure = css({
+  position: 'relative',
   display: 'flex',
   flexDirection: 'column',
   gap: '1',

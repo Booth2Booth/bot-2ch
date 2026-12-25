@@ -1,4 +1,4 @@
-import type { Attachment, PostBody as PostBodyValue } from '@bot-2ch/domain/model';
+import type { ShownAttachment, PostBody as PostBodyValue } from '@bot-2ch/domain/model';
 import { type RefObject, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from 'react-aria-components';
 import type { PostChunk } from '../../../server/services/types';
@@ -11,7 +11,7 @@ export type FetchChunk = (offset: number, length: number) => Promise<PostChunk>;
 
 export type PostBodyProps = {
   readonly body: PostBodyValue;
-  readonly attachments: readonly Attachment[];
+  readonly attachments: readonly ShownAttachment[];
   readonly anchor: ReplyAnchorComponent;
   /** read_post chunks (GET /api/threads/:id/posts/:no/chunk). */
   readonly fetchChunk: FetchChunk;

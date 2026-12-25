@@ -37,6 +37,7 @@ describe('attachment repository', () => {
       kind: 'image' as const,
       filename: 'cat.png',
       mime: 'image/png',
+      masked: false,
       bytes: 10,
       sha256: 'abc',
       createdAt: NOW,
@@ -51,6 +52,24 @@ describe('attachment repository', () => {
     expect(await attachments.require(A1)).toEqual(
       ok({ id: A1, r2Key: 'files/x', lifecycle: { kind: 'pending', expiresAt: NOW + ATTACHMENT_TTL_MS, uploadedBy: ALICE, retainUntil: null }, attachment: image }),
     );
+  });
+
+  it.each([true, false])('keeps the mark for human readers (%s)', async (masked) => {
+    const file = {
+      id: A1,
+      kind: 'file' as const,
+      filename: 'a.zip',
+      mime: 'application/zip',
+      bytes: 1,
+      sha256: 'x',
+      createdAt: NOW,
+      retainUntil: null,
+      masked,
+      state: { kind: 'pending' as const, expiresAt: NOW + ATTACHMENT_TTL_MS },
+    };
+    await attachments.insert({ attachment: file, r2Key: 'files/x', uploadedBy: ALICE }, { quotaBytes: 10 });
+
+    expect((await attachments.require(A1)).map((record) => record.attachment)).toEqual(ok(file));
   });
 
   it('reads the lifecycle from the marks', async () => {
@@ -241,6 +260,7 @@ const file = (id: AttachmentID, bytes: number) => ({
   kind: 'file' as const,
   filename: 'model.gguf',
   mime: 'application/octet-stream',
+  masked: false,
   bytes,
   sha256: '',
   createdAt: NOW,
@@ -264,6 +284,7 @@ const session = (id: AttachmentID, bytes: number): NewUpload => ({
   filename: 'f.bin',
   bytes,
   alt: undefined,
+  masked: false,
   uploadedBy: ALICE,
   createdAt: NOW,
   expiresAt: NOW + 1,

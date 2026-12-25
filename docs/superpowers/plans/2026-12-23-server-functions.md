@@ -35,6 +35,7 @@
 - Every server function runs behind `accessAuth`: `/_serverFn/*` reaches Start only through `createApp`'s pages route.
 - The share host never answers `/_serverFn/*`, and its SSR never holds `services`.
 - Writes take the verified `principal` from the context, never from input.
+- The context also carries `reader` (`c.get('reader')`, `human` or `bot`), and every handler that returns posts passes them through `postFor(post, reader)`, as `routes/threads.ts` does. Without it a bot reads the masked attachments (`docs/superpowers/specs/2026-12-25-masked-attachments-design.md`). In-process calls during SSR take the reader of the page request. Move the tests of `routes/threads.ts` that cover it along with the handlers.
 - `/_serverFn/*` answers carry `Cache-Control: private, no-store`.
 - Acronyms stay upper case in our identifiers; `ApiClient`, `ApiError` and `ApiFetch` keep their existing names.
 - Rules to read before any task: `function-style`, `typescript`, `naming`, `acronym-casing`, `no-barrel`, `colocation`, `testing`, `tdd`, `async-error-handling`. `ApiClient` is a contract, so it is an `interface` (`typescript`).

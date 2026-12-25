@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import { z } from 'zod';
 import { errorBody, errorHeaders } from '../http-error';
 import { toPostWindow } from '../post-window';
+import { postFor } from '@bot-2ch/domain/masked-attachment';
 import { POSTS_PAGE, queryLimitSchema, readOrderSchema } from '@bot-2ch/domain/read-params';
 import { boardSlugSchema, queryOffsetSchema, queryPostNoSchema, queryReadCharsSchema, reasonSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
 import { shareURLSchema } from '@bot-2ch/domain/share-token';
@@ -64,13 +65,13 @@ export const threadRoutes = new Hono<HonoEnv>()
   )
   .get('/:id/posts', validate('param', idParam), validate('query', postsQuery), async (c) =>
     readThreadPosts(c.var.services.thread, c.req.valid('param').id, c.req.valid('query')).match(
-      (posts) => c.json(posts, 200),
+      (page) => c.json({ ...page, posts: page.posts.map((post) => postFor(c.var.reader ?? 'bot', post)) }, 200),
       (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
     ),
   )
   .get('/:id/posts/:no', validate('param', postParam), async (c) =>
     c.var.services.post.get(c.req.valid('param').id, c.req.valid('param').no).match(
-      (post) => c.json(post, 200),
+      (post) => c.json(postFor(c.var.reader ?? 'bot', post), 200),
       (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
     ),
   )

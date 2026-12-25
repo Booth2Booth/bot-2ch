@@ -13,7 +13,7 @@ import type { NewAttachment, UploadRecord, UploadRepository } from './ports';
 // attachment_uploads ↔ UploadSession. Each save is an UPDATE guarded by the state it leaves (the claim time
 // included), so of two writers racing on one session only one moves it.
 
-const COLUMNS = 'id, r2_key, upload_id, filename, bytes, alt, uploaded_by_principal, created_at, expires_at, claimed_at, verified_at, rejected_at, rejection, expired_at, cleaned_at';
+const COLUMNS = 'id, r2_key, upload_id, filename, bytes, alt, uploaded_by_principal, created_at, expires_at, claimed_at, verified_at, rejected_at, rejection, expired_at, cleaned_at, masked';
 const UNSETTLED = 'verified_at IS NULL AND rejected_at IS NULL AND expired_at IS NULL';
 
 const nullableInt = z.number().int().nullable();
@@ -34,6 +34,7 @@ const rowSchema = z.object({
   rejection: z.string().nullable(),
   expired_at: nullableInt,
   cleaned_at: nullableInt,
+  masked: z.number().int(),
 });
 
 type UploadRow = z.infer<typeof rowSchema>;
@@ -74,6 +75,7 @@ const toRecord = (raw: unknown): Result<UploadRecord, StorageUnavailableError> =
     filename: row.filename,
     bytes: row.bytes,
     alt: row.alt ?? undefined,
+    masked: row.masked !== 0,
     uploadedBy: row.uploaded_by_principal as Principal,
     session,
   }));
@@ -144,9 +146,21 @@ export const createUploadRepository = (db: DB): UploadRepository => {
       const admit = uploadAdmission(upload.uploadedBy, upload.bytes, quota);
       const insert = d1
         .prepare(
-          `INSERT INTO attachment_uploads (id, r2_key, upload_id, filename, bytes, alt, uploaded_by_principal, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${admit.sql} RETURNING id`,
+          `INSERT INTO attachment_uploads (id, r2_key, upload_id, filename, bytes, alt, uploaded_by_principal, created_at, expires_at, masked) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${admit.sql} RETURNING id`,
         )
-        .bind(upload.id, upload.r2Key, upload.uploadID, upload.filename, upload.bytes, upload.alt ?? null, upload.uploadedBy, upload.createdAt, upload.expiresAt, ...admit.params);
+        .bind(
+          upload.id,
+          upload.r2Key,
+          upload.uploadID,
+          upload.filename,
+          upload.bytes,
+          upload.alt ?? null,
+          upload.uploadedBy,
+          upload.createdAt,
+          upload.expiresAt,
+          Number(upload.masked),
+          ...admit.params,
+        );
       return admitUpload(d1, insert, upload.uploadedBy);
     },
     require: (attachmentID) =>

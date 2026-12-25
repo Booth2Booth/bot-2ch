@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { LINK_REL, MAX_RENDER_DEPTH } from '@bot-2ch/domain/markdown-policy';
-import type { Attachment, PostNo } from '@bot-2ch/domain/model';
+import type { PostNo, ShownAttachment } from '@bot-2ch/domain/model';
 import { act, cleanup, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FILE_ID, IMAGE_ID, fileAttachment, imageAttachment } from '../../../server/attachment.fixture';
+import { FILE_ID, IMAGE_ID, fileAttachment, hiddenImage, imageAttachment } from '../../../server/attachment.fixture';
 import { createCodeHighlighter } from '../highlight/highlighter';
 import { createPostShiki } from '../highlight/shiki';
 import { CodeHighlighterProvider } from '../highlight-context';
@@ -21,11 +21,19 @@ const Anchor = ({ no, children }: { readonly no: PostNo; readonly children: Reac
     {children}
   </button>
 );
-const none: readonly Attachment[] = [];
+const none: readonly ShownAttachment[] = [];
 
-const view = (markdown: string, attachments: readonly Attachment[] = none) => render(<PostMarkdown markdown={markdown} attachments={attachments} anchor={Anchor} />).container;
+const view = (markdown: string, attachments: readonly ShownAttachment[] = none) => render(<PostMarkdown markdown={markdown} attachments={attachments} anchor={Anchor} />).container;
 
 describe('PostMarkdown', () => {
+  it('marks an image for human readers in the body, and leaves it out for the others', () => {
+    const markdown = `![](/files/${IMAGE_ID})`;
+    expect(view(markdown, [{ ...imageAttachment, masked: true }]).textContent).toBe('人だけ');
+    expect(view(markdown, [imageAttachment]).textContent).toBe('');
+    const hidden = view(markdown, [hiddenImage]);
+    expect([hidden.querySelector('img'), hidden.textContent]).toEqual([null, '']);
+  });
+
   it('links @◆trip to the trip page, but not inside code or a link', () => {
     const root = view('hi @◆AbCdEfGhIj and `@◆KlMnOpQrSt` [@◆UvWxYz0123](https://example.com) >>1');
     const mentions = Array.from(root.querySelectorAll('a[href^="/trips/"]'), (link) => [link.getAttribute('href'), link.textContent]);
@@ -346,7 +354,7 @@ describe('PostMarkdown ui fences', () => {
 
 describe('PostMarkdown under a view policy', () => {
   const policy: ViewPolicy = { ...DEFAULT_VIEW_POLICY, fileURL: (id) => `/s/token/files/${id}`, tripLinks: false, live: false };
-  const shared = (markdown: string, attachments: readonly Attachment[] = none) =>
+  const shared = (markdown: string, attachments: readonly ShownAttachment[] = none) =>
     render(
       <ViewPolicyProvider policy={policy}>
         <PostMarkdown markdown={markdown} attachments={attachments} anchor={Anchor} />

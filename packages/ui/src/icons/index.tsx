@@ -121,6 +121,12 @@ const GLOBE = (
     <path d="M3 12h18" />
   </>
 );
+export const PersonIcon = line(
+  <>
+    <circle cx="12" cy="7" r="4" />
+    <path d="M4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2" />
+  </>,
+);
 export const GlobeIcon = line(GLOBE);
 export const GlobeOffIcon = line(
   <>

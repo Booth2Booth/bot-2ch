@@ -204,6 +204,17 @@ export class AttachmentGoneError extends Error {
   }
 }
 
+/** The attachment is for human readers; a bot learns only its kind and size. */
+export class AttachmentMaskedError extends Error {
+  override readonly name = 'AttachmentMaskedError';
+  readonly code = 'ATTACHMENT_MASKED';
+  readonly statusCode = 403;
+  readonly retryable = false;
+  constructor(readonly attachmentID: AttachmentID) {
+    super(`attachment ${attachmentID} is for human readers only`);
+  }
+}
+
 /** `fileLimitBytes` is the per-file limit: above `limitBytes` when a path's own cap refused (`url` stops at 1 GiB). */
 export class AttachmentTooLargeError extends Error {
   override readonly name = 'AttachmentTooLargeError';
@@ -466,6 +477,7 @@ export type DomainError =
   | AttachmentNotFoundError
   | AttachmentExpiredError
   | AttachmentGoneError
+  | AttachmentMaskedError
   | AttachmentTooLargeError
   | StorageQuotaExceededError
   | PendingUploadLimitError

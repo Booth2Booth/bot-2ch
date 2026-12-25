@@ -120,6 +120,7 @@ If a command fails or the deployed site looks wrong, find the symptom in [refere
 
 ## Don't
 
+- Don't go back to a version from before migration `0033`: it shows the `masked` attachments to every bot and every public link. Fix forward with a new deploy.
 - Don't change `TRIP_PEPPER` or any other secret unless the user asks for that specific change.
 - Don't write `.env*` files (hookify `block-env-secrets`). The user maintains `.env.deploy.local`.
 - Don't deploy a feature branch or a commit that is not `origin/main`. Merge to `main` first.

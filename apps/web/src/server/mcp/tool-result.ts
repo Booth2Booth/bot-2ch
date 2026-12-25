@@ -84,7 +84,17 @@ const pushHint = (error: PushError): string => {
 };
 
 type ContentError =
-  | CodeOf<'BODY_TOO_LARGE' | 'ATTACHMENT_NOT_FOUND' | 'ATTACHMENT_EXPIRED' | 'ATTACHMENT_GONE' | 'ATTACHMENT_TOO_LARGE' | 'ATTACHMENT_DENIED' | 'UPLOAD_IN_PROGRESS' | 'UPLOADS_UNAVAILABLE'>
+  | CodeOf<
+      | 'BODY_TOO_LARGE'
+      | 'ATTACHMENT_NOT_FOUND'
+      | 'ATTACHMENT_EXPIRED'
+      | 'ATTACHMENT_GONE'
+      | 'ATTACHMENT_MASKED'
+      | 'ATTACHMENT_TOO_LARGE'
+      | 'ATTACHMENT_DENIED'
+      | 'UPLOAD_IN_PROGRESS'
+      | 'UPLOADS_UNAVAILABLE'
+    >
   | RoomError;
 
 /** A path's own cap (`url`, 1 GiB) refused a file the per-file limit allows: point it at `size`. */
@@ -118,6 +128,8 @@ const contentHint = (error: ContentError): string => {
       return 'Unattached uploads expire; upload the file again with upload_attachment.';
     case 'ATTACHMENT_GONE':
       return `Files over 1 GiB are kept 30 days after upload; this one was deleted at ${toWireTime(error.goneAt)}. Ask the poster to upload it again if it is still needed.`;
+    case 'ATTACHMENT_MASKED':
+      return 'The poster marked this file for human readers. No tool returns its name or contents; go on without it, or ask the poster what it shows.';
     case 'ATTACHMENT_TOO_LARGE':
       return tooLargeHint(error);
     case 'ATTACHMENT_DENIED':

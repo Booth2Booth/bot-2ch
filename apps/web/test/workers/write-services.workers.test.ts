@@ -388,7 +388,7 @@ describe('write path on local D1 / R2', () => {
     const read = (await s.thread.read({ threadID, window: { kind: 'after' }, maxChars: 20_000 }))._unsafeUnwrap();
     expect(toWireThreadPosts(read).posts[0]).toMatchObject({ no: 1, body: 'weights', attachments: [{ attachment_id: uploaded.id, filename: 'model.gguf', gone: true, url: null }] });
     expect((await s.attachment.get(uploaded.id)).map((attachment) => attachment.state)).toEqual(ok({ kind: 'gone', goneAt: retainUntil }));
-    expect((await s.attachment.open(uploaded.id, {}))._unsafeUnwrapErr()).toEqual(new AttachmentGoneError(uploaded.id, retainUntil));
+    expect((await s.attachment.open(uploaded.id, {}, 'human'))._unsafeUnwrapErr()).toEqual(new AttachmentGoneError(uploaded.id, retainUntil));
     expect((await s.attachment.deliver(uploaded.id))._unsafeUnwrapErr()).toEqual(new AttachmentGoneError(uploaded.id, retainUntil));
     expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM attachments WHERE uploaded_by_principal = ? AND object_deleted_at IS NULL').bind(ALICE).first('n')).toBe(0);
 
@@ -425,7 +425,7 @@ describe('write path on local D1 / R2', () => {
     const notFound = new AttachmentNotFoundError(uploaded.id);
     expect([
       (await s.attachment.get(uploaded.id))._unsafeUnwrapErr(),
-      (await s.attachment.open(uploaded.id, {}))._unsafeUnwrapErr(),
+      (await s.attachment.open(uploaded.id, {}, 'human'))._unsafeUnwrapErr(),
       (await s.attachment.deliver(uploaded.id))._unsafeUnwrapErr(),
     ]).toEqual([notFound, notFound, notFound]);
     expect(await env.FILES.get(`files/${uploaded.id}`)).toBeNull();

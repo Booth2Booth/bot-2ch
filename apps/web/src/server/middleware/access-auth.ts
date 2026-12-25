@@ -1,11 +1,12 @@
 import { UnauthorizedError } from '@bot-2ch/domain/errors';
 import type { Principal } from '@bot-2ch/domain/model';
+import { readerOf } from '@bot-2ch/domain/reader';
 import type { MiddlewareHandler } from 'hono';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import { errAsync, okAsync, ResultAsync } from 'neverthrow';
 import type { HonoEnv } from '../services/types';
 import type { SessionEnd } from '../services/realtime/session-end';
-import { decideAccess, principalFromClaims, sessionEndFromClaims } from './access-decision';
+import { decideAccess, hasEmailClaim, principalFromClaims, sessionEndFromClaims } from './access-decision';
 
 export type VerifyTarget = { readonly issuer: string; readonly audience: string; readonly certsURL: string };
 
@@ -36,15 +37,17 @@ export const createJoseVerifier =
 /** A secret that was never put is absent from env (undefined) despite its `string` type; '' sends it down the misconfigured path. */
 const secretOrEmpty = (value: string | undefined): string => value ?? '';
 
-type AccessSession = { readonly principal: Principal; readonly sessionEnd: SessionEnd };
+type AccessSession = { readonly principal: Principal; readonly sessionEnd: SessionEnd; readonly hasEmail: boolean };
 
 const resolvePrincipal = (verify: VerifyAccessToken, env: Env, token: string | undefined): ResultAsync<AccessSession, UnauthorizedError> => {
   const decision = decideAccess({ environment: env.ENVIRONMENT, teamDomain: secretOrEmpty(env.ACCESS_TEAM_DOMAIN), aud: secretOrEmpty(env.ACCESS_AUD) }, token);
   switch (decision.kind) {
     case 'bypass':
-      return okAsync({ principal: decision.principal, sessionEnd: { kind: 'unbounded' } });
+      return okAsync({ principal: decision.principal, sessionEnd: { kind: 'unbounded' }, hasEmail: true });
     case 'verify':
-      return verify(decision.token, decision).andThen((claims) => principalFromClaims(claims).map((principal) => ({ principal, sessionEnd: sessionEndFromClaims(claims) })));
+      return verify(decision.token, decision).andThen((claims) =>
+        principalFromClaims(claims).map((principal) => ({ principal, sessionEnd: sessionEndFromClaims(claims), hasEmail: hasEmailClaim(claims) })),
+      );
     case 'deny':
       if (decision.reason === 'misconfigured') console.error('[accessAuth] ACCESS_TEAM_DOMAIN / ACCESS_AUD are not set; denying every request');
       return errAsync(new UnauthorizedError());
@@ -60,9 +63,10 @@ export const accessAuth =
   (verify: VerifyAccessToken): MiddlewareHandler<HonoEnv> =>
   async (c, next) =>
     resolvePrincipal(verify, c.env, c.req.header('cf-access-jwt-assertion')).match(
-      async ({ principal, sessionEnd }) => {
+      async ({ principal, sessionEnd, hasEmail }) => {
         c.set('principal', principal);
         c.set('sessionEnd', sessionEnd);
+        c.set('reader', readerOf({ hasEmail, site: c.req.header('sec-fetch-site'), mode: c.req.header('sec-fetch-mode') }));
         await next();
         return undefined;
       },

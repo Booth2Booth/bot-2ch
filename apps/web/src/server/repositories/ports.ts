@@ -518,6 +518,7 @@ export type UploadRecord = {
   readonly filename: string;
   readonly bytes: number;
   readonly alt: string | undefined;
+  readonly masked: boolean;
   readonly uploadedBy: Principal;
   readonly session: UploadSession;
 };

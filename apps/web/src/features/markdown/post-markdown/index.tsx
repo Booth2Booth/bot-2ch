@@ -1,5 +1,5 @@
 import { LINK_REL } from '@bot-2ch/domain/markdown-policy';
-import type { Attachment, AttachmentID, ImageAttachment, PostNo } from '@bot-2ch/domain/model';
+import type { ShownAttachment, AttachmentID, ImageAttachment, PostNo } from '@bot-2ch/domain/model';
 import { attachmentIDSchema } from '@bot-2ch/domain/schemas';
 import { type ComponentProps, type ComponentType, type KeyboardEvent, type ReactNode, Suspense, memo, useMemo } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
@@ -28,13 +28,14 @@ import { UIPostProvider } from '../../../ui-spec/post-context';
 import { remarkUIFence, uiFenceLines } from '../../../ui-spec/remark-ui-fence';
 import { UIFence } from '../../../ui-spec/ui-fence';
 import { attachmentIDOf, imageIDsOf, postURLTransform } from '../url-policy';
+import { MaskedMark } from '../../attachments/masked-mark';
 import * as styles from './styles.css';
 
 export type ReplyAnchorComponent = ComponentType<{ readonly no: PostNo; readonly children: ReactNode }>;
 
 export type PostMarkdownProps = {
   readonly markdown: string;
-  readonly attachments: readonly Attachment[];
+  readonly attachments: readonly ShownAttachment[];
   /** Renders a `>>N` anchor (the thread view passes one with the post preview popover). */
   readonly anchor: ReplyAnchorComponent;
   /** Code characters this post may highlight (the thread page shares a page budget; default: the post cap). */
@@ -127,8 +128,15 @@ const createImage = (images: ReadonlyMap<string, ImageAttachment>) => {
     const { fileURL } = useViewPolicy();
     const image = typeof src === 'string' ? images.get(attachmentIDOf(src) ?? '') : undefined;
     if (image === undefined) return null;
-    return (
+    const picture = (
       <img className={styles.image} src={fileURL(image.id)} alt={alt === undefined || alt === '' ? (image.alt ?? '') : alt} width={image.width} height={image.height} loading="lazy" decoding="async" />
+    );
+    if (!image.masked) return picture;
+    return (
+      <span className={styles.maskedImage}>
+        {picture}
+        <MaskedMark placement="corner" />
+      </span>
     );
   };
   return Image;
@@ -203,7 +211,7 @@ const ELEMENTS: PostComponents = {
   h6: Heading,
 };
 
-const imagesByID = (attachments: readonly Attachment[]): ReadonlyMap<string, ImageAttachment> =>
+const imagesByID = (attachments: readonly ShownAttachment[]): ReadonlyMap<string, ImageAttachment> =>
   new Map(attachments.flatMap((attachment) => (attachment.kind === 'image' ? [[attachment.id, attachment] as const] : [])));
 
 const RenderedMarkdown = ({ markdown, attachments, anchor, highlightChars = MAX_POST_CHARS, allowUIFences = true }: PostMarkdownProps) => {

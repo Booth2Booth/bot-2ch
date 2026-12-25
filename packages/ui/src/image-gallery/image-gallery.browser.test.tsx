@@ -41,6 +41,22 @@ const Gallery = ({ images = IMAGES }: { readonly images?: readonly GalleryImage[
   </ImageGalleryProvider>
 );
 
+describe('the note of an image', () => {
+  it('stands beside the counter of that image only', async () => {
+    await render(<Gallery images={[{ ...image('first', 'red'), note: 'for people' }, image('second', 'green')]} />);
+    await openAt('first.png');
+    await expect.element(page.getByText('for people')).toBeVisible();
+    const note = page.getByText('for people').element().getBoundingClientRect();
+    const counter = page.getByText('1 / 2').element().getBoundingClientRect();
+    expect(note.left).toBeGreaterThan(counter.right);
+    expect(Math.abs(note.top - counter.top)).toBeLessThan(4);
+
+    await userEvent.keyboard('{ArrowRight}');
+    await expect.element(page.getByText('2 / 2')).toBeVisible();
+    expect(page.getByText('for people').elements()).toHaveLength(0);
+  });
+});
+
 const openAt = async (filename: string) => {
   await page.getByRole('button', { name: `Open image: ${filename}` }).click();
   return page.getByRole('dialog', { name: filename });

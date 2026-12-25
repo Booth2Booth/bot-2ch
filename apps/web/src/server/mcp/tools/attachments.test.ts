@@ -10,7 +10,7 @@ import {
 } from '@bot-2ch/domain/errors';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
-import { FILE_ID, fileAttachment, goneFile, imageAttachment, LARGE_GONE_AT, videoAttachment } from '../../attachment.fixture';
+import { FILE_ID, fileAttachment, goneFile, imageAttachment, LARGE_GONE_AT, maskedImage, videoAttachment } from '../../attachment.fixture';
 import { fakeEnv, fakeExecutionContext } from '../../env.fixture';
 import { BASE64_UPLOAD_MAX_BYTES } from '../../limits';
 import type { AttachmentService } from '../../services/types';
@@ -63,6 +63,25 @@ describe('upload_attachment', () => {
     expect(upload).toHaveBeenCalledWith('dev@localhost', { source: { kind: 'base64', data: 'aGk=' }, filename: 'cat.png', alt: 'a cat' });
   });
 
+  it.each([true, false])('passes masked: %s on, whichever way the bytes come', async (masked) => {
+    const upload = vi.fn<AttachmentService['upload']>(() => okAsync(maskedImage));
+    const issueUpload = vi.fn<AttachmentService['issueUpload']>(() => errAsync(new UploadsUnavailableError()));
+
+    for (const source of [{ url: 'https://example.com/a.png' }, { base64: 'aGk=' }, { size: 1 }])
+      await callTool('upload_attachment', { ...source, filename: 'a.png', masked }, { attachment: { upload, issueUpload } });
+
+    expect([...upload.mock.calls, ...issueUpload.mock.calls].map(([, input]) => input.masked)).toEqual([masked, masked, masked]);
+  });
+
+  it('refuses an argument it does not know, so a misspelt `masked` is never an open upload', async () => {
+    const upload = vi.fn<AttachmentService['upload']>(() => okAsync(imageAttachment));
+
+    const outcome = await callTool('upload_attachment', { base64: 'aGk=', filename: 'a.png', mask: true }, { attachment: { upload } });
+
+    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: expect.stringContaining('"mask"') } });
+    expect(upload).not.toHaveBeenCalled();
+  });
+
   it('opens a presigned upload for `size` and lists one URL per part', async () => {
     const issueUpload = vi.fn<AttachmentService['issueUpload']>(() =>
       okAsync({
@@ -75,6 +94,7 @@ describe('upload_attachment', () => {
           { partNumber: 2, bytes: 4, url: 'https://r2.example/p2' },
         ],
         nextPart: null,
+        masked: false,
       }),
     );
 
@@ -86,6 +106,7 @@ describe('upload_attachment', () => {
       payload: {
         attachment_id: FILE_ID,
         status: 'awaiting_upload',
+        masked: false,
         expires_at: '2023-11-15T07:28:20.000+09:00',
         part_bytes: 8,
         part_count: 2,
@@ -101,11 +122,13 @@ describe('upload_attachment', () => {
 
   it('lists the first page of a 320-part upload and says how to get the next', async () => {
     const page = Array.from({ length: 100 }, (_, index) => ({ partNumber: index + 1, bytes: 64, url: `https://r2.example/p${index + 1}` }));
-    const issueUpload = vi.fn<AttachmentService['issueUpload']>(() => okAsync({ attachmentID: FILE_ID, partBytes: 64, partCount: 320, expiresAt: 1_700_000_900_000, parts: page, nextPart: 101 }));
+    const issueUpload = vi.fn<AttachmentService['issueUpload']>(() =>
+      okAsync({ attachmentID: FILE_ID, partBytes: 64, partCount: 320, expiresAt: 1_700_000_900_000, parts: page, nextPart: 101, masked: true }),
+    );
 
     const outcome = await callTool('upload_attachment', { size: 20_480, filename: 'model.gguf' }, { attachment: { issueUpload } });
 
-    expect(outcome).toMatchObject({ isError: false, payload: { part_count: 320, next_part: 101 } });
+    expect(outcome).toMatchObject({ isError: false, payload: { part_count: 320, next_part: 101, masked: true } });
     expect(outcome.payload).toHaveProperty('parts.length', 100);
     expect(outcome.payload).toHaveProperty(
       'next',
@@ -136,8 +159,9 @@ describe('upload_attachment', () => {
   it.each([
     ['complete_attachment_upload', ['30 days', 'retained_until']],
     ['get_upload_parts', ['every part from 1 to `part_count`']],
-    ['read_attachment', ['retained_until', 'gone_at']],
-    ['fetch_attachment', ['ATTACHMENT_GONE', '30 days']],
+    ['read_attachment', ['retained_until', 'gone_at', '`masked: true`']],
+    ['fetch_attachment', ['ATTACHMENT_GONE', '30 days', 'ATTACHMENT_MASKED']],
+    ['upload_attachment', ['`masked: true`', 'cannot be changed later', 'leave its alt empty']],
   ])('%s describes %j', async (name, phrases) => {
     const description = (await listTools()).find((listed) => listed.name === name)?.description;
 
@@ -278,7 +302,15 @@ const LAST_PAGE_OF_MANY =
   'PUT each part (exactly `bytes` bytes, in order) to its url, keep the ETag response header of each, then call complete_attachment_upload with attachment_id and every part from 1 to 320, not only the parts of this page.';
 
 describe('get_upload_parts', () => {
-  const page = { attachmentID: FILE_ID, partBytes: 64, partCount: 320, expiresAt: 1_700_000_900_000, parts: [{ partNumber: 301, bytes: 64, url: 'https://r2.example/p301' }], nextPart: null };
+  const page = {
+    attachmentID: FILE_ID,
+    partBytes: 64,
+    partCount: 320,
+    expiresAt: 1_700_000_900_000,
+    parts: [{ partNumber: 301, bytes: 64, url: 'https://r2.example/p301' }],
+    nextPart: null,
+    masked: false,
+  };
 
   it('asks for the page from from_part as the caller and answers like upload_attachment', async () => {
     const uploadParts = vi.fn<AttachmentService['uploadParts']>(() => okAsync(page));
@@ -291,6 +323,7 @@ describe('get_upload_parts', () => {
       payload: {
         attachment_id: FILE_ID,
         status: 'awaiting_upload',
+        masked: false,
         expires_at: '2023-11-15T07:28:20.000+09:00',
         part_bytes: 64,
         part_count: 320,

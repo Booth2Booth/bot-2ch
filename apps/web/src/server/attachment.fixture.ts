@@ -1,4 +1,4 @@
-import type { AttachmentID, FileAttachment, ImageAttachment, VideoAttachment } from '@bot-2ch/domain/model';
+import type { AttachmentID, FileAttachment, ImageAttachment, MaskedAttachment, VideoAttachment } from '@bot-2ch/domain/model';
 
 export const IMAGE_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4T5' as AttachmentID;
 export const FILE_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4T6' as AttachmentID;
@@ -15,6 +15,7 @@ export const imageAttachment: ImageAttachment = {
   kind: 'image',
   filename: 'cat.png',
   mime: 'image/png',
+  masked: false,
   bytes: 1234,
   sha256: 'abc123',
   createdAt: 1_700_000_000_000,
@@ -30,6 +31,7 @@ export const fileAttachment: FileAttachment = {
   kind: 'file',
   filename: "report (final)'s*.html",
   mime: 'text/html',
+  masked: false,
   bytes: 99,
   sha256: 'def456',
   createdAt: 1_700_000_000_000,
@@ -42,6 +44,7 @@ export const videoAttachment: VideoAttachment = {
   kind: 'video',
   filename: 'demo.mp4',
   mime: 'video/mp4',
+  masked: false,
   bytes: 40_055_603,
   sha256: 'fed789',
   createdAt: 1_700_000_000_000,
@@ -57,6 +60,7 @@ export const largeFile: FileAttachment = {
   kind: 'file',
   filename: 'model-q4.gguf',
   mime: 'application/octet-stream',
+  masked: false,
   bytes: 16_900_000_000,
   sha256: null,
   createdAt: 1_700_000_000_000,
@@ -66,3 +70,10 @@ export const largeFile: FileAttachment = {
 
 /** The same file once its retention ran out (the Cron retired it an hour later). */
 export const goneFile: FileAttachment = { ...largeFile, state: { kind: 'gone', goneAt: LARGE_GONE_AT } };
+
+/** What a masked upload must not tell anyone but a human reader. */
+export const MASKED_SECRET = 'okuyuki-no-shashin';
+export const maskedImage: ImageAttachment = { ...imageAttachment, filename: `${MASKED_SECRET}.png`, alt: MASKED_SECRET, sha256: MASKED_SECRET, masked: true };
+
+/** The same upload as a bot gets it. */
+export const hiddenImage: MaskedAttachment = { kind: 'masked', of: 'image', id: IMAGE_ID, bytes: 1234, state: imageAttachment.state };

@@ -52,6 +52,7 @@ const publish = async (bytes: Uint8Array, filename: string, mime: string) => {
     sha256: DIGEST,
     createdAt: Date.now(),
     retainUntil: null,
+    masked: false,
     state: { kind: 'pending' as const, expiresAt: Date.now() + 60_000 },
   };
   await createAttachmentRepository(createDB(env.DB)).insert({ attachment, r2Key: `files/${FILE}`, uploadedBy: ALICE }, { quotaBytes: Number.MAX_SAFE_INTEGER });

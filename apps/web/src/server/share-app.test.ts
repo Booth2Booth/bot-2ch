@@ -4,7 +4,7 @@ import { errAsync, okAsync } from 'neverthrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { requestApp } from './app.fixture';
 import type { DispatchAPI, RenderPage } from './app';
-import { fileAttachment, goneFile, IMAGE_ID, imageAttachment, LARGE_GONE_AT, videoAttachment } from './attachment.fixture';
+import { fileAttachment, goneFile, IMAGE_ID, imageAttachment, MASKED_SECRET, maskedImage, LARGE_GONE_AT, videoAttachment } from './attachment.fixture';
 import { THREAD_ID, deletedPost, thread, visiblePost } from './domain.fixture';
 import { fakeEnv, fakeExecutionContext } from './env.fixture';
 import { createShareApp } from './share-app';
@@ -261,12 +261,22 @@ describe('the stored file behind an attachment', () => {
     const { request } = setup({ overrides });
     const post: { readonly state: { readonly attachments: readonly object[] } } = await (await request(`/s/${TOKEN}/api/posts/1`)).json();
     const page: { readonly posts: readonly [typeof post] } = await (await request(`/s/${TOKEN}/api/posts`)).json();
-    const { id, kind, filename, mime, retainUntil, state, width, height, alt } = imageAttachment;
+    const { id, kind, filename, mime, retainUntil, masked, state, width, height, alt } = imageAttachment;
 
-    expect(attachmentsOf(post)[0]).toEqual({ id, kind, filename, mime, retainUntil, state, width, height, alt });
+    expect(attachmentsOf(post)[0]).toEqual({ id, kind, filename, mime, retainUntil, masked, state, width, height, alt });
     expect(attachmentsOf(post).map((attachment) => Object.keys(attachment).filter((key) => ['bytes', 'sha256', 'createdAt'].includes(key)))).toEqual([[], [], [], []]);
     expect(page.posts[0]).toEqual(post);
     expect(await (await requestApp(`/api/threads/${THREAD_ID}/posts/1`, overrides)).json()).toEqual(holding);
+  });
+
+  it.each<Record<string, string>>([{}, { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate' }])('shows only the kind of a masked one, to browsers too (%j)', async (headers) => {
+    const post: Post = { ...visiblePost, state: { ...visibleState, attachments: [maskedImage] } };
+    const { request } = setup({ overrides: { thread: { read: () => okAsync({ ...head, posts: [post] }) }, post: { get: () => okAsync(post) } } });
+    const one = await (await request(`/s/${TOKEN}/api/posts/1`, { headers })).text();
+    const page = await (await request(`/s/${TOKEN}/api/posts`, { headers })).text();
+
+    expect(JSON.parse(one)).toMatchObject({ state: { attachments: [{ kind: 'masked', of: 'image', id: maskedImage.id, state: maskedImage.state }] } });
+    for (const text of [one, page]) expect(text).not.toMatch(new RegExp(`${MASKED_SECRET}|"bytes"`));
   });
 
   it('is not in what the page reads in process for its loader data', async () => {

@@ -3,6 +3,7 @@ import {
   AttachmentDeniedError,
   AttachmentExpiredError,
   AttachmentGoneError,
+  AttachmentMaskedError,
   AttachmentNotFoundError,
   AttachmentTooLargeError,
   BodyTooLargeError,
@@ -197,6 +198,15 @@ const rows: readonly Row[] = [
     retryable: false,
     message: `attachment ${attachmentID} was deleted when its retention ran out`,
     fields: { attachmentID, goneAt: 1_700_000_000_000 },
+  },
+  {
+    error: new AttachmentMaskedError(attachmentID),
+    name: 'AttachmentMaskedError',
+    code: 'ATTACHMENT_MASKED',
+    statusCode: 403,
+    retryable: false,
+    message: `attachment ${attachmentID} is for human readers only`,
+    fields: { attachmentID },
   },
   {
     error: new AttachmentTooLargeError(30, 25),

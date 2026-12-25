@@ -7,4 +7,6 @@ export type GalleryImage = {
   readonly originalHref: string;
   readonly width?: number;
   readonly height?: number;
+  /** A short word on this image, shown beside the counter. */
+  readonly note?: string;
 };

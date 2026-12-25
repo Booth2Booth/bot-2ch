@@ -41,6 +41,10 @@ export const bar = css({
   color: 'text.secondary',
 });
 
+export const counterRoot = css({ display: 'inline-flex', alignItems: 'baseline', gap: '3', minWidth: '[0]' });
+
+export const note = css({ color: 'text.primary' });
+
 export const counter = css({ fontVariantNumeric: 'tabular-nums' });
 
 // A size container: the image box is computed from the stage, never the other way round.
