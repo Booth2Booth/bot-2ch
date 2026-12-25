@@ -1371,10 +1371,6 @@
     "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
     "where": "apps/web/src/server/services/attachment/delivery.ts:124:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
-  "2bg7qzoghei": {
-    "reason": "equivalent: at the last byte the marker reads 0, the segment length is undefined and the walk ends past the head; the result is undefined either way",
-    "where": "apps/web/src/server/services/attachment/image-size.ts:66:10 at + 1 < head.length -> at + 1 <= head.length"
-  },
   "2bjmaf92c59": {
     "reason": "never-default: RateLimitSubject is built only by rateLimitSubject in the same module from (principal, environment); never taken from public input; unreachable",
     "where": "packages/domain/src/rate-limit-key.ts:29:14 { const _exhaustive: never = subject; return _exhaustive; } -> {}"
@@ -1915,10 +1911,6 @@
     "reason": "never-default: window comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotWindowSchema) in social-params before it reaches windowMs; unreachable",
     "where": "packages/domain/src/hot.ts:21:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
   },
-  "fc5vv0a13r": {
-    "reason": "equivalent: past the end head[at] is undefined !== 0xff, so the walk returns undefined either way",
-    "where": "apps/web/src/server/services/attachment/image-size.ts:66:10 at + 1 -> at - 1"
-  },
   "fqi7u0pufj": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:41:14 { const _exhaustive: never = response; return _exhaustive; } -> {}"
@@ -2238,6 +2230,10 @@
   "oenrb8wi8h": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:105:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "omsp10901l": {
+    "reason": "equivalent: at the end of the head the type reads as empty and the length as 0, so one more step ends the walk with undefined either way",
+    "where": "apps/web/src/server/services/attachment/image-size.ts:35:10 at < head.length -> at <= head.length"
   },
   "onhf0lgr3t": {
     "reason": "unreachable: the SemanticIndex adapter fails unless the model answers exactly one vector per text (semantic-index.test.ts), so there is always a vector for each chunk and for the query",

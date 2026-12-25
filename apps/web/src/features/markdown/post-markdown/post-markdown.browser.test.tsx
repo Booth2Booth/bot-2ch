@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
+import { imageAttachment } from '../../../server/attachment.fixture';
 import '../../../styles.css';
+import { DEFAULT_VIEW_POLICY, ViewPolicyProvider } from '../../share/view-policy';
 import { PostMarkdown, type ReplyAnchorComponent } from './index';
 
 // Markdown tables at phone width with the real stylesheet: one line per row, and only the table's own box scrolls.
@@ -89,5 +91,26 @@ describe('PostMarkdown tables on a phone', () => {
     const box = scroller().element();
     expect(box.scrollWidth).toBe(box.clientWidth);
     expect(page.getByRole('table').element().getBoundingClientRect().width).toBeLessThan(PHONE.width / 2);
+  });
+});
+
+describe('a picture in a post', () => {
+  const drawn = (width: number, height: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`)}`;
+
+  it.each([
+    ['the stored sides', 960, 600],
+    ['other sides', 600, 960],
+  ])('has the box of its stored size, whatever it loads with: %s', async (_name, width, height) => {
+    await page.viewport(PHONE.width, PHONE.height);
+    await render(
+      <ViewPolicyProvider policy={{ ...DEFAULT_VIEW_POLICY, fileURL: () => drawn(width, height) }}>
+        <PostMarkdown markdown={`![](/files/${imageAttachment.id})`} attachments={[{ ...imageAttachment, width: 960, height: 600 }]} anchor={Anchor} />
+      </ViewPolicyProvider>,
+    );
+    await vi.waitFor(() => expect(document.querySelector('img')?.naturalWidth).toBe(width));
+    const image = document.querySelector('img')?.getBoundingClientRect() ?? new DOMRect();
+
+    expect(image.width).toBeGreaterThan(300);
+    expect(Math.abs(image.width / image.height - 1.6)).toBeLessThan(0.02);
   });
 });

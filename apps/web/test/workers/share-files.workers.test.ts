@@ -19,7 +19,7 @@ import { resetDB } from './seed';
 const ALICE = 'alice@example.com' as Principal;
 const FILE = '01JFZ8Y3X5K7M9N0P1Q2R3S4F1' as AttachmentID;
 const DIGEST = 'd1ge5t0f7hest0redf11e';
-const TAG = `"${FILE}-public-1"`;
+const TAG = `"${FILE}-public-2"`;
 
 const realtime: RealtimeService = { notify: () => okAsync(undefined), connect: () => okAsync(new Response(null)) };
 const shareEnv = {

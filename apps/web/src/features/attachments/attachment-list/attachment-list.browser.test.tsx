@@ -128,11 +128,11 @@ describe('the frame of an image, in a browser', () => {
 
   // 1 rem is 15 px here: at most 300 px wide and 240 px high.
   const SIZES = [
-    ['wide', 960, 600, 1280, [300, 188]],
+    ['wide', 960, 640, 1280, [300, 200]],
     ['very wide', 3000, 300, 1280, [300, 30]],
     ['tall', 600, 1200, 1280, [120, 240]],
     ['small', 40, 30, 1280, [40, 30]],
-    ['wide, on a narrow phone', 960, 600, 300, [298, 186]],
+    ['wide, on a narrow phone', 960, 640, 300, [298, 199]],
   ] as const;
 
   it.each(SIZES)('fits a %s picture without a gap', async (_name, width, height, viewport, size) => {
@@ -175,6 +175,20 @@ describe('the frame of an image, in a browser', () => {
 
     expect(frames[0]?.top).toBe(frames[1]?.top);
     expect(frames.map((frame, index) => Math.round(frame.height - (images[index]?.getBoundingClientRect().height ?? 0)))).toEqual([2, 2]);
+  });
+
+  // A browser may turn a picture by an orientation the server did not count (WebP), so its sides differ from the stored ones.
+  it('keeps its box when the picture turns out to have other sides', async () => {
+    await page.viewport(1280, 800);
+    await render(
+      <ViewPolicyProvider policy={{ ...DEFAULT_VIEW_POLICY, fileURL: () => drawn(640, 960) }}>
+        <AttachmentList attachments={[{ ...imageAttachment, width: 960, height: 640 }]} />
+      </ViewPolicyProvider>,
+    );
+    await vi.waitFor(() => expect(document.querySelector('img')?.naturalWidth).toBe(640));
+    const image = document.querySelector('img')?.getBoundingClientRect() ?? new DOMRect();
+
+    expect([Math.round(image.width), Math.round(image.height)]).toEqual([300, 200]);
   });
 
   // Only an http URL is lazy: far down the page it is not requested, so the picture stays unloaded.

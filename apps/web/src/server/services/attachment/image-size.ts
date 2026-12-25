@@ -1,5 +1,5 @@
 import type { ImageMIME } from '@bot-2ch/domain/attachment-kind';
-import { orientationOf } from '@bot-2ch/domain/public-image/orientation';
+import { exifIn, orientationOf } from '@bot-2ch/domain/public-image/orientation';
 import { textAt } from '@bot-2ch/domain/public-image/read-bytes';
 
 // Pixel size from the first bytes of an image, for the inline embed (design spec §5). Pure: no decoding.
@@ -21,8 +21,29 @@ const be32 = (head: Uint8Array, at: number): number => (byte(head, at) * 256 + b
 const sized = (width: number | undefined, height: number | undefined): ImageSize | undefined =>
   width === undefined || height === undefined || width === 0 || height === 0 ? undefined : { width, height };
 
+/** Browsers turn a picture of EXIF orientation 5 to 8 by a quarter, so its sides change places. */
+const shownSize = (size: ImageSize | undefined, exif: Uint8Array | undefined): ImageSize | undefined => {
+  if (size === undefined || exif === undefined) return size;
+  return (orientationOf(exif) ?? 1) < 5 ? size : { width: size.height, height: size.width };
+};
+
+const PNG_SIGNATURE_BYTES = 8;
+
+/** The first eXIf chunk before the pixels: browsers do not turn a PNG by a later one. */
+const pngExif = (head: Uint8Array): Uint8Array | undefined => {
+  let at = PNG_SIGNATURE_BYTES;
+  while (at < head.length) {
+    const type = textAt(head, at + 4, 4);
+    const end = at + 8 + be32(head, at);
+    if (type === 'IDAT') return undefined;
+    if (type === 'eXIf') return head.subarray(at + 8, end);
+    at = end + 4;
+  }
+  return undefined;
+};
+
 /** IHDR: width and height as big-endian 32-bit integers at 16 and 20. */
-const pngSize = (head: Uint8Array): ImageSize | undefined => (head.length < 24 ? undefined : sized(be32(head, 16), be32(head, 20)));
+const pngSize = (head: Uint8Array): ImageSize | undefined => (head.length < 24 ? undefined : shownSize(sized(be32(head, 16), be32(head, 20)), pngExif(head)));
 
 /** Logical screen: little-endian 16-bit at 6 and 8. */
 const gifSize = (head: Uint8Array): ImageSize | undefined => (head.length < 10 ? undefined : sized(le16(head, 6), le16(head, 8)));
@@ -42,7 +63,7 @@ const lossySize = (head: Uint8Array): ImageSize | undefined => (head.length < 30
 /** VP8X: 24-bit width and height minus one, little-endian at 24 and 27. */
 const extendedSize = (head: Uint8Array): ImageSize | undefined => (head.length < 30 ? undefined : sized(le24(head, 24) + 1, le24(head, 27) + 1));
 
-/** RIFF/WEBP: the first chunk is VP8 (lossy), VP8L (lossless) or VP8X (extended). */
+/** RIFF/WEBP, without its EXIF, by which only some browsers turn the picture: the first chunk is VP8 (lossy), VP8L (lossless) or VP8X (extended). */
 const webpSize = (head: Uint8Array): ImageSize | undefined => {
   switch (chunkType(head)) {
     case 'VP8 ':
@@ -63,20 +84,17 @@ const isStartOfFrame = (marker: number): boolean => marker >= 0xc0 && marker <= 
 const isStandalone = (marker: number): boolean => marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8);
 
 const APP1 = 0xe1;
-const EXIF = 'Exif\0\0';
 
-/** The EXIF orientation in the segment whose marker is at `at`; its payload follows the marker and the length. */
-const segmentOrientation = (head: Uint8Array, at: number): number | undefined =>
-  head[at + 1] === APP1 && textAt(head, at + 4, EXIF.length) === EXIF ? orientationOf(head.subarray(at + 4 + EXIF.length)) : undefined;
+/** Where the segment with its marker at `at` ends: past the end of the head without a length. */
+const segmentEnd = (head: Uint8Array, at: number): number => at + 2 + (be16(head, at + 2) ?? head.length);
 
-/** Browsers turn a picture of orientation 5 to 8 by a quarter, so its sides change places. */
-const shownSize = (size: ImageSize | undefined, orientation: number | undefined): ImageSize | undefined =>
-  size === undefined || orientation === undefined || orientation < 5 ? size : { width: size.height, height: size.width };
+/** The EXIF of the segment with its marker at `at`; its payload follows the marker and the length. */
+const exifAt = (head: Uint8Array, at: number): Uint8Array | undefined => (head[at + 1] === APP1 ? exifIn(head.subarray(at + 4, segmentEnd(head, at))) : undefined);
 
 /** Walks the segments after SOI until a start-of-frame: height then width, big-endian, after its length and precision. */
 const jpegSize = (head: Uint8Array): ImageSize | undefined => {
   let at = 2;
-  let orientation: number | undefined;
+  let exif: Uint8Array | undefined;
   while (at + 1 < head.length) {
     const marker = head[at + 1] ?? 0;
     if (head[at] !== 0xff) return undefined;
@@ -85,14 +103,13 @@ const jpegSize = (head: Uint8Array): ImageSize | undefined => {
       at = at + 1;
       continue;
     }
-    if (isStartOfFrame(marker)) return shownSize(sized(be16(head, at + 7), be16(head, at + 5)), orientation);
+    if (isStartOfFrame(marker)) return shownSize(sized(be16(head, at + 7), be16(head, at + 5)), exif);
     if (isStandalone(marker)) {
       at = at + 2;
       continue;
     }
-    orientation = orientation ?? segmentOrientation(head, at);
-    // A missing length ends the walk (past the end of the head).
-    at = at + 2 + (be16(head, at + 2) ?? head.length);
+    exif = exif ?? exifAt(head, at);
+    at = segmentEnd(head, at);
   }
   return undefined;
 };

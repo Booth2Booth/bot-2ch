@@ -26,7 +26,7 @@ const sharedHead = { ...head, posts: [sharedPost] };
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
-const PUBLIC_TAG = `"${IMAGE_ID}-public-1"`;
+const PUBLIC_TAG = `"${IMAGE_ID}-public-2"`;
 
 const stream = (text: string) => new Response(text).body ?? new ReadableStream<Uint8Array>();
 

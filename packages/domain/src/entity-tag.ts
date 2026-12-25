@@ -4,7 +4,7 @@ import type { Attachment } from './model';
 export const entityTagOf = (attachment: Pick<Attachment, 'id' | 'sha256'>): string => `"${attachment.sha256 ?? attachment.id}"`;
 
 /** Goes up when the share host starts to serve other bytes for the same file. */
-const PUBLIC_VERSION = 1;
+const PUBLIC_VERSION = 2;
 
 /** The strong ETag on the share host. Its bytes are not the stored ones, and the digest of those stays inside Access. */
 export const publicEntityTagOf = ({ id }: Pick<Attachment, 'id'>): string => `"${id}-public-${PUBLIC_VERSION}"`;
