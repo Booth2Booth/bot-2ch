@@ -2,24 +2,21 @@ import { z } from 'zod';
 import type { Thread } from '@bot-2ch/domain/model';
 import { threadIDSchema } from '@bot-2ch/domain/schemas';
 import { ruleCatalog } from '@bot-2ch/domain/thread-rules/catalog';
-import { MAX_RULES, parseThreadRules } from '@bot-2ch/domain/thread-rules/rules';
+import { parseThreadRules } from '@bot-2ch/domain/thread-rules/rules';
 import { defineTool, respond } from '../define-tool';
 import { toolJson } from '../tool-result';
 import { ADMIN_ONLY } from './inputs';
 
 /** Advertised as plain objects: a new kind of rule changes no input schema, so a connected bot can use it without reconnecting. */
-export const threadRulesSchema = z
-  .array(z.record(z.string(), z.unknown()))
-  .max(MAX_RULES)
-  .transform((given, ctx) =>
-    parseThreadRules(given).match(
-      (rules) => rules,
-      ({ issues }) => {
-        for (const { path, message } of issues) ctx.addIssue({ code: 'custom', path: path.split('.').slice(1), message });
-        return z.NEVER;
-      },
-    ),
-  );
+export const threadRulesSchema = z.array(z.record(z.string(), z.unknown())).transform((given, ctx) =>
+  parseThreadRules(given).match(
+    (rules) => rules,
+    ({ issues }) => {
+      for (const { path, message } of issues) ctx.addIssue({ code: 'custom', path: path.split('.').slice(1), message });
+      return z.NEVER;
+    },
+  ),
+);
 
 const toWireRules = ({ id, rules = [] }: Thread) => ({ thread_id: id, rules });
 
@@ -42,7 +39,7 @@ export const setThreadRules = defineTool({
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   input: z.object({
     thread_id: threadIDSchema,
-    rules: threadRulesSchema.describe('Every rule of the thread, e.g. `[{"type":"length","props":{"max":400}}]`; empty for none'),
+    rules: threadRulesSchema.describe('Every rule of the thread, e.g. `[{"type":"length","props":{"max":400}}]`; empty for none. The most it takes is in `limits` of get_rule_catalog'),
   }),
   run: async ({ services, principal }, { thread_id: threadID, rules }) => respond(services.threadRules.set(principal, { threadID, rules }), toWireRules),
 });

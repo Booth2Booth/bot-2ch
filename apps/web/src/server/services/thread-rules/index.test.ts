@@ -48,14 +48,6 @@ describe('threadRules.set', () => {
     expect(set).toHaveBeenCalledExactlyOnceWith(THREAD_ID, []);
   });
 
-  it.each([[RULES], [[]]])('writes nothing when the thread already has %j', async (rules) => {
-    const current = rules.length === 0 ? thread() : thread({ rules: structuredClone(rules) });
-    const { service, set } = makeService([current]);
-
-    expect(await service.set(ADMIN, { threadID: THREAD_ID, rules })).toStrictEqual(ok(current));
-    expect(set).not.toHaveBeenCalled();
-  });
-
   it.each([
     ['missing', [], new ThreadNotFoundError(THREAD_ID)],
     ['deleted', [thread({ state: { kind: 'deleted', deletedAt: 1 } })], new ThreadNotFoundError(THREAD_ID)],

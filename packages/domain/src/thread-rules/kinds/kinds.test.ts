@@ -153,8 +153,8 @@ describe('reply', () => {
   it('says which', () => {
     const required = bind(replyRule, { mode: 'required' });
     const forbidden = bind(replyRule, { mode: 'forbidden' });
-    expect([required.check?.requirement, required.label]).toEqual(['a reply to a post of this thread, as `>>N`', { name: '返信', value: '必須' }]);
-    expect([forbidden.check?.requirement, forbidden.label]).toEqual(['no `>>N`: posts here do not reply to each other', { name: '返信', value: '禁止' }]);
+    expect([required.check?.requirement, required.label]).toEqual(['a `>>N`, as in a reply to another post', { name: '返信', value: '必須' }]);
+    expect([forbidden.check?.requirement, forbidden.label]).toEqual(['no `>>N` anywhere, not in code either: posts here do not reply to each other', { name: '返信', value: '禁止' }]);
   });
 });
 
@@ -184,6 +184,16 @@ describe('words', () => {
     expect(label).toEqual({ name: '語句', value });
   });
 
+  it.each([
+    [{ any: ['a', 'b'] }, 'x', 'none of "a", "b"'],
+    [{ all: ['a', 'b', 'c'] }, 'B', 'no "a", "c"'],
+    [{ none: ['a', 'b', 'c'] }, 'BC', 'it has "b", "c"'],
+    [{ any: ['a'], all: ['b'], none: ['c'] }, 'c', 'none of "a"; no "b"; it has "c"'],
+    [{ any: ['a'], all: ['b'], none: ['c'] }, 'a', 'no "b"'],
+  ])('tells for %j what is wrong with %j', (props, text, got) => {
+    expect(bind(wordsRule, props).check?.got?.(post({ text }))).toBe(got);
+  });
+
   it('takes one to ten words of 1 to 40 characters in a list, and at least one list', () => {
     expect(messages(wordsRule, {})).toEqual(['give `any`, `all` or `none`']);
     expect(wordsRule.bind({ any: [] }).isOk()).toBe(false);
@@ -205,6 +215,13 @@ describe('fields', () => {
     'ＢＰＭ：１２８',
     '- BPM: 128',
     '-  BPM: 128',
+    '- [x] BPM: 128',
+    '-  [x] BPM: 128',
+    '[ ]  BPM: 128',
+    '1) BPM: 128',
+    '~~BPM~~: 128',
+    '> ## BPM: 128',
+    'B\u200bPM: 128',
     '+ BPM: 128',
     '12. BPM: 128',
     '> BPM: 128',
@@ -219,7 +236,7 @@ describe('fields', () => {
     expect(withBPM('number').check?.met(post({ text }))).toBe(true);
   });
 
-  it.each(['', 'BPM', 'BPM 128', 'BPM:', 'BPM:  ', 'BPM: **', 'my BPM: 128', 'B- PM: 128', 'BPMx', 'BPM\n: 128', `${' '.repeat(80)}BPM: 128`])('finds no line in %j', (text) => {
+  it.each(['', 'BPM', 'BPM 128', 'BPM:', 'BPM:  ', 'BPM: **', 'my BPM: 128', 'my [x] BPM: 128', 'B- PM: 128', 'BPMx', 'BPM\n: 128', `${' '.repeat(80)}BPM: 128`])('finds no line in %j', (text) => {
     expect(withBPM().check?.met(post({ text }))).toBe(false);
   });
 
@@ -260,14 +277,29 @@ describe('fields', () => {
     expect(check?.met(post({ text: 'release_date: soon' }))).toBe(true);
   });
 
+  it.each([
+    ['number', '\u22125', true],
+    ['number', '-5', true],
+    ['url', '[title](https://a.example)', true],
+    ['url', '[](https://a.example)', true],
+    ['url', 'title](https://a.example)', false],
+    ['url', '[title] https://a.example', false],
+  ])('reads a %s from %j: %s', (value, text, met) => {
+    expect(withBPM(value).check?.met(post({ text: `BPM: ${text}` }))).toBe(met);
+  });
+
   it('names what is asked for and what is missing', () => {
     const { check, label } = bind(fieldsRule, {
       fields: [{ name: '曲名' }, { name: 'BPM', value: 'number' }, { name: 'Out', value: 'date' }, { name: 'URL', value: 'url' }],
     });
-    expect(check?.requirement).toBe('a line `name: value` for each of "曲名", "BPM" (a number), "Out" (a date, YYYY-MM-DD), "URL" (an http(s) URL)');
+    expect(check?.requirement).toBe('a line `<name>: <value>` for each of "曲名", "BPM" (it starts with a number), "Out" (it starts with a date, YYYY-MM-DD), "URL" (it starts with an http(s) URL)');
     expect(check?.met(post({ text: '曲名: x\nBPM: 1' }))).toBe(false);
-    expect(check?.got?.(post({ text: '曲名: x\nBPM: 1' }))).toBe('no such line for "Out" (a date, YYYY-MM-DD), "URL" (an http(s) URL)');
+    expect(check?.got?.(post({ text: '曲名: x\nBPM: 1' }))).toBe('no such line for "Out" (it starts with a date, YYYY-MM-DD), "URL" (it starts with an http(s) URL)');
     expect(label).toEqual({ name: '項目', value: '曲名、BPM（数）、Out（YYYY-MM-DD）、URL（URL）' });
+  });
+
+  it('takes a box in the middle of a name as a part of it', () => {
+    expect(bind(fieldsRule, { fields: [{ name: 'a [x] b' }] }).check?.met(post({ text: 'a b: 1' }))).toBe(false);
   });
 
   it('takes one to ten names, each once, without a colon', () => {
@@ -278,6 +310,8 @@ describe('fields', () => {
     expect(messages(fieldsRule, named('BPM', 'bpm'))).toEqual(['each name once']);
     expect(messages(fieldsRule, named('a:b'))).toEqual(['a name without a colon']);
     expect(messages(fieldsRule, named('a：b'))).toEqual(['a name without a colon']);
+    expect(messages(fieldsRule, named('a\ufe55b'))).toEqual(['a name without a colon']);
+    expect(fieldsRule.bind(named('C', 'C#')).isOk()).toBe(true);
     expect(messages(fieldsRule, named('**'))).toEqual(['a name with more than Markdown marks']);
     expect(fieldsRule.bind(named('a'.repeat(40))).isOk()).toBe(true);
     expect(fieldsRule.bind(named('a'.repeat(41))).isOk()).toBe(false);
@@ -287,9 +321,17 @@ describe('fields', () => {
 
 describe('a body of 1 MiB', () => {
   const MIB = 2 ** 20;
-  it.each(['-', 'a:', ': \n', '*', 'https://', '\n', ' '])('made of %j is read by every kind', (piece) => {
-    const text = piece.repeat(MIB / piece.length);
+  const answers = (text: string) => {
     const facts = post({ text, chars: text.length });
-    for (const kind of RULE_KINDS) expect(['boolean', 'undefined']).toContain(typeof bind(kind, kind.example).check?.met(facts));
+    return RULE_KINDS.map((kind) => typeof bind(kind, kind.example).check?.met(facts));
+  };
+  const answered = RULE_KINDS.map((kind) => (kind.type === 'text' ? 'undefined' : 'boolean'));
+
+  it.each(['-', 'a:', ': \n', '*', 'https://', '\n', ' ', `https://${'-'.repeat(251)}a/ `])('made of %j is read by every kind', (piece) => {
+    expect(answers(piece.repeat(MIB / piece.length))).toEqual(answered);
+  });
+
+  it('of marks out of order is read by every kind', () => {
+    expect(answers(`a${'\u0301'.repeat(MIB / 2)}${'\u0316'.repeat(MIB / 2)}`)).toEqual(answered);
   });
 });

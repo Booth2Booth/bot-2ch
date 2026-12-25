@@ -49,7 +49,7 @@ const decide = (deps: WriteDeps, principal: Principal, threadID: ThreadID, conte
   deps.threads.require(threadID).andThen((record) =>
     lookupKey(deps, principal, content.idempotencyKey)
       .andThen((earlier) => decidePost(threadID, fromThread(record.thread, record.purge), earlier))
-      .andThen((decision) => (decision.kind === 'number' ? checkRules(deps, record.thread, content).map(() => decision) : okAsync(decision))),
+      .andThen((decision) => (decision.kind === 'number' ? checkRules(deps, principal, record.thread, content).map(() => decision) : okAsync(decision))),
   );
 
 const answerDuplicate = (deps: WriteDeps, threadID: ThreadID, no: PostNo): Outcome => readWholePost(deps, threadID, no).map(duplicate);

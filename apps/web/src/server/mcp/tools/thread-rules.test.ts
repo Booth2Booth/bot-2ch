@@ -50,6 +50,7 @@ describe('set_thread_rules', () => {
   it.each([
     [{}, 'rules'],
     [{ rules: ['link'] }, 'rules.0'],
+    [{ rules: '[{"type":"length","props":{"max":5}}]' }, 'rules: Invalid input: expected array, received string'],
     [{ rules: [{ type: 'regex', props: {} }] }, 'rules.0.type'],
     [{ rules: [{ type: 'link', props: { domains: ['music.example', 'https://x.example'] } }] }, 'rules.0.props.domains.1'],
     [{ rules: Array.from({ length: 9 }, () => ({ type: 'any', rules: [] })) }, 'rules'],
@@ -59,7 +60,7 @@ describe('set_thread_rules', () => {
     const outcome = await callTool('set_thread_rules', { thread_id: THREAD_ID, ...args }, { threadRules: { set } });
 
     expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
-    expect((outcome.payload as { hint: string }).hint).toContain(`call again: ${path}: `);
+    expect((outcome.payload as { hint: string }).hint).toContain(`call again: ${path}`);
     expect(set).not.toHaveBeenCalled();
   });
 

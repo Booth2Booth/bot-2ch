@@ -1,6 +1,5 @@
 import { StorageUnavailableError, ThreadArchivedError, ThreadFullError } from '@bot-2ch/domain/errors';
 import type { Thread, ThreadID } from '@bot-2ch/domain/model';
-import { isSameThreadRules } from '@bot-2ch/domain/thread-rules/rules';
 import type { ThreadRules } from '@bot-2ch/domain/thread-rules/rules';
 import { errAsync, okAsync } from 'neverthrow';
 import type { ThreadRulesRepository } from '../../repositories/ports';
@@ -38,9 +37,7 @@ const refusalOf = (deps: ThreadRulesServiceDeps, threadID: ThreadID) =>
   requireOpenThread(deps, threadID).andThen(() => errAsync(new StorageUnavailableError({ cause: new Error('the rules of an open thread were not written') })));
 
 const setRules = (deps: ThreadRulesServiceDeps, { threadID, rules }: SetThreadRulesInput) =>
-  requireOpenThread(deps, threadID).andThen((thread) =>
-    isSameThreadRules(thread.rules ?? [], rules) ? okAsync(thread) : deps.rules.set(threadID, rules).andThen((written) => (written ? okAsync(withRules(thread, rules)) : refusalOf(deps, threadID))),
-  );
+  requireOpenThread(deps, threadID).andThen((thread) => deps.rules.set(threadID, rules).andThen((written) => (written ? okAsync(withRules(thread, rules)) : refusalOf(deps, threadID))));
 
 export const createThreadRulesService = (deps: ThreadRulesServiceDeps): ThreadRulesService => ({
   set: (admin, input) => deps.admin(admin, 'set_thread_rules').asyncAndThen(() => setRules(deps, input)),

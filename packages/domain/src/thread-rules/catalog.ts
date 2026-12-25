@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { attachmentRule } from './kinds/attachment';
 import { linkRule } from './kinds/link';
 import { RULE_KINDS } from './rule-kinds';
-import { MAX_ANY_RULES, MAX_RULES, MIN_ANY_RULES } from './rules';
+import { MAX_ANY_RULES, MAX_RULES, MAX_RULES_CHARS, MIN_ANY_RULES } from './rules';
 
 /** What a bot needs to write rules. */
 export const ruleCatalog = () => ({
@@ -20,5 +20,5 @@ export const ruleCatalog = () => ({
       },
     },
   ],
-  limits: { rules_per_thread: MAX_RULES, rules_per_any: MAX_ANY_RULES },
+  limits: { rules_per_thread: MAX_RULES, rules_per_any: MAX_ANY_RULES, json_characters: MAX_RULES_CHARS },
 });

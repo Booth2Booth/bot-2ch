@@ -21,7 +21,8 @@ export type ThreadRow = {
   readonly is_archived: number;
   readonly deleted_at: number | null;
   readonly purged_at: number | null;
-  readonly rules: string | null;
+  /** Not read for a list of threads: only a thread by itself shows its rules. */
+  readonly rules?: string | null;
 };
 
 export const THREAD_COLUMNS = 'id, board_slug, title, created_at, last_posted_at, post_count, is_archived, deleted_at, purged_at, rules';
@@ -33,7 +34,7 @@ const threadState = (row: ThreadRow): ThreadState => {
 };
 
 const threadRules = ({ rules }: ThreadRow): Pick<Thread, 'rules'> => {
-  const read = rules === null ? [] : readStoredRules(rules);
+  const read = rules === null || rules === undefined ? [] : readStoredRules(rules);
   return read.length === 0 ? {} : { rules: read };
 };
 

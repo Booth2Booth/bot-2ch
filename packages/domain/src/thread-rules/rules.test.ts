@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { asksForAttachments, isSameThreadRules, parseThreadRules, readStoredRules, toStoredRules } from './rules';
+import { asksForAttachments, parseThreadRules, readStoredRules, toStoredRules } from './rules';
 
 const TEXT = { type: 'text', props: { text: 'one track per post' } };
 const LINK = { type: 'link', props: { domains: ['music.example'] } };
 const FILE = { type: 'attachment', props: { kinds: ['file'] } };
 const SHORT = { type: 'length', props: { max: 400 } };
 const ANY = { type: 'any', rules: [LINK, FILE] };
+const otherAny = (index: number) => ({ type: 'any', rules: [LINK, { type: 'length', props: { max: index + 1 } }] });
 
 const issuesOf = (given: unknown) => parseThreadRules(given)._unsafeUnwrapErr().issues;
 
@@ -34,22 +35,47 @@ describe('parseThreadRules', () => {
     expect(issuesOf(given)).toEqual([{ path, message }]);
   });
 
+  it('takes a rule without props as one with none', () => {
+    expect(parseThreadRules([{ type: 'attachment' }])._unsafeUnwrap()).toEqual([{ type: 'attachment', props: {} }]);
+    expect(issuesOf([{ type: 'words' }])).toEqual([{ path: 'rules.0.props', message: 'give `any`, `all` or `none`' }]);
+    expect(issuesOf([{ type: 'attachment', props: null }]).map(({ path }) => path)).toEqual(['rules.0.props']);
+  });
+
+  it('takes at most 4,000 characters of JSON', () => {
+    const words = Array.from({ length: 10 }, (_, index) => `${index}${'w'.repeat(39)}`);
+    const anys = Array.from({ length: 7 }, (_, index) => ({
+      type: 'any',
+      rules: [
+        { type: 'words', props: { any: words } },
+        { type: 'length', props: { max: index + 1 } },
+      ],
+    }));
+    const withText = (length: number) => [...anys, { type: 'text', props: { text: 'a'.repeat(length) } }];
+    const room = 4001 - JSON.stringify(withText(1)).length;
+    expect(parseThreadRules(withText(room)).isOk()).toBe(true);
+    expect(issuesOf(withText(room + 1))).toEqual([{ path: 'rules', message: 'at most 4000 characters as JSON, all rules together' }]);
+  });
+
+  it('refuses the same any twice', () => {
+    expect(issuesOf([ANY, SHORT, ANY])).toEqual([{ path: 'rules.2', message: 'the same `any` is there already' }]);
+  });
+
   it('refuses an any in an any', () => {
     expect(issuesOf([{ type: 'any', rules: [LINK, ANY] }]).map(({ path }) => path)).toEqual(['rules.0.rules.1.type']);
   });
 
   it('says every place that is wrong at once', () => {
     const paths = issuesOf([{ type: 'length', props: { max: 0 } }, { type: 'any', rules: [{ type: 'link', props: { domains: ['x'] } }, FILE] }, { type: 'reply' }]).map(({ path }) => path);
-    expect(paths).toEqual(['rules.0.props.max', 'rules.1.rules.0.props.domains.0', 'rules.2.props']);
+    expect(paths).toEqual(['rules.0.props.max', 'rules.1.rules.0.props.domains.0', 'rules.2.props.mode']);
   });
 
   it('takes a type beside an any that has it, and more than one any', () => {
-    expect(parseThreadRules([LINK, ANY, ANY]).isOk()).toBe(true);
+    expect(parseThreadRules([LINK, ANY, otherAny(1)]).isOk()).toBe(true);
   });
 
   it('takes eight rules and any of two to five', () => {
-    expect(parseThreadRules(Array.from({ length: 8 }, () => ANY)).isOk()).toBe(true);
-    expect(parseThreadRules(Array.from({ length: 9 }, () => ANY)).isOk()).toBe(false);
+    expect(parseThreadRules(Array.from({ length: 8 }, (_, i) => otherAny(i))).isOk()).toBe(true);
+    expect(parseThreadRules(Array.from({ length: 9 }, (_, i) => otherAny(i))).isOk()).toBe(false);
     const five = [LINK, FILE, SHORT, { type: 'lines', props: { max: 1 } }, { type: 'reply', props: { mode: 'required' } }];
     expect(parseThreadRules([{ type: 'any', rules: five }]).isOk()).toBe(true);
   });
@@ -72,16 +98,6 @@ describe('stored rules', () => {
 
   it.each(['', '{', '{}', 'null', '"x"'])('are none in %j', (json) => {
     expect(readStoredRules(json)).toEqual([]);
-  });
-});
-
-describe('isSameThreadRules', () => {
-  it('compares what they ask for, in order', () => {
-    const read = (given: unknown) => parseThreadRules(given)._unsafeUnwrap();
-    expect(isSameThreadRules(read([{ type: 'length', props: { min: 1, max: 2 } }]), read([{ props: { max: 2, min: 1 }, type: 'length' }]))).toBe(true);
-    expect(isSameThreadRules(read([LINK, SHORT]), read([SHORT, LINK]))).toBe(false);
-    expect(isSameThreadRules([], [])).toBe(true);
-    expect(isSameThreadRules([], read([LINK]))).toBe(false);
   });
 });
 

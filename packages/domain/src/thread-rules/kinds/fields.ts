@@ -9,24 +9,27 @@ const NAME_SCAN = 80;
 
 const VALUE = {
   text: { starts: /./, requirement: '', label: '' },
-  number: { starts: /^[+-]?\d/, requirement: ' (a number)', label: '（数）' },
-  date: { starts: /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?!\d)/, requirement: ' (a date, YYYY-MM-DD)', label: '（YYYY-MM-DD）' },
-  url: { starts: /^https?:\/\/[^\s/]/, requirement: ' (an http(s) URL)', label: '（URL）' },
+  number: { starts: /^[+\-\u2212]?\d/, requirement: ' (it starts with a number)', label: '（数）' },
+  date: { starts: /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?!\d)/, requirement: ' (it starts with a date, YYYY-MM-DD)', label: '（YYYY-MM-DD）' },
+  url: { starts: /^(?:\[[^\]]*\]\()?https?:\/\/[^\s/]/, requirement: ' (it starts with an http(s) URL)', label: '（URL）' },
 } as const;
 
-/** The name of a line without its list, quote, heading and emphasis marks. */
+/** The name of a line without its emphasis, quote, heading, list and task marks. */
 const toName = (text: string): string =>
   text
-    .replace(/[*_`#>]/g, '')
+    .replace(/[*_`~]/g, '')
+    .replace(/^[\s>#]+/, '')
+    .replace(/^(?:[-+]|\d+[.)])\s/, '')
     .trim()
-    .replace(/^(?:[-+]|\d+\.)\s+/, '');
+    .replace(/^\[[ x]\]\s/, '')
+    .trim();
 
 const nameSchema = z
   .string()
   .overwrite(toOneLine)
   .trim()
   .max(MAX_NAME_CHARS)
-  .regex(/^[^:：]+$/, 'a name without a colon')
+  .refine((name) => !fold(name).includes(':'), 'a name without a colon')
   .refine((name) => toName(name) !== '', 'a name with more than Markdown marks');
 
 type Field = { readonly name: string; readonly value?: keyof typeof VALUE | undefined };
@@ -38,7 +41,7 @@ const hasName = (line: string): boolean => line.slice(0, NAME_SCAN).includes(':'
 
 const toLine = (line: string): Line => {
   const colon = line.indexOf(':');
-  return { name: toName(line.slice(0, colon)), value: line.slice(colon + 1).replace(/^[\s*_`<]+/, '') };
+  return { name: toName(line.slice(0, colon)), value: line.slice(colon + 1).replace(/^[\s*_`~<]+/, '') };
 };
 
 const missingFields = (fields: readonly Field[], text: string): readonly Field[] => {
@@ -60,12 +63,13 @@ export const fieldsRule = defineRuleKind({
       .max(10)
       .refine((fields) => new Set(fields.map(keyOf)).size === fields.length, 'each name once'),
   }),
-  description: 'The body has a line `name: value` for each of `fields`. `value` says how the value starts: any text (default), a number, a date (YYYY-MM-DD) or an http(s) URL.',
+  description:
+    'The body has a line `<name>: <value>` for each of `fields`, such as `BPM: 128`. `value` says how that value starts: any text (default), a number, a date (YYYY-MM-DD) or an http(s) URL, also as a Markdown link.',
   example: { fields: [{ name: 'Title' }, { name: 'BPM', value: 'number' }] },
   label: ({ fields }) => ({ name: '項目', value: fields.map(({ name, value = 'text' }) => `${name}${VALUE[value].label}`).join('、') }),
   check: ({ fields }) => ({
     met: ({ text }) => missingFields(fields, text).length === 0,
-    requirement: `a line \`name: value\` for each of ${listed(fields)}`,
+    requirement: `a line \`<name>: <value>\` for each of ${listed(fields)}`,
     got: ({ text }) => `no such line for ${listed(missingFields(fields, text))}`,
   }),
 });

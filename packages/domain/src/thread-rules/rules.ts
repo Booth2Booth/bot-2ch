@@ -16,6 +16,8 @@ export type BoundThreadRule = { readonly kind: 'simple'; readonly rule: BoundRul
 export const MAX_RULES = 8;
 export const MIN_ANY_RULES = 2;
 export const MAX_ANY_RULES = 5;
+/** Every answer of `read_thread` and every refusal carries the rules. */
+export const MAX_RULES_CHARS = 4000;
 
 type Read<T> = Result<T, readonly ValidationIssue[]>;
 
@@ -36,7 +38,7 @@ const bindSimple = (raw: unknown, path: string): Read<BoundRule> => {
   if (kind === undefined) return err(issue(`${path}.type`, `one of ${typeNames}; see get_rule_catalog`));
   const extra = unknownKeys(path, raw, 'props');
   if (extra.length > 0) return err(extra);
-  return kind.bind(raw['props']).mapErr((error) => error.issues.map(({ path: at, message }) => ({ path: [path, 'props', ...at.map(String)].join('.'), message })));
+  return kind.bind(raw['props'] === undefined ? {} : raw['props']).mapErr((error) => error.issues.map(({ path: at, message }) => ({ path: [path, 'props', ...at.map(String)].join('.'), message })));
 };
 
 const bindChecked = (raw: unknown, path: string): Read<CheckedRule> =>
@@ -66,6 +68,14 @@ const repeatIssues = (rules: readonly { readonly type: string }[], path: string)
     type !== 'any' && rules.findIndex((other) => other.type === type) < index ? issue(`${path}.${index}.type`, `\`${type}\` is there already: put it in one rule`) : [],
   );
 
+const repeatedAnyIssues = (rules: ThreadRules): readonly ValidationIssue[] => {
+  const written = rules.map((rule) => JSON.stringify(rule));
+  return rules.flatMap(({ type }, index) => (type === 'any' && written.indexOf(JSON.stringify(rules[index])) < index ? issue(`rules.${index}`, 'the same `any` is there already') : []));
+};
+
+const sizeIssues = (rules: ThreadRules): readonly ValidationIssue[] =>
+  JSON.stringify(rules).length > MAX_RULES_CHARS ? issue('rules', `at most ${MAX_RULES_CHARS} characters as JSON, all rules together`) : [];
+
 const toSimple = ({ type, props }: BoundRule): SimpleRule => ({ type, props });
 
 const toRule = (bound: BoundThreadRule): ThreadRule => (bound.kind === 'any' ? { type: 'any', rules: bound.rules.map(toSimple) } : toSimple(bound.rule));
@@ -76,8 +86,8 @@ export const parseThreadRules = (given: unknown): Result<ThreadRules, Validation
   return combined(given.map((rule: unknown, index) => bindRule(rule, `rules.${index}`)))
     .map((bound) => bound.map(toRule))
     .andThen((rules): Read<ThreadRules> => {
-      const repeats = repeatIssues(rules, 'rules');
-      return repeats.length > 0 ? err(repeats) : ok(rules);
+      const issues = [...repeatIssues(rules, 'rules'), ...repeatedAnyIssues(rules), ...sizeIssues(rules)];
+      return issues.length > 0 ? err(issues) : ok(rules);
     })
     .mapErr((issues) => new ValidationError(issues));
 };
@@ -101,7 +111,5 @@ export const readStoredRules = (json: string): ThreadRules =>
 
 /** undefined for no rules, so nothing is kept. */
 export const toStoredRules = (rules: ThreadRules): string | undefined => (rules.length === 0 ? undefined : JSON.stringify(rules));
-
-export const isSameThreadRules = (a: ThreadRules, b: ThreadRules): boolean => toStoredRules(a) === toStoredRules(b);
 
 export const asksForAttachments = (rules: ThreadRules): boolean => rules.some((rule) => rule.type === 'attachment' || ('rules' in rule && asksForAttachments(rule.rules)));

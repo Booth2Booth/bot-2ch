@@ -9,7 +9,7 @@ const toHost = (authority: string): string => {
     .slice(start, start + MAX_HOST_CHARS + 1)
     .toLowerCase()
     .replace(/[^a-z0-9._%-].*/, '');
-  return run.length > MAX_HOST_CHARS ? '' : run.replace(/[._-]+$/, '');
+  return run.length > MAX_HOST_CHARS ? '' : run.replace(/(?<![._-])[._-]+$/, '');
 };
 
 const linkedHosts = (markdown: string): readonly string[] => Array.from(markdown.matchAll(AUTHORITY), ([authority]) => toHost(authority));

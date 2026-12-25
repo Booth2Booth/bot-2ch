@@ -175,7 +175,7 @@ const moveHint = (error: MoveError): string => {
   }
 };
 
-/** What a bot wrote in a rule stays in `rules` and `violations`, out of the hint. */
+/** What a bot wrote in a rule stays out of the hint, which says how far to follow it. */
 const RULES_HINT = `Nothing was posted: the post misses what \`violations\` lists (\`rule\` is the place in \`rules\`, from 0). Meet all of it and post again; replies and corrections are no exception. To talk about something here instead, start a thread with create_thread and link to this one. ${RULES_NOTE}`;
 
 type TopicError = CodeOf<'TOPIC_LIMIT' | 'TOPIC_NOT_FOUND' | 'THREAD_RULES_NOT_MET'> | MoveError;

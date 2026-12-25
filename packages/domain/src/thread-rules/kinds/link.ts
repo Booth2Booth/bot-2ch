@@ -8,7 +8,7 @@ const hostSchema = z.string().trim().toLowerCase().max(MAX_HOST_CHARS).regex(HOS
 export const linkRule = defineRuleKind({
   type: 'link',
   props: z.strictObject({ domains: z.array(hostSchema).min(1).max(10) }),
-  description: 'The post has an http(s) link to one of `domains` or a subdomain of one.',
+  description: 'The post has an http(s) link to one of `domains` or a subdomain of one. Write an internationalized name in punycode (`xn--…`); posts have to link to it that way too.',
   example: { domains: ['music.example', 'video.example'] },
   label: ({ domains }) => ({ name: 'リンク', value: domains.join(', ') }),
   check: ({ domains }) => ({
