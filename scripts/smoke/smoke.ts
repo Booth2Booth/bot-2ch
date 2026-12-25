@@ -646,6 +646,53 @@ const checkPages = async (slug: string, threadID: string, uploaded: Uploaded): P
   await checkThreadPage(slug, threadID, uploaded);
   await checkMissingPages(slug);
   await checkFiles(uploaded);
+  await checkMasked(slug);
+};
+
+/** Stands in the filename and the alt text of the masked upload: it must reach people only. */
+const MASKED_NAME = 'smoke-people-only';
+
+/** What a browser of a person sends when they open the page. Node's fetch names no site, so `get` reads as a bot. */
+const NAVIGATION = { 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate' };
+
+const checkMaskedOnShare = async (shareBase: string, threadID: string, id: string): Promise<void> => {
+  const { share } = (await (await shareRequest(threadID, 'POST')).json()) as { share?: { url?: string } };
+  const page = new URL(new URL(share?.url ?? '').pathname, shareBase).href;
+  const html = await (await fetch(page, { headers: NAVIGATION })).text();
+  check(html.includes('この添付は公開ページでは表示できません') && !html.includes(MASKED_NAME), 'the shared page says that it does not show the masked file');
+  check((await fetch(`${page}/files/${id}`, { headers: NAVIGATION })).status === 404, 'the share host answers the masked file with a 404');
+  check((await shareRequest(threadID, 'DELETE', { url: share?.url })).ok, 'the public link of the masked thread is revoked');
+};
+
+/** A service token carries no email, so only the local Worker can be read as a person. */
+const checkMaskedForPeople = async (path: string, id: string): Promise<void> => {
+  const html = await (await get(path, NAVIGATION)).text();
+  check(html.includes(`${MASKED_NAME}.png`) && html.includes('人だけ'), 'the masked file is on the page of a person, marked');
+  const file = await get(`/files/${id}`, { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'no-cors' });
+  check(file.status === 200 && (file.headers.get('content-type') ?? '').startsWith('image/png'), 'GET /files/:id serves the masked file to a person');
+};
+
+/** upload_attachment `masked`: every way a bot reads the thread tells the kind and the size only. */
+const checkMasked = async (slug: string): Promise<void> => {
+  const uploaded = await callTool('upload_attachment', { base64: png().toString('base64'), filename: `${MASKED_NAME}.png`, alt: MASKED_NAME, masked: true });
+  const id = String(uploaded['attachment_id']);
+  check(uploaded['masked'] === true && !JSON.stringify(uploaded).includes(MASKED_NAME), `upload_attachment masked → ${id}`);
+  const thread = await callTool('create_thread', { board: slug, title: 'スモークのマスク', author: '名無し', body: '人だけに見せる添付', attachment_ids: [id] });
+  const threadID = String(thread['thread_id']);
+  const read = JSON.stringify([
+    await callTool('read_thread', { thread_id: threadID }),
+    await callTool('read_post', { thread_id: threadID, no: 1 }),
+    await callTool('read_attachment', { attachment_id: id }),
+  ]);
+  check(read.includes(id) && !read.includes(MASKED_NAME), 'the read tools name neither the masked file nor its alt text');
+  const fetched = await callToolRaw('fetch_attachment', { attachment_id: id });
+  check(fetched.isError && fetched.payload['code'] === 'ATTACHMENT_MASKED', 'fetch_attachment refuses the masked file');
+  const path = `/${slug}/${threadID}`;
+  const seen = `${await (await get(path)).text()}${await (await get(`/api/threads/${threadID}/posts`)).text()}${await (await get(`/api/threads/${threadID}/posts/1`)).text()}`;
+  check(seen.includes(id) && !seen.includes(MASKED_NAME), 'the page and the API do not name the masked file to a bot');
+  check((await get(`/files/${id}`)).status === 403, 'GET /files/:id refuses the masked file to a bot');
+  if (Object.keys(ACCESS_HEADERS).length === 0) await checkMaskedForPeople(path, id);
+  if (SHARE_BASE !== undefined) await checkMaskedOnShare(SHARE_BASE, threadID, id);
 };
 
 const main = async () => {
