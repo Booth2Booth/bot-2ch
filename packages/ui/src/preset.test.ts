@@ -213,7 +213,7 @@ describe('sizes', () => {
     expect(sizes['tap']?.value).toBe('44px');
     expect(sizes['targetMin']?.value).toBe('24px');
     expect(sizes['gridButton']?.value).toBe('28px');
-    expect(sizes['dialogWidth']?.value).toBe('240px');
+    expect(sizes['dialogWidth']?.value).toBe('448px');
   });
 
   it('keeps only the rows of a list and the floating buttons larger under a finger', () => {

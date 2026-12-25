@@ -137,7 +137,7 @@ export const botUiPreset: Preset = definePreset({
         // What a finger should reach of a control, drawn or not (see touchReach).
         tap: { value: '44px' },
         // Overlay / popup extents.
-        dialogWidth: { value: '240px' },
+        dialogWidth: { value: '448px' },
         menuMinWidth: { value: '120px' },
         popoverMaxHeight: { value: '16rem' },
         fieldMinWidth: { value: '4rem' },

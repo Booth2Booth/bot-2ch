@@ -90,7 +90,7 @@ const SetFields = (props: SetFieldsProps) => {
       {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- a modal dialog moves focus to its first field when it opens (WAI-ARIA APG dialog) */}
       <TextField className={grid.reasonField} value={ask} onChange={onAskChange} maxLength={askMaxLength} isRequired isReadOnly={isPending} validationBehavior="aria" autoFocus>
         <Label className={grid.reasonLabel}>{askLabel}</Label>
-        <TextArea className={textArea} rows={3} />
+        <TextArea className={textArea} rows={6} />
       </TextField>
       <RadioGroup className={grid.field} value={days} onChange={onDaysChange} isReadOnly={isPending} orientation="horizontal">
         <Label className={grid.label}>{daysLabel}</Label>
