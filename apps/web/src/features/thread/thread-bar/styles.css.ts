@@ -15,11 +15,13 @@ export const root = css({
   borderBlockEndStyle: 'solid',
   borderBlockEndColor: 'transparent',
   '&[data-passed]': { borderBlockEndColor: 'border.subtle' },
+  // As wide as the posts that pass under it, and up over the ends of the site header's line.
+  _after: { content: '""', position: 'absolute', insetInline: '-3', insetBlockStart: '[-1px]', insetBlockEnd: '0', zIndex: '[-1]', bg: 'bg.canvas' },
   // What passes between the bar and the top of the screen, beside a notch.
   '&[data-passed]::before': {
     content: '""',
     position: 'absolute',
-    insetInline: '0',
+    insetInline: '-3',
     insetBlockEnd: '[100%]',
     height: '[env(safe-area-inset-top)]',
     bg: 'bg.canvas',
@@ -54,8 +56,9 @@ export const title = css({
     transitionProperty: '[opacity, transform]',
     transitionDuration: 'snap',
     transitionTimingFunction: 'stepSnap',
+    // In here: outside, it would be the weaker selector.
+    _motionReduce: { transitionProperty: '[none]' },
   },
-  _motionReduce: { transition: '[none]' },
 });
 
 export const actions = iconButtonRow({ size: 'lg', edge: 'end' });

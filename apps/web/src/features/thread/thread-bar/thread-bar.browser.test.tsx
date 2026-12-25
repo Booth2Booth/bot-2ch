@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, server, userEvent } from 'vitest/browser';
 import { type ThreadPageOptions, button, leavePhone, openThreadPage } from '../thread-view/controls.fixture';
 
 // The line of 公開中, 共有 and ⋯ that stays under the site header (Chromium and WebKit): where it is, what it says
@@ -130,6 +130,36 @@ describe('the bar of a thread', () => {
     const gap = rectOf(post(20)).top - rectOf(bar()).bottom;
     expect(gap).toBeGreaterThanOrEqual(0);
     expect(gap).toBeLessThanOrEqual(1);
+  });
+
+  it.each([
+    [390, true],
+    [390, false],
+    [1280, true],
+  ])('hides a post that passes under it to the edges of its box, at %i px (site header: %s)', async (width, hasSiteHeader) => {
+    await open({ hasSiteHeader }, width);
+    post(20).scrollIntoView({ block: 'start', behavior: 'instant' });
+    // In the lines of the bar and of the site header, 4 px inside each edge of the post, which is wider than both.
+    const lines = [bar(), ...(hasSiteHeader ? [siteHeader()] : [])].map((line) => rectOf(line));
+    window.scrollBy({ top: 70, behavior: 'instant' });
+    await nextFrame();
+    const box = rectOf(post(20));
+    expect(box.left).toBeLessThan(rectOf(bar()).left - 4);
+
+    const seen = lines.flatMap(({ top, height }) => [box.left + 4, box.right - 4].map((x) => document.elementFromPoint(x, top + height / 2)));
+    expect(seen.filter((element) => element?.closest('[data-variant="list"]') !== null)).toEqual([]);
+  });
+
+  it.runIf(server.browser === 'chromium')('changes at once for a reader who asked for less motion', async () => {
+    await cdp().send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    try {
+      await open();
+      await scrollToY(1500);
+      await expect.poll(isPassed).toBe(true);
+      expect(getComputedStyle(small() ?? document.body).transitionProperty).toBe('none');
+    } finally {
+      await cdp().send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: '' }] });
+    }
   });
 
   it('draws the focus ring of that post inside it, where neither the bar nor the edge of a phone cuts it', async () => {

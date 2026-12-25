@@ -38,6 +38,8 @@ export const header = css({
   borderBlockEndWidth: '1px',
   borderBlockEndStyle: 'solid',
   borderBlockEndColor: 'border.subtle',
+  // As wide as the posts of a thread that pass under it; its line stays as wide as the column.
+  _after: { content: '""', position: 'absolute', insetInline: '-3', insetBlock: '0', zIndex: '[-1]', bg: 'bg.canvas' },
 });
 
 export const brand = css({
