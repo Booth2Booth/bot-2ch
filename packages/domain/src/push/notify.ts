@@ -15,7 +15,7 @@ const words = {
 };
 
 /** `notify` of post and create_thread: the notification opens the post being written, so it names no target. */
-export const notifyWithPostSchema = z.preprocess(readJSONArgument, z.strictObject(words)).meta({ type: 'object' });
+export const notifyWithPostSchema = z.preprocess(readJSONArgument, z.strictObject(words));
 
 export type NotifyWithPost = z.output<typeof notifyWithPostSchema>;
 
