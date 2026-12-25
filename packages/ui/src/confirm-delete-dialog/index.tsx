@@ -43,7 +43,7 @@ type FieldsProps = Omit<ConfirmDeleteDialogProps, 'trigger' | 'isOpen' | 'onOpen
 const isConfirmed = (confirmation: TypedConfirmation | undefined): boolean => confirmation === undefined || confirmation.typed === confirmation.text;
 
 const ConfirmationField = ({ text, label, typed, onTypedChange, isPending }: TypedConfirmation & { readonly isPending: boolean }) => (
-  <TextField className={styles.field} value={typed} onChange={onTypedChange} isRequired isReadOnly={isPending} autoComplete="off" spellCheck="false">
+  <TextField className={frame.field} value={typed} onChange={onTypedChange} isRequired isReadOnly={isPending} autoComplete="off" spellCheck="false">
     <Label className={inputLabel}>{label}</Label>
     <Input className={textInput} />
     <Text slot="description" className={styles.hint}>
@@ -71,7 +71,7 @@ const Fields = (props: FieldsProps) => {
       </Heading>
       <p className={frame.description}>{description}</p>
       {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- a modal dialog moves focus to its first field when it opens (WAI-ARIA APG dialog) */}
-      <TextField className={styles.field} value={reason} onChange={onReasonChange} maxLength={reasonMaxLength} isRequired isReadOnly={isPending} autoFocus>
+      <TextField className={frame.field} value={reason} onChange={onReasonChange} maxLength={reasonMaxLength} isRequired isReadOnly={isPending} autoFocus>
         <Label className={inputLabel}>{reasonLabel}</Label>
         <TextArea className={textArea} rows={6} />
       </TextField>

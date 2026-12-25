@@ -1,26 +1,11 @@
 import { css } from '#styled/css';
 import { popoverStyle, triggerStyle } from '../select-field/styles.css';
 
-// Two columns, labels and controls, shared by every row through subgrid.
-export const form = css({
-  display: 'grid',
-  gridTemplateColumns: 'fit-content(40%) minmax(0, 1fr)',
-  columnGap: '2',
-  rowGap: '2',
-});
-
-/** Title, error and actions take both columns. */
-export const wide = css({ gridColumn: '1 / -1' });
-
-const row = {
-  display: 'grid',
-  gridColumn: '1 / -1',
-  gridTemplateColumns: 'subgrid',
-} as const;
-
-export const currentRow = css({ ...row, alignItems: 'baseline' });
+/** Read only and short, so its label stays beside it. */
+export const currentRow = css({ display: 'flex', alignItems: 'baseline', gap: '2', margin: '0' });
 
 export const current = css({
+  minWidth: '[0]',
   margin: '0',
   fontSize: 'xs',
   color: 'text.primary',
@@ -28,25 +13,9 @@ export const current = css({
 });
 
 /** RAC marks the Select's root focus-visible while its trigger is: only the trigger shows the ring. */
-export const field = css({ ...row, alignItems: 'center', '&[data-focus-visible]::after': { content: 'none' } });
+export const destination = css({ '&[data-focus-visible]::after': { content: 'none' } });
 
-export const reasonField = css({ ...row, alignItems: 'start' });
-
-export const label = css({
-  fontSize: 'xs',
-  color: 'text.secondary',
-  overflowWrap: 'anywhere',
-});
-
-/** Level with the first line inside the text area beside it. */
-export const reasonLabel = css({
-  fontSize: 'xs',
-  color: 'text.secondary',
-  overflowWrap: 'anywhere',
-  paddingBlock: '1',
-  // A press on it lands in the text area, which it is as wide a target as.
-  touchReach: '1',
-});
+export const label = css({ flexShrink: '0', fontSize: 'xs', color: 'text.secondary' });
 
 export const requiredText = css({ srOnly: true });
 
