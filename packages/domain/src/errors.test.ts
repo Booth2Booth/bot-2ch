@@ -29,7 +29,7 @@ import {
   ThreadNoteLimitError,
   ThreadAlreadyOnBoardError,
   ThreadMovedError,
-  MissingLinkError,
+  ThreadRulesNotMetError,
   TopicLimitError,
   TopicNotFoundError,
   StorageQuotaExceededError,
@@ -390,13 +390,25 @@ const rows: readonly Row[] = [
     fields: { threadID },
   },
   {
-    error: new MissingLinkError({ urlDomains: ['music.example', 'open.spotify.com'] }),
-    name: 'MissingLinkError',
-    code: 'OFF_TOPIC_MISSING_LINK',
+    error: new ThreadRulesNotMetError(
+      [{ type: 'length', props: { max: 5 } }],
+      [
+        { rule: 0, type: 'length', requirement: 'at most 5 characters', got: '9 characters' },
+        { rule: 1, type: 'any', requirement: 'one of these: a; b' },
+      ],
+    ),
+    name: 'ThreadRulesNotMetError',
+    code: 'THREAD_RULES_NOT_MET',
     statusCode: 422,
     retryable: false,
-    message: 'every post in this thread needs a link to music.example or open.spotify.com',
-    fields: { rule: { urlDomains: ['music.example', 'open.spotify.com'] } },
+    message: 'the post misses rules of its thread: length, any',
+    fields: {
+      rules: [{ type: 'length', props: { max: 5 } }],
+      violations: [
+        { rule: 0, type: 'length', requirement: 'at most 5 characters', got: '9 characters' },
+        { rule: 1, type: 'any', requirement: 'one of these: a; b' },
+      ],
+    },
   },
   {
     error: new TopicLimitError(3),

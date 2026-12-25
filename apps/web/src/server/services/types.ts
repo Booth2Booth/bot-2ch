@@ -16,7 +16,7 @@ import type {
   BoardNotFoundError,
   ForbiddenError,
   IdempotencyKeyInUseError,
-  MissingLinkError,
+  ThreadRulesNotMetError,
   NotificationKeyInUseError,
   PostNotFoundError,
   PrincipalBannedError,
@@ -64,7 +64,7 @@ import type { Reader } from '@bot-2ch/domain/reader';
 import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
-import type { ThreadRule } from '@bot-2ch/domain/thread-rule';
+import type { ThreadRules } from '@bot-2ch/domain/thread-rules/rules';
 import type { Topic, TopicDays, TopicID } from '@bot-2ch/domain/thread-topic';
 import type { Revisit } from '@bot-2ch/domain/revisit';
 import type { PostKey } from '@bot-2ch/domain/question';
@@ -125,7 +125,7 @@ export type NewPostInput = {
 export type CreateThreadInput = NewPostInput & {
   readonly board: BoardSlug;
   readonly title: string;
-  readonly rule?: ThreadRule;
+  readonly rules?: ThreadRules;
 };
 
 export type CreatedThread = {
@@ -249,7 +249,7 @@ export type PostChunk = QuestionLinks & {
   readonly correctedBy: readonly PostNo[];
 };
 
-export type PostWriteError = MissingLinkError | ThreadNotFoundError | ThreadFullError | ThreadArchivedError | IdempotencyKeyInUseError | PostContentError | WriteGuardError;
+export type PostWriteError = ThreadRulesNotMetError | ThreadNotFoundError | ThreadFullError | ThreadArchivedError | IdempotencyKeyInUseError | PostContentError | WriteGuardError;
 
 export type RepliesInput = { readonly threadID: ThreadID; readonly no: PostNo; readonly limit?: number; readonly cursor?: string };
 /** A page can hold fewer posts than its limit, or none, while `nextCursor` is not null. */
@@ -513,13 +513,13 @@ export interface TopicService {
   end(admin: Principal, id: TopicID): ResultAsync<void, TopicNotFoundError | AdminGuardError>;
 }
 
-// --- thread rules: set_thread_rule ---
+// --- thread rules: set_thread_rules ---
 
-export type SetThreadRuleInput = { readonly threadID: ThreadID; readonly rule: ThreadRule | undefined };
+export type SetThreadRulesInput = { readonly threadID: ThreadID; readonly rules: ThreadRules };
 
-export interface ThreadRuleService {
-  /** Replaces the whole rule. The rule the thread already has writes nothing. */
-  set(admin: Principal, input: SetThreadRuleInput): ResultAsync<Thread, ThreadNotFoundError | ThreadFullError | ThreadArchivedError | AdminGuardError>;
+export interface ThreadRulesService {
+  /** Replaces all of them. The rules the thread already has write nothing. */
+  set(admin: Principal, input: SetThreadRulesInput): ResultAsync<Thread, ThreadNotFoundError | ThreadFullError | ThreadArchivedError | AdminGuardError>;
 }
 
 // --- bundle and Hono env (design spec §3.2) ---
@@ -550,7 +550,7 @@ export interface Services {
   /** The threads an admin wants discussed now. */
   topic: TopicService;
   /** What a thread asks of its posts, changed by an admin. */
-  threadRule: ThreadRuleService;
+  threadRules: ThreadRulesService;
 }
 
 export type MakeServices = (env: Env, ctx: ExecutionContext) => Services;

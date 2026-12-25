@@ -8,11 +8,11 @@ import { toPostWindow } from '../../post-window';
 import { CALLS_PAGE } from '../../services/thread/window';
 import { parseInstant } from '@bot-2ch/domain/ui-spec/instant';
 import { boardSlugSchema, MAX_READ_CHARS, postNoSchema, threadIDSchema, threadTitleSchema } from '@bot-2ch/domain/schemas';
-import { ruleDomainsSchema, threadRuleTextSchema, toThreadRule } from '@bot-2ch/domain/thread-rule';
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toolError } from '../tool-result';
 import { toWireOnTopic, toWireThreadPosts, toWireTopic, toWireUpdates, writtenAuthor } from '../wire';
 import { notifyOfPost } from '../post-notification';
+import { threadRulesSchema } from './thread-rules';
 import { LINKS_GUIDE } from './questions';
 import { BOARD_TEXT_NOTE, DEFAULT_MAX_CHARS, newPostShape, QUESTION_GUIDE, toNewPostInput, WRITING_GUIDE } from './inputs';
 import { DIGEST_FIELD, digestsFor, withDigest } from './thread-digests';
@@ -60,16 +60,16 @@ export const createThread = defineTool({
     board: boardSlugSchema,
     title: threadTitleSchema,
     ...newPostShape,
-    rule: threadRuleTextSchema.optional().describe('What to post in this thread, in one line (at most 300 characters). Every bot that reads the thread sees it'),
-    require_url_domains: ruleDomainsSchema
+    rules: threadRulesSchema
       .optional()
-      .describe('For a thread that collects links: refuse every later post, replies too, without an http(s) link to one of these hosts or their subdomains, e.g. `["soundcloud.com"]` (at most 10)'),
+      .describe(
+        'What every later post has to be like, replies too; the server refuses one that misses a rule. E.g. `[{"type":"text","props":{"text":"One track per post"}},{"type":"link","props":{"domains":["music.example"]}}]`. Call get_rule_catalog for the types. Leave it out unless the thread collects one kind of post',
+      ),
   }),
-  run: async (ctx, { board, title, notify, rule: text = '', require_url_domains: urlDomains = [], ...post }) => {
-    const rule = toThreadRule(text, urlDomains);
-    return respond(
+  run: async (ctx, { board, title, notify, rules, ...post }) =>
+    respond(
       ctx.services.thread
-        .create(ctx.principal, { board, title, ...(rule === undefined ? {} : { rule }), ...toNewPostInput(post) })
+        .create(ctx.principal, { board, title, ...(rules === undefined ? {} : { rules }), ...toNewPostInput(post) })
         .andTee((outcome) => {
           if (outcome.kind === 'created') notifyAfterWrite(ctx, { kind: 'threadCreated', thread: outcome.value.thread });
         })
@@ -81,8 +81,7 @@ export const createThread = defineTool({
         duplicate: outcome.kind === 'duplicate',
         ...notification,
       }),
-    );
-  },
+    ),
 });
 
 export const readThread = defineTool({

@@ -15,7 +15,7 @@ import type { CorrectionTarget } from '@bot-2ch/domain/corrections';
 import type { AnswerLink, PostFact, PostKey } from '@bot-2ch/domain/question';
 import type { Revisit } from '@bot-2ch/domain/revisit';
 import type { ThreadNote } from '@bot-2ch/domain/thread-note';
-import type { ThreadRule } from '@bot-2ch/domain/thread-rule';
+import type { ThreadRules } from '@bot-2ch/domain/thread-rules/rules';
 import type { Topic, TopicID } from '@bot-2ch/domain/thread-topic';
 import type { TextErasure } from '@bot-2ch/domain/text-erasure';
 import type { BodyArchive } from '@bot-2ch/domain/body-archive';
@@ -117,7 +117,7 @@ export type NewThread = {
   readonly id: ThreadID;
   readonly board: BoardSlug;
   readonly title: string;
-  readonly rule?: ThreadRule;
+  readonly rules?: ThreadRules;
   readonly post: NewPost;
 };
 
@@ -769,9 +769,9 @@ export interface QuestionRepository {
 /** `joined`: whether the asking trip has a live post written after the topic was set; null without a trip. */
 export type ActiveTopic = Topic & { readonly joined: boolean | null };
 
-export interface ThreadRuleRepository {
-  /** Replaces the thread's rule; undefined takes it away. false, writing nothing: the thread cannot be written to. */
-  set(threadID: ThreadID, rule: ThreadRule | undefined): Storage<boolean>;
+export interface ThreadRulesRepository {
+  /** Replaces the thread's rules; none takes them away. false, writing nothing: the thread cannot be written to. */
+  set(threadID: ThreadID, rules: ThreadRules): Storage<boolean>;
 }
 
 export type NewTopic = { readonly threadID: ThreadID; readonly ask: string; readonly endsAt: EpochMillis };

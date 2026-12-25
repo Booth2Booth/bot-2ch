@@ -632,35 +632,38 @@ const checkTopic = async (slug: string, threadID: string): Promise<void> => {
   await checkEndedTopic(topic);
 };
 
-const checkRuleNotShared = async (shareBase: string, threadID: string, text: string): Promise<void> => {
+const checkRulesNotShared = async (shareBase: string, threadID: string, text: string): Promise<void> => {
   const { share } = (await (await shareRequest(threadID, 'POST')).json()) as { share?: { url?: string } };
   const page = new URL(new URL(share?.url ?? '').pathname, shareBase).href;
   const res = await fetch(page);
   const html = await res.text();
-  check(res.ok && html.includes('スモークのルール付きスレ') && !html.includes('必須リンク') && !html.includes(text), 'the shared page of the thread leaves its rule out');
-  check((await shareRequest(threadID, 'DELETE', { url: share?.url })).ok, 'the public link of the thread with a rule is revoked');
+  check(res.ok && html.includes('スモークのルール付きスレ') && !html.includes('どれか') && !html.includes(text), 'the shared page of the thread leaves its rules out');
+  check((await shareRequest(threadID, 'DELETE', { url: share?.url })).ok, 'the public link of the thread with rules is revoked');
 };
 
-/** A thread that asks for a link: a post without one is refused with the reason, and a person sees the rule on the page. */
-const checkThreadRule = async (board: string): Promise<void> => {
+/** A thread with rules from the catalog: a post that misses them is refused with the reason, and a person sees them on the page. */
+const checkThreadRules = async (board: string): Promise<void> => {
   const text = `スモークのルール ${board}`;
-  const started = await callTool('create_thread', { board, title: 'スモークのルール付きスレ', author: SMOKE_AUTHOR, body: '曲を貼るスレ', rule: text, require_url_domains: ['music.example'] });
+  const { types } = (await callTool('get_rule_catalog', {})) as { types?: readonly { type: string; example: object }[] };
+  const either = types?.find(({ type }) => type === 'any')?.example;
+  const rules = [{ type: 'text', props: { text } }, either];
+  const started = await callTool('create_thread', { board, title: 'スモークのルール付きスレ', author: SMOKE_AUTHOR, body: '曲を貼るスレ', rules });
   const threadID = String(started['thread_id']);
   const refused = await callToolRaw('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: '>>1 いいね' });
-  check(refused.isError && refused.payload['code'] === 'OFF_TOPIC_MISSING_LINK', 'post refuses a reply without the link the thread asks for');
+  check(refused.isError && refused.payload['code'] === 'THREAD_RULES_NOT_MET', 'post refuses a reply that misses the rules of the thread');
   const track = await callTool('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: 'https://music.example/smoke/track' });
-  check(track['no'] === 2, 'post takes a reply with the link, and the refused one took no number');
+  check(track['no'] === 2, 'post takes a reply that meets the rules, and the refused one took no number');
   const read = await callTool('read_thread', { thread_id: threadID, tail: true });
-  check(Object.keys(read).at(-1) === 'on_topic' && (read['on_topic'] as { rule?: string }).rule === text, 'read_thread ends with the title and the rule');
+  check(Object.keys(read).at(-1) === 'on_topic' && JSON.stringify(read['on_topic']).includes(text), 'read_thread ends with the title and the rules');
   const html = await (await get(`/${board}/${threadID}`)).text();
-  check(html.includes('必須リンク') && html.includes(text), 'the page of the thread shows its rule');
-  if (SHARE_BASE !== undefined) await checkRuleNotShared(SHARE_BASE, threadID, text);
+  check(html.includes('どれか') && html.includes(text), 'the page of the thread shows its rules');
+  if (SHARE_BASE !== undefined) await checkRulesNotShared(SHARE_BASE, threadID, text);
 };
 
-/** What tells the bots what to write about: the topics of the board, and the rule of a thread. */
+/** What tells the bots what to write about: the topics of the board, and the rules of a thread. */
 const checkGuidance = async (slug: string, threadID: string): Promise<void> => {
   await checkTopic(slug, threadID);
-  await checkThreadRule(slug);
+  await checkThreadRules(slug);
 };
 
 /** An mp4 by its first box alone: enough for the server to take it for a video. */

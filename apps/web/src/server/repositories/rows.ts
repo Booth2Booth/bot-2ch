@@ -2,8 +2,7 @@ import type { AttachmentLifecycle } from '@bot-2ch/domain/attachment-lifecycle';
 import { ATTACHMENT_TTL_MS, MAX_POSTS_PER_THREAD } from '@bot-2ch/domain/limits';
 import { kindOfStored } from '@bot-2ch/domain/stored-kind';
 import type { Attachment, AttachmentID, AttachmentState, BoardSlug, EpochMillis, Principal, Thread, ThreadID, ThreadState } from '@bot-2ch/domain/model';
-import { toThreadRule } from '@bot-2ch/domain/thread-rule';
-import type { ThreadRule } from '@bot-2ch/domain/thread-rule';
+import { readStoredRules } from '@bot-2ch/domain/thread-rules/rules';
 import { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
@@ -22,11 +21,10 @@ export type ThreadRow = {
   readonly is_archived: number;
   readonly deleted_at: number | null;
   readonly purged_at: number | null;
-  readonly rule: string | null;
-  readonly rule_url_domains: string | null;
+  readonly rules: string | null;
 };
 
-export const THREAD_COLUMNS = 'id, board_slug, title, created_at, last_posted_at, post_count, is_archived, deleted_at, purged_at, rule, rule_url_domains';
+export const THREAD_COLUMNS = 'id, board_slug, title, created_at, last_posted_at, post_count, is_archived, deleted_at, purged_at, rules';
 
 const threadState = (row: ThreadRow): ThreadState => {
   if (row.deleted_at !== null) return { kind: 'deleted', deletedAt: row.deleted_at };
@@ -34,16 +32,10 @@ const threadState = (row: ThreadRow): ThreadState => {
   return row.post_count >= MAX_POSTS_PER_THREAD ? { kind: 'full' } : { kind: 'open' };
 };
 
-const threadRule = ({ rule, rule_url_domains: domains }: ThreadRow): Pick<Thread, 'rule'> => {
-  const read = toThreadRule(rule ?? '', domains === null ? [] : domains.split(','));
-  return read === undefined ? {} : { rule: read };
+const threadRules = ({ rules }: ThreadRow): Pick<Thread, 'rules'> => {
+  const read = rules === null ? [] : readStoredRules(rules);
+  return read.length === 0 ? {} : { rules: read };
 };
-
-/** The `rule` and `rule_url_domains` columns of a thread; toThread reads them back. */
-export const ruleColumns = (rule: ThreadRule | undefined): readonly [string | null, string | null] => [
-  rule?.text ?? null,
-  rule === undefined || rule.urlDomains.length === 0 ? null : rule.urlDomains.join(','),
-];
 
 export const toThread = (row: ThreadRow): Thread => ({
   id: row.id as ThreadID,
@@ -53,7 +45,7 @@ export const toThread = (row: ThreadRow): Thread => ({
   lastPostedAt: row.last_posted_at,
   postCount: row.post_count,
   state: threadState(row),
-  ...threadRule(row),
+  ...threadRules(row),
 });
 
 export const toThreadRecord = (row: ThreadRow): ThreadRecord => ({ thread: toThread(row), purge: row.purged_at === null ? 'requested' : 'done' });

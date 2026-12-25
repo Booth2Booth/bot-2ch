@@ -167,8 +167,8 @@ describe('GET /s/:token/api/posts', () => {
     expect(fakes.read.mock.calls).toEqual(mainRead.mock.calls);
   });
 
-  it('keeps the rule of the thread inside Access', async () => {
-    const ruled = { ...head, thread: { ...head.thread, rule: { text: 'one track per post', urlDomains: ['x.example'] } } };
+  it('keeps the rules of the thread inside Access', async () => {
+    const ruled = { ...head, thread: { ...head.thread, rules: [{ type: 'text', props: { text: 'one track per post' } }] } };
     const { request } = setup({ overrides: { thread: { read: () => okAsync(ruled) } } });
 
     const res = await request(`/s/${TOKEN}/api/posts${query}`);

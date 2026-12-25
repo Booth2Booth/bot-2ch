@@ -232,14 +232,17 @@ describe('ThreadView', () => {
     expect(screen.getByText(notice)).toBeTruthy();
   });
 
-  it('shows the rule of the thread under its title, in the parts that are there', () => {
+  it('shows the rules of the thread under its title', () => {
     const header = () => screen.getByRole('heading', { level: 1 }).parentElement;
-    setup(page([post(1)], { ...thread, postCount: 1, rule: { text: '1レスに1曲', urlDomains: ['music.example', 'x.example'] } }));
-    expect(header()?.querySelector('dl')?.textContent).toBe('ルール1レスに1曲必須リンクmusic.example, x.example');
-    cleanup();
-
-    setup(page([post(1)], { ...thread, postCount: 1, rule: { urlDomains: ['x.example'] } }));
-    expect(header()?.querySelector('dl')?.textContent).toBe('必須リンクx.example');
+    const either = {
+      type: 'any',
+      rules: [
+        { type: 'link', props: { domains: ['music.example'] } },
+        { type: 'attachment', props: {} },
+      ],
+    } as const;
+    setup(page([post(1)], { ...thread, postCount: 1, rules: [{ type: 'text', props: { text: '1レスに1曲' } }, either] }));
+    expect([...(header()?.querySelectorAll('dl > div') ?? [])].map((row) => row.textContent)).toEqual(['ルール1レスに1曲', 'どれかリンク: music.example添付: 必須']);
     cleanup();
 
     setup(page([post(1)], { ...thread, postCount: 1 }));

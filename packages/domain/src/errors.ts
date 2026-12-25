@@ -1,5 +1,6 @@
 import type { AttachmentDenialReason, AttachmentID, Board, BoardSlug, EpochMillis, ExecutableFormat, PostNo, Principal, ThreadID } from './model';
-import type { ThreadRule } from './thread-rule';
+import type { RuleViolation } from './thread-rules/check';
+import type { ThreadRules } from './thread-rules/rules';
 import type { TopicID } from './thread-topic';
 
 // Frozen contract (Phase 1). One class per MCP error code (design spec §8.1).
@@ -460,14 +461,17 @@ export class TopicNotFoundError extends Error {
   }
 }
 
-/** A post in a thread whose rule asks every post for a link to one of its domains. */
-export class MissingLinkError extends Error {
-  override readonly name = 'MissingLinkError';
-  readonly code = 'OFF_TOPIC_MISSING_LINK';
+/** A post that misses what the rules of its thread ask for. */
+export class ThreadRulesNotMetError extends Error {
+  override readonly name = 'ThreadRulesNotMetError';
+  readonly code = 'THREAD_RULES_NOT_MET';
   readonly statusCode = 422;
   readonly retryable = false;
-  constructor(readonly rule: ThreadRule) {
-    super(`every post in this thread needs a link to ${rule.urlDomains.join(' or ')}`);
+  constructor(
+    readonly rules: ThreadRules,
+    readonly violations: readonly RuleViolation[],
+  ) {
+    super(`the post misses rules of its thread: ${violations.map(({ type }) => type).join(', ')}`);
   }
 }
 
@@ -510,6 +514,6 @@ export type DomainError =
   | ThreadDigestNotFoundError
   | TopicLimitError
   | TopicNotFoundError
-  | MissingLinkError;
+  | ThreadRulesNotMetError;
 
 export type DomainErrorCode = DomainError['code'];

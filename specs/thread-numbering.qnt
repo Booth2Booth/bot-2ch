@@ -15,9 +15,9 @@
  * A body kept in R2 (`long`) is admitted by the same UPDATE only while the principal's storage quota has room
  * (specs/storage-quota.qnt; `room` counts the long bodies that still fit). Its 0-row UPDATE is decided again like the
  * others, so a resend whose first attempt used up the room is still a duplicate; only `Number` becomes over quota.
- * A thread may ask for a link in every post (docs/superpowers/specs/2026-12-26-thread-rules-design.md; checkThreadRule).
- * The rule is asked only of a write that would take a number, so a resend is a duplicate even when an admin set the rule
- * after its first attempt committed. The commit does not ask again: a rule set in between misses that one post.
+ * A thread may have rules for its posts (docs/superpowers/specs/2026-12-26-thread-rules-design.md; checkRules).
+ * The rules are asked only of a write that would take a number, so a resend is a duplicate even when an admin set them
+ * after its first attempt committed. The commit does not ask again: rules set in between miss that one post.
  * archive / delete interleave anywhere. `purgeAttachments` is the effect of a deleted thread: it can fail, and
  * the `purge` marker stays `Requested` in D1 until it succeeds (the Cron rebuilds those rows and runs fx again).
  * MAX stands for 1000: the instances use 3 so random runs reach the cap.
@@ -32,12 +32,12 @@
  *   mise exec -- quint typecheck specs/thread-numbering.qnt
  *   mise exec -- quint run specs/thread-numbering.qnt --main=correct --invariant=safety --max-samples 10000 --max-steps 30                       # holds
  *   mise exec -- quint run specs/thread-numbering.qnt --main=bugIgnoreUniqueViolation --invariant=keyNeverAdvances --max-samples 10000          # violated (bug instance)
- *   mise exec -- quint run specs/thread-numbering.qnt --main=bugTrustSnapshot --invariant=withinCap --max-samples 10000                         # violated (bug instance)
+ *   mise exec -- quint run specs/thread-numbering.qnt --main=bugTrustSnapshot --invariant=withinCap --max-samples 100000                        # violated (bug instance)
  *   mise exec -- quint run specs/thread-numbering.qnt --main=bugKeyIgnoresThread --invariant=duplicateNamesOwnThread --max-samples 10000        # violated (bug instance)
  *   mise exec -- quint run specs/thread-numbering.qnt --main=bugPurgeOnce --invariant=purgeDoneOnlyWhenPurged --max-samples 10000              # violated (bug instance)
  *   mise exec -- quint run specs/thread-numbering.qnt --main=bugQuotaForgetsKey --invariant=overQuotaOnlyForNewPosts --max-samples 10000        # violated (bug instance)
- *   mise exec -- quint run specs/thread-numbering.qnt --main=bugRuleBeforeKey --invariant=offTopicOnlyForNewPosts --max-samples 10000         # violated (bug instance)
- *   mise exec -- quint run specs/thread-numbering.qnt --main=correct --invariant=neverOffTopic --max-samples 10000                             # violated by design (witness)
+ *   mise exec -- quint run specs/thread-numbering.qnt --main=bugRulesBeforeKey --invariant=rulesOnlyForNewPosts --max-samples 10000         # violated (bug instance)
+ *   mise exec -- quint run specs/thread-numbering.qnt --main=correct --invariant=neverRefusedByRules --max-samples 10000                             # violated by design (witness)
  *   mise exec -- quint run specs/thread-numbering.qnt --main=correct --invariant=neverOverQuota --max-samples 10000                            # violated by design (witness)
  *   mise exec -- quint run specs/thread-numbering.qnt --main=correct --invariant=neverFull --max-samples 10000                                 # violated by design (witness)
  *   mise exec -- quint run specs/thread-numbering.qnt --main=correct --invariant=neverDuplicateReply --max-samples 10000                       # violated by design (witness)
@@ -59,15 +59,15 @@ module threadNumbering {
   const PURGE_MARKER: bool
   /** false: a write without room answers over quota without asking for its key again. */
   const QUOTA_REDECIDES: bool
-  /** false: the thread's rule refuses a write before its key is looked up. */
-  const KEY_BEFORE_RULE: bool
+  /** false: the thread's rules refuse a write before its key is looked up. */
+  const KEY_BEFORE_RULES: bool
 
   type Purge = Requested | Done
   type Lifecycle = Open(int) | Full | Archived(int) | Deleted({ lastNo: int, purge: Purge })
   type KeyHit = Miss | Hit({ thread: str, no: int })
-  type Decision = Number(int) | Duplicate(int) | RejectFull | RejectArchived | RejectNotFound | RejectKeyInUse | RejectOverQuota | RejectOffTopic
+  type Decision = Number(int) | Duplicate(int) | RejectFull | RejectArchived | RejectNotFound | RejectKeyInUse | RejectOverQuota | RejectRules
   /** key "" = no idempotency_key. `decision` is meaningful once `read` is true. */
-  type Request = { id: int, thread: str, key: str, long: bool, link: bool, read: bool, decision: Decision }
+  type Request = { id: int, thread: str, key: str, long: bool, meets: bool, read: bool, decision: Decision }
   type Reply = { thread: str, key: str, decision: Decision, path: str, keyKnown: bool }
 
   pure val THREADS = Set("A", "B")
@@ -88,8 +88,8 @@ module threadNumbering {
   var sent: int
   /** Long bodies the principal's storage quota still admits. */
   var room: int
-  /** Whether each thread asks for a link in every post. */
-  var linkOnly: str -> bool
+  /** Whether each thread has rules. */
+  var ruled: str -> bool
 
   pure def lastNoOf(s: Lifecycle): int = match s {
     | Open(n) => n
@@ -151,12 +151,12 @@ module threadNumbering {
 
   def reply(req: Request, decision: Decision, path: str): Reply = { thread: req.thread, key: req.key, decision: decision, path: path, keyKnown: lookupKey(req.key) != Miss }
 
-  /** decidePost(), then the rule of the thread for a write that would take a number. */
+  /** decidePost(), then the rules of the thread for a write that would take a number. */
   def decideWrite(req: Request): Decision = {
     val decision = decidePost(req.thread, state.get(req.thread), lookupKey(req.key))
-    val offTopic = linkOnly.get(req.thread) and not(req.link)
-    if (offTopic and not(KEY_BEFORE_RULE)) RejectOffTopic
-    else match decision { | Number(_) => if (offTopic) RejectOffTopic else decision | _ => decision }
+    val misses = ruled.get(req.thread) and not(req.meets)
+    if (misses and not(KEY_BEFORE_RULES)) RejectRules
+    else match decision { | Number(_) => if (misses) RejectRules else decision | _ => decision }
   }
 
   action unchangedPosts = all { posts' = posts, postKeys' = postKeys }
@@ -178,7 +178,7 @@ module threadNumbering {
     requests' = Set(),
     sent' = 0,
     room' = ROOM,
-    linkOnly' = THREADS.mapBy(_ => false),
+    ruled' = THREADS.mapBy(_ => false),
   }
 
   /** A client sends a write (any number may be in flight); a resend reuses a key that already committed. */
@@ -186,11 +186,11 @@ module threadNumbering {
     nondet thread = THREADS.oneOf()
     nondet key = KEYS.oneOf()
     nondet long = Set(true, false).oneOf()
-    nondet link = Set(true, false).oneOf()
+    nondet meets = Set(true, false).oneOf()
     all {
       sent < MAX_REQUESTS,
-      requests' = requests.union(Set({ id: sent, thread: thread, key: key, long: long, link: link, read: false, decision: RejectNotFound })),
-      sent' = sent + 1, room' = room, linkOnly' = linkOnly,
+      requests' = requests.union(Set({ id: sent, thread: thread, key: key, long: long, meets: meets, read: false, decision: RejectNotFound })),
+      sent' = sent + 1, room' = room, ruled' = ruled,
       state' = state, unchangedPosts, purged' = purged, lastReply' = lastReply,
     }
   }
@@ -208,7 +208,7 @@ module threadNumbering {
           }
         | _ => all { requests' = requests.exclude(Set(req)), lastReply' = reply(req, decision, "read") }
       },
-      state' = state, unchangedPosts, purged' = purged, sent' = sent, room' = room, linkOnly' = linkOnly,
+      state' = state, unchangedPosts, purged' = purged, sent' = sent, room' = room, ruled' = ruled,
     }
   }
 
@@ -241,7 +241,7 @@ module threadNumbering {
         state' = state.set(req.thread, transitionPosted(current)),
         room' = if (req.long) room - 1 else room,
       },
-      purged' = purged, sent' = sent, linkOnly' = linkOnly,
+      purged' = purged, sent' = sent, ruled' = ruled,
     }
   }
 
@@ -249,7 +249,7 @@ module threadNumbering {
     nondet thread = THREADS.oneOf()
     all {
       state' = state.set(thread, transitionArchive(state.get(thread))),
-      unchangedPosts, purged' = purged, lastReply' = lastReply, requests' = requests, sent' = sent, room' = room, linkOnly' = linkOnly,
+      unchangedPosts, purged' = purged, lastReply' = lastReply, requests' = requests, sent' = sent, room' = room, ruled' = ruled,
     }
   }
 
@@ -257,7 +257,7 @@ module threadNumbering {
     nondet thread = THREADS.oneOf()
     all {
       state' = state.set(thread, transitionDelete(state.get(thread))),
-      unchangedPosts, purged' = purged, lastReply' = lastReply, requests' = requests, sent' = sent, room' = room, linkOnly' = linkOnly,
+      unchangedPosts, purged' = purged, lastReply' = lastReply, requests' = requests, sent' = sent, room' = room, ruled' = ruled,
     }
   }
 
@@ -274,21 +274,21 @@ module threadNumbering {
         purged' = purged.set(thread, true),
         state' = state.set(thread, transitionPurged(state.get(thread))),
       } else all { purged' = purged, state' = state },
-      unchangedPosts, lastReply' = lastReply, requests' = requests, sent' = sent, room' = room, linkOnly' = linkOnly,
+      unchangedPosts, lastReply' = lastReply, requests' = requests, sent' = sent, room' = room, ruled' = ruled,
     }
   }
 
-  /** set_thread_rule by an admin, at any time. */
-  action setRule = {
+  /** set_thread_rules by an admin, at any time. */
+  action setRules = {
     nondet thread = THREADS.oneOf()
     nondet on = Set(true, false).oneOf()
     all {
-      linkOnly' = linkOnly.set(thread, on),
+      ruled' = ruled.set(thread, on),
       state' = state, unchangedPosts, purged' = purged, lastReply' = lastReply, requests' = requests, sent' = sent, room' = room,
     }
   }
 
-  action step = any { send, send, read, read, commit, commit, archive, delete, purge, setRule }
+  action step = any { send, send, read, read, commit, commit, archive, delete, purge, setRules }
 
   // --- invariants ---
   val gapFree = THREADS.forall(t => posts.get(t).indices().forall(i => posts.get(t)[i] == i + 1))
@@ -315,9 +315,9 @@ module threadNumbering {
   })
   /** Over quota is never the answer to a resend whose first attempt committed. */
   val overQuotaOnlyForNewPosts = lastReply.decision == RejectOverQuota implies not(lastReply.keyKnown)
-  /** The rule never refuses a resend whose first attempt committed. */
-  val offTopicOnlyForNewPosts = lastReply.decision == RejectOffTopic implies not(lastReply.keyKnown)
-  val safety = offTopicOnlyForNewPosts and overQuotaOnlyForNewPosts and gapFree and noDuplicates and withinCap and keyNeverAdvances and lastNoMatches and fullOnlyAtCap and duplicateNamesOwnThread and purgeDoneOnlyWhenPurged
+  /** The rules never refuse a resend whose first attempt committed. */
+  val rulesOnlyForNewPosts = lastReply.decision == RejectRules implies not(lastReply.keyKnown)
+  val safety = rulesOnlyForNewPosts and overQuotaOnlyForNewPosts and gapFree and noDuplicates and withinCap and keyNeverAdvances and lastNoMatches and fullOnlyAtCap and duplicateNamesOwnThread and purgeDoneOnlyWhenPurged
 
   // --- reachability witnesses (violated by design) ---
   val neverFull = THREADS.forall(t => state.get(t) != Full)
@@ -327,34 +327,34 @@ module threadNumbering {
   val neverStaleCommit = lastReply.path != "stale"
   val neverKeyInUse = lastReply.decision != RejectKeyInUse
   val neverOverQuota = lastReply.decision != RejectOverQuota
-  val neverOffTopic = lastReply.decision != RejectOffTopic
+  val neverRefusedByRules = lastReply.decision != RejectRules
   val neverPurged = THREADS.forall(t => not(purged.get(t)))
 }
 
 module correct {
-  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = true, QUOTA_REDECIDES = true, KEY_BEFORE_RULE = true).*
+  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = true, QUOTA_REDECIDES = true, KEY_BEFORE_RULES = true).*
 }
 
 module bugIgnoreUniqueViolation {
-  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = false, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = true, QUOTA_REDECIDES = true, KEY_BEFORE_RULE = true).*
+  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = false, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = true, QUOTA_REDECIDES = true, KEY_BEFORE_RULES = true).*
 }
 
 module bugTrustSnapshot {
-  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = false, KEY_CHECKS_THREAD = true, PURGE_MARKER = true, QUOTA_REDECIDES = true, KEY_BEFORE_RULE = true).*
+  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = false, KEY_CHECKS_THREAD = true, PURGE_MARKER = true, QUOTA_REDECIDES = true, KEY_BEFORE_RULES = true).*
 }
 
 module bugKeyIgnoresThread {
-  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = false, PURGE_MARKER = true, QUOTA_REDECIDES = true, KEY_BEFORE_RULE = true).*
+  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = false, PURGE_MARKER = true, QUOTA_REDECIDES = true, KEY_BEFORE_RULES = true).*
 }
 
 module bugPurgeOnce {
-  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = false, QUOTA_REDECIDES = true, KEY_BEFORE_RULE = true).*
+  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = false, QUOTA_REDECIDES = true, KEY_BEFORE_RULES = true).*
 }
 
 module bugQuotaForgetsKey {
-  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = true, QUOTA_REDECIDES = false, KEY_BEFORE_RULE = true).*
+  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = true, QUOTA_REDECIDES = false, KEY_BEFORE_RULES = true).*
 }
 
-module bugRuleBeforeKey {
-  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = true, QUOTA_REDECIDES = true, KEY_BEFORE_RULE = false).*
+module bugRulesBeforeKey {
+  import threadNumbering(MAX = 3, UNIQUE_ENFORCED = true, CONDITIONAL_UPDATE = true, KEY_CHECKS_THREAD = true, PURGE_MARKER = true, QUOTA_REDECIDES = true, KEY_BEFORE_RULES = false).*
 }

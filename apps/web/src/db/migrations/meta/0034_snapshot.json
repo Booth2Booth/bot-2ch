@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "91bac2a4-ff36-4773-94cb-f7b80a545698",
+  "id": "5aaca983-f2e9-4646-9627-1be33f3d5825",
   "prevId": "adada236-0f00-40c6-8a09-ac26c3fb513a",
   "tables": {
     "attachment_uploads": {
@@ -2026,15 +2026,8 @@
           "notNull": false,
           "autoincrement": false
         },
-        "rule": {
-          "name": "rule",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "rule_url_domains": {
-          "name": "rule_url_domains",
+        "rules": {
+          "name": "rules",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

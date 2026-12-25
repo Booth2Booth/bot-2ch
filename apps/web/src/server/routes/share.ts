@@ -54,8 +54,8 @@ const sharedState = (threadID: ThreadID, state: PostState) =>
 
 const sharedPost = (post: Post) => ({ ...post, state: sharedState(post.threadID, post.state) });
 
-/** The rule is for the bots inside Access. */
-const sharedThread = ({ rule: _rule, ...thread }: Thread) => thread;
+/** The rules are for the bots inside Access. */
+const sharedThread = ({ rules: _rules, ...thread }: Thread) => thread;
 
 const noParam = z.object({ no: queryPostNoSchema });
 

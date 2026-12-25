@@ -711,10 +711,6 @@
     "reason": "equivalent: hashKey(undefined) is undefined, which never equals the hash of a key; the check is for the type",
     "where": "apps/web/src/features/thread/share-control/writes.ts:35:9 mutationKey === undefined -> false"
   },
-  "1n4cinlat2e": {
-    "reason": "equivalent: the string only stands for no host, and no rule domain (a lower-case host name with a dot) equals it or ends it",
-    "where": "packages/domain/src/thread-rule.ts:43:40 '' -> 'Stryker was here!'"
-  },
   "1n5lbb1etog": {
     "reason": "equivalent: only the open phase has a socket field; for any other phase phase.socket is undefined, so the socket comparison already returns the same state",
     "where": "packages/domain/src/thread-stream.ts:215:7 phase.kind !== 'open' -> false"
@@ -798,6 +794,10 @@
   "1p1tda2syn4": {
     "reason": "never-default: ByteRange is built only by parseByteRange (domain); the Range header is parsed there",
     "where": "apps/web/src/server/services/attachment/open-shared.ts:90:16 { const _exhaustive: never = range; return _exhaustive; } -> {}"
+  },
+  "1p5ofrh4tli": {
+    "reason": "equivalent: the string only stands for no host, and no rule domain (a lower-case host name with a dot) equals it or ends it",
+    "where": "packages/domain/src/thread-rules/link-hosts.ts:12:40 '' -> 'Stryker was here!'"
   },
   "1p6poprcmil": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
@@ -1151,10 +1151,6 @@
     "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
     "where": "apps/web/src/features/moderation/move-control/machine.ts:167:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "23p591v02kt": {
-    "reason": "never-default: unreachable, the switch is exhaustive over ThreadState, which toThread builds from our own rows",
-    "where": "apps/web/src/server/services/thread-rule/index.ts:27:16 { const _exhaustive: never = thread.state; return _exhausti… -> {}"
-  },
   "245tm1k0rxm": {
     "reason": "capture group 4 ([^#]*) always participates in a match, so rest is never undefined; the ?? '' only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/spec-commands.ts:36:26 '' -> 'Stryker was here!'"
@@ -1439,10 +1435,6 @@
     "reason": "never-default: OpeningState and OpeningEvent are built only by opening.ts and the digest's row (no public input reaches transition or fx); unreachable",
     "where": "apps/web/src/features/thread/thread-digest/opening.ts:89:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "2debolz9l2x": {
-    "reason": "unreachable: requireLiveThread answers THREAD_NOT_FOUND for a deleted thread before this switch; the label only keeps the switch exhaustive",
-    "where": "apps/web/src/server/services/thread-rule/index.ts:25:12 'deleted' -> ''"
-  },
   "2dg53z5st07": {
     "reason": "equivalent: the extra names run past the end of the box, so they are shorter than four characters and match no brand",
     "where": "packages/domain/src/share-serving.ts:19:66 compatible.length / 4 -> compatible.length * 4"
@@ -1538,6 +1530,10 @@
   "2sxg1uz6i2": {
     "reason": "never-default: the switched value is a union built inside the service, the repository or the domain, and mode / sort are zod-validated before they reach them; unreachable",
     "where": "apps/web/src/server/repositories/search-sql.ts:244:14 { const _exhaustive: never = posts; return _exhaustive; } -> {}"
+  },
+  "2tnoiuld7a": {
+    "reason": "equivalent: the path only names a place in issues, and bindThreadRules drops the issues of a rule it cannot read",
+    "where": "packages/domain/src/thread-rules/rules.ts:88:20 '' -> 'Stryker was here!'"
   },
   "30ofgvvfjz": {
     "reason": "equivalent: the error is swallowed by the driver's settle (pullFailed); its message is never shown",
@@ -2323,6 +2319,10 @@
     "reason": "equivalent: without the label the erased event falls to the never-default, which returns the event itself, { kind: 'erased' }, the same value as the state it should give",
     "where": "packages/domain/src/text-erasure.ts:49:10 'erased' -> ''"
   },
+  "rodj7gjc1c": {
+    "reason": "never-default: unreachable, the switch is exhaustive over ThreadState, which toThread builds from our own rows",
+    "where": "apps/web/src/server/services/thread-rules/index.ts:27:16 { const _exhaustive: never = thread.state; return _exhausti… -> {}"
+  },
   "ru5aec9pgm": {
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",
     "where": "apps/web/src/features/format.ts:41:139 ?. -> ."
@@ -2422,6 +2422,10 @@
   "vq9tjvh9s3": {
     "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/copy unions, built by the machine or the driver, never raw input; unreachable",
     "where": "apps/web/src/features/thread/share-control/machine.ts:318:14 { const _exhaustive: never = copy; return _exhaustive; } -> {}"
+  },
+  "vsp3o348jh": {
+    "reason": "unreachable: requireLiveThread answers THREAD_NOT_FOUND for a deleted thread before this switch; the label only keeps the switch exhaustive",
+    "where": "apps/web/src/server/services/thread-rules/index.ts:25:12 'deleted' -> ''"
   },
   "vvc2lms0h9": {
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",

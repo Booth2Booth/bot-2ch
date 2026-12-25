@@ -5,7 +5,7 @@ import { DEFAULT_READ_MAX_CHARS, servesWholeBody } from '@bot-2ch/domain/limits'
 import type { Post, PostNo, Principal, QuestionLinks, ThreadID, WriteOutcome } from '@bot-2ch/domain/model';
 import { REPLIES_PAGE } from '@bot-2ch/domain/social-params';
 import { decidePost, fromThread } from '@bot-2ch/domain/thread-lifecycle';
-import { checkThreadRule } from '@bot-2ch/domain/thread-rule';
+import { checkRules } from './rules';
 import { snapOutOfFence } from '@bot-2ch/domain/ui-spec/fences';
 import { toPlainText } from '@bot-2ch/domain/ui-spec/plain-text';
 import type { PostDecision } from '@bot-2ch/domain/thread-lifecycle';
@@ -44,12 +44,12 @@ export type PostServiceDeps = WriteDeps & {
 
 type Outcome = ResultAsync<WriteOutcome<Post>, PostWriteError>;
 
-/** read → decidePost, then the thread's rule for a write that takes a number (the key lookup wins over both, specs/thread-numbering.qnt). */
+/** read → decidePost, then the thread's rules for a write that takes a number (the key lookup wins over both, specs/thread-numbering.qnt). */
 const decide = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent): ResultAsync<PostDecision, PostWriteError> =>
   deps.threads.require(threadID).andThen((record) =>
     lookupKey(deps, principal, content.idempotencyKey)
       .andThen((earlier) => decidePost(threadID, fromThread(record.thread, record.purge), earlier))
-      .andThen((decision) => (decision.kind === 'number' ? checkThreadRule(record.thread.rule, content.text).map(() => decision) : ok(decision))),
+      .andThen((decision) => (decision.kind === 'number' ? checkRules(deps, record.thread, content).map(() => decision) : okAsync(decision))),
   );
 
 const answerDuplicate = (deps: WriteDeps, threadID: ThreadID, no: PostNo): Outcome => readWholePost(deps, threadID, no).map(duplicate);

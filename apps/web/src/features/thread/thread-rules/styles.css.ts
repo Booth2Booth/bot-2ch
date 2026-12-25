@@ -28,3 +28,6 @@ export const value = css({
   color: 'text.primary',
   overflowWrap: 'anywhere',
 });
+
+/** Each choice of an `any` on a line of its own. */
+export const choice = css({ display: 'block' });

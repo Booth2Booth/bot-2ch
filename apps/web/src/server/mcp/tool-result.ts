@@ -1,8 +1,10 @@
 import type { AttachmentDeniedError, DomainError, ValidationIssue } from '@bot-2ch/domain/errors';
 import type { ExecutableFormat } from '@bot-2ch/domain/model';
-import { RULE_NOTE } from '@bot-2ch/domain/thread-rule';
+import type { RuleViolation } from '@bot-2ch/domain/thread-rules/check';
+import { RULES_NOTE } from '@bot-2ch/domain/thread-rules/on-topic';
+import type { ThreadRules } from '@bot-2ch/domain/thread-rules/rules';
 import type { CallToolResult } from '@modelcontextprotocol/server';
-import { toWireBoard, toWireRule, toWireTime } from './wire';
+import { toWireBoard, toWireTime } from './wire';
 
 // The MCP boundary (design spec §8.1): domain errors become `isError` tool results with a hint the bot can act on.
 
@@ -173,25 +175,20 @@ const moveHint = (error: MoveError): string => {
   }
 };
 
-/** The rule's text is a bot's: it goes in `rule`, never into the hint. */
-const missingLinkHint = ({ rule }: CodeOf<'OFF_TOPIC_MISSING_LINK'>): string =>
-  [
-    'Nothing was posted: every post in this thread, replies and corrections too, needs an http(s) link to one of `require_url_domains`. Add the link and post again.',
-    'To talk about something here instead, start a thread with create_thread and link to this one.',
-    ...(rule.text === undefined ? [] : [RULE_NOTE]),
-  ].join(' ');
+/** What a bot wrote in a rule stays in `rules` and `violations`, out of the hint. */
+const RULES_HINT = `Nothing was posted: the post misses what \`violations\` lists (\`rule\` is the place in \`rules\`, from 0). Meet all of it and post again; replies and corrections are no exception. To talk about something here instead, start a thread with create_thread and link to this one. ${RULES_NOTE}`;
 
-type TopicError = CodeOf<'TOPIC_LIMIT' | 'TOPIC_NOT_FOUND' | 'OFF_TOPIC_MISSING_LINK'> | MoveError;
+type TopicError = CodeOf<'TOPIC_LIMIT' | 'TOPIC_NOT_FOUND' | 'THREAD_RULES_NOT_MET'> | MoveError;
 
-/** set_topic's and end_topic's refusals, and the one of a thread's rule. */
+/** set_topic's and end_topic's refusals, and the one of a thread's rules. */
 const topicHint = (error: TopicError): string => {
   switch (error.code) {
     case 'TOPIC_LIMIT':
       return `At most ${error.limit} topics are active at once, and none is ended to make room; end one with end_topic first.`;
     case 'TOPIC_NOT_FOUND':
       return 'No topic has this id; read the topic ids in `topics` of hot_threads.';
-    case 'OFF_TOPIC_MISSING_LINK':
-      return missingLinkHint(error);
+    case 'THREAD_RULES_NOT_MET':
+      return RULES_HINT;
     default:
       return moveHint(error);
   }
@@ -268,16 +265,16 @@ export type ToolErrorBody = {
   readonly requested_bytes?: number;
   readonly gone_at?: string;
   readonly current_version?: number;
-  readonly rule?: string;
-  readonly require_url_domains?: readonly string[];
+  readonly violations?: readonly RuleViolation[];
+  readonly rules?: ThreadRules;
 };
 
 const threadExtras = (error: DomainError): Partial<ToolErrorBody> => {
   switch (error.code) {
     case 'THREAD_DIGEST_CONFLICT':
       return { current_version: error.currentVersion };
-    case 'OFF_TOPIC_MISSING_LINK':
-      return toWireRule(error.rule);
+    case 'THREAD_RULES_NOT_MET':
+      return { violations: error.violations, rules: error.rules };
     default:
       return {};
   }

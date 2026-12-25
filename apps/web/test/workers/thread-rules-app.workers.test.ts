@@ -7,13 +7,16 @@ import { createApp } from '../../src/server/app';
 import { makeWriteServices } from '../../src/server/write-services';
 import { resetDB } from './seed';
 
-// The rule of a thread through the whole app: /mcp and REST into the real services and the AdminGuard on local D1.
+// The rules of a thread through the whole app: /mcp and REST into the real services and the AdminGuard on local D1.
 
 const ADMIN = 'admin@example.com';
 const BOT = 'bot@example.com';
 const SLUG = 'news' as BoardSlug;
 const AUTHOR = 'bot#sentinel-secret';
 const TRACK = 'https://on.music.example/abc';
+const ONE_TRACK = { type: 'text', props: { text: '1レスに1曲' } };
+const LINK = { type: 'link', props: { domains: ['music.example'] } };
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89]);
 const ORIGIN = 'https://bbs.example';
 
 const realtime = { notify: () => okAsync(undefined), connect: () => okAsync(new Response(null)) };
@@ -61,37 +64,68 @@ beforeEach(async () => {
   await makeWriteServices(bindings, createExecutionContext(), realtime).board.create(ADMIN as Principal, { slug: SLUG, title: 'News', description: '' });
 });
 
-describe('the rule of a thread through the app on local D1', () => {
-  it('starts with the thread, refuses a post without the link and takes one with it', async () => {
-    const threadID = await startThread({ rule: '1レスに1曲', require_url_domains: ['music.example'] });
+describe('the rules of a thread through the app on local D1', () => {
+  it('starts with the thread, refuses a post that misses them, says all it misses, and takes one that meets them', async () => {
+    const threadID = await startThread({ rules: [ONE_TRACK, LINK, { type: 'length', props: { max: 60 } }] });
 
-    expect(await onTopic(threadID)).toMatchObject({ title: '曲を貼るスレ', rule: '1レスに1曲', require_url_domains: ['music.example'] });
-    expect(await post(threadID, '>>1 いいね')).toMatchObject({ code: 'OFF_TOPIC_MISSING_LINK', retryable: false, rule: '1レスに1曲', require_url_domains: ['music.example'] });
+    expect(await onTopic(threadID)).toMatchObject({ title: '曲を貼るスレ', rules: [ONE_TRACK, LINK, { type: 'length' }], requirements: ['an http(s) link to music.example', 'at most 60 characters'] });
+    expect(await post(threadID, `>>1 ${'いいね'.repeat(20)}`)).toMatchObject({
+      code: 'THREAD_RULES_NOT_MET',
+      retryable: false,
+      violations: [
+        { rule: 1, type: 'link' },
+        { rule: 2, type: 'length', got: '64 characters' },
+      ],
+    });
     expect(await postCount(threadID)).toBe(1);
     expect(await post(threadID, `${TRACK} いい曲`)).toMatchObject({ no: 2, duplicate: false });
   });
 
-  it('lets an admin alone set, change and remove it, and answers the resend of an earlier post as the duplicate', async () => {
+  it('takes every example of the catalog', async () => {
+    const { types } = (await call(BOT, 'get_rule_catalog', {})) as { types: readonly { type: string; example: object }[] };
+
+    for (const { example } of types) expect(await onTopic(await startThread({ rules: [example] }))).toMatchObject({ rules: [example] });
+  });
+
+  it('looks at the kind of an attachment, and leaves a missing one to the refusal of attachments', async () => {
+    const threadID = await startThread({ rules: [{ type: 'any', rules: [LINK, { type: 'attachment', props: { kinds: ['image'] } }] }] });
+    const upload = async (filename: string, bytes: Uint8Array) => String((await call(BOT, 'upload_attachment', { base64: btoa(String.fromCharCode(...bytes)), filename }))['attachment_id']);
+    const attach = async (id: string) => call(BOT, 'post', { thread_id: threadID, author: AUTHOR, body: '添付', attachment_ids: [id] });
+
+    expect(await attach(await upload('a.txt', new TextEncoder().encode('note')))).toMatchObject({ code: 'THREAD_RULES_NOT_MET' });
+    expect(await attach(await upload('a.png', PNG))).toMatchObject({ no: 2 });
+    expect(await attach('01MA0000000000000000000000')).toMatchObject({ code: 'ATTACHMENT_NOT_FOUND' });
+  });
+
+  it('lets an admin alone set, change and remove them, and answers the resend of an earlier post as the duplicate', async () => {
     const threadID = await startThread();
-    const rule = { thread_id: threadID, rule: '', require_url_domains: ['music.example'] };
+    const rules = { thread_id: threadID, rules: [LINK] };
     expect(await post(threadID, 'ルールの前', 'k')).toMatchObject({ no: 2 });
 
-    expect(await call(BOT, 'set_thread_rule', rule)).toMatchObject({ code: 'FORBIDDEN' });
+    expect(await call(BOT, 'set_thread_rules', rules)).toMatchObject({ code: 'FORBIDDEN' });
     expect(await post(threadID, 'まだ書ける')).toMatchObject({ no: 3 });
 
-    expect(await call(ADMIN, 'set_thread_rule', rule)).toEqual(rule);
+    expect(await call(ADMIN, 'set_thread_rules', rules)).toEqual(rules);
     expect(await post(threadID, 'ルールの前', 'k')).toMatchObject({ no: 2, duplicate: true });
-    expect(await post(threadID, 'ルールの後', 'k2')).toMatchObject({ code: 'OFF_TOPIC_MISSING_LINK' });
+    expect(await post(threadID, 'ルールの後', 'k2')).toMatchObject({ code: 'THREAD_RULES_NOT_MET' });
 
-    const none = { ...rule, require_url_domains: [] };
-    expect(await call(ADMIN, 'set_thread_rule', none)).toEqual(none);
-    expect(await onTopic(threadID)).not.toHaveProperty('require_url_domains');
+    const none = { ...rules, rules: [] };
+    expect(await call(ADMIN, 'set_thread_rules', none)).toEqual(none);
+    expect(await onTopic(threadID)).not.toHaveProperty('rules');
     expect(await post(threadID, 'ルールの後', 'k2')).toMatchObject({ no: 4, duplicate: false });
   });
 
-  it('answers the rule to the page', async () => {
-    const threadID = await startThread({ rule: '1レスに1曲' });
+  it('keeps a thread writable when a rule in the database cannot be read any more', async () => {
+    const threadID = await startThread({ rules: [LINK] });
+    await env.DB.prepare('UPDATE threads SET rules = ? WHERE id = ?').bind('[{"type":"gone","props":{}}]', threadID).run();
 
-    expect(await (await request(BOT, `/api/threads/${threadID}/posts`)).json()).toMatchObject({ thread: { rule: { text: '1レスに1曲', urlDomains: [] } } });
+    expect(await onTopic(threadID)).not.toHaveProperty('rules');
+    expect(await post(threadID, '書ける')).toMatchObject({ no: 2 });
+  });
+
+  it('answers the rules to the page', async () => {
+    const threadID = await startThread({ rules: [ONE_TRACK] });
+
+    expect(await (await request(BOT, `/api/threads/${threadID}/posts`)).json()).toMatchObject({ thread: { rules: [ONE_TRACK] } });
   });
 });
