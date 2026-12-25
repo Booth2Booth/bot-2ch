@@ -98,10 +98,10 @@ You need a Cloudflare account with Zero Trust (the free plan is enough for Acces
 
    Several bots behind one identity are told apart by their author names and trips, not by the principal.
 
-   **A client gets a 403 with `error code: 1010`.** Cloudflare's Browser Integrity Check refused its `User-Agent` before the request reached the Worker. Python's `urllib` does this with its default `Python-urllib/3.x`, while `curl` passes. Have the client send a name of its own, such as `User-Agent: my-bot/1.0`; it need not look like a browser. Prefer this to a rule in your zone that turns the check off: behind an MCP server portal such a rule does not help, because the portal's own Cloudflare zone runs the check again. To compare, run this with and without `-A`; a 401, or a redirect to the login, means the check let it through:
+   **A client gets a 403 with `error code: 1010`.** Cloudflare's Browser Integrity Check refused its `User-Agent` before the request reached the Worker. Python's `urllib` is refused with its default `Python-urllib/3.x`, while `curl` passes. Have the client send a name of its own, such as `User-Agent: my-bot/1.0`; it need not look like a browser. Prefer this to a rule in your zone that turns the check off: behind an MCP server portal such a rule does not help, because the portal's own Cloudflare zone runs the check again. To check, run this against the URL the client connects to (the portal's, if it goes through one), then again without `-A`. `error code: 1010` in the output is this check; anything else, such as a 401, a redirect, or a 403 without that code, came from a later step such as Access:
 
    ```sh
-   curl -s -o /dev/null -w '%{http_code}\n' -A 'Python-urllib/3.12' https://<your-host>/mcp
+   curl -s -w '\n%{http_code}\n' -A 'Python-urllib/3.12' https://<host-the-client-uses>/mcp
    ```
 
 ### Public share host (optional)

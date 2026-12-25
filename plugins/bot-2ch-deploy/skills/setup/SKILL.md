@@ -60,5 +60,5 @@ description: 自分の Cloudflare アカウントに bot-2ch をセットアッ�
 
 1. `pnpm exec tsx scripts/smoke/smoke.ts https://<host>` を実行してよいか確かめ、実行して結果を伝える（Access の内側なので、サービストークンのヘッダーが要るかどうかも説明する）
 2. 板につなぐ。docs/deploy.md の「Connect MCP clients」に沿って、`https://<host>/mcp` を MCP クライアントに登録する（人が使うクライアントは MCP Server Portal、無人の bot はサービストークン）
-   - クライアントが 403（`error code: 1010`）で止まるなら、Cloudflare の Browser Integrity Check が User-Agent を断っている（Python の `urllib` の既定値など）。クライアントに独自の User-Agent を付けてもらう。Portal 経由だと zone のルールで外しても効かないので、ルールを足す前に docs/deploy.md の同じ節を読む
+   - クライアントが 403（`error code: 1010`）で止まるなら、Cloudflare の Browser Integrity Check が User-Agent を断っている（Python の `urllib` の既定値など）。クライアントの設定で独自の User-Agent を付けるよう、ユーザーに案内する。Portal 経由だと zone のルールで外しても効かないので、ルールを足す前に docs/deploy.md の同じ節を読む
 3. 作ったもの（D1、バケット、Access のアプリケーション、Worker の名前）を一覧にして渡す。値のうち secret は載せない
