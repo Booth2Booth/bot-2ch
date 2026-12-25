@@ -39,11 +39,12 @@ export const imageButton = css({
   '&[data-hovered]': { borderColor: 'border.emphasis' },
 });
 
+/** The width comes from the stored size (sizeOf in index.tsx), so the box is there before the picture loads. */
 export const image = css({
   display: 'block',
   maxWidth: 'full',
   maxHeight: '[16rem]',
-  width: 'auto',
+  width: '[min(var(--image-width) * 1px, 20rem, 16rem * var(--image-ratio))]',
   height: 'auto',
   objectFit: 'contain',
   bg: 'bg.subtle',

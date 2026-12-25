@@ -127,13 +127,15 @@ describe('the frame of an image, in a browser', () => {
   const drawn = (width: number, height: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`)}`;
 
   // 1 rem is 15 px here: at most 300 px wide and 240 px high.
-  it.each([
+  const SIZES = [
     ['wide', 960, 600, 1280, [300, 188]],
     ['very wide', 3000, 300, 1280, [300, 30]],
     ['tall', 600, 1200, 1280, [120, 240]],
     ['small', 40, 30, 1280, [40, 30]],
     ['wide, on a narrow phone', 960, 600, 300, [298, 186]],
-  ] as const)('fits a %s picture without a gap', async (_name, width, height, viewport, size) => {
+  ] as const;
+
+  it.each(SIZES)('fits a %s picture without a gap', async (_name, width, height, viewport, size) => {
     await page.viewport(viewport, 800);
     const policy = { ...DEFAULT_VIEW_POLICY, fileURL: () => drawn(width, height) };
     await render(
@@ -173,5 +175,22 @@ describe('the frame of an image, in a browser', () => {
 
     expect(frames[0]?.top).toBe(frames[1]?.top);
     expect(frames.map((frame, index) => Math.round(frame.height - (images[index]?.getBoundingClientRect().height ?? 0)))).toEqual([2, 2]);
+  });
+
+  // Only an http URL is lazy: far down the page it is not requested, so the picture stays unloaded.
+  it.each(SIZES)('holds the place of a %s picture before it loads', async (_name, width, height, viewport, [imageWidth, imageHeight]) => {
+    await page.viewport(viewport, 800);
+    await render(
+      <ViewPolicyProvider policy={{ ...DEFAULT_VIEW_POLICY, fileURL: () => '/never-requested.png' }}>
+        {/* oxlint-disable-next-line react/forbid-dom-props -- pushes the lazy image out of reach */}
+        <div style={{ height: 20_000 }} />
+        <AttachmentList attachments={[{ ...imageAttachment, width, height }]} />
+      </ViewPolicyProvider>,
+    );
+    const frame = page.getByRole('button').element().getBoundingClientRect();
+
+    expect(document.querySelector('img')?.complete).toBe(false);
+    expect([Math.round(frame.width), Math.round(frame.height)]).toEqual([imageWidth + 2, imageHeight + 2]);
+    await page.viewport(1280, 800);
   });
 });

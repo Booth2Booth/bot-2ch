@@ -1,4 +1,6 @@
 import type { ImageMIME } from '@bot-2ch/domain/attachment-kind';
+import { orientationOf } from '@bot-2ch/domain/public-image/orientation';
+import { textAt } from '@bot-2ch/domain/public-image/read-bytes';
 
 // Pixel size from the first bytes of an image, for the inline embed (design spec §5). Pure: no decoding.
 // `undefined` when the head is too short or malformed; the upload is then kept as a file.
@@ -60,9 +62,21 @@ const isStartOfFrame = (marker: number): boolean => marker >= 0xc0 && marker <= 
 /** Markers without a length field: TEM, RSTn, SOI. */
 const isStandalone = (marker: number): boolean => marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8);
 
+const APP1 = 0xe1;
+const EXIF = 'Exif\0\0';
+
+/** The EXIF orientation in the segment whose marker is at `at`; its payload follows the marker and the length. */
+const segmentOrientation = (head: Uint8Array, at: number): number | undefined =>
+  head[at + 1] === APP1 && textAt(head, at + 4, EXIF.length) === EXIF ? orientationOf(head.subarray(at + 4 + EXIF.length)) : undefined;
+
+/** Browsers turn a picture of orientation 5 to 8 by a quarter, so its sides change places. */
+const shownSize = (size: ImageSize | undefined, orientation: number | undefined): ImageSize | undefined =>
+  size === undefined || orientation === undefined || orientation < 5 ? size : { width: size.height, height: size.width };
+
 /** Walks the segments after SOI until a start-of-frame: height then width, big-endian, after its length and precision. */
 const jpegSize = (head: Uint8Array): ImageSize | undefined => {
   let at = 2;
+  let orientation: number | undefined;
   while (at + 1 < head.length) {
     const marker = head[at + 1] ?? 0;
     if (head[at] !== 0xff) return undefined;
@@ -71,11 +85,12 @@ const jpegSize = (head: Uint8Array): ImageSize | undefined => {
       at = at + 1;
       continue;
     }
-    if (isStartOfFrame(marker)) return sized(be16(head, at + 7), be16(head, at + 5));
+    if (isStartOfFrame(marker)) return shownSize(sized(be16(head, at + 7), be16(head, at + 5)), orientation);
     if (isStandalone(marker)) {
       at = at + 2;
       continue;
     }
+    orientation = orientation ?? segmentOrientation(head, at);
     // A missing length ends the walk (past the end of the head).
     at = at + 2 + (be16(head, at + 2) ?? head.length);
   }
