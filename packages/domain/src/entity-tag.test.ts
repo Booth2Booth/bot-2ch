@@ -16,6 +16,6 @@ describe('entityTagOf (/files/:id ETag and If-Range)', () => {
 
 describe('publicEntityTagOf (the share host)', () => {
   it('names the attachment and the version of what is served, never the digest', () => {
-    expect(publicEntityTagOf({ id: ID })).toBe(`"${ID}-public-1"`);
+    expect(publicEntityTagOf({ id: ID })).toBe(`"${ID}-public-2"`);
   });
 });

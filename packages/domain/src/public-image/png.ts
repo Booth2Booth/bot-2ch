@@ -7,7 +7,7 @@ import { textAt, viewOf } from './read-bytes';
 const SIGNATURE_BYTES = 8;
 /** Length, type and CRC. */
 const FRAME_BYTES = 12;
-/** The most of an EXIF that is read: what a JPEG segment can hold. */
+/** The most of an EXIF that is read; a JPEG segment holds a little less. */
 const EXIF_BYTES = 65_536;
 
 /** Pixels, colour, density and animation. Text, time and private chunks are not here, nor EXIF, of which only the orientation goes out. */

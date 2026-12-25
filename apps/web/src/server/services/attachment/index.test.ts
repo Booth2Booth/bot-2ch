@@ -585,7 +585,7 @@ describe('attachment.openShared', () => {
     const digest = (await service.get(A1))._unsafeUnwrap().sha256;
 
     expect(await kindFor()).toEqual(ok({ offset: 1, length: 3 }));
-    expect(await kindFor(`"${A1}-public-1"`)).toEqual(ok({ offset: 1, length: 3 }));
+    expect(await kindFor(`"${A1}-public-2"`)).toEqual(ok({ offset: 1, length: 3 }));
     expect(await kindFor(`"${digest}"`)).toEqual(ok('whole'));
     expect((await service.open(A1, { range: 'bytes=1-3', ifRange: `"${digest}"` }, 'bot')).map(({ kind }) => kind)).toEqual(ok('part'));
   });
