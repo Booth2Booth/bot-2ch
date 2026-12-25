@@ -1,4 +1,4 @@
-import { orientationSegment } from '@bot-2ch/domain/public-image/orientation';
+import { orientationChunk, orientationSegment } from '@bot-2ch/domain/public-image/orientation';
 import { describe, expect, it } from 'vitest';
 import { imageSize } from './image-size';
 
@@ -60,6 +60,45 @@ describe('imageSize', () => {
   it('turns a JPEG by its first orientation only', () => {
     expect(imageSize('image/jpeg', bytes(0xff, 0xd8, ...orientationSegment(6), ...orientationSegment(3), ...sof))).toEqual({ width: 772, height: 258 });
     expect(imageSize('image/jpeg', bytes(0xff, 0xd8, ...orientationSegment(3), ...orientationSegment(6), ...sof))).toEqual({ width: 258, height: 772 });
+  });
+
+  it.each([
+    ['upright', [...orientationSegment(1)], { width: 258, height: 772 }],
+    ['of an unknown orientation', [...orientationSegment(9)], { width: 258, height: 772 }],
+    ['malformed', [0xff, 0xe1, 0x00, 0x09, ...ascii('Exif\0\0'), 0x58], { width: 258, height: 772 }],
+    ['empty', [0xff, 0xe1, 0x00, 0x08, ...ascii('Exif\0\0')], { width: 772, height: 258 }],
+  ])('reads only the first EXIF of a JPEG that is not empty: first one %s', (_name, first, size) => {
+    expect(imageSize('image/jpeg', bytes(0xff, 0xd8, ...first, ...orientationSegment(6), ...sof))).toEqual(size);
+  });
+
+  describe('of a PNG with eXIf', () => {
+    const chunk = (type: string, data: readonly number[]) => [0, 0, data.length >> 8, data.length & 0xff, ...ascii(type), ...data, 1, 2, 3, 4];
+    const start = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...chunk('IHDR', [0, 0, 0, 60, 0, 0, 0, 20, 8, 2, 0, 0, 0])];
+    const exif = (orientation: number) => [...orientationChunk(orientation)];
+    const pixels = chunk('IDAT', [1, 2, 3]);
+
+    it.each([
+      ['turned', [...exif(6), ...pixels], { width: 20, height: 60 }],
+      [
+        'turned, after another chunk',
+        [
+          ...chunk(
+            'gAMA',
+            Array.from({ length: 300 }, () => 0),
+          ),
+          ...exif(6),
+          ...pixels,
+        ],
+        { width: 20, height: 60 },
+      ],
+      ['turned, and nothing after it', exif(6), { width: 20, height: 60 }],
+      ['upside down', [...exif(3), ...pixels], { width: 60, height: 20 }],
+      ['first upright, then turned', [...exif(1), ...exif(6), ...pixels], { width: 60, height: 20 }],
+      ['turned after the pixels', [...pixels, ...exif(6)], { width: 60, height: 20 }],
+      ['cut off by its length', [...chunk('eXIf', exif(6).slice(8, 20)), ...pixels], { width: 60, height: 20 }],
+    ])('gives the size it is shown at: %s', (_name, rest, size) => {
+      expect(imageSize('image/png', bytes(...start, ...rest))).toEqual(size);
+    });
   });
 
   it('has no size for a turned JPEG whose frame is empty', () => {
