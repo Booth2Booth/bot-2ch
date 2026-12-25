@@ -7,6 +7,7 @@ import { page as browser, userEvent, type Locator } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import { THREAD_ID, thread, visiblePost } from '../../../server/domain.fixture';
 import type { ThreadPosts } from '../../../server/services/types';
+import * as siteStyles from '../../../components/site-layout/styles.css';
 import '../../../styles.css';
 import { ApiClientProvider } from '../../api/api-context';
 import { createApiClient } from '../../api/client';
@@ -73,9 +74,11 @@ const setup = async (initial: string | null, beforePublish: Promise<void> = NOW,
       <QueryClientProvider client={queryClient}>
         <ApiClientProvider client={createApiClient(fetch)}>
           <ViewPolicyProvider policy={STILL}>
-            <Suspense>
-              <ThreadView threadID={THREAD_ID} />
-            </Suspense>
+            <div className={siteStyles.root}>
+              <Suspense>
+                <ThreadView threadID={THREAD_ID} />
+              </Suspense>
+            </div>
           </ViewPolicyProvider>
         </ApiClientProvider>
       </QueryClientProvider>
@@ -111,17 +114,6 @@ const overlayOf = (element: Element): Element | null => {
 
 const centreOf = (rect: DOMRect): number => rect.top + rect.height / 2;
 
-/** The h1's first line of text: the first box of a range over its contents. */
-const firstLineOf = (heading: Element): DOMRect => {
-  const range = document.createRange();
-  range.selectNodeContents(heading);
-  const [first] = range.getClientRects();
-  if (first === undefined) throw new Error('the title has no text');
-  return first;
-};
-
-const titleLine = (): DOMRect => firstLineOf(browser.getByRole('heading', { level: 1 }).element());
-
 const rectOf = (locator: Locator): DOMRect => locator.element().getBoundingClientRect();
 
 afterEach(async () => {
@@ -129,7 +121,7 @@ afterEach(async () => {
 });
 
 describe('ShareControl in the thread header', () => {
-  it('fits a phone-width header: the row wraps, the title keeps its width, nothing scrolls sideways', async () => {
+  it('fits a phone-width header: the title keeps its width, nothing scrolls sideways', async () => {
     await browser.viewport(360, 740);
     await setup(URL_);
 
@@ -293,46 +285,18 @@ describe('ShareControl in the thread header', () => {
     await expect.element(browser.getByRole('button', { name: 'スレの操作' })).toHaveFocus();
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
   });
-  /** 公開中 on the title's first line, right after the title: not under it. */
-  const expectBadgeOnFirstLine = (): void => {
-    const badge = rectOf(browser.getByText('公開中'));
-    const line = titleLine();
-    expect(Math.abs(centreOf(badge) - centreOf(line))).toBeLessThanOrEqual(2);
-    expect(badge.left).toBeGreaterThanOrEqual(rectOf(browser.getByRole('heading', { level: 1 })).right);
-    expect(badge.top).toBeLessThan(line.bottom);
-  };
 
-  it("centres 公開中 and 共有 on the title's first line on a wide screen", async () => {
+  it.each([320, 1280])('puts 公開中 and the buttons on one line over the title, which has the whole width, at %i px', async (width) => {
+    await browser.viewport(width, 740);
     await setup(URL_);
-
     await expect.element(browser.getByText('公開中')).toBeVisible();
 
-    expectBadgeOnFirstLine();
-    expect(Math.abs(centreOf(rectOf(browser.getByRole('button', { name: '共有' }))) - centreOf(titleLine()))).toBeLessThanOrEqual(2);
-  });
+    const title = rectOf(browser.getByRole('heading', { level: 1 }));
+    const line = [browser.getByText('公開中'), ...['共有', 'スレの操作'].map((name) => browser.getByRole('button', { name }))].map(rectOf);
 
-  it('moves the buttons, still one row, under the title on a phone, with 公開中 on its first line', async () => {
-    await browser.viewport(320, 740);
-    await setup(URL_);
-
-    await expect.element(browser.getByText('公開中')).toBeVisible();
-    const tops = ['共有', 'スレの操作'].map((name) => rectOf(browser.getByRole('button', { name })).top);
-    const titleBottom = rectOf(browser.getByRole('heading', { level: 1 })).bottom;
-
-    for (const top of tops) {
-      expect(Math.abs(top - (tops[0] ?? Number.NaN))).toBeLessThanOrEqual(1);
-      expect(top).toBeGreaterThanOrEqual(titleBottom);
-    }
-    expectBadgeOnFirstLine();
-  });
-
-  it("centres the menu button on the title's first line", async () => {
-    await setup(null);
-
-    const publish = browser.getByRole('button', { name: 'スレの操作' });
-    await expect.element(publish).toBeVisible();
-
-    expect(Math.abs(centreOf(rectOf(publish)) - centreOf(titleLine()))).toBeLessThanOrEqual(2);
+    expect(line.filter((rect) => Math.abs(centreOf(rect) - centreOf(line[0] ?? new DOMRect())) > 1)).toEqual([]);
+    expect(line.filter((rect) => rect.bottom > title.top)).toEqual([]);
+    expect(title.width).toBe(rectOf(browser.getByRole('article').first()).width);
   });
 
   it('draws the header buttons as 28 px squares under a mouse', async () => {

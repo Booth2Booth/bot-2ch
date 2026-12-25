@@ -55,10 +55,10 @@ const watched = async ({ title, ...options }: Omit<ThreadPageOptions, 'title' | 
   return { before, after: places(), sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth };
 };
 
-/** The title, 公開中 and the buttons. */
-const headerRow = (): Element => {
-  const row = page.getByRole('heading', { level: 1 }).element().parentElement?.parentElement;
-  if (row === null || row === undefined) throw new Error('no header row');
+/** The line over the title: 公開中 and the buttons. */
+const barRow = (): Element => {
+  const row = button('共有').element().parentElement?.parentElement;
+  if (row === null || row === undefined) throw new Error('no line over the title');
   return row;
 };
 
@@ -82,7 +82,8 @@ describe('the thread header after the first paint, which has what the route load
   it('has nothing beside 共有 for a reader without a share host', async () => {
     await watched({ title: 'short', isAdmin: false, hasShareHost: false });
     const row = button('共有').element().parentElement;
-    expect([row?.children.length, headerRow().firstElementChild?.children.length]).toEqual([1, 1]);
+    expect(row?.children.length).toBe(1);
+    expect(page.getByText('公開中').query()).toBeNull();
   });
 });
 
@@ -102,23 +103,11 @@ describe.runIf(server.browser === 'chromium')('the same under a finger', () => {
     [375, false],
     [390, true],
     [390, false],
-  ])('is one row of 44 px at %i px for a private thread with a short title (share host: %s)', async (width, hasShareHost) => {
+  ])('is one row of 44 px at %i px over the title of a private thread (share host: %s)', async (width, hasShareHost) => {
     await touch(true);
     await page.viewport(width, 700);
     await watched({ title: 'short', isPublished: false, isAdmin: false, hasShareHost });
-    expect(headerRow().getBoundingClientRect().height).toBe(44);
-  });
-});
-
-describe('the place of 公開中', () => {
-  it('is as wide as the chip itself', async () => {
-    await openThreadPage();
-    await expect.element(page.getByText('公開中')).toBeVisible();
-    await document.fonts.ready;
-    const chip = page.getByText('公開中').element();
-    const place = chip.parentElement?.getBoundingClientRect().width ?? 0;
-    expect(place - chip.getBoundingClientRect().width).toBeGreaterThanOrEqual(0);
-    expect(place - chip.getBoundingClientRect().width).toBeLessThanOrEqual(4);
+    expect(barRow().getBoundingClientRect().height).toBe(44);
   });
 });
 

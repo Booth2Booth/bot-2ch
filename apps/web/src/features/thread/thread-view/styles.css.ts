@@ -1,6 +1,5 @@
-import { iconButtonRow } from '@bot-2ch/ui/icon-button';
 import { button } from '@bot-2ch/ui/button';
-import { css, cx } from '#styled/css';
+import { css } from '#styled/css';
 
 /** The bottom padding keeps the last post clear of the buttons stacked in the corner (floating-actions). */
 export const root = css({
@@ -10,39 +9,13 @@ export const root = css({
   paddingBlockEnd: '[calc(7.5rem + env(safe-area-inset-bottom))]',
 });
 
+/** Right under the bar, whose line is high enough to keep the two apart. */
 export const header = css({
   display: 'flex',
   flexDirection: 'column',
   gap: '2',
+  marginBlockStart: '-3',
 });
-
-/** The title keeps 12.5rem at least: where the buttons do not fit beside it, their row moves under the title. */
-export const headerRow = css({
-  display: 'flex',
-  flexWrap: 'wrap',
-  alignItems: 'flex-start',
-  columnGap: '3',
-  rowGap: '2',
-});
-
-/**
- * The title and 公開中, which stays on the title's first line. Under a finger the top padding centres that line on
- * the 44 px targets beside it; under a mouse the line is the taller of the two, and headerActions is centred on it.
- */
-export const titleRoot = css({
-  // Basis 0, at least its content's min (the title's 12.5rem and 公開中): wider than that, the line breaks.
-  flex: '[1 1 0]',
-  display: 'flex',
-  alignItems: 'flex-start',
-  gap: '2',
-  paddingBlockStart: { base: '[calc((token(sizes.tap) - token(fontSizes.xl) * token(lineHeights.tight)) / 2)]', _finePointer: '0' },
-});
-
-/** 共有 and the ⋯ menu: one row that never wraps, at the end of the line (alone on it on a phone). */
-export const headerActions = cx(
-  iconButtonRow({ size: 'lg', edge: 'end' }),
-  css({ marginInlineStart: 'auto', paddingBlockStart: { base: '0', _finePointer: '[calc((token(fontSizes.xl) * token(lineHeights.tight) - token(sizes.gridButton)) / 2)]' } }),
-);
 
 /** Empty until a read fails; an <output> (a polite status region). */
 export const headerStatus = css({
@@ -58,7 +31,6 @@ export const title = css({
   color: 'text.primary',
   wordBreak: '[auto-phrase]',
   overflowWrap: 'anywhere',
-  minWidth: '[12.5rem]',
 });
 
 export const notice = css({

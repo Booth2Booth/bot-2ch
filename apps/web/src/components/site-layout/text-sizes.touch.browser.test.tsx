@@ -74,14 +74,6 @@ describe.each(WIDTHS)('text on a %i px phone', (width) => {
     expect(faults()).toEqual(NONE);
   });
 
-  it('leaves 公開中 inside the room kept for it, so its coming moves nothing', async () => {
-    await installedPhone(width);
-    await setupThreadPage();
-    const badge = page.getByText('公開中', { exact: true }).element();
-    await document.fonts.ready;
-    expect(badge.getBoundingClientRect().width).toBeLessThanOrEqual(badge.parentElement?.getBoundingClientRect().width ?? 0);
-  });
-
   it('is at least 12 px in the digest, folded and open', async () => {
     await installedPhone(width);
     await openThreadPage({ digest: DIGEST });

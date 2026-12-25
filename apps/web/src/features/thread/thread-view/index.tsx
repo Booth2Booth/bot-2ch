@@ -34,11 +34,11 @@ import { LinkNoticeProvider } from '../link-notice';
 import { PostItem } from '../post-item';
 import { ReadingProgress } from '../reading-progress';
 import { ReplyAnchor } from '../reply-anchor';
-import { ShareButton } from '../share-button';
-import { PublishBadge, PublishFailure, type ShareControl, useShareControl } from '../share-control';
+import { useShareControl } from '../share-control';
 import { ThreadProvider } from '../thread-context';
 import { ThreadDigest } from '../thread-digest';
-import { ThreadMenu } from '../thread-menu';
+import { ThreadBar } from '../thread-bar';
+import { TITLE_ID } from '../thread-bar/title-passed';
 import { type Place, createPlace } from './place';
 import * as styles from './styles.css';
 
@@ -464,34 +464,8 @@ const GapMarker = ({ index, gap, state, onRead, onApproach }: GapMarkerProps) =>
   );
 };
 
-type HeaderRowProps = {
-  readonly thread: Thread | undefined;
-  /** The public link control; absent where the page cannot publish (the share page). */
-  readonly control?: ShareControl;
-};
-
-/** The title (with 公開中 while public), 共有 and the ⋯ menu. */
-const HeaderRow = ({ thread, control }: HeaderRowProps) => (
-  <div className={styles.headerRow}>
-    <div className={styles.titleRoot}>
-      <h1 className={styles.title} id="thread-title">
-        {thread?.title ?? ''}
-      </h1>
-      {control === undefined ? null : <PublishBadge state={control.state} />}
-    </div>
-    <div className={styles.headerActions}>
-      <ShareButton />
-      <ThreadMenu control={control} />
-    </div>
-    {control === undefined ? null : <PublishFailure state={control.state} />}
-  </div>
-);
-
-/** The row with the public link control: its own component, so the share page never reads the share status. */
-const PublishableHeaderRow = ({ threadID, ...row }: Omit<HeaderRowProps, 'control'> & { readonly threadID: ThreadID }) => {
-  const control = useShareControl(threadID);
-  return <HeaderRow {...row} control={control} />;
-};
+/** The bar with the public link control: its own component, so the share page never reads the share status. */
+const PublishableBar = ({ threadID, title }: { readonly threadID: ThreadID; readonly title: string }) => <ThreadBar title={title} control={useShareControl(threadID)} />;
 
 type ThreadHeaderProps = {
   readonly threadID: ThreadID;
@@ -499,22 +473,28 @@ type ThreadHeaderProps = {
   readonly paging: paging.PagingState;
 };
 
-/** The title with 共有 and the publish control, the thread's state, and a failed read of Latest or a jump. */
+/** The bar, then the title, the thread's state, and a failed read of Latest or a jump. The bar is outside the header: it stays for the whole article. */
 const ThreadHeader = ({ threadID, thread, paging: pagingState }: ThreadHeaderProps) => {
   const { publishControls } = useViewPolicy();
+  const title = thread?.title ?? '';
   return (
-    <header className={styles.header}>
+    <>
       {publishControls ? (
         // Keyed by the thread: the control's automaton holds the share of one thread.
-        <PublishableHeaderRow key={threadID} threadID={threadID} thread={thread} />
+        <PublishableBar key={threadID} threadID={threadID} title={title} />
       ) : (
-        <HeaderRow thread={thread} />
+        <ThreadBar title={title} />
       )}
-      {thread === undefined ? null : <ThreadNotice thread={thread} />}
-      <output className={styles.headerStatus} lang="en">
-        {headerFailure(paging.failedRequest(pagingState))}
-      </output>
-    </header>
+      <header className={styles.header}>
+        <h1 className={styles.title} id={TITLE_ID}>
+          {title}
+        </h1>
+        {thread === undefined ? null : <ThreadNotice thread={thread} />}
+        <output className={styles.headerStatus} lang="en">
+          {headerFailure(paging.failedRequest(pagingState))}
+        </output>
+      </header>
+    </>
   );
 };
 
@@ -546,7 +526,7 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
       {live ? <ThreadStream threadID={threadID} start={start} /> : null}
       <LinkNoticeProvider>
         <ThreadModeration threadID={threadID} thread={thread}>
-          <article className={styles.root} aria-labelledby="thread-title" data-scroll-anchoring="manual">
+          <article className={styles.root} aria-labelledby={TITLE_ID} data-scroll-anchoring="manual">
             <ReadingProgress list={view.list} total={end} />
             {thread === undefined ? null : <BackButton board={thread.board} />}
             <FloatingActions awaitingLatest={view.awaitingLatest} onLatest={view.jumpLatest} onTop={view.jumpToTop} />
