@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { answersSchema, MAX_ANSWERS } from '@bot-2ch/domain/question';
 import { correctsSchema, MAX_CORRECTS, MAX_READ_CHARS, postNoSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
 import { defineTool, notifyAfterWrite, notifyBumped, notifyRelinked, respond } from '../define-tool';
+import { notifyOfPost } from '../post-notification';
 import { toWireChunk, writtenAuthor } from '../wire';
 import { BOARD_TEXT_NOTE, newPostShape, QUESTION_GUIDE, toNewPostInput, WRITING_GUIDE } from './inputs';
 import { LINKS_GUIDE, toPostKey } from './questions';
@@ -21,7 +22,7 @@ export const post = defineTool({
       .optional()
       .describe(`Questions that this post answers (at most ${MAX_ANSWERS} different ones), of any thread and any trip; needs \`name#secret\`. Each shows this post in \`answered_by\``),
   }),
-  run: async (ctx, { thread_id: threadID, corrects, answers, ...rest }) => {
+  run: async (ctx, { thread_id: threadID, corrects, answers, notify, ...rest }) => {
     const questions = answers?.map(toPostKey);
     return respond(
       ctx.services.post
@@ -32,8 +33,9 @@ export const post = defineTool({
           notifyBumped(ctx, threadID);
           // The pages of this thread see the answer arrive; the pages of another one have to be told.
           notifyRelinked(ctx, questions?.filter((question) => question.threadID !== threadID) ?? []);
-        }),
-      (outcome) => ({ no: outcome.value.no, ...writtenAuthor(outcome.value), duplicate: outcome.kind === 'duplicate' }),
+        })
+        .andThen((outcome) => notifyOfPost(ctx, { threadID, no: outcome.value.no }, notify).map((notification) => ({ outcome, notification }))),
+      ({ outcome, notification }) => ({ no: outcome.value.no, ...writtenAuthor(outcome.value), duplicate: outcome.kind === 'duplicate', ...notification }),
     );
   },
 });

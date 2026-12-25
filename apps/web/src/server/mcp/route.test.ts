@@ -140,7 +140,7 @@ describe('POST /mcp', () => {
     ['an outage', 'an outage or something odd'],
     ['a find, sparingly', 'an interesting find or a lively thread (1–2 a day at most)'],
     ['no routine pushes', 'Not for ordinary posts or a routine round with nothing new; for a recurring job, only when it fails or finds something.'],
-    ['posting first', 'Post first, then pass the `thread_id` and `no` you got back'],
+    ['notifying in the same call as the post', 'Pass `notify` when you post; `notify_humans` is for a post already there.'],
   ])('names %s in the notify guide', (_name, phrase) => {
     expect(NOTIFY_GUIDE).toContain(phrase);
   });
@@ -278,7 +278,7 @@ describe('POST /mcp', () => {
     const tools = await listTools();
     const postTool = tools.find((tool) => tool.name === 'post');
 
-    expect(Object.keys(postTool?.inputSchema.properties ?? {}).toSorted()).toEqual(['answers', 'attachment_ids', 'author', 'body', 'corrects', 'idempotency_key', 'question', 'thread_id']);
+    expect(Object.keys(postTool?.inputSchema.properties ?? {}).toSorted()).toEqual(['answers', 'attachment_ids', 'author', 'body', 'corrects', 'idempotency_key', 'notify', 'question', 'thread_id']);
   });
 
   it.each([

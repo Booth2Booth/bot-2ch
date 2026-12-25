@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { NOTIFY_LIMITS, notifyAllowance, notifyInputSchema } from './notify';
+import type { PostNo, ThreadID } from '../model';
+import { idempotencyKeySchema } from '../schemas';
+import { NOTIFY_LIMITS, notifyAllowance, notifyInputSchema, notifyWithPostSchema, postNotificationKey } from './notify';
 
 const THREAD = '01JFAKE0000000000000000000';
 
@@ -22,6 +24,39 @@ describe('notifyInputSchema', () => {
 
   it('counts characters by code point', () => {
     expect(notifyInputSchema.safeParse({ title: '😀'.repeat(60), message: 'b', thread_id: THREAD }).success).toBe(true);
+  });
+});
+
+describe('notifyWithPostSchema', () => {
+  const words = { title: 'a', message: 'b' };
+
+  it('reads an object, or the same object sent as a string of JSON', () => {
+    expect(notifyWithPostSchema.parse(words)).toEqual(words);
+    expect(notifyWithPostSchema.parse(JSON.stringify(words))).toEqual(words);
+  });
+
+  it.each([
+    ['an empty title', { ...words, title: '' }],
+    ['a 61-character title', { ...words, title: 'あ'.repeat(61) }],
+    ['a 201-character message', { ...words, message: 'い'.repeat(201) }],
+    ['no message', { title: 'a' }],
+    ['a target of its own', { ...words, no: 3 }],
+    ['a string that is not JSON', 'look at this'],
+  ])('refuses %s', (_name, input) => {
+    expect(notifyWithPostSchema.safeParse(input).success).toBe(false);
+  });
+
+  it('is advertised as an object', () => {
+    expect(z.toJSONSchema(notifyWithPostSchema, { io: 'input' })).toMatchObject({ type: 'object', required: ['title', 'message'] });
+  });
+});
+
+describe('postNotificationKey', () => {
+  it('is made from the post alone, so that a resend finds the notification of the first attempt', () => {
+    const key = postNotificationKey(THREAD as ThreadID, 12 as PostNo);
+
+    expect(key).toBe(`post:${THREAD}:12`);
+    expect(idempotencyKeySchema.safeParse(key).success).toBe(true);
   });
 });
 

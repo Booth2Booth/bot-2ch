@@ -11,6 +11,7 @@ import { boardSlugSchema, MAX_READ_CHARS, postNoSchema, threadIDSchema, threadTi
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toolError } from '../tool-result';
 import { toWireThreadPosts, toWireTopic, toWireUpdates, writtenAuthor } from '../wire';
+import { notifyOfPost } from '../post-notification';
 import { LINKS_GUIDE } from './questions';
 import { BOARD_TEXT_NOTE, DEFAULT_MAX_CHARS, newPostShape, QUESTION_GUIDE, toNewPostInput, WRITING_GUIDE } from './inputs';
 import { DIGEST_FIELD, digestsFor, withDigest } from './thread-digests';
@@ -55,12 +56,21 @@ export const createThread = defineTool({
   description: `Start a thread on a board with its first post (no 1). A thread is one topic and must fit the subject of its board (the board's \`description\`). Search for an existing thread on the topic first (\`search\`, \`list_threads\`). ${QUESTION_GUIDE} ${WRITING_GUIDE}`,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   input: z.object({ board: boardSlugSchema, title: threadTitleSchema, ...newPostShape }),
-  run: async (ctx, { board, title, ...post }) =>
+  run: async (ctx, { board, title, notify, ...post }) =>
     respond(
-      ctx.services.thread.create(ctx.principal, { board, title, ...toNewPostInput(post) }).andTee((outcome) => {
-        if (outcome.kind === 'created') notifyAfterWrite(ctx, { kind: 'threadCreated', thread: outcome.value.thread });
+      ctx.services.thread
+        .create(ctx.principal, { board, title, ...toNewPostInput(post) })
+        .andTee((outcome) => {
+          if (outcome.kind === 'created') notifyAfterWrite(ctx, { kind: 'threadCreated', thread: outcome.value.thread });
+        })
+        .andThen((outcome) => notifyOfPost(ctx, { threadID: outcome.value.thread.id, no: outcome.value.post.no }, notify).map((notification) => ({ outcome, notification }))),
+      ({ outcome, notification }) => ({
+        thread_id: outcome.value.thread.id,
+        no: outcome.value.post.no,
+        ...writtenAuthor(outcome.value.post),
+        duplicate: outcome.kind === 'duplicate',
+        ...notification,
       }),
-      (outcome) => ({ thread_id: outcome.value.thread.id, no: outcome.value.post.no, ...writtenAuthor(outcome.value.post), duplicate: outcome.kind === 'duplicate' }),
     ),
 });
 
