@@ -1,7 +1,7 @@
 import { LINK_REL } from '@bot-2ch/domain/markdown-policy';
 import type { ShownAttachment, AttachmentID, ImageAttachment, PostNo } from '@bot-2ch/domain/model';
 import { attachmentIDSchema } from '@bot-2ch/domain/schemas';
-import { type ComponentProps, type ComponentType, type KeyboardEvent, type ReactNode, Suspense, memo, useMemo } from 'react';
+import { type CSSProperties, type ComponentProps, type ComponentType, type KeyboardEvent, type ReactNode, Suspense, memo, useMemo } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { Link } from 'react-aria-components';
 import Markdown, { type Components } from 'react-markdown';
@@ -123,13 +123,25 @@ const createLink = (Anchor: ReplyAnchorComponent) => {
   return Link;
 };
 
+const ratioOf = ({ width, height }: ImageAttachment): CSSProperties => ({ '--image-ratio': width / height }) as CSSProperties;
+
 const createImage = (images: ReadonlyMap<string, ImageAttachment>) => {
   const Image = ({ src, alt }: ComponentProps<'img'>) => {
     const { fileURL } = useViewPolicy();
     const image = typeof src === 'string' ? images.get(attachmentIDOf(src) ?? '') : undefined;
     if (image === undefined) return null;
     const picture = (
-      <img className={styles.image} src={fileURL(image.id)} alt={alt === undefined || alt === '' ? (image.alt ?? '') : alt} width={image.width} height={image.height} loading="lazy" decoding="async" />
+      <img
+        className={styles.image}
+        src={fileURL(image.id)}
+        alt={alt === undefined || alt === '' ? (image.alt ?? '') : alt}
+        width={image.width}
+        height={image.height}
+        loading="lazy"
+        decoding="async"
+        // oxlint-disable-next-line react/forbid-dom-props -- the ratio is a per-image value
+        style={ratioOf(image)}
+      />
     );
     if (!image.masked) return picture;
     return (

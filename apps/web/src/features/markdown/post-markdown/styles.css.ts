@@ -94,10 +94,13 @@ export const link = css({
   '&:visited': { color: 'bbs.linkVisited' },
 });
 
+/** The ratio of the stored size: the box stays when the picture loads with other sides. */
 export const image = css({
   display: 'block',
   maxWidth: 'full',
   height: 'auto',
+  aspectRatio: '[var(--image-ratio)]',
+  objectFit: 'contain',
   marginBlock: '2',
 });
 
